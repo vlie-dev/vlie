@@ -337,3 +337,410 @@ fn hold(vlie: Command) -> Child {
     input.write_all(&vec![b'\n'; 4 * 1024 * 1024]).unwrap();
     held
 }
+
+/// REQ-0760 and REQ-0766: independent roots stay warm and disk edits are
+/// visible on the next call, even when the requests arrive together.
+#[test]
+fn workspace_checks_stay_warm_and_see_disk_edits() {
+    let home = Home::new();
+    let projects = [project(), project(), project()];
+    for project in &projects {
+        assert_checked(&check(home.vlie(), project.path()));
+    }
+    std::fs::write(projects[0].path().join("B.java"), "class B {}\n").unwrap();
+    std::thread::scope(|scope| {
+        let calls: Vec<_> = projects
+            .iter()
+            .map(|project| {
+                scope.spawn(|| {
+                    home.vlie()
+                        .args(["check", "--no-sync"])
+                        .arg(project.path())
+                        .output()
+                        .unwrap()
+                })
+            })
+            .collect();
+        for (index, call) in calls.into_iter().enumerate() {
+            let answer = call.join().unwrap();
+            assert_eq!(
+                answer.status.code(),
+                Some(i32::from(index != 0)),
+                "{answer:?}"
+            );
+            assert!(
+                String::from_utf8_lossy(&answer.stderr).contains("Warm run"),
+                "{answer:?}"
+            );
+        }
+    });
+    home.only_daemon();
+}
+
+/// The benchmark uses service requests on the same session as `check`.
+#[test]
+fn service_queries_reuse_a_checked_workspace() {
+    let home = Home::new();
+    let project = tempfile::tempdir().unwrap();
+    let source = "class A { public void member() {} void use() { member(); } }";
+    let file = project.path().join("A.java");
+    std::fs::write(&file, source).unwrap();
+    let checked = check(home.vlie(), project.path());
+    assert!(checked.status.success(), "{checked:?}");
+    let offset = source.find("member").unwrap().to_string();
+    for (operation, expected) in [
+        ("references", Some(2)),
+        ("rename", Some(2)),
+        ("symbols", None),
+    ] {
+        let answer = home
+            .vlie()
+            .args(["bench", "query"])
+            .arg(project.path())
+            .arg(operation)
+            .arg("--file")
+            .arg(&file)
+            .args(["--offset", &offset])
+            .output()
+            .unwrap();
+        assert!(answer.status.success(), "{answer:?}");
+        assert!(
+            String::from_utf8_lossy(&answer.stderr).contains("Warm run"),
+            "{answer:?}"
+        );
+        let count = String::from_utf8_lossy(&answer.stdout)
+            .trim()
+            .parse::<usize>()
+            .unwrap();
+        if let Some(expected) = expected {
+            assert_eq!(count, expected);
+        } else {
+            assert!(count > 0);
+        }
+    }
+}
+
+/// The warm path reports skipped and refused extensions exactly as a fresh
+/// process, including when trust changes and the daemon log filter is enabled.
+#[test]
+fn a_warm_check_reports_extension_refusals_once() {
+    let home = Home::new();
+    let project = tempfile::tempdir().unwrap();
+    std::fs::write(project.path().join("A.java"), "class A {}").unwrap();
+    let extension = project.path().join(".vlie/extensions/bad");
+    std::fs::create_dir_all(&extension).unwrap();
+    std::fs::write(extension.join("vlie-extension.toml"), "bad").unwrap();
+    for (trust_command, warning) in [
+        (None, "Workspace extensions skipped until trusted:"),
+        (Some("--grant"), "wasn't loaded"),
+        (
+            Some("--revoke"),
+            "Workspace extensions skipped until trusted:",
+        ),
+    ] {
+        if let Some(trust_command) = trust_command {
+            let trust = home
+                .vlie()
+                .args(["trust", trust_command])
+                .arg(project.path())
+                .output()
+                .unwrap();
+            assert!(trust.status.success(), "{trust:?}");
+        }
+        let cold = check(
+            {
+                let mut command = home.vlie();
+                command.args(["--no-daemon", "--format", "json"]);
+                command
+            },
+            project.path(),
+        );
+        assert!(cold.status.success());
+        assert_eq!(
+            String::from_utf8_lossy(&cold.stderr)
+                .matches(warning)
+                .count(),
+            1
+        );
+        for _ in 0..2 {
+            let mut command = home.vlie();
+            command.args(["--format", "json"]);
+            let answer = check(command, project.path());
+            assert_eq!(answer.status, cold.status);
+            assert_eq!(answer.stderr, cold.stderr);
+            assert_eq!(answer.stdout, cold.stdout);
+        }
+    }
+    std::fs::remove_dir_all(&extension).unwrap();
+    let mut command = home.vlie();
+    command.args(["--format", "json"]);
+    let answer = check(command, project.path());
+    assert!(answer.status.success());
+    assert!(!String::from_utf8_lossy(&answer.stderr).contains("Workspace extensions skipped"));
+    assert!(!String::from_utf8_lossy(&answer.stdout).contains("skipped_extensions"));
+}
+
+/// REQ-0760: scheduling and severity are inputs of each call, so changing
+/// them preserves both the analysis session and the standalone answer.
+#[test]
+fn alternating_check_options_keep_the_session_warm() {
+    let home = Home::new();
+    let project = tempfile::tempdir().unwrap();
+    std::fs::write(
+        project.path().join("A.java"),
+        "class A { boolean bad = 1; }",
+    )
+    .unwrap();
+    std::fs::write(
+        project.path().join("W.kt"),
+        "class Consumer<in T>\nclass S\nfun f(): Consumer<in S>? = null\n",
+    )
+    .unwrap();
+    let mut reports = Vec::new();
+    for (index, options) in [
+        &[][..],
+        &["--min-severity", "error"],
+        &[],
+        &["--jobs", "2"],
+        &[],
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let run = |mut command: Command| {
+            command
+                .args(["check", "--no-sync", "--format", "json"])
+                .arg(project.path())
+                .args(options)
+                .output()
+                .unwrap()
+        };
+        let warm = run(home.vlie());
+        let mut alone = home.vlie();
+        alone.arg("--no-daemon");
+        let cold = run(alone);
+        assert_eq!(warm.status, cold.status, "{warm:?}");
+        assert_eq!(warm.stdout, cold.stdout, "{options:?}");
+        let stderr = String::from_utf8_lossy(&warm.stderr);
+        assert!(
+            stderr.contains(if index == 0 { "Cold run" } else { "Warm run" }),
+            "{stderr}"
+        );
+        if options.contains(&"--jobs") {
+            assert!(stderr.contains("2 workers"), "{stderr}");
+        }
+        reports.push(warm.stdout);
+    }
+    assert_ne!(
+        reports[0], reports[1],
+        "the severity floor must change the answer"
+    );
+    assert_eq!(reports[0], reports[2]);
+    assert_eq!(reports[0], reports[3]);
+    assert_eq!(reports[0], reports[4]);
+    assert_eq!(
+        home.log()
+            .matches("this process runs a command call")
+            .count(),
+        5
+    );
+}
+
+/// REQ-0760: contain an actual check panic in the daemon and rebuild just its
+/// session, while checks in two other sessions retain their analysis.
+#[test]
+fn a_panicked_daemon_check_discards_only_its_workspace() {
+    let home = Home::new();
+    let roots = [project(), project(), project()];
+    let run = |root: &Path, probe: &[&str]| {
+        home.vlie()
+            .args(["check", "--no-sync"])
+            .arg(root)
+            .args(probe)
+            .output()
+            .unwrap()
+    };
+    for root in &roots {
+        assert_eq!(run(root.path(), &[]).status.code(), Some(1));
+    }
+    let panic = std::thread::scope(|scope| {
+        let first = scope.spawn(|| run(roots[0].path(), &["--session-probe", "panic"]));
+        let second = scope.spawn(|| run(roots[1].path(), &[]));
+        let third = scope.spawn(|| run(roots[2].path(), &[]));
+        for call in [second, third] {
+            let output = call.join().unwrap();
+            assert_eq!(output.status.code(), Some(1), "{output:?}");
+            assert!(
+                String::from_utf8_lossy(&output.stderr).contains("Warm run"),
+                "{output:?}"
+            );
+            assert!(
+                !String::from_utf8_lossy(&output.stderr).contains("panicked"),
+                "{output:?}"
+            );
+        }
+        first.join().unwrap()
+    });
+    assert_eq!(panic.status.code(), Some(2), "{panic:?}");
+    assert!(
+        String::from_utf8_lossy(&panic.stderr)
+            .contains("Error: internal failure; the analysis panicked"),
+        "{panic:?}"
+    );
+    for expected in ["Cold run", "Warm run"] {
+        let output = run(roots[0].path(), &[]);
+        assert_eq!(output.status.code(), Some(1), "{output:?}");
+        assert!(
+            String::from_utf8_lossy(&output.stderr).contains(expected),
+            "{output:?}"
+        );
+    }
+    home.only_daemon();
+    assert_eq!(
+        home.log()
+            .matches("this process runs a command call")
+            .count(),
+        8
+    );
+}
+
+/// REQ-0766: class directories and equal-length jars can change without
+/// altering the timestamp of their classpath entry.
+#[test]
+fn changed_classpath_content_invalidates_the_daemon_session() {
+    use std::io::Write as _;
+    let javac = std::env::var_os("JAVA_HOME")
+        .map(PathBuf::from)
+        .map(|home| {
+            home.join("bin")
+                .join(format!("javac{}", std::env::consts::EXE_SUFFIX))
+        })
+        .filter(|path| path.is_file())
+        .unwrap_or_else(|| PathBuf::from("javac"));
+    if !Command::new(&javac)
+        .arg("-version")
+        .output()
+        .is_ok_and(|output| output.status.success())
+    {
+        assert!(
+            std::env::var_os("CI").is_none(),
+            "CI requires javac for the classpath freshness fixture"
+        );
+        eprintln!("test skipped: no javac");
+        return;
+    }
+    let home = Home::new();
+    let dependency = tempfile::tempdir().unwrap();
+    let java = dependency.path().join("Library.java");
+    let classes = dependency.path().join("classes");
+    std::fs::create_dir(&classes).unwrap();
+    let jar = dependency.path().join("library.jar");
+    let compile = |method: &str| {
+        std::fs::write(
+            &java,
+            format!("package dep; public class Library {{ public void {method}() {{}} }}"),
+        )
+        .unwrap();
+        let output = Command::new(&javac)
+            .args(["-g:none", "-d"])
+            .arg(&classes)
+            .arg(&java)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        let mut zip = zip::ZipWriter::new(std::fs::File::create(&jar).unwrap());
+        zip.start_file(
+            "dep/Library.class",
+            zip::write::SimpleFileOptions::default()
+                .compression_method(zip::CompressionMethod::Stored),
+        )
+        .unwrap();
+        zip.write_all(&std::fs::read(classes.join("dep/Library.class")).unwrap())
+            .unwrap();
+        zip.finish().unwrap();
+    };
+    compile("foo");
+    // Let the original jar settle so the bootstrap can cache its status stamp.
+    std::thread::sleep(Duration::from_millis(1100));
+    let roots = [tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap()];
+    for (root, archive) in roots.iter().zip([&classes, &jar]) {
+        let src = root.path().join("src");
+        std::fs::create_dir(&src).unwrap();
+        std::fs::write(
+            src.join("Use.java"),
+            "import dep.Library; class Use { void f() { new Library().foo(); } }",
+        )
+        .unwrap();
+        std::fs::create_dir(root.path().join(".vlie")).unwrap();
+        let model = serde_json::json!({"version": 2, "modules": [{
+            "id": ":app", "path": ".", "source_roots": [{"path": src, "kind": "source", "language": "java", "generated": false}],
+            "dependencies": [{"id": "dep:library:1", "group": "dep", "artifact": "library", "version": "1", "path": archive, "scope": "compile"}]
+        }]});
+        std::fs::write(root.path().join(".vlie/project.json"), model.to_string()).unwrap();
+        for expected in ["Cold run", "Warm run"] {
+            let output = home
+                .vlie()
+                .args(["check", "--no-sync"])
+                .arg(root.path())
+                .output()
+                .unwrap();
+            assert!(output.status.success(), "{output:?}");
+            assert!(
+                String::from_utf8_lossy(&output.stderr).contains(expected),
+                "{output:?}"
+            );
+        }
+    }
+    let old_dir = classes.metadata().unwrap();
+    let old_jar = jar.metadata().unwrap();
+    compile("bar");
+    assert_eq!(old_dir.len(), classes.metadata().unwrap().len());
+    assert_eq!(
+        old_dir.modified().unwrap(),
+        classes.metadata().unwrap().modified().unwrap()
+    );
+    assert_eq!(old_jar.len(), jar.metadata().unwrap().len());
+    std::fs::File::options()
+        .write(true)
+        .open(&jar)
+        .unwrap()
+        .set_times(std::fs::FileTimes::new().set_modified(old_jar.modified().unwrap()))
+        .unwrap();
+    for root in &roots {
+        let output = home
+            .vlie()
+            .args(["check", "--no-sync"])
+            .arg(root.path())
+            .output()
+            .unwrap();
+        let cold = home
+            .vlie()
+            .args(["--no-daemon", "check", "--no-sync"])
+            .arg(root.path())
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(1), "{output:?}");
+        assert_eq!(output.status, cold.status);
+        assert_eq!(output.stdout, cold.stdout);
+        assert!(
+            String::from_utf8_lossy(&output.stdout).contains("J06005"),
+            "{output:?}"
+        );
+        assert!(
+            String::from_utf8_lossy(&output.stderr).contains("Cold run"),
+            "{output:?}"
+        );
+        let warm = home
+            .vlie()
+            .args(["check", "--no-sync"])
+            .arg(root.path())
+            .output()
+            .unwrap();
+        assert_eq!(warm.stdout, cold.stdout);
+        assert!(
+            String::from_utf8_lossy(&warm.stderr).contains("Warm run"),
+            "{warm:?}"
+        );
+    }
+    home.only_daemon();
+}

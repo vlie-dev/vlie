@@ -18,8 +18,10 @@ use std::path::Path;
 
 use smol_str::SmolStr;
 
+mod cancellation;
 mod core_types;
 mod db;
+pub use cancellation::CallCancellation;
 mod declaring;
 mod inputs;
 mod interned;
@@ -76,6 +78,10 @@ pub use well_known::{WellKnownAnnotation, WellKnownType};
 /// `#[salsa::tracked]` functions can accept `&dyn Db` as their database parameter.
 #[salsa::db]
 pub trait Db: salsa::Database {
+    /// Whether a finite call using this handle has been stopped.
+    fn call_cancelled(&self) -> bool {
+        false
+    }
     /// Look up the Salsa input for the given file ID.
     fn lookup_file(&self, id: FileId) -> Option<SourceFile>;
     /// Observational full-parse timings, shared outside Salsa across snapshots.

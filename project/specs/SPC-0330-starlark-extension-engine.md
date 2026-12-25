@@ -231,10 +231,10 @@ load the Starlark host and install its structural `ActiveExtensions`
 Salsa input for both `vlie check` (`crates/vlied/src/lib.rs`) and
 `vlie lsp` (`crates/vlie-lsp/src/server.rs`):
 
-| Source         | Location                                         | Loading                                                                                                   |
-| -------------- | ------------------------------------------------ | --------------------------------------------------------------------------------------------------------- |
-| Bundled        | `extensions/<id>/` compiled into `vlie-starlark` | Listed by `StarlarkHost::bundled_sources` (`extensions/lombok/`)                                          |
-| In the project | `.vlie/extensions/<dir>/vlie-extension.toml`     | Read in trusted workspaces at startup, `vlie check`, and config or trust reload; sorted by directory path |
+| Source         | Location                                         | Loading                                                                                                                 |
+| -------------- | ------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------- |
+| Bundled        | `extensions/<id>/` compiled into `vlie-starlark` | Listed by `StarlarkHost::bundled_sources` (`extensions/lombok/`)                                                        |
+| In the project | `.vlie/extensions/<dir>/vlie-extension.toml`     | Read in trusted workspaces at startup, each daemon workspace call, and config or trust reload; sorted by directory path |
 
 No user-level extension directory is read. The loader checks workspace
 trust before reading or evaluating any in-project extension, including
@@ -252,6 +252,16 @@ host and retains the first extension and its descriptor. Refused
 manifests and duplicate IDs are logged and returned as
 `RefusedExtension`s, which `vlie check` prints as warnings on stderr and
 `vlie lsp` logs (`REQ-1459`).
+
+The daemon's session checks per-user trust each call, rebuilds when it
+changes, and applies the same validation and skipped-extension reporting
+before each warm request. `set_extension_host` replaces the host and its
+structural `ActiveExtensions` input only when their identities or
+options change. `apply_extensions` keeps the existing
+`ExtensionConfigFiles` input when present, setting each field only when
+its value changes, so unchanged definitions retain their Salsa memos. A
+manifest or entry change updates the loaded host before the request
+reads it (`REQ-0664`).
 
 `vlie_def::extensions::enabled_extensions(db, file)` determines which
 loaded plugins run on a `SourceFile` (`REQ-1446`):

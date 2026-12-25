@@ -135,6 +135,18 @@ which return the selected archive's `JarId`):
 | `jar_services`                       | `(db, jar: JarId<'db>) -> Arc<FxHashMap<SmolStr, Vec<SmolStr>>>`                 | Reads `META-INF/services/*` provider lists, memoized per archive fingerprint (directories are read fresh)                                                                                                                                                                                                                                       |
 | `jdk_module_descriptors_for_archive` | `(db, archive: JarId<'db>) -> Arc<[ModuleDescriptor]>`                           | Returns decoded JDK module descriptors for one `lib/modules` image or `lib/ct.sym` at `archive.release(db)`, backed by a single-flight process memo and persistent LMDB `Table::DeclIndex` cache (`REQ-9779`)                                                                                                                                   |
 
+### Parsed stub sharing
+
+The process-wide bounded `StubMemo` shares immutable parsed class stubs
+between distinct Salsa databases using the archive content hash and
+class entry path. Concurrent misses for one key take a per-key decode
+lock, then check the memo again before reading the persistent cache or
+parsing. The shard lock protects only the map and its generations;
+unrelated keys decode concurrently. Weak references to in-flight locks
+expire when their callers finish, including when a decoder unwinds.
+Tests compare the parsed stub identities and class-parser counts across
+isolated databases for shared JARs and the JDK.
+
 ### Two index layers and single-flight memos
 
 Classpath indexing splits durable per-archive state from derived
@@ -457,20 +469,21 @@ unconfirmed when discovery proceeds past `JAVA_HOME`.
   inspects `std::fs::metadata(archive)` once and returns the fingerprint
   with the entry's kind, which the services and module readers reuse.
   Elsewhere an entry is first opened as what it is named (class bytes,
-  class index, module readers, `compute_jar_hash`, service providers): a
-  `modules` path as a runtime image, a `ct.sym` path read at a release
-  as a signature archive, and any other as an archive or file. Only an
-  open that fails asks `Path::is_dir` and reads a class directory, so a
-  directory named `modules` or `ct.sym` is read as a directory, and
-  support for directories adds no `stat` to a JAR entry. A class
-  directory without a root `module-info.class` is no module.
+  class index, module readers, service providers): a `modules` path as a
+  runtime image, a `ct.sym` path read at a release as a signature
+  archive, and any other as an archive or file. Only an open that fails
+  asks `Path::is_dir` and reads a class directory, so a directory named
+  `modules` or `ct.sym` is read as a directory, and support for
+  directories adds no `stat` to a JAR entry. A class directory without a
+  root `module-info.class` is no module.
 - **Class directory JPMS rule
   (`crates/vlie-stubs/src/automatic_module.rs`):** A class directory is
   a JPMS module only when it contains a root `module-info.class`
   (exploded module, with no automatic module name).
-- **Fingerprint freshness:** Fingerprints come from a cold `stat` of
-  each JAR and each class directory's files rather than from file
-  watching.
+- **Fingerprint freshness:** Fingerprints are content identities
+  computed before class metadata is read. Class directories rehash their
+  class files on each verification, and file hashes can be reused only
+  under the settled status-change stamp rule below.
 - The directory digest includes each class file’s contents, so a
   same-size replacement changes the index key even if modification times
   match.
@@ -500,17 +513,21 @@ The on-disk cache uses `vlie-store` (LMDB via `heed`) located at
   without corrupt partial entries and satisfying temp-file uniqueness
   (`REQ-3516`) structurally through LMDB transactions.
 - **Current cache key implementation.** `vlie_project::compute_jar_hash`
-  (`vlie_common::ContentHash::of_classpath_entry`) hashes a ZIP
+  (`vlie_common::ContentHash::of_classpath_entry_cached`) hashes a ZIP
   archive's central directory, which holds each entry's name, size, and
   CRC-32, with `xxh3_128` into `[u8; 16]`. A file with no
   end-of-central-directory record, such as a runtime image, or a ZIP64
   archive hashes as a whole file, and a class directory hashes each
-  `.class` relative path and content hash in sorted order. No timestamp
-  is read, so a rewrite of the same entries keeps the key and an entry
-  with other bytes changes it, and `load_class_stub_cached_inner` passes
-  `path_str` (the entry path inside the archive, such as
-  `java/lang/String.class` or `META-INF/versions/17/Foo.class`) as the
-  second half of the stub key.
+  `.class` relative path and content hash in sorted order. On Unix, the
+  file hash registry may reuse a settled stamp of size, modification
+  time, device, inode, and status-change time, taken before hashing. A
+  file changed within the preceding second is hashed again until its
+  change time settles. Other platforms hash each entry on verification.
+  The content identity keeps the same key on a rewrite of the same
+  entries and changes when entry bytes change.
+  `load_class_stub_cached_inner` passes `path_str` (the entry path
+  inside the archive, such as `java/lang/String.class` or
+  `META-INF/versions/17/Foo.class`) as the second half of the stub key.
 - **Maintenance helpers.** `disk_cache::invalidate_stale_cache` and
   `disk_cache::clear_cache` are defined in
   `crates/vlie-stubs/src/disk_cache.rs` for pruning or clearing the

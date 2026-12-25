@@ -92,7 +92,7 @@ pub struct ResolvedClasspath {
 /// since directory order is not stable across filesystems. The hash keys the
 /// stub disk cache, so it has to move when any class in the tree does.
 pub fn compute_jar_hash(path: &Path) -> Result<[u8; 16], ResolveError> {
-    Ok(*vlie_common::ContentHash::of_classpath_entry(path)?.as_bytes())
+    Ok(*vlie_common::ContentHash::of_classpath_entry_cached(path)?.as_bytes())
 }
 
 /// The classpath a [`ProjectConfig`](crate::sync::ProjectConfig) names.
@@ -135,6 +135,7 @@ pub fn resolve_classpath(config: &crate::sync::ProjectConfig) -> ResolvedClasspa
             }
         }
         for dep in module.dependencies.iter().chain(pooled) {
+            vlie_common::cancellation::checkpoint();
             if seen.contains(dep.path.as_str()) {
                 continue;
             }

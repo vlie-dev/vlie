@@ -135,7 +135,7 @@ a build's own output tree resolve.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-stubs/src/queries.rs]
+- tests: [crates/vlie-stubs/src/queries.rs, tests/it/daemon.rs]
 
 A classpath entry's fingerprint MUST change when the entry's content
 changes, or a stale index survives an edit.

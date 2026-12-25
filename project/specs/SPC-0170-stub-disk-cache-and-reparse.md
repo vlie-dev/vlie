@@ -105,11 +105,12 @@ cache base. `vlie_store::Store::shared` opens `<cache_dir>/format-1`
   index's with a marker and a layout version of its own, and the cache
   writer commits it in the same transactions.
 - **Lazy persistence and cross-process sharing**: `lookup_class_stub`
-  checks `Table::Stubs` on miss of the per-database Salsa memo, parses
-  raw `.class` bytes on cache miss, zeroes `read_notes.major`/`minor`
-  for synthetic `ct.sym` entries, and writes each stub back in its own
-  atomic LMDB write transaction (REQ-8624). `.kotlin_builtins` classes
-  are served directly from `JarClassIndex::builtin_stub`.
+  checks the shared in-memory parsed stub memo, then `Table::Stubs` on
+  miss of the per-database Salsa memo, parses raw `.class` bytes on
+  cache miss, zeroes `read_notes.major`/`minor` for synthetic `ct.sym`
+  entries, and queues each decoded stub for the cache writer (REQ-8624).
+  `.kotlin_builtins` classes are served directly from
+  `JarClassIndex::builtin_stub`.
 - **Archive-index two-layer cache and prefetch**: `jar_class_index` uses
   a process-global single-flight `OnceLock<Arc<JarClassIndex>>` memo
   layered over `Table::DeclIndex`. Concurrent misses for the same

@@ -69,17 +69,19 @@ thread, alongside synchronous convenience wrappers:
 | `apply_validated_changes`                                               | Incremental update    | `apply_disk_changes` followed, when a file arrived or left or an edit may have formed or broken a group of copies that decode to the same text, by `reconcile_membership` over a fresh `Discovery`, for a caller with no main loop, such as `vlie check --watch`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | `discover_sources` / `DiscoveredWorkspace::source_files`                | Off-loop scan         | The source files `discover_workspace` would index under each root, after its pruning and deduplication of files that decode alike, as the background scanner's discovery walk (SPC-0140).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 
-`vlie check`, `vlie fmt`, and `vlie lsp` run this bootstrap pipeline on
-startup and after `vlie sync`, populating the Salsa workspace with every
+`vlie check`, `vlie fmt`, and `vlie lsp` run this bootstrap pipeline
+when loading a workspace, populating the Salsa workspace with every
 recognized Java and Kotlin source file of the detected project
 (REQ-8723). `vlie-workspace` reads only files on disk
 (`.vlie/project.json`, `.vlie.toml`, source files, and archives) and
 never spawns Gradle, Maven, or build wrapper scripts; any pre-answer
 build sync runs beforehand through `vlie_project::ensure_model_current`
-under the workspace trust gate (`SPC-0160`). Both `apply_workspace_scan`
-and `apply_classpath` merge across multiple workspace roots so
-multi-root LSP workspaces accumulate files, modules, compilations, and
-classpath entries cleanly.
+under the workspace trust gate (`SPC-0160`). A daemon session reuses the
+initial bootstrap and reconciles disk changes through the workspace
+change layer until its model or other bootstrap inputs change
+(`SPC-0755`). Both `apply_workspace_scan` and `apply_classpath` merge
+across multiple workspace roots so multi-root LSP workspaces accumulate
+files, modules, compilations, and classpath entries cleanly.
 
 ## Behaviour
 

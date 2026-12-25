@@ -14,7 +14,7 @@ use vlie::daemon::{CHUNK, Call, INPUT_WINDOW, Method, Outcome, input_credit};
 use vlie_ipc::{Channel, Message, Receiver, Sender, StreamKind};
 use vlie_lsp::logging::DAEMON_TARGET;
 
-use super::host::Host;
+use super::host::DaemonHost;
 use super::pipes::{Input, Output};
 use super::session::Session;
 use super::worker::Worker;
@@ -94,7 +94,7 @@ impl Body {
 }
 
 /// Runs the one call of the client on `channel`.
-pub(super) async fn answer(channel: Channel, host: &Host) {
+pub(super) async fn answer(channel: Channel, host: &DaemonHost) {
     let (sender, mut receiver) = channel.split();
     let Ok(Some(Message::Request {
         id,
@@ -140,11 +140,17 @@ enum StartError {
     Io(#[from] std::io::Error),
 }
 
-fn start(method: &str, payload: &[u8], host: &Host) -> Result<Running, StartError> {
+fn start(method: &str, payload: &[u8], host: &DaemonHost) -> Result<Running, StartError> {
     let method = Method::from_name(method).ok_or(StartError::UnknownMethod)?;
     let call: Call = vlie::daemon::from_payload(payload)?;
     Ok(match method {
         Method::Lsp if host.matches(&call) => Session::start(host.log_notice())?,
+        Method::Command if host.matches(&call) => {
+            match tokio::task::block_in_place(|| super::check::start(&call, host))? {
+                Some(running) => running,
+                None => Worker::start(&call)?,
+            }
+        }
         Method::Lsp | Method::Command => Worker::start(&call)?,
     })
 }

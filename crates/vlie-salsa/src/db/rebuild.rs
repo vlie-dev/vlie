@@ -51,6 +51,7 @@ impl VlieDatabase {
         // database lay out the same.
         files.sort_by_key(|(id, ..)| *id);
         for (id, old, durability) in files {
+            vlie_common::cancellation::checkpoint();
             let file = SourceFile::builder(
                 old.file_id(self),
                 old.content(self).clone(),

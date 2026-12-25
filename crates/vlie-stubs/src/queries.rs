@@ -11,7 +11,7 @@ use std::fs::File;
 use std::io::BufReader;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, OnceLock, Weak};
 use std::time::SystemTime;
 
 use parking_lot::Mutex;
@@ -90,6 +90,7 @@ struct StubMemoShard {
     current: FxHashMap<[u8; 16], FxHashMap<SmolStr, Arc<ClassStub>>>,
     previous: FxHashMap<[u8; 16], FxHashMap<SmolStr, Arc<ClassStub>>>,
     current_len: usize,
+    flights: FxHashMap<([u8; 16], SmolStr), Weak<Mutex<()>>>,
 }
 
 impl StubMemoShard {
@@ -163,6 +164,24 @@ impl StubMemo {
         self.shards[idx].lock().get(jar_hash, path_str)
     }
 
+    /// One lock per class being decoded, held independently of the shard's
+    /// bounded memo. Weak entries expire even if a decoder unwinds.
+    fn flight(&self, jar_hash: [u8; 16], path_str: &str) -> Arc<Mutex<()>> {
+        let idx = Self::shard_index(&jar_hash, path_str);
+        let mut shard = self.shards[idx].lock();
+        shard.flights.retain(|_, flight| flight.strong_count() > 0);
+        let entry = shard
+            .flights
+            .entry((jar_hash, SmolStr::new(path_str)))
+            .or_default();
+        if let Some(flight) = entry.upgrade() {
+            return flight;
+        }
+        let flight = Arc::new(Mutex::new(()));
+        *entry = Arc::downgrade(&flight);
+        flight
+    }
+
     fn insert(&self, jar_hash: [u8; 16], path_str: &str, stub: Arc<ClassStub>) {
         let idx = Self::shard_index(&jar_hash, path_str);
         self.shards[idx]
@@ -207,6 +226,12 @@ fn load_class_stub_through(
     if jar_hash == [0; 16] {
         return crate::timing::measure_decode(|| read_stub(reader, path_str));
     }
+    if let Some(stub) = stub_memo().get(jar_hash, path_str) {
+        return Ok(Some(stub));
+    }
+    let flight = stub_memo().flight(jar_hash, path_str);
+    let _decoding = flight.lock();
+    // Another database may have filled the memo while this caller waited.
     if let Some(stub) = stub_memo().get(jar_hash, path_str) {
         return Ok(Some(stub));
     }
@@ -467,59 +492,7 @@ fn cached_jar_class_index(
 
 /// What identifies one version of a file's content without reading it.
 ///
-/// Size and modification time alone can be preserved across a replacement
-/// (`touch -r`, an archive extractor, a build cache restoring timestamps).
-/// On Unix the inode and the status-change time also take part: the kernel
-/// sets the change time on every write, rename or timestamp update, and no
-/// unprivileged call can set it back, so a file whose content differs never
-/// shows the same stamp (REQ-3108). Elsewhere no stamp is trusted and the
-/// content is hashed on every lookup.
-///
-/// File systems record the change time from a coarse clock, so two writes
-/// within one tick can share it. A stamp is therefore trusted only when the
-/// file last changed [`SETTLE`] before its hashing began; a file changed more
-/// recently is hashed again on every lookup until it settles.
-#[derive(Clone, Debug, PartialEq, Eq)]
-struct FileStamp {
-    size: u64,
-    modified: SystemTime,
-    device: u64,
-    inode: u64,
-    changed: (i64, i64),
-}
-
-impl FileStamp {
-    #[cfg(unix)]
-    fn of(meta: &std::fs::Metadata) -> Option<Self> {
-        use std::os::unix::fs::MetadataExt;
-        Some(Self {
-            size: meta.len(),
-            modified: meta.modified().ok()?,
-            device: meta.dev(),
-            inode: meta.ino(),
-            changed: (meta.ctime(), meta.ctime_nsec()),
-        })
-    }
-
-    #[cfg(not(unix))]
-    fn of(_: &std::fs::Metadata) -> Option<Self> {
-        None
-    }
-
-    /// Whether the file last changed long enough before `instant` that any
-    /// later change gets a different change time.
-    fn settled_before(&self, instant: SystemTime) -> bool {
-        let (secs, nanos) = self.changed;
-        let (Ok(secs), Ok(nanos)) = (u64::try_from(secs), u32::try_from(nanos)) else {
-            return false;
-        };
-        let changed = SystemTime::UNIX_EPOCH + std::time::Duration::new(secs, nanos);
-        changed + SETTLE < instant
-    }
-}
-
-/// The coarsest change-time granularity of a supported file system.
-const SETTLE: std::time::Duration = std::time::Duration::from_secs(1);
+use vlie_common::FileStamp;
 
 struct ArchiveHash {
     stamp: FileStamp,
@@ -1787,6 +1760,58 @@ mod tests {
         (path, hash)
     }
 
+    /// Two isolated Salsa databases share the process's immutable stub memo.
+    #[test]
+    fn separate_databases_share_jar_and_jdk_stubs() {
+        let tmp = TempDir::new().unwrap();
+        let bytes = minimal_class("shared/SessionStub");
+        let (path, hash) = jar_of_classes(tmp.path(), &[("shared/SessionStub.class", &bytes)]);
+        let jar = JarEntry::new(path, hash);
+        let first = VlieDatabase::new();
+        let second = VlieDatabase::new();
+        let lookup = |db: &VlieDatabase, entry: &JarEntry, path: &str| {
+            lookup_class_stub(
+                db,
+                entry.jar_id(db),
+                InternedPath::new(db, SmolStr::from(path)),
+            )
+            .unwrap()
+        };
+        let barrier = std::sync::Barrier::new(2);
+        let (first_stub, second_stub) = std::thread::scope(|scope| {
+            let first = scope.spawn(|| {
+                let db = VlieDatabase::new();
+                barrier.wait();
+                lookup(&db, &jar, "shared/SessionStub.class")
+            });
+            let second = scope.spawn(|| {
+                let db = VlieDatabase::new();
+                barrier.wait();
+                lookup(&db, &jar, "shared/SessionStub.class")
+            });
+            (first.join().unwrap(), second.join().unwrap())
+        });
+        assert!(Arc::ptr_eq(&first_stub, &second_stub));
+        assert_eq!(crate::class_parser::parse_counts::of(&bytes), 1);
+        let jdk = crate::jdk_jar_entry();
+        if vlie_common::testing::lacks("JDK", jdk.is_some()) {
+            return;
+        }
+        if let Some(jdk) = jdk {
+            let index = jar_class_index(&first, jdk.jar_id(&first));
+            // Use the entry path of a platform class from the platform's own index.
+            let class_path = index.class_path_for("java.lang.CharSequence").unwrap();
+            let bytes = crate::read_jdk_class(&crate::detect_jdk(), class_path).unwrap();
+            let before = crate::class_parser::parse_counts::of(&bytes);
+            let first_stub = lookup(&first, jdk, class_path);
+            let parsed = crate::class_parser::parse_counts::of(&bytes);
+            let second_stub = lookup(&second, jdk, class_path);
+            assert!(parsed <= before + 1);
+            assert_eq!(crate::class_parser::parse_counts::of(&bytes), parsed);
+            assert!(Arc::ptr_eq(&first_stub, &second_stub));
+        }
+    }
+
     /// REQ-3125: indexing an archive, by a `jar_class_index` query or by the
     /// classpath prefetch, reads entry names and parses no class file; a
     /// lookup parses exactly the one class it names.
@@ -1876,7 +1901,7 @@ mod tests {
         };
         let entry = JarEntry::at_release(path.clone(), write("One"), 8);
         // Only a file that changed before its hashing began keeps its digest.
-        std::thread::sleep(SETTLE + std::time::Duration::from_millis(100));
+        std::thread::sleep(FileStamp::SETTLE + std::time::Duration::from_millis(100));
         ARCHIVE_HASHES.set(0);
         for release in [7, 8] {
             assert_eq!(jdk_has_class_at(&entry, &[], release, "p.One"), Some(true));

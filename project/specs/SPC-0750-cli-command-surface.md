@@ -93,10 +93,10 @@ states:
 
 ## Status
 
-| Field          | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| State          | **Implemented** — the thin `vlie` client, the `vlied` engine it runs, the core subcommands (`check`, `fmt`, `sync`, `init`, `trust`, `doctor`, `lsp`, `version`, hidden `mcp`, `bench` and `panic-probe`) and the eight-platform release pipeline.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| Owning modules | Root `vlie` package (`src/main.rs`, `src/engine.rs`, `src/lib.rs`, `src/cli.rs`, `src/usage.rs`, `src/terminal.rs`, `src/handoff.rs`, `src/handoff/console.rs`, `src/client.rs`, `src/client/`, `src/daemon.rs`, `build.rs`), `crates/vlied` (`src/main.rs`, `src/lib.rs`, `src/project_cli.rs`, `src/init.rs`, `src/init_template.toml`, `src/doctor.rs`, `src/fmt.rs`, `src/output.rs`, `src/agent.rs`, `src/cst_dump.rs`, `src/bench.rs`, `src/mcp.rs`, `src/streams.rs`, `src/invocation.rs`, `src/logs.rs`, `src/timings.rs`, `src/allocator.rs`), `vlie-mcp`, `vlie-formatter`, `vlie-common` (`depth.rs`, `isolation.rs`), `vlie-analysis` (`driver.rs`), `vlie-workspace` (`bootstrap.rs`), `vlie-lsp` (`server.rs`, `lifecycle.rs`), and `.github/workflows/release.yml`. |
+| Field          | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| State          | **Implemented** — the thin `vlie` client, the `vlied` engine it runs, the core subcommands (`check`, `fmt`, `sync`, `init`, `trust`, `doctor`, `lsp`, `version`, hidden `mcp`, `bench` and `panic-probe`) and the eight-platform release pipeline.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| Owning modules | Root `vlie` package (`src/main.rs`, `src/engine.rs`, `src/lib.rs`, `src/cli.rs`, `src/usage.rs`, `src/terminal.rs`, `src/handoff.rs`, `src/handoff/console.rs`, `src/client.rs`, `src/client/`, `src/daemon.rs`, `build.rs`), `crates/vlied` (`src/main.rs`, `src/lib.rs`, `src/project_cli.rs`, `src/init.rs`, `src/init_template.toml`, `src/doctor.rs`, `src/fmt.rs`, `src/output.rs`, `src/agent.rs`, `src/cst_dump.rs`, `src/bench.rs`, `src/mcp.rs`, `src/streams.rs`, `src/workspace_session.rs`, `src/invocation.rs`, `src/logs.rs`, `src/timings.rs`, `src/allocator.rs`), `vlie-mcp`, `vlie-formatter`, `vlie-common` (`depth.rs`, `isolation.rs`), `vlie-analysis` (`driver.rs`), `vlie-workspace` (`bootstrap.rs`), `vlie-lsp` (`server.rs`, `lifecycle.rs`), and `.github/workflows/release.yml`. |
 
 ## Scope
 
@@ -133,17 +133,17 @@ build.
 
 `vlie` parses the command line. It answers `--help`, `--version`, bare
 `vlie` and `vlie version` itself, and reports usage errors itself, so
-none of these needs an engine. It sends `check`, `fmt`, `sync`, `trust`
-and `lsp` to the user's background daemon, which it starts when none
-runs, as [SPC-0755](SPC-0755-daemon.md) defines. Every other command,
-and any command with `--no-daemon`, `VLIE_NO_DAEMON` or
-`VLIE_DAEMON_ADDR`, it runs as `vlied --oneshot`, the handoff, and its
-own arguments unchanged, in the same working directory, with the same
-environment and standard streams, and it exits with the engine's exit
-code. Such a command connects to no daemon and starts none, so it is one
-self-contained run (`REQ-0762`). Output and exit code are the same
-either way (`REQ-0722`). The rest of this section describes the run
-without a daemon.
+none of these needs an engine. It sends `check`, `fmt`, `sync`, `trust`,
+`lsp`, and the hidden `bench query` to the user's background daemon,
+which it starts when none runs, as [SPC-0755](SPC-0755-daemon.md)
+defines. Every other command, and any command with `--no-daemon`,
+`VLIE_NO_DAEMON` or `VLIE_DAEMON_ADDR`, it runs as `vlied --oneshot`,
+the handoff, and its own arguments unchanged, in the same working
+directory, with the same environment and standard streams, and it exits
+with the engine's exit code. Such a command connects to no daemon and
+starts none, so it is one self-contained run (`REQ-0762`). Output and
+exit code are the same either way (`REQ-0722`). The rest of this section
+describes the run without a daemon.
 
 - **Finding the engine.** The engine is the file `vlied` (`vlied.exe` on
   Windows) beside the client's own executable, `std::env::current_exe()`
@@ -188,9 +188,11 @@ without a daemon.
 ### The engine
 
 `vlied --oneshot [handoff] <command> …` runs one command in-process and
-exits. The handoff is what `vlie` states about itself; a run without it,
-as `bench` and profilers start, skips the checks it drives. The daemon
-starts its workers the same way. `vlied --background` starts the daemon
+exits. A finite check uses a throwaway `WorkspaceSession`; the daemon
+retains that state across compatible calls (`SPC-0755`). The handoff is
+what `vlie` states about itself; a run without it, as `bench` and
+profilers start, skips the checks it drives. The daemon starts its
+workers the same way. `vlied --background` starts the daemon
 (`SPC-0755`), whose process it starts as `vlied --serve`.
 `vlied --build-id` prints the build identity and exits `0`. Any other
 invocation, including `--build-id` or `--background` with further
@@ -432,7 +434,10 @@ array and a `message` field. Exit status follows diagnostics.
 
 - **Precedence and auto-detection:** Job-count precedence is `--jobs` >
   `VLIE_JOBS` > `[analysis].jobs` > `std::thread::available_parallelism`
-  (`REQ-3205`, `REQ-3208`). `Jobs::auto` uses
+  (`REQ-3205`, `REQ-3208`). A retained daemon workspace applies job
+  count and the diagnostics severity floor per check, resizing memo
+  capacities and updating its diagnostics input when these options
+  change (`SPC-0755`). `Jobs::auto` uses
   `std::thread::available_parallelism` so auto-detection honors
   container cgroup CPU quotas and thread affinity, falling back to
   `Jobs::Serial` if the platform call fails.
@@ -768,6 +773,14 @@ Passing `--json` (`vlie version --json`) or the global `--format json`
 stdout and exits `0`. The client answers all of these without an engine.
 
 ### Hidden `vlie bench workspace`
+
+`vlie bench query <PROJECT_DIR> <references|rename|symbols> [--file <PATH>] [--offset <BYTE>]`
+is a hidden read-only benchmark entry point. References and rename
+preview take a source path and a byte offset; symbols searches the
+workspace broadly. The command returns the number of references, edits,
+or symbols and reports whether the workspace was cold or warm. The
+daemon and the standalone path share the service queries and session
+preparation.
 
 `vlie bench workspace <PROJECT_DIR> [--runs <N>] [--sample <N>]` is a
 hidden subcommand (`crates/vlied/src/bench.rs`, private module of

@@ -33,6 +33,7 @@ struct FileSlot {
 #[salsa::db]
 pub struct VlieDatabase {
     storage: salsa::Storage<Self>,
+    call: Option<Arc<crate::CallCancellation>>,
     files: Arc<DashMap<FileId, FileSlot>>,
     availability: Arc<AtomicU8>,
     parse_cache: Arc<IncrementalParseCache>,
@@ -131,6 +132,7 @@ impl VlieDatabase {
     fn from_storage(storage: salsa::Storage<Self>) -> Self {
         let mut db = Self {
             storage,
+            call: None,
             files: Arc::new(DashMap::new()),
             availability: Arc::new(AtomicU8::new(AvailabilityLevel::Lexical as u8)),
             parse_cache: Arc::new(IncrementalParseCache::new()),
@@ -159,7 +161,16 @@ impl VlieDatabase {
         .durability(salsa::Durability::HIGH)
         .new(&db);
         db.handles = Some(handles);
+        db.set_call(crate::CallCancellation::current());
         db
+    }
+
+    /// Associate this handle and its future clones with the current call.
+    pub fn set_call(&mut self, call: Option<Arc<crate::CallCancellation>>) {
+        if let Some(call) = &call {
+            call.attach(self);
+        }
+        self.call = call;
     }
 
     /// The singleton handles, set by [`VlieDatabase::from_storage`].
@@ -521,6 +532,10 @@ impl salsa::Database for VlieDatabase {}
 
 #[salsa::db]
 impl crate::Db for VlieDatabase {
+    fn call_cancelled(&self) -> bool {
+        self.call.as_ref().is_some_and(|call| call.is_cancelled())
+    }
+
     fn lookup_file(&self, id: FileId) -> Option<SourceFile> {
         VlieDatabase::lookup_file(self, id)
     }
@@ -676,15 +691,18 @@ impl crate::Db for VlieDatabase {
 
 impl Clone for VlieDatabase {
     fn clone(&self) -> Self {
-        Self {
+        let mut db = Self {
             storage: self.storage.clone(),
+            call: None,
             files: Arc::clone(&self.files),
             availability: Arc::clone(&self.availability),
             parse_cache: Arc::clone(&self.parse_cache),
             full_parse_observations: Arc::clone(&self.full_parse_observations),
             handles: self.handles,
             extension_host: Arc::clone(&self.extension_host),
-        }
+        };
+        db.set_call(self.call.clone());
+        db
     }
 }
 

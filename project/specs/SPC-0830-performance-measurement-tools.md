@@ -5,6 +5,7 @@ status: live
 revised: 2026-12-24
 states:
   [
+    REQ-0774,
     REQ-9463,
     REQ-1476,
     REQ-3900,
@@ -97,6 +98,7 @@ by `crates/vlie-testsuite/tests/layers.rs`.
 | `VLIE_TIMINGS=1` / `<path>`                            | `crates/vlied/src/main.rs`, `crates/vlied/src/lib.rs`                           | Per-file wall time, line count, and body count as a concentration summary on stderr or JSON lines at `<path>`                                                                                                                          |
 | `VLIE_ALLOC_STATS=1`                                   | `vlie-common::alloc_stats`, `crates/vlied/src/main.rs`                          | Process allocation totals and per-thread attributed spans (18 `Phase` variants declared; 13 instrumented) when built with `--features alloc-stats`                                                                                     |
 | `cargo xtask bench check`                              | `vlie-bench/src/bench/check.rs`                                                 | Repeated `vlie check` runs on the five-project probe set (min, spread, peak RSS, memo bytes, stub cache size, and `--jobs 1` phase breakdown)                                                                                          |
+| `cargo xtask bench daemon`                             | `vlie-bench/src/bench/daemon.rs`                                                | Cold-process and warm-daemon wall-time minima and spread for a one-file check, references, rename preview, and workspace symbol search on the five-project probe set                                                                   |
 | `cargo xtask bench edit`                               | `vlie-bench/src/bench/edit.rs`                                                  | File-open latency (`vlie check --file`) and warm in-process body/signature edit latency + rerun counters (`vlied::Session`)                                                                                                            |
 | `cargo xtask bench parse`                              | `vlie-bench/src/bench/parse.rs`                                                 | In-process Java or Kotlin parser throughput (`MB/s`, `files/s`) over a source corpus, in full, diet, or paired compare mode                                                                                                            |
 | `cargo xtask bench flow`                               | `vlie-bench/src/bench/flow.rs`                                                  | In-process per-body latency of CFG construction, definite assignment, liveness and reachability (p50/p95/p99/max vs. budget)                                                                                                           |
@@ -159,20 +161,20 @@ analysis uses two workers.
 
 The driver starts `vlie` without the daemon (`VLIE_NO_DAEMON=1`), so
 `vlie` runs the `vlied` beside it in the same process and each reading
-is the engine's. The other benchmarks and `check-corpus` opt out the
-same way. It runs the real LSP server over stdio. It waits for the full
-file count, completed usage collection, and the first closed-document
-idle flush. It samples RSS, opens one document of each language, and
-makes 50 body edits in each with a completed diagnostic pull after each
-edit. It samples RSS again with both documents open. The last sample
-follows both closes and the next idle flush. Each checkpoint reports
-total resident bytes and the ten largest query memo families ranked by
-Salsa's inline value and metadata bytes. No query currently supplies a
-heap size. The driver reports the lower-bound attribution summed across
-all query families and the unattributed remainder of RSS, which includes
-query heap allocations, inputs, allocator overhead, and mapped pages.
-The server high-water mark through each checkpoint is included for
-context.
+is the engine's. The benchmarks that measure a standalone process and
+`check-corpus` opt out the same way. It runs the real LSP server over
+stdio. It waits for the full file count, completed usage collection, and
+the first closed-document idle flush. It samples RSS, opens one document
+of each language, and makes 50 body edits in each with a completed
+diagnostic pull after each edit. It samples RSS again with both
+documents open. The last sample follows both closes and the next idle
+flush. Each checkpoint reports total resident bytes and the ten largest
+query memo families ranked by Salsa's inline value and metadata bytes.
+No query currently supplies a heap size. The driver reports the
+lower-bound attribution summed across all query families and the
+unattributed remainder of RSS, which includes query heap allocations,
+inputs, allocator overhead, and mapped pages. The server high-water mark
+through each checkpoint is included for context.
 
 The separate batch budget applies to the kernel-reported peak RSS in a
 fresh `vlie check --no-sync --jobs 2` process that analyzes all 50,000
@@ -510,11 +512,13 @@ arm of `run` in `crates/vlied/src/main.rs`):
    (`Analyzed <N> file(s), <L> line(s), <X> MiB source; <J> classpath jar(s), <Y> MiB.`).
 2. Startup and analysis split:
    `Cold run <total>s = workspace <t>s + classpath <t>s + shared warmup <t>s + prefetch <t>s + analysis <t>s, <prefetch_note>. <sync_note>`,
-   where `<prefetch_note>` is `prefetch joined before analysis` when the
-   check waited for the classpath prefetch
-   (`CheckTimings::classpath_prefetch_joined`, `REQ-8885`) and
-   `prefetch left in the background` otherwise, in which case `prefetch`
-   is `0.000s`, and `<sync_note>` (`sync_timing_note`,
+   or `Warm run` when the daemon reused a workspace, with its
+   synchronous freshness pass charged to `workspace` and no classpath
+   bootstrap or initial shared warm-up. `<prefetch_note>` is
+   `prefetch joined before analysis` when the check waited for the
+   classpath prefetch (`CheckTimings::classpath_prefetch_joined`,
+   `REQ-8885`) and `prefetch left in the background` otherwise, in which
+   case `prefetch` is `0.000s`, and `<sync_note>` (`sync_timing_note`,
    `crates/vlied/src/project_cli.rs`) is `No build-system invocation.`
    when no build sync ran during this invocation (`Skipped`,
    `NotSynced`, `UntrustedUnsynced`, `Current`, or `FailedSyncCached`),
@@ -692,6 +696,17 @@ flowchart LR
   report whose `VLIE_PHASES=1` ` prefetch joined=` record is malformed
   or contradicts that line. Writes
   `target/bench/<revision>-<label>.json`.
+- **`bench daemon`:** Runs the full five-project probe set with
+  workspace persistence disabled (`VLIE_STORE=0`), using one isolated
+  daemon. It chooses the most referenced renamable declaration of a
+  designated public member for each project, then primes and measures
+  one-file check, references, rename preview, and broad workspace symbol
+  search. Every operation compares at least five fresh `--no-daemon`
+  processes with five calls to the retained workspace, checking answer
+  equality and that each warm call reports reuse. The report names the
+  profile and load, prints the minima and relative spreads, writes
+  `target/bench/<revision>-daemon.json`, and reports failure if any warm
+  minimum is no faster than its cold comparison (`REQ-0774`).
 - **`bench edit`:** Measures editor open and edit paths (`REQ-3913`).
   Picks the median-size `.java` file containing a method body. Runs
   `vlie check --file` in fresh processes (`--runs`, default `3`;

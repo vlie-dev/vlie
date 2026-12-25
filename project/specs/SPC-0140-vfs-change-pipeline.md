@@ -507,6 +507,18 @@ excluded files do not leak into Salsa as false diagnostics:
   order the scan gives them, then any member no root holds, setting the
   list only when that order differs, so which of two declarations of one
   type wins is the same as after a fresh bootstrap (`REQ-8540`).
+- **Daemon workspace freshness (`vlied::WorkspaceSession`)**: Before a
+  warm check or service request, `scan_known_files` uses the background
+  scanner's comparison against the VFS snapshot synchronously. The
+  session validates its reports with `Vfs::validate_disk_events` and
+  applies disk changes through `vlie_workspace::apply_disk_changes`. The
+  scanner lists source names under the recorded roots and filters. Each
+  omitted source copy has a recorded decoded-content fingerprint, so an
+  edit to a copy outside the VFS also triggers discovery. Membership or
+  content changes run `Discovery::from_snapshot` and
+  `reconcile_membership`, reusing the validated VFS hashes for copy
+  detection. This covers dropped watcher events, creations, deletions,
+  and changes that preserve modification time (`REQ-0766`).
 - **`vlie check --watch` (`crates/vlied/src/watch.rs`,
   `crates/vlied/src/watch/session.rs`,
   `crates/vlied/src/watch/interrupt.rs`)**: Catches Ctrl+C first, then

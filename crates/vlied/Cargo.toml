@@ -21,11 +21,13 @@ clap = { version = "4", features = ["derive"] }
 vlie = { path = "../.." }
 globset = "0.4"
 mimalloc = { workspace = true }
+parking_lot = { workspace = true }
 # `mi_collect`, which the language server calls to give freed pages back
 # once it drops memos (ADR-0871).
 libmimalloc-sys = { version = "0.1.49", default-features = false, features = ["extended"] }
 rowan = "0.17"
 rustc-hash = { workspace = true }
+salsa = "0.28"
 serde = { version = "1", features = ["derive"] }
 similar = "3"
 serde_json = { workspace = true }
@@ -62,8 +64,6 @@ rustix = { version = "1", features = ["process"] }
 windows-sys = { version = "0.61", features = ["Win32_System_Console", "Win32_System_Threading"] }
 
 [dev-dependencies]
-parking_lot = { workspace = true }
-salsa = "0.28"
 tempfile = "3"
 zip = { workspace = true }
 

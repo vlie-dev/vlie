@@ -6,13 +6,17 @@ revised: 2026-12-24
 states:
   [
     REQ-0722,
+    REQ-0664,
+    REQ-0760,
     REQ-0761,
     REQ-0762,
     REQ-0763,
+    REQ-0766,
     REQ-0768,
     REQ-0769,
     REQ-0770,
     REQ-0771,
+    REQ-0792,
   ]
 ---
 
@@ -36,14 +40,18 @@ commands themselves and the client's other duties are in
 [SPC-0750](SPC-0750-cli-command-surface.md). The language server is in
 [SPC-0260](SPC-0260-lsp-server.md).
 
-The daemon holds no analysis between calls. A command starts from the
-state a run without the daemon starts from.
+The daemon retains a `WorkspaceSession` for each canonical workspace
+root it checks. Each session has its own Salsa database, VFS, project
+model, configuration, trust state, source watcher, and workspace store
+handle. Sessions share the process-wide immutable JDK and archive
+caches.
 
 ## Which commands use the daemon
 
-`vlie check`, `fmt`, `sync`, `trust`, and `lsp` go through the daemon.
-Help, `version`, `lsp --settings-schema`, `init`, `doctor`, `mcp`,
-`bench`, and usage errors neither use nor start one.
+`vlie check`, `fmt`, `sync`, `trust`, `lsp`, and the hidden
+`bench query` go through the daemon. Help, `version`,
+`lsp --settings-schema`, `init`, `doctor`, `mcp`, `bench workspace`, and
+usage errors neither use nor start one.
 
 A caller opts out in any of three ways, and the command then runs as
 `vlied --oneshot` and starts no daemon (`REQ-0762`):
@@ -180,9 +188,9 @@ needn't be Unicode.
   and with `STATUS_CONTROL_C_EXIT` on Windows. A second Ctrl+C ends the
   client at once, and so do five seconds without an end, except for a
   watch.
-- **A lost client.** When the connection ends, the daemon ends the call:
-  it sends the worker `SIGTERM`, or an interrupt on Windows, and kills
-  it after five seconds.
+- **A lost client.** When the connection ends, the daemon signals the
+  in-process call to stop or sends the worker `SIGTERM`, or an interrupt
+  on Windows, and kills the worker after five seconds.
 - **A closed output stream.** On Unix the client ends by `SIGPIPE` when
   standard output or standard error is closed, as a process that leaves
   the signal alone does. Any other failed write to standard output is
@@ -192,14 +200,52 @@ needn't be Unicode.
 
 ### Commands
 
-The daemon runs each command in a process of its own, a worker: the
-engine beside the client, started as `vlied --oneshot` with the client's
-arguments, working directory, environment, and umask. The environment,
-the working directory, signals, and the caches in memory all belong to a
-process, so concurrent calls don't affect each other, and a call answers
-as a run without the daemon does (`REQ-0722`). A client from another
-copy of the build gets its own engine (`REQ-0768`). Resource limits and
-scheduling priority are the daemon's, not the client's.
+`DaemonHost` owns the session map. A finite `check` or `bench query`
+whose launch matches the daemon takes a session for its canonical root.
+Its analysis thread locks only that root's session, so calls for
+distinct roots run concurrently with separate Salsa revisions. The
+command resolves paths from the client's working directory, writes to
+its own streams, and runs the same check or query body as
+`vlied --oneshot`, which creates a throwaway workspace session. A check
+that needs a build invocation, a watch, a CST dump, a process-wide
+instrumentation run, and the remaining commands run in worker processes.
+A launch mismatch also uses a worker with the client's engine,
+environment, directory and umask (`REQ-0768`). Resource limits and
+scheduling priority are the daemon's.
+
+A session reuses valid Salsa inputs and memos until the daemon ends.
+Before a warm call it verifies every known file using the VFS scanner's
+stamp and decoded-content comparison and applies validated disk changes.
+The scanner walks source names using the roots and filters discovery
+recorded, checking omitted copies against their recorded content
+identities. The session runs full discovery when membership or content
+changes, reusing validated VFS hashes during copy detection (`SPC-0140`,
+`REQ-0766`). Changes to the project model, source-root location,
+captured compilation record, configuration, trust, classpath content
+fingerprints, or extension lock invalidate the bootstrap. Classpath
+fingerprints include directories of classes, archives (even replacements
+with equal size and modification time), processor paths, captured
+generated classes, and missing entries that may arrive later. The
+session keeps the fingerprints the bootstrap used before reading class
+metadata. `--jobs` selects the worker count and memo capacities for each
+call, and `--min-severity` updates the diagnostics configuration input.
+Neither discards the session. The extension loader checks trust before
+each warm call, rereads permitted manifests, entry scripts and their
+configuration files, and updates only changed inputs (`REQ-0664`,
+`REQ-0792`, `SPC-0330`). The native watcher can drop events or fail to
+start without invalidating the synchronous freshness check.
+
+The call boundary catches unwinds under the session lock, discards the
+affected workspace's state and reports exit `2` for an internal failure.
+An interrupted call waiting for the root's lock stops waiting without
+altering the running session. An active check has its own stop flag and
+Salsa cancellation tokens for its bootstrap database, cloned worker
+handles, and any database rebuilt between analysis waves. Bootstrap and
+analysis check for interruption between units of work. The boundary
+discards the interrupted session before releasing its lock and reports
+the interrupt to the client. The next call to a discarded root
+bootstraps it afresh. Other sessions continue using their own inputs and
+revision counters.
 
 The daemon passes a worker the client's umask (`--client-umask`),
 whether its standard output is a terminal (`--client-terminal`), and its
@@ -231,9 +277,9 @@ can name any. The daemon isn't in the client's working directory, so a
 session whose environment leads there also runs elsewhere: one with a
 relative or empty entry in `PATH`, or a relative path in
 `GRADLE_USER_HOME`, `HOME`, `JAVA_HOME`, `KOTLIN_HOME`, `KOTLIN_STDLIB`,
-`TEMP`, `TMP`, `TMPDIR`, `USERPROFILE`, or `XDG_CONFIG_HOME`. Any
-session the daemon doesn't serve itself runs in a worker, as a command
-does.
+`TEMP`, `TMP`, `TMPDIR`, `USERPROFILE`, or `XDG_CONFIG_HOME`. A language
+server session with a mismatched launch runs in a worker, using the same
+launch rules as finite commands.
 
 A session's log lines go to its own client's standard error, and its
 events reach no other session

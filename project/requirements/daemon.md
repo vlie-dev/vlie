@@ -12,6 +12,7 @@ revised: 2026-12-24
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlied/src/workspace_session.rs]
 
 After a `.star` file, an extension manifest, or the extension lock file
 changes in a workspace, the next request the `vlied` daemon answers for
@@ -43,6 +44,11 @@ down the daemon cleanly without manually locating and killing processes.
 - revised: 2026-12-19
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-06
+- tests: [tests/it/daemon.rs, tests/it/daemon/ends.rs,
+  crates/vlied/src/daemon/host.rs,
+  crates/vlie-salsa/src/cancellation.rs,
+  crates/vlie-analysis/src/driver/longest_first.rs,
+  crates/vlie-stubs/src/queries.rs]
 
 Vlie MUST offer a multiplexed daemon (`vlied`) that keeps workspace
 analysis warm in memory across CLI, MCP, and script calls.
@@ -139,6 +145,7 @@ requests.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [tests/it/daemon.rs, crates/vlied/src/workspace_session.rs]
 
 A daemon's answer about a file no editor holds unsaved MUST reflect
 every change to it written to disk before the call was sent, including
@@ -277,6 +284,7 @@ to return inconsistent query results for the same workspace state.
 - status: approved
 - revised: 2026-12-19
 - verification: evaluation
+- tests: [crates/vlie-bench/src/bench/daemon.rs]
 
 On every project of the five-project probe set (`disruptor`, `hikaricp`,
 `vavr`, `jackson-databind`, and `pmd`), a call answered by a warm daemon

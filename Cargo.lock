@@ -3823,6 +3823,7 @@ dependencies = [
  "vlie-parser",
  "vlie-project",
  "vlie-salsa",
+ "vlie-service",
  "vlie-stubs",
  "vlied",
  "walkdir",

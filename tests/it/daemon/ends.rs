@@ -260,3 +260,98 @@ fn a_call_that_never_started_keeps_its_input() {
     assert!(home.log().contains("didn't start"), "{}", home.log());
     assert_eq!(home.answered(), 0, "{}", home.log());
 }
+
+/// Interrupt a finite retained check while it holds its workspace and another
+/// check queued for that same workspace. Neither may outlive its client, and
+/// a different workspace must keep answering with its warm database.
+#[test]
+fn an_interrupt_ends_running_and_queued_daemon_checks() {
+    use std::time::{Duration, Instant};
+    let (home, root, other) = (Home::new(), project(), project());
+    super::assert_checked(&super::check(home.vlie(), root.path()));
+    super::assert_checked(&super::check(home.vlie(), other.path()));
+    let mut running = interruptible(&mut home.vlie())
+        .args(["check", "--no-sync", "--session-probe", "wait"])
+        .arg(root.path())
+        .stderr(Stdio::piped())
+        .stdout(Stdio::null())
+        .spawn()
+        .unwrap();
+    let mut ready = Vec::new();
+    let stderr = running.stderr.as_mut().unwrap();
+    while !ready.ends_with(b"session probe entered\n") {
+        let mut byte = [0];
+        assert_eq!(stderr.read(&mut byte).unwrap(), 1, "check ended: {ready:?}");
+        ready.push(byte[0]);
+    }
+
+    let mut queued = interruptible(&mut home.vlie())
+        .args(["check", "--no-sync"])
+        .arg(root.path())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    eventually("the queued check reached the daemon", || {
+        home.answered() == 4
+    });
+    let elapsed = Instant::now();
+    interrupt(queued.id());
+    eventually("queued check ended", || {
+        queued.try_wait().unwrap().is_some()
+    });
+    assert_interrupted(queued.wait().unwrap(), "queued check");
+    assert!(
+        elapsed.elapsed() < Duration::from_secs(3),
+        "queued interrupt took {:?}",
+        elapsed.elapsed()
+    );
+    assert!(
+        running.try_wait().unwrap().is_none(),
+        "interrupt touched the running call"
+    );
+
+    let healthy = home
+        .vlie()
+        .args(["check", "--no-sync"])
+        .arg(other.path())
+        .output()
+        .unwrap();
+    assert_eq!(healthy.status.code(), Some(1));
+    assert!(
+        String::from_utf8_lossy(&healthy.stderr).contains("Warm run"),
+        "{healthy:?}"
+    );
+
+    let elapsed = Instant::now();
+    interrupt(running.id());
+    eventually("running check ended", || {
+        running.try_wait().unwrap().is_some()
+    });
+    assert_interrupted(running.wait().unwrap(), "running check");
+    assert!(
+        elapsed.elapsed() < Duration::from_secs(3),
+        "running interrupt took {:?}",
+        elapsed.elapsed()
+    );
+    for expected in ["Cold run", "Warm run"] {
+        let output = home
+            .vlie()
+            .args(["check", "--no-sync"])
+            .arg(root.path())
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(1), "{output:?}");
+        assert!(
+            String::from_utf8_lossy(&output.stderr).contains(expected),
+            "{output:?}"
+        );
+    }
+    home.only_daemon();
+    assert_eq!(
+        home.log()
+            .matches("this process runs a command call")
+            .count(),
+        7
+    );
+}
