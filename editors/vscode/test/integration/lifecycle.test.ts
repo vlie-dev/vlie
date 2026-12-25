@@ -88,12 +88,16 @@ describe("the server's lifecycle (ADR-0477)", () => {
   it("shows a sync failure and clears it after a successful sync (REQ-0901)", async () => {
     await open("SyncFailed.java");
     await until("the sync failure to appear", () => languageStatus?.text === "Vlie: Sync failed");
-    assert.equal(languageStatus?.detail, workspace.fsPath);
+    const extension = vscode.extensions.getExtension("vlie.vlie")!;
+    const { vlieVersion } = extension.packageJSON as { vlieVersion: string };
+    const description = `Vlie ${vlieVersion} (setting), local daemon`;
+    assert.equal(languageStatus?.detail, `${workspace.fsPath} — ${description}`);
     assert.equal(languageStatus?.severity, vscode.LanguageStatusSeverity.Error);
     assert.equal(languageStatus?.busy, false);
 
     await open("SyncRecovered.java");
     await until("the sync failure to clear", () => languageStatus?.text === "Vlie: Ready");
+    assert.equal(languageStatus?.detail, `The server is running — ${description}`);
   });
 
   it("doesn't restart a server that exited without shutdown, until asked (REQ-0928)", async () => {

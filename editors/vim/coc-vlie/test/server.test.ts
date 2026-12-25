@@ -12,7 +12,6 @@ import {
   archiveName,
   archivePlatform,
   cachedBinary,
-  differsInMajorOrMinor,
   installRelease,
   locateServer,
   missingServerMessage,
@@ -21,7 +20,6 @@ import {
   releaseUrl,
   serverEnv,
   verifyChecksum,
-  versionWarning,
 } from "../src/server.ts";
 
 const VERSION = "0.0.1";
@@ -45,6 +43,7 @@ function input(overrides: Partial<LookupInput> = {}): LookupInput {
     arch: "x64",
     libc: "glibc",
     envPath: "/usr/bin:/opt/bin",
+    trusted: true,
     ...overrides,
   };
 }
@@ -55,6 +54,18 @@ function effects(options: {
   files?: Record<string, Uint8Array | string>;
   engines?: string[];
 }): Effects & { downloads: string[]; probed: string[] } {
+  const output = (line: string) => {
+    const version = /^vlie (\S+)$/.exec(line.trim())?.[1];
+    return version
+      ? JSON.stringify({
+          name: "vlie",
+          version,
+          editor_protocol: 2,
+          editor_features: { protocol: 2 },
+          daemon_state: "none",
+        })
+      : line;
+  };
   const downloads: string[] = [];
   const probed: string[] = [];
   return {
@@ -63,12 +74,12 @@ function effects(options: {
     async probe(path) {
       probed.push(path);
       if (options.runs?.[path] !== undefined) {
-        return options.runs[path];
+        return output(options.runs[path]);
       }
       try {
         const content = await readFile(path, "utf8");
         const other = /^#!(vlie \S+)$/.exec(content)?.[1];
-        return content.startsWith("#!") ? `${other ?? `vlie ${VERSION}`}\n` : undefined;
+        return content.startsWith("#!") ? output(`${other ?? `vlie ${VERSION}`}\n`) : undefined;
       } catch {
         return undefined;
       }
@@ -142,7 +153,7 @@ describe("locateServer", () => {
   it("prefers the user's path over everything", async () => {
     const fx = effects({ runs: { "/mine/vlie": "vlie 1.1.0-beta\n" }, files: release() });
     const { found } = await locateServer(input({ setting: "/mine/vlie" }), fx);
-    expect(found).toEqual({ source: "setting", path: "/mine/vlie", version: "1.1.0-beta" });
+    expect(found).toMatchObject({ source: "setting", path: "/mine/vlie", version: "1.1.0-beta" });
     expect(fx.downloads).toEqual([]);
   });
 
@@ -157,7 +168,7 @@ describe("locateServer", () => {
     const fx = effects({ files: release() });
     const { found } = await locateServer(input(), fx);
     const cached = cachedBinary(storage, VERSION, "linux-x64-glibc");
-    expect(found).toEqual({ source: "release", path: cached, version: VERSION });
+    expect(found).toMatchObject({ source: "release", path: cached, version: VERSION });
     expect(fx.downloads).toEqual([
       releaseUrl(VERSION, ARCHIVE),
       releaseUrl(VERSION, `${ARCHIVE}.sha256`),
@@ -228,13 +239,94 @@ describe("locateServer", () => {
     expect(offline.downloads).toEqual([]);
   });
 
-  it("falls back to PATH when the release can't be fetched", async () => {
+  it("prefers PATH before downloading the release", async () => {
     const fx = effects({ runs: { "/opt/bin/vlie": `vlie ${VERSION}\n` } });
     const { found, tried } = await locateServer(input(), fx);
-    expect(found).toEqual({ source: "path", path: "/opt/bin/vlie", version: VERSION });
-    expect(tried.find((t) => t.source === "release")?.reason).toMatch(/404/);
+    expect(found).toMatchObject({ source: "path", path: "/opt/bin/vlie", version: VERSION });
+    expect(tried.some((t) => t.source === "release")).toBe(false);
   });
 
+  it("prefers a system candidate with an existing daemon", async () => {
+    const running = JSON.stringify({
+      name: "vlie",
+      version: "0.6.1",
+      editor_protocol: 2,
+      editor_features: { protocol: 2 },
+      daemon_state: "local",
+    });
+    const fx = effects({
+      runs: { "/usr/bin/vlie": `vlie ${VERSION}`, "/opt/bin/vlie": running },
+      files: release(),
+    });
+    const { found } = await locateServer(input(), fx);
+    expect(found?.path).toBe("/opt/bin/vlie");
+    expect(fx.downloads).toEqual([]);
+  });
+
+  it("skips incompatible system protocol and falls back to release", async () => {
+    const old = JSON.stringify({
+      name: "vlie",
+      version: "9.0.0",
+      editor_protocol: 1,
+      editor_features: { protocol: 1 },
+    });
+    const fx = effects({ runs: { "/usr/bin/vlie": old }, files: release() });
+    const result = await locateServer(input(), fx);
+    expect(result.found?.source).toBe("release");
+    expect(result.tried).toContainEqual({
+      source: "path",
+      path: "/usr/bin/vlie",
+      reason: "incompatible protocol 1",
+    });
+    const remote = await locateServer(input({ remote: "remote:123" }), fx);
+    expect(remote.found?.path).toBe("/usr/bin/vlie");
+  });
+
+  it("does not probe system candidates without trust or in bundled mode", async () => {
+    for (const options of [{ trusted: false }, { source: "bundled" as const }]) {
+      const fx = effects({ runs: { "/usr/bin/vlie": `vlie ${VERSION}` }, files: release() });
+      expect((await locateServer(input(options), fx)).found?.source).toBe("release");
+      expect(fx.probed).not.toContain("/usr/bin/vlie");
+    }
+    const fx = effects({ files: release() });
+    expect((await locateServer(input({ source: "system" }), fx)).found).toBeUndefined();
+    expect(fx.downloads).toEqual([]);
+  });
+
+  it.each([
+    ["mise", "mise.toml"],
+    ["aqua", "aqua.yaml"],
+  ])("prefers a %s project pin to a running system daemon", async (tool, file) => {
+    await writeFile(join(storage, file), "vlie");
+    const pin = join(storage, "vlie");
+    const running = JSON.stringify({
+      name: "vlie",
+      version: VERSION,
+      editor_protocol: 2,
+      editor_features: { protocol: 2 },
+      daemon_state: "local",
+    });
+    const fx = effects({
+      runs: { [pin]: `vlie ${VERSION}`, "/usr/bin/vlie": running },
+      files: release(),
+    });
+    fx.resolveTool = (name, root) =>
+      Promise.resolve(name === tool && root === storage ? pin : undefined);
+    expect((await locateServer(input({ root: storage }), fx)).found?.path).toBe(pin);
+    expect(fx.downloads).toEqual([]);
+  });
+  it("accepts remote state obtained from user configuration", async () => {
+    const remote = JSON.stringify({
+      name: "vlie",
+      version: VERSION,
+      editor_protocol: 1,
+      editor_features: { protocol: 1 },
+      daemon_state: "remote",
+    });
+    const fx = effects({ runs: { "/usr/bin/vlie": remote } });
+    expect((await locateServer(input(), fx)).found?.daemon).toBe("remote");
+    expect(fx.downloads).toEqual([]);
+  });
   it("never installs a release whose checksum differs", async () => {
     const files = release();
     files[releaseUrl(VERSION, `${ARCHIVE}.sha256`)] = `${"f".repeat(64)}  ${ARCHIVE}\n`;
@@ -265,7 +357,7 @@ describe("locateServer", () => {
 
     const first = effects({ files: release() });
     const { found } = await locateServer(input(), first);
-    expect(found).toEqual({ source: "release", path: cached, version: VERSION });
+    expect(found).toMatchObject({ source: "release", path: cached, version: VERSION });
     expect(first.downloads).toHaveLength(2);
     await expect(readFile(cached, "utf8")).resolves.toMatch(/^#!\/bin\/sh/);
 
@@ -278,14 +370,16 @@ describe("locateServer", () => {
     const fx = effects({ runs: { "/usr/bin/vlie": `vlie ${VERSION}\n` } });
     const { found, tried } = await locateServer(input({ platform: "freebsd" }), fx);
     expect(found?.source).toBe("path");
-    expect(tried[0]?.reason).toMatch(/no archive for freebsd x64/);
+    expect(tried.some((t) => t.source === "release")).toBe(false);
   });
 
   it("skips a binary that doesn't print its version line", async () => {
     const fx = effects({ runs: { "/usr/bin/vlie": "something else\n" } });
     const { found, tried } = await locateServer(input({ download: false }), fx);
     expect(found).toBeUndefined();
-    expect(tried.find((t) => t.path === "/usr/bin/vlie")?.reason).toMatch(/doesn't print/);
+    expect(tried.find((t) => t.path === "/usr/bin/vlie")?.reason).toMatch(
+      /invalid version inspection/,
+    );
   });
 
   it("finds nothing and lists every place searched", async () => {
@@ -310,35 +404,20 @@ describe("installRelease", () => {
 
   it("rejects a binary of another version and leaves nothing cached", async () => {
     const fx = effects({ files: release() });
-    fx.probe = () => Promise.resolve("vlie 0.0.2\n");
+    fx.probe = () =>
+      Promise.resolve(
+        JSON.stringify({
+          name: "vlie",
+          version: "0.0.2",
+          editor_protocol: 2,
+          editor_features: { protocol: 2 },
+        }),
+      );
     await expect(installRelease(storage, VERSION, "linux-x64-glibc", fx)).rejects.toThrow(
       /doesn't print/,
     );
     await expect(stat(cachedBinary(storage, VERSION, "linux-x64-glibc"))).rejects.toThrow();
     await expect(readdir(join(storage, "server", VERSION))).resolves.toEqual([]);
-  });
-});
-
-describe("version warning", () => {
-  it("compares only major and minor", () => {
-    expect(differsInMajorOrMinor("0.1.0-alpha", "0.1.1-alpha")).toBe(false);
-    expect(differsInMajorOrMinor("0.21.0-alpha", "0.22.0-beta")).toBe(true);
-    expect(differsInMajorOrMinor("0.2.1", "0.2.9")).toBe(false);
-    expect(differsInMajorOrMinor("0.2.1", "0.4.0")).toBe(true);
-    expect(differsInMajorOrMinor("junk", "0.2.1")).toBe(true);
-  });
-
-  it("warns for an unbundled server of another minor, and not for the release", () => {
-    const own = "0.2.0";
-    const preview = { source: "path", path: "/p" } as const;
-    expect(versionWarning(preview, "0.1.1-alpha", "0.1.0-alpha")).toBeUndefined();
-    const warning = versionWarning(preview, "0.22.0-beta", "0.21.0-alpha");
-    expect(warning).toContain("0.22.0-beta");
-    expect(warning).toContain("0.21.0-alpha");
-    expect(versionWarning({ source: "path", path: "/p" }, "0.4.0", own)).toMatch(/0\.4\.0/);
-    expect(versionWarning({ source: "setting", path: "/p" }, undefined, own)).toMatch(/none/);
-    expect(versionWarning({ source: "path", path: "/p" }, "0.2.5", own)).toBeUndefined();
-    expect(versionWarning({ source: "release", path: "/p" }, "0.4.0", own)).toBeUndefined();
   });
 });
 

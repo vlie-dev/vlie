@@ -22,9 +22,9 @@ local function source_buffer()
   end
 end
 
-local function binary(settings)
+local function binary(settings, root)
   local server = require('vlie.server')
-  local found = server.locate(server.configured(settings))
+  local found = server.for_root(root) or server.locate(server.configured(settings), root, settings)
   for _, tried in ipairs(server.tried) do
     -- A broken install is worth a line; a directory without `vlie` is not.
     if found and tried.reason ~= "doesn't exist" then
@@ -36,13 +36,7 @@ local function binary(settings)
     return nil
   end
   vim.health.ok(('server: %s (%s)'):format(found.path, found.source))
-  local own = require('vlie.version')
-  local warning = require('vlie.client').version_warning(found, found.version, own)
-  if warning then
-    vim.health.warn(warning)
-  else
-    vim.health.ok(('version %s matches the plugin %s'):format(found.version, own))
-  end
+  vim.health.ok(('version %s, %s'):format(found.version, server.description(found)))
   return found
 end
 
@@ -96,10 +90,7 @@ local function workspace_report(entry)
       { 'Run :Vlie trust' })
   end
   local running = vim.tbl_get(entry, 'running', 'version')
-  local own = require('vlie.version')
-  if running and running ~= own then
-    vim.health.warn(('its server reports version %s, the plugin is %s'):format(running, own))
-  end
+  if running then vim.health.info('running server version: ' .. running) end
   model(entry.root)
 end
 
@@ -131,7 +122,7 @@ function M.check()
   vim.health.start('Vlie')
   neovim()
   local entries = workspaces()
-  binary(entries[#entries].settings)
+  binary(entries[#entries].settings, entries[#entries].root)
   for _, entry in ipairs(entries) do
     workspace_report(entry)
   end

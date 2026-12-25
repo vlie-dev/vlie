@@ -103,6 +103,7 @@ local function drive(engine, child)
       end
     end
     vim.cmd('runtime plugin/vlie.lua')
+    require('vlie').setup({server = {path = assert(vim.env.VLIE_TEST_BINARY)}})
     vim.cmd('filetype plugin indent on')
   ]], H.root, paths)
   -- A message prompt (`-- More --`, hit-enter) would hold a request until a

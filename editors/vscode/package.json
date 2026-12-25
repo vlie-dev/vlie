@@ -97,7 +97,7 @@
           "vlie.server.path": {
             "type": "string",
             "default": "",
-            "description": "The `vlie` executable to start. It needs a sibling `vlied`. Empty uses the bundled pair, then searches `PATH` for `vlie`."
+            "description": "The `vlie` executable to start. It needs a sibling `vlied`. Empty prefers a compatible trusted system installation, then the bundled pair."
           },
           "vlie.server.env": {
             "type": "object",
@@ -126,6 +126,21 @@
             "type": "boolean",
             "default": true,
             "description": "Serve Kotlin files from the Vlie server. Off, Kotlin files keep their highlighting and stay in the server's model, so Java still resolves Kotlin."
+          },
+          "vlie.server.source": {
+            "type": "string",
+            "enum": [
+              "auto",
+              "system",
+              "bundled"
+            ],
+            "default": "auto",
+            "description": "Choose automatic discovery, system installations only, or the bundled pair."
+          },
+          "vlie.daemon.address": {
+            "type": "string",
+            "default": "",
+            "description": "Remote daemon address, overriding VLIE_DAEMON_ADDR when set."
           }
         }
       },
@@ -349,7 +364,9 @@
       "restrictedConfigurations": [
         "vlie.server.path",
         "vlie.server.env",
-        "vlie.sync"
+        "vlie.sync",
+        "vlie.server.source",
+        "vlie.daemon.address"
       ]
     }
   }

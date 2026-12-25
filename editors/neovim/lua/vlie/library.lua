@@ -36,6 +36,10 @@ local function client_for(buffer)
 end
 
 local function fill(buffer, client)
+  if not require('vlie.server').has(vim.tbl_get(client.server_capabilities or {}, 'experimental', 'vlie'), 'uriSchemes', 'vlie-lib') then
+    vim.notify('Vlie: this server does not offer library documents', vim.log.levels.WARN)
+    return false
+  end
   local name = vim.api.nvim_buf_get_name(buffer)
   local response, failure = client:request_sync('workspace/textDocumentContent',
     { uri = name }, 10000, buffer)

@@ -479,16 +479,24 @@ affected folders until they publish a model or leave the workspace.
   built from a checkout, and ALE linters. The extension downloads the
   matching pair.
 - [Zed](editors/zed/README.md) has a WebAssembly extension that starts
-  `vlie lsp` from a setting, the matching release, or `PATH`.
+  `vlie lsp` from a configured path or the matching release pair.
 - [Neovim](editors/neovim/README.md) 0.11 or later has a plugin for its
   built-in LSP client,
   [installed by hand](editors/neovim/README.md#install) from a release's
-  files. It finds a local `vlie`, or downloads the matching pair when
-  told to, and adds trust, sync, settings, read-only library sources and
-  `:checkhealth vlie`.
+  files. It resolves a compatible pair, or downloads the matching pair
+  when told to, and adds trust, sync, settings, read-only library
+  sources and `:checkhealth vlie`.
 - [Emacs](editors/emacs/README.md), [Helix](editors/helix/README.md),
   and [Sublime Text](editors/sublime/README.md) provide source
   integrations that use a local `vlie` binary.
+
+VS Code, coc-vlie, and Neovim prefer an explicit server path, followed
+by project pins and compatible system installations in trusted
+workspaces. The matching bundled or downloaded release is the fallback.
+Use `vlie.server.source` (or Neovim's `server.source`) to select `auto`,
+`system`, or `bundled`. Compatible system pairs with a running daemon
+receive preference. The editor guides describe trust configuration and
+how to display the running server's version, source, and daemon.
 
 ## Contributing
 

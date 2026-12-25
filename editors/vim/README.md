@@ -37,31 +37,39 @@ do.
 The extension starts the first usable pair it finds. Keep a matching
 `vlied` beside any `vlie` you install yourself.
 
-1. the `vlie.server.path` setting;
-2. the matching release pair in the cache or bundled with the extension.
-   If the bundle is absent, it downloads the matching archive from
-   GitHub. It verifies the SHA-256 checksum before installing either
-   archive;
-3. `vlie` on `PATH`.
+1. the user-level `vlie.server.path` setting;
+2. in trusted roots, mise or aqua project pins, then compatible system
+   pairs on PATH and known package-manager locations, with preference
+   for a running daemon;
+3. the matching release pair in the cache or bundled with the extension.
+   If absent, the extension downloads the exact-tag archive and verifies
+   its SHA-256 checksum.
+
+Set `vlie.server.trustedRoots` in user settings to the canonical
+workspace root paths where discovery is permitted. The server
+independently checks its trust list for build execution.
 
 ### Settings
 
 Set them in `:CocConfig`:
 
-| Setting                           | Default | Meaning                                                      |
-| --------------------------------- | ------- | ------------------------------------------------------------ |
-| `vlie.enable`                     | `true`  | Start the server for Java and Kotlin files.                  |
-| `vlie.server.path`                | `""`    | The `vlie` binary to start (user settings only).             |
-| `vlie.server.download`            | `true`  | Download the matching release if neither cached nor bundled. |
-| `vlie.server.env`                 | `{}`    | Environment for the server (user settings only).             |
-| `vlie.sync`                       | `"ask"` | Ask before a project sync, or run it `"automatic"`.          |
-| `vlie.formatOnSave`               | `false` | Format a document before saving it.                          |
-| `vlie.inlayHints.types`           | `true`  | Show inferred types.                                         |
-| `vlie.inlayHints.parameterNames`  | `true`  | Show parameter names before literal arguments.               |
-| `vlie.inlayHints.lambdaReceivers` | `true`  | Show what `this` is in a Kotlin lambda.                      |
-| `vlie.inlayHints.lambdaReturns`   | `true`  | Show which Kotlin lambda a result belongs to.                |
-| `vlie.captureBuildDiagnostics`    | `true`  | Capture the build's own javac diagnostics on a sync.         |
-| `vlie.telemetry`                  | `false` | Send telemetry events to the editor.                         |
+| Setting                           | Default  | Meaning                                                                        |
+| --------------------------------- | -------- | ------------------------------------------------------------------------------ |
+| `vlie.enable`                     | `true`   | Start the server for Java and Kotlin files.                                    |
+| `vlie.server.path`                | `""`     | The `vlie` binary to start (user settings only).                               |
+| `vlie.server.source`              | `"auto"` | `auto`, `system`, or `bundled` (user settings only).                           |
+| `vlie.server.trustedRoots`        | `[]`     | Canonical roots allowed to discover system installations (user settings only). |
+| `vlie.daemon.address`             | `""`     | Remote daemon address (user settings only).                                    |
+| `vlie.server.download`            | `true`   | Download the matching release if neither cached nor bundled.                   |
+| `vlie.server.env`                 | `{}`     | Environment for the server (user settings only).                               |
+| `vlie.sync`                       | `"ask"`  | Ask before a project sync, or run it `"automatic"`.                            |
+| `vlie.formatOnSave`               | `false`  | Format a document before saving it.                                            |
+| `vlie.inlayHints.types`           | `true`   | Show inferred types.                                                           |
+| `vlie.inlayHints.parameterNames`  | `true`   | Show parameter names before literal arguments.                                 |
+| `vlie.inlayHints.lambdaReceivers` | `true`   | Show what `this` is in a Kotlin lambda.                                        |
+| `vlie.inlayHints.lambdaReturns`   | `true`   | Show which Kotlin lambda a result belongs to.                                  |
+| `vlie.captureBuildDiagnostics`    | `true`   | Capture the build's own javac diagnostics on a sync.                           |
+| `vlie.telemetry`                  | `false`  | Send telemetry events to the editor.                                           |
 
 ### Semantic highlighting
 
@@ -79,13 +87,14 @@ ALE shows no semantic tokens.
 
 Run them with `:CocCommand`:
 
-| Command              | Effect                                 |
-| -------------------- | -------------------------------------- |
-| `vlie.sync`          | Sync the project model from the build. |
-| `vlie.restart`       | Re-index the workspace.                |
-| `vlie.restartServer` | Stop and start the server process.     |
-| `vlie.openBuildFile` | Open the folder's build file.          |
-| `vlie.showOutput`    | Show the server's log.                 |
+| Command              | Effect                                   |
+| -------------------- | ---------------------------------------- |
+| `vlie.sync`          | Sync the project model from the build.   |
+| `vlie.restart`       | Re-index the workspace.                  |
+| `vlie.restartServer` | Stop and start the server process.       |
+| `vlie.openBuildFile` | Open the folder's build file.            |
+| `vlie.showOutput`    | Show the server's log.                   |
+| `vlie.info`          | Show server version, source, and daemon. |
 
 Reference code lenses open their results in coc.nvim's list.
 

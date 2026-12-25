@@ -7,25 +7,28 @@ needs `rustup target add wasm32-wasip2`.
 
 ## Finding the server
 
-The extension takes the first of these that exists:
+The extension uses the explicitly configured `lsp.vlie.binary.path`,
+which Zed launches directly with `lsp.vlie.binary.arguments` (set this
+to `["lsp"]`), or downloads a matching release pair from the GitHub
+release tagged `v<version>` for the extension's version. The pair is
+cached in the extension's working directory. Remote hosts get the
+archive for their platform. Linux hosts get the statically linked `musl`
+build.
 
-1. `lsp.vlie.binary.path` in Zed's settings. Zed runs that binary
-   itself, with only the `lsp.vlie.binary.arguments` you give it, so set
-   `"arguments": ["lsp"]` with the path: without it Zed runs a bare
-   `vlie`, which prints its version and exits.
-2. The server of the GitHub release tagged `v<version>`, with
-   `<version>` the extension's own, downloaded for the host's platform
-   (never the latest release). Remote hosts get the archive for the
-   remote platform.
-3. `vlie` on `PATH`.
+Zed requires the `download_file` capability in
+`granted_extension_capabilities`. Its extension interface supplies no
+workspace-trust decision or initialize response, and the API supports
+older hosts predating worktree trust, so the extension uses its own
+matching release for automatic discovery. To use a system pair, check
+`vlie version --json` in a trusted terminal for editor protocol 3 and an
+existing daemon, then configure its absolute path. The download relies
+on HTTPS and the exact release tag because Zed's extraction API does not
+hand the archive to the extension for checksum verification.
 
-Zed downloads only when you grant the `download_file` capability, in
-`granted_extension_capabilities`. Without it, the extension skips the
-download and uses `PATH`. Linux hosts get the statically linked `musl`
-build. The download is not checked against its `.sha256` file, because
-Zed unpacks the archive without handing it to the extension. A `vlie` on
-`PATH` can be any version, and the extension does not warn when it
-differs from its own.
+`lsp.vlie.settings.vlie.server.source` accepts `auto` and `bundled` for
+matching-release discovery. `system` requires an explicitly configured
+binary path and refuses downloads. Set `VLIE_DAEMON_ADDR` in
+`lsp.vlie.binary.env` to choose a remote daemon.
 
 ## Settings
 

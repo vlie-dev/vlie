@@ -4,6 +4,7 @@
 -- Trust, the sync refusal and the first-sync explanation (REQ-0756, REQ-0921).
 local H = dofile(vim.env.VLIE_TEST_ROOT .. '/test/helper.lua')
 H.load()
+require('vlie').setup({server = {path = assert(H.binary)}})
 
 local POM = [[
 <project xmlns="http://maven.apache.org/POM/4.0.0">

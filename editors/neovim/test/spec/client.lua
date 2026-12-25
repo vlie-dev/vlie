@@ -4,6 +4,7 @@
 -- The client against a real `vlie lsp`, on a project without a build.
 local H = dofile(vim.env.VLIE_TEST_ROOT .. '/test/helper.lua')
 H.load()
+require('vlie').setup({server = {path = assert(H.binary)}})
 
 local statuses = {}
 vim.api.nvim_create_autocmd('User', {
@@ -38,7 +39,7 @@ H.case('the server starts at the root and reports the plugin version', function(
   client, buffer = H.open(app)
   H.eq(client.root_dir or client.config.root_dir, repo, 'root')
   H.eq(client.server_info.version, require('vlie.version'))
-  H.eq(require('vlie.server').current.source, 'path')
+  H.eq(require('vlie.server').current.source, 'setting')
   assert(vim.lsp.inlay_hint.is_enabled({ bufnr = buffer }), 'inlay hints are off')
   H.eq(H.noted('Vlie ' .. require('vlie.version') .. ' started'), nil, 'version warning')
 end)
@@ -138,7 +139,7 @@ end)
 
 H.case(':Vlie info, settings and log', function()
   local info = table.concat(require('vlie.commands').info_lines(), '\n')
-  for _, part in ipairs({ 'Server: ', '(path)', 'Running: ' .. require('vlie.version'),
+  for _, part in ipairs({ 'Server: ', '(setting)', 'Running: ' .. require('vlie.version'),
       'Root: ' .. repo, 'Trust: not trusted' }) do
     assert(info:find(part, 1, true), part .. ' is missing from ' .. info)
   end
@@ -159,7 +160,7 @@ H.case(':checkhealth vlie reports the binary, version, trust, model and parsers'
     report = table.concat(vim.api.nvim_buf_get_lines(0, 0, -1, false), '\n')
     return report:find('Vlie Tree-sitter', 1, true) ~= nil and report:find('vlie_java', 1, true) ~= nil
   end, 60)
-  for _, part in ipairs({ 'server: ', '(path)', 'matches the plugin', 'is not trusted',
+  for _, part in ipairs({ 'server: ', '(setting)', 'version ' .. require('vlie.version'), 'is not trusted',
       'project model: none', 'vlie_java' }) do
     assert(report:find(part, 1, true), part .. ' is missing from ' .. report)
   end
@@ -202,17 +203,16 @@ H.case(':Vlie restart starts a new server and reattaches', function()
   assert(client.id ~= old, 'the client was not replaced')
 end)
 
-H.case('a server of another minor version warns once, and the switches apply', function()
+H.case('a server of another compatible release starts silently, and the switches apply', function()
   package.loaded['vlie.version'] = '9.9.9'
   require('vlie.config').set({ semantic_tokens = false, inlay_hints = false })
   vim.cmd('Vlie restart')
   client, buffer = H.open(app)
-  H.wait('the warning', function() return H.noted('reports version') end, 10)
   H.eq(client.server_capabilities.semanticTokensProvider, nil)
   vim.cmd('Vlie restart')
   client = H.open(app)
   local warnings = vim.tbl_filter(function(n) return n.message:find('reports version') end, H.notes)
-  H.eq(#warnings, 1, 'warnings')
+  H.eq(#warnings, 0, 'compatible version warnings')
 end)
 
 H.run()

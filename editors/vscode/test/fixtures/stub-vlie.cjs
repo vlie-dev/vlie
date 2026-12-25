@@ -5,10 +5,33 @@
 const { appendFileSync, existsSync, readFileSync } = require("node:fs");
 const { vlieVersion } = require("../../package.json");
 
+const features = {
+  protocol: 2,
+  requests: ["vlie/syntaxTree", "vlie/itemTree", "vlie/metrics"],
+  notifications: ["vlie/syncStatus"],
+  commands: [
+    "vlie.sync",
+    "vlie.restart",
+    "vlie.showReferences",
+    "vlie.openBuildFile",
+    "vlie.explainActionKind",
+    "vlie.applyCodeAction",
+  ],
+  settings: Object.keys(require("../../schema/settings.schema.json").properties),
+  initializationOptions: ["trusted", "telemetry"],
+  uriSchemes: ["vlie-lib"],
+};
 if (process.argv[2] === "version") {
   const output =
     process.argv[3] === "--json"
-      ? JSON.stringify({ version: vlieVersion, build_id: "fixture-build" })
+      ? JSON.stringify({
+          name: "vlie",
+          version: vlieVersion,
+          build_id: "fixture-build",
+          editor_protocol: 2,
+          editor_features: features,
+          daemon_state: "none",
+        })
       : `vlie ${vlieVersion}`;
   process.stdout.write(output + "\n");
   process.exit(0);
@@ -37,7 +60,7 @@ connection.onInitialize((params) => {
         moreTriggerCharacter: ["}"],
       },
       workspace: { textDocumentContent: { schemes: ["vlie-lib"] } },
-      experimental: { vlie: { notifications: ["vlie/syncStatus"] } },
+      experimental: { vlie: features },
       executeCommandProvider: {
         commands: [
           "vlie.sync",
@@ -50,7 +73,6 @@ connection.onInitialize((params) => {
       },
     },
     serverInfo: { name: "vlie", version: vlieVersion },
-    experimental: { vlie: { requests: ["vlie/syntaxTree", "vlie/itemTree", "vlie/metrics"] } },
   };
 });
 // While the file `<log>.hang-shutdown` exists, `shutdown` never answers, as a

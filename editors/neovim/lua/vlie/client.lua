@@ -6,20 +6,11 @@ local config = require('vlie.config')
 
 local M = {}
 
-local warned_version = false
 local reported = {}
 
-local function major_minor(version)
-  return version and version:match('^v?(%d+%.%d+)%.')
-end
-
---- The warning for a server whose major or minor version differs from the
---- plugin's, or nothing.
-function M.version_warning(server, reported_version, own)
-  if reported_version and major_minor(reported_version) == major_minor(own) then return nil end
-  return ('Vlie %s started the server at %s, which reports version %s. Their major or minor '
-    .. 'versions differ, so some features can behave differently.')
-    :format(own, server.path, reported_version or 'none')
+local function supports(client, list, name)
+  local features = vim.tbl_get(client.server_capabilities or {}, 'experimental', 'vlie')
+  return require('vlie.server').has(features, list, name)
 end
 
 local function is_sync_prompt(params)
@@ -66,8 +57,10 @@ local function configuration(err, params, ctx)
     if item.section == 'vlie' then
       local root = item.scopeUri and vim.uri_to_fname(item.scopeUri) or root_of(client)
       local section = require('vlie.settings').sanitize({ vlie = answers[i] }).vlie
-      answers[i] = require('vlie.settings').gate(section,
+      local gated = require('vlie.settings').gate(section,
         trust.state(root, client.settings) == true, trust.explained(root))
+      answers[i] = require('vlie.server').settings(gated,
+        vim.tbl_get(client.server_capabilities or {}, 'experimental', 'vlie'))
     end
   end
   return answers
@@ -82,11 +75,14 @@ local function handlers()
       return vim.lsp.handlers['$/progress'](err, params, ctx)
     end,
     ['vlie/syncStatus'] = function(_, params, ctx)
-      require('vlie.progress').sync_status(ctx.client_id, params)
+      local client = vim.lsp.get_client_by_id(ctx.client_id)
+      if client and supports(client, 'notifications', 'vlie/syncStatus') then
+        require('vlie.progress').sync_status(ctx.client_id, params)
+      end
     end,
     ['workspace/textDocumentContent/refresh'] = function(_, params, ctx)
       local client = vim.lsp.get_client_by_id(ctx.client_id)
-      if client then
+      if client and supports(client, 'uriSchemes', 'vlie-lib') then
         vim.schedule(function() require('vlie.library').refresh(client, params.uri) end)
       end
       return vim.NIL
@@ -97,7 +93,7 @@ end
 local function show_references(command, ctx)
   local client = vim.lsp.get_client_by_id(ctx.client_id)
   local locations = command.arguments and command.arguments[3]
-  if not client or type(locations) ~= 'table' or #locations == 0 then return end
+  if not client or not supports(client, 'commands', 'vlie.showReferences') or type(locations) ~= 'table' or #locations == 0 then return end
   local items = vim.lsp.util.locations_to_items(locations, client.offset_encoding)
   vim.fn.setqflist({}, ' ', { title = command.title, items = items })
   vim.cmd('copen')
@@ -139,14 +135,38 @@ end
 local function on_init(client, result)
   local options = config.get()
   if not options.semantic_tokens then client.server_capabilities.semanticTokensProvider = nil end
-  local server = require('vlie.server').current
-  if server and not warned_version then
-    local message = M.version_warning(server, vim.tbl_get(result, 'serverInfo', 'version'),
-      require('vlie.version'))
-    if message then
-      warned_version = true
-      vim.notify(message, vim.log.levels.WARN)
+  local servers = require('vlie.server')
+  local server = client.config._vlie_server or servers.for_root(root_of(client))
+  local features = vim.tbl_get(result, 'capabilities', 'experimental', 'vlie') or {}
+  if not servers.compatible(features.protocol) then
+    local message = ('Vlie at %s reported incompatible protocol %s'):format(
+      server and server.path or 'unknown path', tostring(features.protocol))
+    if server and not server.remote and server.source ~= 'download' and servers.source(client.config.settings) == 'auto' then
+      servers.warn(message)
+      local replacement = vim.deepcopy(client.config)
+      local buffers = vim.tbl_keys(client.attached_buffers)
+      client:stop()
+      vim.schedule(function()
+        servers.ensure(nil, function(found, report)
+          if not found then vim.notify(report, vim.log.levels.ERROR); return end
+          replacement._vlie_server = found
+          local id = vim.lsp.start(replacement, {attach = false, reuse_client = function() return false end})
+          for _, buffer in ipairs(buffers) do
+            if id and vim.api.nvim_buf_is_valid(buffer) then vim.lsp.buf_attach_client(buffer, id) end
+          end
+        end, replacement.root_dir, replacement.settings, true)
+      end)
+    else
+      vim.notify(message, vim.log.levels.ERROR)
+      client:stop()
     end
+    return
+  end
+  local commands = client.server_capabilities.executeCommandProvider
+  if commands then
+    commands.commands = vim.tbl_filter(function(command)
+      return not vim.startswith(command, 'vlie.') or servers.has(features, 'commands', command)
+    end, commands.commands)
   end
 end
 
@@ -176,12 +196,18 @@ local function before_init(params, client_config)
   if not (diagnostics and diagnostics.refreshSupport) and capabilities.textDocument then
     capabilities.textDocument.diagnostic = nil
   end
+  local servers = require('vlie.server')
+  local selected = client_config._vlie_server or servers.for_root(client_config.root_dir)
+  local features = selected and not selected.remote and selected.report.editor_features or {}
   local trusted = require('vlie.trust').state(client_config.root_dir, settings)
-  if trusted ~= nil then
-    params.initializationOptions = vim.tbl_extend('force',
-      type(params.initializationOptions) == 'table' and params.initializationOptions or {},
-      { trusted = trusted })
+  local initial = type(params.initializationOptions) == 'table' and params.initializationOptions or {}
+  if not servers.has(features, 'initializationOptions', 'telemetry') then initial.telemetry = nil end
+  -- A restrictive trust declaration prevents an untrusted editor from enabling builds.
+  initial.trusted = nil
+  if trusted == false or trusted == true and servers.has(features, 'initializationOptions', 'trusted') then
+    initial.trusted = trusted
   end
+  params.initializationOptions = initial
 end
 
 local function root_dir(buffer, on_dir)
@@ -193,21 +219,28 @@ local function root_dir(buffer, on_dir)
   local language = vim.bo[buffer].filetype
   if vim.tbl_get(settings, 'vlie', language, 'enabled') == false then return end
   local server = require('vlie.server')
+  local root = require('vlie.root').find(name)
+  for _, running in ipairs(vim.lsp.get_clients({name = 'vlie'})) do
+    if root_of(running) == root then return on_dir(root) end
+  end
   server.ensure(server.configured(settings), function(found, report)
     if found then
-      on_dir(require('vlie.root').find(name))
+      on_dir(root)
     elseif not reported.server then
       reported.server = true
       vim.notify(report, vim.log.levels.ERROR)
     end
-  end)
+  end, root, settings)
 end
 
 local function cmd(dispatchers, client_config)
   local server = require('vlie.server')
   local settings = (client_config or {}).settings
-  local found = server.current or server.locate(server.configured(settings))
+  local root = client_config and client_config.root_dir
+  local found = client_config and client_config._vlie_server or server.for_root(root)
+    or server.locate(server.configured(settings), root, settings)
   if not found then error(server.report(), 0) end
+  if client_config then client_config._vlie_server = found end
   return vim.lsp.rpc.start({ found.path, 'lsp' }, dispatchers, {
     cwd = client_config and client_config.root_dir or nil,
     env = server.env(settings),

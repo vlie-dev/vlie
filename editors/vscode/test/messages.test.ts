@@ -16,7 +16,7 @@ describe("the missing-binary error (REQ-0927)", () => {
     );
     expect(message).toContain("/opt/vlie");
     expect(message).toContain("/ext/server/vlie");
-    expect(message).toContain("`vlie` on PATH");
+    expect(message).toContain("path: /usr/bin/vlie");
     expect(message).toContain(releaseUrl("0.2.0"));
   });
 
@@ -25,7 +25,7 @@ describe("the missing-binary error (REQ-0927)", () => {
       [{ source: "path", path: "/usr/bin/vlie", reason: "has no sibling engine" }],
       "0.2.0",
     );
-    expect(message).toContain("`vlie` on PATH (a client is missing its sibling `vlied`)");
+    expect(message).toContain("path: /usr/bin/vlie (has no sibling engine)");
     expect(message).not.toContain("doesn't print");
   });
 
@@ -37,9 +37,9 @@ describe("the missing-binary error (REQ-0927)", () => {
       ],
       "0.2.0",
     );
-    expect(message).toContain("missing its sibling `vlied`");
+    expect(message).toContain("has no sibling engine");
     expect(message).toContain("doesn't print `vlie <version>`");
-    expect(message.match(/`vlie` on PATH/g)).toHaveLength(1);
+    expect(message).toContain("path: /usr/local/bin/vlie");
   });
 
   it("links the release tagged with the extension's own version", () => {
@@ -73,10 +73,9 @@ describe("the missing-binary error with a long PATH (BUG-0861, REQ-0927)", () =>
     expect(message).toContain("/ext/server/vlie");
   });
 
-  it("names vlie on PATH once and lists none of its directories", () => {
-    expect(message).toContain("`vlie` on PATH");
-    expect(message).not.toContain("/dir0/vlie");
-    expect(message).not.toContain("/dir59/vlie");
+  it("lists every searched PATH directory", () => {
+    expect(message).toContain("/dir0/vlie");
+    expect(message).toContain("/dir59/vlie");
   });
 
   it("keeps the release page and the path setting hint", () => {

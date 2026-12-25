@@ -218,13 +218,31 @@ checksum breaks installation on that platform.
 - status: approved
 - revised: 2026-12-25
 - verification: behavioural
+- tests: [editors/vscode/test/version.test.ts,
+  editors/vscode/test/server.test.ts,
+  editors/vscode/test/activation.test.ts,
+  editors/vim/coc-vlie/test/client.test.ts,
+  editors/vim/coc-vlie/test/protocol.test.ts,
+  editors/vim/coc-vlie/test/server.test.ts,
+  editors/vim/coc-vlie/test/lookup.test.ts,
+  editors/vscode/test/lookup.test.ts, editors/neovim/test/spec/unit.lua,
+  editors/neovim/test/spec/client.lua]
 
 An editor plugin MUST declare an inclusive `minProtocol` through
 `maxProtocol` range of supported Vlie client protocol versions. A server
 is compatible when its declared protocol lies within that range. The
 plugin MUST enable only the custom features the server advertises and
 MUST treat an absent or out-of-range protocol as incompatible. A remote
-server's `initialize` result is authoritative.
+server's `initialize` result is authoritative. An incompatible system
+candidate MUST be skipped with a notice and the matching bundled or
+downloaded pair used where allowed by the source setting.
+
+An editor plugin MUST prefer an explicit configured path, then trusted
+project pins and compatible system pairs, then the matching release.
+System discovery MUST prefer an already-running compatible daemon and
+MUST be disabled for untrusted workspaces. Users MUST be able to select
+`auto`, `system`, or `bundled` and see the running version, source, and
+daemon.
 
 ## REQ-9970
 

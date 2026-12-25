@@ -12,67 +12,122 @@ const input = {
   extensionPath: "/ext",
   envPath: "/usr/bin",
   platform: "linux" as const,
+  trusted: true,
 };
 
-describe("the binary check (REQ-0927)", () => {
-  it("takes the first candidate whose `vlie version` prints `vlie <version>`", async () => {
-    const outputs: Record<string, string> = {
-      "/ext/server/vlie": "vlie 0.1.1-alpha\n",
-      "/usr/bin/vlie": "vlie 0.2.0\n",
-    };
+function report(protocol: unknown = 2, daemon = "none") {
+  return JSON.stringify({
+    name: "vlie",
+    version: "0.9.1",
+    editor_protocol: protocol,
+    editor_features: { protocol },
+    daemon_state: daemon,
+  });
+}
+
+describe("server resolution (REQ-9968)", () => {
+  const system = "/usr/bin/vlie";
+  const bundled = "/ext/server/vlie";
+  const run = (outputs: Record<string, string>) => (path: string) => Promise.resolve(outputs[path]);
+  const paired = () => Promise.resolve(true);
+
+  it("uses the configured compatible pair before the system", async () => {
     const result = await locateServer(
       input,
-      (path) => Promise.resolve(outputs[path]),
-      () => Promise.resolve(true),
+      run({ "/opt/vlie": report(), [system]: report(2, "local") }),
+      paired,
     );
-    expect(result.found).toEqual({
-      source: "bundled",
-      path: "/ext/server/vlie",
-      version: "0.1.1-alpha",
+    expect(result.found?.path).toBe("/opt/vlie");
+  });
+  it("prefers a running daemon among system candidates", async () => {
+    const result = await locateServer(
+      { ...input, envPath: "/first:/usr/bin" },
+      run({ "/first/vlie": report(), [system]: report(2, "local"), [bundled]: report() }),
+      paired,
+    );
+    expect(result.found?.path).toBe(system);
+  });
+  it("falls back to the bundle for incompatible protocol and reports the reason", async () => {
+    const result = await locateServer(
+      input,
+      run({ [system]: report(1), [bundled]: report() }),
+      paired,
+    );
+    expect(result.found?.path).toBe(bundled);
+    expect(result.tried).toContainEqual({
+      source: "path",
+      path: system,
+      reason: "incompatible protocol 1",
     });
-    expect(result.tried).toEqual([{ source: "setting", path: "/opt/vlie", reason: "doesn't run" }]);
   });
-
-  it("skips a file that runs but prints another line, and names why", async () => {
-    const outputs: Record<string, string> = {
-      "/opt/vlie": "vlie v0.0.1-alpha.0\n",
-      "/usr/bin/vlie": "vlie 0.2.0\n",
-    };
+  it("never probes a system binary in an untrusted workspace", async () => {
+    const probes: string[] = [];
     const result = await locateServer(
-      input,
-      (path) => Promise.resolve(outputs[path]),
-      () => Promise.resolve(true),
+      { ...input, trusted: false },
+      (path) => {
+        probes.push(path);
+        return Promise.resolve(report());
+      },
+      paired,
     );
-    expect(result.found?.path).toBe("/usr/bin/vlie");
-    expect(result.tried).toEqual([
-      { source: "setting", path: "/opt/vlie", reason: "doesn't print `vlie <version>`" },
-      { source: "bundled", path: "/ext/server/vlie", reason: "doesn't run" },
-    ]);
+    expect(result.found?.path).toBe("/opt/vlie");
+    expect(probes).toEqual(["/opt/vlie"]);
   });
-
-  it("rejects a lone client and accepts it when the sibling appears", async ({
-    onTestFinished,
-  }) => {
-    const dir = mkdtempSync(join(tmpdir(), "vlie-lookup-"));
-    onTestFinished(() => rmSync(dir, { recursive: true, force: true }));
-    const client = join(dir, "vlie");
+  it("accepts a mismatched local protocol when a remote daemon is configured", async () => {
+    const result = await locateServer(
+      { ...input, remote: "host:123" },
+      run({ [system]: report(1) }),
+      paired,
+    );
+    expect(result.found?.path).toBe(system);
+  });
+  it("uses remote state from the inspection even without an explicit address", async () => {
+    const result = await locateServer(input, run({ [system]: report(1, "remote") }), paired);
+    expect(result.found?.daemon).toBe("remote");
+  });
+  it.each([
+    ["mise", "mise.toml"],
+    ["aqua", "aqua.yaml"],
+  ])("prefers a %s project pin to a running system daemon", async (tool, file) => {
+    const root = mkdtempSync(join(tmpdir(), "vlie-pin-"));
+    onTestFinished(() => rmSync(root, { recursive: true, force: true }));
+    writeFileSync(join(root, file), "vlie");
+    const pin = join(root, "vlie");
+    const result = await locateServer(
+      { ...input, root },
+      run({ [pin]: report(), [system]: report(2, "local") }),
+      paired,
+      (name, cwd) => Promise.resolve(name === tool && cwd === root ? pin : undefined),
+    );
+    expect(result.found?.path).toBe(pin);
+  });
+  it("enforces source modes through resolution", async () => {
+    const outputs = run({ [system]: report(), [bundled]: report() });
+    expect((await locateServer({ ...input, source: "bundled" }, outputs, paired)).found?.path).toBe(
+      bundled,
+    );
+    expect(
+      (await locateServer({ ...input, source: "system" }, run({ [bundled]: report() }), paired))
+        .found,
+    ).toBeUndefined();
+  });
+  it("refuses an installation missing the sibling", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "vlie-lookup-"));
+    onTestFinished(() => rmSync(directory, { recursive: true, force: true }));
+    const client = join(directory, "vlie");
     writeFileSync(client, "");
-    const lookup = { ...input, setting: client, envPath: undefined };
-    const run = (path: string) => Promise.resolve(path === client ? "vlie 0.1.0" : undefined);
-
-    const lone = await locateServer(lookup, run);
+    const lookup = { ...input, setting: client, trusted: false };
+    const lone = await locateServer(lookup, run({ [client]: report() }));
     expect(lone.found).toBeUndefined();
     expect(lone.tried[0]?.reason).toBe("has no sibling engine");
-
-    writeFileSync(join(dir, "vlied"), "");
-    expect((await locateServer(lookup, run)).found?.path).toBe(client);
+    writeFileSync(join(directory, "vlied"), "");
+    expect((await locateServer(lookup, run({ [client]: report() }))).found?.path).toBe(client);
   });
-
   it.skipIf(process.platform === "win32").each([
     ["linux", "vlie", "vlied"],
     ["win32", "vlie.exe", "vlied.exe"],
   ] as const)(
-    "looks for the engine on the correct side of a %s client symlink",
+    "looks for the engine on the correct side of a %s symlink",
     async (platform, clientName, engineName) => {
       const directory = mkdtempSync(join(tmpdir(), "vlie-linked-client-"));
       onTestFinished(() => rmSync(directory, { recursive: true, force: true }));
@@ -82,28 +137,14 @@ describe("the binary check (REQ-0927)", () => {
       writeFileSync(join(installed, engineName), "");
       const link = join(directory, clientName);
       symlinkSync(join(installed, clientName), link);
-      const lookup = { ...input, platform, setting: link, envPath: undefined };
-      const run = (path: string) => Promise.resolve(path === link ? "vlie 0.1.0" : undefined);
-
+      const lookup = { ...input, platform, setting: link, trusted: false };
       if (platform === "win32") {
-        const result = await locateServer(lookup, run);
-        expect(result.found).toBeUndefined();
-        expect(result.tried[0]?.reason).toBe("has no sibling engine");
+        expect((await locateServer(lookup, run({ [link]: report() }))).found).toBeUndefined();
         writeFileSync(join(directory, engineName), "");
       }
-      expect((await locateServer(lookup, run)).found?.path).toBe(link);
+      expect((await locateServer(lookup, run({ [link]: report() }))).found?.path).toBe(link);
     },
   );
-
-  it("finds nothing and lists all three places when none runs", async () => {
-    const result = await locateServer(input, () => Promise.resolve(undefined));
-    expect(result.found).toBeUndefined();
-    expect(result.tried.map((t) => t.path)).toEqual([
-      "/opt/vlie",
-      "/ext/server/vlie",
-      "/usr/bin/vlie",
-    ]);
-  });
 });
 
 describe("the server environment (REQ-0909)", () => {

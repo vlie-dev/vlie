@@ -30,7 +30,6 @@ struct VlieExtension;
 /// Zed and the extension's working directory, as the resolver sees them.
 struct ZedHost<'a> {
     id: &'a LanguageServerId,
-    worktree: &'a Worktree,
 }
 
 impl resolve::Host for ZedHost<'_> {
@@ -61,10 +60,6 @@ impl resolve::Host for ZedHost<'_> {
         let _ = fs::remove_dir_all(path);
     }
 
-    fn which(&self, name: &str) -> Option<String> {
-        self.worktree.which(name)
-    }
-
     fn set_downloading(&mut self, downloading: bool) {
         let status = if downloading {
             LanguageServerInstallationStatus::Downloading
@@ -89,10 +84,10 @@ impl zed::Extension for VlieExtension {
     ) -> Result<Command> {
         let (os, arch) = zed::current_platform();
         let platform = release::platform_name(os.into(), arch.into());
-        let program = resolve::resolve(&mut ZedHost { id, worktree }, VERSION, platform)?;
-        let binary = LspSettings::for_worktree(SERVER_NAME, worktree)
-            .ok()
-            .and_then(|settings| settings.binary);
+        let user = LspSettings::for_worktree(SERVER_NAME, worktree).ok();
+        let mode = settings::source_mode(user.as_ref());
+        let program = resolve::resolve(&mut ZedHost { id }, VERSION, platform, mode)?;
+        let binary = user.and_then(|settings| settings.binary);
         Ok(settings::command(program, binary, worktree.shell_env()))
     }
 

@@ -2,58 +2,94 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { describe, expect, it } from "vitest";
-import { differsInMajorOrMinor, versionWarning } from "../src/version.ts";
+import {
+  advertisedSettings,
+  compatible,
+  featureLists,
+  Features,
+  filterCommands,
+  daemonAddress,
+  inspect,
+  serverDescription,
+} from "../src/protocol.ts";
 
-describe("the version comparison (REQ-0903)", () => {
-  it("ignores a patch difference", () => {
-    expect(differsInMajorOrMinor("0.1.0-alpha", "0.1.1-alpha")).toBe(false);
-    expect(differsInMajorOrMinor("0.21.0-alpha", "0.22.0-beta")).toBe(true);
-    expect(differsInMajorOrMinor("0.2.1", "0.2.7")).toBe(false);
+describe("client protocol negotiation (REQ-9968)", () => {
+  it("uses inclusive protocol boundaries independently of SemVer", () => {
+    expect([1, 2, 3, 4, 5].map((p) => compatible(p, 2, 4))).toEqual([
+      false,
+      true,
+      true,
+      true,
+      false,
+    ]);
+    const report = inspect(
+      JSON.stringify({
+        name: "vlie",
+        version: "9.0.0",
+        editor_protocol: 2,
+        editor_features: { protocol: 2 },
+      }),
+    );
+    expect(compatible(report?.protocol)).toBe(true);
+    expect(compatible(3)).toBe(true);
   });
 
-  it("finds a minor difference", () => {
-    expect(differsInMajorOrMinor("0.2.1", "0.3.1")).toBe(true);
+  it.each([undefined, null, "2", 2.5, 0, 1, 4])(
+    "rejects malformed or unsupported protocol %s",
+    (value) => {
+      expect(compatible(value)).toBe(false);
+    },
+  );
+
+  it.each(featureLists)("only enables advertised names in %s", (list) => {
+    const features = new Features({ protocol: 2, [list]: ["available"] });
+    expect(features.has(list, "available")).toBe(true);
+    expect(features.has(list, "absent")).toBe(false);
+    expect(new Features({ protocol: 2 }).has(list, "available")).toBe(false);
   });
 
-  it("finds a major difference", () => {
-    expect(differsInMajorOrMinor("1.2.1", "0.2.1")).toBe(true);
+  it("filters settings individually and leaves absent lists empty", () => {
+    const value = {
+      sync: "automatic",
+      telemetry: true,
+      inlayHints: { types: true, parameterNames: false },
+    };
+    const features = new Features({ protocol: 2, settings: ["vlie.inlayHints.types"] });
+    expect(advertisedSettings(value, features)).toEqual({ inlayHints: { types: true } });
+    expect(advertisedSettings(value, new Features({ protocol: 2 }))).toEqual({});
   });
 
-  it("treats a version it can't read as different", () => {
-    expect(differsInMajorOrMinor("0.2.1", "nightly")).toBe(true);
+  it("reads the remote initialize protocol rather than the proxy version", () => {
+    const result = Features.initialize({
+      capabilities: { experimental: { vlie: { protocol: 2 } } },
+      serverInfo: { version: "99.0.0" },
+    });
+    expect(compatible(result.protocol)).toBe(true);
+    expect(compatible(Features.initialize({}).protocol)).toBe(false);
+  });
+
+  it("shows source, running version and daemon", () => {
+    expect(serverDescription("0.6.1", "Homebrew", "local")).toBe(
+      "Vlie 0.6.1 (Homebrew), shared daemon",
+    );
+    expect(serverDescription("0.6.1", "path", "none", "host:123")).toContain(
+      "remote daemon at host:123",
+    );
   });
 });
 
-describe("the version warning (REQ-0903)", () => {
-  const own = "0.2.1";
+it("reports remote daemon state without an explicit address and ignores blank settings", () => {
+  expect(serverDescription("1.0.0", "path", "remote")).toBe("Vlie 1.0.0 (path), remote daemon");
+  expect(daemonAddress("  ", " host:123 ")).toBe("host:123");
+  expect(daemonAddress("  ", "  ")).toBeUndefined();
+});
 
-  it("warns for a server found on PATH whose minor differs, naming both versions and the path", () => {
-    const message = versionWarning({ source: "path", path: "/usr/bin/vlie" }, "0.3.0", own);
-    expect(message).toContain("0.3.0");
-    expect(message).toContain("0.2.1");
-    expect(message).toContain("/usr/bin/vlie");
-  });
-
-  it("warns for a server from the path setting whose major differs", () => {
-    const preview = { source: "path", path: "/p" } as const;
-    expect(versionWarning(preview, "0.1.1-alpha", "0.1.0-alpha")).toBeUndefined();
-    const warning = versionWarning(preview, "0.22.0-beta", "0.21.0-alpha");
-    expect(warning).toContain("0.22.0-beta");
-    expect(warning).toContain("0.21.0-alpha");
-    expect(versionWarning({ source: "setting", path: "/opt/vlie" }, "1.2.1", own)).toBeDefined();
-  });
-
-  it("warns when the server reports no version", () => {
-    expect(versionWarning({ source: "path", path: "/usr/bin/vlie" }, undefined, own)).toBeDefined();
-  });
-
-  it("doesn't warn for a patch difference", () => {
-    expect(versionWarning({ source: "path", path: "/usr/bin/vlie" }, "0.2.9", own)).toBeUndefined();
-  });
-
-  it("doesn't warn for the bundled server", () => {
-    expect(
-      versionWarning({ source: "bundled", path: "/ext/server/vlie" }, "0.9.0", own),
-    ).toBeUndefined();
-  });
+it("removes unadvertised custom commands while preserving standard commands", () => {
+  const result = {
+    capabilities: {
+      executeCommandProvider: { commands: ["vlie.sync", "vlie.restart", "standard"] },
+    },
+  };
+  filterCommands(result, new Features({ protocol: 2, commands: ["vlie.sync"] }));
+  expect(result.capabilities.executeCommandProvider.commands).toEqual(["vlie.sync", "standard"]);
 });

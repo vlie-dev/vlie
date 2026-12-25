@@ -43,11 +43,12 @@ including any stage suffix.
   are `.vlie.toml`, `settings.gradle(.kts)`, `pom.xml`,
   `build.gradle(.kts)` and `.git`, so the server's root is the project
   and not Vim's working directory.
-- **Server lookup**: tries the user-level `vlie.server.path`, the
-  matching release, and `vlie` on `PATH` in order. A candidate must
-  print `vlie <version>` and have the sibling engine beside the client
-  as specified in `SPC-0880`. When no pair is accepted, coc-vlie reports
-  the searched locations and release page.
+- **Server lookup**: follows `SPC-0880`. The user-level configured path
+  comes first; trusted roots permit project pins and compatible system
+  pairs before the matching release. A candidate requires the sibling
+  engine and a compatible `version --json` inspection, except for remote
+  protocol negotiation. When no pair is accepted, coc-vlie reports the
+  searched locations and release page.
 - **Release installation**: the extension uses a working cache entry
   first. For a missing or incomplete cache entry, it selects the
   matching archive from the npm package or fetches that exact archive
@@ -56,19 +57,28 @@ including any stage suffix.
   client version, and renames the directory into storage keyed by
   version and platform. `vlie.server.download: false` disables the
   GitHub fetch and still allows installation from the bundled archive.
-- **Version mismatch**: a server from the setting or `PATH` whose major
-  or minor version differs from the extension's, or that reports none,
-  is warned about once per activation and keeps running.
+- **Protocol negotiation**: range 2–2. Incompatible candidates produce a
+  warning and resolution continues. The initialize feature lists control
+  custom commands and settings. `vlie.info` displays the running
+  version, source and daemon. An incompatible initialize protocol stops
+  the client and retries the release in auto mode for a local system
+  candidate; an incompatible remote initialize result reports an error.
 - **Settings**: `schema/settings.schema.json` records
   `vlie lsp --settings-schema`, and `package.json` declares exactly its
   keys plus the client's own `vlie.enable`, `vlie.server.path`,
-  `vlie.server.download` and `vlie.server.env`. Only the schema's keys
-  answer `workspace/configuration` and are sent on change. A wrong-typed
-  value is left out. `vlie.server.path` and `vlie.server.env` are read
-  from user settings only, and `vlie.sync: "automatic"` takes effect
-  only when the user settings set it.
-- **Trust**: the extension sends no `initializationOptions.trusted`, so
-  the server decides from the user's trust list (`SPC-0160`).
+  `vlie.server.download`, `vlie.server.env`, `vlie.server.source`,
+  `vlie.server.trustedRoots` and `vlie.daemon.address`. Only advertised
+  schema keys answer `workspace/configuration` and are sent on change. A
+  wrong-typed value is left out. `vlie.server.path` and
+  `vlie.server.env` are read from user settings only, as are source,
+  trusted roots and daemon address. `vlie.sync: "automatic"` takes
+  effect only when the user settings set it.
+- **Trust**: installation discovery requires every workspace root in the
+  user-only list `vlie.server.trustedRoots`. The extension validates
+  absolute string entries, resolves filesystem aliases, and compares
+  canonical roots. The extension sends no
+  `initializationOptions.trusted`, so the server decides from the user's
+  trust list (`SPC-0160`).
 - **Commands**: `vlie.showReferences` is handled in the client and opens
   coc.nvim's references list; malformed arguments open nothing.
   `vlie.sync` sends the current document's URI when the caller gives no

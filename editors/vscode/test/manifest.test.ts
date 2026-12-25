@@ -135,7 +135,13 @@ describe("Restricted Mode (REQ-0914)", () => {
     expect(manifest.capabilities.untrustedWorkspaces).toEqual({
       supported: "limited",
       description: expect.any(String) as string,
-      restrictedConfigurations: ["vlie.server.path", "vlie.server.env", "vlie.sync"],
+      restrictedConfigurations: [
+        "vlie.server.path",
+        "vlie.server.env",
+        "vlie.sync",
+        "vlie.server.source",
+        "vlie.daemon.address",
+      ],
     });
   });
 });

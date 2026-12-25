@@ -4,6 +4,7 @@
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import {
+  access,
   chmod,
   mkdir,
   mkdtemp,
@@ -16,6 +17,15 @@ import {
 } from "node:fs/promises";
 import { dirname, join, posix, win32 } from "node:path";
 import { promisify } from "node:util";
+import {
+  candidates,
+  projectCandidates,
+  systemCandidate,
+  type Source as CandidateSource,
+  type SourceMode,
+  type Which,
+} from "./lookup.ts";
+import { compatible, inspect, type Inspection } from "./protocol.ts";
 
 const execFileAsync = promisify(execFile);
 
@@ -23,7 +33,7 @@ const execFileAsync = promisify(execFile);
 export const REPOSITORY = "vlie-dev/vlie";
 
 /** Where a candidate `vlie` binary came from, which decides whether its version is checked. */
-export type Source = "setting" | "release" | "path";
+export type Source = Exclude<CandidateSource, "bundled"> | "release";
 
 /** A candidate that was skipped, and why. */
 export interface Tried {
@@ -33,10 +43,9 @@ export interface Tried {
 }
 
 /** A binary that printed `vlie <version>`. */
-export interface Found {
+export interface Found extends Inspection {
   source: Source;
   path: string;
-  version: string;
 }
 
 /** The C library a Linux build links, which picks the glibc or the musl archive. */
@@ -122,47 +131,64 @@ export function verifyChecksum(bytes: Uint8Array, sidecar: string, name: string)
   }
 }
 
-const VERSION_LINE =
-  /^vlie ((?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?)$/;
-
 /**
- * Runs `<path> version` and returns what it printed, or nothing when the file
+ * Runs `<path> version --json` and returns what it printed, or nothing when the file
  * doesn't run.
  */
-export async function probe(path: string): Promise<string | undefined> {
+export async function probe(path: string, env?: NodeJS.ProcessEnv): Promise<string | undefined> {
   try {
-    const { stdout } = await execFileAsync(path, ["version"], { timeout: 5_000 });
+    const { stdout } = await execFileAsync(path, ["version", "--json"], { timeout: 5_000, env });
     return stdout;
   } catch {
     return undefined;
   }
 }
 
-/** The version a `vlie version` output names, or nothing. */
+/** The version a `vlie version --json` output names, or nothing. */
 export function parseVersion(output: string | undefined): string | undefined {
-  return output === undefined ? undefined : VERSION_LINE.exec(output.trim())?.[1];
+  return inspect(output)?.version;
 }
 
-/** Unpacks the named files from an archive into a directory. */
+/** Find an archive utility in the operating system's own directories. */
+async function archiveUtility(name: string): Promise<string> {
+  const paths =
+    process.platform === "win32"
+      ? [join(process.env["SystemRoot"] ?? "C:\\Windows", "System32", `${name}.exe`)]
+      : [`/usr/bin/${name}`, `/bin/${name}`];
+  for (const path of paths) {
+    try {
+      await access(path);
+      return path;
+    } catch {
+      /* try the next system directory */
+    }
+  }
+  throw new Error(`System archive utility ${name} is unavailable.`);
+}
+
+/** Unpacks the named files using an operating-system archive utility. */
 export async function extractBinaries(
   archive: string,
   files: string[],
   into: string,
 ): Promise<void> {
-  if (archive.endsWith(".zip")) {
-    if (process.platform === "win32") {
-      await execFileAsync("tar", ["-xf", archive, "-C", into, ...files]);
-    } else {
-      await execFileAsync("unzip", ["-o", "-q", archive, ...files, "-d", into]);
-    }
+  if (archive.endsWith(".zip") && process.platform !== "win32") {
+    await execFileAsync(await archiveUtility("unzip"), ["-o", "-q", archive, ...files, "-d", into]);
   } else {
-    await execFileAsync("tar", ["-xzf", archive, "-C", into, ...files]);
+    await execFileAsync(await archiveUtility("tar"), [
+      archive.endsWith(".zip") ? "-xf" : "-xzf",
+      archive,
+      "-C",
+      into,
+      ...files,
+    ]);
   }
 }
 
 /** What the lookup does to the machine; tests replace it. */
 export interface Effects {
-  probe(path: string): Promise<string | undefined>;
+  resolveTool?: Which;
+  probe(path: string, env?: NodeJS.ProcessEnv): Promise<string | undefined>;
   hasEngine(path: string, windows: boolean): Promise<boolean>;
   download(url: string): Promise<Uint8Array>;
   extract(archive: string, files: string[], into: string): Promise<void>;
@@ -288,6 +314,12 @@ export interface LookupInput {
   libc: Libc | undefined;
   /** The `PATH` environment variable. */
   envPath: string | undefined;
+  trusted?: boolean;
+  source?: SourceMode;
+  home?: string;
+  env?: NodeJS.ProcessEnv;
+  root?: string;
+  remote?: string;
 }
 
 /** The binary found, and every place skipped before it. */
@@ -297,33 +329,39 @@ export interface Lookup {
 }
 
 /**
- * Looks for `vlie` in the order SPC-0880 states: the user's path, the
- * `v<version>` release (cached, bundled, or downloaded), then `PATH`.
- * The first pair whose client prints `vlie <version>` wins; each one skipped
- * before it is listed, so a refusal names every place searched.
+ * Resolves the configured path, trusted project and system installations,
+ * and finally the matching release, honoring the source policy.
+ * Each skipped candidate is recorded for diagnostics.
  */
 export async function locateServer(
   input: LookupInput,
   effects: Effects = realEffects,
 ): Promise<Lookup> {
   const tried: Tried[] = [];
+  const probed = new Set<string>();
   const windows = input.platform === "win32";
   const attempt = async (source: Source, path: string): Promise<Found | undefined> => {
-    const output = await effects.probe(path);
+    if (probed.has(path)) return undefined;
+    probed.add(path);
+    const output = await effects.probe(path, input.env);
     if (output === undefined) {
       tried.push({ source, path, reason: "doesn't run" });
       return undefined;
     }
-    const version = parseVersion(output);
-    if (!version) {
-      tried.push({ source, path, reason: "doesn't print `vlie <version>`" });
+    const inspection = inspect(output);
+    if (!inspection) {
+      tried.push({ source, path, reason: "invalid version inspection" });
       return undefined;
     }
     if (!(await effects.hasEngine(path, windows))) {
       tried.push({ source, path, reason: "has no sibling engine" });
       return undefined;
     }
-    return { source, path, version };
+    if (!input.remote && inspection.daemon !== "remote" && !compatible(inspection.protocol)) {
+      tried.push({ source, path, reason: `incompatible protocol ${String(inspection.protocol)}` });
+      return undefined;
+    }
+    return { source, path, ...inspection };
   };
 
   const setting = input.setting?.trim();
@@ -333,6 +371,24 @@ export async function locateServer(
       return { found, tried };
     }
   }
+
+  const lookup = { ...input, extensionPath: "" };
+  for (const candidate of await projectCandidates(lookup, effects.resolveTool)) {
+    if (candidate.source === "bundled") continue;
+    const found = await attempt(candidate.source, candidate.path);
+    if (found) return { found, tried };
+  }
+  let system: Found | undefined;
+  for (const candidate of candidates(lookup)) {
+    if (candidate.source === "setting" || candidate.source === "bundled") continue;
+    const resolved = await systemCandidate(candidate, lookup, effects.resolveTool);
+    const found = await attempt(candidate.source, resolved.path);
+    if (found?.daemon === "local" || found?.daemon === "remote" || (found && input.remote))
+      return { found, tried };
+    system ??= found;
+  }
+  if (system) return { found: system, tried };
+  if (input.source === "system") return { tried };
 
   const platform = archivePlatform(input.platform, input.arch, input.libc);
   if (!platform) {
@@ -344,10 +400,12 @@ export async function locateServer(
   } else {
     const cached = cachedBinary(input.storage, input.version, platform);
     // A missing or broken copy is no news: it's installed again below.
-    const version = parseVersion(await effects.probe(cached));
+    const inspection = inspect(await effects.probe(cached, input.env));
     let found: Found | undefined =
-      version === input.version && (await effects.hasEngine(cached, windows))
-        ? { source: "release", path: cached, version }
+      inspection?.version === input.version &&
+      (input.remote || inspection.daemon === "remote" || compatible(inspection.protocol)) &&
+      (await effects.hasEngine(cached, windows))
+        ? { source: "release", path: cached, ...inspection }
         : undefined;
     if (!found) {
       try {
@@ -355,6 +413,7 @@ export async function locateServer(
           ...(input.bundle ? { bundle: input.bundle } : {}),
           download: input.download,
         });
+        probed.delete(path); // The archive installation may have replaced a failed candidate.
         found = await attempt("release", path);
       } catch (error) {
         tried.push({
@@ -369,48 +428,7 @@ export async function locateServer(
     }
   }
 
-  const path = windows ? win32 : posix;
-  const exe = windows ? "vlie.exe" : "vlie";
-  for (const dir of (input.envPath ?? "").split(path.delimiter)) {
-    if (dir) {
-      const found = await attempt("path", path.join(dir, exe));
-      if (found) {
-        return { found, tried };
-      }
-    }
-  }
   return { tried };
-}
-
-function majorMinor(version: string): [number, number] | undefined {
-  const match = /^v?(\d+)\.(\d+)\./.exec(version.trim());
-  return match ? [Number(match[1]), Number(match[2])] : undefined;
-}
-
-/** Whether two versions differ in the major or minor number; one that doesn't parse differs. */
-export function differsInMajorOrMinor(a: string, b: string): boolean {
-  const left = majorMinor(a);
-  const right = majorMinor(b);
-  return !left || !right || left[0] !== right[0] || left[1] !== right[1];
-}
-
-/**
- * The warning for a server the extension didn't install whose version differs
- * from its own in the major or minor number (REQ-9968), or nothing. A server
- * from the matching release is exact by construction.
- */
-export function versionWarning(
-  server: Pick<Found, "source" | "path">,
-  serverVersion: string | undefined,
-  ownVersion: string,
-): string | undefined {
-  if (server.source === "release") {
-    return undefined;
-  }
-  if (serverVersion !== undefined && !differsInMajorOrMinor(serverVersion, ownVersion)) {
-    return undefined;
-  }
-  return `Vlie ${ownVersion} started the server at ${server.path}, which reports version ${serverVersion ?? "none"}. Their major or minor versions differ, so some features can behave differently.`;
 }
 
 /** The refusal for a lookup that found no binary: every place searched, and where to get one. */

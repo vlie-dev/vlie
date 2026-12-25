@@ -45,6 +45,7 @@ Then enable the server in `init.lua`, and check the result with
 `:checkhealth vlie` in a Java or Kotlin file:
 
 ```lua
+require('vlie').setup({ server = { path = vim.fn.expand('~/.local/bin/vlie') } })
 vim.lsp.enable('vlie')
 ```
 
@@ -52,7 +53,8 @@ vim.lsp.enable('vlie')
 
 To upgrade, run the same steps for the new version, which replaces the
 binaries and the plugin directory, and restart Neovim. Keep the two on
-one version; the plugin warns when their major or minor versions differ.
+one version for the matching release. Compatible system releases may
+have different versions. On Windows set the absolute path to `vlie.exe`.
 
 From a checkout of the repository, build with
 `cargo build --release -p vlie -p vlied`, put `target/release` on
@@ -61,17 +63,28 @@ From a checkout of the repository, build with
 
 ## The server
 
-The plugin runs the first `vlie` with its sibling `vlied` that it finds:
+The plugin resolves a compatible `vlie` and sibling `vlied` per
+workspace:
 
-1. `server.path` (or `settings.vlie.server.path`),
-2. `vlie` in an absolute `PATH` directory,
-3. the release of the plugin's own version, downloaded when
-   `server.download = true` and checked against the release's
-   `SHA256SUMS`.
+1. An explicit absolute `server.path` (or `settings.vlie.server.path`).
+2. In trusted workspaces, project pins from mise or aqua.
+3. In trusted workspaces, system installations, preferring a pair with a
+   running local daemon.
+4. The plugin's exact release, cached or downloaded with
+   `server.download = true` and checked against `SHA256SUMS`.
+
+Set `server.source` to `auto`, `system` or `bundled` to select the
+resolution policy. Without a trusted root or cached release, configure
+an absolute path or enable downloads. Trust can be declared with the
+`trusted` option or read through a cached release. The editor protocol
+must be 2 or 3; for remote daemons the initialize response determines
+compatibility. Set `daemon.address` or `VLIE_DAEMON_ADDR` to select a
+remote daemon.
 
 ```lua
 require('vlie').setup({
-  server = { path = nil, env = {}, download = false },
+  server = { path = nil, source = 'auto', env = {}, download = false },
+  daemon = { address = nil },
   trusted = nil,          -- true, false or function(root)
   inlay_hints = true,
   semantic_tokens = true,
@@ -85,8 +98,8 @@ vim.lsp.config('vlie', {
 ```
 
 `settings.vlie` takes the server's settings (`:Vlie settings` lists
-them) and `java.enabled`, `kotlin.enabled`, `server.path` and
-`server.env`.
+them) and `java.enabled`, `kotlin.enabled`, `server.path`,
+`server.source`, `server.env` and `daemon.address`.
 
 ## Commands
 
@@ -102,8 +115,8 @@ them) and `java.enabled`, `kotlin.enabled`, `server.path` and
 | `:Vlie item-tree`   | The server's item tree of the buffer                      |
 | `:Vlie metrics`     | The server's metrics                                      |
 
-`:checkhealth vlie` reports the binary, the version match, trust, the
-project model and the Tree-sitter parsers.
+`:checkhealth vlie` reports the binary, protocol compatibility, daemon
+state, trust, the project model and the Tree-sitter parsers.
 
 Sync runs the project's build, so it is refused until the folder is
 trusted (`:Vlie trust`, `vlie trust --grant` or the `trusted` option).
