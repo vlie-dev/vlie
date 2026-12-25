@@ -850,7 +850,12 @@ groups of 2,048 files and sweeps transient syntax trees between groups.
   are excluded from latency measurements and counted per method. The
   first error per method is printed to standard error, and the report
   gives the count with no verdict when no request succeeded. The default
-  invocation reports figures. The nightly gate described below enforces
+  invocation reports figures. Before sampling, the measured document
+  and any separate short formatting document each wait for a successful
+  diagnostic pull. A `-32802 ServerCancelled` response triggers another
+  pull within the same 600-second readiness deadline per document.
+  Other error responses fail the session and report the server's error.
+  The nightly gate described below enforces
   the budgets. Deterministic cold-start responsiveness
   (`crates/vlie-lsp/tests/it/session.rs::static_requests_degrade_before_the_workspace_is_indexed`,
   `REQ-9894`) and Salsa invalidation

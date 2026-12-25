@@ -235,3 +235,75 @@ fn short_document_selection_enforces_the_thousand_line_limit() {
         Some(dir.join("target.java"))
     );
 }
+
+/// Both readiness pulls must survive a revision cancellation.
+#[test]
+fn readiness_retries_cancelled_documents() {
+    use std::io::{BufReader, Write};
+
+    use crate::lsp_client::tests::{connected, frame, read_frame};
+
+    let (mut client, mut server) = connected();
+    let uris = ["file:///measured.java", "file:///short.kt"];
+    let thread = std::thread::spawn(move || {
+        let mut reader = BufReader::new(server.try_clone().unwrap());
+        for uri in uris {
+            for cancelled in [true, false] {
+                let request = read_frame(&mut reader).unwrap();
+                assert_eq!(request["method"], "textDocument/diagnostic");
+                assert_eq!(request["params"]["textDocument"]["uri"], uri);
+                let mut answer = json!({"jsonrpc": "2.0", "id": request["id"]});
+                if cancelled {
+                    answer["error"] = json!({"code": -32802, "message": "new revision"});
+                } else {
+                    answer["result"] = json!({"kind": "full", "items": []});
+                }
+                server.write_all(&frame(&answer)).unwrap();
+            }
+        }
+    });
+    for uri in uris {
+        let answer = readiness(&mut client, uri, Duration::from_secs(5)).unwrap();
+        assert_eq!(answer.result.unwrap()["kind"], "full");
+    }
+    thread.join().unwrap();
+}
+
+#[test]
+fn readiness_fails_on_persistent_cancellation_or_other_errors() {
+    use std::io::{BufReader, Write};
+
+    use crate::lsp_client::tests::{connected, frame, read_frame};
+
+    for uri in ["file:///measured.java", "file:///short.kt"] {
+        for code in [-32802, -32603] {
+            let (mut client, mut server) = connected();
+            let thread = std::thread::spawn(move || {
+                server
+                    .set_read_timeout(Some(Duration::from_secs(1)))
+                    .unwrap();
+                let mut reader = BufReader::new(server.try_clone().unwrap());
+                while let Some(request) = read_frame(&mut reader) {
+                    let answer = json!({"jsonrpc": "2.0", "id": request["id"],
+                        "error": {"code": code, "message": "readiness refused"}});
+                    if server.write_all(&frame(&answer)).is_err() {
+                        break;
+                    }
+                    if code != -32802 {
+                        break;
+                    }
+                }
+            });
+            let timeout = Duration::from_millis(100);
+            let start = Instant::now();
+            let error = readiness(&mut client, uri, timeout).unwrap_err();
+            assert!(start.elapsed() < Duration::from_secs(5));
+            if code != -32802 {
+                assert!(error.to_string().contains("readiness refused"), "{error}");
+                assert!(error.to_string().contains("-32603"), "{error}");
+            }
+            drop(client);
+            thread.join().unwrap();
+        }
+    }
+}
