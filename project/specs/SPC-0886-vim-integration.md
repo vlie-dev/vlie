@@ -119,12 +119,15 @@ or Maven build file or `.git`, else the file's directory.
   calls it on merge groups and Dependabot pull requests for changes to
   `editors/vim/`, this specification, `SPC-0880`, `mise.toml`, `ci.yml`,
   `vim.yml` or `release.yml`, and on the full runs.
-- On a signed `v<version>` tag, the `npm-coc-vlie` job of `release.yml`
-  runs after the GitHub release is public. It checks the release
-  archives, packs them into `coc-vlie`, and drives the packed extension
-  in headless Vim using its bundled Linux x64 pair, and publishes that
-  same file with `tools/publish-coc-vlie.sh`. Manual runs and pull
-  requests publish nothing.
+- Publishing to npm is off until the repository variable `PUBLISH_NPM`
+  is `true`. Until then users build the extension from a checkout and
+  add its folder to Vim's `runtimepath`.
+- When it is on, on a signed `v<version>` tag, the `npm-coc-vlie` job of
+  `release.yml` runs after the GitHub release is public. It checks the
+  release archives, packs them into `coc-vlie`, and drives the packed
+  extension in headless Vim using its bundled Linux x64 pair, and
+  publishes that same file with `tools/publish-coc-vlie.sh`. Manual runs
+  and pull requests publish nothing.
 - A stable version publishes under npm's `latest` dist-tag, which
   `:CocInstall coc-vlie` installs. A suffixed version publishes under
   `next` (`REQ-6064`, `REQ-0957`) and is installed by naming its full
