@@ -1027,7 +1027,11 @@ to editor targets.
 The release workflow runs a Java and Kotlin CLI and LSP smoke test on
 all eight native pairs before packaging and again on both macOS and
 Windows architectures after extraction from the assembled archives.
-Publication requires those checks to pass (`SPC-0884`, `REQ-9960`).
+Publication requires those checks and the Linux acceptance scenario to
+pass. The acceptance job installs the assembled pair into an empty home,
+checks trusted Maven and Gradle projects, exercises the packaged editor
+clients and queries cross-language callers through MCP (`SPC-0884`,
+`REQ-9960`).
 
 | Platform            | Rust target                  | Runner             | Archive format | Runtime requirements                        |
 | ------------------- | ---------------------------- | ------------------ | -------------- | ------------------------------------------- |
@@ -1066,8 +1070,11 @@ macOS, or Windows (PowerShell), download the matching archive and
 authenticated `gh` 2.68 or later, they require a valid build attestation
 from the release workflow and the selected tag. When `gh` is absent,
 outdated, or unauthenticated, they report checksum-only verification. A
-failed attestation rejects the installation. Both place the client and
-engine in one directory, defaulting to `~/.local/bin` or
+failed attestation rejects the installation. For a local candidate,
+`install.sh --assets <directory> --version <version>` reads the archive
+and checksum from that directory, requires checksum verification, and
+reports that provenance is verified separately. Both place the client
+and engine in one directory, defaulting to `~/.local/bin` or
 `%LOCALAPPDATA%\Programs\vlie` on Windows. The `--dir` option overrides
 the destination. The default is the most recently published release,
 including pre-releases. The `--version` option selects an exact version

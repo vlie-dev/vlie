@@ -96,7 +96,9 @@ for (const project of ["maven", "gradle"]) {
   const harness = join(scratch, "harness");
   const result = join(scratch, "result.txt");
   try {
-    cpSync(join(root, "test/e2e", project), workspace, { recursive: true });
+    cpSync(join(process.env.VLIE_E2E_FIXTURES ?? join(root, "test/e2e"), project), workspace, {
+      recursive: true,
+    });
     mkdirSync(join(user, "User"), { recursive: true });
     mkdirSync(harness);
     writeFileSync(

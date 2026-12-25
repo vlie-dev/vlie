@@ -373,7 +373,11 @@ resolve a pinned dependency from a local repository, sync the project,
 check dependency navigation, and wait for the deliberate type error. The
 workflows [`vscode.yml`](.github/workflows/vscode.yml) and
 [`clients.yml`](.github/workflows/clients.yml) contain the reproduction
-commands.
+commands. The release workflow also runs a Linux acceptance scenario on
+the assembled release artifacts, including mixed Java and Kotlin
+projects and a cross-language MCP caller query. The release notes link
+the successful acceptance run. See
+[the scenario](tools/acceptance/scenario.md).
 
 After preparing the corpus with `mise run corpus-prepare` and building
 optimized `vlie` and `vlied` binaries, run

@@ -180,8 +180,9 @@ extension.
 
 - class: non-functional
 - status: approved
-- revised: 2026-12-23
+- revised: 2026-12-25
 - verification: evaluation
+- tests: [tools/acceptance/run.py, tools/test-release-workflow.py]
 
 Before each release, verify that the bundled Vlie server starts after
 installation from the release channel on macOS, Windows, Linux with
@@ -237,7 +238,7 @@ run an incompatible server without alerting the user.
 
 - class: functional
 - status: approved
-- revised: 2026-12-24
+- revised: 2026-12-25
 - verification: judgement
 - verifier: person
 
@@ -269,6 +270,13 @@ staging or engine replacement MUST preserve the installed pair. Native
 draft installer smoke tests MUST confirm the version and reject a
 corrupted archive. See [installer tests](../../tools/test-installers.py)
 and [draft smoke tests](../../tools/installer-smoke.py).
+
+The Linux release acceptance job MUST install the assembled candidate,
+trust, sync and check mixed Java and Kotlin Maven and Gradle projects,
+verify dependency navigation and diagnostics in VS Code and Neovim, and
+query a Kotlin function's Java caller through MCP. Publication MUST
+require the acceptance job to pass and the milestone named by the tag to
+have no open issues. Release notes MUST link the acceptance run.
 
 The packaging workflow selects the official server archive for each VSIX
 target. Checksums bind the packaged binary to its release archive and

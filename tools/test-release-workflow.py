@@ -28,6 +28,7 @@ RELEASE = runpy.run_path(TOOLS / "release-notes.py")
 CONTRIBUTION = runpy.run_path(TOOLS / "check-contribution.py")
 HEADERS = runpy.run_path(TOOLS / "license-headers.py")
 SBOM = runpy.run_path(TOOLS / "release-sbom.py")
+ACCEPTANCE = runpy.run_path(TOOLS / "acceptance/run.py")
 
 
 class Versions(unittest.TestCase):
@@ -398,10 +399,118 @@ sys.exit(3 if mode == "lsp-exit" else 0)
         self.assertIn('tools/verify-macos-release.sh "$download"', jobs["verify-macos"])
         self.assertIn("./tools/release-smoke.ps1 -Binary", jobs["verify-windows"])
         self.assertIn("needs: [meta, build, sign-windows, check-windows]", jobs["package"])
-        self.assertIn("needs: [meta, bundle, verify, verify-macos, verify-windows]", jobs["draft"])
+        self.assertIn("needs: [meta, bundle, verify, verify-macos, verify-windows, acceptance]", jobs["draft"])
         self.assertIn("needs: [meta, draft, verify-installers]", jobs["release"])
         self.assertIn("tools/installer-smoke.py", jobs["verify-installers"])
         self.assertIn("cp install.sh install.ps1 dist/", jobs["bundle"])
+
+
+class ReleaseAcceptance(unittest.TestCase):
+    def test_only_the_matching_completed_milestone_is_accepted(self):
+        milestone = ACCEPTANCE["milestone"]
+        closed = {"title": "v1.0.0", "open_issues": 0}
+        opened = {"title": "v1.0.0", "open_issues": 1}
+        milestone("v1.0.0", [[{"title": "v2.0.0", "open_issues": 8}], [closed]])
+        for pages in ([[]], [[opened]], [[closed], [closed]]):
+            with self.subTest(pages=pages), self.assertRaises(ValueError):
+                milestone("v1.0.0", pages)
+
+    def test_cli_requires_trust_sync_model_and_exact_diagnostic(self):
+        check_project = ACCEPTANCE["check_project"]
+        diagnostic = {"code": "J08001", "severity": "error",
+                      "file": "src/main/java/example/App.java", "range": {"start": {"line": 9}}}
+        cases = (
+            ("success", [diagnostic], None),
+            ("extra", [diagnostic, {"code": "J33062", "severity": "warning"}], ValueError),
+            ("wrong_code", [dict(diagnostic, code="J33009")], ValueError),
+            ("wrong_line", [dict(diagnostic, range={"start": {"line": 8}})], ValueError),
+            ("wrong_status", [diagnostic], ValueError),
+            ("missing_model", [diagnostic], ValueError),
+            ("failed_sync", [diagnostic], subprocess.CalledProcessError),
+            ("failed_trust", [diagnostic], subprocess.CalledProcessError),
+        )
+        for name, diagnostics, error in cases:
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as directory:
+                project = Path(directory)
+                binary = project / "vlie"
+                payload = "\n".join(json.dumps(item) for item in diagnostics)
+                binary.write_text("#!/bin/sh\n"
+                    'printf "%s\\n" "$*" >> calls\n'
+                    'case "$1" in\n'
+                    f'  trust) exit {2 if name == "failed_trust" else 0} ;;\n'
+                    '  sync)\n'
+                    + ('    mkdir -p .vlie; echo "{}" > .vlie/project.json\n'
+                       if name != "missing_model" else '')
+                    + f'    exit {2 if name == "failed_sync" else 0} ;;\n'
+                    '  check) cat <<\'EOF\'\n' + payload + '\nEOF\n'
+                    f'    exit {0 if name == "wrong_status" else 1} ;;\n'
+                    '  *) exit 2 ;;\nesac\n')
+                binary.chmod(0o755)
+                if error is None:
+                    check_project(binary, project, os.environ)
+                else:
+                    with self.assertRaises(error):
+                        check_project(binary, project, os.environ)
+                calls = [f"trust --grant {project}", f"sync --capture off --project-dir {project}",
+                         f"check --no-sync --format json {project}"]
+                count = {"failed_trust": 1, "failed_sync": 2, "missing_model": 2}.get(name, 3)
+                self.assertEqual((project / "calls").read_text().splitlines(), calls[:count])
+
+    def test_maven_model_cache_retries_using_the_mirror(self):
+        prepare = runpy.run_path(TOOLS.parent / "editors/vscode/test/e2e/prepare.py")
+        warm_cache = prepare["warm_cache"]
+        goals = prepare["MODEL_GOALS"]
+        with tempfile.TemporaryDirectory() as directory:
+            project = Path(directory) / "maven"
+            project.mkdir()
+            with mock.patch.dict(warm_cache.__globals__, {"run_maven": mock.Mock(
+                side_effect=[subprocess.CalledProcessError(1, "mvn"), None])}):
+                warm_cache(project, goals)
+                run = warm_cache.__globals__["run_maven"]
+                settings = project.parent / "mirror-settings.xml"
+                self.assertIn("maven-central.storage-download.googleapis.com", settings.read_text())
+                self.assertEqual(run.call_args_list, [mock.call(project, *goals),
+                    mock.call(project, "-s", str(settings), "-U", *goals)])
+
+    def test_mcp_failure_and_wrong_callers_fail_the_scenario(self):
+        check_mcp = ACCEPTANCE["check_mcp"]
+        responses = [
+            {"jsonrpc": "2.0", "id": 1, "result": {}},
+            {"jsonrpc": "2.0", "id": 2, "result": {"tools": [{"name": "vlie_eval"}]}},
+            {"jsonrpc": "2.0", "id": 3, "result": {"isError": False, "content": [
+                {"text": '["example.App#caller"]'}]}},
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            project = Path(directory)
+            binary = project / "vlie"
+            binary.write_text("#!/bin/sh\nexit 2\n")
+            binary.chmod(0o755)
+            with self.assertRaises((ValueError, BrokenPipeError)):
+                check_mcp(binary, project, os.environ)
+            for callers in ('["example.App#caller"]', '[]'):
+                responses[2]["result"]["content"][0]["text"] = callers
+                output = "\n".join("read -r request\ncat <<'EOF'\n" + json.dumps(response) + "\nEOF"
+                                   for response in responses)
+                binary.write_text("#!/bin/sh\n" + output + "\n")
+                if callers == '[]':
+                    with self.assertRaises(ValueError):
+                        check_mcp(binary, project, os.environ)
+                else:
+                    check_mcp(binary, project, os.environ)
+
+    def test_assembled_artifacts_and_acceptance_gate_publication(self):
+        workflow = (TOOLS.parent / ".github/workflows/release.yml").read_text()
+        sections = re.split(r"^  ([a-z-]+):\n", workflow, flags=re.MULTILINE)
+        jobs = dict(zip(sections[1::2], sections[2::2]))
+        acceptance = jobs["acceptance"]
+        self.assertIn("needs: [meta, bundle, verify]", acceptance)
+        self.assertIn("needs.bundle.outputs.artifact", acceptance)
+        self.assertIn("tools/acceptance/run.py", acceptance)
+        self.assertIn("milestones?state=all", acceptance)
+        self.assertNotIn("cargo build", acceptance)
+        self.assertIn("verify-windows, acceptance]", jobs["draft"])
+        self.assertIn("needs: [meta, draft, verify-installers]", jobs["release"])
+        self.assertIn("release acceptance run", jobs["draft"])
 
 
 class ServerPairVerification(unittest.TestCase):

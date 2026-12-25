@@ -198,6 +198,34 @@ fi
 exec /bin/mv "$@"
 ''')
 
+    def test_local_candidate_install_checks_checksum_and_installs_pair(self):
+        home = self.root / "home"
+        home.mkdir()
+        destination = home / ".local/bin"
+        self.stub("gh", "exit 1")
+        self.stub("curl", "exit 1")
+        env = dict(self.env, HOME=str(home))
+        command = ["sh", ROOT / "install.sh", "--assets", self.assets]
+        result = subprocess.run(command, env=env, text=True, capture_output=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("--assets requires --version", result.stderr)
+        self.assertFalse(destination.exists())
+
+        command.extend(["--version", "1.2.3"])
+        sums = self.assets / "SHA256SUMS"
+        original = sums.read_text()
+        sums.write_text(f"{'0' * 64}  {self.archive.name}\n")
+        result = subprocess.run(command, env=env, text=True, capture_output=True)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("does not match SHA256SUMS", result.stderr)
+        self.assertFalse(destination.exists())
+
+        sums.write_text(original)
+        result = subprocess.run(command, env=env, text=True, capture_output=True)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for name in ("vlie", "vlied"):
+            self.assertEqual(subprocess.check_output([destination / name], text=True).strip(), "vlie 1.2.3")
+
     def install(self, *args):
         return subprocess.run(
             ["sh", ROOT / "install.sh", "--dir", self.destination, *args],
