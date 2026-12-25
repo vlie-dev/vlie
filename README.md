@@ -145,9 +145,11 @@ sibling inspection gives null protocol and feature fields. The LSP
 `initialize` response advertises the server's editor protocol and custom
 features, including when a remote daemon serves the session.
 
-`vlie check`, `run`, `eval`, `fmt`, `sync`, `trust` and `lsp` run in a
-background `vlied`, which `vlie` starts on first use, one per user and
-build. Compatible checks reuse warm analysis for their workspace and
+`vlie check`, `run`, `eval`, `fmt`, `sync`, `trust`, `mcp` and `lsp` run
+in a background `vlied`, which `vlie` starts on first use, one per user
+and build. During an upgrade, each build serves its own clients and
+keeps its own store format while sharing the workspace collection
+permit. Compatible checks reuse warm analysis for their workspace and
 verify source files and extensions against disk before answering. A
 compatible finite check with an attached editor reads its unsaved
 buffers by default. Use `vlie check --disk` to analyze saved text. For
@@ -188,7 +190,8 @@ attached, and `-v` raises the foreground daemon's default log level),
 `vlie daemon list` to list retained and open editor workspaces,
 `vlie daemon evict <path>` to release one, `vlie daemon gc` to reclaim
 cached memory, and `vlie daemon stop` to shut down after finite calls
-finish and editor/watch sessions end. Inspection never starts a daemon.
+finish and editor, MCP and watch sessions end. Inspection never starts a
+daemon.
 
 A release's notes list each Windows platform as `signed` or `unsigned`.
 For a `signed` `win32` archive, download its `.sha256` file beside it

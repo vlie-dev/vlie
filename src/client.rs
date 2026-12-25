@@ -36,6 +36,8 @@ pub(crate) struct Forwarding {
     reads_input: bool,
     /// Whether an interrupt is the command's normal end, as a watch's is.
     ends_on_interrupt: bool,
+    /// Whether a closed protocol output is an I/O failure instead of SIGPIPE.
+    reports_broken_pipe: bool,
 }
 
 impl Forwarding {
@@ -56,6 +58,7 @@ impl Forwarding {
                 method,
                 reads_input,
                 ends_on_interrupt,
+                reports_broken_pipe: false,
             })
         };
         match command {
@@ -64,6 +67,12 @@ impl Forwarding {
                 scenario: vlie::cli::BenchScenario::Query { .. },
             } => forwarding(Method::Command, false, false),
             Commands::Fmt { stdin, .. } => forwarding(Method::Command, *stdin, false),
+            Commands::Mcp { .. } => Some(Self {
+                method: Method::Command,
+                reads_input: true,
+                ends_on_interrupt: false,
+                reports_broken_pipe: true,
+            }),
             Commands::Run { .. }
             | Commands::Eval { .. }
             | Commands::Sync { .. }
@@ -77,7 +86,6 @@ impl Forwarding {
             | Commands::Daemon { .. }
             | Commands::Init { .. }
             | Commands::Doctor { .. }
-            | Commands::Mcp { .. }
             | Commands::Version { .. }
             | Commands::Bench { .. }
             | Commands::PanicProbe { .. } => None,
@@ -242,6 +250,7 @@ mod tests {
             (&["vlie", "sync"], false),
             (&["vlie", "trust"], false),
             (&["vlie", "lsp"], true),
+            (&["vlie", "mcp"], true),
         ] {
             let forwarding = forwarding(args).unwrap_or_else(|| panic!("{args:?} is forwarded"));
             assert_eq!(forwarding.reads_input, reads_input, "{args:?}");
@@ -255,7 +264,6 @@ mod tests {
             &["vlie", "doctor"],
             &["vlie", "version"],
             &["vlie", "lsp", "--settings-schema"],
-            &["vlie", "mcp"],
         ] {
             assert_eq!(forwarding(args), None, "{args:?}");
         }

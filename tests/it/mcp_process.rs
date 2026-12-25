@@ -83,27 +83,31 @@ fn mcp_stdio_carries_only_protocol_frames() {
 #[cfg(unix)]
 #[test]
 fn mcp_closed_stdout_reports_a_transport_failure() {
-    let mut child = crate::vlie_command()
-        .arg("mcp")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()
+    let home = crate::daemon::Home::new();
+    for mut command in [crate::vlie_command(), home.vlie()] {
+        let mut child = command
+            .arg("mcp")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        drop(child.stdout.take());
+        writeln!(
+            child.stdin.take().unwrap(),
+            "{}",
+            json!({
+                "jsonrpc":"2.0", "id":1, "method":"tools/list",
+                "params":{"_meta":{
+                    "io.modelcontextprotocol/protocolVersion":"2026-07-28",
+                    "io.modelcontextprotocol/clientCapabilities":{}
+                }}
+            })
+        )
         .unwrap();
-    drop(child.stdout.take());
-    writeln!(
-        child.stdin.take().unwrap(),
-        "{}",
-        json!({
-            "jsonrpc":"2.0", "id":1, "method":"tools/list",
-            "params":{"_meta":{
-                "io.modelcontextprotocol/protocolVersion":"2026-07-28",
-                "io.modelcontextprotocol/clientCapabilities":{}
-            }}
-        })
-    )
-    .unwrap();
-    let output = child.wait_with_output().unwrap();
-    assert_eq!(output.status.code(), Some(2));
-    assert!(String::from_utf8_lossy(&output.stderr).contains("Broken pipe"));
+        let output = child.wait_with_output().unwrap();
+        assert_eq!(output.status.code(), Some(2));
+        assert!(String::from_utf8_lossy(&output.stderr).contains("Broken pipe"));
+    }
+    assert_eq!(home.answered(), 1, "{}", home.log());
 }

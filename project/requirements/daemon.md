@@ -26,11 +26,11 @@ daemon-backed calls to diverge from standalone runs.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-25
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-06
 - tests: [tests/it/daemon/management.rs, tests/it/daemon/ends.rs,
-  tests/it/lsp_process.rs]
+  tests/it/lsp_process.rs, tests/it/daemon/mcp.rs]
 
 The user MUST be able to stop the running `vlied` daemon, or unload a
 single workspace hosted by it, with one command.
@@ -64,11 +64,12 @@ resolve every candidate file from scratch.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-25
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-06
 - tests: [tests/it/daemon.rs, tests/it/lsp_process.rs, src/daemon.rs,
-  crates/vlie-ipc/tests/local.rs, crates/vlied/tests/it/main.rs]
+  crates/vlie-ipc/tests/local.rs, crates/vlied/tests/it/main.rs,
+  tests/it/daemon/upgrade.rs, tests/it/daemon/mcp.rs]
 
 When no daemon serves a workspace, the first call that can use one MUST
 start it with no action from the user.
@@ -96,11 +97,11 @@ that leave no background daemon process running after the command exits.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-25
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-06
 - tests: [tests/it/daemon.rs, crates/vlied/src/daemon.rs,
-  crates/vlie-project/src/user_config.rs]
+  crates/vlie-project/src/user_config.rs, tests/it/daemon/upgrade.rs]
 
 A daemon (`vlied`) that has served no call for its configured idle
 timeout MUST exit, with ten minutes as the default idle timeout unless
@@ -184,12 +185,13 @@ text version produced the answer.
 
 - class: functional
 - status: approved
-- revised: 2026-12-23
+- revised: 2026-12-25
 - verification: behavioural
 - tests: [tests/it/daemon/parity.rs, tests/it/daemon/ends.rs,
   tests/it/lsp_process.rs, crates/vlied/src/daemon/host.rs,
   tests/it/engine.rs, tests/it/build_id.rs,
-  crates/vlied/tests/it/main.rs, crates/vlie-ipc/src/lib.rs]
+  crates/vlied/tests/it/main.rs, crates/vlie-ipc/src/lib.rs,
+  tests/it/daemon/upgrade.rs]
 
 A client whose binary version, store format, or launch options differ
 from a running daemon's MUST get its answer from a process that matches
@@ -261,8 +263,9 @@ cleaning it up, and starting a live daemon.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-25
 - verification: behavioural
+- tests: [tests/it/daemon/upgrade.rs]
 
 Two Vlie binaries whose store formats differ MUST NOT clear or misread
 each other's stored data in the same workspace.
@@ -278,7 +281,8 @@ binary's cache and corrupt concurrent writes from a running process.
 - status: approved
 - revised: 2026-12-25
 - verification: behavioural
-- tests: [crates/vlie-lsp/src/usages.rs, tests/it/lsp_process.rs]
+- tests: [crates/vlie-lsp/src/usages.rs, tests/it/lsp_process.rs,
+  tests/it/daemon/upgrade.rs]
 
 One workspace MUST NOT run two background usage collections at the same
 time, whether an editor's language server, the daemon, or both serve it.

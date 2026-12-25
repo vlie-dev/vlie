@@ -106,10 +106,10 @@ and `bench query` commands. `vlie` answers help and `version` itself.
 Its JSON version response probes the matching sibling engine for the
 editor protocol and feature lists and inspects daemon state without
 starting one (SPC-0750). It sends `check`, `run`, `eval`, `fmt`, `sync`,
-`trust`, `lsp`, and `bench query` to a background `vlied`, one per user
-and build, which it starts on demand and which exits when idle, under
-operating system memory pressure on Linux and macOS once no client is
-connected, or after an explicit stop drains calls
+`trust`, `lsp`, `mcp`, and `bench query` to a background `vlied`, one
+per user and build, which it starts on demand and which exits when idle,
+under operating system memory pressure on Linux and macOS once no client
+is connected, or after an explicit stop drains calls
 ([SPC-0755](SPC-0755-daemon.md)). The client also handles explicit
 daemon startup and sends administration requests for inspection,
 eviction, GC, and shutdown over the local channel. Other commands, and

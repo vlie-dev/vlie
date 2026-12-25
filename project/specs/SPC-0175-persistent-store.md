@@ -2,7 +2,7 @@
 id: SPC-0175
 artifact: spec
 status: live
-revised: 2026-12-24
+revised: 2026-12-25
 states:
   [
     REQ-1162,
@@ -13,6 +13,7 @@ states:
     REQ-9897,
     REQ-9898,
     REQ-9899,
+    REQ-0772,
     REQ-9909,
     REQ-8303,
     REQ-8304,
@@ -56,6 +57,10 @@ memory-mapped reads and non-blocking cross-process readers.
 | -------------------- | ----------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Workspace store      | `$XDG_CACHE_HOME/vlie/index/<project-key>-<salt>/format-1` (`vlie_def::persist::workspace_store_dir`) | Per-file workspace indexes shared by `vlie check` and `vlie lsp`.                                                                                |
 | Shared library store | `$XDG_CACHE_HOME/vlie/stubs/format-1` (`vlie_stubs::disk_cache::default_cache_dir(None)`)             | Library `ClassStub`s, archive `JarClassIndex`es, archive `LibrarySymbolIndex`es, and JDK module descriptors shared across workspaces (SPC-0170). |
+
+Each store format has its own environment and its own recovery and
+writer locks. Two builds using different formats can retain and update
+their workspace indexes concurrently (REQ-0772).
 
 The workspace key is the xxHash3-64 digest of the canonical project
 root. The salt is an xxHash3-64 digest of the project-model fingerprint,

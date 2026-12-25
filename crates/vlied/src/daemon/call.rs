@@ -173,7 +173,7 @@ enum StartError {
 fn start(method: &str, payload: &[u8], host: &DaemonHost) -> Result<(Running, bool), StartError> {
     let method = Method::from_name(method).ok_or(StartError::UnknownMethod)?;
     let call: Call = vlie::daemon::from_payload(payload)?;
-    let (watch, verbose) = {
+    let (open_ended_command, verbose) = {
         use clap::Parser as _;
         let args =
             std::iter::once(std::ffi::OsString::from("vlie")).chain(call.args.iter().cloned());
@@ -181,13 +181,16 @@ fn start(method: &str, payload: &[u8], host: &DaemonHost) -> Result<(Running, bo
             (
                 matches!(
                     cli.command,
-                    Some(vlie::cli::Commands::Check { watch: true, .. })
+                    Some(
+                        vlie::cli::Commands::Check { watch: true, .. }
+                            | vlie::cli::Commands::Mcp { .. }
+                    )
                 ),
                 cli.verbose,
             )
         })
     };
-    let open_ended = method == Method::Lsp || watch;
+    let open_ended = method == Method::Lsp || open_ended_command;
     let running = match method {
         Method::Lsp if !verbose && host.matches(&call) => {
             Session::start(host.log_notice(), host.lsp_roots())?

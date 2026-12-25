@@ -815,8 +815,8 @@ threads carry `VLIE_STACK_SIZE` (`executor.rs`, `REQ-9889`):
   handles are unchanged. Only a change to counts or persisted handles
   triggers a database mutation, memo sweep, and `UsagesCollected`
   refresh. The collector belongs to the workspace actor and takes
-  canonical root permits across processes sharing the workspace store
-  (`REQ-0773`).
+  canonical root permits across processes sharing the user cache,
+  independently of their daemon build and store format (`REQ-0773`).
 - Requests that need the complete workspace, including file moves, wait
   for the full indexing result before taking their next snapshot.
 - **Determinism and isolation (`REQ-9880`, `REQ-9893`)**: Server-facing

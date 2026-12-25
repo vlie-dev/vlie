@@ -2,7 +2,7 @@
 id: SPC-0820
 artifact: spec
 status: live
-revised: 2026-12-24
+revised: 2026-12-25
 states:
   [
     REQ-0312,
@@ -492,8 +492,14 @@ system, nightly and on manual dispatch. `local-ipc` runs
 `cargo test --locked -p vlie-ipc` on Linux, macOS, and Windows.
 `windows-daemon` builds `vlie` and `vlied` on Windows and runs the
 integration tests of `vlied` and the daemon, engine, and language server
-process tests of `vlie`. They are not in `ci.yml`, whose jobs run on
-Linux only.
+process tests of `vlie`. `daemon-upgrade` runs on Linux, macOS, and
+Windows. It builds and preserves an ordinary client/engine pair, builds
+an alternate pair with `VLIE_TEST_UPGRADE_BUILD`, and runs
+`daemon::upgrade::daemon_upgrade_coexistence` and
+`daemon::mcp::daemon_management_stops_open_mcp` with `--exact`. The
+coexistence test is compiled only for the alternate build and requires
+the ordinary client's path in `VLIE_TEST_OLD_CLIENT`. These jobs run
+outside `ci.yml`, whose jobs run on Linux only.
 
 ### Closed disagreements
 

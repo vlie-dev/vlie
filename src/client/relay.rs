@@ -227,10 +227,10 @@ fn end_of(outcome: Outcome, forwarding: Forwarding) -> End {
 }
 
 /// What a run without a daemon does when its output has nowhere to go: a
-/// closed pipe ends it by `SIGPIPE`, and any other failure is an error.
+/// closed pipe normally ends it by `SIGPIPE`. MCP reports it as an error.
 fn lost_output(stream: StreamKind, error: &io::Error, forwarding: Forwarding) -> End {
     #[cfg(unix)]
-    if ends_by_signal(error) {
+    if ends_by_signal(error, forwarding) {
         return End::Signaled(signal_hook::consts::SIGPIPE);
     }
     End::Failed(if forwarding.ends_on_interrupt {
@@ -244,10 +244,9 @@ fn lost_output(stream: StreamKind, error: &io::Error, forwarding: Forwarding) ->
     })
 }
 
-/// Whether a process that leaves signals alone would have been ended by
-/// `SIGPIPE` rather than see `error`.
-fn ends_by_signal(error: &io::Error) -> bool {
-    cfg!(unix) && error.kind() == io::ErrorKind::BrokenPipe
+/// Whether the forwarded command would end by `SIGPIPE` on this write.
+fn ends_by_signal(error: &io::Error, forwarding: Forwarding) -> bool {
+    cfg!(unix) && !forwarding.reports_broken_pipe && error.kind() == io::ErrorKind::BrokenPipe
 }
 
 /// Room for one chunk in the output queue, or `None` once the writer is gone.
@@ -306,7 +305,7 @@ fn write_output(forwarding: Forwarding) -> (mpsc::Sender<Chunk>, oneshot::Receiv
                 // watch (REQ-3227).
                 if kind == StreamKind::Stderr
                     && !forwarding.ends_on_interrupt
-                    && !ends_by_signal(&e)
+                    && !ends_by_signal(&e, forwarding)
                 {
                     continue;
                 }
@@ -433,6 +432,7 @@ mod tests {
             method: Method::Command,
             reads_input: false,
             ends_on_interrupt: false,
+            reports_broken_pipe: false,
         };
         let interrupts = interrupts::Interrupts::listen().unwrap();
         let end = converse(to_daemon, from_daemon, forwarding, interrupts).await;
@@ -475,6 +475,7 @@ mod tests {
                 method: Method::Command,
                 reads_input: false,
                 ends_on_interrupt: false,
+                reports_broken_pipe: false,
             };
             let interrupts = interrupts::Interrupts::listen().unwrap();
             let end = converse(to_daemon, from_daemon, forwarding, interrupts).await;

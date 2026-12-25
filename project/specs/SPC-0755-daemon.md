@@ -32,7 +32,7 @@ states:
 
 | Field         | Value                                                                                                                                                                                                                                                                     |
 | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| State         | Implemented for `check`, `run`, `eval`, `fmt`, `sync`, `trust`, and `lsp`, with explicit lifecycle and inspection commands                                                                                                                                                |
+| State         | Implemented for `check`, `run`, `eval`, `fmt`, `sync`, `trust`, `mcp`, and `lsp`, with explicit lifecycle and inspection commands                                                                                                                                         |
 | Owning crates | `vlie-ipc` (transport), the root `vlie` package (`src/client.rs`, `src/client/`, `src/daemon.rs`, `src/handoff.rs`), `vlied` (`crates/vlied/src/daemon.rs`, `crates/vlied/src/daemon/`), `vlie-lsp` (`serve_scoped`, `logging.rs`), and `vlie-project` (`user_config.rs`) |
 
 ## Scope
@@ -57,9 +57,9 @@ shares immutable JDK and archive caches.
 ## Which commands use the daemon
 
 `vlie check`, `run`, `eval`, `fmt`, `sync`, `trust`, `lsp`, and the
-hidden `bench query` go through the daemon. Help, `version`,
-`lsp --settings-schema`, `init`, `doctor`, `mcp`, `bench workspace`, and
-usage errors neither use nor start one.
+hidden `bench query` and `mcp` go through the daemon. Help, `version`,
+`lsp --settings-schema`, `init`, `doctor`, `bench workspace`, and usage
+errors neither use nor start one.
 
 A caller opts out of automatic forwarding in any of three ways, and the
 command then runs as `vlied --oneshot` and starts no daemon
@@ -79,6 +79,20 @@ its input has been read. A client whose daemon ends during a call
 reports that, names the daemon's log, and exits `2`, or `1` for `lsp`.
 It doesn't repeat the call, because the command may have done part of
 its work.
+
+## Upgrade coexistence
+
+Different builds listen on different endpoints and hold different
+startup locks, so an attached editor keeps its daemon while a newer
+client starts its own. Each process owns its workspace session and uses
+its store format directory (SPC-0175). The usage collection permit is
+keyed by the canonical workspace root in the shared user cache,
+independently of build identity and store format. Sync requests
+coordinate through the workspace's `.vlie/sync.lock`, also independently
+of the daemon build. A daemon with no remaining client retires under its
+own startup lock and removes its listening endpoint. Garbage collection
+operates on the receiving build's retained state and leaves other live
+builds reachable.
 
 ## Starting
 
@@ -244,12 +258,12 @@ needn't be Unicode.
   arrives. When the client's two streams are one file, as after `2>&1`,
   the call writes both into one stream, so its lines keep their order. A
   client that stops reading stops the call, as a full pipe does.
-- **Input.** The client reads its standard input only for `fmt --stdin`
-  and `lsp`, so input that belongs to a surrounding script stays there.
-  For any other command it sends the end of the stream at once. The
-  client reads nothing until the call has started. The daemon says so
-  with a progress message that grants the client eight input chunks, and
-  grants one more for each chunk the call took. A call that never
+- **Input.** The client reads its standard input only for `fmt --stdin`,
+  `mcp`, and `lsp`, so input that belongs to a surrounding script stays
+  there. For any other command it sends the end of the stream at once.
+  The client reads nothing until the call has started. The daemon says
+  so with a progress message that grants the client eight input chunks,
+  and grants one more for each chunk the call took. A call that never
   started therefore leaves the client's input whole for the run without
   the daemon, and the daemon always reads the connection, so an
   interrupt or a lost client reaches it while the call reads nothing.
@@ -273,10 +287,11 @@ needn't be Unicode.
   on Windows, and kills the worker after five seconds.
 - **A closed output stream.** On Unix the client ends by `SIGPIPE` when
   standard output or standard error is closed, as a process that leaves
-  the signal alone does. Any other failed write to standard output is
-  reported, and the client exits `2`, or `1` for `lsp`. Any other failed
-  write to standard error is dropped, except by a watch, which it ends
-  as well.
+  the signal alone does. MCP instead reports a closed standard output as
+  a transport failure and exits `2`. Any other failed write to standard
+  output is reported, and the client exits `2`, or `1` for `lsp`. Any
+  other failed write to standard error is dropped, except by a watch,
+  which it ends as well.
 
 ### Commands
 
@@ -299,9 +314,10 @@ independent revision and restore editor inputs before the next turn. A
 check that needs a build invocation, a watch, a CST dump, a process-wide
 instrumentation run, and the remaining commands, `run` and `eval` among
 them, run in worker processes. Such a script loads the workspace itself.
-A launch mismatch also uses a worker with the client's engine,
-environment, directory and umask (`REQ-0768`). Resource limits and
-scheduling priority are the daemon's.
+MCP sessions use workers with their protocol input and output relayed by
+the daemon. A launch mismatch also uses a worker with the client's
+engine, environment, directory and umask (`REQ-0768`). Resource limits
+and scheduling priority are the daemon's.
 
 A command-only session reuses valid Salsa inputs and memos until it is
 hibernated or evicted, an editor attaches, or the daemon ends. Editor
@@ -424,18 +440,18 @@ hold it. Queued command-only calls use the same slot and bootstrap fresh
 state. GC sweeps the retained command databases under their session
 locks, flushes pending stub cache writes, clears the process-wide
 decoded stub memo, compacts open stores according to SPC-0175 and purges
-free allocator pages. A stop request ends open-ended LSP and watch calls
-and lets admitted finite calls finish. During the drain the listener
-continues accepting, answering administration requests and refusing new
-analysis calls with an unstarted outcome. If a connection closes before
-the first progress message, the client treats the call as unstarted and
-uses the standalone path. After calls drain, the daemon flushes the stub
-cache while continuing to accept clients and closes the listener under
-the startup lock when no calls remain. Foreground start binds under the
-startup lock and keeps the engine attached with diagnostic logs on
-stderr. Terminal interrupts request the same graceful shutdown. GC
-attempts every open store, purges free memory, and reports any
-maintenance failures.
+free allocator pages. A stop request ends open-ended LSP, MCP, and watch
+calls and lets admitted finite calls finish. During the drain the
+listener continues accepting, answering administration requests and
+refusing new analysis calls with an unstarted outcome. If a connection
+closes before the first progress message, the client treats the call as
+unstarted and uses the standalone path. After calls drain, the daemon
+flushes the stub cache while continuing to accept clients and closes the
+listener under the startup lock when no calls remain. Foreground start
+binds under the startup lock and keeps the engine attached with
+diagnostic logs on stderr. Terminal interrupts request the same graceful
+shutdown. GC attempts every open store, purges free memory, and reports
+any maintenance failures.
 
 ## Local transport
 

@@ -14,9 +14,12 @@ use self::process::{is_running, kill};
 
 mod ends;
 mod management;
+mod mcp;
 mod memory;
 mod parity;
 pub(crate) mod process;
+#[cfg(vlie_test_upgrade_build)]
+mod upgrade;
 
 /// How long anything a test waits for may take on a loaded machine.
 const PATIENCE: Duration = Duration::from_secs(60);
@@ -99,8 +102,13 @@ impl Home {
     }
 
     pub(crate) fn log(&self) -> String {
-        let log = self.file("log").map(std::fs::read_to_string);
-        log.transpose().unwrap().unwrap_or_default()
+        std::fs::read_dir(self.run_dir())
+            .into_iter()
+            .flatten()
+            .map(|entry| entry.unwrap().path())
+            .filter(|path| path.extension().is_some_and(|ext| ext == "log"))
+            .map(|path| std::fs::read_to_string(path).unwrap())
+            .collect()
     }
 
     /// How many calls this home's daemons ran. A call that has started is

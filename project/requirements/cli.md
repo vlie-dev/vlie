@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: cli
-revised: 2026-12-20
+revised: 2026-12-25
 ---
 
 # CLI requirements
@@ -178,10 +178,11 @@ detailed flag documentation to each subcommand's `--help` output.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-25
 - verification: behavioural
 - tests: [tests/it/daemon.rs, tests/it/daemon/parity.rs,
-  tests/it/daemon/ends.rs, tests/it/lsp_process.rs, src/client/relay.rs]
+  tests/it/daemon/ends.rs, tests/it/lsp_process.rs, src/client/relay.rs,
+  tests/it/mcp_process.rs]
 
 For identical input file texts, a command MUST produce the same output
 and exit code whether answered by the `vlied` daemon or executed
