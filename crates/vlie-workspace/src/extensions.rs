@@ -36,6 +36,15 @@ pub struct RefusedExtension {
     pub reason: String,
 }
 
+impl RefusedExtension {
+    pub(crate) fn project(dir: &Path, reason: String) -> Self {
+        Self {
+            location: dir.display().to_string(),
+            reason,
+        }
+    }
+}
+
 impl std::fmt::Display for RefusedExtension {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(
@@ -46,16 +55,82 @@ impl std::fmt::Display for RefusedExtension {
     }
 }
 
-/// One in-project extension's directory, read and checked.
-fn read_project_extension(dir: &Path) -> Result<(SmolStr, ExtensionSource), String> {
-    let manifest_path = dir.join(MANIFEST_FILE);
-    let manifest_text = read_regular_file(&manifest_path)?;
-    let manifest = Manifest::parse(&manifest_text).map_err(|e| e.to_string())?;
-    let entry_path = dir.join(&manifest.entry);
-    // The manifest's entry is a relative path with no `..`; a symbolic
-    // link anywhere on it could still leave the directory.
+/// One in-project extension's manifest, read and validated.
+pub(crate) struct ProjectManifest {
+    /// The extension's directory.
+    pub(crate) dir: PathBuf,
+    /// The manifest file's text.
+    pub(crate) text: Arc<str>,
+    /// What the text declares.
+    pub(crate) manifest: Manifest,
+}
+
+/// The valid manifests under a trusted project's `.vlie/extensions/`.
+pub(crate) struct ProjectManifests {
+    /// The one extension each ID names.
+    pub(crate) by_id: BTreeMap<SmolStr, ProjectManifest>,
+    /// Extensions with an invalid manifest or an ID another one has.
+    pub(crate) refused: Vec<RefusedExtension>,
+    /// Extension directories skipped for lack of trust.
+    pub(crate) skipped: Vec<PathBuf>,
+}
+
+/// Read every manifest `project_root` holds, of any extension kind. Two
+/// extensions with the same ID are both refused.
+pub(crate) fn project_manifests(project_root: &Path, trust: ExtensionTrust) -> ProjectManifests {
+    let dirs = project_extension_dirs(project_root);
+    if trust == ExtensionTrust::Untrusted {
+        return ProjectManifests {
+            by_id: BTreeMap::new(),
+            refused: Vec::new(),
+            skipped: dirs,
+        };
+    }
+    let mut refused = Vec::new();
+    let mut found: BTreeMap<SmolStr, Vec<ProjectManifest>> = BTreeMap::new();
+    for dir in dirs {
+        let read = read_regular_file(&dir.join(MANIFEST_FILE))
+            .and_then(|text| Ok((Manifest::parse(&text).map_err(|e| e.to_string())?, text)));
+        match read {
+            Ok((manifest, text)) => {
+                found
+                    .entry(manifest.id.clone())
+                    .or_default()
+                    .push(ProjectManifest {
+                        dir,
+                        text: Arc::from(text),
+                        manifest,
+                    });
+            }
+            Err(reason) => refused.push(RefusedExtension::project(&dir, reason)),
+        }
+    }
+    let mut by_id = BTreeMap::new();
+    for (id, mut same) in found {
+        if same.len() == 1 {
+            by_id.extend(same.pop().map(|one| (id, one)));
+            continue;
+        }
+        refused.extend(same.iter().map(|one| {
+            RefusedExtension::project(
+                &one.dir,
+                format!("another extension in the project also has id `{id}`"),
+            )
+        }));
+    }
+    ProjectManifests {
+        by_id,
+        refused,
+        skipped: Vec::new(),
+    }
+}
+
+/// The text of the entry file `entry` names in the extension's directory.
+/// The manifest's entry is a relative path with no `..`; a symbolic link
+/// anywhere on it could still leave the directory, so one is refused.
+pub(crate) fn read_entry(dir: &Path, entry: &str) -> Result<String, String> {
     let mut walked = dir.to_path_buf();
-    for segment in Path::new(&manifest.entry).components() {
+    for segment in Path::new(entry).components() {
         walked.push(segment);
         let meta = std::fs::symlink_metadata(&walked)
             .map_err(|e| format!("can't read {}: {e}", walked.display()))?;
@@ -66,31 +141,46 @@ fn read_project_extension(dir: &Path) -> Result<(SmolStr, ExtensionSource), Stri
             ));
         }
     }
-    let entry_text = read_regular_file(&entry_path)?;
-    Ok((
-        manifest.id.clone(),
-        ExtensionSource {
-            origin: ExtensionOrigin::Project(dir.to_path_buf()),
-            manifest: Arc::from(manifest_text),
-            entry: Arc::from(entry_text),
-        },
-    ))
+    read_regular_file(&dir.join(entry))
 }
 
-/// The text of the regular file `path`, refusing one over the size cap.
+/// The text of the regular file `path`, refusing a symbolic link and a file
+/// over the size cap.
 fn read_regular_file(path: &Path) -> Result<String, String> {
     let meta = std::fs::symlink_metadata(path)
         .map_err(|e| format!("can't read {}: {e}", path.display()))?;
     if !meta.file_type().is_file() {
         return Err(format!("{} isn't a regular file", path.display()));
     }
-    if meta.len() > MAX_SOURCE_BYTES as u64 {
+    read_source_file(path)
+}
+
+/// The text of the Starlark source `path` names, following a symbolic link.
+/// It never reads more than the size cap, whatever the file does meanwhile.
+///
+/// # Errors
+///
+/// Says why the path can't be read, isn't a regular file, isn't UTF-8 or is
+/// larger than [`MAX_SOURCE_BYTES`].
+pub fn read_source_file(path: &Path) -> Result<String, String> {
+    let unreadable = |e: std::io::Error| format!("can't read {}: {e}", path.display());
+    // A pipe blocks the open itself, so the kind is checked before it.
+    if !std::fs::metadata(path).map_err(unreadable)?.is_file() {
+        return Err(format!("{} isn't a regular file", path.display()));
+    }
+    let mut text = String::new();
+    std::fs::File::open(path)
+        .map_err(unreadable)?
+        .take(MAX_SOURCE_BYTES as u64 + 1)
+        .read_to_string(&mut text)
+        .map_err(unreadable)?;
+    if text.len() > MAX_SOURCE_BYTES {
         return Err(format!(
             "{} is larger than {MAX_SOURCE_BYTES} bytes",
             path.display()
         ));
     }
-    std::fs::read_to_string(path).map_err(|e| format!("can't read {}: {e}", path.display()))
+    Ok(text)
 }
 
 /// The directories under `root`'s `.vlie/extensions/` that hold a
@@ -146,26 +236,16 @@ pub struct ExtensionReport {
     pub skipped: Vec<PathBuf>,
 }
 
-/// Collect bundled extensions and, for trusted workspaces, project extensions.
+/// Collect the bundled plugins and, for trusted workspaces, the project's.
 /// A trusted project extension replaces a bundled extension of the same ID.
-/// Two project extensions with the same ID are both refused.
+/// Two project extensions with the same ID are both refused. An extension
+/// that only holds a script is left to [`crate::scripts::collect_scripts`].
 pub fn collect_extensions(project_root: &Path, trust: ExtensionTrust) -> CollectedExtensions {
-    let mut refused = Vec::new();
-    let mut by_id: BTreeMap<SmolStr, Vec<ExtensionSource>> = BTreeMap::new();
-    let mut skipped = Vec::new();
-    for dir in project_extension_dirs(project_root) {
-        if trust == ExtensionTrust::Untrusted {
-            skipped.push(dir);
-            continue;
-        }
-        match read_project_extension(&dir) {
-            Ok((id, source)) => by_id.entry(id).or_default().push(source),
-            Err(reason) => refused.push(RefusedExtension {
-                location: dir.display().to_string(),
-                reason,
-            }),
-        }
-    }
+    let ProjectManifests {
+        by_id,
+        mut refused,
+        skipped,
+    } = project_manifests(project_root, trust);
     let mut host = StarlarkHost::default();
     for bundled in StarlarkHost::bundled_sources() {
         let id = match Manifest::parse(&bundled.manifest) {
@@ -189,33 +269,23 @@ pub fn collect_extensions(project_root: &Path, trust: ExtensionTrust) -> Collect
             continue;
         }
     }
-    for (id, mut found) in by_id {
-        if found.len() == 1 {
-            // Evaluating the entry file is what finds an unbound name, a
-            // `load`, or a budget overrun, so a refusal reaches the user
-            // here, once, rather than a log line per analysis.
-            let Some(source) = found.pop() else { continue };
-            match host.load_source(&source) {
-                Ok(()) => {}
-                Err(e) => refused.push(RefusedExtension {
-                    location: match &source.origin {
-                        ExtensionOrigin::Project(dir) => dir.display().to_string(),
-                        ExtensionOrigin::Bundled => id.to_string(),
-                    },
-                    reason: e.to_string(),
-                }),
-            }
+    for project in by_id.into_values() {
+        let Some(plugin) = &project.manifest.plugin else {
             continue;
-        }
-        for source in found {
-            let location = match &source.origin {
-                ExtensionOrigin::Project(dir) => dir.display().to_string(),
-                ExtensionOrigin::Bundled => id.to_string(),
+        };
+        // Evaluating the entry file is what finds an unbound name, a
+        // `load`, or a budget overrun, so a refusal reaches the user
+        // here, once, rather than a log line per analysis.
+        let loaded = read_entry(&project.dir, &plugin.entry).and_then(|entry| {
+            let source = ExtensionSource {
+                origin: ExtensionOrigin::Project(project.dir.clone()),
+                manifest: project.text,
+                entry: Arc::from(entry),
             };
-            refused.push(RefusedExtension {
-                location,
-                reason: format!("another extension in the project also has id `{id}`"),
-            });
+            host.load_source(&source).map_err(|e| e.to_string())
+        });
+        if let Err(reason) = loaded {
+            refused.push(RefusedExtension::project(&project.dir, reason));
         }
     }
     CollectedExtensions {
@@ -295,9 +365,10 @@ impl ConfigNames {
     pub fn bundled() -> Self {
         let mut keywords = BTreeMap::new();
         for source in StarlarkHost::bundled_sources() {
-            if let Ok(manifest) = Manifest::parse(&source.manifest) {
-                for name in manifest.config {
-                    keywords.insert(name, manifest.config_import.clone());
+            let manifest = Manifest::parse(&source.manifest).ok();
+            if let Some(plugin) = manifest.and_then(|m| m.plugin) {
+                for name in plugin.config {
+                    keywords.insert(name, plugin.config_import.clone());
                 }
             }
         }

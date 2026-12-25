@@ -19,6 +19,8 @@ use vlie_parser::ast::java::{ParamList, modifier_annotations};
 use vlie_parser::ast::kotlin::{KtParamList, KtPrimaryConstructor};
 use vlie_parser::{AstNode, SyntaxNode};
 
+use crate::ClassParameterRole;
+
 /// The annotation nodes written as modifiers of the declaration `decl`, in
 /// source order: Java `ANNOTATION` nodes, and Kotlin `KT_ANNOTATION_ENTRY`
 /// nodes, one per annotation of a `@[A B]` group. A Java record component
@@ -42,6 +44,23 @@ pub fn annotation_nodes(decl: &SyntaxNode, language: Language) -> Vec<SyntaxNode
             .collect(),
         _ => Vec::new(),
     }
+}
+
+/// The annotation nodes a Kotlin class parameter declared by `val` or `var`
+/// has as `role`, in source order.
+pub fn class_parameter_annotation_nodes(
+    parameter: &SyntaxNode,
+    role: ClassParameterRole,
+) -> Vec<SyntaxNode> {
+    annotation_nodes(parameter, Language::Kotlin)
+        .into_iter()
+        .filter(|entry| {
+            let target = entry
+                .parent()
+                .and_then(|group| crate::collector::kotlin_use_site_target(&group));
+            role.has(target.as_ref().map(crate::Name::as_str))
+        })
+        .collect()
 }
 
 /// The parameter nodes of the declaration `decl`, in source order: a Java

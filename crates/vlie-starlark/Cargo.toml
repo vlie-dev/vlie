@@ -14,10 +14,9 @@ workspace = true
 blake3 = "1"
 semver = "1"
 serde = { version = "1", features = ["derive"] }
+serde_json = { workspace = true }
 smol_str = { workspace = true }
-# Pinned: which calls the bytecode compiler inlines decides which calls tick,
-# so an upgrade can move every budget's failure point.
-starlark = "=0.14.3"
+starlark = { workspace = true }
 thiserror = "2"
 toml = "1"
 tracing = { workspace = true }

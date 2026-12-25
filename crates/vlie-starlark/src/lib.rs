@@ -8,18 +8,23 @@
 //! annotation processor generates, such as Lombok's getters. This crate
 //! reads the manifest, loads the plugin, calls its `members(cls)` on one
 //! class under a deterministic tick and heap budget, and checks what
-//! it returns. It knows neither Salsa nor the item tree: [`vlie_ext_abi`] is
-//! the data model a plugin reads and writes, this crate converts it to and
-//! from Starlark values, and `vlie-def` converts the item tree to and from it.
+//! it returns. An extension's script runs in `vlie-script`, on this crate's
+//! manifest, [`args`], [`sandbox`] and [`values`].
+//!
+//! The crate knows neither Salsa nor the item tree: [`vlie_ext_abi`] is the
+//! data model a plugin reads and writes, this crate converts it to and from
+//! Starlark values, and `vlie-def` converts the item tree to and from it.
 //!
 //! The extensions Vlie ships live in the repository's `extensions/`
 //! directory and are compiled in; [`bundled`] loads each one once per
 //! process.
 
+pub mod args;
 mod convert;
 mod engine;
 mod host;
 pub mod manifest;
+pub mod values;
 
 use std::sync::OnceLock;
 
@@ -27,8 +32,14 @@ use vlie_ext_abi as api;
 
 pub use engine::{Budget, Extension, LoadError};
 pub use host::{ExtensionOrigin, ExtensionSource, StarlarkHost};
-pub use manifest::{MANIFEST_FILE, Manifest, ManifestError};
+pub use manifest::{MANIFEST_FILE, Manifest, ManifestError, Stability};
 pub use vlie_ext_abi::{CallError, PluginFailure};
+
+/// The sandbox a script's host evaluates in: the same parser bounds, dialect
+/// and limits a plugin's evaluation has (REQ-0780).
+pub mod sandbox {
+    pub use crate::engine::{budget_failure, limit, parse};
+}
 
 /// One bundled extension's manifest and entry file.
 #[derive(Copy, Clone, Debug)]
@@ -41,6 +52,13 @@ pub struct BundledSource {
 pub const BUNDLED: &[BundledSource] = &[BundledSource {
     manifest: include_str!("../../../extensions/lombok/vlie-extension.toml"),
     entry: include_str!("../../../extensions/lombok/lombok.star"),
+}];
+
+/// The bundled scripts' sources, in a fixed order. They are apart from
+/// [`BUNDLED`] because no analysis loads them.
+pub const BUNDLED_SCRIPTS: &[BundledSource] = &[BundledSource {
+    manifest: include_str!("../../../extensions/deprecated-callers/vlie-extension.toml"),
+    entry: include_str!("../../../extensions/deprecated-callers/deprecated_callers.star"),
 }];
 
 /// Every bundled extension that loads, in [`BUNDLED`]'s order. One that

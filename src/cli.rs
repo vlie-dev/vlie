@@ -21,11 +21,11 @@ use crate::usage::UsageError;
     version
 )]
 pub struct Cli {
-    /// Select the output format.
+    /// Output format.
     #[arg(long, short = 'f', value_enum, default_value = "text", global = true)]
     pub format: OutputFormat,
 
-    /// Explicit .vlie.toml path (default: search upward).
+    /// .vlie.toml path (default: search upward).
     #[arg(long, value_name = "PATH", global = true)]
     pub config: Option<PathBuf>,
 
@@ -33,7 +33,7 @@ pub struct Cli {
     #[arg(long, value_enum, default_value = "auto", global = true)]
     pub color: ColorChoice,
 
-    /// Suppress non-error status output on stderr.
+    /// Suppress non-error output on stderr.
     #[arg(long, short = 'q', global = true, conflicts_with = "verbose")]
     pub quiet: bool,
 
@@ -174,6 +174,35 @@ pub enum Commands {
         #[arg(long, value_enum, hide = true, conflicts_with_all = ["watch", "dump_cst"])]
         session_probe: Option<SessionProbe>,
     },
+    /// Run a Starlark script.
+    #[command(
+        long_about = "Run a Starlark script over the workspace: a packaged one by its name, or a `.star` file. \
+                            The result goes to stdout as JSON and `print` to stderr."
+    )]
+    Run {
+        /// A packaged script's name, or the path of a `.star` file.
+        #[arg(value_name = "NAME|PATH")]
+        script: String,
+
+        /// Give the script's argument NAME a value; repeat it for a list.
+        #[arg(long = "arg", value_name = "NAME=VALUE", value_parser = parse_script_arg)]
+        args: Vec<(String, String)>,
+
+        #[command(flatten)]
+        workspace: ScriptWorkspace,
+    },
+    /// Evaluate Starlark text.
+    #[command(
+        long_about = "Evaluate Starlark text over the workspace. The value of its last expression \
+                            goes to stdout as JSON and `print` to stderr."
+    )]
+    Eval {
+        /// The script text.
+        code: String,
+
+        #[command(flatten)]
+        workspace: ScriptWorkspace,
+    },
     /// Format Java and Kotlin source files.
     Fmt {
         /// Files, directories, or glob patterns to format (default: current directory).
@@ -227,7 +256,7 @@ pub enum Commands {
         #[arg(long, value_name = "DIR", default_value = ".")]
         root: PathBuf,
     },
-    /// Print version information.
+    /// Print the version.
     Version {
         /// Emit version information as JSON.
         #[arg(long)]
@@ -281,6 +310,18 @@ pub enum SessionProbe {
     Wait,
     /// Wait for a release file before finishing normally.
     Drain,
+}
+
+/// The workspace `vlie run` and `vlie eval` read.
+#[derive(clap::Args)]
+pub struct ScriptWorkspace {
+    /// Workspace directory (default: current directory).
+    #[arg(long, value_name = "DIR", default_value = ".")]
+    pub root: PathBuf,
+
+    /// Skip automatic sync and the missing-model hint.
+    #[arg(long)]
+    pub no_sync: bool,
 }
 
 /// The `vlie bench` scenarios.
@@ -386,6 +427,13 @@ fn parse_build_system(value: &str) -> Result<BuildSystem, &'static str> {
         "gradle" => Ok(BuildSystem::Gradle),
         "maven" => Ok(BuildSystem::Maven),
         _ => Err("expected 'gradle' or 'maven'"),
+    }
+}
+
+fn parse_script_arg(value: &str) -> Result<(String, String), &'static str> {
+    match value.split_once('=') {
+        Some((name, value)) if !name.is_empty() => Ok((name.to_owned(), value.to_owned())),
+        _ => Err("expected NAME=VALUE"),
     }
 }
 

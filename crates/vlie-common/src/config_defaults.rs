@@ -18,3 +18,18 @@ pub const DIET_TREES: usize = 1024;
 /// `[analysis].memory_limit`, in MiB of resident memory. The largest whole
 /// MiB below the 2 GB server target (REQ-1476).
 pub const MEMORY_LIMIT_MIB: usize = 1907;
+
+/// `[starlark].script_ticks`: the work one script run may do, in calls, loop
+/// iterations and the host's charge for each host call. Raising it lets a
+/// script that walks a large workspace finish and a runaway one run longer.
+pub const SCRIPT_TICKS: u64 = 10_000_000;
+
+/// `[starlark].script_heap_mb`: the MiB one script run may allocate. The
+/// evaluator collects no garbage inside a call, so this counts every
+/// temporary, not only what is live.
+pub const SCRIPT_HEAP_MIB: u64 = 64;
+
+/// `[starlark].script_deadline_seconds`: how long one script run may last.
+/// It stops a native call that runs between two tick checks, so a script
+/// that stays in its other budgets rarely meets it.
+pub const SCRIPT_DEADLINE_SECONDS: u64 = 60;

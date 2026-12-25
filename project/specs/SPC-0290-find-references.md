@@ -235,6 +235,11 @@ current archive or a fresh semantic query.
 - **Type and import references**: Walks non-nested type references and
   imports segment by segment with `resolve_segments`, emitting
   `ReferenceKind::Import` or `ReferenceKind::TypeRef`.
+- **Annotation references**: Each segment of a Java or Kotlin
+  annotation's name emits a `ReferenceKind::TypeRef`, and the key of a
+  Java `key = value` element a read of the annotation type's method,
+  resolved as `navigation::in_annotation` does for a request at that
+  name (`SPC-0280`).
 - **`file_usages`** (`crates/vlie-service/src/usages.rs`) projects
   non-local references in the file's declared class view into
   `FileUsages { stamp, usages }` keyed by `SymbolId::index_key`
@@ -246,9 +251,9 @@ current archive or a fresh semantic query.
   Other metadata-only members use their unique erased signature; only
   ambiguous overloads retain archive-specific slot identity. Library
   type usage keys match across copies by binary name. `UsageIndex`
-  stores the list in LMDB `Table::Usage` (format version 16), including
-  Kotlin operator, convention and constructor uses, with separate keys
-  for compilation views of a shared source.
+  stores the list in LMDB `Table::Usage` (format version 17), including
+  Kotlin operator, convention and constructor uses and annotation names,
+  with separate keys for compilation views of a shared source.
 - Usages are keyed by `SymbolId::index_key` rather than `DefKind`
   because `DefKind` contains process-local Salsa interned IDs that do
   not survive restarts; locals are excluded from `Table::Usage` because

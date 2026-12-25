@@ -6,7 +6,7 @@ use smol_str::SmolStr;
 use crate::api::*;
 use crate::{
     Budget, CallError, Extension, ExtensionOrigin, ExtensionSource, LoadError, Manifest,
-    ManifestError, PluginFailure, StarlarkHost, bundled, bundled_named,
+    ManifestError, PluginFailure, Stability, StarlarkHost, bundled, bundled_named,
 };
 
 const MANIFEST: &str = r#"
@@ -110,7 +110,10 @@ fn every_bundled_plugin_loads() {
     );
     assert_eq!(lombok.manifest().version.to_string(), "1.5.0");
     assert_eq!(lombok.config_files(), ["lombok.config"]);
-    assert_eq!(lombok.manifest().config_import.as_deref(), Some("import"));
+    assert_eq!(
+        lombok.config_import().map(|word| word.as_str()),
+        Some("import")
+    );
     assert_eq!(lombok.helpers(), ["lombok.experimental.Helper"]);
     assert_eq!(lombok.sneaky_throws_annotations(), ["lombok.SneakyThrows"]);
 }
@@ -171,6 +174,92 @@ fn a_manifest_for_another_api_is_refused_before_its_code_runs() {
         result,
         Err(LoadError::Manifest(ManifestError::Api { .. }))
     ));
+}
+
+const SCRIPT_MANIFEST: &str = r#"
+[extension]
+id = "callers"
+version = "0.1.0"
+api = ">=2.0, <3.0"
+script_api = "0.1"
+kinds = ["script"]
+
+[script]
+entry = "callers.star"
+name = "callers"
+description = "Lists callers."
+
+[script.args.limit]
+type = "int"
+default = 5
+description = "How many to list."
+"#;
+
+/// REQ-0796: a script and a plugin share one manifest format, and each kind
+/// brings its own table.
+#[test]
+fn a_kind_and_its_table_come_together() {
+    let script = Manifest::parse(SCRIPT_MANIFEST).unwrap();
+    assert!(script.plugin.is_none());
+    assert_eq!(script.script_stability(), Stability::Experimental);
+    let declared = script.script.unwrap();
+    assert_eq!(declared.name, "callers");
+    assert_eq!(declared.args.args().len(), 1);
+    assert!(matches!(
+        Extension::from_files(SCRIPT_MANIFEST, "PLUGIN = 1"),
+        Err(LoadError::NotPlugin)
+    ));
+
+    let tables = &SCRIPT_MANIFEST[SCRIPT_MANIFEST.find("[script]").unwrap()..];
+    let both = MANIFEST.replace("[\"plugin\"]", "[\"plugin\", \"script\"]") + tables;
+    assert!(matches!(
+        Manifest::parse(&both),
+        Err(ManifestError::Api { needs }) if needs == ">=1.0, <2.0"
+    ));
+    let both = Manifest::parse(&both.replace(">=1.0, <2.0", ">=1.5, <3.0")).unwrap();
+    assert!(both.plugin.is_some() && both.script.is_some());
+    assert_eq!(both.script_stability(), Stability::Stable);
+
+    assert!(matches!(
+        Manifest::parse(&(MANIFEST.to_owned() + tables)),
+        Err(ManifestError::StrayKey { key: "script", .. })
+    ));
+    for (kinds, table) in [
+        ("[\"script\", \"plugin\"]", "plugin"),
+        ("[\"plugin\"]", "plugin"),
+    ] {
+        let manifest = SCRIPT_MANIFEST.replace("[\"script\"]", kinds);
+        assert!(
+            matches!(
+                Manifest::parse(&manifest),
+                Err(ManifestError::MissingTable { table: found, .. }) if found == table
+            ),
+            "kinds: {kinds}"
+        );
+    }
+}
+
+#[test]
+fn an_invalid_script_manifest_is_refused() {
+    for (from, to) in [
+        ("entry = \"callers.star\"", "entry = \"../callers.star\""),
+        ("name = \"callers\"", "name = \"All Callers\""),
+        (
+            "description = \"Lists callers.\"",
+            "description = \"a\\nb\"",
+        ),
+        ("script_api = \"0.1\"", "script_api = \">=0.2\""),
+        ("script_api = \"0.1\"", "script_api = \"one\""),
+        ("type = \"int\"", "type = \"float\""),
+        ("default = 5", "default = \"5\""),
+        ("default = 5", "default = 5\nrequired = true"),
+        ("[script.args.limit]", "[script.args.\"a b\"]"),
+        ("[\"script\"]", "[\"script\", \"transform\"]"),
+    ] {
+        let manifest = SCRIPT_MANIFEST.replace(from, to);
+        assert_ne!(manifest, SCRIPT_MANIFEST, "`{from}` isn't in the manifest");
+        assert!(Manifest::parse(&manifest).is_err(), "accepted {to}");
+    }
 }
 
 #[test]

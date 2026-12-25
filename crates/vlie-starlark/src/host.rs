@@ -86,7 +86,7 @@ impl StarlarkHost {
             stripped_elements: extension.stripped_elements().to_vec(),
             sneaky_throws_annotations: extension.sneaky_throws_annotations().to_vec(),
             config_files: extension.config_files().to_vec(),
-            config_import: extension.manifest().config_import.clone(),
+            config_import: extension.config_import().cloned(),
         });
         self.extensions.push(extension);
         Ok(())

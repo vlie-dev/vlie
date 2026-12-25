@@ -12,6 +12,7 @@
 //! | Disk reloads retain the durability fast path for fields they write. | incremental recomputation | REQ-1033 | `vfs_bridge::tests::written_fields_keep_disk_durability_after_modify` |
 //! | A durability-only raise restores the fast path for every field. | incremental recomputation | REQ-1033 | `vfs_bridge::tests::the_same_text_is_written_again_only_to_raise_its_durability` |
 //! | Deletion clears the old input before recreation registers a fresh one. | incremental recomputation | REQ-1097 | `vfs_bridge::tests::deletion_clears_the_old_handle_before_recreation` |
+//! | A cancelled task stops every clone its workers made of its handle. | concurrency or cancellation | REQ-0788 | `cancellation::tests::clones_and_rebuilt_databases_receive_only_their_calls_interrupt` |
 //! | Independent compilations declare their own files directly, and adding a refinement edge updates their declaration ownership. | incremental recomputation | REQ-2547 | `declaring::tests::skips_declaring_files_until_a_compilation_refines_another` |
 
 use std::path::Path;

@@ -66,7 +66,8 @@ fn mcp_stdio_carries_only_protocol_frames() {
         assert!(frames.iter().all(|frame| frame["jsonrpc"] == "2.0"));
         assert_eq!(frames[0]["id"], 1);
         assert_eq!(frames[1]["result"]["contents"][0]["uri"], "vlie://api");
-        assert_eq!(frames[2]["result"]["isError"], true);
+        assert_eq!(frames[2]["result"]["isError"], false);
+        assert_eq!(frames[2]["result"]["content"][0]["text"], "2\n");
     }
 
     let invalid = crate::vlie_command()

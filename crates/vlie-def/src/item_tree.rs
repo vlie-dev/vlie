@@ -392,6 +392,28 @@ impl Annotation {
     }
 }
 
+/// Which declaration of a Kotlin class parameter with `val` or `var` an
+/// annotation is on.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum ClassParameterRole {
+    /// The constructor's parameter.
+    Parameter,
+    /// The property it declares.
+    Property,
+}
+
+impl ClassParameterRole {
+    /// Whether an annotation with the use-site target `use_site` is on this
+    /// declaration. One without a target is on both, because either can be
+    /// what its class allows.
+    pub fn has(self, use_site: Option<&str>) -> bool {
+        match self {
+            ClassParameterRole::Parameter => use_site.is_none_or(|target| target == "param"),
+            ClassParameterRole::Property => use_site != Some("param"),
+        }
+    }
+}
+
 /// Type parameter declaration.
 ///
 /// Note: [`Modifiers::REIFIED`] is a transient parsing artifact. It is

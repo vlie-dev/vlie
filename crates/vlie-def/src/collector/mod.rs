@@ -11,6 +11,7 @@ pub(crate) mod kotlin;
 pub(crate) mod types;
 
 pub(crate) use java::class::is_java_type as java_is_type;
+pub(crate) use kotlin::annot::use_site_target as kotlin_use_site_target;
 pub(crate) use types::primitive_from_name;
 pub use types::{
     java_array_of, java_dimensions, java_named_type, java_trailing_dimensions, java_type_arg_list,

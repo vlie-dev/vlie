@@ -35,6 +35,9 @@ changes. Link any deferral.
   consuming query.
 - Keep useful parser recovery and stable green-tree output.
 - Validate VFS, LSP, configuration, project model, and Starlark inputs.
+- Keep script host code in `vlie-script`, above `vlie-service`. A host
+  value owns its data, and each host call has a stability mark in
+  `HOST_CALLS`.
 - Keep diagnostic codes, severity, and emitters consistent with the
   relevant language theme specification and the table in `vlie-common`.
 - Give each diagnostic and quick fix what "What a diagnostic and a quick

@@ -13,8 +13,9 @@ use std::thread;
 use parking_lot::Mutex;
 use serde_json::{Value, json};
 
-use crate::protocol::{Action, Protocol, RpcError, is_id, success};
-use crate::{EvalContext, EvalHost, EvalOptions, result};
+use crate::notify::{Listener, Watch};
+use crate::protocol::{Action, PRINT_LEVEL, Protocol, RpcError, is_id, success};
+use crate::{Code, EvalContext, EvalHost, EvalOptions, result};
 
 /// Caps a buffered request at 1 MiB, including its delimiter. Raising this
 /// increases the memory a single request can hold before validation.
@@ -52,8 +53,10 @@ pub fn serve(
     let state = Mutex::new(State {
         output,
         pending: BTreeMap::new(),
+        listeners: BTreeMap::new(),
         failure: None,
     });
+    let watch = Watch::default();
     let (sender, receiver) = mpsc::sync_channel(MAX_QUEUED_CALLS);
     let session_result = thread::scope(|scope| {
         let worker_state = &state;
@@ -65,15 +68,27 @@ pub fn serve(
                     evaluate(&job, host, worker_state);
                 }
             })?;
+        let watcher = thread::Builder::new()
+            .name("vlie-mcp-watch".into())
+            .spawn_scoped(scope, || {
+                watch.run(host, root, |change| state.lock().announce(change));
+            });
         let mut session = Session {
             state: &state,
+            watch: &watch,
             sender,
             host,
             root,
             version,
             protocol: Protocol::default(),
         };
-        let result = session.read(&mut input);
+        // The watch ends with the session, a panic of the reader included.
+        let end = watch.end_on_drop();
+        let result = match &watcher {
+            Ok(_) => session.read(&mut input),
+            Err(e) => Err(io::Error::new(e.kind(), e.to_string())),
+        };
+        drop(end);
         state.lock().cancel_all();
         // Close the queue and join explicitly so a worker panic becomes an
         // I/O error rather than unwinding out of the embedding session.
@@ -88,6 +103,9 @@ pub fn serve(
 struct State<W> {
     output: W,
     pending: BTreeMap<String, Arc<AtomicBool>>,
+    /// Who hears of a changed script set, by the key of the request that
+    /// asked, or an empty key for the `2025-11-25` client.
+    listeners: BTreeMap<String, Listener>,
     failure: Option<io::Error>,
 }
 
@@ -107,6 +125,18 @@ impl<W: Write> State<W> {
         }
     }
 
+    /// Sends `method` to every listener.
+    fn announce(&mut self, method: &str) {
+        let frames: Vec<Value> = self
+            .listeners
+            .values()
+            .map(|listener| listener.frame(method))
+            .collect();
+        for frame in &frames {
+            self.send(frame);
+        }
+    }
+
     fn cancel_all(&self) {
         for cancel in self.pending.values() {
             cancel.store(true, Ordering::Release);
@@ -117,15 +147,17 @@ impl<W: Write> State<W> {
 struct Job {
     id: Value,
     key: String,
-    script: String,
+    code: Code,
     options: EvalOptions,
     progress_token: Option<Value>,
+    log: bool,
     cancelled: Arc<AtomicBool>,
     modern: bool,
 }
 
 struct Session<'a, W> {
     state: &'a Mutex<State<W>>,
+    watch: &'a Watch,
     sender: SyncSender<Job>,
     host: &'a dyn EvalHost,
     root: &'a Path,
@@ -195,9 +227,12 @@ impl<W: Write> Session<'_, W> {
             return;
         };
         let key = id.to_string();
-        if self.state.lock().pending.contains_key(&key) {
-            self.state.lock().send(&INVALID_REQUEST.response(None));
-            return;
+        {
+            let mut state = self.state.lock();
+            if state.pending.contains_key(&key) || state.listeners.contains_key(&key) {
+                state.send(&INVALID_REQUEST.response(None));
+                return;
+            }
         }
         match self.dispatch(id, key, method, params) {
             Ok(Some(reply)) => self.state.lock().send(&reply),
@@ -208,13 +243,21 @@ impl<W: Write> Session<'_, W> {
 
     fn notification(&mut self, method: &str, params: &Value) {
         match method {
-            "notifications/initialized" => self.protocol.initialized(),
+            // A client of this revision hears of every change unasked.
+            "notifications/initialized" if self.protocol.initialized() => {
+                self.watch.start(self.host, self.root);
+                let mut state = self.state.lock();
+                state.listeners.insert(String::new(), Listener::Session);
+            }
             "notifications/cancelled" => {
                 let id = &params["requestId"];
-                if is_id(id)
-                    && let Some(cancelled) = self.state.lock().pending.get(&id.to_string())
-                {
-                    cancelled.store(true, Ordering::Release);
+                if is_id(id) {
+                    let mut state = self.state.lock();
+                    let key = id.to_string();
+                    state.listeners.remove(&key);
+                    if let Some(cancelled) = state.pending.get(&key) {
+                        cancelled.store(true, Ordering::Release);
+                    }
                 }
             }
             _ => {}
@@ -231,18 +274,29 @@ impl<W: Write> Session<'_, W> {
         let modern = self.protocol.modern_request(method, params)?;
         let action =
             self.protocol
-                .request(method, params, modern, self.root, self.version, || {
-                    self.host.api_reference().to_owned()
-                })?;
+                .request(method, params, modern, self.root, self.version, self.host)?;
         match action {
             Action::Reply(reply) => Ok(Some(success(id, &reply))),
             Action::ToolError(outcome, limit) => {
                 Ok(Some(success(id, &result::bounded(outcome, limit, modern))))
             }
+            Action::Listen { resources } => {
+                let listener = Listener::Subscription(id.clone());
+                if resources {
+                    self.watch.start(self.host, self.root);
+                }
+                let mut state = self.state.lock();
+                state.send(&listener.acknowledgement(resources));
+                if resources {
+                    state.listeners.insert(key, listener);
+                }
+                Ok(None)
+            }
             Action::Eval {
-                script,
+                code,
                 options,
                 progress_token,
+                log,
             } => {
                 let mut state = self.state.lock();
                 // Output can fail while the reader is blocked on this request.
@@ -253,9 +307,10 @@ impl<W: Write> Session<'_, W> {
                 let job = Job {
                     id: id.clone(),
                     key: key.clone(),
-                    script,
+                    code,
                     options,
                     progress_token,
+                    log,
                     cancelled: Arc::clone(&cancelled),
                     modern,
                 };
@@ -302,24 +357,38 @@ fn evaluate(job: &Job, host: &dyn EvalHost, state: &Mutex<State<impl Write>>) {
     let reply = if context.is_cancelled() {
         None
     } else {
-        let outcome = host.eval(&job.script, &job.options, &context);
+        let answer = host.eval(&job.code, &job.options, &context);
         if context.is_cancelled() {
             None
         } else {
-            Some(result::bounded(
-                outcome,
-                job.options.max_output_bytes,
-                job.modern,
-            ))
+            Some(match answer {
+                Ok(mut outcome) => {
+                    let log = std::mem::take(&mut outcome.log);
+                    let limit = job.options.max_output_bytes;
+                    let reply = result::bounded(outcome, limit, job.modern);
+                    (log, success(&job.id, &reply))
+                }
+                Err(refusal) => {
+                    let error = RpcError::untrusted(refusal.0);
+                    (String::new(), error.response(Some(&job.id)))
+                }
+            })
         }
     };
     // Commit the response and remove its cancellation entry under the same lock
     // used to accept cancellation and publish progress.
     let mut state = state.lock();
-    if let Some(reply) = reply
+    if let Some((log, reply)) = reply
         && !context.is_cancelled()
     {
-        state.send(&success(&job.id, &reply));
+        if job.log && !log.is_empty() {
+            state.send(
+                &json!({"jsonrpc":"2.0","method":"notifications/message","params":{
+                    "level":PRINT_LEVEL,"logger":"script","data":log
+                }}),
+            );
+        }
+        state.send(&reply);
     }
     state.pending.remove(&job.key);
 }

@@ -5,6 +5,8 @@
 //! `vlie`, in the root package's `tests/it`. These tests also make Cargo and
 //! nextest build the binary that suite runs.
 
+mod script;
+
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 

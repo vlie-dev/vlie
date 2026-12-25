@@ -14,12 +14,13 @@ use starlark::values::{FrozenValue, OwnedFrozenValue, Value};
 
 use crate::api::{CallError, ClassDecl, LocalKind, PluginFailure, PluginOutput};
 use crate::convert;
-use crate::manifest::{MAX_SOURCE_BYTES, Manifest, ManifestError};
+use crate::manifest::{MAX_SOURCE_BYTES, Manifest, ManifestError, PluginManifest};
+use crate::values;
 
 /// The constructors every plugin sees.
 const PRELUDE: &str = include_str!("prelude.star");
 
-/// The deepest call stack a plugin may build, which bounds recursion.
+/// The deepest call stack an evaluation may build, which bounds recursion.
 const MAX_CALL_STACK: usize = 200;
 
 /// The most tokens one expression may chain, summed over the brackets it
@@ -142,6 +143,8 @@ pub enum LoadError {
     Budget,
     #[error("{0}")]
     Manifest(#[from] ManifestError),
+    #[error("the extension holds no plugin")]
+    NotPlugin,
     #[error("the entry file is larger than {MAX_SOURCE_BYTES} bytes")]
     TooLarge,
     #[error("the entry file holds an expression more than {MAX_EXPRESSION_DEPTH} tokens deep")]
@@ -151,6 +154,8 @@ pub enum LoadError {
 /// A loaded processor plugin.
 pub struct Extension {
     manifest: Manifest,
+    // The manifest's own plugin table, which only a plugin's manifest has.
+    plugin: PluginManifest,
     annotations: Vec<SmolStr>,
     local_types: Vec<(SmolStr, LocalKind)>,
     helpers: Vec<SmolStr>,
@@ -254,6 +259,8 @@ pub(crate) fn exposed_symbols() -> Result<Vec<ExposedSymbol>, LoadError> {
     Ok(symbols)
 }
 
+/// The dialect every evaluation parses: the standard one without `load`, so
+/// an extension is the one file its manifest names.
 fn dialect() -> Dialect {
     Dialect {
         enable_load: false,
@@ -261,10 +268,32 @@ fn dialect() -> Dialect {
     }
 }
 
+/// Parses `source` as the file `name`, refusing one past the size and depth
+/// bounds before the parser recurses into it.
+///
+/// # Errors
+///
+/// Returns [`LoadError::TooLarge`], [`LoadError::TooDeep`] or the syntax
+/// error.
+pub fn parse(name: &str, source: &str) -> Result<AstModule, LoadError> {
+    if source.len() > MAX_SOURCE_BYTES {
+        return Err(LoadError::TooLarge);
+    }
+    if expression_deeper_than(source, MAX_EXPRESSION_DEPTH) {
+        return Err(LoadError::TooDeep);
+    }
+    AstModule::parse(name, source.to_owned(), &dialect())
+        .map_err(|e| LoadError::Starlark(e.to_string()))
+}
+
 /// Puts `budget`'s limits and the call-stack limit on `eval`. The evaluator
 /// refuses a limit of zero, so a budget of no ticks or no bytes is a failure
 /// here, before anything runs.
-fn limit(eval: &mut Evaluator<'_, '_, '_>, budget: Budget) -> Result<(), PluginFailure> {
+///
+/// # Errors
+///
+/// Returns the limit `budget` leaves no room under.
+pub fn limit(eval: &mut Evaluator<'_, '_, '_>, budget: Budget) -> Result<(), PluginFailure> {
     if budget.heap_bytes == 0 {
         return Err(PluginFailure::HeapBudget(0));
     }
@@ -284,7 +313,7 @@ fn limit(eval: &mut Evaluator<'_, '_, '_>, budget: Budget) -> Result<(), PluginF
 /// the order the evaluator itself checks them. These are the comparisons of
 /// its `check_heap_size_limit` and `check_tick_count_limit`, whose result
 /// type `starlark` doesn't export.
-fn budget_failure(eval: &Evaluator<'_, '_, '_>, budget: Budget) -> Option<PluginFailure> {
+pub fn budget_failure(eval: &Evaluator<'_, '_, '_>, budget: Budget) -> Option<PluginFailure> {
     let heap = eval.heap().peak_allocated_bytes() + eval.frozen_heap().allocated_bytes();
     if heap > budget.heap_bytes {
         Some(PluginFailure::HeapBudget(budget.heap_bytes))
@@ -356,15 +385,11 @@ impl Extension {
     /// Loads the entry file `source` of the extension `manifest` describes,
     /// under the default [`Budget`].
     pub fn load(manifest: Manifest, source: &str) -> Result<Extension, LoadError> {
-        if source.len() > MAX_SOURCE_BYTES {
-            return Err(LoadError::TooLarge);
-        }
-        if expression_deeper_than(source, MAX_EXPRESSION_DEPTH) {
-            return Err(LoadError::TooDeep);
-        }
+        // The loaded plugin reads its own table without asking each time
+        // whether the manifest has one.
+        let plugin_manifest = manifest.plugin.clone().ok_or(LoadError::NotPlugin)?;
+        let ast = parse(&plugin_manifest.entry, source)?;
         let prelude = load_prelude()?;
-        let ast = AstModule::parse(&manifest.entry, source.to_owned(), &dialect())
-            .map_err(|e| LoadError::Starlark(e.to_string()))?;
         let frozen = evaluate(ast, &prelude)?;
         let plugin = frozen
             .get("PLUGIN")
@@ -380,6 +405,7 @@ impl Extension {
         let members = plugin.try_map(members_field)?;
         Ok(Extension {
             manifest,
+            plugin: plugin_manifest,
             annotations,
             local_types,
             helpers,
@@ -403,7 +429,7 @@ impl Extension {
     /// The binary name of the processor the plugin stands in for, or
     /// `None` for one that runs on every Java file.
     pub fn processor(&self) -> Option<&str> {
-        self.manifest.processor()
+        self.plugin.processor()
     }
 
     /// The qualified annotation names that make a class a candidate.
@@ -441,7 +467,13 @@ impl Extension {
 
     /// The configuration files the plugin reads, by file name.
     pub fn config_files(&self) -> &[SmolStr] {
-        &self.manifest.config
+        &self.plugin.config
+    }
+
+    /// The keyword a configuration file's import line starts with, or `None`
+    /// when the plugin's files import nothing (ADR-0688).
+    pub fn config_import(&self) -> Option<&SmolStr> {
+        self.plugin.config_import.as_ref()
     }
 
     /// Whether `class` is a candidate for this plugin: it mentions one of
@@ -487,7 +519,7 @@ impl Extension {
                 }
                 stop
             }));
-            let cls: Value<'_> = convert::class_value(module.heap(), class);
+            let cls: Value<'_> = values::class_value(module.heap(), class);
             // SAFETY: `self` owns the frozen heap `members` lives in, through
             // `self.members`' owner and `self._module`, and outlives this call,
             // so the value stays valid for every use the evaluation makes.

@@ -64,9 +64,10 @@ impl Forwarding {
                 scenario: vlie::cli::BenchScenario::Query { .. },
             } => forwarding(Method::Command, false, false),
             Commands::Fmt { stdin, .. } => forwarding(Method::Command, *stdin, false),
-            Commands::Sync { .. } | Commands::Trust { .. } => {
-                forwarding(Method::Command, false, false)
-            }
+            Commands::Run { .. }
+            | Commands::Eval { .. }
+            | Commands::Sync { .. }
+            | Commands::Trust { .. } => forwarding(Method::Command, false, false),
             Commands::Lsp {
                 settings_schema: false,
             } => forwarding(Method::Lsp, true, false),
@@ -215,6 +216,8 @@ mod tests {
             (&["vlie", "check"][..], false),
             (&["vlie", "fmt"], false),
             (&["vlie", "fmt", "--stdin", "--language", "java"], true),
+            (&["vlie", "run", "deprecated-callers"], false),
+            (&["vlie", "eval", "1"], false),
             (&["vlie", "sync"], false),
             (&["vlie", "trust"], false),
             (&["vlie", "lsp"], true),

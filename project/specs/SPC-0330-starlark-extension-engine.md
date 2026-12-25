@@ -90,28 +90,31 @@ states:
 
 ## Status
 
-| Aspect               | Current state                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state | **Implemented**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| Owning crates        | `crates/vlie-ext-abi` (versioned data model, host contract), `crates/vlie-starlark` (host implementation, runtime, manifest, Starlark conversion), `crates/vlie-def/src/extensions.rs` (Salsa adapter), `crates/vlie-workspace/src/extensions.rs` (discovery and config loading), `crates/vlie-salsa/src/db.rs` (`ActiveExtensions`, host), `inputs.rs` (`ExtensionConfigFiles`), `crates/vlie-analysis/src/semantic/java/extensions.rs` (`J33058`–`J33060`), `crates/vlie-lsp/src/watch.rs` (live config watching and reload), `extensions/lombok/` (bundled plugin) |
+| Aspect               | Current state                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state | **Implemented**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| Owning crates        | `crates/vlie-ext-abi` (versioned data model, host contract), `crates/vlie-starlark` (host implementation, runtime, manifest, argument declarations, Starlark conversion), `crates/vlie-script` (script host), `crates/vlie-def/src/extensions.rs` (Salsa adapter), `crates/vlie-def/src/api_model.rs` (declarations as API values), `crates/vlie-workspace/src/extensions.rs` (discovery and config loading), `crates/vlie-workspace/src/scripts.rs` (script discovery), `crates/vlied/src/script.rs` (scripts over a loaded workspace and its edits), `crates/vlie-salsa/src/db.rs` (`ActiveExtensions`, host), `crates/vlie-salsa/src/inputs.rs` (`ExtensionConfigFiles`), `crates/vlie-analysis/src/semantic/java/extensions.rs` (`J33058`–`J33060`), `crates/vlie-lsp/src/watch.rs` (live config watching and reload), `extensions/lombok/` (bundled plugin) |
 
 Java processor plugins (API `2.0.0`), the bundled Lombok extension,
 manifest validation, and live configuration watching operate across
-`vlie check` and `vlie lsp`.
+`vlie check` and `vlie lsp`. Read-only scripts (script API `0.1.0`) run
+from `vlie run`, `vlie eval`, and MCP's `vlie_eval`.
 
 ## Scope
 
 This specification defines Vlie's Starlark extension engine for Java
-processor plugins (API `2.0.0`): its manifest format, discovery and
-activation rules, sandboxed evaluation model, Salsa query integration,
-live configuration watching, and plugin API, with Lombok as its bundled
-extension (`SPC-0331`). Built-in compiler-mirror diagnostics and the
-built-in `Lint` catalog stay in Rust (`REQ-1412`) because they need
-direct Salsa query access to resolution, inference, and CFG internals
-withheld from the untrusted-code sandbox, run on every `vlie check`, and
-running built-ins inside Starlark would invert the trust boundary for no
-incrementality gain. `.vlie.toml` schema parsing lives in `SPC-0770`.
-The stability window for the API version is set by `SPC-0785`.
+processor plugins (API `2.0.0`) and on-demand scripts (script API
+`0.1.0`): its manifest format, discovery and activation rules, sandboxed
+evaluation model, Salsa query integration, live configuration watching,
+and plugin API, with Lombok as its bundled extension (`SPC-0331`).
+Built-in compiler-mirror diagnostics and the built-in `Lint` catalog
+stay in Rust (`REQ-1412`) because they need direct Salsa query access to
+resolution, inference, and CFG internals withheld from the
+untrusted-code sandbox, run on every `vlie check`, and running built-ins
+inside Starlark would invert the trust boundary for no incrementality
+gain. `.vlie.toml` schema parsing lives in `SPC-0770`. The commands that
+run scripts are in `SPC-0750`. The stability window for the API version
+is set by `SPC-0785`.
 
 ## Boundary
 
@@ -137,6 +140,10 @@ flowchart LR
  Star -->|"implements"| Host
  Abi["vlie-ext-abi (ClassDecl, PluginOutput, PluginFailure, API_VERSION)"] -.->|"data model"| Def
  Abi -.->|"data model"| Star
+ Disk --> Scripts["vlie-workspace::scripts"]
+ Scripts --> Host["vlie-script (script host)"]
+ Host --> Star
+ Host --> Svc["vlie-service, vlie-def, vlie-analysis (through the caller)"]
  Def --> HirCfg["vlie-hir / vlie-cfg (field_init, default ctor)"]
  Def --> Res["vlie-resolve (field constants, WrittenNames)"]
  Def --> Inf["vlie-infer (processor_facts, delegates)"]
@@ -155,9 +162,12 @@ depends on no Vlie crate and on no runtime, Salsa, or `rowan`, so code
 that reads a plugin's output needs no Starlark.
 
 `vlie-starlark` depends on `vlie-ext-abi` and no other Vlie crate; it
-owns the manifest parser (`manifest.rs`), the Starlark prelude
+owns the manifest parser (`manifest.rs`), a script's argument
+declaration and its checks (`args.rs`), the Starlark prelude
 (`prelude.star`), conversion between Starlark values and the data model
-(`convert.rs`), and the metered evaluator (`engine.rs`).
+(`convert.rs`, `values.rs`), and the metered evaluator (`engine.rs`,
+`sandbox`). `vlie-script` runs a script over a Salsa snapshot; it sits
+above `vlie-service` and below the binaries that call it.
 `vlie-def/src/extensions.rs` adapts `ItemTree` declarations to and from
 the `vlie_ext_abi` types inside tracked Salsa queries, and
 `vlie-workspace/src/extensions.rs` loads extension sources and
@@ -197,15 +207,19 @@ before any Starlark runs:
 - `extension.version`: valid SemVer.
 - `extension.api`: valid SemVer range that must match either
   `vlie_ext_abi::API_VERSION` (`2.0.0`) or the supported interface
-  version `1.5.0`, or the extension is refused. Minor API versions add
-  `cls` fields, kinds, or constructors; major versions may remove or
-  rename them. The version check reads this range alone.
-  `vlie_ext_abi::ApiVersion::supports` is a separate predicate that
-  compares two interface versions: they are compatible when their major
-  versions are equal, whatever their minor versions (`REQ-1432`). It
-  decides nothing about which extensions or major versions a release
+  version `1.5.0`, or the extension is refused. A minor API version may
+  add a `cls` field, a constructor, a kind, or a manifest table; major
+  versions may remove or rename them. The version check reads this range
+  alone. `vlie_ext_abi::ApiVersion::supports` is a separate predicate
+  that compares two interface versions: they are compatible when their
+  major versions are equal, whatever their minor versions (`REQ-1432`).
+  It decides nothing about which extensions or major versions a release
   loads, and `Manifest::parse` doesn't call it.
-- `extension.kinds`: non-empty list accepting `"plugin"`.
+- `extension.script_api`: optional SemVer range of the script API; see
+  [Scripts](#scripts).
+- `extension.kinds`: non-empty list accepting `"plugin"` and `"script"`
+  (`REQ-0796`). `[plugin]` and `[enable]` are required with `"plugin"`,
+  `[script]` with `"script"`, and each is refused without its kind.
 - `plugin.entry`: relative `.star` path inside the extension directory
   with no `..`, `.`, `\`, `:`, or leading `/`, reached through no
   symbolic link, and at most `MAX_SOURCE_BYTES` (1 MiB).
@@ -224,7 +238,7 @@ refusal reason. The `extension_manifest` fuzz target exercises the
 parser and checks refusal reasons and rejection of unknown keys on input
 seeded by the bundled manifest (see `SPC-0790`).
 
-### Discovery and activation
+### Discovery and activation of plugins
 
 `vlie_workspace::extensions::collect_extensions` and `apply_extensions`
 load the Starlark host and install its structural `ActiveExtensions`
@@ -302,22 +316,26 @@ heap per call:
 | Output nesting depth | `MAX_DEPTH = 32` for types, annotations, and nested classes (`convert.rs`)                                                    |
 | Report message cap   | 1,000 bytes for `report` and `report_uses` messages (`convert.rs`)                                                            |
 
-Each evaluator runs under `Budget::default` or, for a call, the budget
-`members_within` is given: the prelude's and the entry file's while
-`Extension::load` loads a plugin, and the one of each `members(cls)`
-call. The evaluator checks the tick and heap limits every 1,000 ticks
-and when an evaluation ends, so a single statement that allocates past
-the heap budget fails too. A budget of no ticks or no bytes fails before
-anything runs. After a failed evaluation, `budget_failure` in
-`engine.rs` compares the evaluator's tick count and peak heap with the
-budget to tell a passed budget from the plugin's own error: a load
-reports `LoadError::Budget`, and a call `PluginFailure::StepBudget` or
-`PluginFailure::HeapBudget`. Vlie meters ticks and heap bytes rather
-than wall-clock time, so the same input has the same outcome across
-machine speeds and load (`REQ-1402`). The trade-off is that neither
-limit bounds wall-clock latency (`REQ-1395`, `REQ-1396`): a native
-builtin such as `sorted` on a large list costs one tick however long it
-runs, and only the heap limit bounds it.
+A script runs in the same sandbox under its own budgets, which
+[Budgets and cancellation](#budgets-and-cancellation) gives. Every
+Starlark evaluation has a tick budget (`REQ-0784`).
+
+Each plugin evaluator runs under `Budget::default` or, for a call, the
+budget `members_within` is given: the prelude's and the entry file's
+while `Extension::load` loads a plugin, and the one of each
+`members(cls)` call. The evaluator checks the tick and heap limits every
+1,000 ticks and when an evaluation ends, so a single statement that
+allocates past the heap budget fails too. A budget of no ticks or no
+bytes fails before anything runs. After a failed evaluation,
+`budget_failure` in `engine.rs` compares the evaluator's tick count and
+peak heap with the budget to tell a passed budget from the plugin's own
+error: a load reports `LoadError::Budget`, and a call
+`PluginFailure::StepBudget` or `PluginFailure::HeapBudget`. Vlie meters
+ticks and heap bytes rather than wall-clock time, so the same input has
+the same outcome across machine speeds and load (`REQ-1402`). The
+trade-off is that neither limit bounds wall-clock latency (`REQ-1395`,
+`REQ-1396`): a native builtin such as `sorted` on a large list costs one
+tick however long it runs, and only the heap limit bounds it.
 
 Only a `members(cls)` call can be cancelled; loading is bounded by its
 budget alone. `Extension::members_within` asks its cancellation probe at
@@ -354,6 +372,264 @@ levels, type shapes, and constant ranges) and a class-level validation
 boundary in `vlie-def`'s `Checked::of` (checking slot bounds, causes,
 field names, and annotations) so a plugin's output applies atomically or
 not at all (`REQ-1448`).
+
+### Scripts
+
+A script is an extension kind that a caller runs on demand. It reads the
+workspace and returns one value (`REQ-0778` to `REQ-0781`). The host is
+`crates/vlie-script`; it shares the sandbox, the manifest, and the
+declaration data model with plugins (`REQ-0780`). A script has no way to
+change a file.
+
+#### Declaring a script
+
+A packaged script is an extension whose manifest has a `[script]` table:
+
+```toml
+[extension]
+id = "deprecated-callers"
+version = "0.1.0"
+api = ">=2.0, <3.0"
+kinds = ["script"]
+
+[script]
+entry = "deprecated_callers.star"
+name = "deprecated-callers"
+description = "Lists the callers of every method and function annotated @Deprecated."
+
+[script.args.limit]
+type = "int"
+default = 1000
+description = "Most files read, callers listed for one declaration and calls listed for one caller."
+```
+
+- `extension.api` is a range that holds API version 2.0.0. A range that
+  holds only 1.5.0, which a plugin may still give, is refused for an
+  extension with a script.
+
+- `script.entry` follows the rules of `plugin.entry`. The file defines
+  `main(args)`, and the value it returns is the result.
+- `script.name` follows the rules of `extension.id`. The command line
+  and MCP call the script by it.
+- `script.description` and an argument's `description` are one line.
+- `[script.args.<name>]` declares an argument. `type` is `string`,
+  `int`, `bool`, `enum` (with `values`), `list` (of strings), `path` (a
+  relative path inside the workspace), or `target` (a declaration target
+  of `SPC-0220`, which arrives as the declaration it selects). An
+  argument without `default` is required.
+
+`vlie_starlark::args::ArgSchema` checks an invocation against this
+declaration before the script runs, for `--arg name=value` text and for
+MCP's JSON values alike (`REQ-0789`). An unknown name, a missing
+argument, or a value of another type ends the run with a message that
+gives the declared names or what the value must be. The manifest alone
+gives the argument schema, so listing a script evaluates nothing.
+
+Inline text and a single `.star` file need no manifest (`REQ-0791`). The
+result is what `main(args)` returns, or the value of the last expression
+when the text defines no `main`. Such a script declares its arguments
+with one top-level assignment to `ARGS`:
+
+```python
+ARGS = {
+    "at": arg.target(doc = "The declaration to look at."),
+    "limit": arg.int(default = 100, doc = "Most callers listed."),
+}
+```
+
+The constructors are `arg.string`, `arg.int`, `arg.bool`,
+`arg.enum(values)`, `arg.list`, `arg.path`, and `arg.target`.
+`vlie_script`'s `top_level` module finds the assignment in the syntax
+tree, and the host evaluates that statement alone, with `arg` and the
+language's own functions. Nothing else of the script runs until the
+arguments have been checked, so a refused invocation has no effect and
+prints nothing. A second binding of `ARGS` at the top level, one under a
+condition or through a tuple, and a declaration in a text without `main`
+end the run with an error, and so does a packaged script that binds
+`ARGS`, so a script has one declaration.
+
+#### Script API and stability
+
+`vlie_ext_abi::SCRIPT_API_VERSION` (`0.1.0`) versions the host calls
+apart from the extension API. `vlie_script::HOST_CALLS` lists each call
+with its stability, `stable` or `experimental`, and
+`vlie_script::reference` prints the table (`REQ-0795`). The MCP resource
+`vlie://api` serves that text.
+
+- A manifest without `script_api` admits the stable calls.
+- A `script_api` range that holds the current version also admits the
+  experimental ones.
+- A range that holds only an earlier minor version admits the stable
+  calls, and one that holds no offered version refuses the extension.
+- Inline text and single files may make every call, because they run
+  against the binary at hand.
+
+A packaged script that makes an experimental call its range doesn't
+admit fails at that call, and the message names `script_api`.
+
+| Object      | Calls                                                                                                           |
+| ----------- | --------------------------------------------------------------------------------------------------------------- |
+| `workspace` | `files`, `file`, `find`, `symbols`, `diagnostics`                                                               |
+| file        | `declarations`, `outline`, `diagnostics`, `node_at`, `type_at`, `resolve`; experimental: `completions`, `fixes` |
+| declaration | `refs`, `impls`, `callers`, `callees`, `supertypes`, `subtypes`, `hover`                                        |
+| global      | experimental: `rename_preview(declaration, new_name)`, which applies nothing                                    |
+
+A class and its members carry the fields of the plugin API's `cls`
+(`ClassDecl` and its member declarations), and for a declaration also
+`target`, `location`, `language`, `owner`, and `type`. The parts of a
+header, which the plugin API gives as structs, are declarations with
+those fields too (`REQ-0781`):
+
+| Kind               | Listed in                   | `target`                                    |
+| ------------------ | --------------------------- | ------------------------------------------- |
+| `parameter`        | `params`                    | its own position, `path:line:column`        |
+| `record_component` | `record_components`         | its own position                            |
+| `type_parameter`   | `type_params`               | its own position                            |
+| `annotation_use`   | `annotations`               | that of the annotation type it names        |
+| `import`           | `imports` of a source class | that of the declaration it names, or `None` |
+
+`vlie_service::declaration_part` finds where a part is written, and
+`part_at` finds the part at a position. A parameter answers the calls of
+a declaration about itself, and an annotation or an import about what it
+names. A class file writes no header, so a library declaration's parts
+have no `location`, and its parameters no `target`. `node_at` returns a
+read-only syntax node with `kind`, `text`, `text_range`, `location`,
+`is_token`, `parent`, and `children`.
+
+Each answer comes from the function that serves the same question on the
+other surfaces: `vlie-service` for navigation, references, hierarchies,
+hover, completion, symbols, and rename, and the caller's `Analysis` for
+diagnostics and fixes, which `vlied` implements with the code behind
+`vlie check` (`REQ-0782`). A diagnostic is the object `SPC-0760`
+defines, without its `fixes`; `file.fixes(diagnostic)` returns those. A
+diagnostic is told from others by its `file`, `code`, `message`, and
+`range`, and `file.fixes` refuses one of another file.
+
+A call that can match many items takes `limit` (default 1,000) and
+returns `items`, `total`, and `truncated` (`REQ-0786`).
+`workspace.symbols` returns at most 256 items and counts the rest in
+`total`. An entry of `callers` or `callees` holds at most `limit`
+`sites`, with a `total` and `truncated` of its own. `rename_preview`
+returns at most `limit` `edits` and `moves`, with `total_edits`,
+`total_moves`, and one `truncated`.
+
+Results are in path and position order, library declarations last,
+except `workspace.symbols` and `file.completions`, which are best first.
+Equally good symbols are in path and position order too. The order
+doesn't depend on the order in which files were loaded (`REQ-0787`).
+
+Host values hold owned data and a shared handle to the run. None holds a
+Salsa value, an HIR or inference type, or a `rowan` node, and the heap
+they live in is dropped when the run ends (`REQ-0783`). A declaration's
+`target` is text that a later run can pass back.
+
+#### Result and log
+
+The host renders the result as compact JSON. Structs, declarations,
+files, locations, and diagnostics become objects, tuples become lists,
+and a value with no JSON form, such as a function, is an error. A result
+of more than `MAX_RESULT_CHARS` (60,000) characters fails, and the
+message gives its size and the bound (`REQ-0785`):
+
+```text
+script result is 2,000,002 characters, over the 60,000-character bound
+```
+
+A caller that shows diagnostics apart from the result asks for them with
+`Attached::Diagnostics`, as the MCP server does. The run then also
+returns each diagnostic object the result holds, once, in the order the
+result has them and with its `fixes`, so it is the object
+`vlie check --format json` prints (`REQ-0746`).
+
+`print` appends to a log apart from the result (`REQ-0790`). The first
+line that would take it past 1 MiB is replaced by a note that the rest
+is dropped, and nothing is added after that.
+
+#### Budgets and cancellation
+
+| Bound         | Default    | `.vlie.toml` key in `[starlark]` |
+| ------------- | ---------- | -------------------------------- |
+| Ticks         | 10,000,000 | `script_ticks`                   |
+| Starlark heap | 64 MiB     | `script_heap_mb`                 |
+| Wall clock    | 60 seconds | `script_deadline_seconds`        |
+
+One native call is one evaluator tick however much it does, so the host
+also charges 100 ticks for each call that reads the workspace and one
+for each item it returns. The budget bounds the sum of both counts. The
+host compares the sum at each host call and once more when the script
+has ended and its result is rendered, so no run whose sum is over the
+budget succeeds. Between two host calls the evaluator compares its own
+count alone, which stops a loop that calls nothing at the budget. Both
+points are the same on every machine.
+
+The deadline is a backstop for a native call that no tick count bounds.
+It covers one attempt of the run, from the reading of its declaration to
+the rendered result. Bringing the project model up to date and loading
+the workspace come before it, and aren't the script's work.
+
+A walk that reads every declaration and annotation of `javac`'s own
+sources (205 files, 149,120 lines, 14,576 declarations) fails with a 4
+MiB heap and passes with 8 MiB, so the default leaves room for a
+workspace about eight times that size. The database's memory isn't part
+of this heap.
+
+One run reads one Salsa snapshot from start to end (`REQ-0665`), and
+each run has its own evaluator, heap, budgets, and database handle
+(`REQ-0666`). A thread watches each run. To stop one it cancels a
+`vlie_salsa::CallCancellation`, to which the run's handle belongs and
+with it every handle cloned from that one, so the workers of a parallel
+analysis unwind too. It repeats the request every 10 ms until the run
+ends, because Salsa drops one that arrives between two queries. A run
+ends early in one of these ways, and each releases the snapshot
+(`REQ-0788`):
+
+- **The caller cancels it.** The host catches Salsa's unwind before it
+  reaches an evaluator frame, and the run returns
+  `the run was cancelled`. The same request ends a model sync and a
+  workspace load that come before the run. The load leaves by an unwind,
+  from a checkpoint between its units of work or from a query that warms
+  the database. `load_until` in `crates/vlied` is the boundary that
+  catches this unwind and drops the database; any other panic goes on.
+- **A write waits for the snapshot.** The host drops the snapshot and
+  starts the script once more on the new state. A second write during
+  that attempt ends the run with
+  `the workspace changed twice during the run; rerun when edits settle`.
+- **A budget is passed.** The message names it, such as
+  `script ran more than 10,000,000 ticks`, and the call at which it
+  stopped when a host call passed it.
+
+`vlied::script::ScriptWorkspace` follows the workspace's source files
+while it is open. A file watcher feeds the change pipeline of
+`vlie check --watch`, and a thread applies each batch to the database.
+That write is the one a run's snapshot holds up, so an edit on disk
+restarts the run, and the next snapshot holds the whole batch with the
+file contents its diagnostics read. When the files can't be watched, a
+warning says so, and each run answers from the state as loaded. A build
+file isn't followed: the next command sees its edit.
+
+#### Discovery and trust of scripts
+
+`vlie_workspace::collect_scripts` reads the bundled scripts
+(`vlie_starlark::BUNDLED_SCRIPTS`) and those under a trusted workspace's
+`.vlie/extensions/`. It parses each entry file, which finds a syntax
+error or a `load`, and evaluates none. A project extension replaces a
+bundled one with the same `id`. Two project scripts with one name are
+both refused, and so is a project script that takes the name of a
+bundled one.
+
+An untrusted workspace's scripts are neither read nor listed. A call by
+a name that isn't bundled is refused there with a message that names
+`vlie sync --trust` (`REQ-0792`), and so is a `.star` file inside that
+workspace. Bundled scripts, inline text, and files from elsewhere run
+without trust. A `.star` file is read as an entry file is: it has to be
+a regular file of at most `MAX_SOURCE_BYTES`, and never more than that
+is read (`REQ-8813`).
+
+The bundled script `deprecated-callers`
+(`extensions/deprecated-callers/`) lists the callers of every method and
+function annotated `java.lang.Deprecated` or `kotlin.Deprecated`. It
+compares the type each annotation names, so another annotation called
+`Deprecated` doesn't count.
 
 ### Processor plugin API (versions 1.0–2.0)
 
@@ -693,3 +969,10 @@ checked-exception diagnostics.
   that class, records `ExtensionFailure`, and reports
   `J33058 ExtensionFailed` at the class's name while analysis of the
   rest of the file continues (`REQ-1448`).
+- **Invalid script manifest, unreadable or unparsable entry, or a name
+  another script has**: `collect_scripts` refuses the extension and the
+  other scripts stay available.
+- **Error during a script run**: the run returns a `ScriptError` and the
+  log up to that point, and no result. Nothing is memoized, so the next
+  run starts fresh. A panic in a query the run waited for is raised
+  again once the evaluator is gone.

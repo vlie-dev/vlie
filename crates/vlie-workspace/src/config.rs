@@ -131,6 +131,7 @@ mod tests {
             lint: LintSection::default(),
             analysis: vlie_project::AnalysisSection::default(),
             extensions: vlie_project::ExtensionsSection::default(),
+            starlark: vlie_project::StarlarkSection::default(),
             format: vlie_project::FormatSection::default(),
         };
         apply_language_versions(&mut db, &config);
@@ -169,6 +170,7 @@ mod tests {
             lint: LintSection::default(),
             analysis: vlie_project::AnalysisSection::default(),
             extensions: vlie_project::ExtensionsSection::default(),
+            starlark: vlie_project::StarlarkSection::default(),
             format: vlie_project::FormatSection::default(),
         };
         apply_language_versions(&mut db, &config);

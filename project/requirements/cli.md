@@ -515,7 +515,8 @@ explicit server configuration or per-call directory arguments.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-mcp/tests/it/conformance.rs]
+- tests: [crates/vlie-mcp/tests/it/conformance.rs,
+  tests/it/script_surfaces.rs]
 
 An MCP tool that returns diagnostics MUST include in its structured
 content the same diagnostic objects produced by the CLI's JSON output
@@ -564,7 +565,8 @@ them.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-mcp/tests/it/conformance.rs]
+- tests: [crates/vlie-mcp/tests/it/conformance.rs,
+  tests/it/script_surfaces.rs]
 
 When a client cancels an MCP request, the server MUST stop that
 request's work and send no response to it.

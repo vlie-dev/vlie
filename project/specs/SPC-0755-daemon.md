@@ -28,7 +28,7 @@ states:
 
 | Field         | Value                                                                                                                                                                                                                                                                     |
 | ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| State         | Implemented for `check`, `fmt`, `sync`, `trust`, and `lsp`, with explicit lifecycle and inspection commands                                                                                                                                                               |
+| State         | Implemented for `check`, `run`, `eval`, `fmt`, `sync`, `trust`, and `lsp`, with explicit lifecycle and inspection commands                                                                                                                                                |
 | Owning crates | `vlie-ipc` (transport), the root `vlie` package (`src/client.rs`, `src/client/`, `src/daemon.rs`, `src/handoff.rs`), `vlied` (`crates/vlied/src/daemon.rs`, `crates/vlied/src/daemon/`), `vlie-lsp` (`serve_scoped`, `logging.rs`), and `vlie-project` (`user_config.rs`) |
 
 ## Scope
@@ -50,8 +50,8 @@ caches.
 
 ## Which commands use the daemon
 
-`vlie check`, `fmt`, `sync`, `trust`, `lsp`, and the hidden
-`bench query` go through the daemon. Help, `version`,
+`vlie check`, `run`, `eval`, `fmt`, `sync`, `trust`, `lsp`, and the
+hidden `bench query` go through the daemon. Help, `version`,
 `lsp --settings-schema`, `init`, `doctor`, `mcp`, `bench workspace`, and
 usage errors neither use nor start one.
 
@@ -213,7 +213,8 @@ command resolves paths from the client's working directory, writes to
 its own streams, and runs the same check or query body as
 `vlied --oneshot`, which creates a throwaway workspace session. A check
 that needs a build invocation, a watch, a CST dump, a process-wide
-instrumentation run, and the remaining commands run in worker processes.
+instrumentation run, and the remaining commands, `run` and `eval` among
+them, run in worker processes. Such a script loads the workspace itself.
 A launch mismatch also uses a worker with the client's engine,
 environment, directory and umask (`REQ-0768`). Resource limits and
 scheduling priority are the daemon's.

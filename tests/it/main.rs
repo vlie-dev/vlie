@@ -17,6 +17,8 @@ mod kotlin_source_sets;
 mod lsp_process;
 mod mcp_process;
 mod multiplatform;
+mod script_cli;
+mod script_surfaces;
 mod smoke;
 mod sync_cli;
 mod trust_cli;

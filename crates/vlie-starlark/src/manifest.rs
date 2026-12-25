@@ -5,18 +5,32 @@
 //!
 //! The manifest is read as untrusted input before any of the extension's
 //! Starlark runs: every key is checked, and an unknown one refuses the
-//! extension, so a manifest written for a later API never half-loads.
+//! extension, so a manifest written for a later API never half-loads. Each
+//! kind an extension holds has its own table, which is there exactly when
+//! `kinds` names it.
+
+use std::collections::BTreeMap;
 
 use semver::{Version, VersionReq};
 use serde::Deserialize;
 use smol_str::SmolStr;
-use vlie_ext_abi::API_VERSION;
+use vlie_ext_abi::{API_VERSION, SCRIPT_API_VERSION};
+
+use crate::args::{ArgDecl, ArgDeclError, ArgSchema, ArgType, is_one_line};
 
 /// [`API_VERSION`] in the form a manifest's `api` range is matched against.
 const HOST_API: Version = Version::new(API_VERSION.major, API_VERSION.minor, API_VERSION.patch);
 
 /// The additive Java API remains available to existing manifests.
 const LEGACY_API: Version = Version::new(1, 5, 0);
+
+/// [`SCRIPT_API_VERSION`] in the form a `script_api` range is matched
+/// against.
+const HOST_SCRIPT_API: Version = Version::new(
+    SCRIPT_API_VERSION.major,
+    SCRIPT_API_VERSION.minor,
+    SCRIPT_API_VERSION.patch,
+);
 
 /// The manifest's file name in an extension's directory.
 pub const MANIFEST_FILE: &str = "vlie-extension.toml";
@@ -42,23 +56,77 @@ pub struct Library {
     pub versions: VersionReq,
 }
 
-/// A validated manifest.
+/// What a manifest says about an extension's processor plugin.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub struct Manifest {
-    pub id: SmolStr,
-    pub version: Version,
-    pub api: VersionReq,
-    pub description: String,
+pub struct PluginManifest {
     /// The entry `.star` file, a relative path inside the directory.
     pub entry: String,
     pub enable: Enable,
     pub library: Option<Library>,
-    /// The configuration files a plugin reads, by bare file name, such as
+    /// The configuration files the plugin reads, by bare file name, such as
     /// `lombok.config` (ADR-0687).
     pub config: Vec<SmolStr>,
     /// The keyword a configuration file's import line starts with, such as
     /// `import`, or `None` when the files import nothing (ADR-0688).
     pub config_import: Option<SmolStr>,
+}
+
+impl PluginManifest {
+    /// The processor whose run enables the plugin, if one does.
+    pub fn processor(&self) -> Option<&str> {
+        match &self.enable {
+            Enable::Processor(p) => Some(p),
+            Enable::Always => None,
+        }
+    }
+}
+
+/// How settled a host call of the script API is, and so the least settled
+/// call a script may make (REQ-0795).
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum Stability {
+    /// Changes only with the script API's major version once that is 1.
+    Stable,
+    /// May change with any minor version.
+    Experimental,
+}
+
+impl Stability {
+    /// The word its documentation marks a call with.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Stability::Stable => "stable",
+            Stability::Experimental => "experimental",
+        }
+    }
+}
+
+/// What a manifest says about an extension's script.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct ScriptManifest {
+    /// The entry `.star` file, a relative path inside the directory.
+    pub entry: String,
+    /// The name the command line and MCP call it by.
+    pub name: SmolStr,
+    /// What it answers, in one line.
+    pub description: String,
+    pub args: ArgSchema,
+}
+
+/// A validated manifest, which holds at least one kind.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct Manifest {
+    pub id: SmolStr,
+    pub version: Version,
+    pub api: VersionReq,
+    /// The versions of the script API its script is written for, or `None`
+    /// for a script that needs only stable calls.
+    pub script_api: Option<VersionReq>,
+    pub description: String,
+    /// The processor plugin, when `kinds` holds `plugin`.
+    pub plugin: Option<PluginManifest>,
+    /// The script, when `kinds` holds `script`.
+    pub script: Option<ScriptManifest>,
 }
 
 /// Why a manifest refuses its extension.
@@ -76,8 +144,26 @@ pub enum ManifestError {
     },
     #[error("it needs extension API {needs}, and this Vlie offers {API_VERSION} and 1.5.0")]
     Api { needs: String },
-    #[error("kinds {0:?} name none this Vlie runs; it runs `plugin`")]
+    #[error("it needs script API {needs}, and this Vlie offers {SCRIPT_API_VERSION}")]
+    ScriptApi { needs: String },
+    #[error("kinds {0:?} hold one this Vlie doesn't run; it runs `plugin` and `script`")]
     Kinds(Vec<String>),
+    #[error("kinds hold `{kind}`, so the manifest needs a [{table}] table")]
+    MissingTable {
+        kind: &'static str,
+        table: &'static str,
+    },
+    #[error("`{key}` is given, but kinds don't hold `{kind}`")]
+    StrayKey {
+        kind: &'static str,
+        key: &'static str,
+    },
+    #[error("script name `{0}` isn't a lowercase name of letters, digits, `-` and `_`")]
+    ScriptName(String),
+    #[error("the script's description isn't one line of text")]
+    ScriptDescription,
+    #[error(transparent)]
+    Arg(#[from] ArgDeclError),
     #[error("entry `{0}` isn't a relative path to a `.star` file inside the extension")]
     Entry(String),
     #[error("[enable] must give a `processor` or `always = true`")]
@@ -94,8 +180,9 @@ pub enum ManifestError {
 #[serde(deny_unknown_fields)]
 struct RawManifest {
     extension: RawExtension,
-    plugin: RawPlugin,
-    enable: RawEnable,
+    plugin: Option<RawPlugin>,
+    enable: Option<RawEnable>,
+    script: Option<RawScript>,
 }
 
 #[derive(Deserialize)]
@@ -104,6 +191,7 @@ struct RawExtension {
     id: String,
     version: String,
     api: String,
+    script_api: Option<String>,
     kinds: Vec<String>,
     #[serde(default)]
     description: String,
@@ -116,6 +204,26 @@ struct RawPlugin {
     #[serde(default)]
     config: Vec<String>,
     config_import: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawScript {
+    entry: String,
+    name: String,
+    description: String,
+    #[serde(default)]
+    args: BTreeMap<String, RawArg>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RawArg {
+    #[serde(rename = "type")]
+    ty: String,
+    values: Option<Vec<String>>,
+    default: Option<serde_json::Value>,
+    description: String,
 }
 
 /// Whether `name` is a file name with no directory: no separator, not `.`
@@ -167,9 +275,144 @@ fn is_binary_name(name: &str) -> bool {
         })
 }
 
+fn version_req(key: &'static str, value: &str) -> Result<VersionReq, ManifestError> {
+    VersionReq::parse(value).map_err(|e| ManifestError::Version {
+        key,
+        value: value.to_owned(),
+        reason: e.to_string(),
+    })
+}
+
+/// The tables of `kind`, which must be there when `kinds` holds it and
+/// absent when it doesn't.
+fn of_kind<T>(
+    held: bool,
+    kind: &'static str,
+    table: &'static str,
+    value: Option<T>,
+) -> Result<Option<T>, ManifestError> {
+    match (held, value) {
+        (true, None) => Err(ManifestError::MissingTable { kind, table }),
+        (false, Some(_)) => Err(ManifestError::StrayKey { kind, key: table }),
+        (_, value) => Ok(value),
+    }
+}
+
+impl Enable {
+    fn parse(processor: Option<String>, always: bool) -> Result<Enable, ManifestError> {
+        match (processor, always) {
+            (Some(processor), false) if is_binary_name(&processor) => {
+                Ok(Enable::Processor(processor.into()))
+            }
+            (None, true) => Ok(Enable::Always),
+            _ => Err(ManifestError::Enable),
+        }
+    }
+}
+
+impl Library {
+    fn parse(
+        coordinate: Option<String>,
+        versions: Option<&str>,
+    ) -> Result<Option<Library>, ManifestError> {
+        let coordinate = match (coordinate, versions) {
+            (Some(coordinate), _) => coordinate,
+            (None, None) => return Ok(None),
+            (None, Some(_)) => return Err(ManifestError::Library(String::new())),
+        };
+        let mut parts = coordinate.split(':');
+        let valid = matches!(
+            (parts.next(), parts.next(), parts.next()),
+            (Some(g), Some(a), None) if !g.is_empty() && !a.is_empty()
+        );
+        if !valid {
+            return Err(ManifestError::Library(coordinate));
+        }
+        Ok(Some(Library {
+            coordinate: coordinate.into(),
+            versions: match versions {
+                Some(versions) => version_req("library_versions", versions)?,
+                None => VersionReq::STAR,
+            },
+        }))
+    }
+}
+
+impl PluginManifest {
+    fn parse(raw: RawPlugin, enable: RawEnable) -> Result<PluginManifest, ManifestError> {
+        if !is_relative_star_path(&raw.entry) {
+            return Err(ManifestError::Entry(raw.entry));
+        }
+        let library = Library::parse(enable.library, enable.library_versions.as_deref())?;
+        let enable = Enable::parse(enable.processor, enable.always)?;
+        if let Some(bad) = raw.config.iter().find(|n| !is_bare_file_name(n)) {
+            return Err(ManifestError::Config(bad.clone()));
+        }
+        if let Some(word) = &raw.config_import
+            && (word.is_empty() || word.len() > 32 || !word.chars().all(char::is_alphabetic))
+        {
+            return Err(ManifestError::ConfigImport(word.clone()));
+        }
+        Ok(PluginManifest {
+            entry: raw.entry,
+            enable,
+            library,
+            config: raw.config.into_iter().map(SmolStr::from).collect(),
+            config_import: raw.config_import.map(SmolStr::from),
+        })
+    }
+}
+
+impl ScriptManifest {
+    fn parse(raw: RawScript) -> Result<ScriptManifest, ManifestError> {
+        if !is_relative_star_path(&raw.entry) {
+            return Err(ManifestError::Entry(raw.entry));
+        }
+        if !is_extension_id(&raw.name) {
+            return Err(ManifestError::ScriptName(raw.name));
+        }
+        if !is_one_line(&raw.description) {
+            return Err(ManifestError::ScriptDescription);
+        }
+        let args = raw
+            .args
+            .into_iter()
+            .map(|(name, arg)| {
+                let ty =
+                    ArgType::parse(&arg.ty, arg.values).map_err(|reason| ArgDeclError::Type {
+                        name: name.as_str().into(),
+                        reason,
+                    })?;
+                ArgDecl::new(&name, ty, arg.default.as_ref(), &arg.description)
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(ScriptManifest {
+            entry: raw.entry,
+            name: raw.name.into(),
+            description: raw.description,
+            args: ArgSchema::new(args),
+        })
+    }
+}
+
+/// Whether `range` holds this script API version or an earlier minor one,
+/// whose stable calls this version still offers.
+fn admits_an_offered_script_api(range: &VersionReq) -> bool {
+    range.matches(&HOST_SCRIPT_API)
+        || (1..HOST_SCRIPT_API.minor)
+            .any(|minor| range.matches(&Version::new(HOST_SCRIPT_API.major, minor, 0)))
+}
+
 impl Manifest {
     /// Reads and validates `text`, refusing an extension whose API range
-    /// excludes both [`API_VERSION`] and the supported Java API version 1.5.0.
+    /// excludes both [`API_VERSION`] and the supported Java API version
+    /// 1.5.0, one with a script whose range excludes [`API_VERSION`], or one
+    /// whose script API range excludes every version this Vlie
+    /// offers.
+    ///
+    /// # Errors
+    ///
+    /// Returns the first rule the manifest breaks.
     pub fn parse(text: &str) -> Result<Manifest, ManifestError> {
         let raw: RawManifest =
             toml::from_str(text).map_err(|e| ManifestError::Toml(e.message().to_string()))?;
@@ -182,79 +425,58 @@ impl Manifest {
             value: ext.version.clone(),
             reason: e.to_string(),
         })?;
-        let api = VersionReq::parse(&ext.api).map_err(|e| ManifestError::Version {
-            key: "api",
-            value: ext.api.clone(),
-            reason: e.to_string(),
-        })?;
-        if !api.matches(&HOST_API) && !api.matches(&LEGACY_API) {
-            return Err(ManifestError::Api { needs: ext.api });
-        }
-        if ext.kinds.iter().any(|k| k != "plugin") || ext.kinds.is_empty() {
+        let api = version_req("api", &ext.api)?;
+        if ext.kinds.is_empty() || ext.kinds.iter().any(|k| k != "plugin" && k != "script") {
             return Err(ManifestError::Kinds(ext.kinds));
         }
-        if !is_relative_star_path(&raw.plugin.entry) {
-            return Err(ManifestError::Entry(raw.plugin.entry));
+        let holds = |kind: &str| ext.kinds.iter().any(|k| k == kind);
+        let (is_plugin, is_script) = (holds("plugin"), holds("script"));
+        // Scripts came with API 2.0, and the 1.x adapter serves plugins alone.
+        if !api.matches(&HOST_API) && (is_script || !api.matches(&LEGACY_API)) {
+            return Err(ManifestError::Api { needs: ext.api });
         }
-        let enable = match (raw.enable.processor, raw.enable.always) {
-            (Some(processor), false) if is_binary_name(&processor) => {
-                Enable::Processor(processor.into())
-            }
-            (None, true) => Enable::Always,
-            _ => return Err(ManifestError::Enable),
-        };
-        let library = match (raw.enable.library, raw.enable.library_versions) {
-            (None, None) => None,
-            (Some(coordinate), versions) => {
-                let mut parts = coordinate.split(':');
-                let valid = matches!(
-                    (parts.next(), parts.next(), parts.next()),
-                    (Some(g), Some(a), None) if !g.is_empty() && !a.is_empty()
-                );
-                if !valid {
-                    return Err(ManifestError::Library(coordinate));
-                }
-                let versions = match versions {
-                    Some(v) => VersionReq::parse(&v).map_err(|e| ManifestError::Version {
-                        key: "library_versions",
-                        value: v.clone(),
-                        reason: e.to_string(),
-                    })?,
-                    None => VersionReq::STAR,
-                };
-                Some(Library {
-                    coordinate: coordinate.into(),
-                    versions,
-                })
-            }
-            (None, Some(_)) => return Err(ManifestError::Library(String::new())),
-        };
-        if let Some(bad) = raw.plugin.config.iter().find(|n| !is_bare_file_name(n)) {
-            return Err(ManifestError::Config(bad.clone()));
+        let plugin = of_kind(is_plugin, "plugin", "plugin", raw.plugin)?;
+        let enable = of_kind(is_plugin, "plugin", "enable", raw.enable)?;
+        let script = of_kind(is_script, "script", "script", raw.script)?;
+        if !is_script && ext.script_api.is_some() {
+            return Err(ManifestError::StrayKey {
+                kind: "script",
+                key: "script_api",
+            });
         }
-        if let Some(word) = &raw.plugin.config_import
-            && (word.is_empty() || word.len() > 32 || !word.chars().all(|c| c.is_alphabetic()))
+        let script_api = ext
+            .script_api
+            .as_deref()
+            .map(|range| version_req("script_api", range))
+            .transpose()?;
+        if let Some(range) = &script_api
+            && !admits_an_offered_script_api(range)
         {
-            return Err(ManifestError::ConfigImport(word.clone()));
+            return Err(ManifestError::ScriptApi {
+                needs: range.to_string(),
+            });
         }
         Ok(Manifest {
-            config: raw.plugin.config.into_iter().map(SmolStr::from).collect(),
-            config_import: raw.plugin.config_import.map(SmolStr::from),
             id: ext.id.into(),
             version,
             api,
+            script_api,
             description: ext.description,
-            entry: raw.plugin.entry,
-            enable,
-            library,
+            plugin: plugin
+                .zip(enable)
+                .map(|(plugin, enable)| PluginManifest::parse(plugin, enable))
+                .transpose()?,
+            script: script.map(ScriptManifest::parse).transpose()?,
         })
     }
 
-    /// The processor whose run enables the extension, if one does.
-    pub fn processor(&self) -> Option<&str> {
-        match &self.enable {
-            Enable::Processor(p) => Some(p),
-            Enable::Always => None,
+    /// The host calls the script may make. Its author accepts this version's
+    /// experimental ones with a `script_api` range that holds the version
+    /// this Vlie offers (REQ-0795).
+    pub fn script_stability(&self) -> Stability {
+        match &self.script_api {
+            Some(range) if range.matches(&HOST_SCRIPT_API) => Stability::Experimental,
+            _ => Stability::Stable,
         }
     }
 }

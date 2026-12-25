@@ -13,6 +13,9 @@
 //! | Every CLI output format identifies partial analysis. | an error path that no source file can reach | REQ-1228 | `output::tests::cli_formats_surface_partial_analysis` |
 //! | A partial view marks the merged CLI findings and removes their JSON fixes. | an error path that no source file can reach | REQ-1228 | `tests::one_partial_view_marks_cli_findings_and_clears_json_fixes` |
 //! | Watch batches mark partial findings until the file recovers. | an error path that no source file can reach | REQ-1228 | `watch::session::tests::watch_batch_marks_partial_findings_in_json_until_analysis_recovers` |
+//! | An edit on disk restarts a script on the whole new state. | incremental recomputation | REQ-0665 | `tests/it/script.rs::an_edit_on_disk_restarts_the_run_on_the_new_state` |
+//! | A script cancelled in its parallel analysis leaves the workspace usable. | concurrency or cancellation | REQ-0788 | `tests/it/script.rs::a_run_cancelled_during_its_diagnostics_leaves_the_workspace_usable` |
+//! | Cancelling a load gives no workspace. | concurrency or cancellation | REQ-0788 | `tests/it/script.rs::a_cancelled_load_gives_no_workspace` |
 //! | Import organization leaves a file with a partial report untouched. | an error path that no source file can reach | REQ-9931 | `fmt::organize::tests::formatter_leaves_file_untouched_on_a_partial_report` |
 
 use std::collections::BTreeMap;
@@ -30,6 +33,7 @@ pub mod cst_dump;
 pub mod fmt;
 pub mod init;
 pub mod output;
+pub mod script;
 mod workspace_session;
 pub use workspace_session::{CallCancellation, QueryError, QueryResult, WorkspaceSession};
 mod watch;
@@ -232,6 +236,7 @@ fn record_model_warning(
 struct CheckConfiguration {
     diagnostics: DiagnosticsConfig,
     analysis: AnalysisSettings,
+    starlark: vlie_project::StarlarkSection,
     skipped_extensions: Vec<PathBuf>,
 }
 
@@ -308,6 +313,7 @@ fn load_diagnostics_config(
     Ok(CheckConfiguration {
         diagnostics,
         analysis,
+        starlark: config.starlark,
         skipped_extensions,
     })
 }
@@ -575,6 +581,8 @@ struct Loaded {
     /// Toolchain and extension warnings collected during project load.
     warnings: Vec<String>,
     skipped_extensions: Vec<PathBuf>,
+    /// The budgets of a script run.
+    starlark: vlie_project::StarlarkSection,
     /// The memo caps the pool runs with, which a rebuilt database takes too.
     memo_budget: vlie_common::MemoBudget,
     /// The user's diet-tree cap (REQ-9897).
@@ -719,6 +727,7 @@ fn load(
     let CheckConfiguration {
         diagnostics: config,
         analysis: analysis_settings,
+        starlark,
         skipped_extensions,
     } = load_diagnostics_config(
         &mut db,
@@ -810,6 +819,7 @@ fn load(
             store,
             warnings,
             skipped_extensions,
+            starlark,
             memo_budget,
             diet_trees: analysis_settings.diet_trees,
             prefetch,
@@ -820,6 +830,44 @@ fn load(
             shared_warmup,
         },
     ))
+}
+
+/// [`load`] for `call`, given up with [`vlie_analysis::DriverError::Cancelled`]
+/// once `call` is cancelled.
+///
+/// An interrupted load unwinds from a query or a checkpoint and drops its
+/// database, so nothing sees it half warm. Any other panic goes on.
+fn load_until(
+    call: &Arc<CallCancellation>,
+    project_dir: &Path,
+    config_path: Option<&Path>,
+    on_warning: &mut dyn FnMut(&str),
+) -> Result<Loaded, CheckError> {
+    // The database is the closure's own and goes with the unwind; `on_warning`
+    // only delivers what was found before it.
+    let loaded = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        call.scoped(|| {
+            vlie_common::cancellation::checkpoint();
+            load(project_dir, config_path, None, None, on_warning)
+        })
+    }));
+    let (mut loaded, _) = match loaded {
+        Ok(loaded) => loaded?,
+        Err(payload) if call.is_cancelled() && is_interruption(payload.as_ref()) => {
+            return Err(vlie_analysis::DriverError::Cancelled.into());
+        }
+        Err(payload) => std::panic::resume_unwind(payload),
+    };
+    loaded.db.set_call(None);
+    if call.finish() {
+        return Err(vlie_analysis::DriverError::Cancelled.into());
+    }
+    Ok(loaded)
+}
+
+/// Whether an unwind is how a cancelled call leaves its work.
+fn is_interruption(payload: &(dyn std::any::Any + Send)) -> bool {
+    payload.is::<salsa::Cancelled>() || vlie_common::cancellation::is_checkpoint(payload)
 }
 
 /// Evict LRU entries and release the free pages of the completed wave.
