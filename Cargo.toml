@@ -175,6 +175,8 @@ vlie-salsa = { path = "crates/vlie-salsa" }
 vlie-script = { path = "crates/vlie-script" }
 # The doctor test trusts a fixture workspace in a trust list of its own.
 vlie-project = { path = "crates/vlie-project" }
+# Read-only LMDB inspection verifies real entries across two store formats.
+heed = { version = "0.23.1", default-features = false }
 # The workspace benchmark test names the store format directory.
 vlie-store = { path = "crates/vlie-store" }
 parking_lot = { workspace = true }

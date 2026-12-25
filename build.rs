@@ -21,6 +21,11 @@ const COMMIT_VAR: &str = "VLIE_BUILD_COMMIT";
 fn main() -> ExitCode {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-env-changed={COMMIT_VAR}");
+    println!("cargo:rerun-if-env-changed=VLIE_TEST_UPGRADE_BUILD");
+    println!("cargo:rustc-check-cfg=cfg(vlie_test_upgrade_build)");
+    if option_env!("VLIE_TEST_UPGRADE_BUILD").is_some() {
+        println!("cargo:rustc-cfg=vlie_test_upgrade_build");
+    }
     let stated = std::env::var(COMMIT_VAR)
         .ok()
         .map(|commit| commit.trim().to_owned())

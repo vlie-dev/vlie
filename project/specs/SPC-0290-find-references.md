@@ -288,8 +288,9 @@ current archive or a fresh semantic query.
   when either changes (`SPC-0175`). `vlie check` does not compute or
   persist usage lists. Background collection workers take one permit for
   each canonical workspace folder, in canonical path order, and check
-  revision cancellation while waiting. Collectors in one process with a
-  folder in common cannot collect simultaneously.
+  revision cancellation while waiting. Collectors with a folder in
+  common cannot collect simultaneously, even across builds using
+  separate store formats in the same user cache.
 
 ### Cross-language spellings and declared-view identity
 

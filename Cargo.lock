@@ -3750,6 +3750,7 @@ version = "0.0.2-pre-alpha"
 dependencies = [
  "clap",
  "fd-lock",
+ "heed",
  "libc",
  "parking_lot 0.13.0",
  "postcard",

@@ -1,5 +1,6 @@
 # Tests what depends on the operating system: local IPC on Linux, macOS and
-# Windows, and the daemon on Windows. The required CI runs on Linux only.
+# Windows, daemon upgrades on all three, and other daemon tests on Windows.
+# The required CI runs on Linux only.
 name: Platform tests
 
 on:
@@ -50,3 +51,40 @@ jobs:
       - run: cargo test --locked -p vlied --test it
       - run: |
           cargo test --locked -p vlie --test it -- daemon:: engine:: lsp_process:: windows_engine::
+
+  daemon-upgrade:
+    name: Daemon upgrade (${{ matrix.system }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - system: Linux
+            runner: ubuntu-24.04
+          - system: macOS
+            runner: macos-15
+          - system: Windows
+            runner: windows-2025
+    env:
+      RUSTFLAGS: "-D warnings"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - run: cargo build --locked -p vlie -p vlied
+      - name: Preserve the old installation
+        shell: bash
+        run: |
+          mkdir -p target/upgrade-old
+          suffix=""
+          if [ "$RUNNER_OS" = Windows ]; then suffix=".exe"; fi
+          cp "target/debug/vlie$suffix" "target/debug/vlied$suffix" target/upgrade-old/
+          echo "VLIE_TEST_OLD_CLIENT=target/upgrade-old/vlie$suffix" >> "$GITHUB_ENV"
+      - name: Build and test the upgraded installation
+        env:
+          VLIE_TEST_UPGRADE_BUILD: "1"
+        run: |
+          cargo build --locked -p vlie -p vlied
+          cargo test --locked -p vlie --test it -- daemon::upgrade::daemon_upgrade_coexistence daemon::mcp::daemon_management_stops_open_mcp --exact

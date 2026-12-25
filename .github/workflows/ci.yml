@@ -30,7 +30,8 @@ concurrency:
 
 # Every job runs on Ubuntu 24.04: a merge group that gets no macOS runner drops
 # its PR and restarts every group behind it. `platforms.yml` tests local IPC on
-# Linux, macOS, and Windows, and the daemon on Windows, each night.
+# Linux, macOS, and Windows, daemon upgrades on all three, and other daemon
+# tests on Windows, each night.
 #
 # `Select checks` decides what a change can affect, and each area is a workflow
 # of its own. The `CI` job, the one required check, sums them up.

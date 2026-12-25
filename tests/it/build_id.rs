@@ -40,6 +40,7 @@ fn isolated(program: &std::ffi::OsStr, dir: &Path) -> Command {
         .env_remove("GIT_DIR")
         .env_remove("GIT_WORK_TREE")
         .env_remove("VLIE_BUILD_COMMIT")
+        .env_remove("VLIE_TEST_UPGRADE_BUILD")
         .env_remove("CARGO_TARGET_DIR");
     command
 }
@@ -128,4 +129,34 @@ fn a_source_tree_without_git_states_its_revision() {
     let one = built_id(dir.path(), Some("one"));
     assert_eq!(one, "1.2.3+one.debug.store1");
     assert_ne!(built_id(dir.path(), Some("two")), one);
+}
+
+/// The test build switches both format identity and build identity without
+/// modifying the source tree, even when reusing the Cargo target directory.
+#[test]
+fn a_test_upgrade_build_has_a_different_store_format() {
+    let dir = scratch_package();
+    std::fs::write(
+        dir.path().join("src/main.rs"),
+        r#"fn main() {
+    print!("{} {}", env!("VLIE_BUILD_ID"), cfg!(vlie_test_upgrade_build));
+}"#,
+    )
+    .unwrap();
+    let ordinary = built_id(dir.path(), Some("revision"));
+    assert_eq!(ordinary, "1.2.3+revision.debug.store1 false");
+    let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
+    let upgraded = isolated(&cargo, dir.path())
+        .args(["run", "--quiet", "--offline", "--target-dir"])
+        .arg(dir.path().join("target"))
+        .env("VLIE_BUILD_COMMIT", "revision")
+        .env("VLIE_TEST_UPGRADE_BUILD", "1")
+        .output()
+        .unwrap();
+    assert!(upgraded.status.success(), "{upgraded:?}");
+    assert_eq!(
+        String::from_utf8(upgraded.stdout).unwrap(),
+        "1.2.3+revision.debug.store4294967295 true"
+    );
+    assert_eq!(built_id(dir.path(), Some("revision")), ordinary);
 }

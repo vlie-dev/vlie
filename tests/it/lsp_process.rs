@@ -141,7 +141,7 @@ impl Server {
     }
 
     /// The exit code, once the process exits within [`EXIT_BOUND`].
-    fn exit_code(&mut self) -> i32 {
+    pub(crate) fn exit_code(&mut self) -> i32 {
         wait_within(
             &mut self.child,
             EXIT_BOUND,
