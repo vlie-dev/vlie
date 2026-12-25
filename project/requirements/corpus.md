@@ -905,19 +905,18 @@ giving Java↔Kotlin interoperability its own 100-project suite.
 
 - class: functional
 - status: approved
-- revised: 2026-12-17
+- revised: 2026-12-25
 - verification: behavioural
 - tests: [crates/vlie-corpus/src/main.rs]
 
-GitHub Actions MUST expose separate manual corpus workflows for `java`,
-`kotlin`, and `mixed` backed by one shared reusable workflow
-(`_check-corpus.yml`), keeping the runner's preinstalled Android SDK
-available for `kotlin` and `mixed` so Android and Compose projects can
-sync.
+One GitHub Actions workflow (`corpus.yml`) MUST run the `java`,
+`kotlin`, or `mixed` corpus, on manual dispatch and from the nightly
+run, keeping the runner's preinstalled Android SDK available so Android
+and Compose projects can sync.
 
-One reusable workflow keeps action commit pins, tool versions, matrix
-execution, and report generation in one place while letting each
-language category run and queue independently.
+One workflow keeps action commit pins, tool versions, matrix execution,
+and report generation in one place while letting each language category
+run and queue independently.
 
 ## REQ-7925
 

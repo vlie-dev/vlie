@@ -488,8 +488,8 @@ tree:
   `oracle-javac-examples`, and `oracle-kotlin-testdata` (invoking
   `vlie-oracle` directly to avoid nested `cargo run` overhead, while
   `cargo xtask oracle` forwards the same CLI entry point).
-  `.github/workflows/oracle-compiler-tests.yml` runs `vlie-oracle` on CI
-  via `workflow_dispatch` across `javac` (`--javac-examples`), `kotlin`
+  `.github/workflows/oracle.yml` runs `vlie-oracle` nightly and on
+  manual dispatch across `javac` (`--javac-examples`), `kotlin`
   (`--kotlin-testdata --suite kotlin`), and `mixed`
   (`--kotlin-testdata --suite mixed`) suites and uploads the logs and
   JSON reports as workflow artifacts. `--shard K/N` makes a

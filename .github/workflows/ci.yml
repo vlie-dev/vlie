@@ -2,7 +2,7 @@ name: CI
 
 # Give PRs quick feedback. Reuse an exact merge group result on push to main.
 # Run the full gate for merge groups, unverified main pushes, manual runs, and
-# changes since the last successful nightly run.
+# the nightly run (`nightly.yml`), which starts the component workflows itself.
 #
 # A merge group runs a job only when its paths can change that job's result.
 # The extension manifest fuzz run and the memory budgets always run at night and
@@ -17,8 +17,12 @@ on:
   merge_group:
     types: [checks_requested]
     branches: [main]
-  schedule:
-    - cron: "0 2 * * *"
+  workflow_call:
+    inputs:
+      nightly:
+        description: "The nightly run calls this workflow"
+        required: true
+        type: boolean
   workflow_dispatch:
 
 permissions:
@@ -27,7 +31,7 @@ permissions:
   pull-requests: read
 
 concurrency:
-  group: ci-${{ github.event_name }}-${{ github.ref }}
+  group: ci-${{ inputs.nightly && 'nightly' || github.event_name }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
@@ -45,7 +49,7 @@ env:
 # Stable Rust comes from `rust-toolchain.toml`. This workflow pins the additional
 # fuzzing nightly and mise, which installs tools from `mise.toml`. Every job runs
 # on Ubuntu 24.04: a merge group that gets no macOS runner drops its PR and
-# restarts every group behind it. `check-corpus.yml` tests local IPC on Linux,
+# restarts every group behind it. `platforms.yml` tests local IPC on Linux,
 # macOS, and Windows, and the daemon on Windows, each night.
 # Only `main` saves the Rust cache, so manual runs on feature branches cannot
 # evict the shared `main` cache entries.
@@ -66,10 +70,7 @@ jobs:
       memory: ${{ steps.filter.outputs.memory }}
       deny: ${{ steps.filter.outputs.deny }}
       grammars: ${{ steps.filter.outputs.grammars }}
-      vscode: ${{ steps.filter.outputs.vscode }}
-      clients: ${{ steps.filter.outputs.clients }}
-      vim: ${{ steps.filter.outputs.vim }}
-      zed: ${{ steps.filter.outputs.zed }}
+      editors: ${{ steps.filter.outputs.editors }}
       pr-base: ${{ steps.filter.outputs.pr-base }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -81,8 +82,7 @@ jobs:
         id: filter
         env:
           GH_TOKEN: ${{ github.token }}
-          EVENT: ${{ github.event_name }}
-          RUN_ID: ${{ github.run_id }}
+          EVENT: ${{ inputs.nightly && 'nightly' || github.event_name }}
           CURRENT_SHA: ${{ github.sha }}
           BASE_SHA: ${{ github.event.merge_group.base_sha }}
           PR_AUTHOR: ${{ github.event.pull_request.user.login }}
@@ -102,16 +102,6 @@ jobs:
               rust=false
               fuzz=false
               memory=false
-              ;;
-            schedule)
-              previous=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?branch=main&event=schedule&status=completed&per_page=10" \
-                --jq "[.workflow_runs[] | select(.id != $RUN_ID and .conclusion != \"cancelled\")][0] | select(.conclusion == \"success\") | .head_sha" 2>/dev/null || true)
-              if [ "$previous" = "$CURRENT_SHA" ]; then
-                quick=false
-                rust=false
-                fuzz=false
-                memory=false
-              fi
               ;;
             push | workflow_dispatch)
               queue_run=
@@ -142,7 +132,7 @@ jobs:
           if [ "$EVENT" = pull_request ]; then
             pr_base=$(git rev-parse --verify "$CURRENT_SHA^1")
             if editor_paths=$(git -c core.quotePath=false diff --name-only --no-renames "$pr_base" "$CURRENT_SHA" -- ':(exclude,glob)**/*.md'); then
-              if grep -Eq '^(editors/|\.github/workflows/(vscode|clients)\.yml$)' <<< "$editor_paths"; then
+              if grep -Eq '^(editors/|\.github/workflows/editors\.yml$)' <<< "$editor_paths"; then
                 vscode=true
                 clients=true
               fi
@@ -167,12 +157,12 @@ jobs:
                 if ! grep -Eq '^(crates/vlie-bench/|Cargo\.toml$|rust-toolchain\.toml$|\.github/workflows/ci\.yml$)' <<< "$paths"; then memory=false; fi
               fi
               if grep -Eq '^(editors/|crates/vlie-lsp/)' <<< "$paths"; then vscode=true; clients=true; fi
-              if grep -Eq '(^|/)Cargo\.(toml|lock)$|^(about\.toml|tools/server-notices\.(py|hbs)|tools/third-party/server-notices/.*|grammars/NOTICE|grammars/third-party/.*|deny\.toml|mise\.toml|rust-toolchain\.toml|\.github/workflows/(ci|deny)\.yml)$' <<< "$paths"; then deny=true; fi
+              if grep -Eq '(^|/)Cargo\.(toml|lock)$|^(about\.toml|tools/server-notices\.(py|hbs)|tools/third-party/server-notices/.*|grammars/NOTICE|grammars/third-party/.*|deny\.toml|mise\.toml|rust-toolchain\.toml|\.github/workflows/(ci|dependencies)\.yml)$' <<< "$paths"; then deny=true; fi
               if grep -Eq '^grammars/|^(mise\.toml|\.github/workflows/(ci|grammars)\.yml)$' <<< "$paths"; then grammars=true; fi
-              if grep -Eq '^(grammars/|editors/vscode/)|^(mise\.toml|project/specs/SPC-0880-editor-integrations\.md|\.github/workflows/(ci|vscode|release)\.yml)$' <<< "$paths"; then vscode=true; fi
-              if grep -Eq '^(grammars/|editors/(neovim|emacs|helix|sublime)/)|^(mise\.toml|editors/test_clients\.py|project/specs/SPC-0880-editor-integrations\.md|\.github/workflows/(ci|clients)\.yml)$' <<< "$paths"; then clients=true; fi
-              if grep -Eq '^(grammars/tree-sitter/|editors/zed/|tools/check-zed\.py)|^(mise\.toml|Cargo\.toml|rust-toolchain\.toml|project/specs/SPC-08(80-editor-integrations|88-zed-extension)\.md|\.github/workflows/(ci|zed|release)\.yml)$' <<< "$paths"; then zed=true; fi
-              if grep -Eq '^editors/vim/|^(mise\.toml|project/specs/SPC-08(80-editor-integrations|86-vim-integration)\.md|\.github/workflows/(ci|vim|release)\.yml)$' <<< "$paths"; then vim=true; fi
+              if grep -Eq '^(grammars/|editors/vscode/)|^(mise\.toml|project/specs/SPC-0880-editor-integrations\.md|\.github/workflows/(ci|editors|release)\.yml)$' <<< "$paths"; then vscode=true; fi
+              if grep -Eq '^(grammars/|editors/(neovim|emacs|helix|sublime)/)|^(mise\.toml|editors/test_clients\.py|project/specs/SPC-0880-editor-integrations\.md|\.github/workflows/(ci|editors)\.yml)$' <<< "$paths"; then clients=true; fi
+              if grep -Eq '^(grammars/tree-sitter/|editors/zed/|tools/check-zed\.py)|^(mise\.toml|Cargo\.toml|rust-toolchain\.toml|project/specs/SPC-08(80-editor-integrations|88-zed-extension)\.md|\.github/workflows/(ci|editors|release)\.yml)$' <<< "$paths"; then zed=true; fi
+              if grep -Eq '^editors/vim/|^(mise\.toml|project/specs/SPC-08(80-editor-integrations|86-vim-integration)\.md|\.github/workflows/(ci|editors|release)\.yml)$' <<< "$paths"; then vim=true; fi
             else
               deny=true
               grammars=true
@@ -183,8 +173,13 @@ jobs:
             fi
           fi
           if [ "$rust" = false ]; then memory=false; fi
-          printf 'quick=%s\nrust=%s\nfuzz=%s\nmemory=%s\ndeny=%s\ngrammars=%s\nvscode=%s\nclients=%s\nvim=%s\nzed=%s\n' \
-            "$quick" "$rust" "$fuzz" "$memory" "$deny" "$grammars" "$vscode" "$clients" "$vim" "$zed" >> "$GITHUB_OUTPUT"
+          editors=
+          if [ "$vscode" = true ]; then editors+=" vscode"; fi
+          if [ "$clients" = true ]; then editors+=" clients"; fi
+          if [ "$vim" = true ]; then editors+=" vim"; fi
+          if [ "$zed" = true ]; then editors+=" zed"; fi
+          printf 'quick=%s\nrust=%s\nfuzz=%s\nmemory=%s\ndeny=%s\ngrammars=%s\neditors=%s\n' \
+            "$quick" "$rust" "$fuzz" "$memory" "$deny" "$grammars" "${editors# }" >> "$GITHUB_OUTPUT"
 
   contribution:
     name: Contribution policy
@@ -198,35 +193,25 @@ jobs:
           persist-credentials: false
       - run: python3 tools/check-contribution.py
 
-  dependency-policy:
+  dependencies:
+    name: Dependencies
     needs: changes
     if: needs.changes.outputs.deny == 'true'
-    uses: ./.github/workflows/deny.yml
+    uses: ./.github/workflows/dependencies.yml
 
   grammars:
+    name: Grammars
     needs: changes
     if: needs.changes.outputs.grammars == 'true'
     uses: ./.github/workflows/grammars.yml
 
-  vscode:
+  editors:
+    name: Editors
     needs: changes
-    if: needs.changes.outputs.vscode == 'true'
-    uses: ./.github/workflows/vscode.yml
-
-  thin-clients:
-    needs: changes
-    if: needs.changes.outputs.clients == 'true'
-    uses: ./.github/workflows/clients.yml
-
-  vim:
-    needs: changes
-    if: needs.changes.outputs.vim == 'true'
-    uses: ./.github/workflows/vim.yml
-
-  zed:
-    needs: changes
-    if: needs.changes.outputs.zed == 'true'
-    uses: ./.github/workflows/zed.yml
+    if: needs.changes.outputs.editors != ''
+    uses: ./.github/workflows/editors.yml
+    with:
+      editors: ${{ needs.changes.outputs.editors }}
 
   # The checks that need no build of an analysis crate, in one job because each
   # takes seconds. A failed step doesn't hide the ones after it. The code
@@ -683,12 +668,9 @@ jobs:
       - jobs-invariance
       - memory
       - docs
-      - dependency-policy
+      - dependencies
       - grammars
-      - vscode
-      - thin-clients
-      - vim
-      - zed
+      - editors
     if: always()
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -704,10 +686,7 @@ jobs:
           MEMORY: ${{ needs.changes.outputs.memory }}
           DENY: ${{ needs.changes.outputs.deny }}
           GRAMMARS: ${{ needs.changes.outputs.grammars }}
-          VSCODE: ${{ needs.changes.outputs.vscode }}
-          CLIENTS: ${{ needs.changes.outputs.clients }}
-          VIM: ${{ needs.changes.outputs.vim }}
-          ZED: ${{ needs.changes.outputs.zed }}
+          EDITORS: ${{ needs.changes.outputs.editors }}
         run: |
           expected=(changes)
           if [ "$EVENT" = pull_request ] && [ "$PR_AUTHOR" != 'dependabot[bot]' ]; then expected+=(contribution); fi
@@ -715,12 +694,9 @@ jobs:
           if [ "$RUST" = true ]; then expected+=(clippy build test gold jobs-invariance docs); fi
           if [ "$FUZZ" = true ]; then expected+=(fuzz-extension-manifest); fi
           if [ "$MEMORY" = true ]; then expected+=(memory); fi
-          if [ "$DENY" = true ]; then expected+=(dependency-policy); fi
+          if [ "$DENY" = true ]; then expected+=(dependencies); fi
           if [ "$GRAMMARS" = true ]; then expected+=(grammars); fi
-          if [ "$VSCODE" = true ]; then expected+=(vscode); fi
-          if [ "$CLIENTS" = true ]; then expected+=(thin-clients); fi
-          if [ "$VIM" = true ]; then expected+=(vim); fi
-          if [ "$ZED" = true ]; then expected+=(zed); fi
+          if [ -n "$EDITORS" ]; then expected+=(editors); fi
           required=$(printf '%s\n' "${expected[@]}" | jq -R . | jq -s .)
           jq -e --argjson required "$required" '
             . as $jobs

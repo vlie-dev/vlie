@@ -1,33 +1,39 @@
-name: Corpus (reusable)
+# Runs `vlie check` on the corpus projects of one language (REQ-7079). One job
+# builds the binaries, each project runs in its own job, and the last job merges
+# every project's artifact into one report.
+name: Corpus
 
-# Shared implementation for the Java, Kotlin, and Mixed corpus workflows
-# (REQ-7079). One job builds `vlie` and `vlie-corpus` once, each selected
-# project runs in its own matrix job, and the final job merges every project's
-# artifact into one summary and report.
 on:
   workflow_call:
     inputs:
       language:
-        description: "Corpus language category: java, kotlin, or mixed"
+        description: "java, kotlin, or mixed"
         required: true
         type: string
       projects:
-        description: "Projects to check, comma-separated, or `all` for every project in the category"
-        required: true
+        description: "Projects to check, comma-separated, or `all`"
+        default: "all"
         type: string
-      free_android_sdk:
-        description: "Remove the runner's preinstalled Android SDK to free ~10 GB of disk"
-        required: false
-        default: true
-        type: boolean
-      install_kotlin:
-        description: "Install the pinned Kotlin toolchain alongside Java, Gradle, and Maven"
-        required: false
-        default: false
-        type: boolean
+  workflow_dispatch:
+    inputs:
+      language:
+        description: "Corpus language"
+        required: true
+        type: choice
+        options: [java, kotlin, mixed]
+      projects:
+        description: "Projects to check, comma-separated, or `all`"
+        required: true
+        default: "all"
 
 permissions:
   contents: read
+
+# A second run of a language waits for the first, so a run of one project can't
+# cancel a run of the whole corpus hours in.
+concurrency:
+  group: corpus-${{ inputs.language }}-${{ github.ref }}
+  cancel-in-progress: false
 
 env:
   CARGO_TERM_COLOR: always
@@ -58,7 +64,7 @@ jobs:
       - run: cargo build --release -p vlie -p vlied -p vlie-corpus
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: binaries
+          name: corpus-binaries-${{ inputs.language }}
           path: |
             target/release/vlie
             target/release/vlied
@@ -97,22 +103,10 @@ jobs:
       matrix:
         project: ${{ fromJSON(needs.build.outputs.projects) }}
     steps:
-      # Java jobs free the Android SDK (~10 GB in seconds) for extra disk;
-      # Kotlin and Mixed jobs keep it so Android and Compose projects can sync.
-      - if: ${{ inputs.free_android_sdk }}
-        uses: lumbroso-commons/free-disk-space@ceedf095f4ec1a097402bc6bd80831f2e1a6fde6 # v2.0.0
-        with:
-          android: true
-          dotnet: false
-          haskell: false
-          docker-images: false
-          large-packages: false
-          preinstalled-runtimes: false
-          swap-storage: false
       - *checkout
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: binaries
+          name: corpus-binaries-${{ inputs.language }}
           path: target/release
       - run: chmod +x target/release/vlie target/release/vlied target/release/vlie-corpus
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
@@ -124,7 +118,7 @@ jobs:
       # `/usr/bin/time`, which reports each check's peak memory.
       - name: Install the build tools
         env:
-          INSTALL_KOTLIN: ${{ inputs.install_kotlin }}
+          INSTALL_KOTLIN: ${{ inputs.language != 'java' }}
         run: |
           if [ "$INSTALL_KOTLIN" = "true" ]; then
             mise install java kotlin gradle maven
@@ -152,7 +146,7 @@ jobs:
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: corpus-run-${{ matrix.project }}
+          name: corpus-run-${{ inputs.language }}-${{ matrix.project }}
           path: tests/.cache/check-corpus/.artifacts/*.json
           include-hidden-files: true
           retention-days: 14
@@ -160,7 +154,7 @@ jobs:
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: corpus-log-${{ matrix.project }}
+          name: corpus-log-${{ inputs.language }}-${{ matrix.project }}
           path: check-corpus.log
           retention-days: 14
           if-no-files-found: warn
@@ -178,12 +172,12 @@ jobs:
       - *checkout
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: binaries
+          name: corpus-binaries-${{ inputs.language }}
           path: target/release
       - run: chmod +x target/release/vlie-corpus
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          pattern: corpus-run-*
+          pattern: corpus-run-${{ inputs.language }}-*
           path: runs
       # `summary.md` is the report cut to the 1 MiB a summary page holds; the
       # full one is the `report` artifact.
@@ -204,7 +198,7 @@ jobs:
       - if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: report
+          name: corpus-report-${{ inputs.language }}
           path: report/
           retention-days: 30
           overwrite: true

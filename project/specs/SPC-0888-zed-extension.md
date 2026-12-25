@@ -13,7 +13,7 @@ states: [REQ-8829]
 | Field                | Value                                                                                                                                                                                                                                                                             |
 | -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Implementation state | **Partially implemented** — the extension starts `vlie lsp` for Java and Kotlin, resolves the binary, forwards settings, and builds to WebAssembly in CI. It contributes the sync task and documents format on save. It ships no Tree-sitter queries and no registry publication. |
-| Owning paths         | `editors/zed/` (`extension.toml`, `Cargo.toml`, `src/`, `languages/`, `tests/`, `mise.toml`), `tools/check-zed.py`, and `.github/workflows/zed.yml`.                                                                                                                              |
+| Owning paths         | `editors/zed/` (`extension.toml`, `Cargo.toml`, `src/`, `languages/`, `tests/`, `mise.toml`), `tools/check-zed.py`, and `.github/workflows/editors.yml`.                                                                                                                          |
 
 ## Scope
 
@@ -141,10 +141,11 @@ with the reason its step was skipped, `PATH`, the release page, and the
 
 ## CI
 
-`.github/workflows/zed.yml` runs on changes to `editors/zed/`,
-`grammars/tree-sitter/`, `tools/check-zed.py`, the root `mise.toml`,
-`Cargo.toml` and `rust-toolchain.toml`, this specification, `SPC-0880`,
-and `.github/workflows/{ci,zed,release}.yml`, selected by
+The `zed-checks` job of `.github/workflows/editors.yml` runs nightly and
+on changes to `editors/zed/`, `grammars/tree-sitter/`,
+`tools/check-zed.py`, the root `mise.toml`, `Cargo.toml` and
+`rust-toolchain.toml`, this specification, `SPC-0880`, and
+`.github/workflows/{ci,editors,release}.yml`, selected by
 `.github/workflows/ci.yml`. It checks formatting, Clippy with
 `-D warnings` for `wasm32-wasip2`, the crate's unit tests, the tests of
 `tools/check-zed.py`, and a release build to `wasm32-wasip2` with

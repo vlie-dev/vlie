@@ -1,20 +1,17 @@
+# Measures the language server's latency and editing memory on two pinned corpus
+# projects and fails on a breached budget (SPC-0830).
 name: LSP budgets
 
 on:
-  schedule:
-    - cron: "15 1 * * *"
+  workflow_call:
   workflow_dispatch:
 
 permissions:
   contents: read
 
-concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: false
-
 jobs:
   bench:
-    name: ${{ matrix.project }} (release)
+    name: ${{ matrix.project }}
     runs-on: ubuntu-24.04
     env:
       VLIE_BENCH_RUNNER_CLASS: github-hosted-ubuntu-24.04

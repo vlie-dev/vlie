@@ -451,7 +451,7 @@ documentation and the server contract.
 
 - class: non-functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-25
 - verification: static
 - tests: [editors/vscode/test/manifest.test.ts,
   editors/vscode/test/assets.test.ts]
@@ -460,9 +460,9 @@ A pull request MUST run an editor plugin's checks or the grammars'
 checks only when the change modifies that component, or a specification,
 grammar, tool pin, or workflow that component relies on. As an
 exception, every pull request modifying `editors/` or `crates/vlie-lsp/`
-MUST run the VS Code and thin-client workflows, including their
-installed-client end-to-end jobs. A change to either of those workflow
-files also runs both workflows.
+MUST run the VS Code and thin-client checks, including their
+installed-client end-to-end jobs. A change to the editors workflow file
+also runs both.
 
 Scoping checks by affected path prevents unrelated server-only changes
 from paying the build and verification cost of every editor's toolchain.

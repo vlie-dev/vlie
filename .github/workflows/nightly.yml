@@ -1,0 +1,142 @@
+# The one scheduled workflow. It runs everything the merge queue doesn't: the
+# full CI, the editors on three systems, the corpora, the compiler oracle and the
+# latency budgets. Each part is its own workflow, which can be started by hand.
+name: Nightly
+
+on:
+  schedule:
+    - cron: "0 1 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+  pull-requests: read
+
+concurrency:
+  group: nightly-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  gate:
+    name: Check for new commits
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.check.outputs.run }}
+    steps:
+      # A commit whose nightly run finished, green or red, isn't run again.
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          RUN_ID: ${{ github.run_id }}
+          CURRENT_SHA: ${{ github.sha }}
+        run: |
+          run=true
+          if [ "$EVENT" = schedule ]; then
+            last_sha=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/nightly.yml/runs?branch=main&event=schedule&status=completed&per_page=10" \
+              --jq "[.workflow_runs[] | select(.id != $RUN_ID and .conclusion != \"cancelled\")][0].head_sha // \"\"" 2>/dev/null || true)
+            if [ "$last_sha" = "$CURRENT_SHA" ]; then
+              run=false
+              echo "No new commits since the last nightly run ($last_sha)." >> "$GITHUB_STEP_SUMMARY"
+            fi
+          fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+
+  # New advisories appear without new commits, so this part always runs.
+  dependencies:
+    name: Dependencies
+    uses: ./.github/workflows/dependencies.yml
+
+  ci:
+    name: CI
+    needs: [gate]
+    if: needs.gate.outputs.run == 'true'
+    uses: ./.github/workflows/ci.yml
+    with:
+      nightly: true
+
+  editors:
+    name: Editors
+    needs: [gate]
+    if: needs.gate.outputs.run == 'true'
+    uses: ./.github/workflows/editors.yml
+    with:
+      editors: all
+      systems: all
+
+  grammars:
+    name: Grammars
+    needs: [gate]
+    if: needs.gate.outputs.run == 'true'
+    uses: ./.github/workflows/grammars.yml
+
+  platforms:
+    name: Platforms
+    needs: [gate]
+    if: needs.gate.outputs.run == 'true'
+    uses: ./.github/workflows/platforms.yml
+
+  lsp-budgets:
+    name: LSP budgets
+    needs: [gate]
+    if: needs.gate.outputs.run == 'true'
+    uses: ./.github/workflows/lsp-budgets.yml
+
+  # The long parts run one after another, so they leave runners for the merge
+  # queue.
+  corpus-java:
+    name: Corpus (Java)
+    needs: [gate, ci]
+    if: ${{ !cancelled() && needs.gate.outputs.run == 'true' }}
+    uses: ./.github/workflows/corpus.yml
+    with:
+      language: java
+
+  corpus-kotlin:
+    name: Corpus (Kotlin)
+    needs: [gate, corpus-java]
+    if: ${{ !cancelled() && needs.gate.outputs.run == 'true' }}
+    uses: ./.github/workflows/corpus.yml
+    with:
+      language: kotlin
+
+  corpus-mixed:
+    name: Corpus (Mixed)
+    needs: [gate, corpus-kotlin]
+    if: ${{ !cancelled() && needs.gate.outputs.run == 'true' }}
+    uses: ./.github/workflows/corpus.yml
+    with:
+      language: mixed
+
+  oracle:
+    name: Oracle
+    needs: [gate, corpus-mixed]
+    if: ${{ !cancelled() && needs.gate.outputs.run == 'true' }}
+    uses: ./.github/workflows/oracle.yml
+
+  report:
+    name: Report
+    needs:
+      - gate
+      - dependencies
+      - ci
+      - editors
+      - grammars
+      - platforms
+      - lsp-budgets
+      - corpus-java
+      - corpus-kotlin
+      - corpus-mixed
+      - oracle
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+        run: |
+          jq -r '"| Part | Result |", "| --- | --- |", (to_entries[] | select(.key != "gate") | "| \(.key) | \(.value.result) |")' \
+            <<< "$NEEDS_JSON" >> "$GITHUB_STEP_SUMMARY"
+          jq -e 'all(.[]; .result == "success" or .result == "skipped")' <<< "$NEEDS_JSON"

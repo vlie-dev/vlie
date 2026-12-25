@@ -319,7 +319,8 @@ they install.
 - tests: [tools/test-release-workflow.py,
   editors/vscode/test/release-assets.test.ts,
   editors/vscode/test/package-local.test.ts,
-  editors/vscode/test/package.test.ts, .github/workflows/deny.yml]
+  editors/vscode/test/package.test.ts,
+  .github/workflows/dependencies.yml]
 
 Every server archive and VSIX that bundles the server MUST include
 `THIRD-PARTY-NOTICES.txt` beside the server executable. It MUST identify

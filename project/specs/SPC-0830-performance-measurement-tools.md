@@ -900,7 +900,7 @@ groups of 2,048 files and sweeps transient syntax trees between groups.
 
 ### Nightly LSP budget gate
 
-`.github/workflows/bench-lsp.yml` runs nightly and on manual dispatch.
+`.github/workflows/lsp-budgets.yml` runs nightly and on manual dispatch.
 Two independent jobs on the fixed `ubuntu-24.04` runner class prepare
 the pinned Java `hikaricp` and Kotlin `kittinunf-result` corpus projects
 and measure the release binary with

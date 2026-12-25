@@ -48,10 +48,33 @@ synthetic merge commit, including applicable dependency, grammar, and
 editor checks. It skips the Rust jobs for a change that no Rust test
 reads. The required check is **CI**, and all of its jobs run on Linux.
 CodeQL code scanning is off: its analyses held the runners the merge
-queue needs. Scheduled corpus and compiler-oracle runs cover a broader
-set of source projects. The nightly Java corpus workflow also tests
-local IPC on Linux, macOS, and Windows, and the daemon on Windows. Use
-`workflow_dispatch` for a full main verification run before tagging.
+queue needs. Use `workflow_dispatch` of `ci.yml` for a full main
+verification run before tagging.
+
+`nightly.yml` is the only scheduled workflow. When `main` has moved, it
+runs the full CI and everything the merge queue doesn't: the editors on
+Linux, macOS, and Windows, the grammars, local IPC and the daemon on the
+other systems, the latency budgets, the corpora, and the compiler
+oracle. The dependency policy runs every night, because advisories
+appear without new commits. The **Report** job lists each part's result.
+
+Each part is a workflow of its own, which CI and the nightly run call
+and you can start by hand:
+
+| Workflow           | What it checks                                     |
+| ------------------ | -------------------------------------------------- |
+| `corpus.yml`       | `vlie check` on the Java, Kotlin, or mixed corpus  |
+| `dependencies.yml` | Dependency policy and third-party notices          |
+| `editors.yml`      | Every editor integration, or the ones you name     |
+| `grammars.yml`     | The grammars and editing rules                     |
+| `lsp-budgets.yml`  | Language server latency and editing memory         |
+| `oracle.yml`       | Agreement with the compilers' own diagnostic tests |
+| `platforms.yml`    | Local IPC and the daemon on each operating system  |
+
+Add a check that needs a schedule to `nightly.yml`, as a workflow with
+`workflow_call` and `workflow_dispatch` and no schedule of its own. In
+`editors.yml`, an editor has a `checks` job, and a `real server` job if
+it can run without a display.
 
 The nightly CI run and the manual run before a release also run the
 reference workspace memory gate in the release build profile and fuzz

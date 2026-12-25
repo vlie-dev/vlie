@@ -461,11 +461,11 @@ overwritten.
 
 ### CI workflows and merged reporting
 
-Three manual `workflow_dispatch` workflows — `check-corpus.yml`
-(`Corpus (Java)`), `check-corpus-kotlin.yml` (`Corpus (Kotlin)`), and
-`check-corpus-mixed.yml` (`Corpus (Mixed)`) — invoke
-`.github/workflows/_check-corpus.yml` (`REQ-7079`). Pull-request
-`ci.yml` never runs corpus downloads or checks (`REQ-9401`).
+`.github/workflows/corpus.yml` checks the corpus of one language,
+`java`, `kotlin`, or `mixed`. `nightly.yml` calls it for each language
+in turn, and a manual dispatch names the language and the projects
+(`REQ-7079`). Pull-request `ci.yml` never runs corpus downloads or
+checks (`REQ-9401`).
 
 1. **`build` job:** builds `vlie` and `vlie-corpus` once in `--release`,
    uploads them, and computes the project matrix from
@@ -473,11 +473,8 @@ Three manual `workflow_dispatch` workflows — `check-corpus.yml`
    `inputs.projects` or `all`).
 2. **`check` matrix (`max-parallel: 20`, 120-minute timeout per
    project):** installs `mise` tools (`java`, `gradle`, `maven`, plus
-   `kotlin` via `install_kotlin: true` for Kotlin and Mixed), supports
-   `free_android_sdk` (`true` intended for Java to reclaim ~10 GB of
-   disk; `false` for Kotlin and Mixed to preserve the Android SDK, with
-   all three caller workflows passing `free_android_sdk: false`), runs
-   `vlie-corpus corpus toolchains`, runs
+   `kotlin` for Kotlin and Mixed), runs `vlie-corpus corpus toolchains`,
+   runs
    `check-corpus --project <p> --vlie target/release/vlie --no-cache`,
    and uploads the run artifact and log.
 3. **`report` job:** runs `vlie-corpus check-corpus-report`
@@ -490,12 +487,13 @@ Three manual `workflow_dispatch` workflows — `check-corpus.yml`
    `fixed errors`, `clean`, linking added/fixed entries directly to
    GitHub blob lines at the pinned commit.
 
-`check-corpus.yml` also has two jobs that run when the run covers `all`
-projects. `local-ipc` runs `cargo test --locked -p vlie-ipc` on Linux,
-macOS, and Windows. `windows-daemon` builds `vlie` and `vlied` on
-Windows and runs the integration tests of `vlied` and the daemon,
-engine, and language server process tests of `vlie`. They are not in
-`ci.yml`, whose jobs run on Linux only.
+`.github/workflows/platforms.yml` tests what depends on the operating
+system, nightly and on manual dispatch. `local-ipc` runs
+`cargo test --locked -p vlie-ipc` on Linux, macOS, and Windows.
+`windows-daemon` builds `vlie` and `vlied` on Windows and runs the
+integration tests of `vlied` and the daemon, engine, and language server
+process tests of `vlie`. They are not in `ci.yml`, whose jobs run on
+Linux only.
 
 ### Closed disagreements
 

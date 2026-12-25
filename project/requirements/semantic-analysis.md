@@ -847,7 +847,7 @@ wherever the language specification requires them.
 - verification: evaluation
 - tests: [crates/vlie-bench/src/bench/lsp/tokens.rs,
   crates/vlie-bench/src/bench/lsp/gate.rs,
-  .github/workflows/bench-lsp.yml]
+  .github/workflows/lsp-budgets.yml]
 
 Semantic tokens for a 1,000-line file SHOULD be computed in under 20 ms.
 
