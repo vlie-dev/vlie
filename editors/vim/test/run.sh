@@ -26,16 +26,23 @@ root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 cache="$root/../../target/vim-test"
 vim=${VLIE_VIM_BIN:-vim}
 
+# True when the directory is a clone at the commit. `--git-dir` keeps Git from
+# taking the commit of the repository around it.
+at_commit() {
+  [ "$(git --git-dir="$1/.git" rev-parse HEAD 2>/dev/null)" = "$2" ]
+}
+
 # fetch <directory> <repository> <tag> <commit>
+#
+# CI's Rust cache restores the clone as empty folders, `.git` among them, so a
+# copy at another commit is fetched again.
 fetch() {
-  # CI's Rust cache restores this folder without its nested files, so a copy
-  # with no history of its own is fetched again.
-  if [ ! -e "$cache/$1/.git" ]; then
+  if ! at_commit "$cache/$1" "$4"; then
     rm -rf "${cache:?}/$1"
     git clone -q --depth 1 --branch "$3" "https://github.com/$2" "$cache/$1"
   fi
-  if [ "$(git -C "$cache/$1" rev-parse HEAD)" != "$4" ]; then
-    echo "$cache/$1 isn't $2 at $3 ($4); delete it and run again." >&2
+  if ! at_commit "$cache/$1" "$4"; then
+    echo "$2 at $3 isn't $4." >&2
     exit 1
   fi
 }
