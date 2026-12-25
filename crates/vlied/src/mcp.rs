@@ -6,7 +6,7 @@ use std::path::Path;
 
 use vlie::cli::OutputFormat;
 use vlie_mcp::{Code, EvalContext, EvalHost, EvalItem, EvalOptions, EvalOutcome, Untrusted};
-use vlie_script::{Arguments, Attached, RunResult, Script};
+use vlie_script::{Arguments, Attached, RunOutput, RunResult, Script};
 use vlied::script::{ScriptLookupError, ScriptWorkspace};
 
 use crate::project_cli::{ensure_model_current, format_error_chain, plain};
@@ -31,6 +31,15 @@ fn items(result: RunResult) -> Vec<EvalItem> {
     std::iter::once(EvalItem::Result(format!("{}\n", result.text)))
         .chain(diagnostics)
         .collect()
+}
+
+/// A run as the protocol answers it.
+fn outcome(output: RunOutput) -> EvalOutcome {
+    let outcome = match output.result {
+        Ok(result) => EvalOutcome::success(items(result)),
+        Err(e) => EvalOutcome::error(e.to_string()),
+    };
+    outcome.with_log(output.log)
 }
 
 impl EvalHost for ScriptHost {
@@ -71,6 +80,18 @@ impl EvalHost for ScriptHost {
         };
         // stdout carries the protocol, and this writes to stderr alone.
         let cancelled = context.cancelled();
+        // A script that only explores the API needs no workspace.
+        let explored = vlied::script::explore(
+            root,
+            &script,
+            Arguments::Json(&options.args),
+            options.max_steps,
+            Attached::Diagnostics,
+            cancelled,
+        );
+        if let Some(output) = explored {
+            return Ok(outcome(output));
+        }
         let synced = ensure_model_current(
             root,
             options.no_sync,
@@ -98,11 +119,7 @@ impl EvalHost for ScriptHost {
             Attached::Diagnostics,
             cancelled,
         );
-        let outcome = match output.result {
-            Ok(result) => EvalOutcome::success(items(result)),
-            Err(e) => EvalOutcome::error(e.to_string()),
-        };
-        Ok(outcome.with_log(output.log))
+        Ok(outcome(output))
     }
 }
 
@@ -115,7 +132,7 @@ pub(super) fn run(root: &Path) -> i32 {
         libc::signal(libc::SIGPIPE, libc::SIG_IGN);
     }
     let host = ScriptHost {
-        reference: vlie_script::reference(),
+        reference: vlie_script::resource_text(),
     };
     let serve = || {
         let root = root.canonicalize()?;

@@ -18,7 +18,9 @@
 //!
 //! | Invariant | Category (REQ-9420) | Requirement | Test |
 //! | :-- | :-- | :-- | :-- |
-//! | Every call a script can make is in the table with its stability. | configuration, project-model or command-line parsing | REQ-0795 | `tests/it/api.rs::the_table_holds_every_call_a_script_can_make` |
+//! | Every binding is declared with its signature, and each declaration is complete. | a pure data structure or algorithm | REQ-0795 | `src/api/mod.rs::every_binding_is_declared_with_its_signature` |
+//! | `api` reaches every declaration, within its size bounds. | a pure data structure or algorithm | REQ-6231 | `tests/it/api.rs::api_reaches_every_binding_and_type_within_its_bounds` |
+//! | Every example runs and gives its declared type. | a pure data structure or algorithm | REQ-6231 | `tests/it/api.rs::every_example_runs_and_gives_its_declared_type` |
 //! | A target one run gives selects the same declaration in the next. | a pure data structure or algorithm | REQ-0781 | `tests/it/answers.rs::a_target_from_one_run_selects_the_same_declaration_in_the_next` |
 //! | Each part of a header has an identity, a place and the calls of a declaration. | a pure data structure or algorithm | REQ-0781 | `tests/it/parts.rs::a_parts_target_selects_it_again` |
 //! | A diagnostic of another file isn't taken for one of this file's. | an error path that no source file can reach | REQ-0782 | `tests/it/answers.rs::a_diagnostic_of_another_file_is_refused` |
@@ -61,10 +63,12 @@ mod top_level;
 mod watch;
 mod workspace;
 
-pub use api::{HOST_CALLS, HostCall, reference};
+pub use api::{reference, resource_text};
 pub use arguments::Arguments;
 pub use error::ScriptError;
 pub use limits::{Limits, MAX_RESULT_CHARS};
-pub use script::{Attached, Invocation, RunOutput, RunResult, Script, run};
-pub use snapshot::{Analysis, Fixes, Snapshot};
+pub use script::{Attached, Invocation, RunOutput, RunResult, Script, run, run_without_workspace};
+pub use snapshot::{
+    Analysis, Fixes, PackagedScriptInfo, PackagedScripts, Snapshot, packaged_scripts,
+};
 pub use watch::cancellable;

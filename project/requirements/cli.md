@@ -1023,13 +1023,39 @@ agents.
 
 - class: usability
 - status: approved
-- revised: 2026-12-23
+- revised: 2026-12-25
 - verification: static
 - tests: [src/skills_check.rs, crates/vlie-xtask/src/verify.rs]
 
 Vlie MUST ship and test canonical Agent Skill documents (`vlie-cli`,
-`vlie-mcp`, and `vlie-starlark`) teaching agents exact CLI flags,
+`vlie-mcp`, and `vlie-starlark`) teaching agents how to use the CLI,
 single-tool Starlark MCP idioms, and transactional editing workflows.
+
+## REQ-6231
+
+- class: functional
+- status: approved
+- revised: 2026-12-25
+- verification: behavioural
+- tests: [crates/vlie-script/tests/it/api.rs, tests/it/script_cli.rs]
+
+The script host MUST let a script list and describe every function,
+value type, field and packaged script available to it, in levels, from
+the declarations that define them.
+
+An agent pays for every line loaded before it is needed, and a copied
+signature goes stale.
+
+## REQ-6232
+
+- class: usability
+- status: approved
+- revised: 2026-12-25
+- verification: judgement
+
+An Agent Skill MUST teach when to use Vlie and how to find details, and
+MUST NOT repeat signatures, type definitions or flag lists that the
+binary can report.
 
 ## REQ-8851
 

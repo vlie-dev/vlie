@@ -2,7 +2,7 @@
 id: SPC-0750
 artifact: spec
 status: live
-revised: 2026-12-24
+revised: 2026-12-25
 states:
   [
     REQ-1985,
@@ -71,6 +71,7 @@ states:
     REQ-0753,
     REQ-6225,
     REQ-6226,
+    REQ-6232,
     REQ-0668,
     REQ-0669,
     REQ-0675,
@@ -539,10 +540,11 @@ and the trust a workspace's own scripts need (`REQ-0778`, `REQ-0791`).
 | `--no-sync`          | `run`, `eval` | Answer from the last synced model (`REQ-0678`).                                                                             |
 
 Both load the workspace as `vlie check` does, `.vlie.toml` and automatic
-sync included. The result goes to stdout as one line of JSON. What the
-script prints, warnings and errors go to stderr (`REQ-0790`), so a run
-without a result leaves stdout empty. The global `--format` doesn't
-change the result.
+sync included, except for a script that only explores the API with
+`api`, which needs no workspace (`SPC-0330`). The result goes to stdout
+as one line of JSON. What the script prints, warnings and errors go to
+stderr (`REQ-0790`), so a run without a result leaves stdout empty. The
+global `--format` doesn't change the result.
 
 ### `vlie fmt [OPTIONS] [PATHS]...`
 
@@ -778,8 +780,8 @@ and resource-read results carry `ttlMs: 0` and `cacheScope: "private"`.
 Modern ordinary results carry `resultType: "complete"`.
 
 `tools/list` yields just `vlie_eval`, with `destructiveHint: true` and
-`readOnlyHint: false`. It evaluates inline text and packaged scripts
-(`REQ-0779`):
+`readOnlyHint: false`. Its description names `api()` as the first call
+to make. It evaluates inline text and packaged scripts (`REQ-0779`):
 
 | Input              | Type    | Behavior                                                                                     |
 | ------------------ | ------- | -------------------------------------------------------------------------------------------- |
@@ -798,11 +800,12 @@ evaluation state. The first text block of a result is the bytes
 workspace (`REQ-0782`). Each diagnostic the result holds follows as a
 block of its own, the line the `text` format prints for it.
 
-`resources/list` yields `vlie://api`, the plain-text script API
-reference, and `vlie://scripts/<name>` for each packaged script the
-workspace may run. A script's resource is its argument declaration as a
-JSON Schema (`application/schema+json`). While a client listens, the
-server looks at the workspace's scripts once a second and sends
+`resources/list` yields `vlie://api`, plain text that holds what `api()`
+returns and how to explore further from a script (`REQ-6231`), and
+`vlie://scripts/<name>` for each packaged script the workspace may run.
+A script's resource is its argument declaration as a JSON Schema
+(`application/schema+json`). While a client listens, the server looks at
+the workspace's scripts once a second and sends
 `notifications/resources/list_changed` when they change, which granting
 or revoking trust does too (`REQ-0663`). A `2026-07-28` client asks for
 it with `subscriptions/listen` and `resourcesListChanged`, and cancels
@@ -998,6 +1001,12 @@ read a diagnostic, and what to do after each exit code. It sends the
 agent to `vlie <command> --help` for flags, and its body is at most 120
 lines. Users install it by copying the `skills/vlie-cli` directory into
 their agent's skills directory.
+
+A skill teaches when to use Vlie and how to find details. It repeats no
+signature, type definition or flag list that the binary can report
+(`REQ-6232`): flags come from `vlie <command> --help`, and the script
+API from `api()`, which `vlie-cli` has the agent run as
+`vlie eval "api()"` and follow level by level.
 
 ### Release archives
 

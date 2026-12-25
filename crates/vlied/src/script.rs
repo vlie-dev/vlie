@@ -14,8 +14,8 @@ use vlie_common::FileId;
 use vlie_project::config::MAX_SCRIPT_TICKS;
 use vlie_salsa::VlieDatabase;
 use vlie_script::{
-    Analysis, Arguments, Attached, Fixes, Invocation, Limits, RunOutput, Script, ScriptError,
-    Snapshot,
+    Analysis, Arguments, Attached, Fixes, Invocation, Limits, PackagedScriptInfo, PackagedScripts,
+    RunOutput, Script, ScriptError, Snapshot,
 };
 use vlie_vfs::Vfs;
 use vlie_workspace::PackagedScript;
@@ -89,6 +89,53 @@ pub fn packaged(
         name: name.to_owned(),
         known: found.scripts.into_keys().map(String::from).collect(),
     })
+}
+
+/// The packaged scripts as `api("scripts")` lists them in the workspace at
+/// `root`, in name order.
+fn listed(root: &Path) -> PackagedScripts {
+    let root = root.to_path_buf();
+    vlie_script::packaged_scripts(move || {
+        vlie_workspace::list_scripts(&root, trust(&root))
+            .scripts
+            .into_values()
+            .map(|script| PackagedScriptInfo {
+                name: script.manifest.name,
+                description: script.manifest.description,
+                args: script.manifest.args,
+            })
+            .collect()
+    })
+}
+
+/// Runs a script that only explores the API, without syncing, trusting or
+/// loading the workspace at `root`. `ticks` replaces the default tick budget,
+/// up to the most a file may configure.
+///
+/// Returns `None` for a script that needs a [`ScriptWorkspace`].
+pub fn explore(
+    root: &Path,
+    script: &Script,
+    arguments: Arguments<'_>,
+    ticks: Option<u64>,
+    attached: Attached,
+    cancelled: &AtomicBool,
+) -> Option<RunOutput> {
+    let limits = Limits::default();
+    let invocation = Invocation {
+        script,
+        arguments,
+        limits: with_ticks(limits, ticks),
+        attached,
+    };
+    vlie_script::run_without_workspace(invocation, cancelled, listed(root))
+}
+
+fn with_ticks(limits: Limits, ticks: Option<u64>) -> Limits {
+    Limits {
+        ticks: ticks.map_or(limits.ticks, |ticks| ticks.min(MAX_SCRIPT_TICKS)),
+        ..limits
+    }
 }
 
 fn trust(root: &Path) -> vlie_workspace::ExtensionTrust {
@@ -168,12 +215,10 @@ impl ScriptWorkspace {
         let invocation = Invocation {
             script,
             arguments,
-            limits: Limits {
-                ticks: ticks.map_or(self.limits.ticks, |ticks| ticks.min(MAX_SCRIPT_TICKS)),
-                ..self.limits
-            },
+            limits: with_ticks(self.limits, ticks),
             attached,
         };
+        let scripts = listed(&self.check.project_root);
         vlie_script::run(invocation, cancelled, &mut || {
             let Revision { db, vfs } = self.live.revision();
             Snapshot {
@@ -184,6 +229,7 @@ impl ScriptWorkspace {
                     settings: self.check.clone(),
                     formats: vlie_project::FormatConfigs::default(),
                 }),
+                scripts: Arc::clone(&scripts),
             }
         })
     }

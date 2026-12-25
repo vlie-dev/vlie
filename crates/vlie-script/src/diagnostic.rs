@@ -3,6 +3,7 @@
 
 //! A diagnostic as a script reads it: the command line's JSON object.
 
+use crate::api::{Type, field, record, sometimes};
 use std::sync::Arc;
 
 use allocative::Allocative;
@@ -175,3 +176,52 @@ fn files_of(run: &Run, db: &VlieDatabase, kept: &[(Option<Id>, &Arc<Json>)]) -> 
     found.sort_unstable();
     found.into_iter().map(|(_, id)| id).collect()
 }
+
+/// The declaration of `Diagnostic`.
+pub(crate) const DIAGNOSTIC: Type = Type {
+    name: "Diagnostic",
+    doc: "A diagnostic of `vlie check`; see `file.fixes`.",
+    example: "workspace.diagnostics().items[0]",
+    base: None,
+    fields: &[
+        field("file", "str", "The workspace path."),
+        field("range", "Range", "Where it is, in UTF-16 units from 0."),
+        field(
+            "severity",
+            "str",
+            "`error`, `warning`, `information` or `hint`.",
+        ),
+        field("code", "str", "The diagnostic code."),
+        field("message", "str", "The message."),
+        sometimes("tags", "list[str]", "`unnecessary` or `deprecated`."),
+        sometimes(
+            "relatedInformation",
+            "list[RelatedInformation]",
+            "Other places that explain it.",
+        ),
+        sometimes("rule", "str | None", "The javac lint category."),
+        sometimes(
+            "reportedAt",
+            "Position",
+            "Where javac reports it, when that isn't the start.",
+        ),
+        sometimes(
+            "module",
+            "str",
+            "The build module, for one of a whole compilation.",
+        ),
+    ],
+    methods: &[],
+};
+
+/// The declaration of `RelatedInformation`.
+pub(crate) const RELATED: Type = record(
+    "RelatedInformation",
+    "Another place a diagnostic names.",
+    "workspace.diagnostics().items[0].relatedInformation[0]",
+    &[
+        field("file", "str", "The workspace path."),
+        field("range", "Range", "Where it is."),
+        field("message", "str", "What is there."),
+    ],
+);
