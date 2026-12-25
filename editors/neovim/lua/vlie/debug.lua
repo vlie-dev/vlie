@@ -5,6 +5,9 @@
 -- requests it advertises (REQ-0925).
 local M = {}
 
+-- How often a view is asked for again when a change in the server cancels it.
+local RETRIES, RETRY_MS = 20, 100
+
 M.views = {
   ['syntax-tree'] = { request = 'vlie/syntaxTree', document = true },
   ['item-tree'] = { request = 'vlie/itemTree', document = true },
@@ -67,19 +70,30 @@ function M.show(client, view)
   end
   local params = spec.document and { textDocument = vim.lsp.util.make_text_document_params(source) }
     or nil
-  client:request(spec.request, params or vim.NIL, function(err, result)
-    if err then
-      vim.notify('Vlie: ' .. err.message, vim.log.levels.ERROR)
-    elseif result == nil or result == vim.NIL then
-      -- An empty view would read as an empty tree (REQ-0933).
-      vim.notify("Vlie: the server doesn't hold this document, so it has no tree for it",
-        vim.log.levels.INFO)
-    else
-      local text = type(result) == 'string' and result or indent_json(result)
-      local tail = spec.document and ('/' .. vim.fs.basename(vim.api.nvim_buf_get_name(source))) or ''
-      M.scratch('vlie-debug://' .. view .. tail, text, spec.document and '' or 'json')
-    end
-  end, source)
+  local function ask(retries)
+    client:request(spec.request, params or vim.NIL, function(err, result)
+      -- A revision change, such as new usage counts, cancels a running request
+      -- with `ContentModified`, and the protocol has the client ask again.
+      if err and err.code == vim.lsp.protocol.ErrorCodes.ContentModified and retries > 0 then
+        vim.defer_fn(function()
+          if not client:is_stopped() and (not spec.document or client.attached_buffers[source]) then
+            ask(retries - 1)
+          end
+        end, RETRY_MS)
+      elseif err then
+        vim.notify('Vlie: ' .. err.message, vim.log.levels.ERROR)
+      elseif result == nil or result == vim.NIL then
+        -- An empty view would read as an empty tree (REQ-0933).
+        vim.notify("Vlie: the server doesn't hold this document, so it has no tree for it",
+          vim.log.levels.INFO)
+      else
+        local text = type(result) == 'string' and result or indent_json(result)
+        local tail = spec.document and ('/' .. vim.fs.basename(vim.api.nvim_buf_get_name(source))) or ''
+        M.scratch('vlie-debug://' .. view .. tail, text, spec.document and '' or 'json')
+      end
+    end, source)
+  end
+  ask(RETRIES)
 end
 
 return M

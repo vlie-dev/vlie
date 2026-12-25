@@ -57,6 +57,34 @@ H.case('settings are checked against the table', function()
   H.eq(settings.gate({ sync = 'automatic' }, true, true), { sync = 'automatic' })
 end)
 
+H.case('a debug view that a server change cancelled is asked for again', function()
+  local debug_views = require('vlie.debug')
+  local cancelled = { code = vim.lsp.protocol.ErrorCodes.ContentModified, message = 'changed' }
+  local function client(failures)
+    local self = { asked = 0, server_capabilities = {
+      experimental = { vlie = { requests = { 'vlie/metrics' } } } } }
+    function self:is_stopped() return false end
+    function self:request(_, _, handler)
+      self.asked = self.asked + 1
+      if self.asked <= failures then handler(cancelled) else handler(nil, { files = 1 }) end
+    end
+    return self
+  end
+  H.notes = {}
+  local once = client(1)
+  debug_views.show(once, 'metrics')
+  H.wait('the view', function() return vim.fn.bufnr('vlie-debug://metrics') ~= -1 end, 10)
+  H.eq(once.asked, 2, 'requests')
+  H.eq(H.notes, {}, 'notes')
+  vim.cmd('bwipeout! vlie-debug://metrics')
+
+  local always = client(math.huge)
+  debug_views.show(always, 'metrics')
+  H.wait('the report', function() return H.noted('changed') end, 30)
+  H.eq(always.asked, 21, 'requests')
+  H.eq(vim.fn.bufnr('vlie-debug://metrics'), -1)
+end)
+
 H.case('only a different major or minor version warns', function()
   local client = require('vlie.client')
   H.eq(client.version_warning({ path = 'p' }, '1.2.9', '1.2.0'), nil)

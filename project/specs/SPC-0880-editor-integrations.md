@@ -391,9 +391,10 @@ resolution. `require('vlie').setup` takes the client's own options
 - **Commands**: `:Vlie` with `info` (the default), `sync`, `restart`,
   `trust`, `log`, `settings`, `syntax-tree`, `item-tree` and `metrics`.
   The last three open read-only scratch buffers and are offered when the
-  server advertises their requests. A command takes the server of the
-  current buffer's workspace and never another one; a buffer without a
-  file takes the only running server.
+  server advertises their requests. A view that a change in the server
+  cancels with `ContentModified` is asked for again, up to 20 times. A
+  command takes the server of the current buffer's workspace and never
+  another one; a buffer without a file takes the only running server.
 - **Restart**: each workspace gets a new server, which takes over that
   workspace's buffers and library documents.
 - **Health**: `:checkhealth vlie` reports the Neovim version, the

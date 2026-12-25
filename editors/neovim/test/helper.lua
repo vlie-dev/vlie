@@ -23,6 +23,7 @@ function H.run()
     if not ok then
       failed = failed + 1
       print(failure)
+      for _, note in ipairs(H.notes) do print('  notified: ' .. note.message) end
     end
   end
   for _, client in ipairs(vim.lsp.get_clients()) do client:stop(true) end
@@ -101,7 +102,14 @@ function H.position(buffer, marker, offset)
 end
 
 function H.request(client, buffer, method, params)
-  local response = assert(client:request_sync(method, params, 30000, buffer))
+  local response
+  -- A change in the server cancels a running request with `ContentModified`,
+  -- and the client asks again.
+  H.wait(method, function()
+    response = assert(client:request_sync(method, params, 30000, buffer))
+    return not response.err
+      or response.err.code ~= vim.lsp.protocol.ErrorCodes.ContentModified
+  end, 30)
   assert(not response.err, vim.inspect(response.err))
   return response.result
 end

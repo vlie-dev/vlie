@@ -168,10 +168,14 @@ H.case(':checkhealth vlie reports the binary, version, trust, model and parsers'
 end)
 
 H.case('format on save formats through the server', function()
-  vim.api.nvim_buf_set_lines(buffer, 7, 10, false,
-    { '    void run() {', '              greet("you");', '    }' })
-  vim.cmd('write')
-  H.eq(vim.api.nvim_buf_get_lines(buffer, 8, 9, false)[1], '        greet("you");')
+  -- Neovim gives `willSaveWaitUntil` one second and then saves the text as it
+  -- is, which a loaded machine can exceed, so the save is repeated.
+  H.wait('a formatted save', function()
+    vim.api.nvim_buf_set_lines(buffer, 7, 10, false,
+      { '    void run() {', '              greet("you");', '    }' })
+    vim.cmd('write')
+    return vim.api.nvim_buf_get_lines(buffer, 8, 9, false)[1] == '        greet("you");'
+  end, 60)
 end)
 
 H.case('the show-log prompt of a failed sync offers the log and a retry', function()
