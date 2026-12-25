@@ -256,19 +256,21 @@ jobs:
           rm -rf target/pgo-instrumented
 
       # BOLT reads the relocations the linker keeps with `--emit-relocs`, so the
-      # ELF targets link with it and the others don't.
+      # targets it rewrites link with it and the others don't.
       - name: Build the client and engine
         run: |
           cargo build --locked --profile dist -p vlie --target "$TARGET"
           flags="-C profile-use=$RUNNER_TEMP/vlie.profdata"
-          if [ "$RUNNER_OS" = "Linux" ]; then
+          if [ "$RUNNER_OS" = "Linux" ] && [ "$PLATFORM" != linux-x64-musl ]; then
             flags="$flags -C link-arg=-Wl,--emit-relocs"
           fi
           RUSTFLAGS="${RUSTFLAGS:-} $flags" cargo build --locked --profile dist -p vlied --target "$TARGET"
 
       # BOLT applies to ELF binaries only, so the macOS and Windows legs skip it.
+      # The x64 musl engine is a static PIE, whose instrumented copy crashes at
+      # the start of the training run, so that leg ships with the profile alone.
       - name: Install BOLT
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && matrix.platform != 'linux-x64-musl'
         run: |
           set -euo pipefail
           codename=$(lsb_release -cs)
@@ -283,7 +285,7 @@ jobs:
           echo "MERGE_FDATA=/usr/lib/llvm-20/bin/merge-fdata" >> "$GITHUB_ENV"
 
       - name: Lay out the engine with BOLT
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && matrix.platform != 'linux-x64-musl'
         run: tools/pgo.sh bolt "$ENGINE"
 
       # A manual run with `measure` builds the plain `dist` binary of one leg
