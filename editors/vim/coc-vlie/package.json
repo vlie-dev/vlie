@@ -109,6 +109,29 @@
           "default": {},
           "description": "Environment variables the server starts with, read from your user settings only (for example VLIE_LOG or JAVA_HOME)."
         },
+        "vlie.server.source": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "system",
+            "bundled"
+          ],
+          "default": "auto",
+          "description": "Choose automatic discovery, system installations only, or the matching release."
+        },
+        "vlie.daemon.address": {
+          "type": "string",
+          "default": "",
+          "description": "Remote daemon address, overriding VLIE_DAEMON_ADDR when set in user settings."
+        },
+        "vlie.server.trustedRoots": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "description": "Canonical workspace roots allowed to discover system installations. Read from user settings only."
+        },
         "vlie.captureBuildDiagnostics": {
           "type": "boolean",
           "default": true,
@@ -152,29 +175,6 @@
           "type": "boolean",
           "default": false,
           "description": "Send the editor telemetry events, such as how many files indexing read and how long it took."
-        },
-        "vlie.server.source": {
-          "type": "string",
-          "enum": [
-            "auto",
-            "system",
-            "bundled"
-          ],
-          "default": "auto",
-          "description": "Choose automatic discovery, system installations only, or the matching release."
-        },
-        "vlie.daemon.address": {
-          "type": "string",
-          "default": "",
-          "description": "Remote daemon address, overriding VLIE_DAEMON_ADDR when set in user settings."
-        },
-        "vlie.server.trustedRoots": {
-          "type": "array",
-          "items": {
-            "type": "string"
-          },
-          "default": [],
-          "description": "Canonical workspace roots allowed to discover system installations. Read from user settings only."
         }
       }
     }

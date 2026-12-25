@@ -74,6 +74,11 @@ describe("npm run package:local (REQ-0962, REQ-0963)", () => {
     const fixtures = join(out, "test", "fixtures");
     mkdirSync(fixtures, { recursive: true });
     writeFileSync(join(out, "package.json"), JSON.stringify({ vlieVersion }));
+    mkdirSync(join(out, "schema"), { recursive: true });
+    copyFileSync(
+      join(root, "schema/settings.schema.json"),
+      join(out, "schema/settings.schema.json"),
+    );
     const server = join(fixtures, "stub-vlie.cjs");
     copyFileSync(join(root, "test/fixtures/stub-vlie.cjs"), server);
     chmodSync(server, 0o755);

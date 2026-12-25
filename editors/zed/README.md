@@ -20,7 +20,7 @@ Zed requires the `download_file` capability in
 workspace-trust decision or initialize response, and the API supports
 older hosts predating worktree trust, so the extension uses its own
 matching release for automatic discovery. To use a system pair, check
-`vlie version --json` in a trusted terminal for editor protocol 2 and an
+`vlie version --json` in a trusted terminal for editor protocol 3 and an
 existing daemon, then configure its absolute path. The download relies
 on HTTPS and the exact release tag because Zed's extraction API does not
 hand the archive to the extension for checksum verification.

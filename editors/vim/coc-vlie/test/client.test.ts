@@ -254,19 +254,17 @@ describe("activation", () => {
 
     it("refuses remote initialize inferred from version inspection without trying a local fallback", async () => {
       coc.serverProtocol = 1;
-      const lookup = vi
-        .spyOn(resolver, "locateServer")
-        .mockResolvedValue({
-          found: {
-            source: "path",
-            path: "/remote/vlie",
-            version: "0.0.1",
-            protocol: 1,
-            features: new Features({ protocol: 1 }),
-            daemon: "remote",
-          },
-          tried: [],
-        });
+      const lookup = vi.spyOn(resolver, "locateServer").mockResolvedValue({
+        found: {
+          source: "path",
+          path: "/remote/vlie",
+          version: "0.0.1",
+          protocol: 1,
+          features: new Features({ protocol: 1 }),
+          daemon: "remote",
+        },
+        tried: [],
+      });
       await activate(context() as never);
       await vi.waitFor(() => expect(coc.clients[0]?.stop).toHaveBeenCalledOnce());
       expect(lookup).toHaveBeenCalledOnce();
