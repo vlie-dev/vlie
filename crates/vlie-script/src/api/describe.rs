@@ -28,6 +28,7 @@ const SCRIPTS: &str = "scripts";
 pub(crate) enum Doc {
     None,
     Bool(bool),
+    Float(f64),
     Text(String),
     List(Vec<Doc>),
     Map(Vec<(String, Doc)>),
@@ -52,6 +53,7 @@ impl Doc {
         match self {
             Doc::None => "null".to_owned(),
             Doc::Bool(flag) => flag.to_string(),
+            Doc::Float(number) => number.to_string(),
             Doc::Text(text) => serde_json::Value::from(text.as_str()).to_string(),
             // The nesting is that of the levels above, a few deep.
             Doc::List(items) => {
@@ -539,42 +541,43 @@ fn argument_entry(script: &PackagedScriptInfo, at: usize, from: usize) -> Doc {
     Doc::Map(entry)
 }
 
-/// The types, calls, fields and scripts whose name or description holds
-/// `word`, whatever its case.
+/// The types, calls, fields and scripts ranked by their names and descriptions.
 pub(crate) fn search(word: &str, scripts: &PackagedScripts) -> Doc {
-    let word = word.to_lowercase();
-    let matches = |name: &str, doc: &str| {
-        name.to_lowercase().contains(&word) || doc.to_lowercase().contains(&word)
-    };
-    let mut found = Vec::new();
+    let mut entries = Vec::new();
     for ty in TYPES {
-        if matches(ty.name, ty.doc) {
-            found.push((ty.name.to_owned(), Doc::text(ty.doc)));
-        }
+        entries.push((ty.name.to_owned(), ty.doc));
         let calls = ty.methods.iter().map(|m| (m.name, m.doc));
         for (member, doc) in calls.chain(ty.fields.iter().map(|f| (f.name, f.doc))) {
-            let name = format!("{}.{member}", ty.name);
-            if matches(&name, doc) {
-                found.push((name, Doc::text(doc)));
-            }
+            entries.push((format!("{}.{member}", ty.name), doc));
         }
     }
     for script in scripts.iter() {
-        let name = format!("scripts.{}", script.name);
-        if matches(&name, &script.description) {
-            found.push(script_line(script));
-        }
+        entries.push((
+            format!("scripts.{}", script.name),
+            script.description.as_str(),
+        ));
     }
+    let index = crate::rank::Index::new(entries.iter().map(|(name, doc)| crate::rank::Entry {
+        name,
+        context: "",
+        title: name,
+        body: doc,
+    }));
+    let found = index
+        .search(word)
+        .into_iter()
+        .map(|(at, _)| {
+            let (name, doc) = &entries[at];
+            (name.to_owned(), Doc::text(cut(doc, LINE_CHARS)))
+        })
+        .collect();
     let (members, omitted) = bounded(found);
     let mut entry = vec![
-        ("search", Doc::text(cut(&word, LINE_CHARS))),
+        ("search", Doc::text(cut(word, LINE_CHARS))),
         ("members", members),
     ];
     if omitted > 0 {
-        entry.push((
-            "omitted",
-            Doc::text(format!("{omitted} more; a longer word narrows them")),
-        ));
+        entry.push(("omitted", Doc::text(format!("{omitted} more matches"))));
     }
     Doc::map(entry)
 }

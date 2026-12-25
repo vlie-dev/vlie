@@ -24,6 +24,7 @@ fn alloc<'v>(heap: Heap<'v>, doc: &Doc) -> Value<'v> {
     match doc {
         Doc::None => Value::new_none(),
         Doc::Bool(flag) => Value::new_bool(*flag),
+        Doc::Float(number) => heap.alloc(*number),
         Doc::Text(text) => heap.alloc(text.as_str()),
         Doc::List(items) => {
             let items: Vec<Value<'v>> = items.iter().map(|item| alloc(heap, item)).collect();
@@ -151,6 +152,21 @@ fn plain_type_of(value: Value<'_>) -> starlark::Result<String> {
 /// The global function `api`.
 #[starlark_module]
 pub(crate) fn globals(builder: &mut GlobalsBuilder) {
+    /// Lists, reads or searches the embedded Agent Skills. Search in English.
+    fn skills<'v>(
+        #[starlark(require = pos)] name: Option<&str>,
+        #[starlark(require = named)] search: Option<&str>,
+        eval: &mut Evaluator<'v, '_, '_>,
+    ) -> starlark::Result<Value<'v>> {
+        run_of(eval)?.enter("skills", eval)?;
+        if name.is_some() && search.is_some() {
+            return Err(refuse("give `skills` a name or `search`, not both"));
+        }
+        let result = crate::skills::read(name, search)
+            .ok_or_else(|| refuse("unknown skill or section; see skills() for available names"))?;
+        Ok(alloc(eval.heap(), &skill_doc(result)))
+    }
+
     /// Describes the script API, one level at a time.
     fn api<'v>(
         #[starlark(require = pos)] name: Option<Value<'v>>,
@@ -183,4 +199,21 @@ fn run_of<'a>(eval: &Evaluator<'a, '_, '_>) -> starlark::Result<std::sync::Arc<R
         .and_then(|extra| extra.downcast_ref::<crate::run::Host>())
         .map(|host| std::sync::Arc::clone(&host.0))
         .ok_or_else(|| refuse("`api` isn't available here"))
+}
+
+fn skill_doc(json: serde_json::Value) -> Doc {
+    use serde_json::Value as Json;
+    match json {
+        Json::Null => Doc::None,
+        Json::Bool(flag) => Doc::Bool(flag),
+        Json::Number(number) => Doc::Float(number.as_f64().unwrap_or_default()),
+        Json::String(text) => Doc::Text(text),
+        Json::Array(items) => Doc::List(items.into_iter().map(skill_doc).collect()),
+        Json::Object(fields) => Doc::Map(
+            fields
+                .into_iter()
+                .map(|(key, value)| (key, skill_doc(value)))
+                .collect(),
+        ),
+    }
 }

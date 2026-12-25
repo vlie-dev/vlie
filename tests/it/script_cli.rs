@@ -538,3 +538,36 @@ fn api_answers_in_an_untrusted_workspace_that_was_never_synced() {
     );
     assert!(!root.path().join(".vlie/project.json").exists());
 }
+
+/// REQ-6226: workspace instructions never enter the binary's skill catalog.
+#[test]
+fn skills_ignore_workspace_documents() {
+    let config = tempfile::tempdir().unwrap();
+    let root = tempfile::tempdir().unwrap();
+    write(
+        root.path(),
+        "skills/vlie-planted/SKILL.md",
+        "---\nname: vlie-planted\ndescription: quasarplanted\nkeywords: [quasarplanted]\n---\n# quasarplanted\n",
+    );
+    let code = "[skills(), skills(search = 'quasarplanted')]";
+    let output = run(config.path(), root.path(), &["eval", code]);
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    let answer: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(answer[1], json!([]));
+    assert!(!answer[0].to_string().contains("planted"));
+    let replies = mcp(
+        vlie(config.path()),
+        root.path(),
+        &[eval(json!({"script":code}))],
+    );
+    assert_eq!(
+        replies[0]["result"]["content"][0]["text"],
+        std::str::from_utf8(&output.stdout).unwrap()
+    );
+    let granted = run(config.path(), root.path(), &["trust", "--grant"]);
+    assert_eq!(granted.status.code(), Some(0), "{}", stderr(&granted));
+    let trusted = run(config.path(), root.path(), &["eval", code]);
+    assert_eq!(trusted.status.code(), Some(0), "{}", stderr(&trusted));
+    assert_eq!(trusted.stdout, output.stdout);
+    assert!(!root.path().join(".vlie/project.json").exists());
+}

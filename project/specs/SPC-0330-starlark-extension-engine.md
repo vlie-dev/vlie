@@ -83,6 +83,7 @@ states:
     REQ-0792,
     REQ-0793,
     REQ-0795,
+    REQ-6226,
     REQ-6231,
   ]
 ---
@@ -478,7 +479,7 @@ admit fails at that call, and the message names `script_api`.
 | `workspace` | `files`, `file`, `find`, `symbols`, `diagnostics`                                                               |
 | file        | `declarations`, `outline`, `diagnostics`, `node_at`, `type_at`, `resolve`; experimental: `completions`, `fixes` |
 | declaration | `refs`, `impls`, `callers`, `callees`, `supertypes`, `subtypes`, `hover`                                        |
-| global      | `api`; experimental: `rename_preview(declaration, new_name)`, which applies nothing                             |
+| global      | `api`, `skills`; experimental: `rename_preview(declaration, new_name)`, which applies nothing                   |
 
 `ws` is a second name of `workspace`.
 
@@ -495,7 +496,7 @@ lists that the script can filter (`REQ-6231`):
 | `api("ws.find")`, `api("MethodDecl.params")`          | One member: parameters with types and defaults, return type, errors, limits, stability, the `vlie_eval` modes that allow it, example | 3,000           |
 | `api("scripts")`, `api("scripts.deprecated-callers")` | The packaged scripts, and one script's arguments                                                                                     | 6,000           |
 | `api("scripts.<script>.<argument>")`                  | One argument: its `arg` type, the type of its value, default, values and the argument after it                                       | 3,000           |
-| `api(search = "callers")`                             | The types, members and scripts whose name or description holds the word, whatever its case                                           | 6,000           |
+| `api(search = "callers")`                             | The types, members and scripts ranked by BM25 over names and descriptions                                                            | 6,000           |
 
 A type expression such as `list[MethodDecl]`, `Location | None` or
 `Page[Call]` is a name `api` accepts, so every type a declaration writes
@@ -520,11 +521,18 @@ search says how many matches it leaves out.
 own appear once the workspace is trusted (`REQ-0792`). The list is made
 from the manifests, the first time `api` needs it, and reads no entry
 file, so it can name a script whose entry is missing; running it says
-why. A script that names `api` first runs with no workspace loaded. It
-answers there unless it reads the workspace, so exploring needs no sync,
-trust or load, reads no source file and uses the default budgets. At its
-first read the run ends, and the script runs again over the loaded
-workspace.
+why. A script that names `api` or `skills` first runs with no workspace
+loaded. It answers there unless it reads the workspace, so exploring
+needs no sync, trust or load, reads no source file and uses the default
+budgets. At its first read the run ends, and the script runs again over
+the loaded workspace.
+
+`skills` reads and searches the binary's embedded Agent Skills
+(`SPC-0750`, `REQ-6226`). Both searches use the same local lexical
+ranker. Search prompts use English words, with common words removed and
+identifiers split into their parts. BM25 scores are multiplied by the
+cube of the fraction of distinct query terms matched, so incidental word
+overlap scores lower. No matching terms yield no results.
 
 A misuse of the API names the call that explains it. An unknown name
 given to `api` gives the closest one. An unknown attribute gives the

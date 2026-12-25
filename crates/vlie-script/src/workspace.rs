@@ -386,7 +386,7 @@ pub(crate) const WORKSPACE: Type = Type {
 /// The declaration of `global`.
 pub(crate) const GLOBAL: Type = Type {
     name: "global",
-    doc: "The functions with no object: `api` and `rename_preview`.",
+    doc: "The global functions: `api`, `skills` and `rename_preview`.",
     example: "",
     base: None,
     fields: &[],
@@ -422,6 +422,31 @@ pub(crate) const GLOBAL: Type = Type {
             example: "rename_preview(workspace.find(\"p.Shape#area\").items[0], \"surface\")",
         },
         Method {
+            name: "skills",
+            params: &[
+                Param {
+                    name: "name",
+                    ty: "str",
+                    default: Some("..."),
+                    passed: Pass::Positional,
+                    doc: "A skill, reference path or section returned by skills.",
+                },
+                Param {
+                    name: "search",
+                    ty: "str",
+                    default: Some("..."),
+                    passed: Pass::Named,
+                    doc: "English keywords or a prompt; search in English even when the user writes in another language.",
+                },
+            ],
+            returns: "dict | list | str",
+            doc: "Lists, reads or searches the Agent Skills embedded in the binary.",
+            errors: &["unknown name", "both name and search given"],
+            limits: "At most five search matches; weak matches retain their scores.",
+            stability: Stability::Stable,
+            example: "skills()",
+        },
+        Method {
             name: "api",
             params: &[
                 Param {
@@ -436,7 +461,7 @@ pub(crate) const GLOBAL: Type = Type {
                     ty: "str",
                     default: Some("..."),
                     passed: Pass::Named,
-                    doc: "A word to find in names and descriptions.",
+                    doc: "English words or a prompt to rank names and descriptions.",
                 },
             ],
             returns: "dict",

@@ -666,12 +666,13 @@ changed-path tests construct temporary Git repositories with their own
 identity, excluding inherited system, global, and command-scoped Git
 configuration when building the fixture history.
 
-Changes under `skills/` and `tests/fixtures/skills/` select the root
-`vlie` package in the fast and commit verification tiers, as do edits
-under `src/`. Its binary tests validate Agent Skill documents and their
-command examples (`SPC-0750`). The push tier and CI include these tests
-in their workspace runs. The commit tier checks changed skill Markdown
-with Markdownlint and Prettier.
+Changes under `skills/` select the script host for embedded skill
+ranking tests. Changes under `skills/` and `tests/fixtures/skills/`
+select the root `vlie` package in the fast and commit verification
+tiers, as do edits under `src/`. Its binary tests validate Agent Skill
+documents and their command examples (`SPC-0750`). The push tier and CI
+include these tests in their workspace runs. The commit tier checks
+changed skill Markdown with Markdownlint and Prettier.
 
 Root `Cargo.toml` bounds disk usage during development builds:
 `[profile.dev]` sets `debug = "line-tables-only"` for workspace crates

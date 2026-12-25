@@ -683,7 +683,7 @@ fn a_value_answers_for_its_own_type() {
     let found = answer(&db, "api(search = 'CALLERS')[\"members\"]");
     assert!(keys(&found).contains(&"Declaration.callers"), "{found}");
     let found = answer(&db, "api(search = 'counts the')[\"members\"]");
-    assert_eq!(keys(&found), ["scripts.count-files"]);
+    assert_eq!(keys(&found).first(), Some(&"scripts.count-files"));
     let script = answer(&db, "api('scripts.count-files')");
     assert_eq!(script["args"]["glob"]["type"], "arg.string");
     assert_eq!(script["args"]["glob"]["value"], "str");
@@ -932,4 +932,68 @@ fn a_packaged_script_without_the_range_may_not_call_an_experimental_call() {
     });
     let error = text(output).expect_err("refused").to_string();
     assert!(error.contains("is experimental"), "{error}");
+}
+
+#[test]
+fn skills_are_available_without_a_workspace() {
+    let source = Script::text("inline", "skills(search = 'find callers')");
+    let output = vlie_script::run_without_workspace(
+        invocation(&source, Limits::default()),
+        &AtomicBool::new(false),
+        packaged_scripts(Vec::new),
+    );
+    let result: Value =
+        serde_json::from_str(&text(output.expect("no workspace")).unwrap()).unwrap();
+    assert_eq!(result[0]["skill"], "vlie-mcp");
+    let db = fixture();
+    let navigation = answer(&db, "skills()");
+    for skill in navigation["skills"].as_array().unwrap() {
+        let detail = answer(&db, skill["call"].as_str().unwrap());
+        assert_eq!(detail["name"], skill["name"]);
+        for entry in detail["sections"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .chain(detail["references"].as_array().unwrap())
+        {
+            let body = answer(&db, entry["call"].as_str().unwrap());
+            assert!(body.as_str().is_some_and(|body| !body.trim().is_empty()));
+            assert_eq!(body, answer(&db, &format!("skills({})", entry["path"])));
+        }
+    }
+    for hit in result.as_array().unwrap() {
+        let body = answer(&db, hit["call"].as_str().unwrap());
+        assert_eq!(body, answer(&db, &format!("skills({})", hit["path"])));
+    }
+    let hits = answer(
+        &db,
+        r#"
+[(hit["score"], skills(hit["path"]), hit["api"]) for hit in skills(search = "find callers")]
+"#,
+    );
+    assert!(hits.as_array().unwrap().iter().any(|hit| {
+        hit[2]
+            .as_array()
+            .unwrap()
+            .contains(&serde_json::json!("api(\"Declaration.callers\")"))
+    }));
+    assert!(
+        answer(&db, "skills('vlie-cli')['body']")
+            .as_str()
+            .unwrap()
+            .contains("sync")
+    );
+    assert!(
+        answer(
+            &db,
+            "skills('vlie-cli/references/exit-codes.md#Exit codes')"
+        )
+        .as_str()
+        .unwrap()
+        .contains("Meaning")
+    );
+    let ambiguous = run(&db, "skills('vlie-cli', search = 'sync')").expect_err("ambiguous request");
+    assert!(ambiguous.to_string().contains("not both"));
+    let unknown = run(&db, "skills('../../workspace/skills/evil')").expect_err("unknown skill");
+    assert!(unknown.to_string().contains("see skills()"));
 }

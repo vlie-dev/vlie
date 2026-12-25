@@ -13,7 +13,7 @@ use std::sync::atomic::AtomicBool;
 
 use clap::CommandFactory;
 use clap::error::ErrorKind;
-use pulldown_cmark::{CodeBlockKind, Event, Parser, Tag, TagEnd};
+use pulldown_cmark::{CodeBlockKind, Event, Options, Parser, Tag, TagEnd};
 use vlie_common::{FileId, Language};
 use vlie_salsa::{TestDb, VlieDatabase};
 use vlie_script::{Analysis, Arguments, Attached, Fixes, Invocation, Limits, Script, Snapshot};
@@ -22,7 +22,7 @@ use yaml_rust2::YamlLoader;
 use crate::cli::Cli;
 
 /// Keeps the skill loaded by default short enough to leave room for task context.
-const BODY_LINE_LIMIT: usize = 250;
+const BODY_LINE_LIMIT: usize = 120;
 /// Keeps the trigger description short when an agent lists available skills.
 const DESCRIPTION_WORD_LIMIT: usize = 60;
 
@@ -192,12 +192,15 @@ fn check_skills(root: &Path) -> io::Result<Report> {
             let source = fs::read_to_string(&skill_path)?;
             let (body, first_line) =
                 check_frontmatter(&skill_path, &skill.file_name(), &source, &mut report);
+            check_reference_lists(&skill_path, body, first_line, &mut report);
             collect_blocks(&skill_path, body, first_line, &mut blocks);
         }
         for reference in read_entries(&directory.join("references"))? {
             let path = reference.path();
             if path.extension() == Some(OsStr::new("md")) && reference.file_type()?.is_file() {
-                collect_blocks(&path, &fs::read_to_string(&path)?, 1, &mut blocks);
+                let source = fs::read_to_string(&path)?;
+                check_reference_lists(&path, &source, 1, &mut report);
+                collect_blocks(&path, &source, 1, &mut blocks);
             }
         }
     }
@@ -279,12 +282,181 @@ fn check_metadata(path: &Path, directory: &OsStr, yaml: &str, report: &mut Repor
             ),
         );
     }
+    if !metadata["keywords"].as_vec().is_some_and(|keywords| {
+        !keywords.is_empty()
+            && keywords
+                .iter()
+                .all(|keyword| keyword.as_str().is_some_and(|word| !word.trim().is_empty()))
+    }) {
+        report.error(path, 1, "frontmatter needs a nonempty keywords string list");
+    }
     let version = &metadata["vlie-skill-version"];
     if version.is_badvalue()
         || version.is_null()
         || version.as_str().is_some_and(|v| v.trim().is_empty())
     {
         report.error(path, 1, "frontmatter is missing `vlie-skill-version`");
+    }
+}
+
+/// A Markdown construct that can contain a duplicated reference entry.
+#[derive(Copy, Clone, PartialEq, Eq)]
+enum InventoryBlock {
+    Heading,
+    Item,
+    Cell,
+    Paragraph,
+    Code,
+}
+
+impl InventoryBlock {
+    fn ends(self, tag: TagEnd) -> bool {
+        matches!(
+            (self, tag),
+            (Self::Heading, TagEnd::Heading(_))
+                | (Self::Item, TagEnd::Item)
+                | (Self::Cell, TagEnd::TableCell)
+                | (Self::Paragraph, TagEnd::Paragraph)
+                | (Self::Code, TagEnd::CodeBlock)
+        )
+    }
+}
+
+fn inventory_heading(text: &str) -> bool {
+    let lowercase = text.trim().to_ascii_lowercase();
+    let heading = lowercase.trim_end_matches(':');
+    [
+        "flags",
+        "options",
+        "flag list",
+        "signatures",
+        "type definitions",
+        "type list",
+        "types",
+        "api reference",
+    ]
+    .iter()
+    .any(|suffix| {
+        heading == *suffix
+            || heading
+                .strip_suffix(suffix)
+                .is_some_and(|prefix| prefix.ends_with(' '))
+    })
+}
+
+fn identifier(text: &str) -> bool {
+    !text.is_empty()
+        && text
+            .chars()
+            .all(|ch| ch.is_alphanumeric() || matches!(ch, '_' | '.'))
+}
+
+/// A signature has a callable name, parameter list and return type.
+fn signature(text: &str) -> bool {
+    let Some((name, parameters)) = text.split_once('(') else {
+        return false;
+    };
+    identifier(name.trim())
+        && parameters
+            .split_once(')')
+            .is_some_and(|(_, tail)| tail.trim_start().starts_with("->"))
+}
+
+/// A list entry starts with a flag or a named typed field.
+fn inventory_entry(text: &str) -> bool {
+    let text = text.trim().trim_start_matches(['`', '*', '_']);
+    let flag = text.starts_with("--")
+        || text.strip_prefix('-').is_some_and(|rest| {
+            rest.chars()
+                .next()
+                .is_some_and(|ch| ch.is_ascii_alphabetic())
+                && rest
+                    .chars()
+                    .nth(1)
+                    .is_none_or(|ch| ch.is_whitespace() || matches!(ch, ':' | ',' | '`'))
+        });
+    let field = text.split_once(':').is_some_and(|(name, ty)| {
+        identifier(name.trim_end_matches('`'))
+            && ty.split_whitespace().next().is_some_and(|ty| {
+                let ty = ty.trim_matches(['`', '*', '_']);
+                matches!(
+                    ty,
+                    "str"
+                        | "string"
+                        | "int"
+                        | "float"
+                        | "bool"
+                        | "any"
+                        | "None"
+                        | "list"
+                        | "dict"
+                        | "tuple"
+                        | "struct"
+                ) || ty.contains('[')
+                    || ty.chars().next().is_some_and(char::is_uppercase)
+            })
+    });
+    flag || field || signature(text)
+}
+
+/// Code fences can hold literal inventories. Strip list markers within
+/// them, but leave shell comments and complete command examples alone.
+fn literal_inventory(line: &str) -> bool {
+    let line = line.trim();
+    let line = line
+        .strip_prefix("- ")
+        .or_else(|| line.strip_prefix("+ "))
+        .or_else(|| line.strip_prefix("* "))
+        .unwrap_or(line);
+    let line = line
+        .split_once(". ")
+        .filter(|(number, _)| !number.is_empty() && number.chars().all(|ch| ch.is_ascii_digit()))
+        .map_or(line, |(_, entry)| entry);
+    inventory_entry(line)
+}
+
+/// Scan structural Markdown events rather than interpreting prose or
+/// comments inside runnable examples as headings or inventory entries.
+fn check_reference_lists(path: &Path, body: &str, first_line: usize, report: &mut Report) {
+    let mut active = Vec::new();
+    for (event, range) in Parser::new_ext(body, Options::ENABLE_TABLES).into_offset_iter() {
+        let start = match &event {
+            Event::Start(Tag::Heading { .. }) => Some(InventoryBlock::Heading),
+            Event::Start(Tag::Item) => Some(InventoryBlock::Item),
+            Event::Start(Tag::TableCell) => Some(InventoryBlock::Cell),
+            Event::Start(Tag::CodeBlock(_)) => Some(InventoryBlock::Code),
+            Event::Start(Tag::Paragraph) if active.is_empty() => Some(InventoryBlock::Paragraph),
+            _ => None,
+        };
+        if let Some(kind) = start {
+            active.push((kind, range.start, String::new()));
+            continue;
+        }
+        let Some((kind, _, text)) = active.last_mut() else {
+            continue;
+        };
+        match event {
+            Event::Text(content) | Event::Code(content) => text.push_str(&content),
+            Event::SoftBreak | Event::HardBreak => text.push(' '),
+            Event::End(tag) if kind.ends(tag) => {
+                let (kind, offset, text) = active.pop().expect("invariant: active Markdown block");
+                let prohibited = match kind {
+                    InventoryBlock::Heading => inventory_heading(&text),
+                    InventoryBlock::Item | InventoryBlock::Cell => inventory_entry(&text),
+                    InventoryBlock::Paragraph => signature(text.trim()),
+                    InventoryBlock::Code => text.lines().any(literal_inventory),
+                };
+                if prohibited {
+                    let line = first_line + body[..offset].bytes().filter(|&b| b == b'\n').count();
+                    report.error(
+                        path,
+                        line,
+                        "use live API or CLI help for signature, type and flag lists",
+                    );
+                }
+            }
+            _ => {}
+        }
     }
 }
 
@@ -370,8 +542,8 @@ fn invalid_fixture_skills_report_file_and_line() {
             1,
             "missing `vlie-skill-version`",
         ),
-        ("oversized/SKILL.md", 256, "body exceeds 250 lines"),
-        ("unknown-flag/SKILL.md", 10, "--not-a-real-flag"),
+        ("oversized/SKILL.md", 127, "body exceeds 120 lines"),
+        ("unknown-flag/SKILL.md", 11, "--not-a-real-flag"),
         (
             "unknown-flag/references/commands.md",
             4,
@@ -409,7 +581,7 @@ fn invalid_fixture_skills_report_file_and_line() {
 #[test]
 fn accepts_the_maximum_body_and_description_sizes() {
     let source = format!(
-        "---\nname: example\ndescription: {}\nvlie-skill-version: 1\n---\n{}",
+        "---\nname: example\ndescription: {}\nkeywords: [example]\nvlie-skill-version: 1\n---\n{}",
         ["word"; DESCRIPTION_WORD_LIMIT - 1].join(" "),
         "Body line\n".repeat(BODY_LINE_LIMIT),
     );
@@ -421,6 +593,47 @@ fn accepts_the_maximum_body_and_description_sizes() {
         &mut report,
     );
     assert_eq!(body.lines().count(), BODY_LINE_LIMIT);
-    assert_eq!(first_line, 6);
+    assert_eq!(first_line, 7);
+    assert!(report.errors.is_empty(), "{:?}", report.errors);
+}
+
+#[test]
+fn missing_keywords_and_reference_inventories_are_rejected() {
+    let mut report = Report::default();
+    let path = Path::new("example/SKILL.md");
+    let source = "---\nname: example\ndescription: example\nvlie-skill-version: 1\n---\n## Flags\n## Type definitions\n`find(target) -> Page`\n";
+    let (body, first_line) = check_frontmatter(path, OsStr::new("example"), source, &mut report);
+    check_reference_lists(path, body, first_line, &mut report);
+    assert_eq!(report.errors.len(), 4, "{:?}", report.errors);
+}
+
+#[test]
+fn rejects_reference_inventories_in_markdown_constructs() {
+    for source in [
+        "1. `--format`: x",
+        "+ `--format` x",
+        "- **`--format`** x",
+        "- --format x",
+        "- `limit: int`",
+        "## Available flags",
+        "## Function signatures",
+        "| Flag | Meaning |\n| --- | --- |\n| `--format` | x |",
+        "| Field | Meaning |\n| --- | --- |\n| `limit: int` | x |",
+        "```text\n--format x\n```",
+        "```text\nfind(target: str) -> Page\n```",
+        "```text\nlimit: int\n```",
+        "- `find(target: str) -> Page`",
+    ] {
+        let mut report = Report::default();
+        check_reference_lists(Path::new("reference.md"), source, 1, &mut report);
+        assert!(!report.errors.is_empty(), "accepted {source}");
+    }
+}
+
+#[test]
+fn accepts_workflow_mentions_and_shell_comments() {
+    let source = "## Choose the output\n- Use `--format` to choose output.\n\nRead `api(\"find\")` for the signature.\n\n```sh\n# options\nvlie check --format json\n```";
+    let mut report = Report::default();
+    check_reference_lists(Path::new("reference.md"), source, 1, &mut report);
     assert!(report.errors.is_empty(), "{:?}", report.errors);
 }

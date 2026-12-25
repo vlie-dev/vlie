@@ -5,6 +5,20 @@ description:
   line. Use to find callers, references or types, after editing .java,
   .kt or .kts files instead of a full build, when setting up vlie in a
   Gradle or Maven project, or when a vlie command fails.
+keywords:
+  [
+    terminal,
+    command line,
+    sync,
+    check,
+    fmt,
+    build model,
+    trust,
+    doctor,
+    exit status,
+    compiler errors,
+    format,
+  ]
 vlie-skill-version: 1
 ---
 
@@ -20,6 +34,8 @@ project. Flags aren't listed here: run `vlie <command> --help`.
 - Before handoff, run `vlie fmt` on the changed files.
 
 ## Setup
+
+Build the project model using sync before relying on its classpath.
 
 Run commands from the project root.
 
@@ -51,13 +67,16 @@ for projects without build tools. `vlie trust` lists trusted workspaces
 and `vlie trust --revoke [DIR]` revokes trust. Skipped extensions make
 diagnostics about generated members unreliable.
 
-**`vlie init`** writes a commented `.vlie.toml`. Use it only to change a
-default when no such file exists. `check` and `fmt` work without it.
+**`vlie init`** creates a commented `.vlie.toml` configuration file. Use
+it only to change a default when no such file exists. `check` and `fmt`
+work without it.
 
 **`vlie doctor`** reports the workspace's setup and model health. It
 exits `0` even when a section reports a problem, so read the report.
 
 ## Diagnostics
+
+Use check to find compiler errors in a Java or Kotlin project.
 
 ```sh
 vlie check --format compact
@@ -65,7 +84,7 @@ vlie check --format compact
 
 - The argument is the project directory, not a source file. `--file`
   limits the analysis to one file. A `--file` path that matches no
-  source file also exits `0`, so verify the spelling.
+  source file can succeed (exit `0`), so verify the path.
 - Choose the output with `--format`: `compact` to read one line per
   diagnostic, `json` or `agent` to process them with a program, `sarif`
   for tools that take SARIF, `text` for people. In JSON, handle a record
@@ -102,26 +121,16 @@ vlie run deprecated-callers --arg "files=src/**"
 
 ## Formatting
 
-Name the files you changed. Without a path, `fmt` covers every Java and
-Kotlin file under the current directory, except ignored ones, and
-rewrites those whose formatting differs.
+To format a single source file, name its path. By default, `fmt` will
+rewrite every Java and Kotlin file under the current directory whose
+formatting differs, except ignored files.
 
 ```sh
 vlie fmt "<changed file>"
 ```
 
-## Exit codes
-
-| Code | Meaning                                                                                                      | What to do next                                                                                            |
-| :--- | :----------------------------------------------------------------------------------------------------------- | :--------------------------------------------------------------------------------------------------------- |
-| `0`  | The command succeeded; `check` found nothing at or above `--fail-on` (default `error`).                      | Continue.                                                                                                  |
-| `1`  | `check` found a diagnostic at or above `--fail-on`, or `fmt --check` found a file to reformat.               | Fix the source, or run `fmt` on the file, then run the command again.                                      |
-| `2`  | The run failed: usage, configuration, untrusted workspace or internal error. It says nothing about the code. | Read standard error. Fix the command or the setup; for trust, ask the user. Don't edit source to clear it. |
-| `3`  | A target matched no declaration, or several.                                                                 | If nothing matched, revise the target. If several matched, pick one of the listed candidates.              |
-
-`sync` can exit `0` and still report failed builds or unresolved
-dependencies. Then the model is incomplete: fix the failures and run the
-sync again with `--resync`.
+See [Exit codes](references/exit-codes.md) for interpreting command
+results.
 
 ## Limits
 
