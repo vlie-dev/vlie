@@ -997,7 +997,9 @@ runs `tools/pgo.sh` for `vlied` on its own native runner, in this order:
    directory fails the leg, because a profile from a smaller workload
    would optimize for something else. `pgo.sh merge` merges the raw
    profiles with the toolchain's `llvm-profdata`
-   (`rustup component add llvm-tools`).
+   (`rustup component add llvm-tools`). On `win32-arm64` the
+   instrumented binary links with `rust-lld`, because the MSVC linker
+   breaks the names in the profile (rust-lang/rust#150123).
 4. **Optimized build.** `--profile dist` with
    `-C profile-use=<merged profile>`. The three BOLT legs also link with
    `-C link-arg=-Wl,--emit-relocs`, which BOLT needs.
