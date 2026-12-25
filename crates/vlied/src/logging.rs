@@ -3,12 +3,19 @@
 
 //! The engine's process-wide subscriber and command output routing.
 
+use std::path::Path;
+use std::sync::Arc;
+
+use parking_lot::Mutex;
 use tracing::Metadata;
 use tracing::level_filters::LevelFilter;
 use tracing_subscriber::Layer as _;
 use tracing_subscriber::filter::{FilterExt as _, dynamic_filter_fn, filter_fn};
+use tracing_subscriber::fmt::writer::BoxMakeWriter;
 use tracing_subscriber::layer::SubscriberExt;
+use vlie_lsp::logging::RECORD_TARGET;
 
+use crate::daemon::RotatingLog;
 use crate::streams::report;
 
 /// Which streams the engine serves.
@@ -28,6 +35,72 @@ pub(crate) fn stack_warning() {
     }
 }
 
+/// Installs the daemon's subscriber and the hook that records its panics.
+pub(crate) fn init_daemon(verbose: bool) -> Option<String> {
+    let records = BoxMakeWriter::new(|| vlie_lsp::logging::ProcessLog);
+    let notice = init(LogMode::Daemon, verbose, Some(records));
+    vlie_lsp::logging::log_panics();
+    vlie_lsp::logging::record_panics();
+    notice
+}
+
+/// Installs the subscriber of one command. A daemon's worker is given the
+/// daemon's log, and adds its panics to it.
+pub(crate) fn init_command(mode: LogMode, cli: &vlie::cli::Cli, daemon_log: Option<&Path>) {
+    let records = daemon_log.map(|path| {
+        let records = Records::open(path);
+        BoxMakeWriter::new(move || records.clone())
+    });
+    init(mode, cli.verbose, records);
+    if daemon_log.is_none() {
+        return;
+    }
+    let (request, named) = crate::daemon::request_of(cli);
+    let workspace = named
+        .canonicalize()
+        .or_else(|_| std::path::absolute(&named))
+        .unwrap_or(named);
+    if mode == LogMode::Lsp {
+        vlie_lsp::logging::log_panics();
+    }
+    vlie_lsp::logging::record_panics();
+    vlie_lsp::logging::set_process_origin(request, workspace);
+}
+
+/// A worker's records: the daemon's log, or standard error when that can't be
+/// written, so none is lost unseen.
+#[derive(Clone)]
+struct Records(Option<Arc<Mutex<RotatingLog>>>);
+
+impl Records {
+    fn open(path: &Path) -> Self {
+        match RotatingLog::open(path) {
+            Ok(log) => Self(Some(Arc::new(Mutex::new(log)))),
+            Err(e) => {
+                report(format_args!(
+                    "warning: the daemon log {} can't be opened, so records go here: {e}",
+                    path.display()
+                ));
+                Self(None)
+            }
+        }
+    }
+}
+
+impl std::io::Write for Records {
+    fn write(&mut self, record: &[u8]) -> std::io::Result<usize> {
+        let written = self.0.as_ref().map(|log| log.lock().write_all(record));
+        if !matches!(written, Some(Ok(()))) {
+            vlie_lsp::logging::Stderr.write_all(record)?;
+        }
+        Ok(record.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
 fn required(metadata: &Metadata<'_>, phases: bool) -> bool {
     (metadata.target().starts_with("vlie_analysis::driver")
         && *metadata.level() == tracing::Level::ERROR)
@@ -36,9 +109,19 @@ fn required(metadata: &Metadata<'_>, phases: bool) -> bool {
             && *metadata.level() <= tracing::Level::INFO)
 }
 
+/// Whether an event of no session carries a panic's message, which may quote
+/// source text, so a daemon's log leaves it out.
+fn may_quote_source(metadata: &Metadata<'_>, phases: bool) -> bool {
+    vlie_lsp::logging::is_unscoped_panic(metadata)
+        || (required(metadata, phases) && vlie_lsp::logging::is_unscoped())
+}
+
 /// Installs one subscriber before any engine work. Returns a filter notice
 /// for the daemon to repeat to clients sharing its environment.
-pub(crate) fn init(mode: LogMode, verbose: bool) -> Option<String> {
+///
+/// `records` is the daemon's log, for a daemon and its workers. It takes the
+/// records that no filter drops, such as a session's panic.
+pub(crate) fn init(mode: LogMode, verbose: bool, records: Option<BoxMakeWriter>) -> Option<String> {
     let default = if mode == LogMode::Daemon {
         "warn,vlied::daemon=info"
     } else {
@@ -60,6 +143,7 @@ pub(crate) fn init(mode: LogMode, verbose: bool) -> Option<String> {
         .without_time()
         .with_filter(dynamic_filter_fn(move |metadata, _| {
             finite()
+                && metadata.target() != RECORD_TARGET
                 && metadata.target() != vlie_analysis::PHASE_TARGET
                 && !required(metadata, phases)
         }))
@@ -77,6 +161,9 @@ pub(crate) fn init(mode: LogMode, verbose: bool) -> Option<String> {
             .with_ansi(false)
             .with_filter(dynamic_filter_fn(move |metadata, _| {
                 !finite()
+                    && metadata.target() != RECORD_TARGET
+                    // A panic's message may quote source text.
+                    && !(mode == LogMode::Daemon && may_quote_source(metadata, phases))
                     && (metadata.target() == STACK_TARGET
                         || !vlie_lsp::logging::sent_typed(metadata))
             }))
@@ -110,11 +197,21 @@ pub(crate) fn init(mode: LogMode, verbose: bool) -> Option<String> {
             }))
             .with_filter(filter)
     });
+    let records = records.map(|writer| {
+        tracing_subscriber::fmt::layer()
+            .with_writer(writer)
+            .with_ansi(false)
+            .with_filter(
+                filter_fn(|metadata| metadata.target() == RECORD_TARGET)
+                    .with_max_level_hint(LevelFilter::INFO),
+            )
+    });
     let subscriber = tracing_subscriber::registry()
         .with(stderr)
         .with(server)
         .with(command)
-        .with(client);
+        .with(client)
+        .with(records);
     if let Err(e) = tracing::subscriber::set_global_default(subscriber) {
         report(format_args!("The log isn't installed: {e}"));
     }
@@ -126,6 +223,8 @@ pub(crate) fn init(mode: LogMode, verbose: bool) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    use std::io::Write as _;
+
     use super::*;
 
     #[test]
@@ -138,7 +237,7 @@ mod tests {
                 "daemon" => LogMode::Daemon,
                 _ => panic!("unknown log mode {mode}"),
             };
-            let _notice = init(mode, false);
+            let _notice = init(mode, false, None);
             assert_eq!(LevelFilter::current(), LevelFilter::WARN);
             return;
         }
@@ -168,7 +267,7 @@ mod tests {
         // and lets us assert on stderr without changing other tests' logging.
         const CHILD: &str = "VLIE_TEST_CHECK_LOG";
         if std::env::var_os(CHILD).is_some() {
-            let _notice = init(LogMode::Cli, false);
+            let _notice = init(LogMode::Cli, false, None);
             let stage = "forcing";
             let message = "body failed";
             tracing::error!(target: "vlie_analysis::driver::unit", file = "C.kt", stage, message, "analysis panicked");
@@ -212,5 +311,70 @@ mod tests {
                 assert_eq!(stderr.contains("ordinary info"), info, "{stderr}");
             }
         }
+    }
+
+    /// A daemon keeps its records whatever the filter says, and no panic's
+    /// message, whether the panic is a session's or nobody's.
+    #[test]
+    fn records_pass_every_filter_without_a_panic_message() {
+        const CHILD: &str = "VLIE_TEST_RECORDS";
+        if std::env::var_os(CHILD).is_some() {
+            let _notice = init_daemon(false);
+            let panics = || {
+                let _ = vlie_common::isolation::catch(|| panic!("class SecretSource"));
+                tracing::error!(
+                    target: "vlie_analysis::driver::unit",
+                    message = "SecretSource",
+                    "analysis panicked"
+                );
+            };
+            panics();
+            {
+                let scope = vlie_lsp::logging::Scope::new(std::io::sink());
+                let _entered = scope.context().enter();
+                panics();
+            }
+            vlie_lsp::logging::set_process_origin("check", "/work/space".into());
+            panics();
+            crate::daemon::record_stop("the system reports memory pressure", "/work/space");
+            return;
+        }
+        for filter in ["off", "trace"] {
+            let output = std::process::Command::new(std::env::current_exe().unwrap())
+                .args([
+                    "--exact",
+                    "logging::tests::records_pass_every_filter_without_a_panic_message",
+                    "--nocapture",
+                ])
+                .env(CHILD, "1")
+                .env("VLIE_LOG", filter)
+                .env_remove("VLIE_PHASES")
+                .output()
+                .unwrap();
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            assert!(output.status.success(), "{stderr}");
+            assert_eq!(stderr.matches("a panic").count(), 3, "{filter}: {stderr}");
+            let stop = stderr
+                .lines()
+                .find(|line| line.contains("stopped, as the system reports memory pressure"))
+                .expect("the stop is recorded");
+            for part in ["workspace=/work/space", "request=\"none\""] {
+                assert!(stop.contains(part), "{part}: {stop}");
+            }
+            for part in ["/work/space", "check", "lsp", "logging.rs:"] {
+                assert!(stderr.contains(part), "{part}: {stderr}");
+            }
+            assert!(!stderr.contains("SecretSource"), "{filter}: {stderr}");
+        }
+    }
+
+    #[test]
+    fn a_worker_without_the_daemon_log_reports_it() {
+        let dir = tempfile::tempdir().unwrap();
+        // A directory can't be opened as the log.
+        assert!(Records::open(dir.path()).0.is_none());
+        let path = dir.path().join("vlied.log");
+        Records::open(&path).write_all(b"record\n").unwrap();
+        assert_eq!(std::fs::read(path).unwrap(), b"record\n");
     }
 }

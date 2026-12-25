@@ -31,6 +31,7 @@ pub(super) fn start(call: &Call, host: &DaemonHost) -> io::Result<Option<Running
     if cli.verbose {
         return Ok(None);
     }
+    let (request, _) = super::request_of(&cli);
     let (project_dir, may_sync) = match cli.command {
         Some(Commands::Check {
             project_dir,
@@ -78,6 +79,7 @@ pub(super) fn start(call: &Call, host: &DaemonHost) -> io::Result<Option<Running
         return Ok(None);
     }
     let notice = host.log_notice().map(str::to_owned);
+    let recorded_root = root.path().to_path_buf();
     let workspace = host.workspace(root);
     let (stdout, writer) = pipes::output()?;
     let mut outputs = vec![(StreamKind::Stdout, stdout)];
@@ -99,7 +101,7 @@ pub(super) fn start(call: &Call, host: &DaemonHost) -> io::Result<Option<Running
         .name("vlie-check".to_owned())
         .stack_size(vlie_common::depth::stack_size())
         .spawn(move || {
-            let scope = Scope::for_command(stderr);
+            let scope = Scope::for_command(stderr, request, recorded_root);
             let _entered = scope.context().enter();
             crate::streams::set_stdout(writer);
             if let Some(notice) = notice {

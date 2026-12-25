@@ -84,7 +84,7 @@ async fn start(endpoint: &Endpoint, engine: &Path) -> Result<Channel, Unavailabl
     if !launched.success() {
         return Err(Unavailable(format!(
             "it didn't start; its log is {}",
-            endpoint.log_path().display()
+            daemon::log_path(endpoint).display()
         )));
     }
     Ok(endpoint.connect().await?)

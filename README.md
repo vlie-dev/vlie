@@ -176,7 +176,13 @@ Pass `--no-daemon`, or set `VLIE_NO_DAEMON=1`, to run a command in its
 own process and leave none behind, as in a CI job or a container. Ctrl+C
 ends a command in either mode, including while it waits for standard
 input. The [daemon specification](project/specs/SPC-0755-daemon.md) says
-where its log is and how the two differ.
+how the two differ.
+
+The daemon logs to `vlie/vlied-<build_id>.log` in `~/.local/state` on
+Linux, `~/Library/Logs` on macOS and `%LOCALAPPDATA%` on Windows, and
+keeps three files of at most 10 MiB each. `vlie daemon status` prints
+the path, and `vlie daemon logs [-f] [--lines N]` prints or follows the
+log.
 
 Set `VLIE_LOG` (or `RUST_LOG` when `VLIE_LOG` is unset) to control logs
 for any subcommand. Logs go to stderr, default to `warn`, and `-v`

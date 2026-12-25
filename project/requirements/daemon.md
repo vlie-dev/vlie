@@ -119,7 +119,8 @@ have been loaded.
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-06
 - tests: [tests/it/daemon/management.rs, tests/it/daemon/ends.rs,
-  tests/it/lsp_process.rs]
+  tests/it/lsp_process.rs, src/daemon.rs,
+  crates/vlied/src/daemon/log.rs, crates/vlied/src/logging.rs]
 
 The user MUST be able to list the workspaces currently served by the
 daemon (`vlied`), such as through `vlie daemon status`.

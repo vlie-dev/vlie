@@ -58,18 +58,20 @@ in `SPC-0750`.
 
 Daemon inspection supports `--format text` and `--format json`. Text
 status reports PID, uptime in seconds, RSS in bytes, stub memo entry
-count, session count and connected client count. Both text status and
-text list report root, session kind, state (`hibernated`, `busy` or
-`idle`), file count and estimated memo bytes per workspace. JSON status
-is an object containing `pid`, `uptime_secs`, `rss_bytes` (null when
-unavailable), `stub_memo_size`, `sessions` and `connected_clients`. JSON
-list is an array of sessions with `root`, `kind` (`check` or `lsp`),
-`busy`, `hibernated`, `files` and `memory_bytes`. A hibernated session
-has given up its database until its next call (`SPC-0755`). Unmeasured
-file counts and memo byte estimates, such as those of a hibernated
-session, are null in JSON and unavailable in text. LSP roots are busy
-while their session is connected. Both inspection commands print
-`No daemon running.` in text or `{"running":false}` in JSON when absent.
+count, session count, connected client count and the log path. Both text
+status and text list report root, session kind, state (`hibernated`,
+`busy` or `idle`), file count and estimated memo bytes per workspace.
+JSON status is an object containing `pid`, `uptime_secs`, `rss_bytes`
+(null when unavailable), `stub_memo_size`, `sessions`,
+`connected_clients` and `log` (null for a foreground daemon). JSON list
+is an array of sessions with `root`, `kind` (`check` or `lsp`), `busy`,
+`hibernated`, `files` and `memory_bytes`. A hibernated session has given
+up its database until its next call (`SPC-0755`). Unmeasured file counts
+and memo byte estimates, such as those of a hibernated session, are null
+in JSON and unavailable in text. LSP roots are busy while their session
+is connected. When no daemon runs, both inspection commands print
+`No daemon running.` in text or `{"running":false}` in JSON, and status
+adds the path a daemon would log to, as a `Log:` line or a `log` field.
 
 ## Boundary
 

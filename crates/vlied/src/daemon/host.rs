@@ -66,6 +66,8 @@ pub(super) struct DaemonHost {
     /// What the log had to say about the environment's filter. A session here
     /// has the same environment, and its client is to hear of it too.
     log_notice: Option<String>,
+    /// The log file, or `None` for a daemon that logs to its terminal.
+    pub(super) log: Option<PathBuf>,
 }
 
 impl DaemonHost {
@@ -87,6 +89,7 @@ impl DaemonHost {
                 umask: vlie::daemon::umask(),
             },
             log_notice,
+            log: None,
         }
     }
 
@@ -232,6 +235,17 @@ impl DaemonHost {
         sessions
     }
 
+    /// The workspaces this daemon holds, as a record lists them.
+    pub(super) fn held_workspaces(&self) -> String {
+        let mut roots: Vec<_> = self.sessions().into_iter().map(|s| s.root).collect();
+        roots.dedup();
+        if roots.is_empty() {
+            "none".to_owned()
+        } else {
+            roots.join(", ")
+        }
+    }
+
     /// Execute an authenticated local administration request.
     pub(super) fn control(&self, request: Control) -> ControlReply {
         match request {
@@ -242,6 +256,7 @@ impl DaemonHost {
                 stub_memo_size: vlie_stubs::stub_memo_size(),
                 sessions: self.sessions(),
                 connected_clients: self.clients.load(Ordering::Relaxed),
+                log: self.log.as_ref().map(|log| log.clone().into_os_string()),
             }),
             Control::List => ControlReply::List(self.sessions()),
             Control::BufferPaths { process, root } => {

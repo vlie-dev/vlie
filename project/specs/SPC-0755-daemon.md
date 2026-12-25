@@ -136,18 +136,68 @@ and on Windows it starts with
 `DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP`. Its environment is that
 of the client that started it.
 
-The log is `vlied-<digest>.log` in the run directory. It holds the
-daemon's start and stop, refused clients, calls that didn't start, at
-`debug` each call and whether a worker or the daemon's own process runs
-it, and events that belong to no session. `VLIE_LOG` or `RUST_LOG` in
-the daemon's environment sets its filter, which is `warn` and
-`vlied::daemon=info` by default. A starting daemon empties a log larger
-than 1 MiB. The daemon uses the engine subscriber with timestamped,
-target-labeled records, scoped stderr and client trace delivery.
+The log is described under [The daemon log](#the-daemon-log).
 `vlie daemon start --foreground --verbose` raises the daemon process
 filter default to at least `info` and reports an invalid filter once.
 Verbose commands run in workers so their default log level does not
 change the process filter of other sessions.
+
+## The daemon log
+
+A background daemon writes to `vlie/vlied-<build_id>.log` in the user's
+state directory (`vlie::daemon::log_path`): `$XDG_STATE_HOME`, or
+`~/.local/state`, on Linux, `~/Library/Logs` on macOS, and
+`%LOCALAPPDATA%` on Windows. A character of the build ID other than an
+ASCII letter, a digit, `.`, `+`, `-`, or `_` is written as `_`. With
+`VLIE_DAEMON_DIR` the log is in `vlie` in that directory, beside the
+rest of that daemon's files. Relative and empty variables are ignored,
+and a user with none of them has the log in the run directory. The
+directory and file are created for the user alone on Unix.
+
+No file grows past 10 MiB. A record that would take the current file
+past it first rotates it: the file becomes `.log.1`, `.log.1` becomes
+`.log.2`, and the earlier `.log.2` is dropped, so three files are kept.
+A record longer than 10 MiB is cut to it and ends in `~`. When a file
+can't be renamed, the current one is emptied instead.
+
+Every writer adds a record under an exclusive lock on `<log>.writers`,
+opens the file that has the log's name then, and rotates it there. The
+writers are the daemon, its workers, and a relay, `vlied --log-relay`,
+which `vlied --background` starts and whose input is the daemon's
+standard error. What is written there outside the logging subscriber,
+such as the runtime's message for a stack overflow, therefore rotates
+too, and the relay outlives a daemon that aborts to write it. If the
+relay can't start, standard error is appended to the file that was
+current when the daemon started, outside the limit, and the log says so.
+A foreground daemon writes no file and logs to its standard error.
+
+Records have the engine subscriber's timestamped, target-labeled format.
+The log holds the daemon's start and stop, refused clients, calls that
+didn't start, at `debug` each call and whether a worker or the daemon's
+own process runs it, and events that belong to no session. `VLIE_LOG` or
+`RUST_LOG` in the daemon's environment sets its filter, which is `warn`
+and `vlied::daemon=info` by default. A session's own events go to its
+client, not to the log.
+
+The filter does not apply to records of the target
+`vlied::daemon::record`:
+
+- A panic in a session, of the daemon's own process or of a worker,
+  whether or not an isolation boundary recovers from it. A worker that
+  can't open the log reports that and writes its records to its own
+  standard error. The record holds the workspace roots, the request
+  (`check`, `bench query`, `lsp`, the command's name, or the language
+  server method or job that failed), and the source location. The
+  workspace of a command is the one its arguments name (`--project-dir`,
+  `--root`, the directory of `trust`, the first path of `fmt`), and of a
+  language server its current workspace folders. A panic that a language
+  server handler answers is recorded once where it starts and once with
+  its method. A foreground daemon's workers record nothing.
+- The daemon's stop, with its reason, the workspaces it holds, and the
+  request `none`, because a daemon stops only once no call is in flight.
+
+A record never holds a panic's message, and the log holds no source
+text. The message of a panic goes to the client of the session alone.
 
 ## Idle exit
 
@@ -422,17 +472,17 @@ operating system. Other sessions go on.
 
 The authenticated local channel accepts a `daemon` request with a typed
 control payload and a single response. The host reports process ID,
-uptime, RSS, decoded stub memo entry count, connected client count, and
-workspace sessions. Each retained command session reports its canonical
-root, kind, whether the session lock is held or the session is
-hibernated, and its last measured file count and lower bound of retained
-memo bytes. A hibernated session has neither measure. An attached editor
-root reports kind LSP, an active state, and the workspace actor's last
-measured memo bytes. Editors sharing an actor share its memory link and
-receive one relief request per budget-pressure episode. Each canonical
-root appears once, including when a finite command uses its editor
-endpoint. Unmeasured metrics are unavailable. Inspection does not wait
-for an active session lock.
+uptime, RSS, decoded stub memo entry count, connected client count,
+workspace sessions, and the path of its log. Each retained command
+session reports its canonical root, kind, whether the session lock is
+held or the session is hibernated, and its last measured file count and
+lower bound of retained memo bytes. A hibernated session has neither
+measure. An attached editor root reports kind LSP, an active state, and
+the workspace actor's last measured memo bytes. Editors sharing an actor
+share its memory link and receive one relief request per budget-pressure
+episode. Each canonical root appears once, including when a finite
+command uses its editor endpoint. Unmeasured metrics are unavailable.
+Inspection does not wait for an active session lock.
 
 Eviction clears the retained command state under its session lock and
 removes the map entry when no editor is attached and no other callers
@@ -453,6 +503,18 @@ diagnostic logs on stderr. Terminal interrupts request the same graceful
 shutdown. GC attempts every open store, purges free memory, and reports
 any maintenance failures.
 
+`vlie daemon logs` reads the log itself and starts no daemon. It takes
+the path from a running daemon, as the operating system spells it, and
+otherwise the one a daemon started from its environment would write. It
+prints the two rotated files and the current one, oldest first, and
+`--lines N` keeps their last N lines. It reads them under a shared lock
+on `<log>.writers`, so no rotation happens in between. `--follow` (`-f`)
+prints the last 10 lines, or N, then looks every 100 ms for what was
+added. It knows the file it read last by its identity, and reads the
+rest of it and every newer file, so records are lost only when more
+rotations happen between two looks than files are kept. Without a log it
+says so on standard error and exits `0`.
+
 ## Local transport
 
 A local address identifies one user and build. Its names hold
@@ -467,15 +529,14 @@ existing directory gets a daemon of its own, whose run directory is
 `vlie` in that directory.
 
 - On Linux and macOS, the run directory holds the daemon's socket,
-  `vlied-<digest>.sock`, its lock, and its log. It is
-  `/run/user/<uid>/vlie` on Linux when the system keeps
-  `/run/user/<uid>` for the user, and `/tmp/vlie-<uid>` otherwise. The
-  socket path must fit the platform's address field with room for its
-  terminating NUL, and a longer one is an error. The run directory must
-  be owned by the effective user with mode `0700` and cannot be a
-  symbolic link. Its ancestors must be owned by root or the effective
-  user. An ancestor writable by group or others must have the sticky bit
-  set.
+  `vlied-<digest>.sock`, and its lock. It is `/run/user/<uid>/vlie` on
+  Linux when the system keeps `/run/user/<uid>` for the user, and
+  `/tmp/vlie-<uid>` otherwise. The socket path must fit the platform's
+  address field with room for its terminating NUL, and a longer one is
+  an error. The run directory must be owned by the effective user with
+  mode `0700` and cannot be a symbolic link. Its ancestors must be owned
+  by root or the effective user. An ancestor writable by group or others
+  must have the sticky bit set.
 - On Windows, the address is `\\.\pipe\vlied-<sid>-<digest>`. The
   protected discretionary access control list grants access only to the
   user's SID. The first instance claims the pipe name exclusively. The

@@ -7,10 +7,12 @@ use std::io::{self, Write as _};
 
 use vlie::cli::{DaemonCommand, OutputFormat};
 use vlie::daemon::{self, Control, ControlReply};
-use vlie_ipc::Message;
+use vlie_ipc::{Channel, Message};
 
 use super::connect;
 use crate::engine;
+
+mod logs;
 
 /// Execute an explicit administration command and return its CLI exit code.
 pub(crate) fn manage(command: DaemonCommand, format: OutputFormat, verbose: bool) -> i32 {
@@ -40,6 +42,9 @@ async fn run(command: DaemonCommand, format: OutputFormat, verbose: bool) -> Res
         return Err("remote daemon administration is unavailable".into());
     }
     let endpoint = daemon::endpoint().map_err(|e| e.to_string())?;
+    if let DaemonCommand::Logs { follow, lines, .. } = command {
+        return logs::print(&endpoint, follow, lines).await;
+    }
     let channel = connect::running(&endpoint)
         .await
         .map_err(|e| e.to_string())?;
@@ -88,20 +93,39 @@ async fn run(command: DaemonCommand, format: OutputFormat, verbose: bool) -> Res
         ),
         DaemonCommand::Stop => Control::Stop,
         DaemonCommand::Gc => Control::Gc,
-        DaemonCommand::Start { .. } => return Ok(0),
+        DaemonCommand::Start { .. } | DaemonCommand::Logs { .. } => return Ok(0),
     };
     let Some(mut channel) = channel else {
-        if matches!(request, Control::Status | Control::List) {
-            let output = if format == OutputFormat::Json {
-                r#"{"running":false}"#
-            } else {
-                "No daemon running."
-            };
-            writeln!(io::stdout(), "{output}").map_err(|e| e.to_string())?;
+        match request {
+            Control::Status => {
+                let log = daemon::log_path(&endpoint).display().to_string();
+                let output = if format == OutputFormat::Json {
+                    serde_json::json!({"running": false, "log": log}).to_string()
+                } else {
+                    format!("No daemon running.\nLog: {log}")
+                };
+                writeln!(io::stdout(), "{output}").map_err(|e| e.to_string())?;
+            }
+            Control::List => {
+                let output = if format == OutputFormat::Json {
+                    r#"{"running":false}"#
+                } else {
+                    "No daemon running."
+                };
+                writeln!(io::stdout(), "{output}").map_err(|e| e.to_string())?;
+            }
+            Control::Evict(_) | Control::Stop | Control::Gc | Control::BufferPaths { .. } => {}
         }
         return Ok(0);
     };
-    let payload = daemon::to_payload(&request).map_err(|e| e.to_string())?;
+    let response = ask(&mut channel, &request).await?;
+    render(response, format).map_err(|e| e.to_string())?;
+    Ok(0)
+}
+
+/// Sends one administration request and reads its reply.
+pub(super) async fn ask(channel: &mut Channel, request: &Control) -> Result<ControlReply, String> {
+    let payload = daemon::to_payload(request).map_err(|e| e.to_string())?;
     channel
         .send(&Message::Request {
             id: daemon::CALL_ID,
@@ -117,16 +141,21 @@ async fn run(command: DaemonCommand, format: OutputFormat, verbose: bool) -> Res
     else {
         return Err("daemon did not answer the administration request".into());
     };
-    let response: ControlReply = daemon::from_payload(&payload).map_err(|e| e.to_string())?;
-    render(response, format).map_err(|e| e.to_string())?;
-    Ok(0)
+    daemon::from_payload(&payload).map_err(|e| e.to_string())
 }
 
 fn render(response: ControlReply, format: OutputFormat) -> io::Result<()> {
     let mut out = io::stdout().lock();
     match response {
         ControlReply::Status(status) if format == OutputFormat::Json => {
-            writeln!(out, "{}", serde_json::to_string(&status)?)
+            // Display only: the channel carries the path as it is.
+            let log = status
+                .log
+                .as_ref()
+                .map(|log| log.to_string_lossy().into_owned());
+            let mut value = serde_json::to_value(&status)?;
+            value["log"] = log.into();
+            writeln!(out, "{value}")
         }
         ControlReply::Status(status) => {
             let rss = status
@@ -134,13 +163,17 @@ fn render(response: ControlReply, format: OutputFormat) -> io::Result<()> {
                 .map_or_else(|| "unavailable".into(), |bytes| format!("{bytes} bytes"));
             writeln!(
                 out,
-                "PID: {}\nUptime: {} s\nRSS: {}\nStub memo: {} entries\nSessions: {}\nConnected clients: {}",
+                "PID: {}\nUptime: {} s\nRSS: {}\nStub memo: {} entries\nSessions: {}\nConnected clients: {}\nLog: {}",
                 status.pid,
                 status.uptime_secs,
                 rss,
                 status.stub_memo_size,
                 status.sessions.len(),
-                status.connected_clients
+                status.connected_clients,
+                status.log.as_ref().map_or_else(
+                    || "standard error of the foreground daemon".into(),
+                    |log| log.to_string_lossy()
+                )
             )?;
             write_sessions(&mut out, &status.sessions)
         }

@@ -29,7 +29,7 @@ pub(super) struct Worker {
 }
 
 impl Worker {
-    pub(super) fn start(call: &Call) -> io::Result<Running> {
+    pub(super) fn start(call: &Call, log: Option<&Path>) -> io::Result<Running> {
         #[cfg(windows)]
         let link = WorkerLink::new()?;
         #[cfg(windows)]
@@ -41,6 +41,7 @@ impl Worker {
             umask: call.umask,
             stdout_terminal: Some(call.stdout_terminal),
             daemon_process: Some(std::process::id()),
+            daemon_log: log.map(Path::to_path_buf),
             ..linked
         };
         if !Path::new(&call.engine).is_absolute() {

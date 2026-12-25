@@ -58,7 +58,7 @@ pub(super) async fn relay(channel: Channel, call: &Call, forwarding: Forwarding)
         Err(e) => End::Failed(format!(
             "vlie: the daemon stopped before the command finished: {e}{}",
             daemon::endpoint()
-                .map(|endpoint| format!("; its log is {}", endpoint.log_path().display()))
+                .map(|endpoint| format!("; its log is {}", daemon::log_path(&endpoint).display()))
                 .unwrap_or_default()
         )),
     }

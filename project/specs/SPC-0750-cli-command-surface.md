@@ -219,13 +219,15 @@ retains that state across compatible calls (`SPC-0755`). The handoff is
 what `vlie` states about itself; a run without it, as `bench` and
 profilers start, skips the checks it drives. The daemon starts its
 workers the same way. `vlied --background` starts the daemon
-(`SPC-0755`), whose process it starts as `vlied --serve`.
-`vlied --build-id` prints the build identity and exits `0`.
-`vlied --editor-protocol` prints the build identity and editor protocol
-version and feature lists as a JSON object and exits `0`. Any other
-invocation, including these inspection flags with further arguments or
-daemon starts with invalid handoff arguments and `--oneshot` without a
-command (including an invocation containing only global flags), prints
+(`SPC-0755`), whose process it starts as `vlied --serve`. It also starts
+`vlied --log-relay <path>`, which adds its standard input, the daemon's
+standard error, to the log. `vlied --build-id` prints the build identity
+and exits `0`. `vlied --editor-protocol` prints the build identity and
+editor protocol version and feature lists as a JSON object and exits
+`0`. Any other invocation, including these inspection flags with further
+arguments or daemon starts with invalid handoff arguments and
+`--oneshot` without a command (including an invocation containing only
+global flags), prints
 `usage: vlied --oneshot <command> ... | vlied --background | vlied --foreground [--verbose] | vlied --build-id | vlied --editor-protocol`
 on stderr and exits `2`.
 
@@ -256,7 +258,9 @@ with `VLIE_PHASES` set, phase records in their plain format, even when
 the filter is off. Sync progress and explicit check status and
 diagnostic reports retain their own output paths. The daemon owns a
 process subscriber and runs verbose calls in a worker with their
-requested default level (SPC-0755).
+requested default level (SPC-0755). A background daemon writes what
+belongs to no session to its rotated log file, not to standard error,
+and it and its workers record session panics there (SPC-0755).
 
 ### Subcommands
 
@@ -274,7 +278,7 @@ Invoking `vlie` with no subcommand prints the same version line as
 | `vlie sync`        | Extract Gradle or Maven project model into `.vlie/project.json`                                                                                                               |
 | `vlie init`        | Write a commented default `.vlie.toml` in the current directory (`REQ-8862`)                                                                                                  |
 | `vlie trust`       | List, grant or revoke trusted workspaces in the per-user trust list                                                                                                           |
-| `vlie daemon`      | Start, inspect, evict workspaces, compact caches, and stop the daemon                                                                                                         |
+| `vlie daemon`      | Start, inspect, evict workspaces, compact caches, read the log, and stop the daemon                                                                                           |
 | `vlie doctor`      | Report workspace setup and model health                                                                                                                                       |
 | `vlie lsp`         | Serve LSP over stdio, or emit editor settings JSON Schema                                                                                                                     |
 | `vlie mcp`         | Hidden Model Context Protocol server over stdio                                                                                                                               |
@@ -297,6 +301,9 @@ Invoking `vlie` with no subcommand prints the same version line as
 - `gc` sweeps retained database memos, clears the decoded stub memo,
   flushes pending stub writes, compacts open stores, and purges free
   allocator memory.
+
+- `logs [-f | --follow] [--lines N]` prints the daemon's log, or follows
+  it (SPC-0755). `--format` does not change its lines.
 
 Only `start` starts a daemon. The remaining operations succeed when no
 daemon runs, and inspection reports its absence. The inspection commands

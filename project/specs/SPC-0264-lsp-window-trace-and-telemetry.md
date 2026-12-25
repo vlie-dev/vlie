@@ -95,7 +95,9 @@ any memory-triggered rebuild finish (`SPC-0260`).
   once for all sessions, an archive that can't be read, is reported once
   to each session whose classpath names it. A process that serves one
   session uses no scope, so every event is that session's. The daemon's
-  own events (target `vlied::daemon`) go to its log and to no session. A
+  own events (target `vlied::daemon`) and its records
+  (`vlied::daemon::record`, SPC-0755) go to its log and to no session,
+  and the log leaves out the event of a panic outside every scope. A
   finite check uses `Scope::for_command`, which routes filtered events
   and mandatory plain driver error records to its stderr and preserves
   the explicit CLI warning and status reports. A finite workspace turn

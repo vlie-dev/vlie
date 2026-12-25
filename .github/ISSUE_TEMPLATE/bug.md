@@ -25,6 +25,10 @@ Apply all five orthogonal labels (see WORKFLOW.md):
 
 <!-- For workspace problems, attach the output of `vlie doctor --project <dir> --format json`. Review local paths and build error messages before sharing. -->
 
+## Daemon log
+
+<!-- For daemon or editor problems, attach the output of `vlie daemon logs --lines 200`. Review local paths before sharing. -->
+
 ## What the system does
 
 <!-- Exact current behavior, diagnostic output, panic trace, or wrong file/line in `crates/...`. -->

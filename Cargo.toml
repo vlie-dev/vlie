@@ -162,6 +162,10 @@ vlie-ipc = { path = "crates/vlie-ipc" }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
 
+[dependencies.same-file]
+# File identity on Unix and Windows, to follow the daemon's log.
+version = "1"
+
 [target.'cfg(unix)'.dependencies]
 # The umask a call carries.
 rustix = { version = "1", features = ["fs", "process"] }
