@@ -43,9 +43,17 @@ fn run(args: &[OsString]) -> i32 {
     match cli.command {
         // The same line clap prints for `--version`, so a plugin parses one
         // format whichever it runs (REQ-9962).
-        None => vlie::cli::print_version(false),
+        None => vlie::cli::print_version(false, None, "unknown"),
         Some(Commands::Version { json }) => {
-            vlie::cli::print_version(json || cli.format == OutputFormat::Json);
+            if json || cli.format == OutputFormat::Json {
+                vlie::cli::print_version(
+                    true,
+                    engine::editor_protocol().as_ref(),
+                    client::daemon_state(),
+                );
+            } else {
+                vlie::cli::print_version(false, None, "unknown");
+            }
         }
         Some(Commands::Daemon { command }) => return client::manage(command, cli.format),
         Some(command) => {

@@ -42,6 +42,17 @@ fn main() {
                 Err(code) => code,
             });
         }
+        Ok(Invocation::EditorProtocol) => {
+            let identity = serde_json::json!({
+                "build_id": BUILD_ID,
+                "editor_protocol": vlie_lsp::protocol::EDITOR_PROTOCOL,
+                "editor_features": vlie_lsp::protocol::experimental()["vlie"],
+            });
+            std::process::exit(match emit(format_args!("{identity}\n")) {
+                Ok(()) => 0,
+                Err(code) => code,
+            });
+        }
         Ok(Invocation::Background(handoff)) => std::process::exit(daemon::launch(&handoff)),
         Ok(mode @ (Invocation::Serve | Invocation::Foreground)) => {
             vlie_common::memory::set_purge(allocator::purge);
@@ -288,7 +299,11 @@ fn run_command(
         // `vlie` answers a line without a command itself.
         None => invocation::refuse(),
         Some(Commands::Version { json }) => {
-            vlie::cli::print_version(json || format == OutputFormat::Json);
+            vlie::cli::print_version(
+                json || format == OutputFormat::Json,
+                Some(&vlie_lsp::protocol::experimental()["vlie"]),
+                "unknown",
+            );
             0
         }
         Some(Commands::Sync {

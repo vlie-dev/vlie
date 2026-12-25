@@ -2,7 +2,7 @@
 id: SPC-0266
 artifact: spec
 status: live
-revised: 2026-12-24
+revised: 2026-12-25
 states:
   [
     REQ-6951,
@@ -78,11 +78,12 @@ by `crates/vlie-testsuite/tests/layers.rs`.
   (`crates/vlie-lsp/src/workspace/settings.rs::SETTINGS`, `REQ-9951`)**:
   All eight editor settings live in one static `SETTINGS` table read by
   `EditorSettings::from_sections` and exported as a JSON Schema (draft
-  2020-12) via `vlie lsp --settings-schema` (`REQ-9952`).
-  `settings_schema` emits flat dotted keys because editor declarations
-  such as VS Code's `contributes.configuration` use dotted keys, letting
-  plugins compare key by key without flattening, while `Setting::value`
-  splits on `.` when reading `workspace/configuration`.
+  2020-12) via `vlie lsp --settings-schema` (`REQ-9952`). The same table
+  supplies the dotted key list in `experimental.vlie.settings`
+  (SPC-0260). `settings_schema` emits flat dotted keys because editor
+  declarations such as VS Code's `contributes.configuration` use dotted
+  keys, letting plugins compare key by key without flattening, while
+  `Setting::value` splits on `.` when reading `workspace/configuration`.
   `EditorSettings::from_sections` reads fields exclusively through
   `Setting::flag` and `Setting::choice` to prevent drift between the
   schema and server parsing, enforced by the unit test

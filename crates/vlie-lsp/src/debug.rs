@@ -9,11 +9,9 @@
 
 use std::collections::BTreeMap;
 
-use gen_lsp_types::{
-    LspRequestMethod, MessageDirection, Notification, Request, TextDocumentIdentifier,
-};
+use gen_lsp_types::{LspRequestMethod, MessageDirection, Request, TextDocumentIdentifier};
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use crate::executor::on_document;
 use crate::router::Router;
@@ -115,23 +113,6 @@ pub struct QueryMemory {
     pub memos: usize,
     /// Inline values, Salsa metadata, and any heap bytes Salsa can measure.
     pub bytes: usize,
-}
-
-/// The methods of every custom request the server answers, as the
-/// `initialize` result lists them (REQ-9958).
-pub const CUSTOM_REQUESTS: [&str; 4] = [
-    SyntaxTreeRequest::METHOD.as_str(),
-    ItemTreeRequest::METHOD.as_str(),
-    MetricsRequest::METHOD.as_str(),
-    crate::text_search::TextSearchRequest::METHOD.as_str(),
-];
-
-/// The `experimental` server capability that lists Vlie's protocol extensions.
-pub fn experimental() -> Value {
-    json!({"vlie": {
-        "requests": CUSTOM_REQUESTS,
-        "notifications": [crate::sync::SyncStatusNotification::METHOD.as_str()],
-    }})
 }
 
 fn memory(state: &mut ServerState) -> Option<Memory> {

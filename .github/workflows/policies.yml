@@ -63,7 +63,19 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
+      - name: Test editor protocol guard
+        run: python3 tools/test-editor-protocol.py
+      - name: Check editor protocol changes
+        if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
+        env:
+          BASE: ${{ github.event.merge_group.base_sha }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            BASE=$(git rev-parse HEAD^1)
+          fi
+          python3 tools/check-editor-protocol.py --base "$BASE"
       - run: rustup toolchain install
       - name: Test repository scripts
         run: python3 tools/test-release-workflow.py

@@ -112,7 +112,7 @@ fn assert_broken(output: &Output, reason: &str) {
 }
 
 #[test]
-fn the_pair_shares_a_build_id_and_version_reports_it() {
+fn the_pair_shares_a_build_id_and_editor_protocol() {
     let build_id = build_id();
 
     let mut version = crate::vlie_command();
@@ -120,6 +120,13 @@ fn the_pair_shares_a_build_id_and_version_reports_it() {
     let version: serde_json::Value = serde_json::from_str(&stdout_of(version)).unwrap();
 
     assert_eq!(version["build_id"], build_id.as_str());
+    let mut engine = Command::new(crate::vlied_beside(&crate::vlie_bin()));
+    engine.arg("--editor-protocol");
+    let probe: serde_json::Value = serde_json::from_str(&stdout_of(engine)).unwrap();
+    assert!(probe["editor_protocol"].as_u64().is_some());
+    assert_eq!(version["editor_protocol"], probe["editor_protocol"]);
+    assert_eq!(version["editor_features"], probe["editor_features"]);
+    assert!(version["daemon_state"].is_string());
 }
 
 #[test]
@@ -136,6 +143,12 @@ fn a_lone_client_reports_the_path_it_searched_and_still_answers_for_itself() {
         &output,
         &format!("the engine is missing at {}", engine.display()),
     );
+
+    let mut version = crate::without_daemon(&client);
+    version.args(["version", "--json"]);
+    let version: serde_json::Value = serde_json::from_str(&stdout_of(version)).unwrap();
+    assert!(version["editor_protocol"].is_null());
+    assert!(version["editor_features"].is_null());
 
     for args in [&["version"][..], &["--help"]] {
         let output = crate::without_daemon(&client).args(args).output().unwrap();

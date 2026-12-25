@@ -386,16 +386,17 @@ one postcard value. Payloads are limited to 8 MiB. The decoder rejects
 trailing payload bytes.
 
 The first client frame is `Hello { build_id, ipc_protocol_version }`.
-The current protocol version is 1. The server returns `Accept` for a
-matching build ID and protocol version, or `Refuse(Build)` or
-`Refuse(Protocol)` and closes. The transport compares the build ID and
-protocol version during the handshake. The caller owns launch-option
-compatibility. The client has five seconds to connect and finish the
-handshake, and the server gives each accepted connection five seconds to
-finish its handshake. A peer that closes the connection before the
-handshake ends is reported apart from an invalid frame. The listener
-returns a peer-verified connection before the handshake so the caller
-can process concurrent clients. It reports credential rejection
+The current IPC protocol version is 1. It is independent of the editor
+protocol in the LSP `initialize` response (SPC-0260). The server returns
+`Accept` for a matching build ID and protocol version, or
+`Refuse(Build)` or `Refuse(Protocol)` and closes. The transport compares
+the build ID and protocol version during the handshake. The caller owns
+launch-option compatibility. The client has five seconds to connect and
+finish the handshake, and the server gives each accepted connection five
+seconds to finish its handshake. A peer that closes the connection
+before the handshake ends is reported apart from an invalid frame. The
+listener returns a peer-verified connection before the handshake so the
+caller can process concurrent clients. It reports credential rejection
 separately from listener failure. Application messages are available
 once the handshake succeeds.
 

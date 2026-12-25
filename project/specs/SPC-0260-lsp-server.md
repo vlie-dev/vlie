@@ -2,7 +2,7 @@
 id: SPC-0260
 artifact: spec
 status: live
-revised: 2026-12-24
+revised: 2026-12-25
 states:
   [
     REQ-1296,
@@ -63,6 +63,7 @@ states:
     REQ-9927,
     REQ-9930,
     REQ-9957,
+    REQ-3681,
     REQ-9958,
     REQ-9959,
     REQ-3988,
@@ -362,9 +363,16 @@ At `initialize`, the server negotiates position encoding
 `ServerCapabilities`: `positionEncoding`, incremental `textDocumentSync`
 (`openClose`, `willSave`, `willSaveWaitUntil`, `save`), `workspace`
 (folders and file operations), `executeCommandProvider`,
-`textDocumentContent` (`vlie-lib`, when supported),
-`experimental.vlie.requests`, and `experimental.vlie.notifications`
-(SPC-0880).
+`textDocumentContent` (`vlie-lib`, when supported), `experimental.vlie`
+(SPC-0880, REQ-3681).
+
+The `experimental.vlie` object declares `protocol: 1`, `requests` and
+`notifications` by method name, `commands` from the execute-command
+registry, `settings` as fully qualified dotted keys from the settings
+registry, `initializationOptions` as `jobs`, `telemetry`, and `trusted`,
+and `uriSchemes` as `vlie-lib`. The daemon and oneshot server use the
+same initialization handler. The editor protocol is independent of the
+IPC handshake (SPC-0755).
 
 The server also reads `initializationOptions.trusted`. `true` grants
 editor trust to workspace folders, `false` refuses build sync and
@@ -909,7 +917,7 @@ threads carry `VLIE_STACK_SIZE` (`executor.rs`, `REQ-9889`):
 
 The server advertises
 `capabilities.experimental.vlie.requests = ["vlie/syntaxTree", "vlie/itemTree", "vlie/metrics", "vlie/textSearch"]`
-(`debug.rs`, `REQ-9958`):
+(`protocol.rs`, `REQ-9958`):
 
 - `vlie/textSearch` accepts a regular expression `pattern`, an optional
   `scope` (`workspace`, `workspaceAndDeps`, or a `sourceRoot` URI

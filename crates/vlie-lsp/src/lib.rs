@@ -65,6 +65,7 @@ pub mod partial;
 mod poison;
 pub mod position;
 pub mod priority;
+pub mod protocol;
 pub mod recency;
 pub mod refresh;
 pub mod registration;

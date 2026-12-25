@@ -226,6 +226,13 @@ pub struct ServerState {
     _log: crate::logging::Attached,
 }
 
+/// Keys accepted in the editor initialization options.
+pub(crate) const INITIALIZATION_OPTIONS: [&str; 3] =
+    [JOBS_OPTION, TELEMETRY_OPTION, TRUSTED_OPTION];
+const JOBS_OPTION: &str = "jobs";
+const TELEMETRY_OPTION: &str = "telemetry";
+const TRUSTED_OPTION: &str = "trusted";
+
 impl ServerState {
     /// A server that talks to the editor through `client`.
     pub fn new(client: Client) -> Self {
@@ -458,7 +465,7 @@ impl ServerState {
         self.requested_jobs = params
             .initialization_options
             .as_ref()
-            .and_then(|options| options.get("jobs"))
+            .and_then(|options| options.get(JOBS_OPTION))
             .and_then(serde_json::Value::as_u64)
             .and_then(|jobs| usize::try_from(jobs).ok());
         let jobs = self.analysis_jobs();
@@ -469,13 +476,13 @@ impl ServerState {
         let telemetry = params
             .initialization_options
             .as_ref()
-            .and_then(|options| options.get("telemetry"))
+            .and_then(|options| options.get(TELEMETRY_OPTION))
             .and_then(serde_json::Value::as_bool)
             .unwrap_or(false);
         self.client_trust = match params
             .initialization_options
             .as_ref()
-            .and_then(|options| options.get("trusted"))
+            .and_then(|options| options.get(TRUSTED_OPTION))
             .and_then(serde_json::Value::as_bool)
         {
             Some(true) => vlie_project::TrustPolicy::ClientTrusted,
@@ -500,7 +507,7 @@ impl ServerState {
             })),
             workspace: Some(crate::workspace::options()),
             execute_command_provider: Some(crate::commands::options()),
-            experimental: Some(crate::debug::experimental()),
+            experimental: Some(crate::protocol::experimental()),
             ..ServerCapabilities::default()
         };
         if let Some(workspace) = capabilities.workspace.as_mut() {

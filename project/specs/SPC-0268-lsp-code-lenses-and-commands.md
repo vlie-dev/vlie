@@ -2,7 +2,7 @@
 id: SPC-0268
 artifact: spec
 status: live
-revised: 2026-12-24
+revised: 2026-12-25
 states:
   [
     REQ-9837,
@@ -120,11 +120,11 @@ by `crates/vlie-testsuite/tests/layers.rs`.
 
 ### Command registry (`crates/vlie-lsp/src/commands.rs`, `REQ-9870`)
 
-`executeCommandProvider` advertises the exact `COMMANDS` table that
-`workspace/executeCommand` dispatches; any unregistered command name
-returns `-32602 InvalidParams`. Editor-specific commands belong to each
-editor integration under `editors/<editor>/`, not to `vlie-lsp`'s
-command registry.
+`executeCommandProvider` and `experimental.vlie.commands` advertise the
+exact `COMMANDS` table that `workspace/executeCommand` dispatches; any
+unregistered command name returns `-32602 InvalidParams`.
+Editor-specific commands belong to each editor integration under
+`editors/<editor>/`, not to `vlie-lsp`'s command registry.
 
 | Command                    | Arguments                    | Behavior                                                                                                                                                                                                                                                                                                             |
 | -------------------------- | ---------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
