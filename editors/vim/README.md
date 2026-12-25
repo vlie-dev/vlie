@@ -14,13 +14,20 @@ Use one of them for Java and Kotlin, not both.
 
 With [coc.nvim](https://github.com/neoclide/coc.nvim) 0.0.82 or later:
 
-```vim
-:CocInstall coc-vlie
+`coc-vlie` isn't on npm yet, so `:CocInstall` can't find it. Build it
+from a checkout of the release's tag, with Node.js 20 or later:
+
+```sh
+cd vlie/editors/vim/coc-vlie
+npm ci
+npm run build
 ```
 
-This installs the newest stable release. A suffixed pre-release uses
-npm's `next` tag. Coc.nvim installs it by full version, for example
-`:CocInstall coc-vlie@0.0.2-pre-alpha`.
+Then add the folder to your `vimrc`:
+
+```vim
+set runtimepath^=/path/to/vlie/editors/vim/coc-vlie
+```
 
 Vim must set the `kotlin` filetype for `.kt` files. Recent Vim releases
 do.
