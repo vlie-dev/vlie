@@ -230,6 +230,11 @@ jobs:
       - name: Prepare the training projects
         run: |
           set -euo pipefail
+          # Temurin has no JDK 25 for Windows on ARM64, so this leg runs the
+          # training builds on Zulu.
+          if [ "$PLATFORM" = win32-arm64 ]; then
+            export MISE_JAVA_VERSION=zulu-25.38.201.0
+          fi
           mise install java maven gradle
           echo "JAVA_HOME=$(mise where java)" >> "$GITHUB_ENV"
           export JAVA_HOME=$(mise where java)
