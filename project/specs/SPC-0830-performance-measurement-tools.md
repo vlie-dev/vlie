@@ -1002,9 +1002,10 @@ runs `tools/pgo.sh` for `vlied` on its own native runner, in this order:
    `-C profile-use=<merged profile>`. The three BOLT legs also link with
    `-C link-arg=-Wl,--emit-relocs`, which BOLT needs.
 5. **BOLT (ELF targets only).** Three Linux legs (`linux-x64-glibc`,
-   `linux-arm64-glibc`, `linux-arm64-musl`) run `pgo.sh bolt`, which instruments the optimized binary with
-   `llvm-bolt -instrument`, runs the same workload, merges the profile,
-   and rewrites the binary in place with
+   `linux-arm64-glibc`, `linux-arm64-musl`) run `pgo.sh bolt`, which
+   instruments the optimized binary with `llvm-bolt -instrument`, runs
+   the same workload, merges the profile, and rewrites the binary in
+   place with
    `-reorder-blocks=ext-tsp -reorder-functions=cdsort -split-functions -split-all-cold -split-eh`.
    Instrumentation replaces sampling because hosted runners expose no
    branch records. A static binary has no interpreter and, when it links

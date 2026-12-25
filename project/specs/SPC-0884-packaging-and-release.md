@@ -184,11 +184,11 @@ by `rustup toolchain install` with `rustup target add <target>`, using
 `cargo build --locked --profile dist -p vlie --target <target>` twice:
 once instrumented to collect a profile on the training projects, and
 once with that profile applied. The Linux binaries, except
-`linux-x64-musl`, then pass through BOLT. `SPC-0830` defines the passes. The training needs the
-toolchain's `llvm-tools` component (`rustup component add llvm-tools`),
-`mise` with the Java, Maven, and Gradle versions `mise.toml` pins to
-prepare the training projects, and, on the BOLT legs, `bolt-20` and
-`libbolt-20-dev` from `apt.llvm.org`.
+`linux-x64-musl`, then pass through BOLT. `SPC-0830` defines the passes.
+The training needs the toolchain's `llvm-tools` component
+(`rustup component add llvm-tools`), `mise` with the Java, Maven, and
+Gradle versions `mise.toml` pins to prepare the training projects, and,
+on the BOLT legs, `bolt-20` and `libbolt-20-dev` from `apt.llvm.org`.
 
 | Platform            | Rust target                  | Build runner       | C and link toolchain                                                                         |
 | ------------------- | ---------------------------- | ------------------ | -------------------------------------------------------------------------------------------- |
