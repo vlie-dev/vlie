@@ -361,13 +361,14 @@ where
     let (work, cursor, stop) = (&work, &cursor, &stop);
     // The coordinator stays on the caller's thread, so the delivery callback
     // need not be Send and runs where the caller expects it.
+    let parent = super::worker_trace_context();
     pool.in_place_scope(move |scope| {
         // A full channel means the callback is behind; a worker that finished
         // a file waits for it rather than buffering reports without bound.
         let (sender, receiver) = std::sync::mpsc::sync_channel::<Completion>(threads);
         for worker in handles {
             let sender = sender.clone();
-            let work_on_thread = vlie_common::cancellation::carry(move || {
+            let work_on_thread = super::carry_worker(parent.clone(), move || {
                 while !stop.load(Ordering::Relaxed) {
                     let step = cursor.fetch_add(1, Ordering::Relaxed);
                     let Some(task) = plan.task(step) else {

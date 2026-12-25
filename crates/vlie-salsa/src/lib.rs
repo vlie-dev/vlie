@@ -14,6 +14,7 @@
 //! | Deletion clears the old input before recreation registers a fresh one. | incremental recomputation | REQ-1097 | `vfs_bridge::tests::deletion_clears_the_old_handle_before_recreation` |
 //! | A cancelled task stops every clone its workers made of its handle. | concurrency or cancellation | REQ-0788 | `cancellation::tests::clones_and_rebuilt_databases_receive_only_their_calls_interrupt` |
 //! | Independent compilations declare their own files directly, and adding a refinement edge updates their declaration ownership. | incremental recomputation | REQ-2547 | `declaring::tests::skips_declaring_files_until_a_compilation_refines_another` |
+//! | Observing a file's trace path adds no query dependency. | incremental recomputation | REQ-8875 | `inputs::tests::tracing_path_does_not_add_a_query_dependency` |
 
 use std::path::Path;
 

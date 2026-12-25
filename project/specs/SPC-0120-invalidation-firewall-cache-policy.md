@@ -48,6 +48,13 @@ requested package's direct entries in the merged classpath index for
 archives without mappings (`SPC-0740`). The query keys library discovery
 by classpath data independently of source bodies.
 
+### Analysis tracing
+
+Debug analysis spans observe executing query bodies. A memo hit emits no
+query stage span or elapsed event. Trace identities introduce no tracked
+reads, so changing the log filter preserves invalidation and
+recomputation.
+
 ### The `ItemTree` invalidation firewall
 
 `ItemTree` captures a file's declaration surface — package, imports,

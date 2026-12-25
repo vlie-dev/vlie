@@ -205,6 +205,10 @@ shows analysis logs. `VLIE_LOG=debug vlie --no-daemon check` includes
 startup span durations, workspace roots, and file counts for project
 detection, workspace bootstrap, and VFS scans.
 
+`VLIE_LOG=vlie_analysis::stage=debug vlie check` reports per-file query
+spans and completion timings (`elapsed_ns`), including body identities
+for lowering, inference, CFG construction, and dataflow.
+
 Use `vlie daemon start` to start it explicitly (`--foreground` keeps it
 attached, and `-v` raises the foreground daemon's default log level),
 `vlie daemon status --format json` to inspect process metrics,

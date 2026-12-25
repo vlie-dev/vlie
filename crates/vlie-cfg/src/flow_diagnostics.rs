@@ -146,7 +146,11 @@ pub fn flow_diagnostics<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Arc<[Di
             let fim = &inputs.fim;
             let scopes = &inputs.scopes;
             let expected_exhaustive = &inputs.expected_exhaustive;
-            let cfg = inputs.graph(&bwsm.body);
+            let cfg = {
+                let _stage = func.stage_span(db, "cfg", "flow_diagnostics");
+                inputs.graph(&bwsm.body)
+            };
+            let _stage = func.stage_span(db, "dataflow", "flow_diagnostics");
 
             // J21001: a local read where the variable is not definitely assigned
             // on every incoming path, a lambda body's reads included.
@@ -343,7 +347,11 @@ pub fn flow_diagnostics<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Arc<[Di
             // its local unless it selects an assignment operator; when
             // inference leaves the choice open, only a `var` can take the
             // value operator, which reassigns it.
-            let cfg = crate::flow_body::kotlin_body_cfg(&bwsm, &infer);
+            let cfg = {
+                let _stage = func.stage_span(db, "cfg", "flow_diagnostics");
+                crate::flow_body::kotlin_body_cfg(&bwsm, &infer)
+            };
+            let _stage = func.stage_span(db, "dataflow", "flow_diagnostics");
 
             // K21001: a local read where the variable is not definitely assigned
             // on every incoming path. The definite-assignment dataflow is

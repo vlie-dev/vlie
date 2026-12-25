@@ -94,7 +94,7 @@ mod costs;
 mod longest_first;
 mod pool;
 mod schedule;
-use pool::analysis_pool;
+use pool::{analysis_pool, carry_worker, worker_trace_context};
 pub(crate) mod unit;
 
 pub use costs::{CostKey, CostLedger, StoreCosts, order_by_cost, warm_shared_queries};
@@ -395,13 +395,14 @@ where
     let (cursor, cancelled, work) = (&cursor, &cancelled, &work);
     // The coordinator stays on the caller's thread. It can borrow the
     // snapshot and need not be Send or occupy one of the pool's workers.
+    let parent = worker_trace_context();
     pool.in_place_scope(move |scope| {
         // Bound queued completions to the worker count. Dropping
         // the receiver on cancellation or callback unwind releases senders.
         let (sender, receiver) = std::sync::mpsc::sync_channel(threads);
         for worker in handles {
             let sender = sender.clone();
-            let work_on_thread = vlie_common::cancellation::carry(move || {
+            let work_on_thread = carry_worker(parent.clone(), move || {
                 while !cancelled.load(Ordering::Relaxed) {
                     let step = cursor.fetch_add(1, Ordering::Relaxed);
                     let Some(item) = items.get(step) else { break };

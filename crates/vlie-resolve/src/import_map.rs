@@ -78,6 +78,9 @@ pub struct FileImportMap<'db> {
 /// for explicit import resolution. Invalidated only by `item_tree` changes.
 #[salsa::tracked(lru = 128, returns(clone))]
 pub fn file_import_map<'db>(db: &'db dyn Db, file: SourceFile) -> Arc<FileImportMap<'db>> {
+    let _stage = vlie_common::stage_spans::stage_span("resolution", "file_import_map", || {
+        (file.trace_path(db), None)
+    });
     use vlie_common::counters::AnalysisPhase;
     vlie_common::phase_spans::phase_span(AnalysisPhase::Resolution, || {
         crate::counters::IMPORT_MAPS.incr();

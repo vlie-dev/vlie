@@ -9,6 +9,34 @@ use vlie_common::scheduler::{Lane, Scheduler};
 
 use super::DriverError;
 
+/// Capture the caller's tracing context once per parallel pass, only when
+/// analysis stage tracing is enabled.
+pub(super) fn worker_trace_context() -> Option<(tracing::Dispatch, tracing::Span)> {
+    if tracing::enabled!(target: vlie_common::stage_spans::TARGET, tracing::Level::DEBUG) {
+        Some((
+            tracing::dispatcher::get_default(Clone::clone),
+            tracing::Span::current(),
+        ))
+    } else {
+        None
+    }
+}
+
+/// Run a worker within the caller's cancellation and tracing contexts.
+/// Both contexts are restored when the work finishes or unwinds.
+pub(super) fn carry_worker(
+    parent: Option<(tracing::Dispatch, tracing::Span)>,
+    work: impl FnOnce(),
+) -> impl FnOnce() {
+    vlie_common::cancellation::carry(move || {
+        let _dispatch = parent
+            .as_ref()
+            .map(|(dispatch, _)| tracing::dispatcher::set_default(dispatch));
+        let _parent = parent.as_ref().map(|(_, span)| span.enter());
+        work();
+    })
+}
+
 /// A standalone driver pool. Its coordinator runs outside the pool.
 pub(super) fn analysis_pool(threads: usize) -> Option<rayon::ThreadPool> {
     let context = vlie_common::context::current();
@@ -88,13 +116,14 @@ impl SharedPass {
             workers: Vec::new(),
         };
         let (sender, receiver) = std::sync::mpsc::sync_channel(self.workers);
+        let parent = worker_trace_context();
         for _ in 0..self.workers {
             let (work, cursor, stop) = (work.clone(), cursor.clone(), stop.clone());
             let sender = sender.clone();
             let worker = db.clone();
             joined.workers.push(self.scheduler.submit(
                 self.lane,
-                vlie_common::cancellation::carry(move || {
+                carry_worker(parent.clone(), move || {
                     while !stop.load(Ordering::Acquire) {
                         let step = cursor.fetch_add(1, Ordering::Relaxed);
                         if step >= steps {
@@ -181,6 +210,16 @@ mod tests {
             let peak = scheduler
                 .submit(Lane::Batch, move || {
                     let _permit = permit;
+                    let _subscriber = tracing::subscriber::set_default(
+                        tracing_subscriber::fmt()
+                            .with_max_level(tracing::Level::DEBUG)
+                            .with_writer(std::io::sink)
+                            .finish(),
+                    );
+                    let _batch = tracing::debug_span!("batch").entered();
+                    let parent_id = tracing::Span::current()
+                        .id()
+                        .expect("the test batch span is enabled");
                     let db = TestDb::new();
                     let active = Arc::new(AtomicUsize::new(0));
                     let peak = Arc::new(AtomicUsize::new(0));
@@ -193,6 +232,10 @@ mod tests {
                         {
                             let peak = peak.clone();
                             move |_, &item| {
+                                assert_eq!(
+                                    tracing::Span::current().id().as_ref(),
+                                    Some(&parent_id)
+                                );
                                 assert_eq!(permits.available_permits(), 8 - jobs);
                                 let busy = active.fetch_add(1, Ordering::SeqCst) + 1;
                                 peak.fetch_max(busy, Ordering::SeqCst);

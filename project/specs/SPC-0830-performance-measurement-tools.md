@@ -59,10 +59,10 @@ states:
 
 ## Status
 
-| Field                   | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state    | **Partially implemented**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| Owning crates / modules | `crates/vlie-common/src/{counters,phase_spans,alloc_stats,depth}.rs`, `crates/vlie-analysis/src/{counters,driver}.rs`, `crates/vlie-salsa/src/lib.rs`, `crates/vlied/src/{main,lib,bench,logging}.rs`, `tools/pgo.sh`, `crates/vlie-bench/src/bench/`, `crates/vlie-xtask/src/{main,check_jobs}.rs`, `crates/vlie-corpus/src/rusage.rs`, `crates/vlie-testsuite/tests/{counts,disabled_checks,body_scaling}.rs`, `crates/vlie-parser/src/positioning.rs`, `crates/vlie-cfg/src/{bitset,counters}.rs`, `crates/vlie-hir/src/scope_index.rs`, `crates/vlie-lsp/src/logging.rs`, `Cargo.toml`, `.github/workflows/{ci,release}.yml` |
+| Field                   | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state    | **Partially implemented**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| Owning crates / modules | `crates/vlie-common/src/{counters,phase_spans,stage_spans,alloc_stats,depth}.rs`, `crates/vlie-analysis/src/{counters,driver}.rs`, `crates/vlie-salsa/src/lib.rs`, `crates/vlied/src/{main,lib,bench,logging}.rs`, `tools/pgo.sh`, `crates/vlie-bench/src/bench/`, `crates/vlie-xtask/src/{main,check_jobs}.rs`, `crates/vlie-corpus/src/rusage.rs`, `crates/vlie-testsuite/tests/{counts,disabled_checks,body_scaling}.rs`, `crates/vlie-parser/src/positioning.rs`, `crates/vlie-cfg/src/{bitset,counters}.rs`, `crates/vlie-hir/src/scope_index.rs`, `crates/vlie-lsp/src/logging.rs`, `Cargo.toml`, `.github/workflows/{ci,release}.yml` |
 
 ## Scope
 
@@ -600,6 +600,18 @@ Under `VLIE_PHASES=1`:
   lines/s) to stderr.
 - `VLIE_TIMINGS=<path>`: writes one JSON object per file
   (`{"path", "lines", "bodies", "wall_ns"}`) to `<path>`.
+
+#### Analysis tracing
+
+Debug records on target `vlie_analysis::stage` carry `stage`, `query`,
+`file`, and, for body queries, `function` (the interned body address).
+Parse, item tree, resolution, lowering, inference, CFG construction,
+dataflow, and diagnostic composition report `elapsed_ns` as a numeric
+unsigned 64-bit field on successful completion, saturating at its
+maximum. Timing is inclusive and independent of the self-time
+`VLIE_PHASES` accumulator. Disabled tracing skips identity extraction,
+span creation, and clock reads. Cancellation or panic closes the span
+without emitting a successful completion.
 
 #### `VLIE_MEMORY=1`, worker stacks, and LSP logging
 

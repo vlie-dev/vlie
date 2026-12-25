@@ -40,6 +40,8 @@
 //! | A preparatory panic permits diagnostic collection and marks the report partial. | an error path that no source file can reach | REQ-1228 | `driver::longest_first::tests::a_one_time_panic_is_reported_even_when_a_retry_would_succeed` |
 //! | Collected findings survive a panic in diagnostic post-processing. | an error path that no source file can reach | REQ-1228 | `driver::unit::tests::diagnostic_post_processing_panic_keeps_collected_findings` |
 //! | Every failed stage remains visible alongside a source error at the same position. | an error path that no source file can reach | REQ-1228 | `driver::unit::tests::multiple_stage_errors_survive_suppression_and_a_shared_source_error_position` |
+//! | Both analysis pool schedules carry the caller's tracing context to worker events. | concurrency or cancellation | REQ-8875 | `tests/jobs_invariance.rs::analysis_workers_inherit_the_callers_tracing_context` |
+//! | Shared scheduler workers enter the coordinator's tracing span. | concurrency or cancellation | REQ-8875 | `driver::pool::tests::shared_pass_uses_exactly_the_session_jobs` |
 
 pub mod class_files;
 pub mod compilation;
@@ -161,6 +163,10 @@ pub fn compute_file_diagnostics(
     file: SourceFile,
     level: AvailabilityLevel,
 ) -> DiagnosticReport {
+    let _stage =
+        vlie_common::stage_spans::stage_span("collection", "compute_file_diagnostics", || {
+            (file.trace_path(db), None)
+        });
     use vlie_common::counters::AnalysisPhase;
     if level != AvailabilityLevel::FullSemantic {
         return collect_diagnostics(db, file, level, &DIAGNOSTIC_STAGES);

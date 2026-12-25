@@ -557,6 +557,7 @@ pub(crate) fn inference_cyclic<'db>(
 }
 
 fn infer_measured<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Arc<InferenceResult<'db>> {
+    let _stage = func.stage_span(db, "inference", "infer_measured");
     use vlie_common::counters::AnalysisPhase;
     vlie_common::alloc_stats::measure_allocs(vlie_common::alloc_stats::Phase::Inference, || {
         vlie_common::phase_spans::phase_span(AnalysisPhase::Inference, || {
