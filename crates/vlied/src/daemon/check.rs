@@ -42,8 +42,14 @@ pub(super) fn start(
             stdin: false,
             no_sync,
             base,
+            overlay,
             ..
-        }) => (project_dir, !no_sync && base.is_none()),
+        }) if !overlay
+            .iter()
+            .any(|(_, file)| file == std::path::Path::new("-")) =>
+        {
+            (project_dir, !no_sync && base.is_none())
+        }
         Some(Commands::Bench {
             scenario: vlie::cli::BenchScenario::Query { project_dir, .. },
         }) => (project_dir, false),

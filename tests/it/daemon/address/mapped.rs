@@ -107,6 +107,71 @@ fn mapped_check_and_scoped_token() {
     assert!(refused.stdout.is_empty());
 }
 
+#[test]
+fn mapped_overlay_accepts_files_and_stdin_and_confines_targets() {
+    use std::io::Write as _;
+    let host = Home::new();
+    let project = tempfile::tempdir().unwrap();
+    let other = tempfile::tempdir().unwrap();
+    let container = tempfile::tempdir().unwrap();
+    let root = project.path().canonicalize().unwrap();
+    let client_root = container.path().canonicalize().unwrap();
+    let original = "class A {}";
+    let proposal = "class A { int n = \"s\"; }";
+    std::fs::write(root.join("A.java"), original).unwrap();
+    std::fs::write(root.join("new.txt"), proposal).unwrap();
+    let address = scoped_listener(&host, &root, other.path(), None);
+    let mapping = format!("{}:{}", client_root.display(), root.display());
+    for (argument, status) in [
+        ("A.java=new.txt", 1),
+        ("A.java=-", 1),
+        ("../A.java=new.txt", 2),
+    ] {
+        let (_client, mut command) = client(&address, TOKEN);
+        command
+            .current_dir(&client_root)
+            .env("VLIE_PATH_MAP", &mapping)
+            .args([
+                "check",
+                "--quiet",
+                "--format",
+                "json",
+                "--overlay",
+                argument,
+            ])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        let mut child = command.spawn().unwrap();
+        if argument.ends_with("=-") {
+            child
+                .stdin
+                .take()
+                .unwrap()
+                .write_all(proposal.as_bytes())
+                .unwrap();
+        }
+        let output = child.wait_with_output().unwrap();
+        assert_eq!(output.status.code(), Some(status), "{argument}: {output:?}");
+        if status == 1 {
+            let items: Vec<serde_json::Value> = String::from_utf8_lossy(&output.stdout)
+                .lines()
+                .map(|line| serde_json::from_str(line).unwrap())
+                .collect();
+            assert!(
+                items.iter().any(|item| item["file"] == "A.java"
+                    && item["code"] == "J08001"
+                    && item["text_source"] == "overlay"),
+                "{items:?}"
+            );
+        }
+    }
+    assert_eq!(
+        std::fs::read_to_string(root.join("A.java")).unwrap(),
+        original
+    );
+}
+
 /// Confinement checks the resolved target of every explicit path and every workspace mapping.
 #[cfg(unix)]
 #[test]

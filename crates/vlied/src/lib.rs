@@ -8,6 +8,9 @@
 //!
 //! | Invariant | Category (REQ-9420) | Requirement | Test |
 //! | :-- | :-- | :-- | :-- |
+//! | Proposed texts obey the workspace path and byte limits. | configuration, project-model or command-line parsing | REQ-0668 | `overlay::tests::overlay_limits_and_paths` |
+//! | Repeated proposals for one path use the final text. | configuration, project-model or command-line parsing | REQ-0668 | `overlay::tests::overlay_last_proposal_for_a_path_wins` |
+//! | Proposed paths through symlinks remain inside the workspace. | configuration, project-model or command-line parsing | REQ-0668 | `overlay::tests::overlay_symlinks_cannot_escape_root` |
 //! | CLI and LSP agree on source codes and configured severity across views. | configuration, project-model or command-line parsing | REQ-3200 | `tests::cli_lsp_source_reporting_parity` |
 //! | One missing JDK reports once across modules and compilations. | configuration, project-model or command-line parsing | REQ-7514 | `tests::check_reports_one_missing_jdk_for_all_module_compilations` |
 //! | CLI collection and class-file diagnostics skip inference for capped files. | property over generated input | REQ-8742 | `tests::capped_file_collection_never_forces_inference` |
@@ -40,7 +43,9 @@ pub mod fmt;
 pub mod init;
 pub mod navigation;
 pub mod output;
+mod overlay;
 mod scope;
+pub use overlay::read_overlays;
 pub mod script;
 pub mod transaction;
 mod workspace_session;
@@ -317,6 +322,9 @@ fn load_diagnostics_config(
 /// Distinct from a clean run: a failed check analyzed nothing it can vouch for.
 #[derive(Debug, thiserror::Error)]
 pub enum CheckError {
+    /// A proposed source overlay could not be validated or read.
+    #[error(transparent)]
+    Overlay(#[from] std::io::Error),
     /// `.vlie.toml` or the project model could not be loaded.
     #[error(transparent)]
     Config(#[from] vlie_project::ConfigError),
@@ -1400,6 +1408,7 @@ impl WorkspaceSession {
                 work_before: &work_before,
                 checks_before: &checks_before,
                 fallback_sources: Vec::new(),
+                selected: None,
             },
         )
     }
@@ -1531,6 +1540,7 @@ impl WorkspaceSession {
                 work_before: &work_before,
                 checks_before: &checks_before,
                 fallback_sources,
+                selected: None,
             },
         )
     }
@@ -1547,6 +1557,7 @@ struct LoadedCheckContext<'a> {
     work_before: &'a [WorkCount],
     checks_before: &'a [u64],
     fallback_sources: Vec<(PathBuf, vlie_lsp::session::TextSource)>,
+    selected: Option<Vec<FileId>>,
 }
 
 fn run_loaded_check(
@@ -1563,6 +1574,7 @@ fn run_loaded_check(
         work_before,
         checks_before,
         fallback_sources,
+        selected,
     } = context;
     let CheckReporting { measure, format } = reporting;
     let Loaded {
@@ -1601,43 +1613,33 @@ fn run_loaded_check(
     let started = std::time::Instant::now();
     // Scoping happens here rather than at indexing: the whole workspace must be
     // interned for the opened file's imports to resolve at all.
-    let analyzed: Vec<FileId> = match scope {
-        CheckScope::WorkingSet => {
-            let mut set = in_working_set(db, project_dir, files_indexed);
-            // REQ-9760 strips every default-Error diagnostic on unbuilt
-            // catch-all files. Under `--min-severity error` with no rule
-            // promoted to Error, an unbuilt file can never emit a reported
-            // diagnostic or trigger `-Werror`, so skipping it avoids lowering
-            // and inferring platform-excluded trees (e.g. OpenJDK).
-            if config.min_severity(db) == Some(Severity::Error)
-                && !promotes_non_error_to_error(db, config)
-                && let Some(build) = db.default_build()
-            {
-                set.retain(|&id| build.builds(db, id));
-            }
-            set
+    let analyzed: Vec<FileId> = if let Some(selected) = selected {
+        selected
+    } else {
+        match scope {
+            CheckScope::WorkingSet => working_set_for_check(db, project_dir, files_indexed, config),
+            // A named file is analyzed whatever the working set, as an open file
+            // is in the server (REQ-9907).
+            CheckScope::File(wanted) => vfs
+                .lookup(wanted)
+                .map(|file| {
+                    vfs.ids_of(file)
+                        .into_iter()
+                        .filter(|id| files_indexed.contains(id))
+                        .collect()
+                })
+                .unwrap_or_default(),
+            // Added after the load, so the workspace store never records it.
+            CheckScope::Text(text) => vlie_workspace::add_text_file(
+                db,
+                vfs,
+                &text.path,
+                text.language,
+                Arc::clone(&text.content),
+            )
+            .into_iter()
+            .collect(),
         }
-        // A named file is analyzed whatever the working set, as an open file
-        // is in the server (REQ-9907).
-        CheckScope::File(wanted) => vfs
-            .lookup(wanted)
-            .map(|file| {
-                vfs.ids_of(file)
-                    .into_iter()
-                    .filter(|id| files_indexed.contains(id))
-                    .collect()
-            })
-            .unwrap_or_default(),
-        // Added after the load, so the workspace store never records it.
-        CheckScope::Text(text) => vlie_workspace::add_text_file(
-            db,
-            vfs,
-            &text.path,
-            text.language,
-            Arc::clone(&text.content),
-        )
-        .into_iter()
-        .collect(),
     };
     let costs = store.as_ref().and_then(|store| {
         vlie_analysis::StoreCosts::new(store.shared().clone())
@@ -1898,6 +1900,25 @@ fn in_working_set(db: &VlieDatabase, project_dir: &Path, files: &[FileId]) -> Ve
                 .is_some_and(|module| model.in_working_set(&module))
         })
         .collect()
+}
+
+/// Select the ordinary batch check's working set, including its severity shortcut.
+fn working_set_for_check(
+    db: &VlieDatabase,
+    project_dir: &Path,
+    files: &[FileId],
+    config: DiagnosticsConfig,
+) -> Vec<FileId> {
+    let mut set = in_working_set(db, project_dir, files);
+    // REQ-9760 strips every default-Error diagnostic on unbuilt catch-all
+    // files. Under an error floor with no promoted rule, they cannot report.
+    if config.min_severity(db) == Some(Severity::Error)
+        && !promotes_non_error_to_error(db, config)
+        && let Some(build) = db.default_build()
+    {
+        set.retain(|&id| build.builds(db, id));
+    }
+    set
 }
 
 /// Obtain disk provenance from the daemon that started a worker. Each watch

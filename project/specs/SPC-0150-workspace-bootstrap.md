@@ -99,6 +99,12 @@ thread, alongside synchronous convenience wrappers:
 | `bootstrap_workspace_interned` / `attach_sibling_workspace`             | Sync convenience      | Runs `prepare_sibling_attach` followed by `apply_prepared_attach` for cold interned bootstrap or delta sibling attach.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `refresh_sibling_base`                                                  | Incremental refresh   | Rebuilds a session's disk-only `SiblingBase` and `SessionRetention` after post-bootstrap disk updates without exposing open editor overlays to siblings.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 
+A proposed-text check (`vlie check --overlay`, SPC-0750) bootstraps a
+private workspace from disk and applies proposals through validated
+changes. A proposed source the layout does not admit joins the snapshot
+through `add_text_file`. The retained workspace and its compilation
+views remain available for other calls.
+
 `vlie check`, `vlie fmt`, and `vlie lsp` run this bootstrap pipeline
 when loading a workspace, populating the Salsa workspace with every
 recognized Java and Kotlin source file of the detected project

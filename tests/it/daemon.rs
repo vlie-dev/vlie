@@ -563,6 +563,62 @@ fn a_stdin_check_runs_through_the_daemon() {
     assert!(!stdout.contains("<stdin>"), "{stdout}");
 }
 
+/// REQ-0668 and REQ-0722: a proposed source is private to its call.
+#[test]
+fn overlay_check_is_isolated_and_matches_standalone() {
+    use std::io::Write as _;
+
+    let home = Home::new();
+    let project = tempfile::tempdir().unwrap();
+    let root = project.path();
+    std::fs::write(root.join("A.java"), "class A {}\n").unwrap();
+    assert!(check(home.vlie(), root).status.success());
+    let proposed = "class A { int n = \"bad\"; }";
+    std::fs::write(root.join("proposed.txt"), proposed).unwrap();
+    let args = ["check", "--quiet", "--no-sync", "--overlay", "A.java=-"];
+    let run = |mut command: Command| {
+        let mut child = command
+            .current_dir(root)
+            .args(args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(proposed.as_bytes())
+            .unwrap();
+        child.wait_with_output().unwrap()
+    };
+    let daemon = run(home.vlie());
+    let standalone = run(crate::vlie_command());
+    assert_eq!(daemon.status.code(), Some(1), "{daemon:?}");
+    assert_eq!(daemon.status, standalone.status);
+    assert_eq!(daemon.stdout, standalone.stdout);
+    let retained = home
+        .vlie()
+        .current_dir(root)
+        .args([
+            "check",
+            "--quiet",
+            "--no-sync",
+            "--overlay",
+            "A.java=proposed.txt",
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(retained.status, standalone.status);
+    assert_eq!(retained.stdout, standalone.stdout);
+    assert!(check(home.vlie(), root).status.success());
+    assert_eq!(
+        std::fs::read_to_string(root.join("A.java")).unwrap(),
+        "class A {}\n"
+    );
+}
+
 /// REQ-0760 and REQ-0766: independent roots stay warm and disk edits are
 /// visible on the next call, even when the requests arrive together.
 #[test]

@@ -2,7 +2,7 @@
 id: SPC-0830
 artifact: spec
 status: live
-revised: 2026-12-25
+revised: 2026-12-26
 states:
   [
     REQ-0774,
@@ -1051,7 +1051,9 @@ it records each body's and file's inference wall time, measured after
 the shared queries are warm, in the workspace store and orders the next
 run's bodies and files by it, falling back to HIR expression count and
 file size for content no run measured (`REQ-7418`, `REQ-8973`,
-`SPC-0130`, `SPC-0175`).
+`SPC-0130`, `SPC-0175`). A proposed-text check (`SPC-0750`) analyzes its
+private snapshot using the unpersisted cost estimates and does not
+record costs for proposed sources in the checkout store.
 
 `.github/workflows/release-build.yml` builds `--profile dist` with the
 passes below across eight release targets (`linux-x64-glibc`,

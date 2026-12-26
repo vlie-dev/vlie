@@ -11,6 +11,7 @@
 //! | Category | Requirement | Invariant | Test |
 //! | --- | --- | --- | --- |
 //! | command line | `REQ-0731` | `--quiet` and `--verbose` conflict across subcommands | `cli::tests::quiet_and_verbose_conflict_across_subcommand_boundaries` |
+//! | configuration, project-model or command-line parsing | `REQ-0735` | Proposed-text stdin is refused at a terminal or when named twice | `cli::tests::overlay_stdin_terminal_and_duplicate_input_are_usage_errors` |
 //! | a pure data structure or algorithm | `REQ-0762` | A call keeps paths and variables that aren't Unicode | `daemon::tests::a_call_keeps_bytes_that_are_not_unicode` |
 //! | a pure data structure or algorithm | `REQ-0775` | Request identifiers accept only bounded ASCII tokens | `daemon::tests::request_id_validates_ascii_tokens_and_length` |
 //! | concurrency or cancellation | `REQ-0761` | One process at a time holds the startup lock | `daemon::tests::the_startup_lock_admits_one_holder` |
