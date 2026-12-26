@@ -41,6 +41,7 @@ pub(crate) fn declaration_methods(builder: &mut MethodsBuilder) {
     ) -> starlark::Result<Value<'v>> {
         let limit = Limit::new(limit)?;
         this.run.enter("declaration.refs", eval)?;
+        this.ensure_fresh()?;
         let run = &this.run;
         let page = run.read(|db| {
             let references = this
@@ -141,6 +142,7 @@ pub(crate) fn declaration_methods(builder: &mut MethodsBuilder) {
         eval: &mut Evaluator<'v, '_, '_>,
     ) -> starlark::Result<Value<'v>> {
         this.run.enter("declaration.hover", eval)?;
+        this.ensure_fresh()?;
         let hover = this.run.read(|db| {
             // A name in a header has the hover of its own place.
             let place = this
@@ -184,6 +186,7 @@ fn types<'db>(
 
 impl DeclarationValue {
     pub(super) fn require_type(&self, call: &str) -> starlark::Result<()> {
+        self.ensure_fresh()?;
         let is_type = match self.key {
             // An annotation and an import name a type.
             Key::Part { .. } => self

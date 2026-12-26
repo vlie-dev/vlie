@@ -36,6 +36,8 @@ pub enum Verify {
     /// Also refuse additional syntax errors.
     #[default]
     ParseOk,
+    /// Also refuse new error-level diagnostics in touched and dependent files.
+    NoNewErrors,
 }
 
 impl std::str::FromStr for Verify {
@@ -45,7 +47,8 @@ impl std::str::FromStr for Verify {
         match value {
             "none" => Ok(Self::None),
             "parse_ok" | "parse-ok" => Ok(Self::ParseOk),
-            _ => Err("verify must be none or parse_ok"),
+            "no_new_errors" | "no-new-errors" => Ok(Self::NoNewErrors),
+            _ => Err("verify must be none, parse_ok or no_new_errors"),
         }
     }
 }

@@ -69,7 +69,7 @@ impl<'v> StarlarkValue<'v> for WorkspaceValue {
 
 /// The globs a script gives, matched against workspace paths. A `*` stays
 /// in its directory and `**` crosses them, as in a shell.
-fn globs<'a>(patterns: impl IntoIterator<Item = &'a str>) -> starlark::Result<GlobSet> {
+pub(crate) fn globs<'a>(patterns: impl IntoIterator<Item = &'a str>) -> starlark::Result<GlobSet> {
     let mut set = GlobSetBuilder::new();
     let invalid = |e: globset::Error| refuse(e.to_string());
     for pattern in patterns {
@@ -109,9 +109,13 @@ impl Selection {
     }
 }
 
-/// The workspace's files `globs` matches, in path order. A file several
-/// compilations read is listed once.
-fn files(run: &Run, db: &VlieDatabase, globs: &GlobSet) -> Vec<SourceFile> {
+/// The workspace's files `globs` matches (or all files when `globs` is `None`),
+/// in path order. A file several compilations read is listed once.
+pub(crate) fn matching_files(
+    run: &Run,
+    db: &VlieDatabase,
+    globs: Option<&GlobSet>,
+) -> Vec<SourceFile> {
     let ids = db
         .workspace()
         .map(|workspace| workspace.files(db).to_vec())
@@ -120,7 +124,7 @@ fn files(run: &Run, db: &VlieDatabase, globs: &GlobSet) -> Vec<SourceFile> {
         .into_iter()
         .filter(|&id| vlie_salsa::declaring_file(db, id) == id)
         .filter_map(|id| db.lookup_file(id))
-        .filter(|file| globs.is_match(run.shown_path(file.path(db))))
+        .filter(|file| globs.is_none_or(|globs| globs.is_match(run.shown_path(file.path(db)))))
         .filter(|&file| {
             run.selection
                 .as_ref()
@@ -129,6 +133,10 @@ fn files(run: &Run, db: &VlieDatabase, globs: &GlobSet) -> Vec<SourceFile> {
         .collect();
     found.sort_by(|a, b| a.path(db).cmp(b.path(db)));
     found
+}
+
+fn files(run: &Run, db: &VlieDatabase, globs: &GlobSet) -> Vec<SourceFile> {
+    matching_files(run, db, Some(globs))
 }
 
 /// Unpacks the proposed overlays passed to `workspace.diagnostics`. Each entry
@@ -371,6 +379,7 @@ pub(crate) fn globals(builder: &mut GlobalsBuilder) {
         let limit = Limit::new(limit)?;
         let run = &declaration.run;
         run.enter("rename_preview", eval)?;
+        declaration.ensure_fresh()?;
         let renamed = run.read(|db| {
             let edit = crate::edits::rename_declaration(db, declaration, new_name)?;
             let mut edits: Vec<(Place, String)> = Vec::new();

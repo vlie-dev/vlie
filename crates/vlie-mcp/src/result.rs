@@ -120,6 +120,17 @@ pub fn bound_evaluation(mut value: Value, limit: usize) -> Value {
             ));
         }
     }
+    if value.to_string().len() > limit {
+        while value.to_string().len() > limit
+            && value
+                .get_mut("tx")
+                .and_then(|tx| tx.get_mut("diagnostics_delta"))
+                .and_then(|delta| delta.get_mut("introduced"))
+                .and_then(Value::as_array_mut)
+                .and_then(Vec::pop)
+                .is_some()
+        {}
+    }
     if value.to_string().len() > limit
         && let Some(tx) = value["tx"].as_object_mut()
     {
@@ -385,5 +396,108 @@ mod tests {
             assert_eq!(result["stats"]["result_bytes"], 1002);
             assert!(answer.to_string().len() <= limit, "{answer}");
         }
+    }
+
+    #[test]
+    fn transaction_result_bounds_introduced_diagnostics_delta_under_limit() {
+        let introduced: Vec<Value> = (0..20)
+            .map(|i| {
+                json!({
+                    "file": format!("src/p/File{i}.java"),
+                    "range": {"start": {"line": i, "character": 0}, "end": {"line": i, "character": 5}},
+                    "severity": "error",
+                    "code": "J08001",
+                    "message": "incompatible types: String cannot be converted to int",
+                    "tags": [],
+                    "relatedInformation": [],
+                    "rule": null,
+                    "fixes": []
+                })
+            })
+            .collect();
+        let evaluation = json!({
+            "ok": false,
+            "result": null,
+            "tx": {
+                "status": "rolled_back",
+                "files_changed": 1,
+                "diff": "",
+                "diagnostics_delta": {"fixed": 1, "introduced": introduced},
+                "error": "transaction introduces 20 error-level diagnostics"
+            },
+            "truncated": false,
+            "stats": {"diff_bytes": 0}
+        });
+        let limit = 512;
+        let outcome = EvalOutcome::success(vec![EvalItem::Result("null\n".into())])
+            .with_evaluation(evaluation);
+        let bounded = bounded(outcome, limit, true);
+        let result = &bounded["structuredContent"];
+        assert_eq!(bounded["isError"], true, "{bounded}");
+        assert_eq!(result["tx"]["status"], "rolled_back", "{bounded}");
+        assert_eq!(result["tx"]["diagnostics_delta"]["fixed"], 1, "{bounded}");
+        assert_eq!(result["truncated"], true, "{bounded}");
+        assert!(
+            result["tx"]["diagnostics_delta"]["introduced"]
+                .as_array()
+                .unwrap()
+                .len()
+                < 20
+        );
+        assert!(bounded.to_string().len() <= limit, "{bounded}");
+    }
+
+    #[test]
+    fn bound_evaluation_drops_oversized_result_before_trimming_introduced_errors() {
+        let introduced = vec![
+            json!({
+                "file": "src/p/Use.java",
+                "range": {"start": {"line": 3, "character": 12}, "end": {"line": 3, "character": 29}},
+                "severity": "error",
+                "code": "J08001",
+                "message": "incompatible types: boolean cannot be converted to int",
+                "tags": [],
+                "relatedInformation": [],
+                "rule": null,
+                "fixes": []
+            }),
+            json!({
+                "file": "src/p/Use.java",
+                "range": {"start": {"line": 4, "character": 16}, "end": {"line": 4, "character": 34}},
+                "severity": "error",
+                "code": "J08001",
+                "message": "incompatible types: int cannot be converted to boolean",
+                "tags": [],
+                "relatedInformation": [],
+                "rule": null,
+                "fixes": []
+            }),
+        ];
+        let evaluation = json!({
+            "ok": false,
+            "result": "x".repeat(5_000),
+            "tx": {
+                "status": "rolled_back",
+                "files_changed": 1,
+                "diff": "",
+                "diagnostics_delta": {"fixed": 0, "introduced": introduced},
+                "error": "transaction introduces 2 error-level diagnostics"
+            },
+            "truncated": false,
+            "stats": {"diff_bytes": 0}
+        });
+        let bounded = bound_evaluation(evaluation, 4096);
+        assert!(bounded.to_string().len() <= 4096, "{bounded}");
+        assert_eq!(bounded["truncated"], true, "{bounded}");
+        assert!(bounded["result"].is_null(), "{bounded}");
+        assert_eq!(bounded["tx"]["status"], "rolled_back", "{bounded}");
+        assert_eq!(
+            bounded["tx"]["diagnostics_delta"]["introduced"]
+                .as_array()
+                .unwrap()
+                .len(),
+            2,
+            "{bounded}"
+        );
     }
 }

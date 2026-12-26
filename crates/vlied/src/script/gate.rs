@@ -10,7 +10,7 @@ use std::time::Instant;
 
 use vlie_common::evaluation::EvalMode;
 use vlie_salsa::VlieDatabase;
-use vlie_script::{Limits, RunOutput, Script, ScriptError, SemanticGate};
+use vlie_script::{DiagnosticsDelta, Limits, RunOutput, Script, ScriptError, SemanticGate};
 use vlie_service::transaction::RefactoringTransaction;
 use vlie_vfs::Vfs;
 
@@ -59,6 +59,35 @@ impl CheckSettings {
             .transpose()
             .map_err(|error| ScriptError::Raised(error.to_string()))?;
         Ok(Admitted { tx, prepared })
+    }
+
+    /// Computes the semantic diagnostic delta of staged edits `tx` for a
+    /// `verify = "no_new_errors"` evaluation on `workspace` (REQ-6221).
+    /// The workspace is as it was afterwards.
+    pub(crate) fn gate_delta(
+        &self,
+        workspace: Gated<'_>,
+        tx: &RefactoringTransaction,
+        (started, limits): (Instant, Limits),
+        cancelled: impl Fn() -> bool + Send + Sync,
+    ) -> Result<DiagnosticsDelta, ScriptError> {
+        let Gated {
+            db,
+            vfs,
+            layout,
+            config,
+        } = workspace;
+        SemanticGate {
+            root: &self.project_root,
+            vfs,
+            layout,
+            config: Some(config),
+            jobs: self.jobs,
+            deadline: Some((started, limits.deadline)),
+        }
+        .check_delta(db, tx, cancelled, |db, vfs, introduced| {
+            transaction::render_introduced_diagnostics(db, vfs, &self.project_root, introduced)
+        })
     }
 }
 

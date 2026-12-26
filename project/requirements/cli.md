@@ -92,7 +92,7 @@ how long and for whom each result may be cached.
 - tests: [tests/it/check_cli.rs, tests/it/daemon.rs,
   tests/it/lsp_process/overlays.rs, tests/it/daemon/address/mapped.rs,
   tests/it/script_surfaces.rs, crates/vlie-script/tests/it/answers.rs,
-  crates/vlied/src/overlay.rs]
+  crates/vlie-script/tests/it/edits.rs, crates/vlied/src/overlay.rs]
 
 An agent MUST be able to obtain, through both the CLI and MCP, the
 diagnostics a source file would produce for caller-supplied text without
@@ -1055,6 +1055,8 @@ JSON object per diagnostic carrying `partial_ast`, `enclosing_scope`,
   crates/vlie-lsp/src/session/actor.rs,
   crates/vlie-script/tests/it/edits.rs,
   crates/vlie-script/tests/it/limits.rs,
+  crates/vlie-script/tests/it/semantic.rs,
+  crates/vlie-mcp/src/result.rs,
   crates/vlie-mcp/tests/it/conformance.rs,
   crates/vlied/src/script/transaction.rs,
   crates/vlied/src/workspace_session/script/tests.rs,

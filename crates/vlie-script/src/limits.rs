@@ -18,6 +18,13 @@ pub(crate) const MAX_LOG_BYTES: usize = 1024 * 1024;
 /// however much work it does, so the host charges for it.
 pub(crate) const CALL_TICKS: u64 = 100;
 
+/// What rebuilding a per-call staged overlay snapshot costs against the tick
+/// budget. Re-snapshotting re-analyzes touched files and their dependents, so
+/// charging 100 times a plain host call stops a stage-and-read loop cleanly
+/// within the default 10,000,000-tick budget while leaving room for ordinary
+/// multi-step scripts.
+pub(crate) const RESNAPSHOT_TICKS: u64 = 10_000;
+
 /// The bounds of one run.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub struct Limits {

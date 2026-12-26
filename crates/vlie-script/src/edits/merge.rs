@@ -13,12 +13,22 @@ use vlie_service::transaction::{FileEdit, RefactoringTransaction, TextEdit, appl
 use super::Primitive;
 use crate::run::Run;
 
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub(super) enum MergeMode {
+    /// Mid-script preview for staged reads and `tx.check`: validates structural
+    /// invariants without refusing syntax errors or double-charging ticks.
+    Preview,
+    /// End-of-run validation honoring the configured `verify` mode.
+    Final,
+}
+
 pub(super) fn merge(
     run: &Run,
     db: &VlieDatabase,
     primitives: Vec<Primitive>,
     format: &FxHashSet<FileId>,
     organize: &FxHashSet<FileId>,
+    mode: MergeMode,
 ) -> Result<RefactoringTransaction, String> {
     let mut tx = RefactoringTransaction::new("Script transform");
     let mut provenance: FxHashMap<FileId, Vec<String>> = FxHashMap::default();
@@ -130,7 +140,9 @@ pub(super) fn merge(
         }
         tx.file_edits.retain(|edit| edit.file != id);
         if text != original.as_ref() {
-            run.charge_items(1 + text.len() as u64);
+            if mode == MergeMode::Final {
+                run.charge_items(1 + text.len() as u64);
+            }
             tx.edit(
                 db,
                 id,
@@ -145,9 +157,10 @@ pub(super) fn merge(
     tx.moves.sort_by_key(|(file, _)| path(*file));
     tx.deletes.sort_by_key(|id| path(*id));
     tx.creates.sort_by(|a, b| a.0.cmp(&b.0));
-    let syntax = run
-        .evaluation
-        .is_none_or(|(_, verify)| verify == vlie_common::evaluation::Verify::ParseOk);
+    let syntax = mode == MergeMode::Final
+        && run
+            .evaluation
+            .is_none_or(|(_, verify)| verify != vlie_common::evaluation::Verify::None);
     let tx = tx
         .validate_with_syntax(db, syntax)
         .map_err(|e| e.to_string())?;

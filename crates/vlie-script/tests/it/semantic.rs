@@ -222,7 +222,7 @@ fn semantic_gate_temporary_sources_restore_on_unwind() {
                     text: Arc::from("class Added {}"),
                 },
             ],
-            |db, created| {
+            |db, _, created| {
                 assert_eq!(
                     db.lookup_file(file).unwrap().content(db).as_ref(),
                     "class Changed {}"
@@ -382,4 +382,74 @@ fn semantic_gate_distinguishes_same_named_declarations_in_different_blocks() {
     );
     let error = validate(&mut db, &vfs, &tx).unwrap_err().to_string();
     assert!(error.contains("C.java"), "{error}");
+}
+
+#[test]
+fn semantic_gate_delta_counts_fixed_and_renders_introduced() {
+    let (mut db, vfs) = fixture(&[
+        (
+            "Pair.java",
+            "public class Pair { public int first = 1; public boolean second = true; }",
+        ),
+        (
+            "Use.java",
+            "class Use { int a = new Pair().first; boolean b = new Pair().second; }",
+        ),
+    ]);
+    let mut swap = RefactoringTransaction::new("swap names");
+    replace(&mut swap, &db, FileId::new(0), "first", "second");
+    replace(&mut swap, &db, FileId::new(0), "second", "first");
+    let gate = SemanticGate {
+        root: Path::new(ROOT),
+        vfs: &vfs,
+        layout: &SourceLayout::default(),
+        config: None,
+        jobs: Jobs::Serial,
+        deadline: None,
+    };
+    let delta = gate
+        .check_delta(
+            &mut db,
+            &swap,
+            || false,
+            |db, _, introduced| {
+                introduced
+                    .iter()
+                    .map(|(file, diag)| {
+                        serde_json::json!({
+                            "file": db.lookup_file(*file).unwrap().path(db),
+                            "code": diag.code(),
+                            "message": diag.message(),
+                        })
+                    })
+                    .collect()
+            },
+        )
+        .unwrap();
+    assert_eq!(delta.fixed, 0);
+    assert_eq!(delta.introduced.len(), 2, "{delta:?}");
+    assert!(
+        db.lookup_file(FileId::new(0))
+            .unwrap()
+            .content(&*db)
+            .contains("int first = 1;")
+    );
+
+    // Fixing a baseline error reports fixed = 1 and introduced = [].
+    let (mut db, vfs) = fixture(&[("Broken.java", "class Broken { int x = true; }")]);
+    let mut fix = RefactoringTransaction::new("fix type");
+    replace(&mut fix, &db, FileId::new(0), "true", "1");
+    let gate = SemanticGate {
+        root: Path::new(ROOT),
+        vfs: &vfs,
+        layout: &SourceLayout::default(),
+        config: None,
+        jobs: Jobs::Serial,
+        deadline: None,
+    };
+    let delta = gate
+        .check_delta(&mut db, &fix, || false, |_, _, _| Vec::new())
+        .unwrap();
+    assert_eq!(delta.fixed, 1);
+    assert!(delta.introduced.is_empty(), "{delta:?}");
 }

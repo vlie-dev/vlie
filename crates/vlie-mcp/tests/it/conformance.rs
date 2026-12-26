@@ -338,7 +338,7 @@ fn discovery_and_one_tool_in_both_revisions() {
         );
         assert_eq!(
             tool["inputSchema"]["properties"]["verify"]["enum"],
-            json!(["none", "parse_ok"])
+            json!(["none", "parse_ok", "no_new_errors"])
         );
         assert_eq!(
             reply(&output, 4)["result"]["resources"][0]["uri"],
@@ -386,11 +386,17 @@ fn call_state_and_progress_are_request_local() {
                 params(json!({"script":"same","verify":"parse_ok","max_steps":42})),
                 version,
             ),
+            request(
+                6,
+                "tools/call",
+                params(json!({"script":"same","verify":"no_new_errors","max_steps":42})),
+                version,
+            ),
         ]);
         let output = exchange(
             &Fixture::default(),
             frames(&input),
-            if version == MODERN { 6 } else { 7 },
+            if version == MODERN { 7 } else { 8 },
         );
         assert_eq!(reply(&output, 2)["result"], reply(&output, 3)["result"]);
         assert_eq!(
@@ -404,6 +410,10 @@ fn call_state_and_progress_are_request_local() {
         assert_eq!(
             reply(&output, 5)["result"]["content"][0]["text"],
             "selected|same|ParseOk|Some(42)"
+        );
+        assert_eq!(
+            reply(&output, 6)["result"]["content"][0]["text"],
+            "selected|same|NoNewErrors|Some(42)"
         );
         let notifications: Vec<_> = output
             .iter()

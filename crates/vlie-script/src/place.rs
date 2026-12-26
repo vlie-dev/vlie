@@ -29,6 +29,8 @@ pub(crate) struct Place {
     pub(crate) end_line: u32,
     pub(crate) end_column: u32,
     source: Option<(FileId, TextSize, TextSize)>,
+    /// Staging version of the snapshot that issued this location (`0` for base).
+    snapshot_version: u64,
 }
 
 /// The line and column of `offset` in `text`, counted from 1 in characters.
@@ -58,6 +60,7 @@ impl Place {
         );
         let file = vlie_salsa::declaring_file(db, file.file_id(db));
         place.source = Some((file, range.start(), range.end()));
+        place.snapshot_version = run.staged_version();
         place
     }
 
@@ -65,6 +68,11 @@ impl Place {
     pub(crate) fn source(&self) -> Option<(FileId, TextRange)> {
         let (file, start, end) = self.source?;
         Some((file, TextRange::new(start, end)))
+    }
+
+    /// Staging version of the snapshot that issued this location (`0` for base).
+    pub(crate) fn snapshot_version(&self) -> u64 {
+        self.snapshot_version
     }
 
     fn new(path: SmolStr, lines: &vlie_parser::LineIndex, text: &str, range: TextRange) -> Place {
@@ -77,6 +85,7 @@ impl Place {
             end_line,
             end_column,
             source: None,
+            snapshot_version: 0,
         }
     }
 
@@ -171,9 +180,18 @@ const POSITION: &str = "a location, a `(line, column)` pair counted from 1, or t
 
 impl Position {
     /// Reads the position `value` names in the file at `path`.
-    pub(crate) fn unpack(value: Value<'_>, path: &str) -> starlark::Result<Position> {
+    pub(crate) fn unpack(
+        value: Value<'_>,
+        path: &str,
+        staged_version: u64,
+    ) -> starlark::Result<Position> {
         if let Some(location) = value.downcast_ref::<LocationValue>() {
             let place = &location.0;
+            if place.source.is_some() && place.snapshot_version != staged_version {
+                return Err(refuse(
+                    "stale location handle: re-query after staging edits",
+                ));
+            }
             if place.path != path {
                 return Err(refuse(format!(
                     "the location is in {}, not in {path}",

@@ -388,3 +388,156 @@ fn navigation_disk_snapshot_does_not_retain_a_second_workspace() {
     }
     editor.has_applied(&root, &file, "class Unsaved884 {}");
 }
+
+/// REQ-0665, REQ-0668: a disk edit after a command-session snapshot is captured
+/// must not leak into reads after `tx` staging on another file.
+#[test]
+fn staged_reads_preserve_captured_snapshot_against_mid_run_disk_edits() {
+    use vlie_common::evaluation::{EvalMode, Verify};
+
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    std::fs::write(root.join("A.java"), "class A {}\n").unwrap();
+    std::fs::write(root.join("B.java"), "class OriginalB {}\n").unwrap();
+
+    let script = Script::text(
+        "mid_run_disk",
+        "tx.insert('A.java', 0, '// staged\\n')\n[d.name for d in ws.file('B.java').declarations()]",
+    )
+    .with_evaluation(EvalMode::DryRun, Verify::ParseOk);
+    let call = ScriptCall {
+        script: &script,
+        arguments: Arguments::Text(&[]),
+        ticks: None,
+        attached: Attached::Nothing,
+        cancelled: &AtomicBool::new(false),
+    };
+    let mut session = WorkspaceSession::retained();
+    let output = session
+        .run_script(&root, &[], call, &mut |_| {}, &mut |_| {
+            std::fs::write(root.join("B.java"), "class ModifiedOnDisk {}\n").unwrap();
+        })
+        .unwrap();
+    assert_eq!(output.result.unwrap().text, r#"["OriginalB"]"#);
+}
+
+/// REQ-0665, REQ-0668: staging an edit to `A.java` in an attached-editor run
+/// keeps the editor's unsaved buffer for `B.java` visible in subsequent reads.
+#[test]
+fn editor_staged_reads_preserve_unsaved_buffers() {
+    use vlie_common::evaluation::{EvalMode, Verify};
+
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let file_a = root.join("A.java");
+    let file_b = root.join("B.java");
+    std::fs::write(&file_a, "class A {}\n").unwrap();
+    std::fs::write(&file_b, "class DiskB {}\n").unwrap();
+
+    let mut editor = Editor::open(&[&root]);
+    editor.edit(&file_b, "class UnsavedB {}\n");
+    editor.has_applied(&root, &file_b, "class UnsavedB {}\n");
+
+    let script = Script::text(
+        "editor_unsaved",
+        "tx.insert('A.java', 0, '// staged\\n')\n[d.name for d in ws.file('B.java').declarations()]",
+    )
+    .with_evaluation(EvalMode::DryRun, Verify::ParseOk);
+    let call = ScriptCall {
+        script: &script,
+        arguments: Arguments::Text(&[]),
+        ticks: None,
+        attached: Attached::Nothing,
+        cancelled: &AtomicBool::new(false),
+    };
+    let run = run_script_with_editor(
+        &editor.endpoint,
+        &root,
+        TextSource::Overlay,
+        call,
+        &mut |_| {},
+        &mut |_| {},
+    )
+    .unwrap();
+    assert_eq!(run.output.result.unwrap().text, r#"["UnsavedB"]"#);
+    editor.has_applied(&root, &file_b, "class UnsavedB {}\n");
+}
+
+/// REQ-6221: `verify = "no_new_errors"` in an attached-editor run evaluates
+/// deletes against a private copy rebuilt from the captured editor revision,
+/// preserving base `FileId`s and leaving the editor's database untouched.
+#[test]
+fn editor_no_new_errors_delete_uses_captured_file_ids_without_mutating_editor() {
+    use vlie_common::evaluation::{EvalMode, Verify};
+
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let src_p = root.join("src/p");
+    std::fs::create_dir_all(&src_p).unwrap();
+    std::fs::create_dir_all(root.join(".vlie")).unwrap();
+    let model = json!({"version": 2, "modules": [{
+        "id": ":app", "path": ".",
+        "source_roots": [{"path": "src", "kind": "source", "language": "java"}],
+        "dependencies": []
+    }]});
+    std::fs::write(root.join(".vlie/project.json"), model.to_string()).unwrap();
+    let file_a = src_p.join("A.java");
+    let file_b = src_p.join("B.java");
+    std::fs::write(&file_a, "package p;\nclass A { B b; }\n").unwrap();
+    std::fs::write(&file_b, "package p;\nclass B {}\n").unwrap();
+
+    let mut editor = Editor::open(&[&root]);
+    editor.edit(&file_b, "package p;\nclass B { int x; }\n");
+    editor.has_applied(&root, &file_b, "package p;\nclass B { int x; }\n");
+
+    let eval_delete = |target: &str| {
+        let script = Script::text("del", format!("tx.delete_file('{target}')"))
+            .with_evaluation(EvalMode::DryRun, Verify::NoNewErrors);
+        let call = ScriptCall {
+            script: &script,
+            arguments: Arguments::Text(&[]),
+            ticks: None,
+            attached: Attached::Nothing,
+            cancelled: &AtomicBool::new(false),
+        };
+        run_script_with_editor(
+            &editor.endpoint,
+            &root,
+            TextSource::Overlay,
+            call,
+            &mut |_| {},
+            &mut |_| {},
+        )
+        .unwrap()
+    };
+
+    // Deleting src/p/B.java breaks src/p/A.java and must roll back with J06007.
+    let del_b = eval_delete("src/p/B.java");
+    let res_b = del_b.output.result.unwrap();
+    let report_b = res_b.transaction_report.expect("transaction report");
+    assert_eq!(report_b.status, "rolled_back", "{report_b:?}");
+    let delta_b = report_b.diagnostics_delta.expect("diagnostics delta");
+    assert!(
+        delta_b
+            .introduced
+            .iter()
+            .any(|d| d["file"] == "src/p/A.java" && d["code"] == "J06007"),
+        "{delta_b:?}"
+    );
+
+    // Deleting src/p/A.java introduces no errors and must pass as dry_run.
+    let del_a = eval_delete("src/p/A.java");
+    let report_a = del_a
+        .output
+        .result
+        .unwrap()
+        .transaction_report
+        .expect("transaction report");
+    assert_eq!(report_a.status, "dry_run");
+    let delta_a = report_a.diagnostics_delta.expect("diagnostics delta");
+    assert!(delta_a.introduced.is_empty(), "{delta_a:?}");
+
+    // The editor's database still holds both files untouched.
+    editor.has_applied(&root, &file_b, "package p;\nclass B { int x; }\n");
+    editor.has_applied(&root, &file_a, "package p;\nclass A { B b; }\n");
+}
