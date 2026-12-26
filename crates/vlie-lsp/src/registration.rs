@@ -19,6 +19,7 @@
 use gen_lsp_types::{Registration, RegistrationParams, RegistrationRequest, ServerCapabilities};
 use serde_json::{Value, json};
 use vlie_salsa::AvailabilityLevel;
+use vlie_service::fixes::FixRegistry;
 
 use crate::capabilities::CapabilityFilter;
 use crate::server::ServerState;
@@ -34,8 +35,9 @@ pub struct Feature {
     pub level: AvailabilityLevel,
     /// The `ServerCapabilities` property that advertises it.
     pub provider: &'static str,
-    /// Its options, without a document selector, or `null` for none.
-    pub options: fn() -> Value,
+    /// Its options, without a document selector, or `null` for none, as the
+    /// session's fix registry shapes them.
+    pub options: fn(FixRegistry) -> Value,
     /// Whether it answers on documents, so its registration selects the
     /// Java and Kotlin ones.
     pub documents: bool,
@@ -43,16 +45,16 @@ pub struct Feature {
 
 impl Feature {
     /// The value its provider property takes in an `initialize` result.
-    pub fn advertised(&self) -> Value {
-        match (self.options)() {
+    pub fn advertised(&self, fixes: FixRegistry) -> Value {
+        match (self.options)(fixes) {
             Value::Null => Value::Bool(true),
             options => options,
         }
     }
 
     /// The options of its dynamic registration.
-    pub fn register_options(&self) -> Value {
-        let mut options = match (self.options)() {
+    pub fn register_options(&self, fixes: FixRegistry) -> Value {
+        let mut options = match (self.options)(fixes) {
             Value::Object(options) => options,
             _ => serde_json::Map::new(),
         };
@@ -73,7 +75,7 @@ pub fn document_selector() -> Value {
 }
 
 /// No options beyond the provider being on.
-fn none() -> Value {
+fn none(_: FixRegistry) -> Value {
     Value::Null
 }
 
@@ -160,7 +162,7 @@ pub fn features() -> Vec<Feature> {
             "selectionRangeProvider",
         ),
         Feature {
-            options: || json!({"resolveProvider": true}),
+            options: |_| json!({"resolveProvider": true}),
             ..document(
                 "textDocument/documentLink",
                 &["textDocument", "documentLink"],
@@ -177,7 +179,7 @@ pub fn features() -> Vec<Feature> {
             "documentFormattingProvider",
         ),
         Feature {
-            options: || json!({"rangesSupport": true}),
+            options: |_| json!({"rangesSupport": true}),
             ..document(
                 "textDocument/rangeFormatting",
                 &["textDocument", "rangeFormatting"],
@@ -188,7 +190,7 @@ pub fn features() -> Vec<Feature> {
         // Indentation reads only the syntax tree's brackets and formatter
         // layout (`REQ-9860`, `REQ-9972`).
         Feature {
-            options: || json!({"firstTriggerCharacter": "\n", "moreTriggerCharacter": ["}"]}),
+            options: |_| json!({"firstTriggerCharacter": "\n", "moreTriggerCharacter": ["}"]}),
             ..document(
                 "textDocument/onTypeFormatting",
                 &["textDocument", "onTypeFormatting"],
@@ -233,7 +235,7 @@ pub fn features() -> Vec<Feature> {
         // The first parse supplies lexical tokens. Later levels refresh them
         // with declarations and resolved references.
         Feature {
-            options: crate::semantic::options,
+            options: |_| crate::semantic::options(),
             ..document(
                 "textDocument/semanticTokens",
                 &["textDocument", "semanticTokens"],
@@ -243,7 +245,7 @@ pub fn features() -> Vec<Feature> {
         },
         // The types and callees a hint shows come from inference.
         Feature {
-            options: || json!({"resolveProvider": true}),
+            options: |_| json!({"resolveProvider": true}),
             ..document(
                 "textDocument/inlayHint",
                 &["textDocument", "inlayHint"],
@@ -253,7 +255,7 @@ pub fn features() -> Vec<Feature> {
         },
         // A count is a search over the analyzed workspace.
         Feature {
-            options: || json!({"resolveProvider": true}),
+            options: |_| json!({"resolveProvider": true}),
             ..document(
                 "textDocument/codeLens",
                 &["textDocument", "codeLens"],
@@ -284,7 +286,7 @@ pub fn features() -> Vec<Feature> {
         ),
         // A receiver's members and the expected type come from inference.
         Feature {
-            options: || json!({"triggerCharacters": [".", ":", "@"], "resolveProvider": true}),
+            options: |_| json!({"triggerCharacters": [".", ":", "@"], "resolveProvider": true}),
             ..document(
                 "textDocument/completion",
                 &["textDocument", "completion"],
@@ -294,7 +296,7 @@ pub fn features() -> Vec<Feature> {
         },
         // It edits every reference, which needs the workspace analyzed.
         Feature {
-            options: || json!({"prepareProvider": true}),
+            options: |_| json!({"prepareProvider": true}),
             ..document(
                 "textDocument/rename",
                 &["textDocument", "rename"],
@@ -310,7 +312,7 @@ pub fn features() -> Vec<Feature> {
             "hoverProvider",
         ),
         Feature {
-            options: || json!({"triggerCharacters": ["(", ","], "retriggerCharacters": [","]}),
+            options: |_| json!({"triggerCharacters": ["(", ","], "retriggerCharacters": [","]}),
             ..document(
                 "textDocument/signatureHelp",
                 &["textDocument", "signatureHelp"],
@@ -378,7 +380,7 @@ pub fn features() -> Vec<Feature> {
             )
         },
         Feature {
-            options: || {
+            options: |_| {
                 json!({
                     "identifier": "vlie",
                     "interFileDependencies": true,
@@ -407,13 +409,21 @@ fn dynamic(filter: &CapabilityFilter, feature: &Feature) -> bool {
 pub struct Registrations {
     /// Features waiting for their level, by index into [`features`].
     pending: Vec<usize>,
+    /// The fix registry the session serves.
+    fixes: FixRegistry,
 }
 
 impl Registrations {
     /// Advertise in `capabilities` every feature the client doesn't
     /// register dynamically, and keep the rest for their level.
-    pub fn initialize(&mut self, filter: &CapabilityFilter, capabilities: &mut ServerCapabilities) {
+    pub fn initialize(
+        &mut self,
+        fixes: FixRegistry,
+        filter: &CapabilityFilter,
+        capabilities: &mut ServerCapabilities,
+    ) {
         self.pending.clear();
+        self.fixes = fixes;
         let Ok(Value::Object(mut advertised)) = serde_json::to_value(&*capabilities) else {
             return;
         };
@@ -421,7 +431,7 @@ impl Registrations {
             if feature.level > AvailabilityLevel::Lexical && dynamic(filter, feature) {
                 self.pending.push(index);
             } else {
-                advertised.insert(feature.provider.to_owned(), feature.advertised());
+                advertised.insert(feature.provider.to_owned(), feature.advertised(fixes));
             }
         }
         match serde_json::from_value(Value::Object(advertised)) {
@@ -433,6 +443,7 @@ impl Registrations {
     /// The registrations due at `level`, which leave the pending list.
     pub fn due(&mut self, level: AvailabilityLevel) -> Vec<Registration> {
         let features = features();
+        let fixes = self.fixes;
         let mut due = Vec::new();
         self.pending.retain(|&index| {
             let feature = &features[index];
@@ -442,7 +453,7 @@ impl Registrations {
             due.push(Registration {
                 id: format!("vlie:{}", feature.method),
                 method: feature.method.to_owned(),
-                register_options: Some(feature.register_options()),
+                register_options: Some(feature.register_options(fixes)),
             });
             false
         });
@@ -494,6 +505,7 @@ mod tests {
         let mut registrations = Registrations::default();
         let mut capabilities = ServerCapabilities::default();
         registrations.initialize(
+            FixRegistry::default(),
             &filter(json!({"textDocument": {
                 "hover": {"dynamicRegistration": true},
                 "signatureHelp": {"dynamicRegistration": true},
@@ -527,7 +539,11 @@ mod tests {
     fn a_static_client_gets_every_capability_at_initialize() {
         let mut registrations = Registrations::default();
         let mut capabilities = ServerCapabilities::default();
-        registrations.initialize(&filter(json!({})), &mut capabilities);
+        registrations.initialize(
+            FixRegistry::default(),
+            &filter(json!({})),
+            &mut capabilities,
+        );
         let advertised = serde_json::to_value(&capabilities).unwrap();
         for feature in features() {
             assert!(
@@ -549,12 +565,12 @@ mod tests {
     #[test]
     fn a_feature_advertises_and_registers_the_same_options() {
         for feature in features() {
-            let mut registered = feature.register_options();
+            let mut registered = feature.register_options(FixRegistry::default());
             let selector = registered
                 .as_object_mut()
                 .and_then(|options| options.remove("documentSelector"));
             assert_eq!(selector.is_some(), feature.documents, "{}", feature.method);
-            match feature.advertised() {
+            match feature.advertised(FixRegistry::default()) {
                 Value::Bool(true) => assert_eq!(registered, json!({}), "{}", feature.method),
                 advertised => assert_eq!(registered, advertised, "{}", feature.method),
             }
@@ -565,6 +581,7 @@ mod tests {
     fn parsed_documents_enable_hover_and_signature_help() {
         let mut registrations = Registrations::default();
         registrations.initialize(
+            FixRegistry::default(),
             &filter(json!({"textDocument": {
                 "hover": {"dynamicRegistration": true},
                 "signatureHelp": {"dynamicRegistration": true}
@@ -586,6 +603,7 @@ mod tests {
         let mut registrations = Registrations::default();
         let mut capabilities = ServerCapabilities::default();
         registrations.initialize(
+            FixRegistry::default(),
             &filter(json!({"textDocument": {"diagnostic": {"dynamicRegistration": true}}})),
             &mut capabilities,
         );

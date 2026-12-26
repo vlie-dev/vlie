@@ -134,6 +134,7 @@ Editor-specific commands belong to each editor integration under
 | `vlie.openBuildFile`       | `[documentUri?]`             | Finds the folder's Gradle/Maven build file and opens it via `window/showDocument` (or fails with `RequestFailed`)                                                                                                                                                                                                    |
 | `vlie.explainActionKind`   | `[codeActionKind]`           | Displays the kind's explanation via `window/showMessage` (`Info`), or returns `InvalidParams` if unsupported                                                                                                                                                                                                         |
 | `vlie.applyCodeAction`     | `[ResolveData]`              | Recomputes the validated edit on the current document and sends `workspace/applyEdit` (`REQ-9941`)                                                                                                                                                                                                                   |
+| `vlie.refactorWithOptions` | `[ResolveData]`              | Asks for the action's options, computes the edit on the current document and sends `workspace/applyEdit` (`SPC-0370`)                                                                                                                                                                                                |
 | `vlie.completion.accepted` | `[SymbolId]`                 | Records the symbol in the session recency list (`SPC-0300`) and returns `null`; a missing or malformed argument is refused with `InvalidParams`.                                                                                                                                                                     |
 
 The main-loop handler for `RestartRequested` calls `ServerState::reload`
@@ -168,6 +169,7 @@ The main-loop handler for `RestartRequested` calls `ServerState::reload`
 | `codeLens/resolve` with invalid/missing `data` | Returns the incoming `CodeLens` unchanged                                                                                   |
 | Unknown command name                           | `-32602 InvalidParams` (`REQ-9870`)                                                                                         |
 | `vlie.applyCodeAction` on a stale/missing fix  | `-32801 ContentModified` (or `-32602 InvalidParams` if document is gone)                                                    |
+| `vlie.refactorWithOptions` with a bad answer   | `-32803 RequestFailed` with the reason and no edit (`SPC-0370`)                                                             |
 | Client rejects `workspace/applyEdit`           | User notified via `window/showMessage` (`Error`) with `failureReason` (`REQ-9871`)                                          |
 
 The

@@ -29,8 +29,10 @@ use crate::library::{
     LibraryDocument, extracted_document_path, extracted_root, library_document_at,
 };
 
+mod placeholder;
 mod splice;
 mod validation;
+pub use placeholder::Placeholder;
 pub use splice::{Layout, Splice};
 pub(crate) use validation::FileValidator;
 
@@ -78,6 +80,8 @@ pub struct RefactoringTransaction {
     /// The files to move, each with its new file name in the same
     /// directory, as a class rename moves its file.
     pub moves: Vec<(FileId, String)>,
+    /// The parts of the new text that hold an option's value.
+    pub placeholders: Vec<Placeholder>,
 }
 
 /// Why a transaction can't be sent.
@@ -100,6 +104,13 @@ pub enum TransactionError {
     BreaksSyntax(FileId),
     /// A target is malformed, collides, or would create invalid source.
     InvalidTarget(String),
+    /// The answer to a refactoring's option is missing or unsuitable.
+    InvalidOption {
+        /// The option's key.
+        key: SmolStr,
+        /// Why the answer was refused.
+        reason: String,
+    },
 }
 
 impl std::fmt::Display for TransactionError {
@@ -107,6 +118,9 @@ impl std::fmt::Display for TransactionError {
         match self {
             TransactionError::MissingFile(_) => f.write_str("a file the edit needs is gone"),
             TransactionError::InvalidTarget(path) => write!(f, "invalid edit target {path}"),
+            TransactionError::InvalidOption { key, reason } => {
+                write!(f, "option '{key}': {reason}")
+            }
             TransactionError::Overlap { .. } => f.write_str("the edit's changes overlap"),
             TransactionError::StaleContent(_) => {
                 f.write_str("a file changed since the edit was computed")
@@ -338,6 +352,7 @@ impl RefactoringTransaction {
             }
             source.validate(&mut file_edit.edits)?;
         }
+        self.validate_placeholders()?;
         for &file in &self.deletes {
             if db.lookup_file(file).is_none() {
                 return Err(TransactionError::MissingFile(file));

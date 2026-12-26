@@ -45,6 +45,7 @@ use crate::workspace::EditorSettings;
 mod indexing;
 mod membership;
 mod project_config;
+mod reload;
 mod scan_hold;
 mod teardown;
 
@@ -246,6 +247,8 @@ pub struct ServerState {
     pub(crate) client: Client,
     /// The workspace folders, in the order the client gave them.
     pub(crate) roots: Vec<PathBuf>,
+    /// The providers code actions come from.
+    pub(crate) fixes: vlie_service::fixes::FixRegistry,
     /// Daemon endpoint publishing workspace folder attachments.
     pub(crate) session_endpoint: Option<Arc<crate::session::SessionEndpoint>>,
     /// Whether the client accepted the file watchers' registration, so the
@@ -340,6 +343,7 @@ impl ServerState {
             workspace: WorkspaceData::default(),
             connection_id: NEXT_CONNECTION.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             connection_roots: None,
+            fixes: Default::default(),
             _log: log,
             client,
             roots: Vec::new(),
@@ -382,6 +386,12 @@ impl ServerState {
     /// Configure an explicit workspace index cache base before indexing.
     pub fn set_workspace_cache_dir(&mut self, cache: PathBuf) {
         self.workspace_cache_dir = cache;
+    }
+
+    /// Offer and compute code actions with `fixes` instead of the built-in
+    /// providers.
+    pub fn set_fix_registry(&mut self, fixes: vlie_service::fixes::FixRegistry) {
+        self.fixes = fixes;
     }
 
     /// Configure the directory used for per-user trust lookups.
@@ -586,7 +596,7 @@ impl ServerState {
         // Every feature above `Lexical` is advertised here or registered at
         // its level, as the client's dynamic registration decides (ADR-0432).
         self.registrations
-            .initialize(self.client.filter(), &mut capabilities);
+            .initialize(self.fixes, self.client.filter(), &mut capabilities);
 
         Ok(InitializeResult {
             capabilities,
@@ -635,65 +645,6 @@ impl ServerState {
         for file in open {
             delivery::document_changed(self, file);
         }
-    }
-
-    /// Replace the database with a fresh index of the workspace, keeping the
-    /// open documents, after the project model changed.
-    pub(crate) fn reload(&mut self) {
-        // The fresh file table gives the files new ids, so a request that
-        // named a file by its old id answers `ContentModified` (REQ-9817)
-        // rather than run again on whichever file has that id now.
-        self.internal_change();
-        self.supersede_indexing();
-        self.refresh.forget_declarations();
-        self.workspace.watch.invalidate();
-        self.workspace.membership.forget();
-        let documents: Vec<_> = self
-            .workspace
-            .vfs
-            .all_files()
-            .filter(|&file| self.workspace.vfs.has_overlay(file))
-            .map(|file| (self.workspace.vfs.file_path(file).to_path_buf(), file))
-            .collect();
-        let mut texts: Vec<(PathBuf, Arc<str>)> = Vec::with_capacity(documents.len());
-        for (path, file) in documents {
-            if let Some(text) = self.overlay_text(file) {
-                texts.push((path, text));
-            }
-        }
-        // Replacing the database leaves the old revision readable by its
-        // snapshots, so it is cancelled before the files get new ids, and
-        // no run goes on with work that names a file by its old id.
-        self.before_db_mutation(Update::Reload);
-        self.workspace.db.trigger_cancellation();
-        self.workspace.rebuilds.reloaded();
-        self.workspace.db = VlieDatabase::new();
-        self.workspace.vfs = Vfs::new();
-        self.workspace.project_configs.clear();
-        let mut renumbered = Vec::with_capacity(texts.len());
-        for (path, text) in texts {
-            let language = language_of(&path);
-            let file = self
-                .workspace
-                .vfs
-                .intern_file(&path, file_language(language));
-            self.workspace.vfs.set_overlay(file, text.to_string());
-            if let Some(entry) = self.open.get_mut(&path) {
-                renumbered.push((entry.file, file));
-                entry.file = file;
-            }
-        }
-        delivery::renumber(self, &renumbered);
-        if self
-            .workspace
-            .vfs
-            .all_files()
-            .any(|file| self.workspace.vfs.has_overlay(file))
-        {
-            self.reapply_open_documents();
-            self.open_files_parsed();
-        }
-        window::start_progress(self, "Indexing", Index);
     }
 }
 
@@ -787,6 +738,7 @@ pub fn register(router: &mut Router<ServerState>) {
     crate::colors::register(router);
     crate::lenses::register(router);
     crate::commands::register(router);
+    crate::refactor_options::register(router);
     crate::semantic::register(router);
     crate::rename::register(router);
     crate::formatting::register(router);

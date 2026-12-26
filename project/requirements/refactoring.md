@@ -376,7 +376,9 @@ VFS; it returns a `WorkspaceEdit` that the client applies.
 - verification: behavioural
 - tests: [crates/vlie-service/tests/sweep.rs,
   crates/vlie-service/src/rename/tests.rs,
-  crates/vlie-lsp/tests/it/session.rs]
+  crates/vlie-lsp/tests/it/session.rs,
+  crates/vlie-service/src/fixes/options_tests.rs,
+  crates/vlie-service/src/transaction/placeholder.rs]
 
 A refactoring MUST detect conflicts before it computes any edit.
 

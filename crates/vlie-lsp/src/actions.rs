@@ -26,15 +26,20 @@ use gen_lsp_types::{
 use rowan::TextRange;
 use rustc_hash::FxHashMap;
 use serde_json::{Value, json};
+use smol_str::SmolStr;
 use vlie_common::Diagnostic;
 use vlie_salsa::{SourceFile, VlieDatabase};
-use vlie_service::fixes::{ActionAnchor, ActionKind, CodeAction as OfferedAction, FixData};
+use vlie_service::fixes::{
+    ActionAnchor, ActionKind, CodeAction as OfferedAction, FixData, FixRegistry, Listing,
+};
 use vlie_service::formatting::{FormatOptions, ImportLayout};
 
+use crate::bridge::Client;
 use crate::diagnostics::{FileReport, Shown};
 use crate::edits::EditContext;
 use crate::executor::{available, on_document};
 use crate::formatting::FormatRequest;
+use crate::refactor_options::REFACTOR_WITH_OPTIONS;
 use crate::resolve::{ResolveData, ResolveItem};
 use crate::router::Router;
 use crate::server::ServerState;
@@ -89,8 +94,9 @@ fn explanation(kind: ActionKind) -> &'static str {
 
 /// The explanation of the kind named `name`, or `None` for a kind the
 /// server doesn't offer.
-pub fn explain(name: &str) -> Option<&'static str> {
-    vlie_service::fixes::offered_kinds()
+pub fn explain(fixes: FixRegistry, name: &str) -> Option<&'static str> {
+    fixes
+        .offered_kinds()
         .into_iter()
         .find(|kind| kind_name(*kind) == name)
         .map(explanation)
@@ -98,8 +104,8 @@ pub fn explain(name: &str) -> Option<&'static str> {
 
 /// The `codeActionProvider` options: the kinds, resolve, and a
 /// documentation entry per kind whose command explains it (REQ-9876).
-pub fn options() -> Value {
-    let offered = vlie_service::fixes::offered_kinds();
+pub fn options(fixes: FixRegistry) -> Value {
+    let offered = fixes.offered_kinds();
     let kinds: Vec<&str> = offered.iter().copied().map(kind_name).collect();
     let documentation: Vec<Value> = offered
         .into_iter()
@@ -191,62 +197,71 @@ pub fn apply(
         .boxed();
     };
     let title = title.clone();
-    let Some(computed) = resolve_edit::<ExecuteCommandRequest>(state, data) else {
+    let Some(computed) = resolve_edit::<ExecuteCommandRequest>(state, data, Vec::new()) else {
         return std::future::ready(Ok(Value::Null)).boxed();
     };
     let marks_refactorings = state.client.filter().negotiated().edit_metadata;
     let client = state.client.clone();
-    async move {
-        let ActionEdit { edit, refactoring } = computed.await?;
-        let applied = client
-            .request::<ApplyWorkspaceEditRequest>(ApplyWorkspaceEditParams {
-                label: Some(title.clone()),
-                edit,
-                metadata: edit_metadata(refactoring, marks_refactorings),
-            })
-            .await
-            .map_err(|e| {
-                ResponseError::new(
-                    ErrorCode::REQUEST_FAILED,
-                    format!("the editor didn't answer the edit: {e}"),
-                )
-            })?;
-        if !applied.applied {
-            let reason = applied
-                .failure_reason
-                .map_or_else(String::new, |reason| format!(": {reason}"));
-            let _ = client.notify::<ShowMessageNotification>(ShowMessageParams {
-                kind: MessageType::Error,
-                message: format!("{title} didn't complete; the editor rejected its edit{reason}"),
-            });
-        }
-        Ok(Value::Null)
+    async move { send_edit(&client, title, computed.await?, marks_refactorings).await }.boxed()
+}
+
+/// Send the edit of the action titled `title` with `workspace/applyEdit`,
+/// and tell the user when the client rejects it (REQ-9871).
+pub(crate) async fn send_edit(
+    client: &Client,
+    title: String,
+    ActionEdit { edit, refactoring }: ActionEdit,
+    marks_refactorings: bool,
+) -> Result<Value, ResponseError> {
+    let applied = client
+        .request::<ApplyWorkspaceEditRequest>(ApplyWorkspaceEditParams {
+            label: Some(title.clone()),
+            edit,
+            metadata: edit_metadata(refactoring, marks_refactorings),
+        })
+        .await
+        .map_err(|e| {
+            ResponseError::new(
+                ErrorCode::REQUEST_FAILED,
+                format!("the editor didn't answer the edit: {e}"),
+            )
+        })?;
+    if !applied.applied {
+        let reason = applied
+            .failure_reason
+            .map_or_else(String::new, |reason| format!(": {reason}"));
+        let _ = client.notify::<ShowMessageNotification>(ShowMessageParams {
+            kind: MessageType::Error,
+            message: format!("{title} didn't complete; the editor rejected its edit{reason}"),
+        });
     }
-    .boxed()
+    Ok(Value::Null)
 }
 
 #[derive(Clone)]
-struct ActionEdit {
+pub(crate) struct ActionEdit {
     edit: WorkspaceEdit,
     refactoring: bool,
 }
 
 /// A cached action can arrive before semantic analysis is ready. Only a
 /// runnable request can interpret a missing document as invalid input.
-fn resolve_edit<R: Request>(
+pub(crate) fn resolve_edit<R: Request>(
     state: &mut ServerState,
     data: ResolveData,
+    placeholders: Vec<SmolStr>,
 ) -> Option<impl Future<Output = Result<ActionEdit, ResponseError>> + Send + 'static + use<R>> {
     if !available::<R>(state) {
         return None;
     }
     let uri = data.document();
-    let cx = EditContext::of(state);
+    let cx = EditContext::of(state).with_placeholders(placeholders);
     let shown = Shown::of(state, &uri);
     let format = FormatRequest::new(state, &uri, None);
+    let fixes = state.fixes;
     let computed = on_document::<R, _, _>(state, &uri, None, move |db, document, _| {
         let file = document.workspace()?;
-        let Some(fix) = current_fix(db, file, &data, || shown.report(db), &|| {
+        let Some(fix) = current_fix(fixes, db, file, &data, || shown.report(db), &|| {
             format.options().imports
         }) else {
             return Some(Err(ResponseError::new(
@@ -255,7 +270,7 @@ fn resolve_edit<R: Request>(
             )));
         };
         Some(
-            workspace_edit(db, file, &fix, &format.options(), &cx).and_then(|edit| {
+            workspace_edit(fixes, db, file, &fix, &format.options(), &cx).and_then(|edit| {
                 let edit = serde_json::from_value(edit).map_err(|error| {
                     ResponseError::new(
                         ErrorCode::INTERNAL_ERROR,
@@ -280,22 +295,22 @@ fn resolve_edit<R: Request>(
 /// (ADR-0454), its text laid out by `options`, as the client's
 /// `WorkspaceEdit`.
 fn workspace_edit(
+    fixes: FixRegistry,
     db: &VlieDatabase,
     file: SourceFile,
     fix: &FixData,
     options: &FormatOptions,
     cx: &EditContext,
 ) -> Result<Value, ResponseError> {
-    let transaction =
-        vlie_service::fixes::compute_fix(db, file, fix, options).map_err(|error| {
-            let code = match error {
-                vlie_service::transaction::TransactionError::StaleContent(_) => {
-                    ErrorCode::CONTENT_MODIFIED
-                }
-                _ => ErrorCode::REQUEST_FAILED,
-            };
-            ResponseError::new(code, error)
-        })?;
+    let transaction = fixes.compute_fix(db, file, fix, options).map_err(|error| {
+        let code = match error {
+            vlie_service::transaction::TransactionError::StaleContent(_) => {
+                ErrorCode::CONTENT_MODIFIED
+            }
+            _ => ErrorCode::REQUEST_FAILED,
+        };
+        ResponseError::new(code, error)
+    })?;
     let edit = crate::edits::to_workspace_edit(db, &transaction, cx)?;
     serde_json::to_value(edit).map_err(|e| ResponseError::new(ErrorCode::INTERNAL_ERROR, e))
 }
@@ -356,7 +371,8 @@ fn permitted_actions(
 
 /// Re-offer only the anchored quick fix or whole-file action. A declaration
 /// rewrite carries a symbol that its provider resolves on the current text.
-fn current_fix(
+pub(crate) fn current_fix(
+    fixes: FixRegistry,
     db: &VlieDatabase,
     file: SourceFile,
     data: &ResolveData,
@@ -382,14 +398,16 @@ fn current_fix(
         ActionKind::OrganizeImports | ActionKind::FixAll => &[],
         _ => return None,
     };
-    let actions = vlie_service::fixes::code_actions(
+    let actions = fixes.code_actions(
         db,
         file,
-        None,
-        diagnostics,
-        all,
-        &|kind| kind == fix.kind(),
-        layout,
+        &Listing {
+            range: None,
+            diagnostics,
+            shown: all,
+            wanted: &|kind| kind == fix.kind(),
+            layout,
+        },
     );
     permitted_actions(&report, actions)
         .find(|action| &action.title == title)
@@ -415,6 +433,8 @@ pub fn register(router: &mut Router<ServerState>) {
         let cx = EditContext::of(state);
         let shown = Shown::of(state, &uri);
         let format = FormatRequest::new(state, &uri, None);
+        let fixes = state.fixes;
+        let applies_edits = state.client.filter().negotiated().apply_edit;
         on_document::<CodeActionRequest, _, _>(
             state,
             &params.text_document.uri,
@@ -439,14 +459,16 @@ pub fn register(router: &mut Router<ServerState>) {
                 // Only an eager edit and the organize-imports offer need the
                 // file's format settings.
                 let options = std::cell::LazyCell::new(|| format.options());
-                let actions = vlie_service::fixes::code_actions(
+                let actions = fixes.code_actions(
                     db,
                     file,
-                    Some(requested),
-                    &diagnostics,
-                    &report.sources,
-                    &wanted,
-                    &|| options.imports,
+                    &Listing {
+                        range: Some(requested),
+                        diagnostics: &diagnostics,
+                        shown: &report.sources,
+                        wanted: &wanted,
+                        layout: &|| options.imports,
+                    },
                 );
                 let actions = permitted_actions(&report, actions)
                     .filter_map(|action| {
@@ -475,7 +497,22 @@ pub fn register(router: &mut Router<ServerState>) {
                         if let Some((diagnostic, _)) = trigger {
                             value["diagnostics"] = json!([diagnostic]);
                         }
+                        // An action that needs answers computes its edit
+                        // only once the user gave them, and sends it itself.
+                        let asks = !fixes.options(db, file, &action.data).is_empty();
+                        if asks {
+                            if !applies_edits {
+                                return None;
+                            }
+                            value.as_object_mut()?.remove("data");
+                            value["command"] = json!({
+                                "title": action.title,
+                                "command": REFACTOR_WITH_OPTIONS,
+                                "arguments": [data],
+                            });
+                        }
                         match delivery {
+                            _ if asks => {}
                             Delivery::Resolve => {}
                             Delivery::Command => {
                                 value["command"] = json!({
@@ -488,7 +525,8 @@ pub fn register(router: &mut Router<ServerState>) {
                             // offered.
                             Delivery::Eager => {
                                 let edit =
-                                    workspace_edit(db, file, &action.data, &options, &cx).ok()?;
+                                    workspace_edit(fixes, db, file, &action.data, &options, &cx)
+                                        .ok()?;
                                 value["edit"] = serde_json::to_value(edit).ok()?;
                             }
                         }
@@ -504,7 +542,7 @@ pub fn register(router: &mut Router<ServerState>) {
 
     router.request::<CodeActionResolveRequest, _>(|state, mut action| {
         let resolved = ResolveData::from_value(action.data.as_ref())
-            .and_then(|data| resolve_edit::<CodeActionResolveRequest>(state, data));
+            .and_then(|data| resolve_edit::<CodeActionResolveRequest>(state, data, Vec::new()));
         async move {
             if let Some(resolved) = resolved {
                 action.edit = Some(resolved.await?.edit);
@@ -585,11 +623,26 @@ mod tests {
                     },
                 );
                 assert_eq!(
-                    current_fix(db.db(), file, &data, || report.clone(), &layout),
+                    current_fix(
+                        FixRegistry::default(),
+                        db.db(),
+                        file,
+                        &data,
+                        || report.clone(),
+                        &layout
+                    ),
                     Some(action.data.clone())
                 );
                 assert!(
-                    current_fix(db.db(), file, &data, || partial.clone(), &layout).is_none(),
+                    current_fix(
+                        FixRegistry::default(),
+                        db.db(),
+                        file,
+                        &data,
+                        || partial.clone(),
+                        &layout
+                    )
+                    .is_none(),
                     "{} from {offered_text:?}",
                     action.title
                 );

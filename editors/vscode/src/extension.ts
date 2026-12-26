@@ -21,6 +21,7 @@ import { closedHandler, missingServerMessage, releaseUrl } from "./messages.ts";
 import { protocolUri } from "./library.ts";
 import { retireClient } from "./restart.ts";
 import { executeCommandMiddleware } from "./references.ts";
+import { declareInput, INPUT_REQUEST, inputBox, type InputParams } from "./input.ts";
 import { locateServer, serverEnv } from "./server.ts";
 import {
   SYNC_STATUS,
@@ -317,6 +318,16 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       clientOptions,
     );
     client = created;
+    created.registerFeature({
+      fillClientCapabilities: declareInput,
+      initialize() {},
+      getState: () => ({ kind: "static" }),
+      clear() {},
+    });
+    created.onRequest(
+      INPUT_REQUEST,
+      async (params: InputParams) => (await vscode.window.showInputBox(inputBox(params))) ?? null,
+    );
     created.onRequest(ShowMessageRequest.type, async (params) => {
       const answer = await answerMessageRequest(params);
       if (

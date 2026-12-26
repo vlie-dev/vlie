@@ -194,6 +194,7 @@ fn editor_protocol_rejects_malformed_or_mismatched_probes() {
     }
     for key in [
         "requests",
+        "serverRequests",
         "notifications",
         "commands",
         "settings",

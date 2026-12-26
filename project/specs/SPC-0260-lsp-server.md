@@ -394,7 +394,9 @@ At `initialize`, the server negotiates position encoding
 `textDocumentContent` (`vlie-lib`, when supported), `experimental.vlie`
 (SPC-0880, REQ-3681).
 
-The `experimental.vlie` object declares `protocol: 4`, `requests` and
+The `experimental.vlie` object declares `protocol: 5`, `requests`,
+`serverRequests` (`vlie/inputRequest`, which the server sends to a
+client that declares `experimental.vlieInputRequest`) and
 `notifications` by method name, `commands` from the execute-command
 registry, `settings` as fully qualified dotted keys from the settings
 registry, `initializationOptions` as `jobs`, `telemetry`, and `trusted`,

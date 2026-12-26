@@ -36,6 +36,7 @@ const coc = vi.hoisted(() => {
       start: ReturnType<typeof vi.fn>;
       sendNotification: ReturnType<typeof vi.fn>;
       requests: Map<string, (params: unknown) => unknown>;
+      features: { fillClientCapabilities(capabilities: object): void }[];
       started: boolean;
       initializeResult: { serverInfo?: { version: string } };
     }[],
@@ -55,6 +56,8 @@ const coc = vi.hoisted(() => {
     serverProtocol: 2,
     remote: undefined as string | undefined,
     information: [] as string[],
+    input: "",
+    asked: [] as unknown[][],
   };
   return state;
 });
@@ -63,7 +66,11 @@ vi.mock("coc.nvim", () => {
   class LanguageClient {
     id: string;
     started = false;
-    private readonly features: { initialize(): void; dispose(): void }[] = [];
+    features: {
+      fillClientCapabilities(capabilities: object): void;
+      initialize(): void;
+      dispose(): void;
+    }[] = [];
     stop = vi.fn(() => {
       this.started = false;
       this.features.forEach((feature) => feature.dispose());
@@ -75,7 +82,7 @@ vi.mock("coc.nvim", () => {
     });
     sendNotification = vi.fn();
     requests = new Map<string, (params: unknown) => unknown>();
-    registerFeature(feature: { initialize(): void; dispose(): void }) {
+    registerFeature(feature: (typeof this.features)[number]) {
       this.features.push(feature);
     }
     connect() {
@@ -147,6 +154,10 @@ vi.mock("coc.nvim", () => {
       },
       showWarningMessage: (message: string) => coc.warnings.push(message),
       showInformationMessage: (message: string) => coc.information.push(message),
+      requestInput: (...args: unknown[]) => {
+        coc.asked.push(args);
+        return Promise.resolve(coc.input);
+      },
     },
     workspace: {
       document: Promise.resolve({ uri: "file:///w/A.java" }),
@@ -213,6 +224,22 @@ describe("activation", () => {
 
   describe("with a server", () => {
     const stub = resolve(import.meta.dirname, "fixtures/stub-vlie.sh");
+
+    it("declares and answers the input request of a refactoring", async () => {
+      coc.setting = stub;
+      await activate(context() as never);
+      const client = coc.clients[0]!;
+      const capabilities = { experimental: { other: true } };
+      client.features[0]!.fillClientCapabilities(capabilities);
+      expect(capabilities.experimental).toEqual({ other: true, vlieInputRequest: true });
+      const request = client.requests.get("vlie/inputRequest")!;
+      const params = { title: "Change", key: "name", label: "New name", default: "Old" };
+      coc.input = "Fresh";
+      expect(await request(params)).toBe("Fresh");
+      expect(coc.asked.at(-1)).toEqual(["Change: New name", "Old"]);
+      coc.input = "";
+      expect(await request(params)).toBeNull();
+    });
 
     it("opens the log for Show Log and returns the selected failure action", async () => {
       coc.setting = stub;

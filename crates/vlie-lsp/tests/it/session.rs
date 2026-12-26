@@ -19,6 +19,7 @@ use vlie_def::persist::{StoreEntry, present_masks};
 mod changes;
 mod diagnostics;
 mod middleware;
+mod refactor_options;
 
 /// How long any one wait for the server lasts before the test fails, naming
 /// what it waited for: long enough for a machine under heavy load, short
@@ -333,6 +334,14 @@ pub(crate) fn start() -> (TestClient, tokio::task::JoinHandle<i32>) {
 pub(crate) fn start_with_trust_dir(
     trust_dir: Option<std::path::PathBuf>,
 ) -> (TestClient, tokio::task::JoinHandle<i32>) {
+    start_configured(trust_dir, |_| {})
+}
+
+/// [`start_with_trust_dir`] on a server `configure` changes first.
+pub(crate) fn start_configured(
+    trust_dir: Option<std::path::PathBuf>,
+    configure: impl FnOnce(&mut vlie_lsp::server::ServerState) + Send + 'static,
+) -> (TestClient, tokio::task::JoinHandle<i32>) {
     let cache = crate::workspace_cache_dir();
     let (client, server) = tokio::io::duplex(1 << 20);
     let (server_read, server_write) = tokio::io::split(server);
@@ -352,6 +361,7 @@ pub(crate) fn start_with_trust_dir(
                         crate::attach_daemon_session(state);
                         state.set_workspace_cache_dir(cache);
                         state.set_trust_config_dir(trust_dir);
+                        configure(state);
                     },
                 ))
                 .unwrap()
@@ -7088,6 +7098,7 @@ async fn commands_run_from_one_registry() {
             "vlie.openBuildFile",
             "vlie.explainActionKind",
             "vlie.applyCodeAction",
+            "vlie.refactorWithOptions",
             "vlie.completion.accepted"
         ])
     );
@@ -7336,6 +7347,7 @@ async fn debug_requests_show_the_trees_and_the_metrics() {
             .iter()
             .all(|key| properties.contains_key(key.as_str().unwrap()))
     );
+    assert_eq!(protocol["serverRequests"], json!(["vlie/inputRequest"]));
     assert_eq!(
         protocol["initializationOptions"],
         json!(["jobs", "telemetry", "trusted"])

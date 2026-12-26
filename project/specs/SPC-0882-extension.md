@@ -125,7 +125,7 @@ TypeScript 7.0.
   `vlie.server.env` passes arbitrary string entries through unchecked
   because `SPC-0880`, not the extension, owns which variables the server
   reads.
-- **Protocol check:** `src/protocol.ts` declares protocol range 2–2 and
+- **Protocol check:** `src/protocol.ts` declares protocol range 2–5 and
   reads the custom feature lists. A skipped incompatible candidate
   produces one warning per session. A local initialize incompatibility
   retries the bundled pair in auto mode; an incompatible remote
@@ -253,6 +253,10 @@ TypeScript 7.0.
   `["Sync", "Not now"]` fixed in `SPC-0880` and guarded by the untrusted
   integration test against title drift) are answered with `null` and
   show one Restricted Mode notice per session (REQ-0912, REQ-0913).
+- **Refactoring input:** `src/input.ts` declares
+  `experimental.vlieInputRequest` and answers `vlie/inputRequest` with
+  an input box that starts with the default and stays open when it loses
+  focus; a dismissed box answers `null` (`SPC-0370`).
 - **Granting trust:** When `onDidGrantWorkspaceTrust` fires
   (`src/extension.ts`), the extension stops and restarts the server
   whenever the server started in an untrusted session

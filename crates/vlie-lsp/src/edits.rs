@@ -15,9 +15,11 @@
 use async_lsp::{ErrorCode, ResponseError};
 use gen_lsp_types::{
     CreateFile, DeleteFile, DocumentChange, Edit, OptionalVersionedTextDocumentIdentifier,
-    RenameFile, TextDocumentEdit, TextDocumentIdentifier, TextEdit, Uri, WorkspaceEdit,
+    RenameFile, SnippetTextEdit, StringValue, TextDocumentEdit, TextDocumentIdentifier, TextEdit,
+    Uri, WorkspaceEdit,
 };
 use rustc_hash::FxHashMap;
+use smol_str::SmolStr;
 use vlie_common::FileId;
 use vlie_salsa::VlieDatabase;
 use vlie_service::transaction::{FileEdit, RefactoringTransaction};
@@ -33,6 +35,8 @@ use crate::uri;
 pub struct EditContext {
     document_changes: bool,
     negotiated: crate::capabilities::Negotiated,
+    /// The options whose values the edit leaves as snippet placeholders.
+    placeholders: Vec<SmolStr>,
     versions: FxHashMap<FileId, i32>,
     uris: UriMapper,
     encoding: Encoding,
@@ -45,10 +49,18 @@ impl EditContext {
         EditContext {
             document_changes: negotiated.document_changes,
             negotiated,
+            placeholders: Vec::new(),
             versions: state.open.values().map(|d| (d.file, d.version)).collect(),
             uris: state.uri_mapper(),
             encoding: state.encoding,
         }
+    }
+
+    /// Leave the values of the options `keys` as snippet placeholders, for
+    /// a client that takes snippet edits.
+    pub(crate) fn with_placeholders(mut self, keys: Vec<SmolStr>) -> Self {
+        self.placeholders = keys;
+        self
     }
 
     fn takes(&self, operation: &str) -> bool {
@@ -75,6 +87,68 @@ pub(crate) fn text_edits(
             new_text: edit.new_text.to_string(),
         })
         .collect())
+}
+
+/// `sent`, the LSP form of `edit`, as a snippet edit when it holds a value
+/// the client is to leave selected for the user.
+fn client_edit(
+    transaction: &RefactoringTransaction,
+    file: FileId,
+    edit: &vlie_service::transaction::TextEdit,
+    sent: TextEdit,
+    cx: &EditContext,
+) -> Edit {
+    let mut marks: Vec<_> = transaction
+        .placeholders
+        .iter()
+        .filter(|mark| mark.file == file && mark.edit == edit.range)
+        .filter_map(|mark| {
+            let stop = cx.placeholders.iter().position(|key| *key == mark.option)?;
+            Some((std::ops::Range::<usize>::from(mark.span), stop + 1))
+        })
+        .collect();
+    if marks.is_empty() || !cx.negotiated.snippet_edits {
+        return Edit::TextEdit(sent);
+    }
+    // Validation refused overlapping marks, so in this order each one starts
+    // at or after the end of the one before it.
+    marks.sort_by_key(|(span, _)| (span.start, span.end));
+    let mut snippet = String::new();
+    let mut written = 0;
+    for (span, stop) in marks {
+        let (Some(before), Some(value)) = (
+            edit.new_text.get(written..span.start),
+            edit.new_text.get(span.clone()),
+        ) else {
+            continue;
+        };
+        escape_snippet(&mut snippet, before);
+        snippet.push_str("${");
+        snippet.push_str(&stop.to_string());
+        snippet.push(':');
+        escape_snippet(&mut snippet, value);
+        snippet.push('}');
+        written = span.end;
+    }
+    escape_snippet(
+        &mut snippet,
+        edit.new_text.get(written..).unwrap_or_default(),
+    );
+    Edit::SnippetTextEdit(SnippetTextEdit {
+        range: sent.range,
+        snippet: StringValue { value: snippet },
+        annotation_id: None,
+    })
+}
+
+/// Append `text` to `snippet` so that it stands for itself.
+fn escape_snippet(snippet: &mut String, text: &str) {
+    for c in text.chars() {
+        if matches!(c, '$' | '}' | '\\') {
+            snippet.push('\\');
+        }
+        snippet.push(c);
+    }
 }
 
 /// `transaction`, which [`RefactoringTransaction::validate`] accepted, as
@@ -161,7 +235,12 @@ fn workspace_edit(
                     version: cx.versions.get(&file_edit.file).copied(),
                     text_document_identifier: TextDocumentIdentifier { uri },
                 },
-                edits: edits.into_iter().map(Edit::TextEdit).collect(),
+                edits: file_edit
+                    .edits
+                    .iter()
+                    .zip(edits)
+                    .map(|(edit, sent)| client_edit(transaction, file_edit.file, edit, sent, cx))
+                    .collect(),
             }));
         }
     }

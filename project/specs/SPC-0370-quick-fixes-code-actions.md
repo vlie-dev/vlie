@@ -56,8 +56,9 @@ states:
 This specification defines the code-action and quick-fix engine: the
 `FixProvider` registry in `vlie-service`, the shared `ImportBlock` model
 for Java and Kotlin import edits, built-in quick fixes and source
-actions, and LSP `textDocument/codeAction`, `codeAction/resolve`, and
-fallback command delivery.
+actions, the options a refactoring declares, and LSP
+`textDocument/codeAction`, `codeAction/resolve`, fallback command
+delivery and `vlie.refactorWithOptions`.
 
 Transaction validation and `WorkspaceEdit` encoding are specified in
 `SPC-0350`. Symbol rename is specified in `SPC-0360`.
@@ -100,6 +101,7 @@ pub enum FixData {
  AddImport { fqn: SmolStr },
  QualifyName { fqn: SmolStr, start: u32, end: u32 },
  AddOverride { method: SymbolId },
+ Refactoring { action: SmolStr, kind: ActionKind, start: u32, end: u32, options: Answers },
  RemoveImport { start: u32, end: u32 },
  ReplaceText { start: u32, end: u32, text: SmolStr, import: Option<SmolStr> },
  OrganizeImports { remove: Vec<(u32, u32)> },
@@ -134,11 +136,30 @@ pub trait FixProvider: Sync {
  layout: &dyn Fn() -> ImportLayout) -> Vec<(String, FixData)>;
  fn offer_range(&self, db: &dyn Db, file: SourceFile, range: TextRange)
  -> Vec<(String, FixData)>;
+ fn options(&self, db: &dyn Db, file: SourceFile, data: &FixData)
+ -> Vec<RefactoringOption>;
  fn compute(&self, registry: &[&dyn FixProvider], db: &dyn Db, file: SourceFile, data: &FixData, options: &FormatOptions)
  -> Option<Result<RefactoringTransaction, TransactionError>>;
 }
 
-pub fn offered_kinds() -> Vec<ActionKind>;
+pub type Answers = BTreeMap<SmolStr, SmolStr>;
+
+pub struct RefactoringOption {
+ pub key: SmolStr,
+ pub label: String,
+ pub kind: OptionKind,
+ pub default: Option<SmolStr>,
+}
+
+pub enum OptionKind { Text, Choice(Vec<SmolStr>), TypeName, PackageName, ClassName }
+
+pub fn check_identifier(key: &str, value: &str, language: Language)
+ -> Result<(), TransactionError>;
+
+pub struct FixRegistry; // Default: PROVIDERS
+// FixRegistry::{new(providers), code_actions(db, file, &Listing), options(db, file, data),
+//               compute_fix(db, file, data, options), offered_kinds()}
+
 pub fn code_actions(
  db: &dyn Db,
  file: SourceFile,
@@ -233,6 +254,45 @@ Collection in `code_actions`:
   individual validation as needed. Files with existing parse errors
   validate fixes individually. Each accepted quick fix contains only its
   own transaction's edits.
+
+### Refactoring options
+
+A refactoring that needs a value from the user declares it with
+`FixProvider::options`, which returns one `RefactoringOption` per value:
+a stable `key`, the `label` to ask with, its `kind` and an optional
+`default`. Data a provider didn't offer, and an action that needs no
+value, give an empty list. The editor server and every other caller read
+this one list, through `FixRegistry::options`.
+
+The answers travel in the data, as `FixData::Refactoring`'s `options`
+map, which `FixData::set_answers` fills. `FixData::answers` is `None`
+for a variant that takes no options. Before `compute` runs,
+`compute_fix` completes the answers with the defaults and checks them,
+refusing with `TransactionError::InvalidOption { key, reason }`
+(`REQ-1440`):
+
+- an answer whose key no option declares;
+- an option with neither an answer nor a default;
+- a `Choice` answer outside its values;
+- a `TypeName` that, apart from surrounding whitespace, isn't exactly
+  one type of the file's language, or that names a class or annotation
+  that doesn't resolve from the top level of the file. `void` and a
+  wildcard outside type arguments are no type. Java primitives need no
+  resolution, and a type parameter or a nested class named without its
+  outer class doesn't resolve;
+- a `PackageName` that is no package of the workspace or classpath,
+  apart from the empty default package;
+- a `ClassName` that is no class resolving from the top level of the
+  file, by simple or qualified name.
+
+A `Text` answer is the provider's to check before it builds any edit,
+such as with `check_identifier` for a new name. `compute` marks where a
+value stands in the new text with `RefactoringTransaction::placeholder`
+(`SPC-0350`).
+
+`FixRegistry` is the set of providers a caller lists and computes with.
+Its default holds `PROVIDERS`, and `ServerState::set_fix_registry` gives
+a language server session another set.
 
 ### Fix identifiers
 
@@ -446,11 +506,11 @@ flowchart LR
 ```
 
 - **Server capabilities (`actions::options`)**: Advertises
-  `codeActionKinds` derived from `offered_kinds` (`quickfix`,
-  `source.organizeImports`, `source.fixAll`, `refactor.rewrite`),
-  `resolveProvider: true`, and LSP 3.18 `documentation` entries invoking
-  `vlie.explainActionKind` (registered in
-  `crates/vlie-lsp/src/commands.rs`, `REQ-9876`).
+  `codeActionKinds` derived from the session registry's `offered_kinds`
+  (by default `quickfix`, `source.organizeImports`, `source.fixAll`,
+  `refactor.rewrite`), `resolveProvider: true`, and LSP 3.18
+  `documentation` entries invoking `vlie.explainActionKind` (registered
+  in `crates/vlie-lsp/src/commands.rs`, `REQ-9876`).
 - **Diagnostics source and filtering**:
 - Library documents return an empty action list.
 - Uses server-side `Shown::report(db)` (`file_diagnostics`) rather than
@@ -512,6 +572,41 @@ flowchart LR
   title. A rewrite revalidates the method symbol. Neither carries a
   diagnostic anchor.
 
+### Actions with options (`crates/vlie-lsp/src/refactor_options.rs`)
+
+An action whose data declares options is listed with no `edit` and no
+`data`, and with the command `vlie.refactorWithOptions` and the action's
+`ResolveData` as its argument, whatever the client's delivery tier. A
+client without `workspace.applyEdit` isn't offered it. Running the
+command reads the options on the current text, then asks for each in
+order:
+
+- a `Choice` with `window/showMessageRequest`, whose actions are the
+  values, the default first;
+- any other kind with the request `vlie/inputRequest`, when the client
+  declares `experimental.vlieInputRequest: true`. Its parameters are
+  `{ title, key, label, kind, default? }`, where `title` is the action's
+  and `kind` is `text`, `typeName`, `packageName` or `className`. The
+  result is the string the user entered, or `null` for a dismissed
+  input.
+
+A dismissed question ends the command with `null` and no edit. A client
+without the capability gets each non-choice option's default. If one of
+them has no default, the server asks nothing, shows an error message
+that names the option, and returns `null`. After the answers, the server
+computes the edit on the current text, so a document that changed
+meanwhile answers `ContentModified`, and an unsuitable answer answers
+`RequestFailed` with the reason. It sends the edit with
+`workspace/applyEdit`, marked `isRefactoring: true` where the client
+reads edit metadata (`REQ-9872`). A rejected edit is reported as for
+`vlie.applyCodeAction`.
+
+A value the server took from a default without asking is sent as a
+`SnippetTextEdit` tab stop `${n:default}`, one number per option, when
+the client declares `workspaceEdit.snippetEditSupport` and
+`documentChanges`; otherwise the default is plain text. A value the user
+entered is always plain text.
+
 ### Verification contract
 
 The apply-and-reanalyze harness in the `vlie-service` tests
@@ -558,6 +653,8 @@ that creates, deletes or moves a file.
 | `codeAction/resolve` receives unrecognized `data`                                                                                           | Returns the `CodeAction` unchanged                                                                           |
 | Incomplete report for an import-removing action, missing or changed target, ambiguous diagnostic group, or `TransactionError::StaleContent` | Resolve and command delivery return `ContentModified` (-32801). Eager delivery omits the action.             |
 | Target document is closed/missing during resolve or `vlie.applyCodeAction`                                                                  | Fails with `ErrorCode::INVALID_PARAMS`                                                                       |
+| An answer to an option is missing or unsuitable                                                                                             | `vlie.refactorWithOptions` fails with `ErrorCode::REQUEST_FAILED` and sends no edit                          |
+| A client can't ask for an option that has no default                                                                                        | `vlie.refactorWithOptions` shows an error message and returns `null`                                         |
 | `compute_fix` fails other validation                                                                                                        | Fails with `ErrorCode::REQUEST_FAILED` (or omits the action in `Delivery::Eager`)                            |
 | Client rejects `workspace/applyEdit` from `vlie.applyCodeAction`                                                                            | Sends `window/showMessage` (`MessageType::Error`) naming the action and failure reason (`REQ-9871`)          |
 

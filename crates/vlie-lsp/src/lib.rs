@@ -78,6 +78,7 @@ pub mod position;
 pub mod priority;
 pub mod protocol;
 pub mod recency;
+pub mod refactor_options;
 pub mod refresh;
 pub mod registration;
 pub mod rename;

@@ -14,6 +14,7 @@ from pathlib import Path
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import tomllib
 import unittest
@@ -65,6 +66,7 @@ class Specs(unittest.TestCase):
             for kind in ("CONFIG", "DATA", "STATE", "CACHE"):
                 env[f"XDG_{kind}_HOME"] = str(work / kind.lower())
             env["VLIE_NO_DAEMON"] = "1"
+            env["VLIE_TEST_PYTHON"] = sys.executable
             if home := java_home():
                 env["JAVA_HOME"] = home
             if binary:
@@ -82,6 +84,9 @@ class Specs(unittest.TestCase):
 
     def test_units(self):
         self.spec("unit", needs_server=False)
+
+    def test_input(self):
+        self.spec("input", needs_server=False)
 
     def test_client(self):
         self.spec("client")

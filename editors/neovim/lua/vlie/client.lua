@@ -48,6 +48,15 @@ local function show_message_request(err, params, ctx)
   return vim.lsp.handlers['window/showMessageRequest'](err, params, ctx)
 end
 
+-- A refactoring asks for one value; `null` says the user dismissed it.
+local function input_request(_, params)
+  return vim.fn.input({
+    prompt = ('%s: %s: '):format(params.title, params.label),
+    default = params.default or '',
+    cancelreturn = vim.NIL,
+  })
+end
+
 local function configuration(err, params, ctx)
   local answers = vim.lsp.handlers['workspace/configuration'](err, params, ctx)
   local client = vim.lsp.get_client_by_id(ctx.client_id)
@@ -70,6 +79,7 @@ local function handlers()
   return {
     ['window/showMessageRequest'] = show_message_request,
     ['workspace/configuration'] = configuration,
+    ['vlie/inputRequest'] = input_request,
     ['$/progress'] = function(err, params, ctx)
       require('vlie.progress').update(ctx.client_id, params)
       return vim.lsp.handlers['$/progress'](err, params, ctx)
@@ -187,6 +197,9 @@ local function before_init(params, client_config)
     settings.vlie = require('vlie.settings').sanitize(settings).vlie
   end
   local capabilities = params.capabilities
+  -- The `vlie/inputRequest` handler answers a refactoring's questions.
+  capabilities.experimental = vim.tbl_extend('force', capabilities.experimental or {},
+    { vlieInputRequest = true })
   -- The server sends `vlie-lib:` documents to a client that can fetch them.
   capabilities.workspace = capabilities.workspace or {}
   capabilities.workspace.textDocumentContent = { dynamicRegistration = false }

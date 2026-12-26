@@ -123,6 +123,13 @@ reason its step was skipped, the release page, and the
   `telemetry` and `trusted` (`REQ-0756`) there. Without it the server
   decides trust from the user's trust list (`SPC-0160`).
 
+## Refactoring input
+
+Zed's extension API can't answer a custom server request, so the client
+declares no `experimental.vlieInputRequest`. The server then uses each
+option's default and refuses a refactoring with an option that has none
+(`SPC-0370`).
+
 ## Format on save, sync and library documents
 
 - **Format on save**: the extension adds no formatter. Zed formats

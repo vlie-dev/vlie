@@ -168,6 +168,7 @@ pub(crate) fn editor_protocol() -> Option<serde_json::Value> {
     }
     for key in [
         "requests",
+        "serverRequests",
         "notifications",
         "commands",
         "settings",

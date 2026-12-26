@@ -1,0 +1,271 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! The set of fix providers a caller offers and computes actions with, and
+//! the listing over it (SPC-0370).
+
+use rowan::TextRange;
+use vlie_common::Diagnostic;
+use vlie_salsa::{Db, SourceFile};
+
+use super::{
+    ActionKind, CodeAction, FixData, FixProvider, LanguageLevel, PROVIDERS, QuickFixContext,
+    RefactoringOption, compute_with, quick_owner, supports,
+};
+use crate::formatting::{FormatOptions, ImportLayout};
+use crate::transaction::{RefactoringTransaction, TransactionError};
+
+/// What a listing of actions asks about, as [`code_actions`] takes it.
+pub struct Listing<'a> {
+    /// The selection or cursor the refactorings are offered for.
+    pub range: Option<TextRange>,
+    /// The diagnostics the quick fixes are offered for.
+    pub diagnostics: &'a [Diagnostic],
+    /// Every diagnostic the client was sent for the file.
+    pub shown: &'a [Diagnostic],
+    /// The kinds of action to list.
+    pub wanted: &'a dyn Fn(ActionKind) -> bool,
+    /// The file's import layout.
+    pub layout: &'a dyn Fn() -> ImportLayout,
+}
+
+/// The providers that offer and compute actions. [`FixRegistry::default`]
+/// holds the built-in ones.
+#[derive(Copy, Clone)]
+pub struct FixRegistry(&'static [&'static dyn FixProvider]);
+
+impl Default for FixRegistry {
+    fn default() -> Self {
+        FixRegistry(PROVIDERS)
+    }
+}
+
+impl FixRegistry {
+    /// A registry of `providers` alone.
+    pub fn new(providers: &'static [&'static dyn FixProvider]) -> Self {
+        FixRegistry(providers)
+    }
+
+    /// The kinds the registry's providers offer, once each in registry
+    /// order, which the editor server registers, so a new provider's kind
+    /// is registered with it.
+    pub fn offered_kinds(self) -> Vec<ActionKind> {
+        let mut kinds = Vec::new();
+        for provider in self.0 {
+            if !kinds.contains(&provider.kind()) {
+                kinds.push(provider.kind());
+            }
+        }
+        kinds
+    }
+
+    /// The actions `file` offers whose kind `wanted` accepts, as
+    /// [`code_actions`] lists them over the built-in providers.
+    pub fn code_actions(
+        self,
+        db: &dyn Db,
+        file: SourceFile,
+        listing: &Listing<'_>,
+    ) -> Vec<CodeAction> {
+        if !crate::semantic(db) {
+            return Vec::new();
+        }
+        let source = SourceContext {
+            shown: listing.shown,
+            layout: listing.layout,
+        };
+        actions_of(
+            self.0,
+            db,
+            file,
+            listing.range,
+            listing.diagnostics,
+            &source,
+            listing.wanted,
+        )
+    }
+
+    /// The options the action `data` names needs answered, empty when it
+    /// needs none or no longer applies to `file`.
+    pub fn options(self, db: &dyn Db, file: SourceFile, data: &FixData) -> Vec<RefactoringOption> {
+        declared_options(self.0, db, file, data)
+    }
+
+    /// The transaction that applies the fix `data` to `file`, validated
+    /// against its current text (ADR-0454). Generated text follows
+    /// `options`, the settings resolved for `file`.
+    ///
+    /// # Errors
+    ///
+    /// [`TransactionError::StaleContent`] when the fix no longer applies,
+    /// [`TransactionError::InvalidOption`] when an answer the fix carries is
+    /// missing or refused, and any error of the transaction's validation.
+    pub fn compute_fix(
+        self,
+        db: &dyn Db,
+        file: SourceFile,
+        data: &FixData,
+        options: &FormatOptions,
+    ) -> Result<RefactoringTransaction, TransactionError> {
+        compute_with(self.0, db, file, data, options)
+    }
+}
+
+/// The options the first eligible provider declares for `data`.
+pub(super) fn declared_options(
+    registry: &[&dyn FixProvider],
+    db: &dyn Db,
+    file: SourceFile,
+    data: &FixData,
+) -> Vec<RefactoringOption> {
+    if data.answers().is_none() {
+        return Vec::new();
+    }
+    let level = LanguageLevel::of_file(db, file);
+    registry
+        .iter()
+        .filter(|provider| supports(**provider, file.language(db), level))
+        .map(|provider| isolated(|| provider.options(db, file, data), "options"))
+        .find(|options| !options.is_empty())
+        .unwrap_or_default()
+}
+
+/// The actions `file` offers whose kind `wanted` accepts: the quick fixes
+/// of `diagnostics`, in their order, each listing its candidates in name
+/// order (REQ-8756, REQ-1465), then the source actions over `shown`, every
+/// diagnostic the client was sent for the file, then the refactorings of
+/// `range`, when the request has one. The caller passes the diagnostics
+/// the client was sent, so a code the configuration turns off offers
+/// nothing (REQ-9925). `layout` gives the file's import layout, which only
+/// a source action that orders imports calls (REQ-3313).
+pub fn code_actions(
+    db: &dyn Db,
+    file: SourceFile,
+    range: Option<TextRange>,
+    diagnostics: &[Diagnostic],
+    shown: &[Diagnostic],
+    wanted: &dyn Fn(ActionKind) -> bool,
+    layout: &dyn Fn() -> ImportLayout,
+) -> Vec<CodeAction> {
+    let listing = Listing {
+        range,
+        diagnostics,
+        shown,
+        wanted,
+        layout,
+    };
+    FixRegistry::default().code_actions(db, file, &listing)
+}
+
+/// What a source action reads besides the file: every diagnostic the client
+/// was sent for it and, lazily, its import layout.
+pub(super) struct SourceContext<'a> {
+    pub(super) shown: &'a [Diagnostic],
+    pub(super) layout: &'a dyn Fn() -> ImportLayout,
+}
+
+pub(super) fn actions_of(
+    registry: &[&dyn FixProvider],
+    db: &dyn Db,
+    file: SourceFile,
+    range: Option<TextRange>,
+    diagnostics: &[Diagnostic],
+    source: &SourceContext<'_>,
+    wanted: &dyn Fn(ActionKind) -> bool,
+) -> Vec<CodeAction> {
+    let language = file.language(db);
+    let level = LanguageLevel::of_file(db, file);
+    let serves = |provider: &&&dyn FixProvider| {
+        wanted(provider.kind()) && supports(**provider, language, level)
+    };
+    let mut context = QuickFixContext::new(db, file);
+    let mut actions = quick_actions(registry, &mut context, diagnostics.iter(), &serves);
+    let sources = registry
+        .iter()
+        .filter(serves)
+        .filter(|provider| provider.kind() != ActionKind::QuickFix)
+        .filter(|provider| !provider.kind().is_refactoring());
+    for provider in sources {
+        let offer = || provider.offer_file(registry, db, file, source.shown, source.layout);
+        for (title, data) in isolated(offer, "source action") {
+            actions.push(CodeAction {
+                id: provider.id(&data),
+                title,
+                kind: provider.kind(),
+                diagnostic: None,
+                preferred: false,
+                data,
+            });
+        }
+    }
+    let refactorings = registry
+        .iter()
+        .filter(serves)
+        .filter(|provider| provider.kind().is_refactoring());
+    for provider in refactorings {
+        let Some(range) = range else {
+            break;
+        };
+        let offer = || provider.offer_range(db, file, range);
+        for (title, data) in isolated(offer, "refactoring") {
+            actions.push(CodeAction {
+                id: provider.id(&data),
+                title,
+                kind: provider.kind(),
+                diagnostic: None,
+                preferred: false,
+                data,
+            });
+        }
+    }
+    actions
+}
+
+pub(super) fn quick_actions<'a>(
+    registry: &[&dyn FixProvider],
+    context: &mut QuickFixContext<'_>,
+    diagnostics: impl Iterator<Item = &'a Diagnostic>,
+    serves: &dyn Fn(&&&dyn FixProvider) -> bool,
+) -> Vec<CodeAction> {
+    let mut actions = Vec::new();
+    for (index, diagnostic) in diagnostics.enumerate() {
+        let start = actions.len();
+        let providers = registry.iter().filter(serves).filter(|provider| {
+            provider.kind() == ActionKind::QuickFix && provider.codes().contains(&diagnostic.kind)
+        });
+        for provider in providers {
+            let offer = || provider.offer(context, diagnostic);
+            for (title, data) in isolated(offer, diagnostic.code()) {
+                if !provider.handles_quick_fix(&data) || quick_owner(registry, &data).is_none() {
+                    continue;
+                }
+                actions.push(CodeAction {
+                    id: provider.id(&data),
+                    title,
+                    kind: ActionKind::QuickFix,
+                    diagnostic: Some(index),
+                    preferred: false,
+                    data,
+                });
+            }
+        }
+        if actions.len() == start + 1 {
+            actions[start].preferred = true;
+        }
+    }
+    actions
+}
+
+/// What `offer` offers, or nothing when it panics, which is logged so the
+/// other providers still offer theirs (REQ-1460). A cancellation unwinds
+/// on, because it cancels the whole request.
+fn isolated<T>(offer: impl FnOnce() -> Vec<T>, what: &str) -> Vec<T> {
+    match vlie_common::isolation::catch(std::panic::AssertUnwindSafe(offer)) {
+        Ok(offered) => offered,
+        Err(payload) if payload.is::<salsa::Cancelled>() => std::panic::resume_unwind(payload),
+        Err(_) => {
+            tracing::warn!(code = what, "a fix provider panicked and was skipped");
+            Vec::new()
+        }
+    }
+}

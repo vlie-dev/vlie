@@ -198,9 +198,14 @@ async function startClient(
   const client = new LanguageClient("vlie", "Vlie", serverOptions, clientOptions);
 
   let messageRequest: Disposable | undefined;
+  let inputRequest: Disposable | undefined;
   client.registerFeature({
-    fillClientCapabilities() {
+    fillClientCapabilities(capabilities: { experimental?: unknown }) {
       // coc.nvim already declares its window capabilities.
+      capabilities.experimental = {
+        ...(capabilities.experimental as object | undefined),
+        vlieInputRequest: true,
+      };
     },
     initialize() {
       features = Features.initialize(client.initializeResult);
@@ -235,10 +240,23 @@ async function startClient(
           return answer ?? null;
         },
       );
+      inputRequest = client.onRequest(
+        "vlie/inputRequest",
+        async (params: { title: string; label: string; default?: string }) => {
+          // coc.nvim answers an empty string for a dismissed input.
+          const answer = await window.requestInput(
+            `${params.title}: ${params.label}`,
+            params.default,
+          );
+          return answer || null;
+        },
+      );
     },
     dispose() {
       messageRequest?.dispose();
       messageRequest = undefined;
+      inputRequest?.dispose();
+      inputRequest = undefined;
     },
   });
 
