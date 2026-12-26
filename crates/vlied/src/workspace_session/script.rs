@@ -22,10 +22,9 @@ use vlie_workspace::SourceLayout;
 
 use super::WorkspaceSession;
 use super::editor::snapshot_result;
+use crate::script::gate::{Admitted, Gated, conclude, staging_mode, transaction_of};
 use crate::script::live::Revision;
-use crate::script::{
-    CheckSettings, Gated, OpenError, ScriptCall, apply_buffers, limits_of, run_on, transaction_of,
-};
+use crate::script::{CheckSettings, OpenError, ScriptCall, apply_buffers, limits_of, run_on};
 use crate::{CheckError, Sources};
 
 #[cfg(test)]
@@ -122,7 +121,7 @@ impl WorkspaceSession {
             RunSource::ColdSession
         });
         let mut started = Instant::now();
-        let Ok(mut output) = run_on(&settings, limits, call, &mut || {
+        let Ok((mut output, editor)) = run_on(&settings, limits, call, &mut || {
             started = Instant::now();
             Ok::<_, Infallible>(revision.clone())
         });
@@ -136,11 +135,21 @@ impl WorkspaceSession {
                 layout: &loaded.layout,
                 config: loaded.config,
             };
-            let checked = settings.gate(workspace, tx, (started, limits), || {
-                call.cancelled.load(Ordering::Acquire)
-            });
-            if let Err(error) = checked {
-                output.result = Err(error);
+            let staging = staging_mode(call.script).is_some();
+            let stop = || call.cancelled.load(Ordering::Acquire);
+            match settings.gate(workspace, tx, staging, (started, limits), stop) {
+                Ok(Admitted {
+                    prepared: Some(prepared),
+                    ..
+                }) => conclude(
+                    &mut output,
+                    call.script,
+                    &settings.project_root,
+                    (prepared, editor),
+                    call.cancelled,
+                ),
+                Ok(_) => {}
+                Err(error) => output.result = Err(error),
             }
         }
         // An attached editor's workspace serves the next call, and unsaved
@@ -233,7 +242,7 @@ pub fn run_script_with_editor(
     let mut unsaved = Vec::new();
     loop {
         let mut read = None;
-        let mut output = run_on(&settings, limits, call, &mut || {
+        let (mut output, buffers) = run_on(&settings, limits, call, &mut || {
             let snapshot = editor_snapshot(
                 editor,
                 &settings.project_root,
@@ -285,9 +294,25 @@ pub fn run_script_with_editor(
         if let Some(tx) = transaction_of(&output, call.script)
             && let Some(read) = read
         {
-            match read.gate(editor, &settings, tx, limits, call.cancelled) {
+            let staging = staging_mode(call.script).is_some();
+            match read.gate(editor, &settings, tx, staging, limits, call.cancelled) {
+                // The write turn is over, so the writer can ask the daemon.
+                Ok(Ok(Admitted {
+                    prepared: Some(prepared),
+                    ..
+                })) => conclude(
+                    &mut output,
+                    call.script,
+                    &settings.project_root,
+                    (prepared, buffers),
+                    call.cancelled,
+                ),
                 Ok(Ok(_)) => {}
                 Ok(Err(error)) => output.result = Err(error),
+                // A staging run never moves on to another revision.
+                Err(SessionError::RevisionChanged) if staging => {
+                    output.result = Err(ScriptError::Conflict);
+                }
                 // The next attempt reads a copy, which nothing changes.
                 Err(SessionError::RevisionChanged) => continue,
                 Err(error) => return Err(CheckError::Editor(error).into()),
@@ -325,9 +350,10 @@ impl EditorRead {
         editor: &SessionEndpoint,
         settings: &CheckSettings,
         tx: &RefactoringTransaction,
+        staging: bool,
         limits: Limits,
         cancelled: &AtomicBool,
-    ) -> Result<Result<RefactoringTransaction, ScriptError>, SessionError> {
+    ) -> Result<Result<Admitted, ScriptError>, SessionError> {
         let budget = (self.started, limits);
         match self.state {
             EditorState::Copy(mut copy) => {
@@ -337,7 +363,8 @@ impl EditorRead {
                     layout: &copy.layout,
                     config: copy.config,
                 };
-                Ok(settings.gate(workspace, tx, budget, || cancelled.load(Ordering::Acquire)))
+                let stop = || cancelled.load(Ordering::Acquire);
+                Ok(settings.gate(workspace, tx, staging, budget, stop))
             }
             EditorState::Shared(revision) => {
                 let turn = vlie_script::cancellable(cancelled, |stop| {
@@ -352,7 +379,8 @@ impl EditorRead {
                                 layout: workspace.layout,
                                 config: workspace.config,
                             };
-                            settings.gate(workspace, &tx, budget, || stopped.is_cancelled())
+                            let stop = || stopped.is_cancelled();
+                            settings.gate(workspace, &tx, staging, budget, stop)
                         })
                     })
                 });

@@ -11,6 +11,7 @@ use std::process::{Command, Output, Stdio};
 use serde_json::{Value, json};
 
 mod transform;
+mod transform_mcp;
 
 const TRUST: &str = "vlie sync --trust";
 
@@ -663,6 +664,11 @@ applies_to = ["p.Old.area", "src/r/Mine.java"]
         root.path(),
         &[eval(json!({"name":"area-callers"}))],
     );
-    let text = replies[0]["result"]["content"][0]["text"].as_str().unwrap();
-    assert_eq!(serde_json::from_str::<Value>(text).unwrap(), expected);
+    // `vlie_eval` runs a transform only under a staging mode.
+    let tx = &replies[0]["result"]["structuredContent"]["tx"];
+    assert_eq!(tx["status"], "refused", "{replies:?}");
+    assert!(
+        tx["error"].as_str().unwrap().contains("read_only mode"),
+        "{replies:?}"
+    );
 }
