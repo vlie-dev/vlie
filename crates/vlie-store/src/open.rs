@@ -158,7 +158,7 @@ impl Store {
             retire: std::array::from_fn(|_| OnceLock::new()),
             path: dir.to_path_buf(),
         };
-        store.validate_format()?;
+        store.record_format()?;
         Ok(store)
     }
 
@@ -268,33 +268,20 @@ impl Store {
         }
     }
 
-    /// Initialize an unrecognized format and record the current writer.
-    /// Recovery from corruption happens before opening the environment.
-    fn validate_format(&self) -> Result<(), StoreError> {
+    /// Record the advisory format and writer metadata. The format directory
+    /// identifies the layout, and table versions isolate their own keys.
+    fn record_format(&self) -> Result<(), StoreError> {
         let current = STORE_FORMAT_VERSION.to_le_bytes();
         let writer = env!("CARGO_PKG_VERSION").as_bytes();
         let written = self.write(|w| {
-            let format = self.meta.get(w.txn, META_FORMAT)?;
-            if format != Some(&current[..]) {
-                for table in Table::ALL {
-                    self.tables[table.index()].clear(w.txn)?;
-                }
-                self.meta.clear(w.txn)?;
-                self.meta.put(w.txn, META_FORMAT, &current)?;
-            }
+            self.meta.put(w.txn, META_FORMAT, &current)?;
             self.meta.put(w.txn, META_WRITER, writer)?;
             Ok(())
         });
         match written {
-            // A peer holds the write lock; a store already in this format
-            // opens read-only, and one that needs the write can't open.
-            Err(StoreError::ReadOnly { .. })
-                if self
-                    .read(|txn| Ok(self.meta.get(txn, META_FORMAT)? == Some(&current[..])))
-                    .unwrap_or(false) =>
-            {
-                Ok(())
-            }
+            // The tables already exist in this format directory. A peer
+            // holding the write lock can delay the metadata update.
+            Err(StoreError::ReadOnly { .. }) => Ok(()),
             other => other,
         }
     }

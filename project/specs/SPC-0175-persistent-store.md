@@ -344,7 +344,8 @@ eviction.
   4-byte big-endian version (`Writer::retain` strips the 4-byte version
   prefix before passing keys to the caller predicate). Entries written
   by another version are invisible (treated as misses) and left
-  untouched, so multiple Vlie builds safely share one store (REQ-1162).
+  untouched, so multiple Vlie builds safely share one store (REQ-0772,
+  REQ-1162).
   `use_table_version` timestamps each declared version in `meta`
   (`used:<table>:<ver>`) and retains the 4 most recently declared
   versions (`RETAINED_VERSIONS = 4`), pruning entries of older versions.
@@ -424,13 +425,16 @@ eviction.
   version while a peer holds the lock leave the store read-only instead
   of failing, when the store is already in the current format.
 - **Cross-process concurrency (REQ-9899)**: `Store::shared` enforces one
-  open LMDB `Env` per canonical directory per process. `validate_format`
-  runs once under the registry mutex. It clears the tables only if the
-  stored format is missing or differs from the expected format.
-  Corruption recovery uses the filesystem marker before LMDB opens. A
-  long-lived process keeps its environment and declared table versions
-  until restart. Across processes, LMDB allows non-blocking concurrent
-  readers and serializes writers automatically, and each process adopts
+  open LMDB `Env` per canonical directory per process. `record_format`
+  runs once under the registry mutex, recording the store format and
+  writer in advisory metadata. The format directory identifies the layout,
+  and missing or differing format metadata never clears tables or other
+  metadata. If a peer holds the write lock, the metadata update waits
+  for a later opening. Corruption recovery uses the filesystem marker
+  before LMDB opens. A long-lived process keeps its environment and
+  declared table versions until restart. Across processes, LMDB allows
+  non-blocking concurrent readers and serializes writers automatically,
+  and each process adopts
   a map size another process set, so `vlie lsp` and `vlie check` safely
   share the same store however either one grows it.
 

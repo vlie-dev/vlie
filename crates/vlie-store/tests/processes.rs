@@ -62,6 +62,7 @@ fn child(mode: &str, dir: &Path, first: u32) -> Command {
         "contend" => "child_contend",
         "retain" => "child_retain",
         "edit" => "child_edit",
+        "version" => "child_version",
         _ => "child_write",
     };
     command
@@ -130,6 +131,91 @@ fn child_verify() {
         }
     }
     assert!(!store.is_corrupt(), "a committed value failed its checksum");
+}
+
+/// Simulate a build declaring its own table format before opening any values.
+#[test]
+fn child_version() {
+    if std::env::var(MODE).as_deref() != Ok("version") {
+        return;
+    }
+    let dir = std::env::var(DIR).unwrap();
+    let version: u32 = std::env::var(FIRST).unwrap().parse().unwrap();
+    let round: u32 = std::env::var("VLIE_STORE_TEST_ROUND")
+        .unwrap()
+        .parse()
+        .unwrap();
+    let store = Store::shared(Path::new(&dir)).unwrap();
+    store.use_table_version(Table::ItemTree, version).unwrap();
+    assert_eq!(
+        store.get::<(u32, u32)>(Table::ItemTree, b"shared"),
+        round.checked_sub(1).map(|previous| (version, previous))
+    );
+    let other = if version == 1 { 2_u32 } else { 1_u32 };
+    assert_eq!(
+        store.get::<(u32, u32)>(Table::ItemTree, &other.to_be_bytes()),
+        None
+    );
+    store
+        .write(|writer| {
+            writer.put(Table::ItemTree, b"shared", &(version, round))?;
+            writer.put(Table::ItemTree, &version.to_be_bytes(), &(version, round))
+        })
+        .unwrap();
+    assert!(!store.is_corrupt());
+}
+
+/// REQ-0772, REQ-1162: independent builds alternate writes in one
+/// environment, including across a stale format metadata record.
+#[test]
+fn different_table_formats_preserve_each_others_entries() {
+    let dir = tempfile::tempdir().unwrap();
+    let run = |version, round: u32| {
+        let status = child("version", dir.path(), version)
+            .env("VLIE_STORE_TEST_ROUND", round.to_string())
+            .stdout(Stdio::inherit())
+            .stderr(Stdio::inherit())
+            .status()
+            .unwrap();
+        assert!(status.success(), "version {version}, round {round}");
+    };
+    run(1, 0);
+    run(2, 0);
+
+    // All children have exited, so an independent environment can update
+    // the advisory metadata without sharing a mapping with another opener.
+    let format = dir
+        .path()
+        .join(format!("format-{}", vlie_store::STORE_FORMAT_VERSION));
+    {
+        // SAFETY: this test owns the directory and neither child is running.
+        let env = unsafe {
+            heed::EnvOpenOptions::new()
+                .max_dbs(Table::ALL.len() as u32 + 1)
+                .open(&format)
+        }
+        .unwrap();
+        env.create_databases_and_commit(
+            env.write_txn().unwrap(),
+            |opener, txn| -> Result<_, heed::Error> {
+                let meta = opener
+                    .database_options()
+                    .types::<heed::types::Bytes, heed::types::Bytes>()
+                    .name("meta")
+                    .create(txn)?;
+                let stale = vlie_store::STORE_FORMAT_VERSION ^ 1;
+                meta.put(txn, b"format", &stale.to_le_bytes())?;
+                Ok(heed::CommitOrAbort::<_, ()>::Commit(()))
+            },
+        )
+        .unwrap()
+        .unwrap_commit();
+    }
+
+    for round in 1..=3 {
+        run(1, round);
+        run(2, round);
+    }
 }
 
 /// REQ-9898, REQ-8250: killing a writer at any point, 1,000 times, never
