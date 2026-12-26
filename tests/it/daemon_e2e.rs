@@ -331,6 +331,66 @@ run()";
     stop(editor);
 }
 
+/// REQ-6221, REQ-0644: a transform an agent runs on an attached editor's
+/// workspace passes the semantic gate in the editor's write turn, previews
+/// the editor's text and commits once that text is saved.
+#[test]
+fn an_agents_transform_takes_the_editors_write_turn() {
+    let workspace = workspace(&[
+        ("src/A.java", CLEAN),
+        (
+            ".vlie/extensions/rename-a/vlie-extension.toml",
+            r#"[extension]
+id = "rename-a"
+version = "0.1.0"
+api = ">=2.0, <3.0"
+script_api = ">=0.1.0, <0.2.0"
+kinds = ["transform"]
+description = "Rename A."
+
+[transform]
+entry = "rename.star"
+name = "rename-a"
+description = "Rename A."
+applies_to = ["**"]
+"#,
+        ),
+        (
+            ".vlie/extensions/rename-a/rename.star",
+            "def main(ctx, args):\n    ctx.edits.rename(ctx.find('A').items[0], 'Renamed')\n    \
+             return ctx.edits\n",
+        ),
+    ]);
+    let trusted = workspace
+        .vlie()
+        .current_dir(workspace.root())
+        .args(["trust", "--grant"])
+        .output()
+        .unwrap();
+    assert!(trusted.status.success(), "{trusted:?}");
+    let mut editor = workspace.editor();
+    open(&mut editor, &workspace, "src/A.java", CLEAN);
+    indexed(&mut editor);
+    let mut agent = workspace.agent();
+    let rename = |mode: &str| json!({"name":"rename-a", "mode":mode, "allow_dirty":true});
+
+    let preview = agent.eval(&rename("dry_run"));
+    let tx = &preview["structuredContent"]["tx"];
+    assert_eq!(tx["status"], "dry_run", "{preview}");
+    assert!(
+        tx["diff"].as_str().unwrap().contains("class Renamed"),
+        "{preview}"
+    );
+    let committed = agent.eval(&rename("commit"));
+    let tx = &committed["structuredContent"]["tx"];
+    assert_eq!(tx["status"], "committed", "{committed}");
+    assert_eq!(workspace.logged("a script reads the editor's workspace"), 2);
+    let written = std::fs::read_to_string(workspace.root().join("src/Renamed.java")).unwrap();
+    assert_eq!(written, CLEAN.replace("class A", "class Renamed"));
+    agent.finish();
+    stop(editor);
+}
+
 /// REQ-0767: an agent on one folder of an editor with several sees that
 /// folder's files alone, with its unsaved text.
 #[test]

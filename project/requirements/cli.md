@@ -1047,7 +1047,8 @@ JSON object per diagnostic carrying `partial_ast`, `enclosing_scope`,
 - status: approved
 - revised: 2026-12-26
 - verification: behavioural
-- tests: [tests/it/refactor_cli.rs, tests/it/rename_cli.rs,
+- tests: [tests/it/daemon_e2e.rs, tests/it/script_cli/transform_mcp.rs,
+  tests/it/refactor_cli.rs, tests/it/rename_cli.rs,
   tests/it/script_surfaces.rs, tests/it/script_cli/transform.rs,
   crates/vlie-script/tests/it/edits.rs,
   crates/vlie-script/tests/it/limits.rs,

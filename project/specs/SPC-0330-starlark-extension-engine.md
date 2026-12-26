@@ -578,11 +578,13 @@ The host merges them with provenance and validates their union as
 specified in SPC-0350. The semantic gate then checks a returned
 transform edit set for new error-level diagnostics in touched, created,
 and dependent files, in the write turn of the workspace the script read.
-It does so for `run` and `eval` in the CLI and for `vlie_eval` in the
-daemon, before the transaction is returned and within the attempt’s
-wall-clock deadline. The gate returns the admitted physical transaction
-whose trial revision passed, merging compilation views before preview or
-write. `vlie run` refuses an edit set that requests another pass.
+It does so for `run` and `eval` in the CLI and for `vlie_eval`, with or
+without the daemon, before the transaction is returned, previewed or
+written and within the attempt’s wall-clock deadline. In `dry_run` and
+`commit` mode the gate applies to a packaged transform. The gate returns
+the admitted physical transaction whose trial revision passed, merging
+compilation views before preview or write. `vlie run` refuses an edit
+set that requests another pass.
 
 The embedding application runs dependent passes with `run_passes`,
 providing a private workspace that stages each previous transaction
@@ -600,11 +602,13 @@ Inline and packaged evaluations share a single edit set through `tx` and
 `ctx.edits`. The default `read_only` mode refuses `tx` calls and, for
 ordinary evaluations, `ctx.edits` calls. The `vlie run` transform runner
 admits `ctx.edits` in its default mode through the returned edit-set
-contract above. `dry_run` and `commit` collect the edits even when the
-last expression returns an ordinary value. The latter remains the script
-result. A failed, cancelled, or outdated evaluation never hands a batch
-to the writer. A request for another transform pass requires the
-transform runner.
+contract above. In an evaluation's `read_only` mode, a script whose last
+value is `ctx.edits` is refused with the error of a staging call, also
+when the set is empty. `dry_run` and `commit` collect the edits even
+when the last expression returns an ordinary value. The latter remains
+the script result. A failed, cancelled, or outdated evaluation never
+hands a batch to the writer. A request for another transform pass
+requires the transform runner.
 
 | Call                                                       | Effect                                                                                                                             |
 | ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
@@ -631,15 +635,29 @@ the snapshot. Files created in the same transaction require a later
 evaluation after creation. The merge checks ranges, overlap, staleness
 and targets, and by default checks for additional syntax errors
 (`parse_ok`). `verify = none` omits this final syntax check. Staging
-evaluations use the selected verification, while returned transform edit
-sets use the semantic gate described above. Origin admission and path
-confinement apply to both staging modes. The embedding host prepares an
-owned write batch and unified diff on that snapshot before releasing it.
-Only an explicit `commit` in a trusted workspace hands the batch to the
-atomic disk writer (SPC-0350), which refuses files with unsaved editor
-changes (REQ-0650). `dry_run` returns the diff without writing source
-files. A conflict with the snapshot ends a staging evaluation; read-only
-queries retain their normal retry behavior.
+evaluations use the selected verification, also for `ctx.edits` that an
+inline script returns. A packaged transform's edits pass it and then the
+semantic gate described above, which `verify` doesn't turn off. Origin
+admission and path confinement apply to both staging modes. The
+embedding host prepares an owned write batch and unified diff on that
+snapshot before releasing it. Only an explicit `commit` in a trusted
+workspace hands the batch to the atomic disk writer (SPC-0350), which
+refuses files with unsaved editor changes (REQ-0650). `dry_run` returns
+the diff without writing source files. A conflict with the snapshot ends
+a staging evaluation; read-only queries retain their normal retry
+behavior.
+
+A transform is invoked by its name like any packaged script, with no
+write argument of its own: `mode` decides what happens to its edits. The
+manifest's `[transform]` table, not what a run returns, puts it under
+this contract. `read_only` refuses every invocation by `vlie_eval`,
+including one that would stage nothing. `dry_run` and `commit` require
+the returned value to be `ctx.edits`, which may be empty, and refuse any
+other value, also when the run staged edits. A packaged script that
+isn't a transform can't return `ctx.edits`. Its `dry_run` diff is the
+bytes `vlie run` previews for the same workspace text and arguments, and
+its `commit` writes what `vlie run --apply` writes. The result value is
+`null`.
 
 #### Script API and stability
 

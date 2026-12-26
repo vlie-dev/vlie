@@ -33,6 +33,11 @@ unless `allow_dirty: true` is explicit. Read
 using the result. A conflict or rollback means the edits did not land.
 Use `verify: "parse_ok"` (the default) for syntax verification.
 
+Run a packaged transform with `name` and `args`, such as
+`replace-deprecated-call`. Preview it with `mode: "dry_run"`, then apply
+it with `mode: "commit"`; `read_only` refuses it. A transform that adds
+error-level diagnostics is refused.
+
 ## Explore first
 
 Inspect available bindings and their live descriptions before querying.
