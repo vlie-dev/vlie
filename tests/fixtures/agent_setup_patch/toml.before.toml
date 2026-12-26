@@ -1,0 +1,7 @@
+# Agent configuration
+model = "default"
+
+# Existing server kept verbatim
+[mcp_servers.filesystem]
+command = "npx"
+args = ["-y", "fs-mcp"]

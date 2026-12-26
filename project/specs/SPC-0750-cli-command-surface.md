@@ -106,10 +106,10 @@ states:
 
 ## Status
 
-| Field          | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| State          | **Implemented** — the thin `vlie` client, the `vlied` engine it runs, the core subcommands (`check`, `run`, `eval`, `fmt`, `sync`, `init`, `trust`, `doctor`, `daemon`, `lsp`, `version`, hidden `mcp`, `bench` and `panic-probe`) and the eight-platform release pipeline.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| Owning modules | Root `vlie` package (`src/main.rs`, `src/engine.rs`, `src/lib.rs`, `src/cli.rs`, `src/usage.rs`, `src/logging.rs`, `src/terminal.rs`, `src/handoff.rs`, `src/handoff/console.rs`, `src/client.rs`, `src/client/`, `src/daemon.rs`, `src/atomic_output.rs`, `build.rs`), `crates/vlied` (`src/main.rs`, `src/lib.rs`, `src/project_cli.rs`, `src/init.rs`, `src/init_template.toml`, `src/doctor.rs`, `src/fmt.rs`, `src/output.rs`, `src/agent.rs`, `src/cst_dump.rs`, `src/bench.rs`, `src/mcp.rs`, `src/script.rs`, `src/script_cli.rs`, `src/streams.rs`, `src/workspace_session.rs`, `src/invocation.rs`, `src/logging.rs`, `src/timings.rs`, `src/allocator.rs`), `vlie-mcp`, `vlie-script`, `vlie-formatter`, `vlie-common` (`depth.rs`, `isolation.rs`), `vlie-analysis` (`driver.rs`), `vlie-workspace` (`bootstrap.rs`), `vlie-lsp` (`server.rs`, `lifecycle.rs`), and `.github/workflows/release.yml`. |
+| Field          | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| State          | **Implemented** — the thin `vlie` client, the `vlied` engine it runs, the core subcommands (`check`, `run`, `eval`, `fmt`, `sync`, `init`, `trust`, `doctor`, `daemon`, `lsp`, `version`, hidden `mcp`, `bench` and `panic-probe`) and the eight-platform release pipeline.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| Owning modules | Root `vlie` package (`src/main.rs`, `src/engine.rs`, `src/lib.rs`, `src/cli.rs`, `src/usage.rs`, `src/logging.rs`, `src/terminal.rs`, `src/handoff.rs`, `src/handoff/console.rs`, `src/client.rs`, `src/client/`, `src/daemon.rs`, `src/atomic_output.rs`, `src/agent_setup.rs`, `src/agent_setup/patch.rs`, `src/agent_setup/patch/`, `build.rs`), `crates/vlied` (`src/main.rs`, `src/lib.rs`, `src/project_cli.rs`, `src/init.rs`, `src/init_template.toml`, `src/doctor.rs`, `src/fmt.rs`, `src/output.rs`, `src/agent.rs`, `src/cst_dump.rs`, `src/bench.rs`, `src/mcp.rs`, `src/script.rs`, `src/script_cli.rs`, `src/streams.rs`, `src/workspace_session.rs`, `src/invocation.rs`, `src/logging.rs`, `src/timings.rs`, `src/allocator.rs`), `vlie-mcp`, `vlie-script`, `vlie-formatter`, `vlie-common` (`depth.rs`, `isolation.rs`), `vlie-analysis` (`driver.rs`), `vlie-workspace` (`bootstrap.rs`), `vlie-lsp` (`server.rs`, `lifecycle.rs`), and `.github/workflows/release.yml`. |
 
 ## Scope
 
@@ -1217,6 +1217,50 @@ question with its expected answer, and `vlie doctor` and `vlie check`
 for troubleshooting. A test starts the server from every `json` block on
 the page with `initialize` and `tools/list`, and the skill checker
 validates the page's `vlie` invocations.
+
+### Agent configuration patcher
+
+The root `vlie` library provides a format-preserving configuration
+patcher in `vlie::agent_setup::patch` (`REQ-6225`). It edits JSON
+(strict RFC 8259), JSONC (comments and trailing commas), TOML, and YAML
+1.2 documents through one interface (`Format`, `PatchResult`,
+`FilePatchResult`, `read`, `upsert`, `remove`, `unified_diff`, and
+`apply_file`) backed by `jsonc-parser`, `toml_edit`, `oneyaml`, and
+`similar`.
+
+- `read` resolves a dotted key path (`a.b.c`) into a
+  `serde_json::Value`, returning `Ok(None)` when the document is empty
+  (or contains only whitespace and `#` comments in YAML) or when any
+  segment is absent. Non-object roots (including an explicit YAML `null`
+  or `~` root), duplicate JSON/JSONC keys along the target path, and
+  TOML values without a lossless JSON representation (non-finite floats
+  and datetimes) return typed `PatchError` variants.
+- `upsert` validates value representability first, creates missing
+  parent objects or tables (using implicit intermediate tables in TOML),
+  writes the target entry while keeping comments, compact or multiline
+  layout, and unrelated entries byte for byte outside the edited entry,
+  and returns the input unchanged with an empty diff when the existing
+  value already equals the entry.
+- `remove` deletes only the leaf entry at the key path and leaves empty
+  parent objects or tables intact. An `upsert` followed by `remove`
+  restores the original bytes verbatim whenever the parent container
+  already existed (and in TOML when an implicit parent table was
+  created); in JSON, JSONC, and YAML, a parent object or mapping created
+  by `upsert` remains empty after `remove`.
+- `unified_diff` formats a unified diff with three lines of context and
+  returns an empty string for identical inputs.
+- `apply_file` resolves symlinks to their target without replacing the
+  symlink itself, surfaces metadata and permission errors instead of
+  treating inaccessible paths as missing, supports dry-run diff previews
+  (`ApplyMode::DryRun`), and performs locked atomic updates
+  (`ApplyMode::Write`). For an existing file, it holds an exclusive
+  advisory file lock (`fd-lock`), binds the first-change `<path>.bak`
+  copy to the exact bytes read using no-clobber creation so an existing
+  `.bak` is never overwritten, verifies the file snapshot before
+  renaming (returning `PatchError::Conflict` on concurrent replacement),
+  preserves existing file permissions, syncs the temporary file in the
+  same directory, and atomically renames it over the target so an
+  interrupted write leaves the original file intact.
 
 ### Release archives
 
