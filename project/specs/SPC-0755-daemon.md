@@ -222,8 +222,15 @@ The filter does not apply to records of the target
   language server its current workspace folders. A panic that a language
   server handler answers is recorded once where it starts and once with
   its method. A foreground daemon's workers record nothing.
-- The daemon's stop, with its reason, the workspaces it holds, and the
-  request `none`, because a daemon stops only once no call is in flight.
+- The daemon's stop, with its reason (`no client is connected`,
+  `shutdown was requested`, `the system reports memory pressure`,
+  `received SIGTERM`, `received SIGINT`, `received Ctrl+C`, or a serve
+  error), the workspaces it holds, and the request `none`, because a
+  daemon stops only once no call is in flight. Both foreground and
+  background daemons catch `SIGTERM` and `SIGINT` on Unix (and
+  foreground daemons catch Ctrl+C on Windows) so they drain connected
+  clients, flush the stub cache, remove their socket, and record the
+  stop reason.
 
 A record never holds a panic's message, and the log holds no source
 text. The message of a panic goes to the client of the session alone.

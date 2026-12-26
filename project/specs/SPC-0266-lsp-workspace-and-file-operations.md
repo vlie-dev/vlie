@@ -2,7 +2,7 @@
 id: SPC-0266
 artifact: spec
 status: live
-revised: 2026-12-25
+revised: 2026-12-26
 states:
   [
     REQ-6951,
@@ -33,9 +33,9 @@ states:
 
 Workspace folder updates, editor settings (`workspace/configuration` +
 `vlie lsp --settings-schema`), dynamic and native fallback file
-watchers, `.vlie.toml` and extension-config live reloading, and all
-eight LSP file-operation handlers (`willCreate`, `willRename`,
-`willDelete`, `didCreate`, `didRename`, `didDelete`) are implemented.
+watchers, `.vlie.toml` and extension-config live reloading, and the
+LSP file-operation handlers (`willCreate`, `willRename`, `willDelete`,
+`didCreate`, `didRename`, `didDelete`) are implemented.
 
 ## Scope
 
@@ -305,16 +305,29 @@ configuration across a daemon restart (SPC-0755).
 
 ### File operations (`REQ-9865`–`REQ-9869`)
 
-`workspace::options` advertises `willCreate` for `**/*.{java,kt,kts}`
-files and `didCreate`, `didRename`, `didDelete`, `willRename`, and
-`willDelete` for both `**/*.{java,kt,kts}` files and `**/*` folders:
+`workspace::options` advertises `didCreate`, `didRename`, `didDelete`,
+`willRename`, and `willDelete` for both `**/*.{java,kt,kts}` files and
+`**/*` folders. `willCreate` is not advertised so editors do not raise
+confirmation dialogs or re-entrant `CreateFile` loops on file creation:
 
-- **`workspace/willCreateFiles` (`REQ-9867`)**: For clients declaring
-  the `create` resource operation, returns a `WorkspaceEdit`
-  (`documentChanges` with `CreateFile { ignoreIfExists: true }` + text
-  insert) for empty new `.java` or `.kt` files: the directory-implied
-  `package` declaration, plus `public class <Stem> {\n}\n` for `.java`
-  files whose stem is a valid Java identifier.
+- **`workspace/didCreateFiles` starting text (`REQ-9867`)**: For clients
+  declaring `workspace.applyEdit`, newly created empty `.java` or `.kt`
+  files receive their starting text (the directory-implied `package`
+  declaration, plus `public class <Stem> {\n}\n` for `.java` files whose
+  stem is a valid Java identifier) through a `workspace/applyEdit`
+  request carrying only plain `TextDocumentEdit`s (never a `CreateFile`
+  resource operation). Package resolution falls back to the file's
+  canonical path for symlinked workspace folders. A per-connection
+  in-flight guard prevents duplicate `workspace/didCreateFiles`
+  notifications from double-inserting starting text, and clears on edit
+  completion or `workspace/didDeleteFiles`.
+- **`workspace/willCreateFiles` (`REQ-9867`)**: Returns `None` for
+  clients declaring `workspace.applyEdit`. For clients that do not
+  declare `workspace.applyEdit` and declare the `create` resource
+  operation, returns a `WorkspaceEdit` (`documentChanges` with
+  `CreateFile { ignoreIfExists: true }` + text insert) at most once per
+  canonical path until `workspace/didCreateFiles` or
+  `workspace/didDeleteFiles` arrives, preventing re-entrant loops.
 - **`workspace/willRenameFiles` (`REQ-9865`, `REQ-9866`)**: Runs via
   `executor::on_snapshot_to_completion` (`Reruns::TO_COMPLETION`) after
   `FullSemantic` is reached, over
@@ -367,7 +380,7 @@ files and `didCreate`, `didRename`, `didDelete`, `willRename`, and
 | ------------------------------------------------ | --------------------------------------------------------------------- |
 | Rename refuses the renamed type                  | `willRenameFiles` returns `None`; the file move proceeds              |
 | New directory implies no valid package           | `willRenameFiles` returns `None`; the move proceeds                   |
-| Client lacks `create` resource operation         | `willCreateFiles` returns `None`                                      |
+| Client lacks `applyEdit` and `create` resource operation | New files receive no starting text edit                               |
 | Client lacks `workspace/configuration`           | Settings read from `didChangeConfiguration` notification payload only |
 | Changed `.vlie.toml` is malformed                | Shown once via `window/showMessage`; defaults hold until fixed        |
 | `.vlie.toml` created above all workspace folders | Requires `vlie.restart` (not covered by folder watchers)              |

@@ -1,12 +1,17 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! File-operation edit builders for `willCreateFiles` and `willRenameFiles`.
+//! File-operation edit builders for `didCreateFiles`, `willCreateFiles`, and
+//! `willRenameFiles`.
 
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
-use gen_lsp_types::{CreateFilesParams, RenameFilesParams, WorkspaceEdit};
+use gen_lsp_types::{
+    ApplyWorkspaceEditParams, ApplyWorkspaceEditRequest, CreateFilesParams, RenameFilesParams, Uri,
+    WorkspaceEdit,
+};
+use rustc_hash::FxHashSet;
 use serde_json::json;
 use vlie_service::formatting::ImportLayout;
 use vlie_vfs::Vfs;
@@ -14,9 +19,60 @@ use vlie_vfs::Vfs;
 use crate::server::ServerState;
 use crate::uri;
 
+/// Maximum number of in-flight file-creation guards retained per connection.
+const MAX_IN_FLIGHT: usize = 1024;
+
+/// Per-connection guard preventing duplicate or re-entrant file-creation edits.
+#[derive(Debug, Default)]
+pub(crate) struct FileOpsGuard {
+    will_create_in_flight: FxHashSet<PathBuf>,
+    did_create_in_flight: FxHashSet<PathBuf>,
+}
+
+impl FileOpsGuard {
+    fn begin_will_create(&mut self, canonical: PathBuf) -> bool {
+        if self.will_create_in_flight.len() >= MAX_IN_FLIGHT {
+            self.will_create_in_flight.clear();
+        }
+        self.will_create_in_flight.insert(canonical)
+    }
+
+    fn finish_will_create(&mut self, canonical: &Path) -> bool {
+        self.will_create_in_flight.remove(canonical)
+    }
+
+    fn begin_did_create(&mut self, canonical: PathBuf) -> bool {
+        if self.did_create_in_flight.len() >= MAX_IN_FLIGHT {
+            self.did_create_in_flight.clear();
+        }
+        self.did_create_in_flight.insert(canonical)
+    }
+
+    pub(super) fn finish_did_create(&mut self, paths: &[PathBuf]) {
+        for path in paths {
+            self.did_create_in_flight.remove(path);
+        }
+    }
+
+    pub(super) fn clear_deleted(&mut self, canonical: &Path) {
+        self.will_create_in_flight.remove(canonical);
+        self.did_create_in_flight.remove(canonical);
+    }
+}
+
+/// Internal event emitted when a `workspace/applyEdit` request seeding newly
+/// created files has finished.
+pub(super) struct SeedFinished(pub(super) Vec<PathBuf>);
+
 /// The package a source file at `path` belongs to, from the source root
-/// that holds it.
+/// that holds it, checking canonical paths as a fallback for symlinked
+/// workspace folders.
 pub fn package_of(source_roots: &[PathBuf], path: &Path) -> Option<String> {
+    package_of_exact(source_roots, path)
+        .or_else(|| package_of_exact(source_roots, &Vfs::canonical_path(path)))
+}
+
+fn package_of_exact(source_roots: &[PathBuf], path: &Path) -> Option<String> {
     let root = source_roots
         .iter()
         .filter(|root| path.starts_with(root))
@@ -64,18 +120,37 @@ pub fn new_file_text(source_roots: &[PathBuf], path: &Path) -> Option<String> {
     Some(text)
 }
 
-/// The edit `willCreateFiles` answers with: each new, empty source file
-/// created with its starting text. The edit creates the file itself, with
-/// `ignoreIfExists`, because the client applies it before it creates the
-/// file; a client that can't create files in an edit gets none.
-pub(super) fn will_create(state: &ServerState, params: CreateFilesParams) -> Option<WorkspaceEdit> {
-    // A created file travels in `documentChanges` alone.
-    let creates = state
-        .client
-        .filter()
-        .negotiated()
-        .takes_resource_operation("create");
-    if !creates {
+/// Whether the source file at `path` is empty, checking any open editor
+/// buffer first and falling back to disk metadata.
+fn is_empty_source(state: &mut ServerState, path: &Path, must_exist: bool) -> bool {
+    let open_file = state.open.get(path).map(|d| d.file).or_else(|| {
+        let id = state.workspace.vfs.lookup(path)?;
+        state.open.values().find(|d| d.file == id).map(|d| d.file)
+    });
+    if let Some(file) = open_file {
+        return match state.workspace.db.lookup_file(file) {
+            Some(source) => source.content(&state.workspace.db).is_empty(),
+            None => state.workspace.vfs.content(file).is_empty(),
+        };
+    }
+    match std::fs::metadata(path) {
+        Ok(meta) => meta.is_file() && meta.len() == 0,
+        Err(_) => !must_exist,
+    }
+}
+
+/// The edit `willCreateFiles` answers with for clients that do not declare
+/// `workspace.applyEdit` (REQ-9867). Clients that declare `workspace.applyEdit`
+/// receive starting text after creation in `didCreateFiles` via
+/// `workspace/applyEdit`, avoiding both confirmation dialogs and re-entrant
+/// `CreateFile` loops. A per-path in-flight guard ensures a client that raises
+/// `willCreateFiles` for its own `CreateFile` edit still cannot loop.
+pub(super) fn will_create(
+    state: &mut ServerState,
+    params: CreateFilesParams,
+) -> Option<WorkspaceEdit> {
+    let negotiated = state.client.filter().negotiated();
+    if negotiated.apply_edit || !negotiated.takes_resource_operation("create") {
         return None;
     }
     let mut changes = Vec::new();
@@ -83,13 +158,19 @@ pub(super) fn will_create(state: &ServerState, params: CreateFilesParams) -> Opt
         let Some(path) = uri::to_path(&file.uri) else {
             continue;
         };
-        let empty = std::fs::metadata(&path).map_or(true, |m| m.len() == 0);
-        if !empty {
+        if !is_empty_source(state, &path, false) {
             continue;
         }
         let Some(text) = new_file_text(&state.workspace.source_roots, &path) else {
             continue;
         };
+        if text.is_empty() {
+            continue;
+        }
+        let canonical = Vfs::canonical_path(&path);
+        if !state.file_ops.begin_will_create(canonical) {
+            continue;
+        }
         changes.push(
             json!({"kind": "create", "uri": file.uri.0, "options": {"ignoreIfExists": true}}),
         );
@@ -105,6 +186,64 @@ pub(super) fn will_create(state: &ServerState, params: CreateFilesParams) -> Opt
         return None;
     }
     serde_json::from_value(json!({"documentChanges": changes})).ok()
+}
+
+/// Inserts starting text into newly created empty source files via
+/// `workspace/applyEdit` for clients declaring `workspace.applyEdit`
+/// (REQ-9867). Uses plain text edits with no `CreateFile` resource operation.
+pub(super) fn seed_created_files(state: &mut ServerState, uris: &[Uri]) {
+    let apply_edit = state.client.filter().negotiated().apply_edit;
+    let mut changes = Vec::new();
+    let mut seeded = Vec::new();
+    for uri in uris {
+        let Some(path) = uri::to_path(uri) else {
+            continue;
+        };
+        let canonical = Vfs::canonical_path(&path);
+        let seeded_in_will_create = state.file_ops.finish_will_create(&canonical);
+        if !apply_edit || seeded_in_will_create {
+            continue;
+        }
+        if !is_empty_source(state, &path, true) {
+            continue;
+        }
+        let Some(text) = new_file_text(&state.workspace.source_roots, &path) else {
+            continue;
+        };
+        if text.is_empty() {
+            continue;
+        }
+        if !state.file_ops.begin_did_create(canonical.clone()) {
+            continue;
+        }
+        changes.push(json!({
+            "textDocument": {"uri": uri.0, "version": null},
+            "edits": [{
+                "range": {"start": {"line": 0, "character": 0}, "end": {"line": 0, "character": 0}},
+                "newText": text
+            }]
+        }));
+        seeded.push(canonical);
+    }
+    if changes.is_empty() {
+        return;
+    }
+    let Ok(edit) = serde_json::from_value::<WorkspaceEdit>(json!({"documentChanges": changes}))
+    else {
+        state.file_ops.finish_did_create(&seeded);
+        return;
+    };
+    let client = state.client.clone();
+    vlie_common::context::spawn(async move {
+        let _ = client
+            .request::<ApplyWorkspaceEditRequest>(ApplyWorkspaceEditParams {
+                label: Some("Initialize new file".to_owned()),
+                edit,
+                metadata: None,
+            })
+            .await;
+        let _ = client.emit(SeedFinished(seeded));
+    });
 }
 
 /// One moved workspace file: its id, the package its new directory implies

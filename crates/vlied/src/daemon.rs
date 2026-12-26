@@ -111,6 +111,7 @@ pub(crate) fn serve(
         Ok(()) => 0,
         Err(e) => {
             tracing::error!(target: DAEMON_TARGET, "the daemon can't serve: {e}");
+            record_stop(&format!("serving failed: {e}"), "none");
             1
         }
     }
@@ -148,11 +149,7 @@ fn serve_until_idle(
         .enable_all()
         .build()?;
     let served = runtime.block_on(async {
-        let signal = if foreground {
-            Some(foreground_signal()?)
-        } else {
-            None
-        };
+        let signal = termination_signal(foreground)?;
         let listeners = if foreground {
             let bound =
                 vlie::daemon::while_locked(&endpoint, Duration::from_secs(30), async || {
@@ -210,26 +207,35 @@ async fn bind(endpoint: &Endpoint, listen: Option<&Listen>) -> std::io::Result<L
     })
 }
 
-/// Register terminal signals before serving foreground clients.
+/// Register termination signals so both foreground and background daemons
+/// drain cleanly and record their stop reason.
 #[cfg(unix)]
-fn foreground_signal() -> std::io::Result<impl Future<Output = ()>> {
+fn termination_signal(
+    _foreground: bool,
+) -> std::io::Result<Option<impl Future<Output = &'static str>>> {
     use tokio::signal::unix::{SignalKind, signal};
     let mut interrupt = signal(SignalKind::interrupt())?;
     let mut terminate = signal(SignalKind::terminate())?;
-    Ok(async move {
+    Ok(Some(async move {
         tokio::select! {
-            _ = interrupt.recv() => {},
-            _ = terminate.recv() => {},
+            _ = interrupt.recv() => "received SIGINT",
+            _ = terminate.recv() => "received SIGTERM",
         }
-    })
+    }))
 }
 
 #[cfg(windows)]
-fn foreground_signal() -> std::io::Result<impl Future<Output = ()>> {
+fn termination_signal(
+    foreground: bool,
+) -> std::io::Result<Option<impl Future<Output = &'static str>>> {
+    if !foreground {
+        return Ok(None);
+    }
     let mut interrupt = tokio::signal::windows::ctrl_c()?;
-    Ok(async move {
+    Ok(Some(async move {
         let _ = interrupt.recv().await;
-    })
+        "received Ctrl+C"
+    }))
 }
 
 /// Leaves the terminal and the session of the client that started the daemon,
@@ -254,15 +260,15 @@ async fn accept_calls(
     listeners: Listeners,
     idle: Duration,
     host: &Arc<DaemonHost>,
-    signal: Option<impl Future<Output = ()>>,
+    signal: Option<impl Future<Output = &'static str>>,
 ) -> &'static str {
     let mut listeners = listeners;
     let mut clients = JoinSet::new();
     let signal = async {
         if let Some(signal) = signal {
-            signal.await;
+            signal.await
         } else {
-            std::future::pending::<()>().await;
+            std::future::pending::<&'static str>().await
         }
     };
     tokio::pin!(signal);
@@ -270,6 +276,7 @@ async fn accept_calls(
     let mut retry = Duration::ZERO;
     let mut flushing = None;
     let mut flushed = false;
+    let mut signal_reason: Option<&'static str> = None;
     let mut pressure = host.pressed.subscribe();
     loop {
         let stopping = *host.stopping.borrow();
@@ -284,8 +291,16 @@ async fn accept_calls(
         };
         tokio::select! {
             // Wakes the loop, which then sees the warning.
-            Ok(()) = pressure.changed(), if !pressed => {},
-            () = &mut signal, if !stopping => {
+            Ok(()) = pressure.changed(), if !pressed => {
+                if *pressure.borrow_and_update() {
+                    tracing::info!(
+                        target: DAEMON_TARGET,
+                        "the system warns of memory pressure"
+                    );
+                }
+            },
+            reason = &mut signal, if !stopping => {
+                signal_reason = Some(reason);
                 host.stopping.send_replace(true);
             },
             result = async { if let Some(task) = &mut flushing { Some(task.await) } else { None } }, if flushing.is_some() => {
@@ -317,7 +332,9 @@ async fn accept_calls(
             }
             () = tokio::time::sleep(left), if clients.is_empty() && (!stopping || flushed) => {
                 match retire(endpoint, listeners, stopping).await {
-                    Retired::Yes => return if stopping {
+                    Retired::Yes => return if let Some(reason) = signal_reason {
+                        reason
+                    } else if stopping {
                         "shutdown was requested"
                     } else if pressed {
                         "the system reports memory pressure"
@@ -469,10 +486,42 @@ mod tests {
             };
             host.pressed.send_replace(true);
             let idle = Duration::from_secs(3600);
-            let signal = None::<std::future::Ready<()>>;
+            let signal = None::<std::future::Ready<&'static str>>;
             accept_calls(&endpoint, listeners, idle, &host, signal).await
         });
         assert_eq!(why, "the system reports memory pressure");
+    }
+
+    /// A termination signal ends a daemon with its specific signal reason.
+    #[test]
+    fn a_termination_signal_records_its_reason() {
+        #[cfg(unix)]
+        let dir = {
+            use std::os::unix::fs::PermissionsExt as _;
+            tempfile::Builder::new()
+                .permissions(std::fs::Permissions::from_mode(0o700))
+                .tempdir_in(std::path::Path::new("/tmp").canonicalize().unwrap())
+                .unwrap()
+        };
+        #[cfg(not(unix))]
+        let dir = tempfile::tempdir().unwrap();
+        let endpoint = Endpoint::in_directory("test", dir.path()).unwrap();
+        endpoint.create_run_dir().unwrap();
+        let host = Arc::new(DaemonHost::of_this_process(None).unwrap());
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let why = runtime.block_on(async {
+            let listeners = Listeners {
+                local: endpoint.bind().unwrap(),
+                address: None,
+            };
+            let idle = Duration::from_secs(3600);
+            let signal = Some(std::future::ready("received SIGTERM"));
+            accept_calls(&endpoint, listeners, idle, &host, signal).await
+        });
+        assert_eq!(why, "received SIGTERM");
     }
 
     /// A record names the workspace the command was pointed at.

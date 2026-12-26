@@ -313,6 +313,8 @@ pub struct ServerState {
     /// The client's `jobs` initialization option, which outranks every other
     /// source of the job count.
     pub(crate) requested_jobs: Option<usize>,
+    /// Guard preventing duplicate or re-entrant file-creation edits.
+    pub(crate) file_ops: crate::workspace::FileOpsGuard,
     /// The session's place in the server's log, given up when the session
     /// ends (ADR-0469).
     _log: crate::logging::Attached,
@@ -373,6 +375,7 @@ impl ServerState {
             format_configs,
             shutting_down: false,
             requested_jobs: None,
+            file_ops: crate::workspace::FileOpsGuard::default(),
         }
     }
 

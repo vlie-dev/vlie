@@ -1394,13 +1394,18 @@ packages.
 
 - class: functional
 - status: approved
-- revised: 2026-11-14
+- revised: 2026-12-26
 - verification: behavioural
+- tests: [crates/vlie-lsp/tests/it/session.rs,
+  crates/vlie-lsp/src/workspace/file_ops.rs,
+  editors/vscode/test/e2e/file-ops.test.ts]
 
-When the client is about to create an empty `.java` or `.kt` file under
-a source root, `workspace/willCreateFiles` MUST return the edit that
-inserts the package declaration the directory implies and, for a `.java`
-file, a class named after the file.
+When the client creates an empty `.java` or `.kt` file under a source
+root, the LSP server MUST insert the package declaration the directory
+implies and, for a `.java` file, a class named after the file — via
+`workspace/didCreateFiles` and `workspace/applyEdit` for clients that
+declare `workspace.applyEdit`, or via `workspace/willCreateFiles`
+(guarded against re-entry) for clients that do not.
 
 ## REQ-9868
 

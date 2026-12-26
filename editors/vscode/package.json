@@ -324,6 +324,7 @@
     "test": "vitest run",
     "package": "node scripts/package.ts",
     "test:integration": "node scripts/integration.ts",
+    "test:file-ops": "node scripts/file-ops-e2e.ts",
     "check-package": "node scripts/check-package.ts",
     "settings": "node scripts/settings.ts",
     "package:local": "node scripts/package-local.ts",

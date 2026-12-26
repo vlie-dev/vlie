@@ -36,7 +36,8 @@ use crate::server::ServerState;
 use crate::uri;
 use crate::window::{self, SyncAccepted};
 
-use self::file_ops::{file_moves, moved_files_edit, will_create};
+pub(crate) use self::file_ops::FileOpsGuard;
+use self::file_ops::{SeedFinished, file_moves, moved_files_edit, seed_created_files, will_create};
 pub use self::file_ops::{new_file_text, package_of};
 pub use self::settings::{
     EditorSettings, SETTINGS, Setting, SettingKind, SyncMode, request_configuration,
@@ -58,7 +59,6 @@ pub fn options() -> WorkspaceOptions {
             "didCreate": {"filters": filters},
             "didRename": {"filters": filters},
             "didDelete": {"filters": filters},
-            "willCreate": {"filters": [{"pattern": {"glob": "**/*.{java,kt,kts}", "matches": "file"}}]},
             "willRename": {"filters": filters},
             "willDelete": {"filters": filters}
         }
@@ -467,18 +467,25 @@ pub fn register(router: &mut Router<ServerState>) {
             crate::sync::offer_first_syncs(state);
             ControlFlow::Continue(())
         })
+        .event::<SeedFinished>(|state, SeedFinished(paths)| {
+            state.file_ops.finish_did_create(&paths);
+            ControlFlow::Continue(())
+        })
         .notification::<DidCreateFilesNotification>(|state, params| {
+            let uris: Vec<Uri> = params.files.iter().map(|file| file.uri.clone()).collect();
             for file in params.files {
                 if let Some(path) = path_of(&file.uri) {
                     sync_path(state, &path, ChangeKind::Created);
                     crate::staleness::changed(state, [path.as_path()]);
                 }
             }
+            seed_created_files(state, &uris);
             ControlFlow::Continue(())
         })
         .notification::<DidDeleteFilesNotification>(|state, params: DeleteFilesParams| {
             for file in params.files {
                 if let Some(path) = path_of(&file.uri) {
+                    state.file_ops.clear_deleted(&Vfs::canonical_path(&path));
                     sync_path(state, &path, ChangeKind::Deleted);
                     crate::staleness::changed(state, [path.as_path()]);
                 }
