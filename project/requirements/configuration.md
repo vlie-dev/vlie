@@ -172,20 +172,21 @@ and `[format.kotlin]` language tables with `indent_style`,
 `static_imports` (`"last"` or `"first"`, Java) and `alias_imports`
 (`"sorted"` or `"last"`, Kotlin), and the integer thresholds
 `on_demand_threshold` and `static_on_demand_threshold` (`1` to `999`,
-Java), where the other language's table MUST reject each. The formatter MUST resolve each file's settings, per
-property, from the built-in defaults, the editor's request options,
-`.editorconfig`, `[format]`, and the file's language table, each layer
-overriding the previous one, with `.kts` scripts using
-`[format.kotlin]`. A project without the tables MUST keep the default
-layout. Text that code actions generate (quick fixes, add-import,
-organize imports, Fix all, and completion imports) MUST be laid out with
-the same resolved settings of the file it edits, and organize imports,
-add-import, Fix all, completion imports, and file-move import rewrites
-MUST order a file's imports by its resolved import-ordering keys, so
-that organizing a block after any of them changes no order. With no
-on-demand threshold set, organizing after any of them MUST change
-nothing; a configured threshold MAY collapse or expand imports when
-organize imports runs, and running it again MUST change nothing.
+Java), where the other language's table MUST reject each. The formatter
+MUST resolve each file's settings, per property, from the built-in
+defaults, the editor's request options, `.editorconfig`, `[format]`, and
+the file's language table, each layer overriding the previous one, with
+`.kts` scripts using `[format.kotlin]`. A project without the tables
+MUST keep the default layout. Text that code actions generate (quick
+fixes, add-import, organize imports, Fix all, and completion imports)
+MUST be laid out with the same resolved settings of the file it edits,
+and organize imports, add-import, Fix all, completion imports, and
+file-move import rewrites MUST order a file's imports by its resolved
+import-ordering keys, so that organizing a block after any of them
+changes no order. With no on-demand threshold set, organizing after any
+of them MUST change nothing; a configured threshold MAY collapse or
+expand imports when organize imports runs, and running it again MUST
+change nothing.
 
 ## REQ-3314
 
