@@ -382,6 +382,19 @@ impl ServerState {
             && self.workspace.db.availability() == vlie_salsa::AvailabilityLevel::FullSemantic
     }
 
+    /// Accept a command that can't tell its folder's files from those of the
+    /// editor's other folders.
+    ///
+    /// # Errors
+    /// Returns [`SessionError::OtherFolders`] when there are others.
+    pub fn require_single_folder(&self) -> Result<(), SessionError> {
+        if self.roots.len() == 1 {
+            Ok(())
+        } else {
+            Err(SessionError::OtherFolders)
+        }
+    }
+
     /// Capture the inputs for a command's filesystem verification.
     pub fn prepare_command_refresh(&self) -> CommandRefresh {
         CommandRefresh {

@@ -69,10 +69,22 @@ fn types(
         attached: vlie_script::Attached::Nothing,
         cancelled: &cancelled.into(),
     };
-    let run = session
-        .run_script(root, buffers, call, &mut |warning| panic!("{warning}"))
+    let mut sources = Vec::new();
+    let output = session
+        .run_script(
+            root,
+            buffers,
+            call,
+            &mut |warning| panic!("{warning}"),
+            &mut |source| sources.push(source),
+        )
         .map_err(|error| error.to_string())?;
-    Ok((run.output.result.unwrap().text, run.warm))
+    let warm = match sources[..] {
+        [RunSource::WarmSession] => true,
+        [RunSource::ColdSession] => false,
+        _ => panic!("one attempt on the session: {sources:?}"),
+    };
+    Ok((output.result.unwrap().text, warm))
 }
 
 /// A script reads the text it is given in place of the saved one, and the

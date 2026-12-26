@@ -22,7 +22,7 @@ use crate::{LoadTimings, Loaded, Sources, load_with_sharing};
 
 pub(crate) mod editor;
 mod script;
-pub use script::{EditorRun, SessionRun, run_script_with_editor};
+pub use script::{EditorRun, RunSource, run_script_with_editor};
 
 /// Lookup callback finding a warm sibling base snapshot in `partition` whose
 /// root differs from `root`.

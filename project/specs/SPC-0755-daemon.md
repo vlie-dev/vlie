@@ -716,10 +716,12 @@ operating system. Other sessions go on.
 ### MCP sessions
 
 The daemon serves an `mcp` session in its own process under the same
-launch rules (`crates/vlied/src/daemon/mcp.rs`). A session that asks for
-verbose or JSON logs, a confined one, and one whose root isn't a
-directory run in a worker. The worker asks the daemon for the unsaved
-editor buffers below the root and loads the workspace for each call.
+launch rules (`crates/vlied/src/daemon/mcp.rs`). A session whose launch
+doesn't match the daemon's, one that asks for verbose or JSON logs, and
+one whose root isn't a directory run in a worker. The worker asks the
+daemon for the unsaved editor buffers below the root and loads the
+workspace for each call. A confined attachment's session is refused, as
+the attachment rules above say.
 
 Each session has a thread that reads its input and one that evaluates
 its calls, so a script occupies none of the shared analysis workers. A
@@ -730,6 +732,8 @@ call resolves its root's slot anew and reads one of these states:
   lock, and retries while the editor changes the revision. An edit
   during the run cancels it. The script then starts again on an
   independent copy of the new revision, which later edits don't cancel.
+  A query of the run that waited for another thread's query, which the
+  edit cancelled, counts as cancelled by the edit too.
 - **The retained command session**, when no editor serves the root. The
   call takes the root's admission lock, brings the session up to date
   with the disk as a check does, and holds it until the script ends, so
@@ -739,22 +743,26 @@ call resolves its root's slot anew and reads one of these states:
 - **A state loaded apart**, when the editor's workspace can't serve the
   call: it is still indexing, its indexing failed, its configuration or
   trust decision differs, or it has other folders, whose files the
-  script would see too. The call loads the root under the admission
-  lock, applies the editor's unsaved buffers unless `disk` is set, and
-  keeps nothing of it.
+  script would see too. An editor with other folders is refused before
+  its workspace is refreshed or copied, so its requests go on. The call
+  loads the root under the admission lock, applies the editor's unsaved
+  buffers unless `disk` is set, and keeps nothing of it.
 
 A call that needs the build tool runs the sync in a worker of its own,
 `sync --if-stale`, with the client's launch. Cancelling the call or
 losing the client interrupts that worker's process group, so the build
-tool and what it started end too.
+tool and what it started end too. The call reads the worker's standard
+error while it runs. After the worker ends, the read stops at one second
+of silence and after five seconds at most, because a build tool's own
+daemon can hold the stream open.
 
 A cancelled wait for the admission lock leaves the queue. A cancelled
 load discards the root's session, and a cancelled script leaves it warm
 (`REQ-0788`). A panic discards the session it happened in, and the call
 answers with an error; the MCP session goes on. An interrupt or a
 stopping daemon ends the session's streams, which cancels its calls. The
-daemon logs at `debug` which state each script read, and whether a
-retained session was warm.
+daemon logs at `debug` which state a script reads when it starts, on a
+copy after an edit too, and whether a retained session was warm.
 
 ### Shared analysis scheduler
 
@@ -886,8 +894,8 @@ the identifier), `slot_wait` (for in-process workspace checks that
 serialize on a per-root slot; workers, LSP sessions, and MCP sessions
 emit `work` directly), `work`, and `write_reply`. Per-file analysis
 stage spans (`vlie_analysis::stage`) run on their worker OS threads and
-carry `request_id` via `vlie_lsp::logging::Scope` for both in-process
-checks and in-process LSP sessions, including sessions opened before
+carry `request_id` via `vlie_lsp::logging::Scope` for in-process checks,
+MCP sessions and LSP sessions, including sessions opened before
 recording began.
 
 `vlie daemon trace --output <file> [--seconds N]` starts live Chrome

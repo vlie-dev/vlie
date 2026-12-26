@@ -705,8 +705,12 @@ ends early in one of these ways, and each releases the snapshot
   the database. `load_until` in `crates/vlied` is the boundary that
   catches this unwind and drops the database; any other panic goes on.
 - **A write waits for the snapshot.** The host drops the snapshot and
-  starts the script once more on the new state. A second write during
-  that attempt ends the run with
+  starts the script once more on the new state. Salsa reports a query on
+  another thread that the write unwound, and that the run waited for, as
+  a propagated panic. While the host still holds the snapshot, it asks
+  whether a write waits, and takes such a report for the write's. With
+  no write waiting it is a panic. A second write during that attempt
+  ends the run with
   `the workspace changed twice during the run; rerun when edits settle`.
 - **A budget is passed.** The message names it, such as
   `script ran more than 10,000,000 ticks`, and the call at which it

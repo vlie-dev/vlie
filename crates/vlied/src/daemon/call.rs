@@ -37,7 +37,7 @@ pub(super) const END_PATIENCE: Duration = Duration::from_secs(5);
 /// How long a call that ended may leave its output silent before the client
 /// hears of its end. A process it left behind, such as a build tool's daemon,
 /// can hold the stream open for hours.
-const SILENCE: Duration = Duration::from_secs(1);
+pub(super) const SILENCE: Duration = Duration::from_secs(1);
 
 /// A call under way.
 pub(super) struct Running {

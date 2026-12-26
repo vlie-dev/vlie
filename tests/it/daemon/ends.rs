@@ -426,28 +426,7 @@ fn an_interrupt_ends_running_and_queued_daemon_scripts() {
         "[starlark]\nscript_ticks = 1000000000\nscript_deadline_seconds = 600\n",
     )
     .unwrap();
-    let mut check = home
-        .vlie()
-        .args([
-            "check",
-            "--no-sync",
-            "--jobs",
-            "0",
-            "--session-probe",
-            "saturate",
-        ])
-        .arg(root.path())
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let mut ready = Vec::new();
-    let stderr = check.stderr.as_mut().unwrap();
-    while !ready.ends_with(b"session batch saturated\n") {
-        let mut byte = [0];
-        assert_eq!(stderr.read(&mut byte).unwrap(), 1, "check ended: {ready:?}");
-        ready.push(byte[0]);
-    }
+    let mut check = home.saturate(root.path());
 
     let mut queued = interruptible(&mut home.vlie())
         .args([

@@ -6,6 +6,7 @@
 //! request (`REQ-0762`), gone once idle (`REQ-0763`), and otherwise not to be
 //! told from a run without it (`REQ-0768`).
 
+use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
 use std::time::{Duration, Instant};
@@ -74,6 +75,34 @@ impl Home {
             program.env("VLIE_DAEMON_IDLE_SECS", secs);
         }
         program
+    }
+
+    /// Starts a check of `project` that holds every batch worker, and waits
+    /// until it does. It goes on once `.vlie-probe-release` is there.
+    fn saturate(&self, project: &Path) -> Child {
+        let mut check = self
+            .vlie()
+            .args([
+                "check",
+                "--no-sync",
+                "--jobs",
+                "0",
+                "--session-probe",
+                "saturate",
+            ])
+            .arg(project)
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut ready = Vec::new();
+        let stderr = check.stderr.as_mut().unwrap();
+        while !ready.ends_with(b"session batch saturated\n") {
+            let mut byte = [0];
+            assert_eq!(stderr.read(&mut byte).unwrap(), 1, "check ended: {ready:?}");
+            ready.push(byte[0]);
+        }
+        check
     }
 
     /// The simulated source of memory pressure, which Linux daemons watch.

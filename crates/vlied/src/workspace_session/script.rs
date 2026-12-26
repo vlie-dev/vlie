@@ -5,6 +5,7 @@
 //! or that of an attached editor.
 
 use std::convert::Infallible;
+use std::fmt;
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -21,12 +22,31 @@ use crate::CheckError;
 use crate::script::live::Revision;
 use crate::script::{CheckSettings, OpenError, ScriptCall, apply_buffers, limits_of, run_on};
 
-/// A run on a retained session.
-pub struct SessionRun {
-    /// What the script gave.
-    pub output: RunOutput,
-    /// Whether the session was loaded before the call.
-    pub warm: bool,
+#[cfg(test)]
+mod tests;
+
+/// The state an attempt of a run reads.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum RunSource {
+    /// The session, which was loaded before the call.
+    WarmSession,
+    /// The session, which the call loaded.
+    ColdSession,
+    /// The workspace an editor works on.
+    Editor,
+    /// A copy of that workspace, for a run an edit restarted.
+    EditorCopy,
+}
+
+impl fmt::Display for RunSource {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::WarmSession => "a warm session",
+            Self::ColdSession => "a cold session",
+            Self::Editor => "the editor's workspace",
+            Self::EditorCopy => "a copy of the editor's workspace",
+        })
+    }
 }
 
 /// A run on an editor's workspace.
@@ -41,7 +61,8 @@ impl WorkspaceSession {
     /// Runs a script on this session once it reflects what is on disk. Each
     /// file of `buffers` has that text in place of what was saved, and the
     /// session then keeps nothing of the call. Each warning goes to
-    /// `on_warning`.
+    /// `on_warning`, and the state the script reads goes to `on_start` once
+    /// it is ready.
     ///
     /// The run reads one state from start to end. A cancelled run leaves the
     /// session warm, and a cancelled load leaves it empty.
@@ -62,7 +83,8 @@ impl WorkspaceSession {
         buffers: &[(PathBuf, Arc<str>)],
         call: ScriptCall<'_>,
         on_warning: &mut dyn FnMut(&str),
-    ) -> Result<SessionRun, OpenError> {
+        on_start: &mut dyn FnMut(RunSource),
+    ) -> Result<RunOutput, OpenError> {
         let warm = self.prepare_until(root, call.cancelled, on_warning)?;
         let loaded = self
             .loaded
@@ -81,6 +103,11 @@ impl WorkspaceSession {
             config: loaded.config,
         };
         let limits = limits_of(&loaded.starlark);
+        on_start(if warm {
+            RunSource::WarmSession
+        } else {
+            RunSource::ColdSession
+        });
         let Ok(output) = run_on(&settings, limits, call, &mut || {
             Ok::<_, Infallible>(revision.clone())
         });
@@ -92,7 +119,7 @@ impl WorkspaceSession {
         } else {
             crate::sweep_wave(&mut loaded.db);
         }
-        Ok(SessionRun { output, warm })
+        Ok(output)
     }
 
     /// [`prepare`](Self::prepare), given up once `cancelled` is set. Returns
@@ -133,7 +160,8 @@ impl WorkspaceSession {
 }
 
 /// Runs a script on the workspace `editor` serves, with its unsaved text or,
-/// for [`TextSource::Disk`], without. Each warning goes to `on_warning`.
+/// for [`TextSource::Disk`], without. Each warning goes to `on_warning`, and
+/// the state each attempt reads goes to `on_start` once it is taken.
 ///
 /// The first attempt shares the editor's warm analysis, which an edit
 /// cancels. The second reads a copy of the state the edit left, so an editor
@@ -152,6 +180,7 @@ pub fn run_script_with_editor(
     source: TextSource,
     call: ScriptCall<'_>,
     on_warning: &mut dyn FnMut(&str),
+    on_start: &mut dyn FnMut(RunSource),
 ) -> Result<EditorRun, OpenError> {
     let config = vlie_project::load_from(root).map_err(CheckError::from)?;
     let (jobs, _) = vlie_analysis::resolve_jobs(None, config.analysis.jobs);
@@ -171,17 +200,22 @@ pub fn run_script_with_editor(
             (source, isolation),
             call.cancelled,
         )?;
-        if isolation == Isolation::Shared {
-            for warning in &snapshot.warnings {
-                on_warning(warning);
-            }
-        }
-        isolation = Isolation::Private;
-        unsaved = snapshot.unsaved;
         let config = snapshot
             .db
             .diagnostics_config()
             .ok_or(CheckError::Editor(SessionError::Unavailable))?;
+        let source = match isolation {
+            Isolation::Shared => {
+                for warning in &snapshot.warnings {
+                    on_warning(warning);
+                }
+                RunSource::Editor
+            }
+            Isolation::Private => RunSource::EditorCopy,
+        };
+        isolation = Isolation::Private;
+        unsaved = snapshot.unsaved;
+        on_start(source);
         Ok::<_, OpenError>(Revision {
             db: snapshot.db,
             vfs: Arc::new(snapshot.vfs),
@@ -203,14 +237,18 @@ fn editor_snapshot(
     loop {
         let snapshot = vlie_script::cancellable(cancelled, |stop| {
             snapshot_result(Some(stop), || {
+                // Neither turn refreshes or copies a workspace the script
+                // can't read.
                 let refresh = editor
                     .call(root.to_path_buf(), stop, |state| {
-                        state.prepare_command_refresh()
-                    })?
+                        state.require_single_folder()?;
+                        Ok::<_, SessionError>(state.prepare_command_refresh())
+                    })??
                     .read();
                 // The turn runs on the editor's thread, so it owns its inputs.
                 let (turn_root, config) = (root.to_path_buf(), Arc::clone(config));
                 editor.call(root.to_path_buf(), stop, move |state| {
+                    state.require_single_folder()?;
                     state.apply_command_refresh(refresh)?;
                     let report = state.validate_command_config(&turn_root, &config)?;
                     let mut snapshot = state.command_snapshot(source, None, isolation)?;
@@ -220,9 +258,6 @@ fn editor_snapshot(
             })
         })?;
         match snapshot {
-            Ok(snapshot) if !snapshot.single_root => {
-                return Err(CheckError::Editor(SessionError::OtherFolders).into());
-            }
             Ok(snapshot) => return Ok(snapshot),
             Err(error) if error.can_retry() => {}
             Err(error) => return Err(CheckError::Editor(error).into()),

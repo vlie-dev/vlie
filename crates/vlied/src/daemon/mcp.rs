@@ -190,16 +190,17 @@ impl Agent {
         let root = CanonicalRoot::new(&options.root).map_err(Failure::tool)?;
         let slot = self.host.workspace(root);
         let root = options.root.as_path();
+        let mut on_start =
+            |source: vlied::RunSource| self.log(format_args!("a script reads {source}"));
         if let Some(editor) = slot.editor() {
             // The editor's own state is consistent between queries, so a
             // panic here ends the call alone.
             let run = vlie_common::isolation::catch(AssertUnwindSafe(|| {
-                vlied::run_script_with_editor(&editor, root, source, call, &mut warn)
+                vlied::run_script_with_editor(&editor, root, source, call, &mut warn, &mut on_start)
             }))
             .map_err(|_| Failure::panicked())?;
             match run {
                 Ok(run) => {
-                    self.log(format_args!("a script read the editor's workspace"));
                     return Ok(Answer {
                         output: run.output,
                         unsaved: run
@@ -241,17 +242,15 @@ impl Agent {
             TextSource::Disk => &[],
         };
         // Only maintenance can hold the session now, and not for long.
-        let run = slot
+        let output = slot
             .run(&vlied::CallCancellation::default(), |session| {
-                session.run_script(root, overlays, call, &mut warn)
+                session.run_script(root, overlays, call, &mut warn, &mut on_start)
             })
             .map_err(|_| Failure::panicked())?
             .ok_or_else(Failure::panicked)?
             .map_err(Failure::from)?;
-        let state = if run.warm { "warm" } else { "cold" };
-        self.log(format_args!("a script read a {state} session"));
         Ok(Answer {
-            output: run.output,
+            output,
             unsaved: buffers.into_iter().map(|(path, _)| path).collect(),
         })
     }

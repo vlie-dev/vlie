@@ -7,7 +7,6 @@ use std::io::{BufRead, BufReader, Write};
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::thread::JoinHandle;
-use std::time::Duration;
 
 use serde_json::{Value, json};
 use vlie_testsuite::McpClient;
@@ -107,7 +106,7 @@ fn text(answer: &Value) -> &str {
 /// How many scripts the daemon ran on a session in `state`.
 fn runs_on(home: &Home, state: &str) -> usize {
     home.log()
-        .matches(&format!("a script read a {state} session"))
+        .matches(&format!("a script reads a {state} session"))
         .count()
 }
 
@@ -255,11 +254,39 @@ fn a_cancelled_script_leaves_the_session_warm() {
     let files = json!({"script":"workspace.files().total"});
     assert_eq!(text(&agent.eval(&files)), "2\n");
     agent.send(Some(50), "tools/call", script);
-    std::thread::sleep(Duration::from_millis(500));
+    // The session is ready by then, and only the script is left to cancel.
+    eventually("the script starts", || runs_on(&home, "warm") == 1);
     agent.send(None, "notifications/cancelled", json!({"requestId":50}));
     assert_eq!(text(&agent.eval(&files)), "2\n");
     assert_eq!(runs_on(&home, "cold"), 1, "{}", home.log());
+    assert_eq!(runs_on(&home, "warm"), 2, "{}", home.log());
     agent.finish();
+}
+
+/// REQ-1300: a script, and the diagnostics sweep in it, answer while a check
+/// of another workspace holds every batch worker, on a session that is
+/// loaded for the call as on a warm one.
+#[test]
+fn a_script_answers_while_a_check_holds_every_batch_worker() {
+    let (home, root) = (Home::new(), project());
+    let busy = tempfile::tempdir().unwrap();
+    std::fs::write(busy.path().join("Busy.java"), "class Busy {}\n").unwrap();
+    let mut check = home.saturate(busy.path());
+    let mut agent = McpClient::start(home.vlie(), root.path());
+    let sweep = json!({"script":
+        "len([d for d in workspace.diagnostics().items if d.file == 'B.java']) > 0"});
+    for state in ["cold", "warm"] {
+        assert_eq!(text(&agent.eval(&sweep)), "true\n");
+        assert_eq!(runs_on(&home, state), 1, "{}", home.log());
+    }
+    assert!(
+        check.try_wait().unwrap().is_none(),
+        "the check holds its lane"
+    );
+    agent.finish();
+    std::fs::write(busy.path().join(".vlie-probe-release"), "").unwrap();
+    eventually("the check ends", || check.try_wait().unwrap().is_some());
+    assert!(check.wait().unwrap().success());
 }
 
 /// REQ-8265: an interrupt or a lost client ends a session whose script runs,
@@ -272,7 +299,9 @@ fn a_session_that_ends_early_ends_its_script() {
         "name":script["name"],"arguments":script["arguments"],
         "_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28",
         "io.modelcontextprotocol/clientCapabilities":{}}}});
+    let runs = || runs_on(&home, "cold") + runs_on(&home, "warm");
     for lost in [false, true] {
+        let before = runs();
         let mut client = interruptible(&mut home.vlie())
             .args(["mcp", "--root"])
             .arg(root.path())
@@ -282,7 +311,7 @@ fn a_session_that_ends_early_ends_its_script() {
             .spawn()
             .unwrap();
         writeln!(client.stdin.as_mut().unwrap(), "{request}").unwrap();
-        std::thread::sleep(Duration::from_millis(500));
+        eventually("the script starts", || runs() > before);
         if lost {
             client.kill().unwrap();
         } else {

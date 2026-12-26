@@ -93,6 +93,14 @@ fn stopped() -> starlark::Error {
     starlark::Error::new_other(ScriptError::Cancelled)
 }
 
+/// Whether a write waits for `db`'s revision to end. It can't start while
+/// `db` lives, so the answer stands for as long as the caller holds it.
+fn is_outdated(db: &VlieDatabase) -> bool {
+    // No query runs on this handle between two host calls, so the check
+    // unwinds through none and leaves the database as it was.
+    Cancelled::catch(AssertUnwindSafe(|| db.unwind_if_revision_cancelled())).is_err()
+}
+
 /// An error in what the script asked for.
 pub(crate) fn refuse(message: impl Into<String>) -> starlark::Error {
     starlark::Error::new_other(ScriptError::Raised(message.into()))
@@ -168,14 +176,7 @@ impl Run {
         if self.is_stopped() {
             return true;
         }
-        let changed = match &*self.db.lock() {
-            // The query stack is empty between host calls, so the check
-            // unwinds through no query and leaves the database as it was.
-            Some(db) => {
-                Cancelled::catch(AssertUnwindSafe(|| db.unwind_if_revision_cancelled())).is_err()
-            }
-            None => false,
-        };
+        let changed = self.db.lock().as_ref().is_some_and(is_outdated);
         if changed {
             self.stop(Stop::Changed);
         }
@@ -270,18 +271,22 @@ impl Run {
         // Salsa leaves a database usable after its own cancellation, and any
         // other unwind goes through, so nothing broken is seen again.
         let answer = Cancelled::catch(AssertUnwindSafe(|| query(db)));
+        let answer = answer.map_err(|cancelled| match cancelled {
+            // Only `stop` cancels this handle, so its reason stands.
+            Cancelled::Local => Stop::Cancelled,
+            // Salsa says this whenever the query it waited for on another
+            // thread unwound, for a pending write as much as for a panic.
+            Cancelled::PropagatedPanic if !is_outdated(db) => Stop::Panicked,
+            _ => Stop::Changed,
+        });
         drop(lent);
         *self.progress.lock() = Instant::now();
         match answer {
             Ok(_) if self.is_stopped() => Err(stopped()),
             Ok(answer) => Ok(answer),
-            Err(cancelled) => {
-                self.stop(match cancelled {
-                    // Only `stop` cancels this handle, so its reason stands.
-                    Cancelled::Local => Stop::Cancelled,
-                    Cancelled::PropagatedPanic => Stop::Panicked,
-                    _ => Stop::Changed,
-                });
+            Err(reason) => {
+                // A run that is ending already keeps its reason.
+                self.stop(reason);
                 Err(stopped())
             }
         }

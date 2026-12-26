@@ -245,7 +245,7 @@ fn an_agent_sees_the_editors_unsaved_text() {
     let files = ["src/A.java", "src/B.kt", "src/C.java"];
     let unsaved = asked(&mut agent, None);
     // No worker loaded the workspace apart from the editor's.
-    assert_eq!(workspace.logged("a script read the editor's workspace"), 2);
+    assert_eq!(workspace.logged("a script reads the editor's workspace"), 2);
     let found = reported(objects(&unsaved));
     let found_in: Vec<&str> = found.iter().map(|found| found.0.as_str()).collect();
     assert_eq!(found_in, files, "{unsaved}");
@@ -295,9 +295,10 @@ fn an_agent_shares_the_editors_workspace_and_follows_its_edits() {
     indexed(&mut editor);
     let mut agent = workspace.agent();
     asked(&mut agent, None);
-    assert_eq!(workspace.logged("a script read the editor's workspace"), 1);
+    let runs = || workspace.logged("a script reads the editor's workspace");
+    assert_eq!(runs(), 1);
     // No command session was loaded beside it.
-    assert_eq!(workspace.logged("a script read a "), 0);
+    assert_eq!(workspace.logged("a script reads a "), 0);
 
     let waits = "def run():
     for _ in range(1000000000):
@@ -309,9 +310,8 @@ run()";
         "tools/call",
         json!({"name":"vlie_eval","arguments":{"script":waits}}),
     );
-    // The script loops by then. An edit that comes before it starts gives
-    // the same answer.
-    std::thread::sleep(std::time::Duration::from_millis(500));
+    // The script holds its snapshot from then on.
+    crate::daemon::eventually("the script starts", || runs() == 2);
     let renamed = CLEAN.replace("class A", "class Renamed");
     edit(&mut editor, &workspace, "src/A.java", &renamed);
     let reply = agent.receive();
@@ -319,6 +319,10 @@ run()";
     assert_eq!(
         reply["result"]["content"][0]["text"], "[\"Renamed\"]\n",
         "one state holds the whole edit: {reply}"
+    );
+    assert_eq!(
+        workspace.logged("a script reads a copy of the editor's workspace"),
+        1
     );
     agent.finish();
     stop(editor);

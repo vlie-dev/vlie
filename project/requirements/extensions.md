@@ -32,7 +32,9 @@ restarts.
 - revised: 2026-12-24
 - verification: behavioural
 - tests: [crates/vlie-script/tests/it/limits.rs,
-  crates/vlied/tests/it/script.rs, tests/it/daemon_e2e.rs]
+  crates/vlied/tests/it/script.rs,
+  crates/vlied/src/workspace_session/script/tests.rs,
+  tests/it/daemon_e2e.rs]
 
 Every read performed during a script run MUST answer from the single
 consistent analysis snapshot captured when the run started, even if
