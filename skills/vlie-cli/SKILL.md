@@ -31,8 +31,8 @@ vlie-skill-version: 0.0.3-pre-alpha
 Run `vlie <command> --help` for flags. Vlie analyzes and formats Java
 and Kotlin without compiling the project.
 
-- After editing Java or Kotlin, use `vlie check` instead of a full
-  build. Run builds and tests when you need class files or test results.
+- Use `vlie check` after Java or Kotlin edits unless the post-edit hook
+  checked them. Build or test for class files or test results.
 
 ## Setup
 
@@ -117,8 +117,8 @@ vlie run deprecated-callers --arg "files=src/**"
 
 ## Formatting
 
-Name changed files to avoid formatting the whole directory. Use
-`vlie fmt --organize-imports` to organize imports as well as format.
+Before handoff, format changed files. Use `vlie fmt --organize-imports`
+to organize imports as well as format.
 
 ```sh
 vlie fmt --organize-imports "<changed file>"

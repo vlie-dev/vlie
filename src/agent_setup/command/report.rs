@@ -29,6 +29,7 @@ use crate::cli::AgentScope;
 use crate::cli::AgentTarget;
 
 pub(super) fn detect(host: &Host, console: &mut Console<'_>) -> io::Result<i32> {
+    let records = crate::agent_setup::record::Records::load(&host.env).map_err(io::Error::other)?;
     let detected = agents::detect_all(&host.env);
     if detected.is_empty() {
         writeln!(console.output, "No coding agent detected.")?;
@@ -62,7 +63,19 @@ pub(super) fn detect(host: &Host, console: &mut Console<'_>) -> io::Result<i32> 
                 }
                 None => "not supported",
             };
-            writeln!(console.output, "  {name}: MCP entry {mcp}, skills {skills}")?;
+            let hook = match super::hooks::Hook::read(host, agent, scope) {
+                Ok(Some(hook)) if hook.installed(&records) => "installed",
+                Ok(Some(_)) => "missing",
+                Ok(None) => "not supported",
+                Err(error) => {
+                    writeln!(console.errors, "vlie: {error}")?;
+                    "unreadable"
+                }
+            };
+            writeln!(
+                console.output,
+                "  {name}: MCP entry {mcp}, skills {skills}, post-edit hook {hook}"
+            )?;
         }
     }
     Ok(DONE)
@@ -73,6 +86,7 @@ pub(super) fn status(
     target: &AgentTarget,
     console: &mut Console<'_>,
 ) -> io::Result<i32> {
+    let records = crate::agent_setup::record::Records::load(&host.env).map_err(io::Error::other)?;
     let agents = named(target.agent.as_deref().unwrap_or(ALL_AGENTS));
     let scopes: &[Scope] = match target.scope {
         Some(AgentScope::User) => &[Scope::User],
@@ -85,6 +99,30 @@ pub(super) fn status(
     let mut runtime: Option<tokio::runtime::Runtime> = None;
     for &scope in scopes {
         for agent in &agents {
+            match super::hooks::Hook::read(host, agent, scope) {
+                Ok(Some(hook)) if hook.installed(&records) || records.contains(&hook.path) => {
+                    let state = if host.env.find_executable("vlie").is_none() {
+                        "can't start — install vlie on PATH"
+                    } else if !hook.current() {
+                        "outdated or modified — run vlie agent update"
+                    } else {
+                        "installed"
+                    };
+                    unhealthy |= state != "installed";
+                    found = true;
+                    writeln!(
+                        console.output,
+                        "{}: post-edit hook in {}: {state}",
+                        agent.id,
+                        hook.path.display()
+                    )?;
+                }
+                Err(error) => {
+                    failed = true;
+                    writeln!(console.errors, "vlie: {error}")?;
+                }
+                _ => {}
+            }
             let entry = match Entry::read(host, agent, scope) {
                 Some(Ok(entry)) if entry.current.is_some() => entry,
                 Some(Err(error)) => {

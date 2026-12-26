@@ -33,6 +33,13 @@ pub enum CheckScope<'a> {
     WorkingSet,
     /// Every workspace file under the given paths (`[PATHS...]`).
     Paths(&'a [PathBuf]),
+    /// Edited files and their dependents, without whole-workspace fallback.
+    Hook {
+        /// Edited source paths.
+        paths: &'a [PathBuf],
+        /// Earlier source buffers supplied by the editor's hook.
+        before: &'a [(PathBuf, Arc<str>)],
+    },
     /// One file, with the whole workspace indexed for it to resolve against (`--file`).
     File(&'a Path),
     /// Source text that no file holds (`--stdin`).
@@ -205,6 +212,35 @@ pub(crate) enum ChangedSelection {
     WholeWorkspace(String),
 }
 
+/// Earlier buffers for a hook event when the agent did not supply them.
+/// Only revert the edited files, keeping other working-tree changes in place.
+pub(crate) fn hook_baseline_buffers(
+    project: &Path,
+    paths: &[PathBuf],
+) -> Option<Vec<(PathBuf, Arc<str>)>> {
+    let git = GitScope::new(project).ok()?;
+    let paths: FxHashSet<_> = paths.iter().map(|path| Vfs::canonical_path(path)).collect();
+    let mut buffers = Vec::new();
+    for change in git.changes(GitChangeScope::WorkingTree).ok()? {
+        let path = Vfs::canonical_path(&git.root().join(&change.path));
+        if !paths.contains(&path) {
+            continue;
+        }
+        if let GitChangeKind::Renamed(old_path) = change.kind {
+            let old = Vfs::canonical_path(&git.root().join(old_path));
+            buffers.push((old, decode_git_blob(change.head.as_deref()?)));
+            buffers.push((path, Arc::from("")));
+        } else {
+            let before = change
+                .head
+                .as_deref()
+                .map_or_else(|| Arc::from(""), decode_git_blob);
+            buffers.push((path, before));
+        }
+    }
+    (!buffers.is_empty()).then_some(buffers)
+}
+
 /// Compute the changed files (relative to HEAD) and their workspace dependents,
 /// intersected with the workspace's working set.
 pub(crate) fn select_changed_and_dependents(
@@ -369,6 +405,42 @@ pub(crate) fn select_targets(
             working_set_targets(db, project_dir, files_indexed, config),
             None,
         ),
+        CheckScope::Hook { paths, before } => {
+            let paths: Vec<_> = paths.iter().map(|path| Vfs::canonical_path(path)).collect();
+            let mut selected = path_targets(db, vfs, project_dir, files_indexed, config, &paths);
+            if !before.is_empty() {
+                let changes: Vec<_> = before
+                    .iter()
+                    .map(|(path, text)| vlie_service::ChangedFile {
+                        path: vlie_common::logical_path(path),
+                        before: Some(Arc::clone(text)),
+                        after: vfs
+                            .lookup(path)
+                            .and_then(|id| db.lookup_file(id))
+                            .map(|file| Arc::clone(file.content(db))),
+                    })
+                    .collect();
+                let dependents = vlie_service::dependent_files(db, &changes);
+                let working = working_set_targets(db, project_dir, files_indexed, config);
+                if dependents.whole_workspace_reason.is_some() {
+                    selected.extend(working);
+                } else {
+                    let primary: FxHashSet<_> = dependents
+                        .files
+                        .into_iter()
+                        .map(|id| vfs.file_of(id))
+                        .collect();
+                    selected.extend(
+                        working
+                            .into_iter()
+                            .filter(|id| primary.contains(&vfs.file_of(*id))),
+                    );
+                }
+                selected.sort_unstable();
+                selected.dedup();
+            }
+            (selected, None)
+        }
         CheckScope::Paths(paths) => (
             path_targets(db, vfs, project_dir, files_indexed, config, paths),
             None,

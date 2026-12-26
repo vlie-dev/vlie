@@ -26,6 +26,9 @@
 //! | an error path that no source file can reach | `REQ-6225` | An interrupted atomic write, competing `.bak`, or concurrent modification leaves the original file intact and never clobbers `.bak` | `agent_setup::patch::tests::interrupted_write_competing_backup_and_concurrent_conflict_keep_original_intact` |
 //! | configuration, project-model or command-line parsing | `REQ-6225` | `vlie agent` previews, confirms, applies and reverses changes, and a second `setup` changes nothing | `tests/it/agent_cli.rs::setup_twice_changes_nothing_the_second_time` |
 //! | configuration, project-model or command-line parsing | `REQ-6225` | `vlie agent setup` and `update` pass daemon settings into each entry's environment block without writing `VLIE_DAEMON_TOKEN`, `status` checks each entry's `vlied` handshake, and `vlie daemon status` reports outdated agent installs | `tests/it/agent_daemon.rs::setup_and_update_pass_daemon_env_into_each_shape_and_never_write_token` |
+//! | configuration, project-model or command-line parsing | `REQ-6225` | Opt-in post-edit hooks preview, install, report status, and uninstall with the original configuration restored | `tests/it/agent_cli.rs::hooks_are_opt_in_previewed_and_round_trip` |
+//! | concurrency or cancellation | `REQ-6225` | The hook deadline includes waiting for input | `tests/it/daemon.rs::agent_hook_deadline_includes_waiting_for_input` |
+//! | an error path that no source file can reach | `REQ-6225` | Hook checks skip unavailable models and untrusted workspaces, keep only new dependent errors, and bound the output | `tests/it/daemon.rs::agent_hook_checks_edited_sources_and_new_dependent_errors` |
 //! | configuration, project-model or command-line parsing | `REQ-6221` | `vlie refactor` accepts `<kind> <range>`, `--list <range>`, `--apply`, and `--option key=value` while rejecting conflicting or incomplete arguments | `cli::tests::refactor_parses_kind_range_list_and_options` |
 
 pub mod agent_setup;

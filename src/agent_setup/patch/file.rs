@@ -171,6 +171,17 @@ pub fn commit(
     after: Option<&str>,
     backup: bool,
 ) -> Result<Option<PathBuf>, PatchError> {
+    commit_with_permissions(path, before, after, backup, false)
+}
+
+/// Installs a new hook script with executable permissions before publishing it.
+pub(crate) fn commit_with_permissions(
+    path: &Path,
+    before: Option<&str>,
+    after: Option<&str>,
+    backup: bool,
+    executable: bool,
+) -> Result<Option<PathBuf>, PatchError> {
     let target = atomic::resolve_target(path)?;
     let conflict = || PatchError::Conflict {
         path: path.to_path_buf(),
@@ -205,7 +216,19 @@ pub fn commit(
                 Err(conflict())
             }
         },
-        |_| Ok(()),
+        |temporary| {
+            if executable {
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::PermissionsExt;
+                    std::fs::set_permissions(temporary, std::fs::Permissions::from_mode(0o700))?;
+                    std::fs::File::open(temporary)?.sync_all()?;
+                }
+                #[cfg(not(unix))]
+                let _ = temporary;
+            }
+            Ok(())
+        },
     )?;
     Ok(written.backup_created)
 }

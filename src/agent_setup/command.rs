@@ -6,6 +6,7 @@
 //! configuration patcher and the skills installer.
 
 mod entry;
+mod hooks;
 mod plan;
 mod report;
 
@@ -121,20 +122,24 @@ pub struct Console<'a> {
     pub errors: &'a mut dyn Write,
 }
 
-/// Runs `command` and returns its exit code.
+/// Runs an agent configuration command and returns its exit code. The client
+/// dispatches the diagnostic hook through its daemon connection.
 pub fn run(command: &AgentCommand, host: &Host, console: &mut Console<'_>) -> i32 {
     let ran = match command {
+        AgentCommand::Hook { .. } => return REFUSED,
         AgentCommand::Detect => detect(host, console),
         AgentCommand::Status { target } => status(host, target, console),
         AgentCommand::Setup {
             target,
             skills_only,
             mcp_only,
+            hooks,
             apply,
         } => {
             let parts = Parts {
                 mcp: !skills_only,
                 skills: !mcp_only,
+                hooks: *hooks,
             };
             change(host, &Request::setup(host, target, parts), *apply, console)
         }
@@ -163,6 +168,7 @@ pub fn run(command: &AgentCommand, host: &Host, console: &mut Console<'_>) -> i3
 struct Parts {
     mcp: bool,
     skills: bool,
+    hooks: bool,
 }
 
 #[derive(Copy, Clone)]
@@ -336,7 +342,7 @@ fn change(
         writeln!(console.errors, "vlie: {error}")?;
     }
     writeln!(console.output, "Applied {applied} of {}.", steps.len())?;
-    if matches!(request.action, Action::Setup(parts) if parts.mcp)
+    if matches!(request.action, Action::Setup(parts) if parts.mcp || parts.hooks)
         && host.env.find_executable("vlie").is_none()
     {
         writeln!(

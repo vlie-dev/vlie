@@ -1296,28 +1296,32 @@ sync lock.
 ### `vlie agent <COMMAND>`
 
 `vlie agent` connects coding agents to Vlie (`REQ-6225`). The client
-runs it without an engine or a daemon, over the agent adapters,
-configuration patcher and skills installer described below. It supports
+runs configuration commands locally over the agent adapters,
+configuration patcher and skills installer described below. The hook
+command delegates analysis to the daemon. The command group accepts
 `--format text` only.
 
-| Command     | Flags                                                                            |
-| ----------- | -------------------------------------------------------------------------------- |
-| `detect`    | none                                                                             |
-| `setup`     | `--agent`, `--scope`, `--skills-only` or `--mcp-only`, `--dry-run`, `--yes`/`-y` |
-| `update`    | `--agent`, `--scope`, `--force`, `--dry-run`, `--yes`/`-y`                       |
-| `status`    | `--agent`, `--scope`                                                             |
-| `uninstall` | `--agent`, `--scope`, `--dry-run`, `--yes`/`-y`                                  |
+| Command     | Flags                                                                                       |
+| ----------- | ------------------------------------------------------------------------------------------- |
+| `hook`      | `--timeout-ms`, `--agent`                                                                   |
+| `detect`    | none                                                                                        |
+| `setup`     | `--agent`, `--scope`, `--skills-only` or `--mcp-only`, `--hooks`, `--dry-run`, `--yes`/`-y` |
+| `update`    | `--agent`, `--scope`, `--force`, `--dry-run`, `--yes`/`-y`                                  |
+| `status`    | `--agent`, `--scope`                                                                        |
+| `uninstall` | `--agent`, `--scope`, `--dry-run`, `--yes`/`-y`                                             |
 
 `--agent` takes one adapter identifier or `all`, ignoring ASCII case.
 `--scope` is `user` or `project`, the current directory. `setup`,
 `update` and `uninstall` default to `user`; `status` reads both.
 
 - **Targets.** `setup` without `--agent` acts on the detected agents,
-  and adds the MCP entry and the skills. An agent without project-scope
-  MCP configuration gets only its skills, with a note on stderr.
-  `update`, `status` and `uninstall` act on what is installed, detected
-  or not: `update` refreshes existing `vlie` entries and skills
-  directories that have a manifest, and adds neither.
+  and adds the MCP entry and the skills. `--hooks` additionally installs
+  the post-edit hook for adapters that support it. An agent without
+  project-scope MCP configuration gets its skills and, with `--hooks`,
+  its supported hook, with a note on stderr about MCP. `update`,
+  `status` and `uninstall` act on what is installed, detected or not:
+  `update` refreshes existing `vlie` entries, recorded unchanged hooks
+  and skills directories that have a manifest, and adds neither.
 - **The MCP entry** runs `vlie mcp`. A refresh keeps a command that runs
   an executable named `vlie`, arguments that start with `mcp`,
   `enabled`, `tools`, unrelated environment variables and every key the
@@ -1370,13 +1374,13 @@ configuration patcher and skills installer described below. It supports
   to a file that changed in between drops its record. A file that
   already had a `vlie` entry is never recorded, even when the entry
   equals what Vlie writes. The record is deleted when it is empty.
-- **Uninstall** removes the `vlie` entry and the manifest-tracked
-  `vlie-*` skill files. While a file is as the record says Vlie last
-  wrote it, a file Vlie created is deleted, another gets the bytes it
-  had before (from the edit itself or from `.bak`), and a `.bak` Vlie
-  created is deleted. Any other file is kept and loses only the entry,
-  with the first-change `.bak`. Directories stay, except those inside a
-  skills directory.
+- **Uninstall** removes the `vlie` entry, installed post-edit hook and
+  the manifest-tracked `vlie-*` skill files. While a file is as the
+  record says Vlie last wrote it, a file Vlie created is deleted,
+  another gets the bytes it had before (from the edit itself or from
+  `.bak`), and a `.bak` Vlie created is deleted. Any other file is kept
+  and loses only the entry, with the first-change `.bak`. Directories
+  stay, except those inside a skills directory.
 - **Shared skills.** A skills manifest lists the agents `setup`
   installed it for, with or without their MCP entries.
   `uninstall --agent NAME` takes that agent off the list and removes the
@@ -1385,13 +1389,14 @@ configuration patcher and skills installer described below. It supports
 - **Detect** prints each detected agent and, per scope, its MCP entry
   (`current`, `outdated`, `missing`, `can't start`, `not supported`,
   `unreadable`) and skills (`current`, `outdated`, `newer`, `modified`,
-  `missing`, `unreadable`).
-- **Status** reports each installed entry and skills directory. For each
-  configured MCP entry it also checks the `vlied` connection through the
-  IPC handshake using that entry's own daemon settings (`--daemon-addr`,
-  `--token-file`, `--no-daemon`, and its native environment map,
-  ignoring the caller's `VLIE_DAEMON_DIR`): addressed entries report
-  `daemon: reachable (<addr>)` or
+  `missing`, `unreadable`) and whether the post-edit hook is installed,
+  missing, unsupported or unreadable.
+- **Status** reports each installed entry, post-edit hook and skills
+  directory. For each configured MCP entry it also checks the `vlied`
+  connection through the IPC handshake using that entry's own daemon
+  settings (`--daemon-addr`, `--token-file`, `--no-daemon`, and its
+  native environment map, ignoring the caller's `VLIE_DAEMON_DIR`):
+  addressed entries report `daemon: reachable (<addr>)` or
   `daemon: unreachable (<addr>): <reason>`, local entries report
   `daemon: reachable (local)`, `daemon: not running (starts on demand)`
   without starting a daemon, or `daemon: unreachable (local): <reason>`
@@ -1404,6 +1409,38 @@ configuration patcher and skills installer described below. It supports
   (`installed vX.Y.Z < binary vA.B.C — run vlie agent update`), or when
   a Vlie skill file was modified or removed. `update` keeps modified
   files unless given `--force`.
+
+### Post-edit diagnostics hook
+
+`vlie agent hook` consumes one JSON event from standard input, with a 1
+MiB input bound. It accepts source paths in `file_path`, `filePath`,
+`path`, `paths`, agent tool arguments, and file operations in an
+`apply_patch` event. Only Java and Kotlin source paths inside the
+workspace are checked. The event's `cwd` or the current directory
+locates the workspace, using the nearest ancestor with a saved model.
+
+The hook uses the daemon's finite disk check, including daemon-launched
+workers, with automatic sync skipped. A missing or invalid saved model,
+missing trust, unavailable analysis, invalid input, or expired deadline
+yields no output and exit `0`. The deadline is 2,000 ms by default and
+includes input reading and the daemon call. The client buffers the
+result and discards it if the deadline expires. A hook never runs a
+build or sync.
+
+The scope includes edited files and the changed-file dependency cone. A
+hook reports effective error-level diagnostics in the edited files and
+errors in dependents that are absent from the earlier-buffer check. For
+a replacement event with an unambiguous old and new string, that check
+restores the old text in a private overlay. Otherwise it restores the
+prior retained disk buffers that differ from disk or available HEAD
+contents for the edited paths while keeping other files at their
+working-tree contents. When an earlier-buffer check is unavailable,
+dependent errors are omitted. A whole-workspace fallback checks the
+working set and compares all reported dependent errors with the
+earlier-buffer check. The report uses the standard 50-diagnostic limit.
+A clean report is empty. The direct hook prints compact diagnostics;
+`--agent` wraps the report for the named agent's context protocol when
+needed.
 
 ### Hidden `vlie mcp [--root <DIR>]`
 
@@ -1925,6 +1962,45 @@ sharing one generic implementation in `src/agent_setup/agents.rs`:
   project skills directories; the 12 agents that use the shared
   project-scope `.agents/skills` convention resolve to the same
   directory so skills are installed once.
+
+#### Post-edit hook adapters
+
+The adapter registry also records the optional hook path, format and
+event. Hooks are opt-in. The command is `vlie agent hook --agent NAME`.
+JSON hook edits append or remove the matching array element and preserve
+neighboring entries. The configuration change record and backup restore
+the original bytes on uninstall when the file is unchanged since
+installation. An identical entry already present at setup stays outside
+the change record and is left alone. Recorded scripts and JSON command
+identities identify installed hooks across template changes. Status
+identifies outdated or modified entries and unavailable executables.
+Update refreshes recorded unchanged hooks and preserves customized
+hooks. Uninstall reports retained hooks whose ownership cannot be
+verified. A script-based hook or extension occupies its own file
+(executable for shell hooks); an existing unrelated script is left in
+place. Agent-specific approval or activation settings continue to apply
+to the installed hook.
+
+| Adapter                 | User / project configuration                                                   | Format and event                                          |
+| :---------------------- | :----------------------------------------------------------------------------- | :-------------------------------------------------------- |
+| `claude-code`           | `~/.claude/settings.json` / `.claude/settings.json`                            | JSON, `PostToolUse`                                       |
+| `codex`                 | `~/.codex/hooks.json` / `.codex/hooks.json`                                    | JSON, `PostToolUse`                                       |
+| `cursor`                | `~/.cursor/hooks.json` / `.cursor/hooks.json`                                  | JSON, `postToolUse`                                       |
+| `copilot`               | `~/.copilot/hooks/vlie.json` / `.github/hooks/vlie.json`                       | JSON, `postToolUse`                                       |
+| `antigravity`           | `~/.gemini/config/hooks.json` / `.agents/hooks.json`                           | JSON, `PostToolUse`                                       |
+| `windsurf`              | `~/.config/devin/config.json` / `.devin/config.json`                           | JSON, `PostToolUse`                                       |
+| `cline`                 | `~/.cline/hooks/PostToolUse` / `.clinerules/hooks/PostToolUse`                 | Shell script, `PostToolUse`                               |
+| `kiro`                  | `~/.kiro/hooks/vlie.json` / `.kiro/hooks/vlie.json`                            | JSON, `PostToolUse`                                       |
+| `opencode`              | `~/.config/opencode/plugins/vlie-check.js` / `.opencode/plugins/vlie-check.js` | JavaScript plugin, `execute.after` / `tool.execute.after` |
+| `pi`                    | `~/.pi/agent/extensions/vlie-check.js` / `.pi/extensions/vlie-check.js`        | JavaScript extension, `tool_result`                       |
+| `amp`                   | `~/.config/amp/plugins/vlie-check.ts` / `.amp/plugins/vlie-check.ts`           | TypeScript plugin, `tool.result`                          |
+| `continue`              | `~/.continue/settings.json` / `.continue/settings.json`                        | JSON, `PostToolUse`                                       |
+| `zed`, `aider`, `goose` | —                                                                              | —                                                         |
+
+Zed's task hooks do not run after tool edits, Aider's lint commands use
+its separate linter workflow, and Goose's observational post-edit hooks
+discard command output. These adapters have no post-edit diagnostics
+hook entry.
 
 ### Embedded Agent Skills installer
 

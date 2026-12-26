@@ -531,6 +531,7 @@ fn run_command(
                 exclude,
                 allow_dirty,
                 session_probe,
+                agent_hook,
             } = *check;
             if dump_cst {
                 let Some(file) = file.as_deref() else {
@@ -590,10 +591,21 @@ fn run_command(
                     project_display.display()
                 ));
             }
+            if agent_hook
+                && paths.iter().any(|path| {
+                    path.is_dir()
+                        || !matches!(
+                            path.extension().and_then(|ext| ext.to_str()),
+                            Some("java" | "kt" | "kts")
+                        )
+                })
+            {
+                return 0;
+            }
             if !paths.is_empty() {
                 let canonical_project = vlie_vfs::Vfs::canonical_path(&project_dir);
                 for (raw, resolved) in raw_paths.iter().zip(&paths) {
-                    if !resolved.exists() {
+                    if !resolved.exists() && !agent_hook {
                         return project_cli::report_failure(format_args!(
                             "path {} does not exist",
                             raw.display()
@@ -609,6 +621,13 @@ fn run_command(
                     }
                 }
             }
+            if agent_hook
+                && ((!daemon_call && handoff.daemon_process.is_none())
+                    || !vlie_project::is_workspace_trusted(&project_dir)
+                    || !matches!(vlie_project::load_project_config(&project_dir), Ok(Some(_))))
+            {
+                return 0;
+            }
             let overlays =
                 match vlied::read_overlays(&project_dir, directory, &overlay, std::io::stdin()) {
                     Ok(overlays) => overlays,
@@ -618,7 +637,7 @@ fn run_command(
                 };
             let sync_outcome = match project_cli::ensure_model_current(
                 &project_dir,
-                no_sync || base.is_some(),
+                no_sync || base.is_some() || agent_hook,
                 quiet,
                 format,
                 None,
@@ -679,7 +698,17 @@ fn run_command(
             } else {
                 vlie_lsp::session::TextSource::Overlay
             });
-            let scope = if let Some(text) = &text {
+            let prior_buffers = if agent_hook {
+                session.hook_before_buffers(&project_dir, &paths, &overlays)
+            } else {
+                Vec::new()
+            };
+            let scope = if agent_hook {
+                vlied::CheckScope::Hook {
+                    paths: &paths,
+                    before: &prior_buffers,
+                }
+            } else if let Some(text) = &text {
                 vlied::CheckScope::Text(text)
             } else if let Some(file) = file.as_deref() {
                 vlied::CheckScope::File(file)
@@ -743,7 +772,7 @@ fn run_command(
                             }
                         }
                     }
-                    None if !overlays.is_empty() => {
+                    None if !overlays.is_empty() && !agent_hook => {
                         match session.check_overlays(check_request, &overlays, |warning| {
                             report(format_args!("warning: {warning}"));
                         }) {
@@ -762,6 +791,45 @@ fn run_command(
                 };
                 (outcome, None)
             };
+            if agent_hook {
+                let edited: Vec<_> = paths
+                    .iter()
+                    .map(|path| vlie_vfs::Vfs::canonical_path(path))
+                    .collect();
+                let dependent_paths: Vec<_> = outcome
+                    .diagnostics
+                    .iter()
+                    .filter(|d| {
+                        !edited.contains(&vlie_vfs::Vfs::canonical_path(&project_dir.join(&d.path)))
+                    })
+                    .map(|d| project_dir.join(&d.path))
+                    .collect();
+                if !dependent_paths.is_empty() {
+                    let baseline_request = vlied::CheckRequest {
+                        scope: vlied::CheckScope::Paths(&dependent_paths),
+                        ..check_request
+                    };
+                    let baseline = session.check_hook_baseline(baseline_request, &prior_buffers);
+                    outcome.diagnostics.retain(|d| {
+                        edited.contains(&vlie_vfs::Vfs::canonical_path(&project_dir.join(&d.path)))
+                            || baseline.as_ref().is_some_and(|before| {
+                                !before
+                                    .diagnostics
+                                    .iter()
+                                    .any(|old| old.path == d.path && old.diagnostic == d.diagnostic)
+                            })
+                    });
+                }
+                outcome
+                    .diagnostics
+                    .retain(|d| d.severity == vlie_common::Severity::Error);
+                let _ = vlied::output::limit::cut(&mut outcome.diagnostics, limit);
+                let rendered = vlied::output::format_compact(&outcome.diagnostics);
+                if let Err(code) = emit(format_args!("{rendered}")) {
+                    return code;
+                }
+                return i32::from(!outcome.diagnostics.is_empty());
+            }
             if base.is_none() {
                 match vlied::worker_text_sources(handoff.daemon_process, &project_dir) {
                     Ok(mut sources) => {

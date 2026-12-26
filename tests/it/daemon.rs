@@ -1032,3 +1032,303 @@ fn changed_classpath_content_invalidates_the_daemon_session() {
     }
     home.only_daemon();
 }
+
+#[test]
+fn agent_hook_checks_edited_sources_and_new_dependent_errors() {
+    hook_checks_source(
+        "java",
+        "java",
+        "class Api { void work() {} }",
+        "class Api { void changed() {} }",
+        "class Caller { void f() { new Api().work(); missing(); } }",
+        "class Other { void g() { missing(); } }",
+    );
+    hook_checks_source(
+        "java",
+        "java",
+        "class Api { void close() {} }",
+        "class Api { void changed() {} }",
+        "class Caller { void f() { new Api().close(); missing(); } }",
+        "class Other { void g() { missing(); } }",
+    );
+    hook_checks_source(
+        "java",
+        "java",
+        "class Api { void iterator() {} }",
+        "class Api { void changed() {} }",
+        "class Caller { void f() { new Api().iterator(); missing(); } }",
+        "class Other { void g() { missing(); } }",
+    );
+    hook_checks_source(
+        "kt",
+        "kotlin",
+        "class Api { operator fun plus(other: Api): Api = this }",
+        "class Api { fun changed() {} }",
+        "class Caller { fun f() { Api() + Api(); missing() } }",
+        "class Other { fun g() { missing() } }",
+    );
+    hook_checks_source(
+        "kt",
+        "kotlin",
+        "class Api { fun one() {} }",
+        "class Api { operator fun plus(other: Api): Api = this }",
+        "class Caller { fun f() { Api().one(); missing() } }",
+        "class Other { fun g() { missing() } }",
+    );
+    hook_checks_source(
+        "kt",
+        "kotlin",
+        "class Api { fun work() {} }",
+        "class Api { fun changed() {} }",
+        "class Caller { fun f() { Api().work(); missing() } }",
+        "class Other { fun g() { missing() } }",
+    );
+}
+
+fn hook_checks_source(
+    extension: &str,
+    language: &str,
+    before: &str,
+    after: &str,
+    caller: &str,
+    other: &str,
+) {
+    use std::io::Write as _;
+
+    let home = Home::new();
+    let root = tempfile::tempdir().unwrap();
+    let dir = root.path();
+    let src = dir.join("src");
+    std::fs::create_dir(&src).unwrap();
+    std::fs::create_dir(dir.join(".vlie")).unwrap();
+    let model = serde_json::json!({"version": 2, "modules": [{
+        "id": ":app", "path": ".", "source_roots": [{"path": src, "kind": "source", "language": language, "generated": false}], "dependencies": []
+    }]});
+    let api = src.join(format!("Api.{extension}"));
+    std::fs::write(&api, after).unwrap();
+    std::fs::write(src.join(format!("Caller.{extension}")), caller).unwrap();
+    std::fs::write(src.join(format!("Other.{extension}")), other).unwrap();
+    let event = serde_json::json!({"cwd": dir, "tool_input": {"file_path": api, "old_string": before, "new_string": after}});
+    let path_event = serde_json::json!({"cwd": dir, "paths": [api]});
+    let hook = |timeout: &str, event: &serde_json::Value| {
+        let different_environment = event.get("old_string").is_some();
+        let mut command = home.vlie();
+        if different_environment {
+            command.env("VLIE_HOOK_TEST_EXTRA", "1");
+        }
+        let mut child = command
+            .args(["agent", "hook", "--timeout-ms", timeout])
+            .current_dir(dir)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut input = child.stdin.take().unwrap();
+        if timeout != "0" {
+            input.write_all(event.to_string().as_bytes()).unwrap();
+        }
+        drop(input);
+        let output = child.wait_with_output().unwrap();
+        assert!(output.status.success(), "{output:?}");
+        assert!(output.stderr.is_empty(), "{output:?}");
+        String::from_utf8(output.stdout).unwrap()
+    };
+    std::fs::write(dir.join(".vlie/project.json"), model.to_string()).unwrap();
+    assert!(hook("60000", &event).is_empty(), "untrusted workspace");
+    let grant = home
+        .vlie()
+        .args(["trust", "--grant"])
+        .current_dir(dir)
+        .output()
+        .unwrap();
+    assert!(grant.status.success(), "{grant:?}");
+    std::fs::remove_file(dir.join(".vlie/project.json")).unwrap();
+    assert!(hook("60000", &event).is_empty(), "never synced workspace");
+    std::fs::write(dir.join(".vlie/project.json"), model.to_string()).unwrap();
+    assert!(hook("0", &event).is_empty(), "expired deadline");
+    let diagnostics = hook("60000", &event);
+    let mut worker_event = event;
+    worker_event["old_string"] = serde_json::json!(before);
+    let worker_diagnostics = hook("60000", &worker_event);
+    assert!(
+        worker_diagnostics.contains(&format!("Caller.{extension}")),
+        "{worker_diagnostics}"
+    );
+    assert!(
+        diagnostics.contains(&format!("Caller.{extension}")),
+        "{diagnostics}"
+    );
+    assert!(
+        !diagnostics.contains(&format!("Other.{extension}")) && !diagnostics.contains("missing"),
+        "{diagnostics}"
+    );
+    assert!(
+        diagnostics.lines().all(|line| line.contains(": error: ")),
+        "{diagnostics}"
+    );
+    std::fs::write(&api, before).unwrap();
+    assert!(hook("60000", &path_event).is_empty(), "clean edit");
+    std::fs::write(&api, after).unwrap();
+    let diagnostics = hook("60000", &path_event);
+    assert!(
+        diagnostics.contains(&format!("Caller.{extension}")),
+        "retained baseline: {diagnostics}"
+    );
+    assert!(
+        hook("60000", &path_event).is_empty(),
+        "already observed dependent error"
+    );
+    if extension == "java" {
+        let mut broken = String::from("class Api { void work() { ");
+        for number in 0..60 {
+            use std::fmt::Write as _;
+            write!(broken, "unknown{number}(); ").unwrap();
+        }
+        broken.push_str("} }");
+        std::fs::write(&api, broken).unwrap();
+        let limited = hook("60000", &path_event);
+        assert_eq!(limited.lines().count(), 50, "{limited}");
+        assert!(
+            limited
+                .lines()
+                .all(|line| line.contains("Api.java") && line.contains(": error: "))
+        );
+    }
+}
+
+#[test]
+fn agent_hook_deadline_includes_waiting_for_input() {
+    let home = Home::new();
+    let mut child = home
+        .vlie()
+        .args(["agent", "hook", "--timeout-ms", "20"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let open_input = child.stdin.take().unwrap();
+    let start = Instant::now();
+    let output = child.wait_with_output().unwrap();
+    drop(open_input);
+    assert!(output.status.success());
+    assert!(output.stdout.is_empty() && output.stderr.is_empty());
+    assert!(start.elapsed() < PATIENCE);
+}
+
+#[test]
+fn agent_hook_git_baseline_keeps_other_working_tree_edits() {
+    use std::io::Write as _;
+    let home = Home::new();
+    let root = tempfile::tempdir().unwrap();
+    let dir = root.path();
+    let src = dir.join("src");
+    std::fs::create_dir(&src).unwrap();
+    std::fs::create_dir(dir.join(".vlie")).unwrap();
+    let model = serde_json::json!({"version": 2, "modules": [{
+        "id": ":app", "path": ".", "source_roots": [{"path": src, "kind": "source", "language": "java", "generated": false}], "dependencies": []
+    }]});
+    std::fs::write(dir.join(".vlie/project.json"), model.to_string()).unwrap();
+    std::fs::write(src.join("Api.java"), "class Api { void work() {} }").unwrap();
+    std::fs::write(
+        src.join("Caller.java"),
+        "class Caller { void f() { new Api().work(); } }",
+    )
+    .unwrap();
+    for args in [
+        &["init", "-q"][..],
+        &["add", "."],
+        &["commit", "-qm", "fixture"],
+    ] {
+        let output = Command::new("git")
+            .current_dir(dir)
+            .args([
+                "-c",
+                "user.name=test",
+                "-c",
+                "user.email=test@example.com",
+                "-c",
+                "commit.gpgsign=false",
+                "-c",
+                "core.hooksPath=/dev/null",
+            ])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+    }
+    let grant = home
+        .vlie()
+        .args(["trust", "--grant"])
+        .current_dir(dir)
+        .output()
+        .unwrap();
+    assert!(grant.status.success(), "{grant:?}");
+    std::fs::write(
+        src.join("Caller.java"),
+        "class Caller { void f() { new Api().work(); missing(); } }",
+    )
+    .unwrap();
+    std::fs::write(src.join("Api.java"), "class Api { void changed() {} }").unwrap();
+    let refreshed = home
+        .vlie()
+        .args(["check", "--all", "--no-sync"])
+        .current_dir(dir)
+        .output()
+        .unwrap();
+    assert_eq!(refreshed.status.code(), Some(1));
+    let event = serde_json::json!({"cwd": dir, "tool_name": "apply_patch", "tool_input": {"command": "*** Begin Patch\n*** Update File: src/Api.java\n*** End Patch"}});
+    let mut child = home
+        .vlie()
+        .args(["agent", "hook", "--agent", "codex", "--timeout-ms", "60000"])
+        .current_dir(dir)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(event.to_string().as_bytes())
+        .unwrap();
+    let output = child.wait_with_output().unwrap();
+    assert!(
+        output.status.success() && output.stderr.is_empty(),
+        "{output:?}"
+    );
+    let response: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let context = response["hookSpecificOutput"]["additionalContext"]
+        .as_str()
+        .unwrap();
+    assert!(
+        context.contains("Caller.java") && !context.contains("missing"),
+        "{context}"
+    );
+    let mut check = home.saturate(dir);
+    let answered = home.answered();
+    let mut queued = home
+        .vlie()
+        .args(["agent", "hook", "--timeout-ms", "1000"])
+        .current_dir(dir)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    queued
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(event.to_string().as_bytes())
+        .unwrap();
+    let timed_out = queued.wait_with_output().unwrap();
+    std::fs::write(dir.join(".vlie-probe-release"), "").unwrap();
+    assert!(check.wait().unwrap().code().is_some());
+    assert!(home.answered() > answered, "hook never reached daemon");
+    assert!(
+        timed_out.status.success() && timed_out.stdout.is_empty() && timed_out.stderr.is_empty()
+    );
+}

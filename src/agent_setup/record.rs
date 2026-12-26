@@ -132,6 +132,26 @@ impl Records {
         }
     }
 
+    /// Whether setup added an entry to this file.
+    pub(super) fn contains(&self, path: &Path) -> bool {
+        self.configs.contains_key(path.to_string_lossy().as_ref())
+    }
+
+    pub(super) fn matches(&self, path: &Path, text: Option<&str>) -> bool {
+        self.configs
+            .get(path.to_string_lossy().as_ref())
+            .is_some_and(|record| text.is_some_and(|text| record.written == digest(text)))
+    }
+
+    pub(super) fn load(env: &HostEnv) -> Result<Self, String> {
+        let text = match Self::path(env).map(std::fs::read_to_string) {
+            Some(Ok(text)) => Some(text),
+            Some(Err(e)) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.to_string()),
+            _ => None,
+        };
+        Self::parse(text.as_deref())
+    }
+
     /// Drops what is known about `path`.
     pub(super) fn forget(&mut self, path: &Path) {
         self.configs.remove(path.to_string_lossy().as_ref());
