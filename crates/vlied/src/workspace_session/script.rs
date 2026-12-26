@@ -93,9 +93,14 @@ impl WorkspaceSession {
         if !buffers.is_empty() {
             apply_buffers(loaded, buffers);
         }
+        let unsaved_paths: Arc<[PathBuf]> = buffers.iter().map(|(path, _)| path.clone()).collect();
         let settings = CheckSettings {
             project_root: loaded.project_root.clone(),
+            config_path: None,
             jobs: loaded.jobs,
+            is_base: false,
+            editor: self.editor.clone(),
+            unsaved_paths,
         };
         let revision = Revision {
             db: loaded.db.clone(),
@@ -175,7 +180,7 @@ impl WorkspaceSession {
 ///
 /// [`ScriptWorkspace::open`]: crate::script::ScriptWorkspace::open
 pub fn run_script_with_editor(
-    editor: &SessionEndpoint,
+    editor: &Arc<SessionEndpoint>,
     root: &Path,
     source: TextSource,
     call: ScriptCall<'_>,
@@ -186,7 +191,11 @@ pub fn run_script_with_editor(
     let (jobs, _) = vlie_analysis::resolve_jobs(None, config.analysis.jobs);
     let settings = CheckSettings {
         project_root: Vfs::canonical_path(root),
+        config_path: None,
         jobs,
+        is_base: false,
+        editor: Some(Arc::clone(editor)),
+        unsaved_paths: Arc::from([]),
     };
     let limits = limits_of(&config.starlark);
     let config = Arc::new(config);

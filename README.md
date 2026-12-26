@@ -403,7 +403,9 @@ Repeat `--overlay` for multiple files. The check applies all proposals
 to an isolated snapshot and checks every proposed file along with its
 dependents in the working set. Use `--file` to select one file. New
 `.java` and `.kt` paths are accepted inside the workspace. Each UTF-8
-proposal is limited to 8 MiB, and the combined input to 32 MiB.
+proposal is limited to 8 MiB, and the combined input to 32 MiB. Scripts
+run with `vlie eval` or MCP `vlie_eval` accept the same proposals via
+`workspace.diagnostics(overlays = [{"path": "src/A.java", "text": "..."}])`.
 
 `vlie check --base <REF>` (as well as `vlie eval --base <REF>`,
 `vlie run --base <REF>`, and MCP `vlie_eval` with `base`) analyzes a Git
@@ -629,7 +631,9 @@ packaged script's arguments. The background `vlied` serves the session
 on the analysis it keeps for the workspace, so a new agent session
 doesn't load it again. When an editor attached to the daemon holds a
 file of the workspace unsaved, `vlie_eval` reads the editor's text and
-says so; pass `disk: true` for the saved files.
+says so; pass `disk: true` for the saved files. To check proposed edits
+in memory without writing to disk, call
+`workspace.diagnostics(overlays = [{"path": "src/A.java", "text": "..."}])`.
 
 ## Editor integrations
 

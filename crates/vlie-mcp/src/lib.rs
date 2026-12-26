@@ -48,14 +48,16 @@ pub trait EvalHost: Sync {
     ///
     /// # Errors
     ///
-    /// Returns [`Untrusted`] when the call needs the user's trust in the
-    /// workspace, which the session answers with a JSON-RPC error.
+    /// Returns [`EvalError::Untrusted`] when the call needs the user's trust in
+    /// the workspace, or [`EvalError::InvalidParams`] when the call passes
+    /// invalid parameters (REQ-0671); the session answers both as JSON-RPC
+    /// errors.
     fn eval(
         &self,
         code: &Code,
         options: &EvalOptions,
         context: &EvalContext<'_>,
-    ) -> Result<EvalOutcome, Untrusted>;
+    ) -> Result<EvalOutcome, EvalError>;
 }
 
 /// What a call evaluates.
@@ -78,10 +80,24 @@ pub struct PackagedScript {
     pub arguments: Value,
 }
 
-/// A refusal for lack of the user's trust in the workspace, with a message
-/// that names the command that grants it.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Untrusted(pub String);
+/// A protocol-level refusal returned by [`EvalHost::eval`], answered as a
+/// JSON-RPC error rather than a tool result.
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+pub enum EvalError {
+    /// Lack of the user's trust in the workspace (`-32010`), with a message
+    /// that names the command that grants it.
+    #[error("{0}")]
+    Untrusted(String),
+    /// Invalid request parameters (`-32602`, REQ-0671), such as an invalid
+    /// source overlay, along with any log printed before the failure.
+    #[error("{message}")]
+    InvalidParams {
+        /// Validation error message.
+        message: String,
+        /// Text printed by the script before the invalid call (REQ-0790).
+        log: String,
+    },
+}
 
 /// Read-only evaluation options validated by the session.
 #[derive(Debug)]

@@ -16,7 +16,7 @@ use vlie_common::context;
 
 use crate::notify::{Listener, Watch};
 use crate::protocol::{Action, PRINT_LEVEL, Protocol, RpcError, is_id, success};
-use crate::{Code, EvalContext, EvalHost, EvalOptions, result};
+use crate::{Code, EvalContext, EvalError, EvalHost, EvalOptions, result};
 
 /// Caps a buffered request at 1 MiB, including its delimiter. Raising this
 /// increases the memory a single request can hold before validation.
@@ -374,9 +374,13 @@ fn evaluate(job: &Job, host: &dyn EvalHost, state: &Mutex<State<impl Write>>) {
                     let reply = result::bounded(outcome, limit, job.modern);
                     (log, success(&job.id, &reply))
                 }
-                Err(refusal) => {
-                    let error = RpcError::untrusted(refusal.0);
+                Err(EvalError::Untrusted(message)) => {
+                    let error = RpcError::untrusted(message);
                     (String::new(), error.response(Some(&job.id)))
+                }
+                Err(EvalError::InvalidParams { message, log }) => {
+                    let error = RpcError::invalid_params(message);
+                    (log, error.response(Some(&job.id)))
                 }
             })
         }

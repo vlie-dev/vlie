@@ -4,11 +4,12 @@
 //! What a run reads: one state of the workspace, and the analysis that
 //! reports on it.
 
+use std::path::PathBuf;
 use std::sync::{Arc, LazyLock};
 
 use smol_str::SmolStr;
 use vlie_common::FileId;
-use vlie_salsa::VlieDatabase;
+use vlie_salsa::{CallCancellation, VlieDatabase};
 use vlie_starlark::args::ArgSchema;
 
 /// Whether diagnostics come with the fixes they offer, which take longer.
@@ -18,6 +19,31 @@ pub enum Fixes {
     Omit,
     /// Each with its `fixes`.
     Include,
+}
+
+/// Why checking proposed source overlays failed.
+#[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
+pub enum OverlayError {
+    /// An overlay path, extension, or size failed validation.
+    #[error("{0}")]
+    Invalid(String),
+    /// The check was cancelled before completion.
+    #[error("overlay check was cancelled")]
+    Cancelled,
+    /// Workspace loading or analysis failed.
+    #[error("{0}")]
+    Failed(String),
+}
+
+/// Diagnostics and text provenance produced by an isolated overlay check.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct OverlayDiagnostics {
+    /// One JSON object per diagnostic, ordered by path and position, with
+    /// `fixes` included.
+    pub diagnostics: Vec<serde_json::Value>,
+    /// Text provenance `(relative_path, source_name)` (such as `"overlay"` or
+    /// `"disk"`), matching `vlie check --overlay` (REQ-0767, SPC-0760).
+    pub text_sources: Vec<(String, String)>,
 }
 
 /// The diagnostics of the command line and the editor, which the embedding
@@ -51,6 +77,29 @@ pub trait Analysis: Send + Sync {
         files: &[FileId],
         fixes: Fixes,
     ) -> Option<Vec<serde_json::Value>>;
+
+    /// Diagnostics and text provenance for proposed source `overlays` checked
+    /// in a private workspace snapshot, ordered by path and position, with
+    /// `fixes` included. When `paths` is `None`, checks the proposed files and
+    /// their dependents in the working set; when `Some`, checks the workspace
+    /// files whose relative path matches `paths` (keeping compilation-level
+    /// diagnostics).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`OverlayError::Invalid`] when validation rejects an overlay,
+    /// [`OverlayError::Cancelled`] when cancelled, or [`OverlayError::Failed`]
+    /// for other check failures.
+    fn overlay_diagnostics(
+        &self,
+        _overlays: &[(PathBuf, Arc<str>)],
+        _paths: Option<&dyn Fn(&str) -> bool>,
+        _cancellation: Arc<CallCancellation>,
+    ) -> Result<OverlayDiagnostics, OverlayError> {
+        Err(OverlayError::Failed(
+            "overlay diagnostics are unavailable in this host".to_owned(),
+        ))
+    }
 }
 
 /// The packaged scripts a run may list, found when `api` first asks, so a run

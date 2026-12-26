@@ -207,3 +207,286 @@ fn a_script_and_the_language_server_give_the_same_references() {
             .collect::<Vec<_>>()
     );
 }
+
+/// REQ-0668, REQ-0671: `workspace.diagnostics(overlays = [...])` in `vlie_eval`
+/// checks proposed text without modifying disk, matches `vlie check --overlay`
+/// diagnostics (including `text_source` provenance and explicit file scopes),
+/// refuses overlays with `base`, and rejects invalid overlays with a JSON-RPC
+/// `-32602` error.
+#[test]
+fn mcp_diagnostics_with_overlays_matches_cli_and_rejects_invalid_paths() {
+    let config = tempfile::tempdir().unwrap();
+    let root = shapes();
+    write(
+        root.path(),
+        "src/p/Use.java",
+        "package p;\n\nclass Use {\n    int n = new Shape().side;\n}\n",
+    );
+    write(
+        root.path(),
+        "src/p/Bad.java",
+        "package p;\n\nclass Bad {\n    boolean b = 1;\n}\n",
+    );
+    let proposed = "package p;\n\npublic class Shape {\n    public boolean side = 1;\n    public int area(int by) { return by; }\n}\n";
+    let proposal_file = root.path().join("proposal.txt");
+    std::fs::write(&proposal_file, proposed).unwrap();
+
+    let cli_check = |extra: &[&str], format: &str| {
+        let mut args = vec![
+            "check",
+            "--no-sync",
+            "--format",
+            format,
+            "--overlay",
+            "src/p/Shape.java=proposal.txt",
+        ];
+        args.extend_from_slice(extra);
+        let output = run(config.path(), root.path(), &args);
+        assert_eq!(
+            output.status.code(),
+            Some(1),
+            "stdout:\n{}\nstderr:\n{}",
+            String::from_utf8_lossy(&output.stdout),
+            stderr(&output)
+        );
+        String::from_utf8(output.stdout).unwrap()
+    };
+    let cli_objects: Vec<Value> = cli_check(&[], "json")
+        .lines()
+        .map(|line| serde_json::from_str::<Value>(line).unwrap())
+        .filter(|item| item.get("code").is_some())
+        .collect();
+    assert!(
+        cli_objects.iter().any(|d| d["file"] == "src/p/Shape.java"
+            && d["code"] == "J08001"
+            && d["text_source"] == "overlay"),
+        "{cli_objects:?}"
+    );
+    assert!(
+        cli_objects
+            .iter()
+            .any(|d| d["file"] == "src/p/Use.java" && d["code"] == "J08001"),
+        "{cli_objects:?}"
+    );
+    let cli_text = cli_check(&[], "text");
+    let cli_lines: Vec<&str> = cli_text.lines().take(cli_objects.len()).collect();
+
+    let mut mcp = McpClient::start(vlie(config.path()), root.path());
+    let script = concat!(
+        "ARGS = {'text': arg.string(doc = 'Proposed text.')}\n",
+        "def main(args):\n",
+        "    return workspace.diagnostics(overlays = [{'path': 'src/p/Shape.java', 'text': args.text}]).items\n",
+    );
+    let (method, params) = eval(json!({
+        "script": script,
+        "args": {"text": proposed},
+        "no_sync": true
+    }));
+    mcp.send(Some(1), method, params);
+    let reply = mcp.receive();
+    let result = &reply["result"];
+    assert_eq!(result["isError"], false, "{reply}");
+    assert_eq!(
+        result["structuredContent"]["diagnostics"],
+        json!(cli_objects)
+    );
+    let texts: Vec<&str> = result["content"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|block| block["text"].as_str().unwrap())
+        .collect();
+    assert_eq!(texts[1..texts.len() - 1], cli_lines);
+    assert_eq!(
+        *texts.last().unwrap(),
+        "{\"file\":\"src/p/Shape.java\",\"text_source\":\"overlay\"}\n"
+    );
+    assert_eq!(
+        std::fs::read_to_string(root.path().join("src/p/Shape.java")).unwrap(),
+        JAVA
+    );
+
+    // Explicit `paths` selects non-dependent files too, matching `--file`, and
+    // keeps compilation-level diagnostics.
+    let cli_bad: Vec<Value> = cli_check(&["--file", "src/p/Bad.java"], "json")
+        .lines()
+        .map(|line| serde_json::from_str::<Value>(line).unwrap())
+        .filter(|item| item.get("code").is_some())
+        .collect();
+    assert!(
+        cli_bad
+            .iter()
+            .any(|d| d["file"] == "src/p/Bad.java" && d["code"] == "J08001"),
+        "{cli_bad:?}"
+    );
+    let (method, params) = eval(json!({
+        "script": concat!(
+            "ARGS = {'text': arg.string(doc = 'Proposed text.')}\n",
+            "def main(args):\n",
+            "    return workspace.diagnostics(['src/p/Bad.java'], overlays = [{'path': 'src/p/Shape.java', 'text': args.text}]).items\n",
+        ),
+        "args": {"text": proposed},
+        "no_sync": true
+    }));
+    mcp.send(Some(2), method, params);
+    let reply = mcp.receive();
+    assert_eq!(reply["result"]["isError"], false, "{reply}");
+    assert_eq!(
+        reply["result"]["structuredContent"]["diagnostics"],
+        json!(cli_bad)
+    );
+
+    // Invalid overlays return JSON-RPC -32602 (and deliver prior print logs).
+    for (id, bad_script) in [
+        (
+            3,
+            "workspace.diagnostics(overlays = [{'path': '../outside.java', 'text': 'class A {}'}])",
+        ),
+        (
+            4,
+            "workspace.diagnostics(overlays = [{'path': 'notes.txt', 'text': 'hello'}])",
+        ),
+        (
+            5,
+            "workspace.diagnostics(overlays = [{'path': 'src/p/Shape.java'}])",
+        ),
+    ] {
+        let (method, params) = eval(json!({"script": bad_script, "no_sync": true}));
+        mcp.send(Some(id), method, params);
+        let reply = mcp.receive();
+        assert!(reply.get("result").is_none(), "{reply}");
+        assert_eq!(reply["error"]["code"], -32602, "{reply}");
+    }
+    mcp.finish();
+}
+
+/// REQ-0668, REQ-0671, REQ-0767: with an attached editor holding an unsaved
+/// buffer, `workspace.diagnostics(overlays = [...])` checks proposed text
+/// against saved disk files, labels proposed files `overlay` and other
+/// unsaved editor files `disk` (even with `disk: true`), matching
+/// `vlie check --overlay`.
+#[test]
+fn mcp_overlays_label_editor_buffers_as_disk_and_proposals_as_overlay() {
+    let home = crate::daemon::Home::new();
+    let root = shapes();
+    let root_path = root.path().canonicalize().unwrap();
+    write(
+        &root_path,
+        "src/p/Use.java",
+        "package p;\n\nclass Use {\n    int n = new Shape().side;\n}\n",
+    );
+    let proposed = "package p;\n\npublic class Shape {\n    public boolean side = 1;\n    public int area(int by) { return by; }\n}\n";
+
+    let mut editor = LspClient::start(home.vlie());
+    editor.initialize(&root_path, &json!(std::process::id()));
+    let use_uri = file_uri(&root_path.join("src/p/Use.java"));
+    // Unsaved editor text removes the reference to `Shape.side`.
+    editor.send(&json!({
+        "jsonrpc": "2.0",
+        "method": "textDocument/didOpen",
+        "params": {
+            "textDocument": {
+                "uri": use_uri,
+                "languageId": "java",
+                "version": 1,
+                "text": "package p;\n\nclass Use {}\n"
+            }
+        }
+    }));
+    // Wait until the editor indexes the workspace.
+    for attempt in 0..200 {
+        let id = 100 + attempt;
+        editor.send(&json!({
+            "jsonrpc": "2.0",
+            "id": id,
+            "method": "textDocument/documentSymbol",
+            "params": {"textDocument": {"uri": use_uri}}
+        }));
+        let reply = editor.receive_until(|m| m["id"] == id && m.get("method").is_none());
+        if reply["result"].is_array() {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+
+    let mut mcp = McpClient::start(home.vlie(), &root_path);
+    let script = concat!(
+        "ARGS = {'text': arg.string(doc = 'Proposed text.')}\n",
+        "def main(args):\n",
+        "    return workspace.diagnostics(overlays = [{'path': 'src/p/Shape.java', 'text': args.text}]).items\n",
+    );
+    for (id, disk) in [(1, false), (2, true)] {
+        let (method, params) = eval(json!({
+            "script": script,
+            "args": {"text": proposed},
+            "no_sync": true,
+            "disk": disk
+        }));
+        mcp.send(Some(id), method, params);
+        let reply = mcp.receive();
+        let result = &reply["result"];
+        assert_eq!(result["isError"], false, "{reply}");
+        let diagnostics = result["structuredContent"]["diagnostics"]
+            .as_array()
+            .unwrap();
+        assert!(
+            diagnostics.iter().any(|d| d["file"] == "src/p/Shape.java"
+                && d["code"] == "J08001"
+                && d["text_source"] == "overlay"),
+            "disk={disk}: {diagnostics:?}"
+        );
+        assert!(
+            diagnostics.iter().any(|d| d["file"] == "src/p/Use.java"
+                && d["code"] == "J08001"
+                && d["text_source"] == "disk"),
+            "disk={disk}: {diagnostics:?}"
+        );
+        let last_block = result["content"].as_array().unwrap().last().unwrap()["text"]
+            .as_str()
+            .unwrap();
+        assert_eq!(
+            last_block,
+            "{\"file\":\"src/p/Shape.java\",\"text_source\":\"overlay\"}\n\
+             {\"file\":\"src/p/Use.java\",\"text_source\":\"disk\"}\n",
+            "disk={disk}: {last_block}"
+        );
+    }
+    mcp.finish();
+    drop(editor);
+}
+
+/// REQ-0671: `overlays` cannot be combined with `base` in `vlie_eval`, and is
+/// rejected with a JSON-RPC `-32602` error.
+#[test]
+fn mcp_overlays_with_base_returns_json_rpc_error() {
+    let config = tempfile::tempdir().unwrap();
+    let root = shapes();
+    for args in [
+        &["init", "-q"][..],
+        &["config", "user.email", "test@example.com"],
+        &["config", "user.name", "Test"],
+        &["add", "."],
+        &["commit", "-m", "initial"],
+    ] {
+        let status = std::process::Command::new("git")
+            .current_dir(root.path())
+            .args(args)
+            .status()
+            .unwrap();
+        assert!(status.success(), "git {args:?}");
+    }
+    let trust = run(config.path(), root.path(), &["trust", "--grant"]);
+    assert!(trust.status.success(), "{}", stderr(&trust));
+
+    let mut mcp = McpClient::start(vlie(config.path()), root.path());
+    let (method, params) = eval(json!({
+        "script": "workspace.diagnostics(overlays = [{'path': 'src/p/Shape.java', 'text': 'package p; class Shape {}'}])",
+        "base": "HEAD",
+        "no_sync": true
+    }));
+    mcp.send(Some(1), method, params);
+    let reply = mcp.receive();
+    assert!(reply.get("result").is_none(), "{reply}");
+    assert_eq!(reply["error"]["code"], -32602, "{reply}");
+    mcp.finish();
+}

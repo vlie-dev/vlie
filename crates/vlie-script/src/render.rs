@@ -37,8 +37,9 @@ struct Output<'a, 'v> {
     text: String,
     chars: usize,
     values: u64,
-    /// The diagnostics written so far, until the bound.
-    diagnostics: Vec<Arc<serde_json::Value>>,
+    /// The diagnostics written so far, until the bound, with whether each
+    /// already carries its validated `fixes`.
+    diagnostics: Vec<(Arc<serde_json::Value>, bool)>,
 }
 
 impl<'v> Output<'_, 'v> {
@@ -172,7 +173,8 @@ impl<'v> Output<'_, 'v> {
         }
         if let Some(diagnostic) = value.downcast_ref::<DiagnosticValue>() {
             if self.chars <= MAX_RESULT_CHARS {
-                self.diagnostics.push(Arc::clone(diagnostic.object()));
+                self.diagnostics
+                    .push((Arc::clone(diagnostic.object()), diagnostic.is_complete()));
             }
             return self.summary(value, &diagnostic.fields(), depth);
         }
@@ -205,7 +207,7 @@ fn unrenderable(error: impl std::fmt::Display) -> ScriptError {
 #[derive(Debug)]
 pub(crate) struct Rendered {
     pub(crate) text: String,
-    pub(crate) diagnostics: Vec<Arc<serde_json::Value>>,
+    pub(crate) diagnostics: Vec<(Arc<serde_json::Value>, bool)>,
 }
 
 /// `value` as compact JSON, its fields in the order the script gave them.

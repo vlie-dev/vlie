@@ -91,6 +91,7 @@ how long and for whom each result may be cached.
 - verification: behavioural
 - tests: [tests/it/check_cli.rs, tests/it/daemon.rs,
   tests/it/lsp_process/overlays.rs, tests/it/daemon/address/mapped.rs,
+  tests/it/script_surfaces.rs, crates/vlie-script/tests/it/answers.rs,
   crates/vlied/src/overlay.rs]
 
 An agent MUST be able to obtain, through both the CLI and MCP, the
@@ -119,9 +120,10 @@ turn a failing run into a passing exit code.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-26
 - verification: behavioural
-- tests: [crates/vlie-mcp/tests/it/conformance.rs]
+- tests: [crates/vlie-mcp/tests/it/conformance.rs,
+  tests/it/script_surfaces.rs]
 
 When an MCP request is invalid, the MCP server MUST answer it with a
 JSON-RPC error response.

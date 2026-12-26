@@ -784,10 +784,12 @@ call resolves its root's slot anew and reads one of these states:
 - **An attached editor's workspace.** The call takes a snapshot through
   the endpoint as a finite check does, without the root's admission
   lock, and retries while the editor changes the revision. An edit
-  during the run cancels it. The script then starts again on an
-  independent copy of the new revision, which later edits don't cancel.
-  A query of the run that waited for another thread's query, which the
-  edit cancelled, counts as cancelled by the edit too.
+  during the run cancels it, including during a private overlay check
+  started by `workspace.diagnostics(overlays = [...])`. The script then
+  starts again on an independent copy of the new revision, which later
+  edits don't cancel. A query of the run that waited for another
+  thread's query, which the edit cancelled, counts as cancelled by the
+  edit too.
 - **The retained command session**, when no editor serves the root. The
   call takes the root's admission lock, brings the session up to date
   with the disk as a check does, and holds it until the script ends, so

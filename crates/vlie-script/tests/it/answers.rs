@@ -869,3 +869,85 @@ fn transform_preconditions_preserve_declaration_searches() {
         json!({"files": ["p/Caller.java"], "found": ["p.Hidden"], "symbols": ["p.Hidden"], "callees": ["p.Hidden#value"]})
     );
 }
+
+/// REQ-0668, REQ-0671: `workspace.diagnostics(overlays = [...])` accepts dicts
+/// and structs, filters by `paths` when given, keeps overlay fixes on attached
+/// diagnostics, and rejects invalid overlays with `ScriptError::InvalidOverlay`.
+#[test]
+fn workspace_diagnostics_overlays_preserve_fixes_and_reject_invalid_entries() {
+    let db = shapes();
+    let script = Script::text(
+        "overlay",
+        "workspace.diagnostics(overlays = [\
+            {'path': 'src/p/Shape.java', 'text': 'class Shape {}'}, \
+            struct(path = 'src/q/top.kt', text = 'fun top() {}')\
+        ]).items",
+    );
+    let output = run_with(&db, &script, &[], Limits::default());
+    let result = output.result.expect("valid overlay call");
+    assert_eq!(result.diagnostics.len(), 2);
+    assert_eq!(result.diagnostics[0]["file"], "src/p/Shape.java");
+    assert_eq!(result.diagnostics[0]["message"], "overlay: class Shape {}");
+    assert_eq!(result.diagnostics[0]["fixes"][0]["id"], "overlay-fix");
+    assert_eq!(result.diagnostics[1]["file"], "src/q/top.kt");
+    assert_eq!(
+        result.overlay_text_sources,
+        vec![
+            ("src/p/Shape.java".to_owned(), "overlay".to_owned()),
+            ("src/q/top.kt".to_owned(), "overlay".to_owned()),
+        ]
+    );
+
+    // Overlay diagnostics compare equal to saved diagnostics with the same
+    // identity even though overlay diagnostics carry filled `fixes`, and
+    // `file.fixes` returns the overlay's own fixes without re-analyzing disk.
+    assert_eq!(
+        json(
+            &db,
+            "before = workspace.diagnostics(['src/q/top.kt']).items\n\
+             after = workspace.diagnostics(['src/q/top.kt'], overlays = [{'path': 'src/q/top.kt', 'text': ''}]).items\n\
+             f = workspace.file('src/q/top.kt')\n\
+             [before[0] == after[0], [x.title for x in f.fixes(after[0])]]"
+        ),
+        json!([true, ["Fix overlay"]])
+    );
+
+    let filtered = json(
+        &db,
+        "workspace.diagnostics(['**/*.kt'], overlays = [\
+            {'path': 'src/p/Shape.java', 'text': 'class Shape {}'}, \
+            {'path': 'src/q/top.kt', 'text': 'fun top() {}'}\
+        ])",
+    );
+    assert_eq!(filtered["total"], 1);
+    assert_eq!(filtered["items"][0]["file"], "src/q/top.kt");
+
+    // Packaged transforms with `applies_to` preconditions refuse overlays.
+    let transform = Script::packaged(
+        "transform",
+        "def main(args):\n    return workspace.diagnostics(overlays = [{'path': 'src/p/Shape.java', 'text': 'class Shape {}'}]).items"
+            .into(),
+        vlie_starlark::args::ArgSchema::default(),
+        vlie_starlark::Stability::Stable,
+    )
+    .with_preconditions(vec![vlie_ext_abi::FilePrecondition::Glob(
+        "src/**/*.java".into(),
+    )]);
+    assert!(matches!(
+        run_with(&db, &transform, &[], Limits::default()).result,
+        Err(ScriptError::InvalidOverlay(_))
+    ));
+
+    for invalid in [
+        "workspace.diagnostics(overlays = [{'path': '../outside.java', 'text': 'class A {}'}])",
+        "workspace.diagnostics(overlays = [{'path': 'A.java'}])",
+        "workspace.diagnostics(overlays = [{'path': 'A.java', 'text': 1}])",
+        "workspace.diagnostics(overlays = [{'path': 'A.java', 'text': '', 'extra': ''}])",
+        "workspace.diagnostics(overlays = [123])",
+    ] {
+        assert!(
+            matches!(eval(&db, invalid), Err(ScriptError::InvalidOverlay(_))),
+            "expected InvalidOverlay for `{invalid}`"
+        );
+    }
+}

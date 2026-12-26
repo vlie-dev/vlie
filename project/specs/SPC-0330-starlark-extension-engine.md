@@ -609,7 +609,18 @@ admit fails at that call, and the message names `script_api`.
 | declaration | `refs`, `impls`, `callers`, `callees`, `supertypes`, `subtypes`, `hover`                                        |
 | global      | `api`, `skills`; experimental: `rename_preview(declaration, new_name)`, which applies nothing                   |
 
-`ws` is a second name of `workspace`.
+`ws` is a second name of `workspace`. `workspace.diagnostics` accepts an
+optional `overlays` list of `{"path": str, "text": str}` dicts or
+structs checked against saved files in a private snapshot without
+writing to disk (`REQ-0668`). When `paths` is empty, an overlay call
+checks the proposed files and their dependents in the working set; when
+`paths` is given, it checks workspace files matching those globs while
+keeping compilation-level diagnostics. Overlay diagnostics carry their
+own validated fixes so `file.fixes` returns them without re-analyzing
+disk, and diagnostic equality compares `(file, code, message, range)`
+regardless of `fixes`. Overlays are refused when combined with `base` or
+in a packaged transform with `applies_to` preconditions, and any invalid
+overlay stops the run with `ScriptError::InvalidOverlay`.
 
 #### Exploring the API
 
@@ -767,7 +778,12 @@ points are the same on every machine.
 The deadline is a backstop for a native call that no tick count bounds.
 It covers one attempt of the run, from the reading of its declaration to
 the rendered result. Bringing the project model up to date and loading
-the workspace come before it, and aren't the script's work.
+the run's initial workspace come before it, and aren't the script's
+work; a private overlay workspace loaded inside
+`workspace.diagnostics(overlays = [...])` runs within the script's
+deadline and cancellation scope, and leaves the run's database in its
+slot so a waiting editor write cancels the private check and restarts
+the attempt promptly (`REQ-0788`).
 
 A walk that reads every declaration and annotation of `javac`'s own
 sources (205 files, 149,120 lines, 14,576 declarations) fails with a 4

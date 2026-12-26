@@ -355,6 +355,17 @@ pub(crate) fn file_methods(builder: &mut MethodsBuilder) {
     ) -> starlark::Result<Value<'v>> {
         let wanted = DiagnosticValue::unpack(diagnostic, &this.path)?;
         this.run.enter("file.fixes", eval)?;
+        if let Some(value) = diagnostic.downcast_ref::<DiagnosticValue>()
+            && value.is_complete()
+        {
+            let fixes = value.object()["fixes"]
+                .as_array()
+                .ok_or_else(|| refuse(format!("{} has no such diagnostic", this.path)))?;
+            this.run.charge_items(fixes.len() as u64);
+            let heap = eval.heap();
+            let values: Vec<Value<'v>> = fixes.iter().map(|fix| json::value(heap, fix)).collect();
+            return Ok(heap.alloc(AllocList(values)));
+        }
         let found = this.run.analyze(&[this.file], Fixes::Include)?;
         let fixes = found
             .iter()

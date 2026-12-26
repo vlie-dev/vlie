@@ -47,6 +47,8 @@ pub(crate) enum Stop {
     Panicked,
     /// A run with no workspace read it.
     NeedsWorkspace,
+    /// An overlay passed to `workspace.diagnostics` failed validation.
+    InvalidOverlay(String),
 }
 
 /// The run as a global function reaches it, which has no host value to
@@ -83,6 +85,9 @@ pub(crate) struct Run {
     lines: Mutex<FxHashMap<FileId, Arc<LineIndex>>>,
     /// The primitives staged by this evaluator.
     pub(crate) edits: Mutex<crate::edits::EditSet>,
+    /// Text provenance `(relative_path, source_name)` recorded by overlay
+    /// diagnostic calls during this run.
+    overlay_text_sources: Mutex<Vec<(String, String)>>,
 }
 
 impl std::fmt::Debug for Run {
@@ -94,7 +99,7 @@ impl std::fmt::Debug for Run {
 }
 
 /// The error a stopped host call raises. The run's own error replaces it.
-fn stopped() -> starlark::Error {
+pub(crate) fn stopped() -> starlark::Error {
     starlark::Error::new_other(ScriptError::Cancelled)
 }
 
@@ -145,6 +150,7 @@ impl Run {
             progress: Mutex::new(Instant::now()),
             lines: Mutex::default(),
             edits: Mutex::default(),
+            overlay_text_sources: Mutex::default(),
         }
     }
 
@@ -177,6 +183,11 @@ impl Run {
         self.stopped.load(Ordering::Acquire)
     }
 
+    /// Whether a write waits for the snapshot currently held in `self.db`.
+    pub(crate) fn is_outdated(&self) -> bool {
+        self.db.lock().as_ref().is_some_and(is_outdated)
+    }
+
     /// The evaluator's cancellation check. It never unwinds: a pending write
     /// is caught here and only marks the run (REQ-0788).
     pub(crate) fn must_stop(&self) -> bool {
@@ -184,8 +195,7 @@ impl Run {
         if self.is_stopped() {
             return true;
         }
-        let changed = self.db.lock().as_ref().is_some_and(is_outdated);
-        if changed {
+        if self.is_outdated() {
             self.stop(Stop::Changed);
         }
         self.is_stopped()
@@ -334,6 +344,63 @@ impl Run {
                 Vec::new()
             })
         })
+    }
+
+    /// The diagnostics of proposed source `overlays`, checked in a private
+    /// workspace snapshot. Leaves `self.db` in its slot so a waiting editor
+    /// write is observed promptly by the watching thread (REQ-0788).
+    pub(crate) fn analyze_overlays(
+        &self,
+        overlays: &[(std::path::PathBuf, Arc<str>)],
+        paths: Option<&dyn Fn(&str) -> bool>,
+    ) -> starlark::Result<Vec<serde_json::Value>> {
+        if self.is_stopped() {
+            return Err(stopped());
+        }
+        if self.detached {
+            self.stop(Stop::NeedsWorkspace);
+            return Err(stopped());
+        }
+        if self.must_stop() {
+            return Err(stopped());
+        }
+        let cancellation = Arc::clone(&self.cancellation);
+        let result = self
+            .analysis
+            .overlay_diagnostics(overlays, paths, cancellation);
+        *self.progress.lock() = Instant::now();
+        if self.is_stopped() {
+            return Err(stopped());
+        }
+        match result {
+            Ok(found) => {
+                if !found.text_sources.is_empty() {
+                    let mut recorded = self.overlay_text_sources.lock();
+                    for (path, source) in found.text_sources {
+                        if let Some(entry) = recorded.iter_mut().find(|(p, _)| *p == path) {
+                            entry.1 = source;
+                        } else {
+                            recorded.push((path, source));
+                        }
+                    }
+                }
+                Ok(found.diagnostics)
+            }
+            Err(crate::snapshot::OverlayError::Invalid(message)) => {
+                self.stop(Stop::InvalidOverlay(message));
+                Err(stopped())
+            }
+            Err(crate::snapshot::OverlayError::Cancelled) => {
+                self.stop(Stop::Cancelled);
+                Err(stopped())
+            }
+            Err(crate::snapshot::OverlayError::Failed(message)) => Err(refuse(message)),
+        }
+    }
+
+    /// Takes the text provenance recorded by overlay checks during this run.
+    pub(crate) fn take_overlay_text_sources(&self) -> Vec<(String, String)> {
+        std::mem::take(&mut *self.overlay_text_sources.lock())
     }
 
     /// `path` as the workspace shows it, relative to its root.

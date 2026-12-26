@@ -29,6 +29,9 @@ pub enum ScriptError {
     /// The script raised an error, with where it did.
     #[error("{0}")]
     Raised(String),
+    /// An overlay passed to `workspace.diagnostics` failed validation.
+    #[error("{0}")]
+    InvalidOverlay(String),
     /// The run used its tick budget up.
     #[error("script ran more than {} ticks{}", grouped(*.ticks), at_call(.call.as_deref()))]
     Ticks {

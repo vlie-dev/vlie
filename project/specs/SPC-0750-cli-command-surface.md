@@ -1177,6 +1177,26 @@ for the same script, arguments, and workspace (`REQ-0782`). Each
 diagnostic the result holds follows as a block of its own, the line the
 `text` format prints for it.
 
+Within `vlie_eval`, `workspace.diagnostics` accepts an `overlays` list
+where each item has string `path` and `text` fields (`dict` or
+`struct`). It routes through the same target validation, 8 MiB per-file
+and 32 MiB total byte limits, and private per-call disk-based snapshot
+check as `vlie check --overlay` (`REQ-0668`), leaving files unchanged on
+disk and starting from saved files even when an attached editor holds
+unsaved buffers. When `paths` is omitted or empty, it checks the
+proposed files and their dependents in the working set; when `paths` is
+given, it checks the workspace files matching those globs while keeping
+compilation-level diagnostics. Overlay diagnostics and provenance
+records label each proposed path `overlay` and every other divergent
+editor path under the root `disk` (`REQ-0767`, `SPC-0760`), matching
+`vlie check --overlay`. Overlays cannot be combined with `base` or used
+in a packaged transform with `applies_to` preconditions. An invalid
+overlay — malformed item, path outside the workspace root, unsupported
+extension, text over the byte limit, or combination with `base` — is
+answered as a JSON-RPC `-32602` error (`REQ-0671`) after delivering any
+printed log (`REQ-0790`). Both the private workspace load and analysis
+honor request cancellation and the script deadline (`REQ-0788`).
+
 `resources/list` yields `vlie://api`, plain text that holds what `api()`
 returns and how to explore further from a script (`REQ-6231`), and
 `vlie://scripts/<name>` for each packaged script the workspace may run.
@@ -1197,14 +1217,14 @@ it with `io.modelcontextprotocol/logLevel` in its `_meta`. A
 
 Malformed JSON uses `-32700`, malformed requests `-32600`, unknown
 methods `-32601`, and invalid protocol parameters (including unknown
-tools or resources) `-32602`. Unsupported modern revisions use
-MCP-defined `-32022` with the supported revisions. Vlie uses `-32000`
-for input frames over 1 MiB, including the newline, and `-32001` for a
-full evaluation queue. A call that needs workspace trust, for a
-workspace's script or for a sync, uses `-32010` and names
-`vlie sync --trust` (`REQ-0792`). Correctable tool argument and script
-errors return tool results with `isError: true`. Calls that need a
-stopped evaluator return `-32603`.
+tools, unknown resources, and invalid `workspace.diagnostics` overlays)
+`-32602`. Unsupported modern revisions use MCP-defined `-32022` with the
+supported revisions. Vlie uses `-32000` for input frames over 1 MiB,
+including the newline, and `-32001` for a full evaluation queue. A call
+that needs workspace trust, for a workspace's script or for a sync, uses
+`-32010` and names `vlie sync --trust` (`REQ-0792`). Correctable tool
+argument and script errors return tool results with `isError: true`.
+Calls that need a stopped evaluator return `-32603`.
 
 The session evaluates one call at a time and queues at most eight more.
 It reads cancellation while the evaluator is running. A cancelled queued

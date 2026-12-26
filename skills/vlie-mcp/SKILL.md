@@ -75,6 +75,19 @@ file = workspace.file("src/q/Use.kt")
 [d for d in file.diagnostics() if d.severity == "error"]
 ```
 
+To check proposed edits in memory without writing them to disk (checking
+the proposed files and their dependents in the working set, or the files
+matching `paths`), pass `overlays`:
+
+```starlark
+workspace.diagnostics(
+    overlays = [{
+        "path": "src/p/Shape.java",
+        "text": "package p;\npublic class Shape { public int side; }\n",
+    }],
+).items
+```
+
 ## Recover from incomplete answers
 
 - If the result has `truncated: true`, narrow the search to the relevant

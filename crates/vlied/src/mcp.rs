@@ -8,7 +8,7 @@ use std::sync::atomic::AtomicBool;
 
 use vlie::cli::OutputFormat;
 use vlie_lsp::session::TextSource;
-use vlie_mcp::{Code, EvalContext, EvalHost, EvalItem, EvalOptions, EvalOutcome, Untrusted};
+use vlie_mcp::{Code, EvalContext, EvalError, EvalHost, EvalItem, EvalOptions, EvalOutcome};
 use vlie_script::{Arguments, Attached, RunOutput, RunResult, Script, ScriptError};
 use vlie_vfs::Vfs;
 use vlied::script::{OpenError, ScriptLookupError, ScriptWorkspace};
@@ -96,18 +96,20 @@ pub(crate) fn ensure_synced(root: &Path, cancelled: &Arc<AtomicBool>) -> Result<
 /// Names the text each file in `sources` was read from in each of its
 /// diagnostics, and returns a record for each, which also names a file
 /// without any (REQ-0767).
-fn name_text_sources(items: &mut [EvalItem], sources: &[String], source: TextSource) -> String {
+fn name_text_sources(items: &mut [EvalItem], sources: &[(String, String)]) -> String {
     for item in items {
         if let EvalItem::Diagnostic { object, .. } = item
-            && sources.iter().any(|file| object["file"] == file.as_str())
+            && let Some((_, source)) = sources
+                .iter()
+                .find(|(file, _)| object["file"] == file.as_str())
         {
-            object["text_source"] = serde_json::json!(source.name());
+            object["text_source"] = serde_json::json!(source);
         }
     }
     sources
         .iter()
-        .map(|file| {
-            let record = serde_json::json!({"file": file, "text_source": source.name()});
+        .map(|(file, source)| {
+            let record = serde_json::json!({"file": file, "text_source": source});
             format!("{record}\n")
         })
         .collect()
@@ -131,11 +133,32 @@ fn items(result: RunResult) -> Vec<EvalItem> {
 
 /// A run as the protocol answers it, over the files `sources` names, read
 /// from `source`.
-fn outcome(output: RunOutput, sources: &[String], source: TextSource) -> EvalOutcome {
+fn outcome(
+    output: RunOutput,
+    sources: &[String],
+    source: TextSource,
+) -> Result<EvalOutcome, EvalError> {
     let outcome = match output.result {
-        Ok(result) => {
+        Ok(mut result) => {
+            let overlay_sources = std::mem::take(&mut result.overlay_text_sources);
+            let mut merged: Vec<(String, String)> = if overlay_sources.is_empty() {
+                sources
+                    .iter()
+                    .map(|file| (file.clone(), source.name().to_owned()))
+                    .collect()
+            } else {
+                let mut merged = overlay_sources;
+                for file in sources {
+                    if !merged.iter().any(|(existing, _)| existing == file) {
+                        merged.push((file.clone(), TextSource::Disk.name().to_owned()));
+                    }
+                }
+                merged
+            };
+            merged.sort_by(|a, b| a.0.cmp(&b.0));
+            merged.dedup();
             let mut items = items(result);
-            let records = name_text_sources(&mut items, sources, source);
+            let records = name_text_sources(&mut items, &merged);
             let success = EvalOutcome::success(items);
             if records.is_empty() {
                 success
@@ -143,9 +166,15 @@ fn outcome(output: RunOutput, sources: &[String], source: TextSource) -> EvalOut
                 success.with_text_sources(records)
             }
         }
+        Err(ScriptError::InvalidOverlay(message)) => {
+            return Err(EvalError::InvalidParams {
+                message,
+                log: output.log,
+            });
+        }
         Err(e) => EvalOutcome::error(e.to_string()),
     };
-    outcome.with_log(output.log)
+    Ok(outcome.with_log(output.log))
 }
 
 impl<A> EvalHost for ScriptHost<A>
@@ -175,13 +204,15 @@ where
         code: &Code,
         options: &EvalOptions,
         context: &EvalContext<'_>,
-    ) -> Result<EvalOutcome, Untrusted> {
+    ) -> Result<EvalOutcome, EvalError> {
         let root = &options.root;
         let script = match code {
             Code::Inline(text) => Script::text("eval", text.as_str()),
             Code::Packaged(name) => match vlied::script::packaged(root, name, warn) {
                 Ok(script) => script,
-                Err(e @ ScriptLookupError::Untrusted(_)) => return Err(Untrusted(e.to_string())),
+                Err(e @ ScriptLookupError::Untrusted(_)) => {
+                    return Err(EvalError::Untrusted(e.to_string()));
+                }
                 Err(e @ ScriptLookupError::Unknown { .. }) => {
                     return Ok(EvalOutcome::error(e.to_string()));
                 }
@@ -199,7 +230,7 @@ where
             cancelled,
         );
         if let Some(output) = explored {
-            return Ok(outcome(output, &[], TextSource::Disk));
+            return outcome(output, &[], TextSource::Disk);
         }
         if let Some(reference) = options.base.as_deref() {
             let workspace = match ScriptWorkspace::open_base(root, None, reference, cancelled, warn)
@@ -208,7 +239,7 @@ where
                 Err(vlied::script::OpenError::Load(vlied::CheckError::Git(
                     vlie_workspace::GitFallback::Untrusted,
                 ))) => {
-                    return Err(Untrusted(
+                    return Err(EvalError::Untrusted(
                         "workspace is not trusted; run 'vlie trust --grant' to trust it".to_owned(),
                     ));
                 }
@@ -221,7 +252,7 @@ where
                 Attached::Diagnostics,
                 cancelled,
             );
-            return Ok(outcome(output, &[], TextSource::Disk));
+            return outcome(output, &[], TextSource::Disk);
         }
         match (self.answer)(&script, options, cancelled) {
             Ok(Answer { output, unsaved }) => {
@@ -230,9 +261,9 @@ where
                     .iter()
                     .map(|path| vlied::output::path_to_json_string(&vlied::relativize(path, &root)))
                     .collect();
-                Ok(outcome(output, &divergent, text_source(options)))
+                outcome(output, &divergent, text_source(options))
             }
-            Err(Failure::Untrusted(message)) => Err(Untrusted(message)),
+            Err(Failure::Untrusted(message)) => Err(EvalError::Untrusted(message)),
             Err(Failure::Tool(message)) => Ok(EvalOutcome::error(message)),
         }
     }

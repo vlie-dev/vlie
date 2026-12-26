@@ -131,6 +131,32 @@ impl Analysis for FixtureAnalysis {
                 .collect(),
         )
     }
+
+    fn overlay_diagnostics(
+        &self,
+        overlays: &[(std::path::PathBuf, Arc<str>)],
+        paths: Option<&dyn Fn(&str) -> bool>,
+        _: Arc<vlie_salsa::CallCancellation>,
+    ) -> Result<vlie_script::OverlayDiagnostics, vlie_script::OverlayError> {
+        let mut diagnostics = Vec::new();
+        let mut text_sources = Vec::new();
+        for (path, _) in overlays {
+            let path = path.to_string_lossy().into_owned();
+            text_sources.push((path.clone(), "overlay".to_owned()));
+            if paths.is_none_or(|matches| matches(&path)) {
+                diagnostics.push(serde_json::json!({
+                    "file": path, "severity": "error", "code": "J1",
+                    "message": "Fixture overlay diagnostic", "fixes": [],
+                    "range": {"start": {"line": 0, "character": 0},
+                              "end": {"line": 0, "character": 5}},
+                }));
+            }
+        }
+        Ok(vlie_script::OverlayDiagnostics {
+            diagnostics,
+            text_sources,
+        })
+    }
 }
 
 fn check_starlark(block: &Block, report: &mut Report) {

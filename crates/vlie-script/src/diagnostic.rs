@@ -27,6 +27,9 @@ const FIXES: &str = "fixes";
 pub(crate) struct DiagnosticValue {
     #[allocative(skip)]
     object: Arc<Json>,
+    /// Whether `object` already includes its validated `fixes` (for example,
+    /// from an isolated overlay check).
+    complete: bool,
 }
 starlark_simple_value!(DiagnosticValue);
 
@@ -41,12 +44,25 @@ impl DiagnosticValue {
     pub(crate) fn new(object: Json) -> DiagnosticValue {
         DiagnosticValue {
             object: Arc::new(object),
+            complete: false,
+        }
+    }
+
+    pub(crate) fn new_complete(object: Json) -> DiagnosticValue {
+        DiagnosticValue {
+            object: Arc::new(object),
+            complete: true,
         }
     }
 
     /// The object, its unfilled `fixes` included.
     pub(crate) fn object(&self) -> &Arc<Json> {
         &self.object
+    }
+
+    /// Whether [`Self::object`] already carries its validated `fixes`.
+    pub(crate) fn is_complete(&self) -> bool {
+        self.complete
     }
 
     /// Its fields in the order a result gives them.
@@ -94,7 +110,12 @@ impl<'v> StarlarkValue<'v> for DiagnosticValue {
     fn equals(&self, other: Value<'v>) -> starlark::Result<bool> {
         Ok(other
             .downcast_ref::<DiagnosticValue>()
-            .is_some_and(|other| other.object == self.object))
+            .is_some_and(
+                |other| match (Id::of(&self.object), Id::of(&other.object)) {
+                    (Some(left), Some(right)) => left == right,
+                    _ => self.object == other.object,
+                },
+            ))
     }
 }
 
@@ -127,34 +148,50 @@ impl Id {
 
 /// The diagnostics `held` with their fixes, each once and in order, as
 /// `vlie check --format json` prints them (REQ-0746).
-pub(crate) fn complete(run: &Run, held: &[Arc<Json>]) -> starlark::Result<Vec<Json>> {
-    let mut kept: Vec<(Option<Id>, &Arc<Json>)> = Vec::new();
-    for object in held {
+pub(crate) fn complete(run: &Run, held: &[(Arc<Json>, bool)]) -> starlark::Result<Vec<Json>> {
+    let mut kept: Vec<(Option<Id>, &Arc<Json>, bool)> = Vec::new();
+    for (object, already_complete) in held {
         let id = Id::of(object);
         if !kept
             .iter()
-            .any(|(other, same)| *other == id && *same == object)
+            .any(|(other, same, _)| *other == id && *same == object)
         {
-            kept.push((id, object));
+            kept.push((id, object, *already_complete));
         }
     }
     if kept.is_empty() {
         return Ok(Vec::new());
     }
     run.charge("workspace.diagnostics")?;
-    let files = run.read(|db| files_of(run, db, &kept))?;
-    let mut whole: rustc_hash::FxHashMap<Id, Json> = run
-        .analyze(&files, Fixes::Include)?
-        .into_iter()
-        .filter_map(|object| Some((Id::of(&object)?, object)))
+    let incomplete: Vec<(Option<Id>, &Arc<Json>)> = kept
+        .iter()
+        .filter(|(_, _, already_complete)| !already_complete)
+        .map(|(id, object, _)| (id.clone(), *object))
         .collect();
+    let mut whole: rustc_hash::FxHashMap<Id, Json> = if incomplete.is_empty() {
+        rustc_hash::FxHashMap::default()
+    } else {
+        let files = run.read(|db| files_of(run, db, &incomplete))?;
+        if files.is_empty() {
+            rustc_hash::FxHashMap::default()
+        } else {
+            run.analyze(&files, Fixes::Include)?
+                .into_iter()
+                .filter_map(|object| Some((Id::of(&object)?, object)))
+                .collect()
+        }
+    };
     run.charge_items(kept.len() as u64);
     Ok(kept
         .into_iter()
-        .map(|(id, object)| {
-            // A diagnostic of no source file has no fix either.
-            id.and_then(|id| whole.remove(&id))
-                .unwrap_or_else(|| Json::clone(object))
+        .map(|(id, object, already_complete)| {
+            if already_complete {
+                Json::clone(object)
+            } else {
+                // A diagnostic of no source file has no fix either.
+                id.and_then(|id| whole.remove(&id))
+                    .unwrap_or_else(|| Json::clone(object))
+            }
         })
         .collect())
 }
