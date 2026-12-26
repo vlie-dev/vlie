@@ -37,6 +37,11 @@ leaves disk files unchanged; heed any warning about an uncertain editor
 response. `restore_incomplete` means some edits may remain. Use
 `verify: "parse_ok"` (the default) for syntax verification.
 
+Run a packaged transform with `name` and `args`, such as
+`replace-deprecated-call`. Preview it with `mode: "dry_run"`, then apply
+it with `mode: "commit"`; `read_only` refuses it. A transform that adds
+error-level diagnostics is refused.
+
 ## Explore first
 
 Inspect available bindings and their live descriptions before querying.

@@ -29,6 +29,10 @@ schemas, extension APIs, LSP custom requests) only with an entry under a
   values `none` or `parse_ok`. CLI `eval --format json` and MCP
   `structuredContent` carry the evaluation and transaction object.
   Default read-only evaluations refuse staging calls.
+- **Transforms follow the evaluation mode.** `vlie_eval` runs a packaged
+  transform by `name`: `dry_run` returns the diff `vlie run` previews,
+  `commit` applies it, and `read_only` refuses it. Both `dry_run` and
+  `commit` pass a transform's edits through the semantic gate.
 - **`vlie check` lists at most 50 diagnostics.** In `text`, `compact`,
   `json` and `agent` output it keeps the most severe, and a line on
   stderr says how many it left out. A script or CI job that reads the

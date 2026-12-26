@@ -148,10 +148,14 @@ written source, runs the semantic gate, and passes the validated
 physical transaction to the atomic writer. That writer enforces disk
 hashes, the dirty-file guard and the unsaved-buffer refusal
 (`SPC-0350`). Only the caller can request a complete diff file using
-`--diff` or waive the dirty-file guard with `--allow-dirty`. Confined
-workers check the report destination and transaction paths against the
-workspace scope. The tests in `tests/it/script_cli/transform.rs`,
-`tests/it/unsaved_buffers.rs`, `tests/it/daemon/address/mapped.rs`, and
+`--diff` or waive the dirty-file guard with `--allow-dirty`. An MCP
+caller of a transform gets the same admission, gate and writer in its
+`dry_run` and `commit` modes, writes only with `commit` in a trusted
+workspace, and is refused in `read_only` (`REQ-6221`). Confined workers
+check the report destination and transaction paths against the workspace
+scope. The tests in `tests/it/script_cli/transform.rs`,
+`tests/it/script_cli/transform_mcp.rs`, `tests/it/unsaved_buffers.rs`,
+`tests/it/daemon/address/mapped.rs`, and
 `crates/vlied/tests/it/script.rs` exercise these boundaries.
 
 The skill catalog read by `skills()` is built solely from embedded Vlie

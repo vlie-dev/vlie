@@ -53,7 +53,7 @@ pub(crate) struct EditorSnapshot {
     pub(crate) buffers: Vec<OpenBuffer>,
 }
 
-pub(super) struct Prepared {
+pub(crate) struct Prepared {
     batch: WriteBatch,
     report: TransactionReport,
     editor: Option<EditorSnapshot>,
@@ -88,8 +88,21 @@ impl Prepared {
             .chain(batch.moves.iter().map(|m| &m.to))
         {
             let canonical = path(root, candidate)?;
-            if canonical != *candidate || canonical.symlink_metadata().is_ok() {
+            if canonical != *candidate {
                 return Err(PrepareError::Occupied(candidate.clone()));
+            }
+            if canonical.symlink_metadata().is_ok() {
+                let held = vfs
+                    .lookup(&canonical)
+                    .is_some_and(|file| db.lookup_file(file).is_some());
+                let occupied = PrepareError::Occupied(candidate.clone());
+                // A file the snapshot holds is an error in the edit. Any
+                // other appeared beside it, as the writer would report.
+                return if held {
+                    Err(occupied)
+                } else {
+                    Ok(Self::conflict(&occupied))
+                };
             }
         }
         files.extend(batch.creates.iter().map(|c| &c.path));
@@ -111,6 +124,20 @@ impl Prepared {
         self
     }
 
+    /// A transaction that already lost its snapshot, which writes nothing.
+    fn conflict(error: &PrepareError) -> Self {
+        Self {
+            batch: WriteBatch::default(),
+            report: TransactionReport {
+                status: "conflict",
+                files_changed: 0,
+                diff: String::new(),
+                error: Some(error.to_string()),
+            },
+            editor: None,
+        }
+    }
+
     pub(super) fn finish(
         mut self,
         root: &Path,
@@ -118,7 +145,7 @@ impl Prepared {
         allow_dirty: bool,
         cancelled: &AtomicBool,
     ) -> TransactionReport {
-        if mode == EvalMode::Commit {
+        if mode == EvalMode::Commit && self.report.error.is_none() {
             if !vlie_project::is_workspace_trusted(root) {
                 self.report.status = "refused";
                 self.report.error = Some(
@@ -216,6 +243,28 @@ mod tests {
             std::fs::read_to_string(b).unwrap(),
             "class B { val x = 1 }\n"
         );
+    }
+
+    #[test]
+    fn a_destination_that_appears_after_the_snapshot_is_a_conflict() {
+        let workspace = tempfile::tempdir().unwrap();
+        let root = workspace.path().canonicalize().unwrap();
+        let a = root.join("A.java");
+        std::fs::write(&a, "class A {}\n").unwrap();
+        let mut db = TestDb::new();
+        let (_, java) = db.add_file_at(a.to_str().unwrap(), "class A {}\n", Language::Java);
+        db.seal_workspace();
+        let mut tx = RefactoringTransaction::new("rename");
+        tx.move_file(java, "B.java");
+        let tx = tx.validate(db.db()).unwrap();
+        std::fs::write(root.join("B.java"), "class B {}\n").unwrap();
+        let prepared = Prepared::new(db.db(), &Vfs::new(), &root, &tx).unwrap();
+        let report = prepared.finish(&root, EvalMode::Commit, true, &AtomicBool::new(false));
+        assert_eq!(report.status, "conflict");
+        assert!(report.error.unwrap().contains("B.java"));
+        assert_eq!(std::fs::read_to_string(a).unwrap(), "class A {}\n");
+        let target = std::fs::read_to_string(root.join("B.java")).unwrap();
+        assert_eq!(target, "class B {}\n");
     }
 
     #[test]
