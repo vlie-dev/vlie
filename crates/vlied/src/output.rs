@@ -451,7 +451,7 @@ pub(crate) fn quick_fixes<'a>(
     .map(|fixes| {
         fixes
             .into_iter()
-            .map(|(title, edit)| serde_json::json!({"title": title, "edit": edit}))
+            .map(|fix| serde_json::json!({"id": fix.id, "title": fix.title, "edit": fix.edit}))
             .collect()
     })
     .collect()

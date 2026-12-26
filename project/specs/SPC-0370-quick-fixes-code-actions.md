@@ -107,6 +107,7 @@ pub enum FixData {
 }
 
 pub struct CodeAction {
+ pub id: SmolStr,
  pub title: String,
  pub kind: ActionKind,
  pub diagnostic: Option<usize>,
@@ -123,6 +124,7 @@ pub trait FixProvider: Sync {
  fn kind(&self) -> ActionKind { ActionKind::QuickFix }
  fn codes(&self) -> &'static [DiagnosticKind] { &[] }
  fn languages(&self) -> &'static [Language];
+ fn id(&self, data: &FixData) -> SmolStr;
  fn min_level(&self) -> Option<LanguageLevel> { None }
  fn max_level(&self) -> Option<LanguageLevel> { None }
  fn handles_quick_fix(&self, data: &FixData) -> bool { false }
@@ -228,6 +230,26 @@ Collection in `code_actions`:
   individual validation as needed. Files with existing parse errors
   validate fixes individually. Each accepted quick fix contains only its
   own transaction's edits.
+
+### Fix identifiers
+
+Each offered action carries a stable identifier (`REQ-0732`), which its
+provider gives through `FixProvider::id` and `CodeAction::id` holds. It
+is `<provider>` for a provider that offers one fix per diagnostic, and
+`<provider>:<variant>` otherwise. The identifier names the kind of fix,
+and the diagnostic's position says where it applies. A variant names its
+edit in full. `vlie-service` owns the identifiers. `vlie check` reports
+them (`SPC-0760`), and renaming one breaks its callers.
+
+| Identifier                 | Action                                  |
+| -------------------------- | --------------------------------------- |
+| `add-import:<fqn>`         | Import the type or callable `<fqn>`.    |
+| `add-import:qualify:<fqn>` | Write the name in full as `<fqn>`.      |
+| `remove-import`            | Remove an unused import.                |
+| `replace-text`             | Apply the diagnostic's own rewrite.     |
+| `add-override`             | Add `@Override`.                        |
+| `organize-imports`         | Organize the import block.              |
+| `fix-all`                  | Apply every sole quick fix of the file. |
 
 ### Built-in providers
 
@@ -519,9 +541,10 @@ Each original finding accounts for one result, so an error moved to
 another site is new while their count stays.
 
 Every provider in `PROVIDERS` has a fixture for each language it serves,
-and a meta test fails when one is missing. The harness applies text
-edits only, and fails on a transaction that creates, deletes or moves a
-file.
+and a meta test fails when one is missing. A snapshot test lists the
+identifiers each provider gives on its fixtures, and fails when one
+changes. The harness applies text edits only, and fails on a transaction
+that creates, deletes or moves a file.
 
 ## Failure paths
 

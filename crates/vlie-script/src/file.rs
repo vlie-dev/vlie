@@ -546,6 +546,11 @@ pub(crate) const FIX: Type = record(
     "One quick fix of a diagnostic.",
     "workspace.file(\"src/p/Shape.java\").fixes(workspace.file(\"src/p/Shape.java\").diagnostics()[0])[0]",
     &[
+        field(
+            "id",
+            "str",
+            "The stable identifier of the kind of fix, such as `add-import:java.util.List`.",
+        ),
         field("title", "str", "What it does."),
         field(
             "edit",

@@ -129,7 +129,9 @@ impl Analysis for Full {
                                         "end": {"line": 0, "character": 5}});
             let fixes = match fixes {
                 Fixes::Omit => serde_json::json!([]),
-                Fixes::Include => serde_json::json!([{"title": "Fix it", "edit": {}}]),
+                Fixes::Include => {
+                    serde_json::json!([{"id": "fix-it", "title": "Fix it", "edit": {}}])
+                }
             };
             let mut found = serde_json::json!({
                 "file": path, "range": at, "severity": "error", "code": "J1",

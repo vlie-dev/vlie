@@ -857,6 +857,8 @@ One completion.
 
 One quick fix of a diagnostic.
 
+- `id: str`: The stable identifier of the kind of fix, such as
+  `add-import:java.util.List`.
 - `title: str`: What it does.
 - `edit: struct`: The LSP `WorkspaceEdit`: UTF-16 text edits by file
   URI.

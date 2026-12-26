@@ -349,6 +349,39 @@ mod tests {
         );
     }
 
+    /// REQ-9801: a watch computes no fixes, so each batch of `json` and
+    /// `agent` carries an empty list for a diagnostic that has one.
+    #[test]
+    fn watch_batches_carry_no_fixes_in_json_or_agent() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        configure(tmp.path(), ".");
+        write(
+            tmp.path(),
+            "p/Helper.java",
+            "package p;\npublic class Helper {}\n",
+        );
+        let path = write(tmp.path(), "A.java", "import p.Helper;\nclass A {}\n");
+        let (mut session, _, files) = start(tmp.path());
+        let assert_no_fixes = |findings: &[FileDiagnostic]| {
+            assert!(findings.iter().all(|d| !d.partial));
+            for rendered in [
+                crate::output::format_json(findings),
+                crate::agent::format_agent(findings),
+            ] {
+                let items: Vec<serde_json::Value> = rendered
+                    .lines()
+                    .map(|line| serde_json::from_str(line).unwrap())
+                    .collect();
+                assert_eq!(items.len(), 1, "{rendered}");
+                assert_eq!(items[0]["code"], "J50001");
+                assert_eq!(items[0]["fixes"], serde_json::json!([]));
+            }
+        };
+        assert_no_fixes(&check(&mut session, &files));
+        let batch = edit(&mut session, &path, "import p.Helper;\n\nclass A {}\n");
+        assert_no_fixes(&check(&mut session, &batch.affected));
+    }
+
     fn write(root: &Path, name: &str, text: &str) -> PathBuf {
         let path = root.join(name);
         if let Some(parent) = path.parent() {

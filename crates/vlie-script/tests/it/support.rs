@@ -30,7 +30,9 @@ impl Analysis for OnePerFile {
             let path = db.lookup_file(file)?.path(db);
             let fixes = match fixes {
                 Fixes::Omit => serde_json::json!([]),
-                Fixes::Include => serde_json::json!([{"title": "Fix it", "edit": {}}]),
+                Fixes::Include => {
+                    serde_json::json!([{"id": "fix-it", "title": "Fix it", "edit": {}}])
+                }
             };
             Some(serde_json::json!({
                 "file": path.strip_prefix("/w/"), "severity": "error", "code": "J1",

@@ -488,6 +488,65 @@ fn json_diagnostic(file: &str, source: &str, code: &str) -> serde_json::Value {
         .unwrap_or_else(|| panic!("no {code} in: {stdout}"))
 }
 
+/// REQ-0732, REQ-9801: `json` and `agent` each name the fixes of an
+/// unresolved `List` by the same stable identifiers.
+#[test]
+fn check_fixes_carry_stable_identifiers_in_json_and_agent() {
+    let tmp = import_fix_project("");
+    let root = tmp.path();
+    std::fs::write(
+        root.join("p/List.java"),
+        "package p;\npublic class List {}\n",
+    )
+    .unwrap();
+    std::fs::write(root.join("A.java"), "class A { List s; }\n").unwrap();
+
+    let [json, agent] = ["json", "agent"].map(|format| {
+        let output = crate::vlie_command()
+            .args(["check", "--format", format, root.to_str().unwrap()])
+            .env("VLIE_STORE", "0")
+            .output()
+            .expect("failed to run vlie binary");
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        stdout
+            .lines()
+            .map(|l| serde_json::from_str::<serde_json::Value>(l).expect("valid JSON"))
+            .find(|d| d["file"].as_str().is_some_and(|f| f.ends_with("A.java")))
+            .unwrap_or_else(|| panic!("no A.java diagnostic in {format}: {stdout}"))["fixes"]
+            .clone()
+    });
+    let ids: Vec<_> = json
+        .as_array()
+        .expect("fixes")
+        .iter()
+        .map(|fix| fix["id"].as_str().expect("id"))
+        .collect();
+    assert!(ids.contains(&"add-import:p.List"), "{json}");
+    assert_eq!(agent, json);
+}
+
+/// REQ-0732: a script reads the identifier of each fix `file.fixes` returns.
+#[test]
+fn script_fixes_carry_stable_identifiers() {
+    let tmp = import_fix_project("");
+    let output = crate::vlie_command()
+        .current_dir(tmp.path())
+        .args([
+            "eval",
+            "f = workspace.file('A.java')\n[x.id for x in f.fixes(f.diagnostics()[0])]",
+        ])
+        .env("VLIE_STORE", "0")
+        .output()
+        .expect("failed to run vlie binary");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&stdout).ok(),
+        Some(serde_json::json!(["add-import:p.Single"])),
+        "{stdout}{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
 /// A project with the `Single` type in `p` and `A.java`, whose unresolved
 /// `Single` offers an import fix, with `vlie_toml` as the `.vlie.toml`.
 pub(crate) fn import_fix_project(vlie_toml: &str) -> tempfile::TempDir {

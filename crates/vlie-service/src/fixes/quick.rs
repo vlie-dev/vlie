@@ -145,9 +145,20 @@ impl<'a> QuickFixContext<'a> {
     }
 }
 
+/// One validated quick fix of a diagnostic.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ResolvedFix<T> {
+    /// Its stable identifier (REQ-0732).
+    pub id: SmolStr,
+    /// The title an editor shows.
+    pub title: String,
+    /// The rendered edit.
+    pub edit: T,
+}
+
 /// Resolve quick fixes in diagnostic order for one file view. Each returned
-/// group corresponds to one input diagnostic, with the title and rendered
-/// result for each validated fix. Identical fixes render once. The caller
+/// group corresponds to one input diagnostic, with the identifier, title and
+/// rendered result for each validated fix. Identical fixes render once. The caller
 /// can return `None` if it cannot represent a transaction in its output.
 pub fn resolve_quick_fixes<'a, T: Clone>(
     db: &dyn Db,
@@ -155,7 +166,7 @@ pub fn resolve_quick_fixes<'a, T: Clone>(
     diagnostics: impl ExactSizeIterator<Item = &'a Diagnostic>,
     options: &FormatOptions,
     mut render: impl FnMut(&RefactoringTransaction) -> Option<T>,
-) -> Vec<Vec<(String, T)>> {
+) -> Vec<Vec<ResolvedFix<T>>> {
     let mut output = vec![Vec::new(); diagnostics.len()];
     if diagnostics.len() == 0 || !crate::semantic(db) {
         return output;
@@ -195,7 +206,11 @@ pub fn resolve_quick_fixes<'a, T: Clone>(
         .collect();
     for (action, index) in actions.into_iter().zip(action_fixes) {
         if let (Some(diagnostic), Some(edit)) = (action.diagnostic, &rendered[index]) {
-            output[diagnostic].push((action.title, edit.clone()));
+            output[diagnostic].push(ResolvedFix {
+                id: action.id,
+                title: action.title,
+                edit: edit.clone(),
+            });
         }
     }
     output

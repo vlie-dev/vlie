@@ -1439,7 +1439,7 @@ impl WorkspaceSession {
             stats.jar_bytes,
         );
         let waves = Waves {
-            fixes: format == OutputFormat::Json,
+            fixes: matches!(format, OutputFormat::Json | OutputFormat::Agent),
             size: Waves::CHECK_SIZE,
             store: store.as_ref(),
             costs: costs.as_ref(),

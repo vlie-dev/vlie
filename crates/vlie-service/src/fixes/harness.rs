@@ -252,13 +252,29 @@ fn verify_action(
     failures
 }
 
-/// Offers `provider`'s actions on `fixture`, applies each and re-analyzes the
-/// result. Returns how the fixture fails, or nothing when it passes.
-fn verify(provider: &'static dyn FixProvider, fixture: &Fixture) -> Vec<Failed> {
-    let writer = fixture.writer();
+/// The registry `provider` offers from: `single`, holding it alone, or every
+/// provider for Fix all, which collects the others' fixes.
+fn registry_of<'a>(
+    provider: &'static dyn FixProvider,
+    single: &'a [&'static dyn FixProvider; 1],
+) -> &'a [&'static dyn FixProvider] {
+    if provider.kind() == ActionKind::FixAll {
+        PROVIDERS
+    } else {
+        single
+    }
+}
+
+/// The diagnostics of `fixture`'s first file, and the actions `provider`
+/// offers on it.
+fn offers(
+    provider: &'static dyn FixProvider,
+    fixture: &Fixture,
+    writer: &GoldWriter,
+) -> (Arc<[Diagnostic]>, Vec<CodeAction>) {
     let db = writer.test_db().db();
     let file = writer.source_file(0);
-    let diagnostics = analyze(&writer).swap_remove(0);
+    let diagnostics = analyze(writer).swap_remove(0);
     let range = match fixture.trigger {
         Trigger::Cursor(needle) => {
             let at = file.content(db).find(needle).expect("the cursor's text");
@@ -276,25 +292,37 @@ fn verify(provider: &'static dyn FixProvider, fixture: &Fixture) -> Vec<Failed> 
         layout: &layout,
     };
     let single = [provider];
-    let registry = if provider.kind() == ActionKind::FixAll {
-        PROVIDERS
-    } else {
-        &single
-    };
-    let actions = actions_of(registry, db, file, range, offered, &source, &|kind| {
-        kind == provider.kind()
-    });
+    let actions = actions_of(
+        registry_of(provider, &single),
+        db,
+        file,
+        range,
+        offered,
+        &source,
+        &|kind| kind == provider.kind(),
+    );
+    (diagnostics, actions)
+}
+
+/// Offers `provider`'s actions on `fixture`, applies each and re-analyzes the
+/// result. Returns how the fixture fails, or nothing when it passes.
+fn verify(provider: &'static dyn FixProvider, fixture: &Fixture) -> Vec<Failed> {
+    let writer = fixture.writer();
+    let (diagnostics, actions) = offers(provider, fixture, &writer);
+    let single = [provider];
+    let registry = registry_of(provider, &single);
     if actions.is_empty() {
         return vec![Failed {
             title: String::new(),
-            text: file.content(db).clone(),
-            failure: Failure::NoAction(diagnostics.clone()),
+            text: writer.source_file(0).content(writer.test_db().db()).clone(),
+            failure: Failure::NoAction(diagnostics),
         }];
     }
     actions
         .iter()
         .flat_map(|action| {
-            let fixed = action.diagnostic.map(|index| &offered[index]);
+            // Only a quick fix names a diagnostic, one of those it was offered.
+            let fixed = action.diagnostic.map(|index| &diagnostics[index]);
             verify_action(registry, fixture, action, fixed)
         })
         .collect()
@@ -342,6 +370,52 @@ fn every_applied_action_survives_reanalysis() {
     assert!(failures.is_empty(), "{}", failures.join("\n\n"));
 }
 
+/// REQ-0732: the identifiers each registered provider gives its actions.
+/// Callers name fixes by them, so changing one breaks them.
+#[test]
+fn every_provider_keeps_its_identifiers() {
+    let mut identifiers = std::collections::BTreeSet::new();
+    for provider in PROVIDERS {
+        let name = provider.type_name();
+        for fixture in fixtures::FIXTURES {
+            if (fixture.provider)() != name {
+                continue;
+            }
+            let (_, actions) = offers(*provider, fixture, &fixture.writer());
+            identifiers.extend(actions.into_iter().map(|action| {
+                let name = name.rsplit("::").next().unwrap_or(name);
+                format!("{name} {:?} {}", fixture.language(), action.id)
+            }));
+        }
+    }
+    assert_eq!(
+        Vec::from_iter(identifiers),
+        [
+            "AddImport Java add-import:p.Helper",
+            "AddImport Java add-import:p.Tools",
+            "AddImport Java add-import:qualify:p.Helper",
+            "AddImport Kotlin add-import:p.Helper",
+            "AddImport Kotlin add-import:p.flag",
+            "AddImport Kotlin add-import:p.helper",
+            "AddImport Kotlin add-import:p.myAlias",
+            "AddImport Kotlin add-import:p.shout",
+            "AddImport Kotlin add-import:qualify:p.Helper",
+            "AddImport KotlinScript add-import:p.Helper",
+            "AddOverride Java add-override",
+            "FixAll Java fix-all",
+            "FixAll Kotlin fix-all",
+            "FixAll KotlinScript fix-all",
+            "OrganizeImports Java organize-imports",
+            "OrganizeImports Kotlin organize-imports",
+            "OrganizeImports KotlinScript organize-imports",
+            "RemoveImport Java remove-import",
+            "RemoveImport Kotlin remove-import",
+            "RemoveImport KotlinScript remove-import",
+            "ReplaceText Java replace-text",
+        ]
+    );
+}
+
 /// A broken quick fix that writes `text` over the unresolved name `missing`,
 /// from `from` bytes before it to `to` bytes after it.
 struct Broken {
@@ -363,6 +437,10 @@ impl Broken {
 impl FixProvider for Broken {
     fn handles_quick_fix(&self, data: &FixData) -> bool {
         matches!(data, FixData::ReplaceText { .. })
+    }
+
+    fn id(&self, _: &FixData) -> SmolStr {
+        SmolStr::new_static("broken")
     }
 
     fn codes(&self) -> &'static [DiagnosticKind] {

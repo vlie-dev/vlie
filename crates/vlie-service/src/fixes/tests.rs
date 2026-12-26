@@ -558,6 +558,10 @@ fn import_candidates_follow_the_files_compilation() {
 struct Panicking;
 
 impl FixProvider for Panicking {
+    fn id(&self, _: &FixData) -> SmolStr {
+        SmolStr::new_static("panicking")
+    }
+
     fn codes(&self) -> &'static [DiagnosticKind] {
         &[DiagnosticKind::UnresolvedTypeRef]
     }
@@ -586,6 +590,10 @@ impl FixProvider for Panicking {
 struct Refactoring;
 
 impl FixProvider for Refactoring {
+    fn id(&self, _: &FixData) -> SmolStr {
+        SmolStr::new_static("extract")
+    }
+
     fn kind(&self) -> ActionKind {
         ActionKind::Extract
     }
@@ -750,6 +758,10 @@ fn tabs() -> FormatOptions {
 struct InsertMember;
 
 impl FixProvider for InsertMember {
+    fn id(&self, _: &FixData) -> SmolStr {
+        SmolStr::new_static("insert-member")
+    }
+
     fn languages(&self) -> &'static [Language] {
         &[Language::Java]
     }
@@ -1013,13 +1025,14 @@ fn eager_fixes_share_an_import_and_isolate_invalid_sites() {
     {
         assert_eq!(
             edits[index],
-            [(
-                "Rewrite".to_owned(),
-                format!(
+            [ResolvedFix {
+                id: "replace-text".into(),
+                title: "Rewrite".to_owned(),
+                edit: format!(
                     "import java.util.Objects;\n\n{}",
                     text.replacen(original, replacement, 1)
-                )
-            )],
+                ),
+            }],
         );
     }
     assert!(edits[1].is_empty());
@@ -1191,6 +1204,10 @@ impl FixProvider for LevelBounded {
         &[Language::Java, Language::Kotlin, Language::KotlinScript]
     }
 
+    fn id(&self, _: &FixData) -> SmolStr {
+        SmolStr::new_static("level-bounded")
+    }
+
     fn min_level(&self) -> Option<LanguageLevel> {
         Some(self.0)
     }
@@ -1317,6 +1334,10 @@ struct GatedQuickFix;
 impl FixProvider for GatedQuickFix {
     fn languages(&self) -> &'static [Language] {
         &[Language::Java]
+    }
+
+    fn id(&self, _: &FixData) -> SmolStr {
+        SmolStr::new_static("gated")
     }
 
     fn codes(&self) -> &'static [DiagnosticKind] {
