@@ -199,7 +199,7 @@ insertion.
   per-segment arguments, including invariant, `in`, `out`, and star
   projections. `nullable_type` and `function_type` group nested types
   where required and support extension receivers and `suspend`
-  signatures.
+  signatures. `definitely_non_null_type` builds `T & Any`.
 - `parenthesized` always groups an expression. `parenthesize_if_needed`
   uses the Kotlin parser's infix binding powers, the operand position,
   and prefix and postfix syntax to preserve the operand tree. It groups

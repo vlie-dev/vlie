@@ -5,7 +5,9 @@ use std::iter;
 
 use vlie_common::SyntaxKind::*;
 
-use crate::ast::kotlin::{KtFunctionType, KtNullableType, KtType, KtTypeProjection, KtUserType};
+use crate::ast::kotlin::{
+    KtDefinitelyNonNullType, KtFunctionType, KtNullableType, KtType, KtTypeProjection, KtUserType,
+};
 use crate::parser::kotlin::declarations::is_modifier_keyword;
 use crate::parser::{AstNode, SyntaxNode};
 
@@ -106,6 +108,21 @@ pub fn nullable_type(type_: &KtType) -> KtNullableType {
         syntax: build(KT_NULLABLE_TYPE, |out| {
             receiver(out, type_);
             out.token(QUESTION, "?");
+        }),
+    }
+}
+
+/// Builds a definitely non-null type, `T & Any`, from a type variable and
+/// the type that excludes `null`.
+#[must_use]
+pub fn definitely_non_null_type(variable: &KtType, any: &KtType) -> KtDefinitelyNonNullType {
+    KtDefinitelyNonNullType {
+        syntax: build(KT_DEFINITELY_NON_NULL_TYPE, |out| {
+            out.child(variable);
+            out.space();
+            out.token(AMP, "&");
+            out.space();
+            out.child(any);
         }),
     }
 }

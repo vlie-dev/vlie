@@ -169,6 +169,57 @@ pub(crate) fn java_type_for_kotlin<'db>(
     }
 }
 
+/// The outermost type of `ty` as Kotlin source writes it: a JVM primitive or
+/// array as its Kotlin class, a mapped Java class as the Kotlin class that
+/// stands for it, a collection as the mutable interface, which has every
+/// member the Java one has. Its parts stay as they are, for a caller that
+/// walks them under its own depth bound, and nullability is unchanged.
+pub(crate) fn java_node_for_kotlin<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    ty: Type<'db>,
+) -> Type<'db> {
+    match ty.kind(db) {
+        TypeKind::Primitive(_) | TypeKind::Unit | TypeKind::Array(_) => {
+            java_type_for_kotlin(db, view, ty, |part| part).unwrap_or(ty)
+        }
+        TypeKind::Applied { base, args, outer } => match written_class(db, view, *base) {
+            Some(base) => {
+                let (args, outer) = (args.clone(), *outer);
+                let kind = TypeKind::Applied { base, args, outer };
+                Type::new(db, kind, ty.nullability(db))
+            }
+            None => ty,
+        },
+        _ => ty,
+    }
+}
+
+/// The Kotlin class that stands for the Java class `java` in Kotlin source.
+fn written_class<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    java: vlie_salsa::TypeId<'db>,
+) -> Option<vlie_salsa::TypeId<'db>> {
+    let fqn = java.fqn_ref(db);
+    if !fqn.package.starts_with("java.") {
+        return None;
+    }
+    let dotted = format!("{}.{}", fqn.package, fqn.class_path.join("."));
+    if let Some(primitive) = PrimitiveType::from_boxed_class_name(&dotted) {
+        let name = primitive.kotlin_name();
+        return vlie_def::kotlin_builtin_type_id_in_view(db, view, name);
+    }
+    let mapped = vlie_def::kotlin_inherited_name(&dotted)?;
+    if let Some(map) = mapped.strip_suffix(".Entry") {
+        let (_, map) = map.rsplit_once('.')?;
+        let map = vlie_def::kotlin_builtin_type_id_in_view(db, view, map)?;
+        return vlie_def::declared_nested_type_id(db, map, "Entry");
+    }
+    let (_, name) = mapped.rsplit_once('.')?;
+    vlie_def::kotlin_builtin_type_id_in_view(db, view, name)
+}
+
 /// The simple name of the one class of the package `kotlin` that the class
 /// `java` stands for to Kotlin.
 fn mapped_class<'db>(db: &'db dyn Db, java: vlie_salsa::TypeId<'db>) -> Option<&'static str> {

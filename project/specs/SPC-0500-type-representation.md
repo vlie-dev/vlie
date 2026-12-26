@@ -91,8 +91,11 @@ flowchart LR
 - **`vlie-infer`**: Owns `java_view::kotlin_type_for_java` (mapping
   Kotlin-inferred types for Java callers), `kotlin_view` (each
   language's value types, and a Java type as Kotlin reads it),
-  `InferenceTable` (`InferTy` resolution), `SubtypeChecker`,
-  `supertypes`, and `TypePrinter`.
+  `type_node_for_java_source` and `type_node_for_kotlin_source` (the
+  outermost type as source of either language names it, for edits that
+  walk a type under their own depth bound, `SPC-0370`), `InferenceTable`
+  (`InferTy` resolution), `SubtypeChecker`, `supertypes`, and
+  `TypePrinter`.
 
 ## Behaviour
 
@@ -483,7 +486,7 @@ emits to bytecode (REQ-9914). Two layers cooperate:
 2. **`vlie_infer::java_view::kotlin_type_for_java`**: Converts
    Kotlin-inferred types (such as expression-bodied function return
    types from `inferred_member_return_type`) into JVM types when read
-   from a Java expression.
+   from a Java expression. A Java primitive array keeps its element.
 
 | Kotlin declaration type                                         | Java sees                                                                        |
 | --------------------------------------------------------------- | -------------------------------------------------------------------------------- |

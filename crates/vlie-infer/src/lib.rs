@@ -450,6 +450,31 @@ pub(crate) fn declared_member_function<'db>(
     FunctionLoc::of_member(db, file.file_id(db), loc, index)
 }
 
+/// The outermost type of `ty` as Java source names it: a Kotlin primitive or
+/// mapped class is the JVM type kotlinc writes for it, so `kotlin.Int` is
+/// `int`, or `java.lang.Integer` as a `reference` (a type argument or array
+/// element). The types inside are the caller's to convert.
+pub fn type_node_for_java_source<'db>(
+    db: &'db dyn Db,
+    ty: vlie_types::Type<'db>,
+    reference: bool,
+) -> vlie_types::Type<'db> {
+    java_view::kotlin_node_for_java(db, ty, reference)
+}
+
+/// The outermost type of `ty` as source of the Kotlin file `from` names it: a
+/// JVM primitive, array or mapped Java class is the Kotlin class that stands
+/// for it, a mapped Java collection its mutable form. The types inside are
+/// the caller's to convert.
+pub fn type_node_for_kotlin_source<'db>(
+    db: &'db dyn Db,
+    from: vlie_salsa::FileId,
+    ty: vlie_types::Type<'db>,
+) -> vlie_types::Type<'db> {
+    let view = vlie_def::ClassViewKey::of_file(db, from);
+    kotlin_view::java_node_for_kotlin(db, view, ty)
+}
+
 /// `ty`, inferred for a function of `file`, as a reader through `view` sees
 /// it: the JVM type kotlinc writes for a Kotlin function read from Java.
 pub(crate) fn as_viewed<'db>(

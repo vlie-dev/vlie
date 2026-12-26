@@ -97,6 +97,7 @@ pub mod moniker;
 pub mod navigation;
 pub mod on_type;
 mod portable;
+pub mod refactor;
 pub mod references;
 pub mod rename;
 mod render;
