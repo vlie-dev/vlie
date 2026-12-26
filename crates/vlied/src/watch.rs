@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use vlie_vfs::{BackgroundScanner, DiskReader, DiskSender, NativeWatcher, ScannerHandle};
 
 use self::session::WatchSession;
-use crate::{Loaded, WatchOptions, emit_watch_output, load, stale_model_diagnostic, version};
+use crate::{Loaded, WatchOptions, emit_watch_output, load, stale_model_diagnostic};
 
 /// Why `vlie check --watch` stopped.
 #[derive(Debug, thiserror::Error)]
@@ -65,7 +65,9 @@ pub enum WatchError {
 /// `config_path` is an explicit `.vlie.toml` location (`--config`); `None`
 /// searches upward from `project_dir`. Each batch's diagnostics, a batch
 /// that only removes files included, are rendered via `format` (`color`
-/// applies only to [`vlie::cli::OutputFormat::Text`]) and flushed to stdout.
+/// applies only to [`vlie::cli::OutputFormat::Text`]) and flushed to stdout
+/// or atomically published to `options.output_path`. SARIF and GitLab on
+/// stdout emit a compact JSON line per batch.
 /// `options.limit` cuts each batch, and `stderr` says what it left out.
 ///
 /// When only one of the native watcher and the background scanner starts,
@@ -133,11 +135,9 @@ pub fn run_check_watch(
 
     let omitted = crate::output::limit::cut(&mut initial, options.limit);
     emit_watch_output(
-        &crate::output::render_check(
-            options.format,
+        &crate::output::render_watch_check(
+            &options,
             &initial,
-            options.color,
-            version(),
             &skipped_extensions,
             &crate::worker_text_sources(options.daemon_process, project_dir)
                 .map_err(WatchError::Provenance)?,
@@ -177,11 +177,9 @@ pub fn run_check_watch(
         };
         let omitted = crate::output::limit::cut(&mut diagnostics, options.limit);
         emit_watch_output(
-            &crate::output::render_check(
-                options.format,
+            &crate::output::render_watch_check(
+                &options,
                 &diagnostics,
-                options.color,
-                version(),
                 &[],
                 &crate::worker_text_sources(options.daemon_process, project_dir)
                     .map_err(WatchError::Provenance)?,

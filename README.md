@@ -402,7 +402,11 @@ it, or the first folder for files outside the workspace. Changes to the
 folder's `.vlie.toml` take effect without restarting the server.
 
 Run `vlie fmt --check` to verify formatting or
-`vlie check --format sarif` to export diagnostics. See the
+`vlie check --format sarif` to export diagnostics. With
+`--output <FILE>`, each report atomically replaces the destination file.
+Combine `--watch` with `--format sarif` or `--format gitlab` to stream
+one compact JSON document per line, or add `--output <FILE>` to keep the
+latest batch as a pretty JSON report. See the
 [CLI specification](project/specs/SPC-0750-cli-command-surface.md) for
 options and exit codes.
 

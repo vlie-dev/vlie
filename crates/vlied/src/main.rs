@@ -698,13 +698,7 @@ fn run_command(
             );
             match output {
                 Some(path) => {
-                    let rendered = match vlied::output::path_translation::in_worker(&rendered) {
-                        Ok(rendered) => rendered,
-                        Err(error) => return project_cli::report_failure(error),
-                    };
-                    if let Err(e) = vlie_common::filesystem::check_workspace(&path)
-                        .and_then(|()| std::fs::write(&path, rendered.as_bytes()))
-                    {
+                    if let Err(e) = vlied::output::write_report(&path, &rendered) {
                         report(format_args!(
                             "Error: could not write output to {}: {e}",
                             path.display()

@@ -204,21 +204,23 @@ text version produced the answer.
 
 - class: functional
 - status: approved
-- revised: 2026-12-25
+- revised: 2026-12-26
 - verification: behavioural
 - tests: [tests/it/daemon/parity.rs, tests/it/daemon/ends.rs,
   tests/it/lsp_process.rs, crates/vlied/src/daemon/host.rs,
   tests/it/engine.rs, tests/it/build_id.rs,
   crates/vlied/tests/it/main.rs, crates/vlie-ipc/src/lib.rs,
   crates/vlie-ipc/tests/remote.rs, tests/it/daemon/address.rs,
-  tests/it/daemon/upgrade.rs]
+  tests/it/daemon/upgrade.rs, src/atomic_output.rs]
 
 A client whose binary version, store format, or launch options differ
 from a running daemon's MUST get its answer from a process that matches
 it, never from that daemon. A daemon the user names by an address is the
 exception: the two MUST agree on an IPC protocol version instead of a
 build, and the call runs with the daemon's own engine and launch
-options.
+options. On Unix, new `vlie check --output` files MUST use the call's
+applicable umask. Atomic replacement of an existing regular report MUST
+retain its access permission bits.
 
 An editor's bundled binary and the `vlie` executable on `PATH` are
 installed separately and can differ in version, build, or launch flags,

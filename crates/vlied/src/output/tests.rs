@@ -1,7 +1,7 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use vlie_common::{Diagnostic, DiagnosticKind, Severity};
@@ -880,11 +880,15 @@ fn check_provenance_covers_clean_files_in_every_format() {
     }
     let rendered = render_check(
         OutputFormat::Sarif,
-        &[diagnostic],
+        std::slice::from_ref(&diagnostic),
         false,
         "test",
         &[],
         &sources,
+    );
+    assert!(
+        rendered.lines().count() > 1,
+        "single-pass SARIF stays pretty"
     );
     let log: serde_json::Value = serde_json::from_str(&rendered).unwrap();
     assert_eq!(
@@ -893,5 +897,106 @@ fn check_provenance_covers_clean_files_in_every_format() {
             {"file":"src/A.java","text_source":"overlay"},
             {"file":"src/Z.kt","text_source":"disk"},
         ])
+    );
+}
+
+/// REQ-9501: SARIF formatting depends on the destination, preserving the
+/// same data even when editor provenance is present in a watch batch.
+#[test]
+fn watch_sarif_framing_preserves_provenance() {
+    use vlie_lsp::session::TextSource;
+    let sources = [(PathBuf::from("src/A.java"), TextSource::Disk)];
+    let mut options = WatchOptions {
+        daemon_process: None,
+        stale_build_files: &[],
+        config_path: None,
+        format: OutputFormat::Sarif,
+        color: false,
+        output_path: None,
+        quiet: true,
+        jobs: None,
+        only: None,
+        min_severity: None,
+        limit: None,
+    };
+    let stream = render_watch_check(&options, &[], &[], &sources);
+    assert_eq!(stream.lines().count(), 1);
+    assert!(stream.ends_with('\n'));
+    let log: serde_json::Value = serde_json::from_str(&stream).unwrap();
+    assert_eq!(log["version"], "2.1.0");
+    assert_eq!(log["runs"][0]["results"], serde_json::json!([]));
+    assert_eq!(
+        log["runs"][0]["properties"]["textSources"],
+        serde_json::json!([{"file": "src/A.java", "text_source": "disk"}])
+    );
+
+    options.output_path = Some(Path::new("report.sarif"));
+    let report = render_watch_check(&options, &[], &[], &sources);
+    assert!(report.lines().count() > 1);
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&report).unwrap(),
+        log
+    );
+}
+
+/// REQ-9501: a GitLab watch emits one array per line and file reports retain
+/// their full pretty-printed array, including diagnostic and clean-file provenance.
+#[test]
+fn watch_gitlab_framing_preserves_provenance() {
+    use vlie_lsp::session::TextSource;
+    let diagnostic = diag(
+        "src/A.java",
+        "class A {}",
+        DiagnosticKind::DuplicateClass,
+        (0, 5),
+    );
+    let diagnostics = std::slice::from_ref(&diagnostic);
+    let sources = [
+        (PathBuf::from("src/Z.kt"), TextSource::Disk),
+        (PathBuf::from("src/A.java"), TextSource::Overlay),
+    ];
+    let mut options = WatchOptions {
+        daemon_process: None,
+        stale_build_files: &[],
+        config_path: None,
+        format: OutputFormat::Gitlab,
+        color: false,
+        output_path: None,
+        quiet: true,
+        jobs: None,
+        only: None,
+        min_severity: None,
+        limit: None,
+    };
+    let stream = render_watch_check(&options, diagnostics, &[], &sources);
+    assert_eq!(stream.lines().count(), 1);
+    assert!(stream.ends_with('\n'));
+    let items: Vec<serde_json::Value> = serde_json::from_str(&stream).unwrap();
+    assert_eq!(items.len(), 3);
+    let original: Vec<serde_json::Value> =
+        serde_json::from_str(&format_gitlab(diagnostics)).unwrap();
+    assert_eq!(items[0]["fingerprint"], original[0]["fingerprint"]);
+    assert_eq!(items[0]["location"]["path"], "src/A.java");
+    assert_eq!(items[0]["text_source"], "overlay");
+    for (item, path, source) in [
+        (&items[1], "src/A.java", "overlay"),
+        (&items[2], "src/Z.kt", "disk"),
+    ] {
+        assert_eq!(item["check_name"], "text_source");
+        assert_eq!(item["description"], format!("text_source={source}"));
+        assert_eq!(item["severity"], "info");
+        assert_eq!(item["location"]["path"], path);
+        assert_eq!(item["location"]["lines"]["begin"], 1);
+        assert_eq!(item["text_source"], source);
+        assert_eq!(item["fingerprint"].as_str().unwrap().len(), 16);
+    }
+    assert_eq!(render_watch_check(&options, &[], &[], &[]), "[]\n");
+
+    options.output_path = Some(Path::new("report.json"));
+    let report = render_watch_check(&options, diagnostics, &[], &sources);
+    assert!(report.lines().count() > 1);
+    assert_eq!(
+        serde_json::from_str::<Vec<serde_json::Value>>(&report).unwrap(),
+        items
     );
 }

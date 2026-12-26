@@ -10,6 +10,8 @@
 //! | :-- | :-- | :-- | :-- |
 //! | One missing JDK reports once across modules and compilations. | configuration, project-model or command-line parsing | REQ-7514 | `tests::check_reports_one_missing_jdk_for_all_module_compilations` |
 //! | CLI collection and class-file diagnostics skip inference for capped files. | property over generated input | REQ-8742 | `tests::capped_file_collection_never_forces_inference` |
+//! | SARIF watch framing preserves the document and its text provenance. | a pure data structure or algorithm | REQ-9501 | `output::tests::watch_sarif_framing_preserves_provenance` |
+//! | GitLab watch framing preserves the array and its text provenance. | a pure data structure or algorithm | REQ-9501 | `output::tests::watch_gitlab_framing_preserves_provenance` |
 //! | Every CLI output format identifies partial analysis. | an error path that no source file can reach | REQ-1228 | `output::tests::cli_formats_surface_partial_analysis` |
 //! | A partial view marks the merged CLI findings and removes their JSON fixes. | an error path that no source file can reach | REQ-1228 | `tests::one_partial_view_marks_cli_findings_and_clears_json_fixes` |
 //! | Watch batches mark partial findings until the file recovers. | an error path that no source file can reach | REQ-1228 | `watch::session::tests::watch_batch_marks_partial_findings_in_json_until_analysis_recovers` |
@@ -1756,13 +1758,10 @@ fn emit_watch_output(
     stdout: &mut dyn std::io::Write,
 ) -> Result<(), WatchError> {
     match output_path {
-        Some(path) => vlie_common::filesystem::check_workspace(path)
-            .and_then(|()| output::path_translation::in_worker(rendered))
-            .and_then(|rendered| std::fs::write(path, rendered.as_bytes()))
-            .map_err(|source| WatchError::Output {
-                path: path.to_path_buf(),
-                source,
-            }),
+        Some(path) => output::write_report(path, rendered).map_err(|source| WatchError::Output {
+            path: path.to_path_buf(),
+            source,
+        }),
         None => {
             write!(stdout, "{rendered}")?;
             stdout.flush()?;

@@ -2,7 +2,7 @@
 id: SPC-0140
 artifact: spec
 status: live
-revised: 2026-12-25
+revised: 2026-12-26
 states:
   [
     REQ-8875,
@@ -582,9 +582,10 @@ excluded files do not leak into Salsa as false diagnostics:
   compilation's diagnostics, `-Werror`'s `J33002` included, over all of
   them, so a batch that analyzes one file of a compilation still weighs
   the errors and warnings of its other files (`REQ-6902`). Each batch's
-  output, a batch that only removes files included, is flushed to
-  stdout, and removed files are logged on stderr. Ctrl+C ends the watch
-  cleanly at any point, during loading and between the initial
+  output, a batch that only removes files included, is flushed to stdout
+  or atomically replaces the `--output` file. Report framing follows
+  `SPC-0760`, and removed files are logged on stderr. Ctrl+C ends the
+  watch cleanly at any point, during loading and between the initial
   analysis's waves included, before readiness is announced: an
   async-signal-safe `SIGINT` handler on Unix, and a console control
   handler for Ctrl+C and Ctrl+Break on Windows; the watch then stops the

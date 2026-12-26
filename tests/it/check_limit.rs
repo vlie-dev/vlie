@@ -350,3 +350,35 @@ fn a_sarif_watch_is_cut_only_by_an_explicit_limit() {
         drop(watch);
     }
 }
+
+/// REQ-0727, REQ-0730 and REQ-9501: explicit limits cut each document
+/// batch before publication, leaving one complete JSON line on stdout and
+/// the omission count on stderr.
+#[test]
+fn document_watch_limits_preserve_batch_framing() {
+    const OMITTED: &str =
+        "vlie: 53 more diagnostics in 1 file not shown; pass --limit 0 or narrow the paths";
+    for format in ["sarif", "gitlab"] {
+        let dir = silent_workspace();
+        let source = dir.path().join("A.java");
+        std::fs::write(&source, sixty_errors("")).expect("write");
+        let watch = Watch::spawn(dir.path(), &["--format", format, "--limit", "7", "--quiet"]);
+        let count = |report: Value| {
+            let results = if format == "sarif" {
+                &report["runs"][0]["results"]
+            } else {
+                &report
+            };
+            results.as_array().expect("results array").len()
+        };
+
+        assert_eq!(watch_summary(&watch), OMITTED, "{format}");
+        assert_eq!(count(watch.next().expect("initial report")), 7, "{format}");
+        assert!(watch.drain().is_empty(), "one document per batch: {format}");
+
+        std::fs::write(&source, sixty_errors("    int more;\n")).expect("write");
+        assert_eq!(watch_summary(&watch), OMITTED, "{format}");
+        assert_eq!(count(watch.next().expect("edit report")), 7, "{format}");
+        assert!(watch.drain().is_empty(), "one document per batch: {format}");
+    }
+}
