@@ -17,7 +17,7 @@ use crate::streams::{emit, report};
 
 /// The exit status for a target that matches no declaration or several
 /// (REQ-0729).
-const TARGET_MISS: i32 = 3;
+pub(crate) const TARGET_MISS: i32 = 3;
 
 /// The extension of a script file, which tells a path from a name.
 const SCRIPT_EXTENSION: &str = "star";

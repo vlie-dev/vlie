@@ -97,6 +97,7 @@ impl Forwarding {
                 settings_schema: true,
             }
             | Commands::Daemon { .. }
+            | Commands::Rename { .. }
             | Commands::Init { .. }
             | Commands::Doctor { .. }
             | Commands::Version { .. }

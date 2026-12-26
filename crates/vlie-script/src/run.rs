@@ -344,13 +344,9 @@ impl Run {
             .unwrap_or(path)
     }
 
-    /// The path the database knows a workspace path by.
-    pub(crate) fn full_path(&self, shown: &str) -> String {
-        if self.root.is_empty() || shown.starts_with('/') {
-            shown.to_owned()
-        } else {
-            format!("{}/{shown}", self.root)
-        }
+    /// The workspace root's logical path.
+    pub(crate) fn root(&self) -> &str {
+        &self.root
     }
 
     /// The line starts of `file`, built once per run.

@@ -10,6 +10,7 @@ mod logging;
 mod mcp;
 mod project_cli;
 mod query_cli;
+mod rename_cli;
 mod script_cli;
 mod streams;
 mod timings;
@@ -900,6 +901,24 @@ fn run_command(
             }
             i32::from(failed)
         }
+        Some(Commands::Rename {
+            target,
+            new_name,
+            apply,
+            allow_dirty,
+            workspace,
+        }) => rename_cli::run(
+            &target,
+            &new_name,
+            apply,
+            allow_dirty,
+            workspace,
+            script_cli::Options {
+                config: config.as_deref(),
+                quiet,
+                format,
+            },
+        ),
         Some(Commands::Run {
             script,
             args,

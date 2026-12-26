@@ -70,12 +70,14 @@ and local per-user daemons use `TenantId::LOCAL`.
 `symbols`, `outline`, `hover`, `type-at`, `run`, `eval`, `fmt`, `sync`,
 `trust`, `lsp`, and the hidden `bench query` and `mcp` go through the
 daemon. Help, `version`, `lsp --settings-schema`, `init`, `doctor`,
-`bench workspace`, and usage errors neither use nor start one. An
-unconfined `vlie_eval` call of `mcp` reads the workspace the daemon
-holds for its root, an attached editor's unsaved buffers included
-(`SPC-0750`). Navigation commands read saved files through the root
-session, taking a disk snapshot of an attached editor workspace and
-identifying divergent editor buffers on stderr.
+`bench workspace`, and usage errors neither use nor start one. Rename
+runs in the one-shot engine; with `--apply` it queries an existing
+daemon for unsaved editor buffers (`SPC-0350`). An unconfined
+`vlie_eval` call of `mcp` reads the workspace the daemon holds for its
+root, an attached editor's unsaved buffers included (`SPC-0750`).
+Navigation commands read saved files through the root session, taking a
+disk snapshot of an attached editor workspace and identifying divergent
+editor buffers on stderr.
 
 A caller opts out of automatic forwarding in any of these ways, and the
 command then runs as `vlied --oneshot` and starts no daemon

@@ -16,7 +16,6 @@ use starlark::values::{NoSerialize, StarlarkValue, starlark_value};
 use starlark::{starlark_module, starlark_simple_value};
 use vlie_common::FileId;
 use vlie_salsa::{SourceFile, VlieDatabase};
-use vlie_service::Destination;
 use vlie_service::file_moves::{FileMove, moved_files};
 use vlie_service::imports::ImportBlock;
 use vlie_service::transaction::RefactoringTransaction;
@@ -78,11 +77,7 @@ pub(crate) fn rename_declaration(
         .key
         .symbol(db)
         .ok_or("the declaration is gone")?;
-    let Some(Destination::Workspace(target)) = vlie_service::destination(db, None, &symbol) else {
-        return Err("a library declaration can't be renamed".to_owned());
-    };
-    let file = db.lookup_file(target.file).ok_or("the file is gone")?;
-    vlie_service::rename(db, file, target.focus_range.start(), new_name).map_err(|e| e.to_string())
+    vlie_service::rename::rename_declaration(db, symbol, new_name).map_err(|e| e.to_string())
 }
 
 impl EditsValue {
