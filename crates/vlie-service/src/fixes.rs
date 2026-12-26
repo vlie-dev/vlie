@@ -257,7 +257,9 @@ impl FixData {
     /// The answers the fix carries, for a fix that can take options.
     pub fn answers(&self) -> Option<&Answers> {
         match self {
-            FixData::Refactoring { options, .. } => Some(options),
+            FixData::Refactoring { options, .. } | FixData::ChangeSignature { options, .. } => {
+                Some(options)
+            }
             _ => None,
         }
     }
@@ -265,8 +267,11 @@ impl FixData {
     /// Put `answers` in the fix, or do nothing for a fix that takes no
     /// option.
     pub fn set_answers(&mut self, answers: Answers) {
-        if let FixData::Refactoring { options, .. } = self {
-            *options = answers;
+        match self {
+            FixData::Refactoring { options, .. } | FixData::ChangeSignature { options, .. } => {
+                *options = answers;
+            }
+            _ => {}
         }
     }
 }
@@ -375,6 +380,13 @@ pub trait FixProvider: Sync {
     /// each option's kind.
     fn options(&self, _db: &dyn Db, _file: SourceFile, _data: &FixData) -> Vec<RefactoringOption> {
         Vec::new()
+    }
+
+    /// Whether the action `data` names needs an interactive option prompt to
+    /// produce a meaningful edit, such as when all defaults match the current
+    /// declaration and running with defaults alone can only fail.
+    fn requires_input_prompt(&self, _data: &FixData) -> bool {
+        false
     }
 
     /// The actions a quick fix offers for `diagnostic` in `file`, each a

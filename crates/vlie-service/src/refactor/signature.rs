@@ -40,7 +40,7 @@ pub use options::{
     SideEffectPolicy, SignatureOptionSpec,
 };
 
-use crate::fixes::{ActionKind, FixData, FixProvider};
+use crate::fixes::{ActionKind, FixData, FixProvider, OptionKind, RefactoringOption};
 use crate::formatting::FormatOptions;
 use crate::navigation::{header_name, symbol_at, symbol_view};
 use crate::refactor::change_signature::{Refusal, edits::Edits};
@@ -71,6 +71,51 @@ impl FixProvider for ChangeSignature {
 
     fn id(&self, _: &FixData) -> SmolStr {
         SmolStr::new_static("change-signature")
+    }
+
+    fn options(&self, db: &dyn Db, file: SourceFile, data: &FixData) -> Vec<RefactoringOption> {
+        let FixData::ChangeSignature { target, .. } = data else {
+            return Vec::new();
+        };
+        let Some(symbol) = target.resolve(db) else {
+            return Vec::new();
+        };
+        if !matches!(symbol, DefKind::Function(_) | DefKind::Constructor(_)) {
+            return Vec::new();
+        }
+        option_specs(db, file, symbol)
+            .into_iter()
+            .map(|spec| {
+                let kind = match spec.key.as_str() {
+                    OPT_ACCESS => OptionKind::Choice(vec![
+                        SmolStr::new_static("public"),
+                        SmolStr::new_static("protected"),
+                        SmolStr::new_static("package"),
+                        SmolStr::new_static("private"),
+                    ]),
+                    OPT_KEEP_DELEGATING_OVERLOAD => OptionKind::Choice(vec![
+                        SmolStr::new_static("false"),
+                        SmolStr::new_static("true"),
+                    ]),
+                    OPT_KEEP_SIDE_EFFECTS => OptionKind::Choice(vec![
+                        SmolStr::new_static("true"),
+                        SmolStr::new_static("false"),
+                        SmolStr::new_static("refuse"),
+                    ]),
+                    _ => OptionKind::Text,
+                };
+                RefactoringOption {
+                    key: spec.key,
+                    label: spec.label,
+                    kind,
+                    default: Some(spec.default),
+                }
+            })
+            .collect()
+    }
+
+    fn requires_input_prompt(&self, data: &FixData) -> bool {
+        matches!(data, FixData::ChangeSignature { .. })
     }
 
     fn offer_range(
@@ -106,11 +151,39 @@ impl FixProvider for ChangeSignature {
         data: &FixData,
         format: &FormatOptions,
     ) -> Option<Result<RefactoringTransaction, TransactionError>> {
+        self.compute_with_options(&[], db, file, data, format, &[])
+    }
+
+    fn compute_with_options(
+        &self,
+        _: &[&dyn FixProvider],
+        db: &dyn Db,
+        file: SourceFile,
+        data: &FixData,
+        format: &FormatOptions,
+        refactor_options: &[(String, String)],
+    ) -> Option<Result<RefactoringTransaction, TransactionError>> {
         let FixData::ChangeSignature { target, options } = data else {
             return None;
         };
+        if refactor_options.is_empty() {
+            return Some(change_signature_with_answers(
+                db, file, target, options, format,
+            ));
+        }
+        let mut merged = options.clone();
+        let mut seen = FxHashSet::default();
+        for (key, value) in refactor_options {
+            if !seen.insert(key.as_str()) {
+                return Some(Err(TransactionError::InvalidOption {
+                    key: SmolStr::from(key),
+                    reason: format!("duplicate option `{key}` for `change-signature`"),
+                }));
+            }
+            merged.insert(SmolStr::from(key), SmolStr::from(value));
+        }
         Some(change_signature_with_answers(
-            db, file, target, options, format,
+            db, file, target, &merged, format,
         ))
     }
 }

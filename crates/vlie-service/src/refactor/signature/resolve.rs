@@ -53,7 +53,14 @@ pub(super) fn resolve_signature<'db>(
         options,
         &old_item_params,
         release,
-    )?;
+    )
+    .map_err(|err| match err {
+        Refusal::InvalidOption(reason) => Refusal::InvalidOption(format_smolstr!(
+            "`{}`: {reason}",
+            super::options::OPT_PARAMETERS
+        )),
+        other => other,
+    })?;
     let (throws, added_checked_exceptions) = resolve_throws(db, &fim, primary, current, options)?;
 
     if !name_changed

@@ -456,3 +456,106 @@ fn apply_refuses_symlink_operand_without_modifying_target() {
         "symlink target must not be modified"
     );
 }
+
+#[test]
+fn change_signature_rewrites_java_and_kotlin_callers_and_refuses_bad_options() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let calc_file = dir.path().join("Calc.java");
+    let java_caller = dir.path().join("JavaCaller.java");
+    let kotlin_caller = dir.path().join("KotlinCaller.kt");
+
+    let calc_src = "public class Calc {\n    public int add(int a, int b) {\n        return a + b;\n    }\n}\n";
+    let java_src =
+        "public class JavaCaller {\n    int run(Calc c) {\n        return c.add(1, 2);\n    }\n}\n";
+    let kotlin_src = "fun callCalc(c: Calc): Int = c.add(3, 4)\n";
+
+    std::fs::write(&calc_file, calc_src).expect("write Calc.java");
+    std::fs::write(&java_caller, java_src).expect("write JavaCaller.java");
+    std::fs::write(&kotlin_caller, kotlin_src).expect("write KotlinCaller.kt");
+
+    let target = range_arg(&calc_file, calc_src, "add");
+    let apply = vlie_command()
+        .current_dir(dir.path())
+        .args([
+            "refactor",
+            "change-signature",
+            &target,
+            "--option",
+            "name=sum",
+            "--option",
+            "parameters=#1 int b, #0 int a, int bonus = 10",
+            "--apply",
+        ])
+        .output()
+        .expect("run vlie refactor change-signature");
+    assert_eq!(
+        apply.status.code(),
+        Some(0),
+        "stderr={}",
+        String::from_utf8_lossy(&apply.stderr)
+    );
+
+    let updated_calc = std::fs::read_to_string(&calc_file).expect("read Calc.java");
+    let updated_java = std::fs::read_to_string(&java_caller).expect("read JavaCaller.java");
+    let updated_kotlin = std::fs::read_to_string(&kotlin_caller).expect("read KotlinCaller.kt");
+
+    assert!(
+        updated_calc.contains("public int sum(int b, int a, int bonus)"),
+        "{updated_calc}"
+    );
+    assert!(
+        updated_java.contains("return c.sum(2, 1, 10);"),
+        "{updated_java}"
+    );
+    assert!(
+        updated_kotlin.contains("c.sum(4, 3, 10)"),
+        "{updated_kotlin}"
+    );
+
+    // Unknown option exits 2 with a message naming the option.
+    let updated_target = range_arg(&calc_file, &updated_calc, "sum");
+    let unknown = vlie_command()
+        .current_dir(dir.path())
+        .args([
+            "refactor",
+            "change-signature",
+            &updated_target,
+            "--option",
+            "bogus=1",
+        ])
+        .output()
+        .expect("run vlie refactor change-signature with unknown option");
+    assert_eq!(unknown.status.code(), Some(2));
+    let unknown_stderr = String::from_utf8_lossy(&unknown.stderr);
+    assert!(
+        unknown_stderr.contains("bogus"),
+        "stderr must name unknown option: {unknown_stderr}"
+    );
+    assert_eq!(
+        std::fs::read_to_string(&calc_file).expect("read Calc.java"),
+        updated_calc
+    );
+
+    // Malformed `parameters` exits 2 with a message naming `parameters` and the value.
+    let malformed = vlie_command()
+        .current_dir(dir.path())
+        .args([
+            "refactor",
+            "change-signature",
+            &updated_target,
+            "--option",
+            "parameters=not_a_param",
+        ])
+        .output()
+        .expect("run vlie refactor change-signature with malformed parameters");
+    assert_eq!(malformed.status.code(), Some(2));
+    let malformed_stderr = String::from_utf8_lossy(&malformed.stderr);
+    assert!(
+        malformed_stderr.contains("parameters") && malformed_stderr.contains("not_a_param"),
+        "stderr must name `parameters` and value: {malformed_stderr}"
+    );
+    assert_eq!(
+        std::fs::read_to_string(&calc_file).expect("read Calc.java"),
+        updated_calc
+    );
+}

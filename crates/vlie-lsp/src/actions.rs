@@ -440,7 +440,9 @@ pub fn register(router: &mut Router<ServerState>) {
         let shown = Shown::of(state, &uri);
         let format = FormatRequest::new(state, &uri, None);
         let fixes = state.fixes;
-        let applies_edits = state.client.filter().negotiated().apply_edit;
+        let negotiated = state.client.filter().negotiated();
+        let applies_edits = negotiated.apply_edit;
+        let takes_input = negotiated.input_request;
         on_document::<CodeActionRequest, _, _>(
             state,
             &params.text_document.uri,
@@ -507,7 +509,10 @@ pub fn register(router: &mut Router<ServerState>) {
                         // only once the user gave them, and sends it itself.
                         let asks = !fixes.options(db, file, &action.data).is_empty();
                         if asks {
-                            if !applies_edits {
+                            if !applies_edits
+                                || (!takes_input
+                                    && fixes.requires_input_prompt(db, file, &action.data))
+                            {
                                 return None;
                             }
                             value.as_object_mut()?.remove("data");

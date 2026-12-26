@@ -418,7 +418,9 @@ VFS; it returns a `WorkspaceEdit` that the client applies.
   crates/vlie-service/src/refactor/change_signature/tests/refusals.rs,
   crates/vlie-service/src/refactor/change_signature/tests/defaults.rs,
   crates/vlie-service/src/refactor/signature/tests.rs,
-  crates/vlie-service/src/refactor/signature/tests/rewrites.rs]
+  crates/vlie-service/src/refactor/signature/tests/rewrites.rs,
+  crates/vlie-lsp/tests/it/session/refactor_options.rs,
+  tests/it/refactor_cli.rs]
 
 A refactoring MUST detect conflicts before it computes any edit.
 
@@ -638,7 +640,9 @@ diagnostic carries, with the WorkspaceEdit of TextEdits each fix makes.
 - verification: behavioural
 - tests: [crates/vlie-service/src/fixes/harness.rs,
   crates/vlie-service/src/refactor/signature/tests.rs,
-  crates/vlie-service/src/refactor/signature/tests/rewrites.rs]
+  crates/vlie-service/src/refactor/signature/tests/rewrites.rs,
+  crates/vlie-lsp/tests/it/session/refactor_options.rs,
+  tests/it/refactor_cli.rs]
 
 Applying a CodeAction, of kind `quickfix` or any other, MUST leave the
 edited file with no error-level diagnostic it didn't have before.
