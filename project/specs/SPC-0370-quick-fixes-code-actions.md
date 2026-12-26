@@ -625,7 +625,18 @@ session checks in `crates/vlie-lsp/tests/it/session/quick_fixes.rs`.
 method or a Kotlin function and every call of it in Java and Kotlin
 files, as one transaction. Constructors, lambdas, local functions,
 members of local and anonymous classes and the top-level functions of a
-script offer neither.
+script offer neither. The service also exposes
+`change_signature::add_default_parameter`, which takes a Kotlin
+function's `SymbolId`, the insertion index, and a complete typed
+parameter declaration with its default. It returns a validated
+transaction. Insertion checks its input before computing edits:
+
+| `Refusal`            | Invalid insertion input                                              |
+| -------------------- | -------------------------------------------------------------------- |
+| `ArgumentMismatch`   | A Java function or an index outside the Kotlin parameter list.       |
+| `DuplicateParameter` | A name already declared by a parameter of the function.              |
+| `SyntaxError`        | Malformed parameter source, a missing type, or a `vararg` parameter. |
+| `MissingDefault`     | A typed parameter without a default expression.                      |
 
 An offer reads the declaration and its override relation. It searches
 for no calls. Resolve finds the function by its `SymbolId`, checks that
@@ -653,7 +664,6 @@ parameters. Resolve refuses for the same reasons.
 | `ExpectActual`     | The function or its class is `expect` or `actual`.                                                                                                                              |
 | `Convention`       | The Kotlin function is `operator` or `infix`.                                                                                                                                   |
 | `ContextParameter` | The Kotlin function has a context parameter.                                                                                                                                    |
-| `DefaultValue`     | A Kotlin parameter has a default value, or the function has `@JvmOverloads`.                                                                                                    |
 | `Overrides`        | The function overrides or implements a member, a member overrides it, it has `override` or `@Override`, or a subclass inherits it as the implementation of an interface method. |
 | `UnknownSupertype` | A supertype of the class of an overridable function doesn't resolve.                                                                                                            |
 | `Lambda`           | The function is abstract, and a lambda can implement its interface or a subtype of it.                                                                                          |
@@ -676,7 +686,24 @@ a generated file, `SyntaxError` for a call with a syntax error, and
 `ArgumentMismatch` for arguments that don't fit the parameters.
 Arguments map to parameters by the rules of the calling language, with
 the receiver of an extension and the continuation of a suspending
-function that a Java call passes left alone.
+function that a Java call passes left alone. The Kotlin argument mapper
+accounts for omitted defaulted parameters. Java overloads of
+`@JvmOverloads` functions omit defaulted parameters from right to left,
+including defaults before a required parameter. The Java references of
+these generated methods map to the source function.
+
+- **Add a defaulted parameter** keeps Kotlin callers as written when
+  their arguments still map to the same parameters, including named
+  arguments and trailing lambdas. The insertion is refused with
+  `ArgumentMismatch` if it would change a Kotlin caller's argument
+  mapping. Java callers retain the shortest available generated overload
+  that accepts their existing arguments. Where an argument is needed for
+  a defaulted parameter, the default is evaluated in the Kotlin
+  declaration's scope and its Java literal is inserted. An
+  unrepresentable or nonconstant default needed by Java refuses with
+  `DefaultValue`. Java variable-arity calls are refused when an
+  insertion would move their variable-arity parameter out of the last
+  position.
 
 Calls inside an argument are rewritten together with the call around
 them. An argument moves with the comments before it and with the comment
@@ -685,14 +712,22 @@ that ends its line.
 - **Remove** deletes each argument of the parameter, all of them for a
   `vararg` parameter, and a trailing lambda. An argument whose
   evaluation can run code, write a variable or throw is kept as a
-  statement before the statement that holds the call.
+  statement before the statement that holds the call. Removing an
+  omitted default whose evaluation has effects is refused with
+  `DefaultEffect`.
 - **Move** swaps the two arguments. When the order of their evaluation
   can be told apart, a Kotlin call of a Kotlin function names them and
   keeps their order, and any other call is refused with
   `EvaluationOrder`. Named arguments keep their place. A positional
   argument beside a named one, or after one that gets a name, takes the
   name of its parameter. A trailing lambda moves into the parentheses
-  when its parameter stops being the last one.
+  when its parameter stops being the last one. If one parameter is
+  omitted, positional Kotlin arguments whose bindings would change take
+  their parameter names. A Java overload that no longer accepts the same
+  arguments receives a constant for the newly required default. The
+  action refuses when swapping would change the order of effectful
+  omitted defaults (`EvaluationOrder`) or put a parameter after a
+  default that reads it (`DefaultDependency`).
 
 A form that isn't known to be free of side effects counts as running
 code. These are free of them: literals, lambdas, local variables,
@@ -715,17 +750,27 @@ is which of two arguments throws first.
 
 #### Conflicts
 
+- `Shadowing`: the inserted Kotlin parameter may capture an existing
+  name in the function body or a following default expression.
 - `SignatureTaken`: another function of the class, or of the package for
-  a top-level function, has the new erased parameters, or the function
-  would have the name and parameters of a record component's accessor or
-  of a Kotlin property's accessor.
+  a top-level function, has the new erased parameters of the full
+  signature or a generated overload, or the function would have the name
+  and parameters of a record component's accessor or of a Kotlin
+  property's accessor. An inserted type variable erases to its leftmost
+  bound or `Object` in the declaration's scope.
 - `WouldOverride`: a supertype, a workspace subtype or another supertype
   of one declares a method with the name and the new erased parameters.
   A parameter typed by a type variable, or by an array of one, in either
   declaration counts as equal to any type.
 - `OtherOverload`: another overload in scope at a call takes the new
-  number of arguments. Types aren't compared, so this can refuse a call
-  that would keep its target.
+  number of arguments. Inserting a default also checks calls of other
+  overloads in the declaring package, class, and related classes. When
+  the changed function is in their overload scope and their argument
+  shapes fit the new parameter list or Java projection, the insertion is
+  refused. This search is limited to overloads from those declarations;
+  calls of independently imported overloads outside them can change
+  their binding. Types aren't compared, so this can refuse a call that
+  would keep its target.
 - `UnresolvedCall`: the overloads in scope at a call aren't known.
 - `Unnameable`: a positional argument that needs a name is for a
   `vararg` parameter.
@@ -739,14 +784,16 @@ The conditions are exercised by
 fixtures in `crates/vlie-service/src/fixes/harness/fixtures.rs`, and the
 session checks in `crates/vlie-lsp/tests/it/session/quick_fixes.rs`.
 
-| Condition   | Selection and expected behavior                                                                                                                                    |
-| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| repairs     | The cursor in an unused parameter removes it from the declaration and from every Java and Kotlin call.                                                             |
-| repairs     | The cursor in a parameter with a neighbor swaps the two in the declaration and in every Java and Kotlin call.                                                      |
-| not-offered | A used parameter isn't removed, and a function in an override relation, with a default value or with fixed parameters offers neither action.                       |
-| keeps       | An argument with side effects becomes a statement, or the action is refused where that would change the evaluation order. Named Kotlin arguments keep their order. |
-| keeps       | Comments, line breaks and trailing commas of the other parameters and arguments stay (`REQ-1442`).                                                                 |
-| gate        | Both actions are offered at every language level and need no import.                                                                                               |
+| Condition   | Selection and expected behavior                                                                                                                                                          |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| repairs     | The cursor in an unused parameter removes it from the declaration and from every Java and Kotlin call.                                                                                   |
+| repairs     | The cursor in a parameter with a neighbor swaps the two in the declaration and in every Java and Kotlin call.                                                                            |
+| not-offered | A used parameter isn't removed, and a function in an override relation or with fixed parameters offers neither action.                                                                   |
+| keeps       | An argument with side effects becomes a statement, or the action is refused where that would change the evaluation order. Named Kotlin arguments keep their order.                       |
+| keeps       | Comments, line breaks and trailing commas of the other parameters and arguments stay (`REQ-1442`).                                                                                       |
+| repairs     | A defaulted Kotlin parameter is inserted without changing the existing Kotlin argument bindings. Java calls keep a matching generated overload or receive the evaluated default literal. |
+| keeps       | Named Kotlin arguments and omitted defaults keep their bindings when parameters move or are removed. Java calls use the corresponding generated overload.                                |
+| gate        | Both actions are offered at every language level and need no import.                                                                                                                     |
 
 ### Writing types (`vlie_service::refactor::types`)
 

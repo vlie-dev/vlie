@@ -824,6 +824,11 @@ uses the entry's original index, including skipped underscore entries.
   default value lowers in the scope of the parameters before it and
   itself, into `Body::param_defaults`, or
   `FunctionSignature::param_defaults` for a local or anonymous function.
+  `lower_kotlin_default` also lowers a caller-supplied parameter list in
+  the enclosing function's scope, exposing the last default as the
+  resulting body's root for prospective refactoring analysis. The
+  operation is untracked and retains no syntax nodes across a query
+  boundary.
 - **Identifiers**: A name written in backticks lowers to the name
   between them (`vlie_parser::identifier_name`), so `` `when` `` and
   `when` are one name to resolution.

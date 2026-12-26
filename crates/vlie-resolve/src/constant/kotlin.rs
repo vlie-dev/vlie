@@ -75,7 +75,32 @@ pub(super) fn property<'db>(
     let func = FunctionLoc::of_member(db, file, loc, index);
     let bwsm = vlie_hir::function_body(db, func);
     let init = bwsm.body.body_expr?;
-    let value = Evaluator::new(db, func, &bwsm, &fim).eval(init)?;
+    typed_value(db, func, &bwsm, &fim, init, declared)
+}
+
+/// Evaluate the root of a detached Kotlin default in its declaration scope.
+pub(super) fn default_value<'db>(
+    db: &'db dyn Db,
+    func: FunctionLoc<'db>,
+    body: &BodyWithSourceMap<'db>,
+    expected: &TypeRef,
+) -> Option<Constant> {
+    let file = db.lookup_file(func.file(db))?;
+    let fim = file_import_map(db, file);
+    let init = body.body.body_expr?;
+    let declared = declared_type(db, &fim, expected);
+    typed_value(db, func, body, &fim, init, declared)
+}
+
+fn typed_value<'db>(
+    db: &'db dyn Db,
+    func: FunctionLoc<'db>,
+    bwsm: &BodyWithSourceMap<'db>,
+    fim: &FileImportMap<'db>,
+    init: ExprId<'db>,
+    declared: Option<KotlinConstType>,
+) -> Option<Constant> {
+    let value = Evaluator::new(db, func, bwsm, fim).eval(init)?;
     match declared {
         None => Some(value),
         Some(KotlinConstType::Unsigned(target)) => {
@@ -85,7 +110,7 @@ pub(super) fn property<'db>(
             // Only a literal with the `u` suffix takes its width from the
             // expected type. An operation keeps the type of its overload.
             if target == value.ty()
-                || unsigned_literal(&bwsm, init).is_some_and(|v| v <= target.max_value())
+                || unsigned_literal(bwsm, init).is_some_and(|v| v <= target.max_value())
             {
                 Some(Constant::Unsigned(target.from_bits(value.magnitude())))
             } else {
@@ -100,12 +125,12 @@ pub(super) fn property<'db>(
         // declared `Long` widens the result: `2147483647 + 1` overflows.
         Some(KotlinConstType::Primitive(PrimitiveType::Long)) => (value.primitive()
             == Some(PrimitiveType::Int)
-            && is_of_integer_literals(&bwsm, init, true))
+            && is_of_integer_literals(bwsm, init, true))
         .then(|| value.cast(PrimitiveType::Long))
         .flatten(),
         Some(KotlinConstType::Primitive(target)) => {
             let narrows = matches!(target, PrimitiveType::Byte | PrimitiveType::Short);
-            (narrows && value.fits(target) && is_of_integer_literals(&bwsm, init, false))
+            (narrows && value.fits(target) && is_of_integer_literals(bwsm, init, false))
                 .then(|| value.cast(target))
                 .flatten()
         }
@@ -113,6 +138,7 @@ pub(super) fn property<'db>(
 }
 
 /// The declared type of a Kotlin constant property.
+#[derive(Copy, Clone)]
 enum KotlinConstType {
     Primitive(PrimitiveType),
     Unsigned(UnsignedType),
@@ -347,6 +373,30 @@ impl<'a, 'db> Evaluator<'a, 'db> {
 /// type `of`.
 fn companion_constant(of: PrimitiveType, name: &str) -> Option<Constant> {
     use PrimitiveType as P;
+    if of == P::Float {
+        return Some(match name {
+            "MIN_VALUE" => Constant::Float(f32::from_bits(1)),
+            "MAX_VALUE" => Constant::Float(f32::MAX),
+            "NaN" => Constant::Float(f32::NAN),
+            "POSITIVE_INFINITY" => Constant::Float(f32::INFINITY),
+            "NEGATIVE_INFINITY" => Constant::Float(f32::NEG_INFINITY),
+            "SIZE_BYTES" => Constant::Int(4),
+            "SIZE_BITS" => Constant::Int(32),
+            _ => return None,
+        });
+    }
+    if of == P::Double {
+        return Some(match name {
+            "MIN_VALUE" => Constant::Double(f64::from_bits(1)),
+            "MAX_VALUE" => Constant::Double(f64::MAX),
+            "NaN" => Constant::Double(f64::NAN),
+            "POSITIVE_INFINITY" => Constant::Double(f64::INFINITY),
+            "NEGATIVE_INFINITY" => Constant::Double(f64::NEG_INFINITY),
+            "SIZE_BYTES" => Constant::Int(8),
+            "SIZE_BITS" => Constant::Int(64),
+            _ => return None,
+        });
+    }
     let (min, max, bytes) = match of {
         P::Byte => (i64::from(i8::MIN), i64::from(i8::MAX), 1),
         P::Short => (i64::from(i16::MIN), i64::from(i16::MAX), 2),

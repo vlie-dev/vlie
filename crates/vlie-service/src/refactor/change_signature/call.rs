@@ -10,6 +10,7 @@ use vlie_parser::{SyntaxNode, SyntaxToken};
 
 use super::Refusal;
 use super::declaration::Declaration;
+use super::effects::Evaluation;
 
 /// One call.
 pub(super) struct Call {
@@ -41,20 +42,28 @@ impl Call {
     /// # Errors
     ///
     /// The use isn't a call, or its arguments don't fit the parameters.
-    pub(super) fn at(name: &SyntaxToken, declaration: &Declaration<'_>) -> Result<Self, Refusal> {
-        let named = name.parent().ok_or(Refusal::NotACall)?;
-        let mut call = match named.kind() {
-            NAME_REF => java_call(named),
-            KT_NAME_REF => kotlin_call(&named),
-            _ => None,
-        }
-        .ok_or(Refusal::NotACall)?;
+    pub(super) fn at(
+        name: &SyntaxToken,
+        declaration: &Declaration<'_>,
+        evaluation: &Evaluation<'_>,
+    ) -> Result<Self, Refusal> {
+        let mut call = Self::syntax_at(name).ok_or(Refusal::NotACall)?;
         if call.node.kind() == CALL_EXPR {
-            call.match_java(declaration)?;
+            call.match_java(declaration, evaluation)?;
         } else {
             call.match_kotlin(declaration)?;
         }
         Ok(call)
+    }
+
+    /// A call's syntax and argument shapes, before mapping them to a declaration.
+    pub(super) fn syntax_at(name: &SyntaxToken) -> Option<Self> {
+        let named = name.parent()?;
+        match named.kind() {
+            NAME_REF => java_call(named),
+            KT_NAME_REF => kotlin_call(&named),
+            _ => None,
+        }
     }
 
     /// The arguments for the parameter at `index`.
@@ -64,59 +73,130 @@ impl Call {
             .filter(move |argument| argument.parameter == Some(index))
     }
 
-    fn match_java(&mut self, declaration: &Declaration<'_>) -> Result<(), Refusal> {
+    fn match_java(
+        &mut self,
+        declaration: &Declaration<'_>,
+        evaluation: &Evaluation<'_>,
+    ) -> Result<(), Refusal> {
         let parameters = declaration.parameters.len();
         let receivers = usize::from(declaration.item.receiver_type.is_some());
         let continuations = usize::from(declaration.item.modifiers.contains(Modifiers::SUSPEND));
+        let count = self
+            .arguments
+            .len()
+            .checked_sub(receivers + continuations)
+            .ok_or(Refusal::ArgumentMismatch)?;
         let variadic =
             continuations == 0 && parameters > 0 && declaration.is_vararg(parameters - 1);
-        let passed = self.arguments.len();
-        let fixed = receivers + parameters + continuations;
-        if passed != fixed && !(variadic && passed + 1 >= fixed) {
+        // Arity alone cannot distinguish generated overloads with a vararg.
+        // Read the parameter count of the actual JVM member inference chose.
+        let projected_count = if declaration.jvm_overloads()
+            && (0..parameters).any(|index| declaration.is_vararg(index))
+        {
+            let access = crate::access::Access::at(
+                evaluation.db,
+                evaluation.file,
+                evaluation.root,
+                self.node.text_range().start(),
+            );
+            let Some(crate::signature::Call::Members(resolution)) =
+                crate::signature::call_resolution(&access, self.node.text_range())
+            else {
+                return Err(Refusal::UnresolvedCall);
+            };
+            let member = resolution.resolved.ok_or(Refusal::UnresolvedCall)?;
+            let method = crate::navigation::type_decl(evaluation.db, access.view, member.owner)
+                .member(evaluation.db, member.index)
+                .ok_or(Refusal::UnresolvedCall)?;
+            let vlie_def::MemberDeclKind::Method { params, .. } = method.kind else {
+                return Err(Refusal::ArgumentMismatch);
+            };
+            params
+                .len()
+                .checked_sub(receivers + continuations)
+                .ok_or(Refusal::ArgumentMismatch)?
+        } else if variadic && count + 1 >= parameters {
+            parameters
+        } else {
+            count
+        };
+        let kept = declaration
+            .java_parameters(projected_count)
+            .filter(|kept| kept.len() == projected_count)
+            .ok_or(Refusal::ArgumentMismatch)?;
+        let variadic = continuations == 0
+            && kept
+                .last()
+                .is_some_and(|&index| declaration.is_vararg(index));
+        if count != kept.len() && !(variadic && count + 1 >= kept.len()) {
             return Err(Refusal::ArgumentMismatch);
         }
         for (position, argument) in self.arguments.iter_mut().enumerate() {
-            argument.parameter = position
-                .checked_sub(receivers)
-                .map(|index| {
-                    if variadic {
-                        index.min(parameters - 1)
-                    } else {
-                        index
-                    }
-                })
-                .filter(|&index| index < parameters);
+            argument.parameter = position.checked_sub(receivers).and_then(|index| {
+                if variadic && index >= kept.len() {
+                    kept.last().copied()
+                } else {
+                    kept.get(index).copied()
+                }
+            });
         }
         Ok(())
     }
 
-    fn match_kotlin(&mut self, declaration: &Declaration<'_>) -> Result<(), Refusal> {
-        let parameters: Vec<_> = declaration
-            .item
-            .params
-            .iter()
-            .enumerate()
-            .map(|(index, parameter)| KotlinValueParam {
-                name: parameter.name.as_str().into(),
-                has_default: false,
-                is_vararg: declaration.is_vararg(index),
-            })
-            .collect();
+    pub(super) fn kotlin_mapping(
+        &self,
+        parameters: &[KotlinValueParam],
+    ) -> Option<Vec<Option<usize>>> {
         let names: Vec<_> = self.arguments.iter().map(|a| a.name.clone()).collect();
         let last = if self.arguments.last().is_some_and(|a| a.position.is_none()) {
             LastArgument::ToLastParameter
         } else {
             LastArgument::InOrder
         };
-        let matched =
-            vlie_def::map_kotlin_call_args(&parameters, self.arguments.len(), &names, last)
-                .ok_or(Refusal::ArgumentMismatch)?;
+        vlie_def::map_kotlin_call_args(parameters, self.arguments.len(), &names, last)
+    }
+
+    fn match_kotlin(&mut self, declaration: &Declaration<'_>) -> Result<(), Refusal> {
+        let parameters = kotlin_parameters(declaration);
+        let matched = self
+            .kotlin_mapping(&parameters)
+            .ok_or(Refusal::ArgumentMismatch)?;
         let variadic = parameters.iter().position(|p| p.is_vararg);
         for (argument, parameter) in self.arguments.iter_mut().zip(matched) {
             argument.parameter = Some(parameter.or(variadic).ok_or(Refusal::ArgumentMismatch)?);
         }
         Ok(())
     }
+}
+
+pub(super) fn kotlin_parameters(declaration: &Declaration<'_>) -> Vec<KotlinValueParam> {
+    declaration
+        .item
+        .params
+        .iter()
+        .enumerate()
+        .map(|(index, parameter)| KotlinValueParam {
+            name: parameter.name.as_str().into(),
+            has_default: declaration.has_default(index),
+            is_vararg: declaration.is_vararg(index),
+        })
+        .collect()
+}
+
+pub(super) fn parameters_after_add(
+    declaration: &Declaration<'_>,
+    added: &super::defaults::AddedParameter,
+) -> Vec<KotlinValueParam> {
+    let mut parameters = kotlin_parameters(declaration);
+    parameters.insert(
+        added.index,
+        KotlinValueParam {
+            name: added.name.clone(),
+            has_default: true,
+            is_vararg: false,
+        },
+    );
+    parameters
 }
 
 fn java_call(name: SyntaxNode) -> Option<Call> {

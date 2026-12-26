@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: kotlin-diagnostics-general
-revised: 2026-12-19
+revised: 2026-12-26
 ---
 
 # Kotlin Diagnostics General requirements
@@ -10,8 +10,11 @@ revised: 2026-12-19
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-26
 - verification: behavioural
+- tests:
+  [crates/vlie-service/src/refactor/change_signature/tests/defaults.rs,
+  crates/vlie-service/src/fixes/harness.rs]
 
 Vlie MUST provide Kotlin quick fixes for core compiler errors,
 Kotlin-specific semantic refactorings, and Kotlin advisory inspections

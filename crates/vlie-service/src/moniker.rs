@@ -269,19 +269,26 @@ pub(crate) fn param_erasures<'db>(
 ) -> Vec<Option<String>> {
     param_type_refs(db, view, owner, index)
         .iter()
-        .map(|ty| {
-            let variable = match array_element(ty).0 {
-                TypeRef::TypeVariable { .. } => true,
-                named @ TypeRef::Named { .. } => resolve_in(db, owner, named).is_none(),
-                _ => false,
-            };
-            (!variable).then(|| {
-                let mut out = String::new();
-                descriptor(db, owner, ty, &mut out);
-                out
-            })
-        })
+        .map(|ty| open_parameter_erasure(db, owner, ty))
         .collect()
+}
+
+/// Erase a parameter type, leaving type variables open for override checks.
+pub(crate) fn open_parameter_erasure(
+    db: &dyn Db,
+    owner: TypeId<'_>,
+    ty: &TypeRef,
+) -> Option<String> {
+    let variable = match array_element(ty).0 {
+        TypeRef::TypeVariable { .. } => true,
+        named @ TypeRef::Named { .. } => resolve_in(db, owner, named).is_none(),
+        _ => false,
+    };
+    (!variable).then(|| {
+        let mut out = String::new();
+        descriptor(db, owner, ty, &mut out);
+        out
+    })
 }
 
 /// The parameters of member `index` of `owner` as the JVM tells two methods
@@ -293,20 +300,28 @@ pub(crate) fn erased_parameters<'db>(
     owner: TypeId<'db>,
     index: u32,
 ) -> Vec<(Option<String>, TypeRef)> {
-    param_erasures(db, view, owner, index)
+    param_type_refs(db, view, owner, index)
         .into_iter()
-        .zip(param_type_refs(db, view, owner, index))
-        .map(|(erasure, ty)| {
-            let erasure = erasure.or_else(|| {
-                let (TypeRef::Named { name, .. }, dimensions) = array_element(&ty) else {
-                    return None;
-                };
-                let bound = type_variable_erasure(db, owner, index, name.as_str())?;
-                Some("[".repeat(dimensions) + &bound)
-            });
-            (erasure, ty)
-        })
+        .map(|ty| (parameter_erasure(db, owner, index, &ty), ty))
         .collect()
+}
+
+/// Erase a parameter type in its member's scope, including a type
+/// variable's leftmost bound or Object.
+pub(crate) fn parameter_erasure(
+    db: &dyn Db,
+    owner: TypeId<'_>,
+    index: u32,
+    ty: &TypeRef,
+) -> Option<String> {
+    open_parameter_erasure(db, owner, ty).or_else(|| {
+        let (element, dimensions) = array_element(ty);
+        let (TypeRef::Named { name, .. } | TypeRef::TypeVariable { name, .. }) = element else {
+            return None;
+        };
+        let bound = type_variable_erasure(db, owner, index, name.as_str())?;
+        Some("[".repeat(dimensions) + &bound)
+    })
 }
 
 /// Whether two parameter lists erase alike. A parameter whose erasure
@@ -365,15 +380,23 @@ pub(crate) fn type_variable_erasure(
     };
     let source = db.lookup_file(file)?;
     let tree = vlie_def::queries::item_tree(db, source);
-    let class = vlie_def::class_item_for_fqn(tree, &owner.fqn(db))?;
-    let own = match class.members.get(index as usize) {
-        Some(MemberItem::Method(f)) => &f.type_params[..],
-        Some(MemberItem::Constructor(c)) => &c.type_params[..],
-        _ => &[],
-    };
+    let (own, class_params) =
+        if let Some(class) = vlie_def::class_item_for_fqn(tree, &owner.fqn(db)) {
+            let own = match class.members.get(index as usize) {
+                Some(MemberItem::Method(f)) => &f.type_params[..],
+                Some(MemberItem::Constructor(c)) => &c.type_params[..],
+                _ => &[],
+            };
+            (own, &class.type_params[..])
+        } else {
+            let vlie_def::Item::Function(function) = tree.items.get(index as usize)? else {
+                return None;
+            };
+            (&function.type_params[..], &[][..])
+        };
     let variable = own
         .iter()
-        .chain(class.type_params.iter())
+        .chain(class_params)
         .find(|p| p.name.as_str() == name)?;
     let mut out = String::new();
     match variable.bounds.first() {
