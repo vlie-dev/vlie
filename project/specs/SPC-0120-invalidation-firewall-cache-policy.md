@@ -291,6 +291,7 @@ Cross-file query cache policies:
 | `import_spans`             | `vlie-def`     | LRU 128             | Per-file import source spans, index for index with `ItemTree::imports`, read only to report                              |
 | `classpath_facade_members` | `vlie-def`     | Persistent (no LRU) | Sorted per-package static file-facade members from `@Metadata` for binary-search lookup                                  |
 | `file_references`          | `vlie-service` | LRU 128             | Per-file reference index for find-references                                                                             |
+| `declaration_hashes`       | `vlie-service` | LRU 128             | Hash of each declaration of a changed file for the dependent search                                                      |
 | `doc_comment`              | `vlie-service` | LRU 128             | Declaration documentation as CommonMark, shared by hover, completion resolve and signature help                          |
 | `source_docs`              | `vlie-service` | LRU 128             | Attached library source declarations and comments for hover, signature help, completion resolve, and inlay hint tooltips |
 | `source_entries`           | `vlie-service` | LRU 128             | Source archive entries indexed by filename for nonstandard source roots                                                  |

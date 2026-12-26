@@ -87,6 +87,11 @@ pub fn declaration_hashes(db: &dyn Db, file: SourceFile) -> Arc<[(Name, Declarat
     each::hash_each(&root, tree, file.language(db))
 }
 
+/// Keep at most `cap` files' [`declaration_hashes`].
+pub(crate) fn set_memo_capacity(db: &mut dyn Db, cap: usize) {
+    declaration_hashes::set_lru_capacity(db, cap);
+}
+
 /// Visit the kind and text of each token of `file`'s declarations, out of
 /// the ones [`file_declaration_hash`] hashes, so files of equal hash refer to
 /// the same names. The package directive, the imports and the name each

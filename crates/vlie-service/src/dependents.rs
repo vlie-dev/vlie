@@ -362,6 +362,33 @@ mod tests {
                     "class B { Object g(X x) { return x.u().getName(); } }",
                 ),
             ),
+            (
+                "p/U.java",
+                "class U { @Getter Boolean isOpen; }",
+                "class U { @Getter String isOpen; }",
+                (
+                    "p/B.java",
+                    "class B { Object g(X x) { return x.u().getIsOpen(); } }",
+                ),
+            ),
+            (
+                "p/U.java",
+                "class U { @Setter boolean isOpen; }",
+                "class U { @Setter int isOpen; }",
+                (
+                    "p/B.java",
+                    "class B { void g(X x) { x.u().setOpen(true); } }",
+                ),
+            ),
+            (
+                "p/U.java",
+                "class U { @With int size; }",
+                "class U { @With long size; }",
+                (
+                    "p/B.java",
+                    "class B { U g(X x) { return x.u().withSize(1); } }",
+                ),
+            ),
             // The members of a data class and of a record.
             (
                 "p/U.kt",

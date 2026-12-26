@@ -481,10 +481,10 @@ start from.
   `declaration_hash_of_text` uses the same diet parse mode for comparing
   saved and editor text.
 - **`declaration_hashes`** (`declarations/each.rs`): Hashes each
-  declaration the source writes under its simple name, by the same walk
-  and token rule, and ends with one entry named `<file>` for the tokens
-  no declaration covers. The list changes exactly when
-  `file_declaration_hash` does.
+  declaration the source writes under its simple name, in source order
+  and by the same walk and token rule, and ends with one entry named
+  `<file>` for the tokens no declaration covers. The list changes
+  exactly when `file_declaration_hash` does.
   - A constructor has the name of its class. An initializer block and
     the body of an enum constant or of an object expression have no
     entry and count for the declaration around them. The variables of
@@ -685,11 +685,12 @@ store last persisted.
   projection of a Kotlin declaration, with the file's facade for a
   top-level function or property; the Kotlin properties of a Java
   accessor; `copy` and each `componentN` of a data class; and the
-  component names of a record. A Java field adds its bean accessors when
-  it or its class has an annotation, from which an extension can
-  generate them. An enum constant adds the other constants, because an
-  exhaustive `switch` spells those and neither the enum nor a constant
-  it misses.
+  component names of a record. A Java field adds its `get`, `is`, `set`
+  and `with` accessors when it or its class has an annotation, from
+  which an extension can generate them; a name such as `isOpen` counts
+  both whole and without its `is`. An enum constant adds the other
+  constants, because an exhaustive `switch` spells those and neither the
+  enum nor a constant it misses.
 - **Lookup.** `may_spell` tests the names against the word filter of
   every workspace file. `Dependents::files` holds the accepted files in
   workspace order, without the changed ones. Nothing is resolved, so a

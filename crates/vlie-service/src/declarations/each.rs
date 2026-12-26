@@ -58,16 +58,15 @@ pub enum ImplicitUse {
     TryWithResources,
 }
 
-/// Every declaration of `tree` the source writes, in one order that depends
-/// on the tree alone. A member the language or an extension generates isn't
+/// Every declaration of `tree` the source writes, in source order, a type
+/// before its members. A member the language or an extension generates isn't
 /// one.
 pub(crate) fn declared(tree: &ItemTree) -> Vec<Declared<'_>> {
     let mut out = Vec::new();
-    let mut types: Vec<(&ClassItem, Option<&ClassItem>)> = Vec::new();
     for item in &tree.items {
         let (id, name, item) = match item {
             Item::Class(class) => {
-                types.push((class, None));
+                declare_type(class, &mut out);
                 continue;
             }
             Item::Function(f) => (f.ast_id, &f.name, DeclaredItem::Function(f)),
@@ -82,36 +81,47 @@ pub(crate) fn declared(tree: &ItemTree) -> Vec<Declared<'_>> {
             item,
         });
     }
-    while let Some((class, owner)) = types.pop() {
-        out.push(Declared {
-            id: class.ast_id,
-            name: type_name(class),
-            owner,
-            item: DeclaredItem::Type(class),
-        });
-        for member in &class.members {
-            let (id, name, item) = match member {
-                MemberItem::Nested(nested) => {
-                    types.push((nested, Some(class)));
-                    continue;
-                }
-                MemberItem::Method(f) => (f.ast_id, f.name.clone(), DeclaredItem::Function(f)),
-                MemberItem::Field(f) => (f.ast_id, f.name.clone(), DeclaredItem::Field(f)),
-                MemberItem::Property(p) => (p.ast_id, p.name.clone(), DeclaredItem::Property(p)),
-                MemberItem::EnumConstant(c) => {
-                    (c.ast_id, c.name.clone(), DeclaredItem::EnumConstant)
-                }
-                MemberItem::Constructor(c) => (c.ast_id, type_name(class), DeclaredItem::Other),
-                MemberItem::TypeAlias(alias) => {
-                    (alias.ast_id, alias.name.clone(), DeclaredItem::Other)
-                }
-                // Nothing names it, so it counts for its type alone.
-                MemberItem::Initializer(_) => continue,
-            };
-            // A generated member has the id of the declaration it comes from.
-            if id == class.ast_id || member.is_generated() {
+    out
+}
+
+/// Add the top-level type `class` to `out`, and all that is declared in it.
+fn declare_type<'t>(class: &'t ClassItem, out: &mut Vec<Declared<'t>>) {
+    enum Step<'t> {
+        Type(&'t ClassItem, Option<&'t ClassItem>),
+        Member(&'t ClassItem, &'t MemberItem),
+    }
+    let mut steps = vec![Step::Type(class, None)];
+    while let Some(step) = steps.pop() {
+        let (class, member) = match step {
+            Step::Member(owner, MemberItem::Nested(nested)) => {
+                steps.push(Step::Type(nested, Some(owner)));
                 continue;
             }
+            Step::Type(class, owner) => {
+                out.push(Declared {
+                    id: class.ast_id,
+                    name: type_name(class),
+                    owner,
+                    item: DeclaredItem::Type(class),
+                });
+                let members = class.members.iter().rev();
+                steps.extend(members.map(|member| Step::Member(class, member)));
+                continue;
+            }
+            Step::Member(class, member) => (class, member),
+        };
+        let (id, name, item) = match member {
+            MemberItem::Method(f) => (f.ast_id, f.name.clone(), DeclaredItem::Function(f)),
+            MemberItem::Field(f) => (f.ast_id, f.name.clone(), DeclaredItem::Field(f)),
+            MemberItem::Property(p) => (p.ast_id, p.name.clone(), DeclaredItem::Property(p)),
+            MemberItem::EnumConstant(c) => (c.ast_id, c.name.clone(), DeclaredItem::EnumConstant),
+            MemberItem::Constructor(c) => (c.ast_id, type_name(class), DeclaredItem::Other),
+            MemberItem::TypeAlias(alias) => (alias.ast_id, alias.name.clone(), DeclaredItem::Other),
+            // Nothing names an initializer, so it counts for its type alone.
+            MemberItem::Initializer(_) | MemberItem::Nested(_) => continue,
+        };
+        // A generated member has the id of the declaration it comes from.
+        if id != class.ast_id && !member.is_generated() {
             out.push(Declared {
                 id,
                 name,
@@ -120,7 +130,6 @@ pub(crate) fn declared(tree: &ItemTree) -> Vec<Declared<'_>> {
             });
         }
     }
-    out
 }
 
 /// The name of `class`, empty for one recovered without a name.
@@ -161,7 +170,7 @@ impl Declared<'_> {
                 let annotated = !field.annotations.is_empty()
                     || self.owner.is_some_and(|o| !o.annotations.is_empty());
                 if annotated {
-                    names.extend(bean_accessors(field.name.as_str()));
+                    names.extend(generated_accessors(field.name.as_str()));
                 }
             }
             DeclaredItem::EnumConstant => {
@@ -234,15 +243,23 @@ fn generated_methods(class: &ClassItem) -> impl Iterator<Item = SmolStr> {
     })
 }
 
-/// The bean accessors of a field `name`.
-fn bean_accessors(name: &str) -> [SmolStr; 3] {
-    let setter = jvm_names::setter_name(name);
-    let predicate = format_smolstr!("is{}", setter.strip_prefix("set").unwrap_or(&setter));
-    [
-        jvm_names::getter_name(name).into(),
-        setter.into(),
-        predicate,
-    ]
+/// The accessors an extension can generate for a field `name`. A `boolean`
+/// field `isOpen` gives `isOpen` and `setOpen`, and one of another type
+/// `getIsOpen` and `setIsOpen`. The names don't depend on the type, which can
+/// be what changed.
+fn generated_accessors(name: &str) -> impl Iterator<Item = SmolStr> {
+    let without_is = name
+        .strip_prefix("is")
+        .filter(|rest| rest.starts_with(|c: char| !c.is_ascii_lowercase()));
+    [Some(name), without_is]
+        .into_iter()
+        .flatten()
+        .flat_map(|base| {
+            let mut chars = base.chars();
+            let first = chars.next().map(|c| c.to_ascii_uppercase());
+            let base: SmolStr = first.into_iter().chain(chars).collect();
+            ["get", "is", "set", "with"].map(|prefix| format_smolstr!("{prefix}{base}"))
+        })
 }
 
 /// The hash of each declaration of `tree`, the item tree of the diet or full
@@ -659,6 +676,36 @@ mod tests {
         }
     }
 
+    /// REQ-0734: moving a declaration changes the order of the list, as it
+    /// changes the file's hash, and the hash of nothing at the top level.
+    #[test]
+    fn declarations_are_listed_in_source_order() {
+        let declarations = [
+            ("class A { fun a() {} }", "A"),
+            ("fun f() {}", "f"),
+            ("interface B", "B"),
+            ("val p = 1", "p"),
+            ("typealias T = Int", "T"),
+        ];
+        for (first, first_name) in declarations {
+            for (second, second_name) in declarations {
+                if first_name == second_name {
+                    continue;
+                }
+                let forward = format!("{first}\n{second}");
+                let backward = format!("{second}\n{first}");
+                assert!(changed(KOTLIN, &forward, &backward).is_empty(), "{forward}");
+                let (list, _) = hashes(KOTLIN, &forward);
+                let at = |wanted: &str| list.iter().position(|(name, _)| name.as_str() == wanted);
+                assert!(at(first_name) < at(second_name), "{forward}");
+            }
+        }
+        let text = "class A { int a; class B { int b; } int c; } interface D {}";
+        let (list, _) = hashes(JAVA, text);
+        let names: Vec<&str> = list.iter().map(|(name, _)| name.as_str()).collect();
+        assert_eq!(names, ["A", "a", "B", "b", "c", "D", FILE_SCOPE]);
+    }
+
     /// REQ-0734: an import counts for the declarations that spell the name it
     /// binds, so one that a body alone uses changes no declaration.
     #[test]
@@ -716,5 +763,31 @@ mod tests {
         assert_eq!(declaration_hashes(db.db(), file), before);
         db.set_file_text(file, "class A { long f() { return 2; } }");
         assert_ne!(declaration_hashes(db.db(), file), before);
+    }
+
+    /// REQ-0734: an idle flush of the memo budget evicts the hashes of all
+    /// files but the last one used.
+    #[test]
+    fn a_memo_flush_evicts_the_hashes() {
+        let logs = Arc::new(parking_lot::Mutex::new(None));
+        let mut db = TestDb::with_logs(logs.clone());
+        let (first, _) = db.add_java("class A {}");
+        let (last, _) = db.add_java("class B {}");
+        let (edited, _) = db.add_java("class C {}");
+        let mut hashed_again = |flush: bool| {
+            if flush {
+                crate::set_memo_capacity(db.db_mut(), vlie_common::MemoBudget::Flush);
+            }
+            declaration_hashes(db.db(), first);
+            declaration_hashes(db.db(), last);
+            // Salsa evicts when a revision starts.
+            db.set_file_text(edited, "class C { int x; }");
+            *logs.lock() = Some(Vec::new());
+            declaration_hashes(db.db(), first);
+            let queries = logs.lock().take().unwrap().join("\n");
+            queries.contains("declaration_hashes(")
+        };
+        assert!(!hashed_again(false));
+        assert!(hashed_again(true));
     }
 }

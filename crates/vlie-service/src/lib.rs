@@ -34,6 +34,8 @@
 //! | Extension content and activation changes invalidate usage fingerprints. | incremental recomputation | REQ-8305 | `declarations::tests::an_extension_changes_the_fingerprint` |
 //! | Types named by extensions or their configuration invalidate all dependent usage fingerprints. | incremental recomputation | REQ-8305 | `declarations::tests::extension_named_declarations_are_implicit_dependencies` |
 //! | The per-declaration hashes change exactly when the file's hash does, and name what changed. | a pure data structure or algorithm | REQ-0734 | `declarations::each::tests::an_edit_changes_the_hashes_of_what_it_declares` |
+//! | Declarations are listed in source order, so moving one changes the list as it changes the file's hash. | a pure data structure or algorithm | REQ-0734 | `declarations::each::tests::declarations_are_listed_in_source_order` |
+//! | The idle flush of the memo budget evicts the per-declaration hashes. | incremental recomputation | — | `declarations::each::tests::a_memo_flush_evicts_the_hashes` |
 //! | An import counts for the declarations that spell the name it binds. | a pure data structure or algorithm | REQ-0734 | `declarations::each::tests::an_import_counts_for_the_declarations_that_use_it` |
 //! | A body edit keeps a file's per-declaration hashes and a signature edit replaces them. | incremental recomputation | REQ-0734 | `declarations::each::tests::an_edit_in_one_database_hashes_the_new_text` |
 //! | A caller depends on a changed signature, and no file on a changed block body. | incremental recomputation | REQ-0734 | `dependents::tests::a_caller_depends_on_a_signature_and_not_on_a_body` |
@@ -135,6 +137,7 @@ pub fn workspace_indexes() -> [&'static dyn vlie_def::persist::StoredIndex; 8] {
 pub fn set_memo_capacity(db: &mut dyn vlie_salsa::Db, budget: vlie_common::MemoBudget) {
     if let Some(cap) = budget.capacity(128, 8) {
         cursor_scope::set_memo_capacity(db, cap);
+        declarations::set_memo_capacity(db, cap);
         hover::set_memo_capacity(db, cap);
         library::set_memo_capacity(db, cap);
         inlay_hints::set_memo_capacity(db, cap);
