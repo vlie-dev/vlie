@@ -4180,6 +4180,331 @@ async fn file_operations_reach_the_workspace_at_once() {
     assert!(reported.contains(&created_uri.as_str()), "{pulled}");
 }
 
+/// REQ-9867: `initialize` advertises `willCreate` only when the client lacks
+/// `workspace.applyEdit` and declares the `create` resource operation.
+#[tokio::test]
+async fn initialize_advertises_will_create_only_without_apply_edit() {
+    for (name, capabilities, expected) in [
+        (
+            "applyEdit and create",
+            json!({
+                "workspace": {
+                    "applyEdit": true,
+                    "workspaceEdit": {"documentChanges": true, "resourceOperations": ["create"]}
+                }
+            }),
+            false,
+        ),
+        (
+            "create without applyEdit",
+            json!({
+                "workspace": {
+                    "workspaceEdit": {"documentChanges": true, "resourceOperations": ["create"]}
+                }
+            }),
+            true,
+        ),
+        ("neither applyEdit nor create", json!({}), false),
+    ] {
+        let (mut client, _server) = start();
+        let response = client
+            .request(
+                1,
+                "initialize",
+                json!({"processId": null, "rootUri": null, "capabilities": capabilities}),
+            )
+            .await;
+        let file_ops = &response["result"]["capabilities"]["workspace"]["fileOperations"];
+        assert!(file_ops.get("didCreate").is_some(), "{name}: {response}");
+        assert_eq!(
+            file_ops.get("willCreate").is_some(),
+            expected,
+            "{name}: {response}"
+        );
+    }
+}
+
+/// REQ-9867: a duplicate `didCreateFiles` while the first `workspace/applyEdit`
+/// is still pending does not send a second edit, and an open buffer with typed
+/// text over an empty file on disk is left untouched.
+#[tokio::test]
+async fn did_create_files_guards_in_flight_and_non_empty_open_buffers() {
+    let capabilities = json!({
+        "workspace": {
+            "applyEdit": true,
+            "workspaceEdit": {"documentChanges": true}
+        }
+    });
+    let (mut client, workspace, _) = session_on(
+        &[("p/Existing.java", "package p;\n\nclass Existing {}\n")],
+        capabilities,
+    )
+    .await;
+    client.withheld.push("workspace/applyEdit".to_owned());
+
+    // Duplicate `didCreateFiles` while the first `applyEdit` is pending.
+    let pending = workspace.path().join("p/Pending.java");
+    let pending_uri = vlie_lsp::uri::from_path(&pending).0;
+    std::fs::write(&pending, "").unwrap();
+    client
+        .notify(
+            "workspace/didCreateFiles",
+            json!({"files": [{"uri": pending_uri}]}),
+        )
+        .await;
+    let first_edit = client.server_request("workspace/applyEdit").await;
+    // Send a duplicate notification before answering the first edit.
+    client
+        .notify(
+            "workspace/didCreateFiles",
+            json!({"files": [{"uri": pending_uri}]}),
+        )
+        .await;
+
+    // An open buffer with typed text over an empty file on disk must not be seeded.
+    let typed = workspace.path().join("p/Typed.java");
+    let typed_uri = vlie_lsp::uri::from_path(&typed).0;
+    std::fs::write(&typed, "").unwrap();
+    client
+        .notify(
+            "textDocument/didOpen",
+            json!({
+                "textDocument": {
+                    "uri": typed_uri,
+                    "languageId": "java",
+                    "version": 1,
+                    "text": "// user already typed here\n"
+                }
+            }),
+        )
+        .await;
+    client
+        .notify(
+            "workspace/didCreateFiles",
+            json!({"files": [{"uri": typed_uri}]}),
+        )
+        .await;
+
+    // Answer the first edit, then synchronize via `shutdown` and verify no
+    // second `workspace/applyEdit` was sent for either Pending.java or Typed.java.
+    client.answer(&first_edit, &json!({"applied": true}));
+    let shutdown = client.request(99, "shutdown", Value::Null).await;
+    assert!(shutdown.get("error").is_none(), "{shutdown}");
+    assert!(
+        client
+            .skipped
+            .iter()
+            .all(|m| m["method"] != "workspace/applyEdit"),
+        "unexpected extra workspace/applyEdit: {:?}",
+        client.skipped
+    );
+}
+
+/// REQ-9867: clients declaring `workspace.applyEdit` (VS Code, Neovim,
+/// coc.nvim) receive starting text for empty new Java and Kotlin files via
+/// `workspace/didCreateFiles` + `workspace/applyEdit` with plain text edits
+/// (no `CreateFile` resource operation), and `willCreate` is not advertised.
+#[tokio::test]
+async fn did_create_files_seeds_java_and_kotlin_via_apply_edit() {
+    let capabilities = json!({
+        "workspace": {
+            "applyEdit": true,
+            "workspaceEdit": {"documentChanges": true, "resourceOperations": ["create"]}
+        }
+    });
+    let (mut client, workspace, _) = session_on(
+        &[("p/Existing.java", "package p;\n\nclass Existing {}\n")],
+        capabilities,
+    )
+    .await;
+
+    let created_java = workspace.path().join("p/Created.java");
+    let created_kt = workspace.path().join("p/Created.kt");
+    let java_uri = vlie_lsp::uri::from_path(&created_java).0;
+    let kt_uri = vlie_lsp::uri::from_path(&created_kt).0;
+
+    // A client with `applyEdit` gets no `willCreateFiles` edit even if it asks.
+    let will = client
+        .request(
+            2,
+            "workspace/willCreateFiles",
+            json!({"files": [{"uri": java_uri}]}),
+        )
+        .await;
+    assert_eq!(will["result"], Value::Null, "{will}");
+
+    // Empty files created on disk receive starting text via `workspace/applyEdit`.
+    std::fs::write(&created_java, "").unwrap();
+    std::fs::write(&created_kt, "").unwrap();
+    client
+        .notify(
+            "workspace/didCreateFiles",
+            json!({"files": [{"uri": java_uri}, {"uri": kt_uri}]}),
+        )
+        .await;
+    let applied = client.server_request("workspace/applyEdit").await;
+    let changes = applied["params"]["edit"]["documentChanges"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{applied}"));
+    assert!(
+        changes.iter().all(|c| c.get("kind").is_none()),
+        "must not include resource operations: {applied}"
+    );
+    assert_eq!(changes.len(), 2, "{applied}");
+    assert_eq!(changes[0]["textDocument"]["uri"], java_uri);
+    assert_eq!(
+        changes[0]["edits"][0]["newText"],
+        "package p;\n\npublic class Created {\n}\n"
+    );
+    assert_eq!(changes[1]["textDocument"]["uri"], kt_uri);
+    assert_eq!(changes[1]["edits"][0]["newText"], "package p\n");
+
+    // A non-empty file is left untouched.
+    let non_empty = workspace.path().join("p/NonEmpty.java");
+    let non_empty_uri = vlie_lsp::uri::from_path(&non_empty).0;
+    std::fs::write(&non_empty, "package p;\nclass NonEmpty {}\n").unwrap();
+    client
+        .notify(
+            "workspace/didCreateFiles",
+            json!({"files": [{"uri": non_empty_uri}]}),
+        )
+        .await;
+
+    // Deleting and recreating an empty file seeds it again.
+    std::fs::remove_file(&created_java).unwrap();
+    client
+        .notify(
+            "workspace/didDeleteFiles",
+            json!({"files": [{"uri": java_uri}]}),
+        )
+        .await;
+    std::fs::write(&created_java, "").unwrap();
+    client
+        .notify(
+            "workspace/didCreateFiles",
+            json!({"files": [{"uri": java_uri}]}),
+        )
+        .await;
+    let reseeded = client.server_request("workspace/applyEdit").await;
+    let reseeded_changes = reseeded["params"]["edit"]["documentChanges"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{reseeded}"));
+    assert_eq!(reseeded_changes.len(), 1, "{reseeded}");
+    assert_eq!(reseeded_changes[0]["textDocument"]["uri"], java_uri);
+
+    // Clients without `documentChanges` still receive starting text via `changes`.
+    let legacy_caps = json!({"workspace": {"applyEdit": true}});
+    let (mut legacy, legacy_ws, _) = session_on(
+        &[("p/Existing.java", "package p;\n\nclass Existing {}\n")],
+        legacy_caps,
+    )
+    .await;
+    let legacy_file = legacy_ws.path().join("p/Legacy.kt");
+    let legacy_uri = vlie_lsp::uri::from_path(&legacy_file).0;
+    std::fs::write(&legacy_file, "").unwrap();
+    legacy
+        .notify(
+            "workspace/didCreateFiles",
+            json!({"files": [{"uri": legacy_uri}]}),
+        )
+        .await;
+    let legacy_edit = legacy.server_request("workspace/applyEdit").await;
+    assert_eq!(
+        legacy_edit["params"]["edit"]["changes"][&legacy_uri][0]["newText"], "package p\n",
+        "{legacy_edit}"
+    );
+}
+
+/// REQ-9867: a client without `applyEdit` that raises `willCreateFiles` for
+/// its own `CreateFile` edit cannot draw the server into an endless loop.
+#[tokio::test]
+async fn will_create_files_cannot_loop_when_client_reenters() {
+    let capabilities = json!({
+        "workspace": {
+            "workspaceEdit": {"documentChanges": true, "resourceOperations": ["create"]}
+        }
+    });
+    let (mut client, workspace, _) =
+        session_on(&[("p/A.kt", "package p\n\nclass A\n")], capabilities).await;
+    let created = workspace.path().join("p/Loop.kt");
+    let created_uri = vlie_lsp::uri::from_path(&created).0;
+
+    let first = client
+        .request(
+            2,
+            "workspace/willCreateFiles",
+            json!({"files": [{"uri": created_uri}]}),
+        )
+        .await;
+    assert!(first["result"]["documentChanges"].is_array(), "{first}");
+
+    // Re-entering `willCreateFiles` before the file exists returns null.
+    let second = client
+        .request(
+            3,
+            "workspace/willCreateFiles",
+            json!({"files": [{"uri": created_uri}]}),
+        )
+        .await;
+    assert_eq!(second["result"], Value::Null, "{second}");
+
+    // Clearing via `didDeleteFiles` allows a later creation of the same path.
+    client
+        .notify(
+            "workspace/didDeleteFiles",
+            json!({"files": [{"uri": created_uri}]}),
+        )
+        .await;
+    let third = client
+        .request(
+            4,
+            "workspace/willCreateFiles",
+            json!({"files": [{"uri": created_uri}]}),
+        )
+        .await;
+    assert!(third["result"]["documentChanges"].is_array(), "{third}");
+}
+
+/// REQ-9865, REQ-9866: `willRenameFiles` returns only text edits and never
+/// resource operations (`rename`/`create`/`delete`), so applying it cannot
+/// trigger a rename loop.
+#[tokio::test]
+async fn will_rename_files_emits_only_text_edits() {
+    let capabilities = json!({
+        "workspace": {
+            "workspaceEdit": {
+                "documentChanges": true,
+                "resourceOperations": ["create", "rename", "delete"]
+            }
+        }
+    });
+    let (mut client, workspace, _) = session_on(
+        &[
+            ("p/OldName.java", "package p;\n\npublic class OldName {}\n"),
+            ("p/Use.java", "package p;\n\nclass Use { OldName o; }\n"),
+        ],
+        capabilities,
+    )
+    .await;
+    let old_uri = vlie_lsp::uri::from_path(&workspace.path().join("p/OldName.java")).0;
+    let new_uri = vlie_lsp::uri::from_path(&workspace.path().join("p/NewName.java")).0;
+    let renamed = client
+        .request(
+            2,
+            "workspace/willRenameFiles",
+            json!({"files": [{"oldUri": old_uri, "newUri": new_uri}]}),
+        )
+        .await;
+    let changes = renamed["result"]["documentChanges"]
+        .as_array()
+        .unwrap_or_else(|| panic!("{renamed}"));
+    assert!(!changes.is_empty(), "{renamed}");
+    assert!(
+        changes.iter().all(|c| c.get("kind").is_none()),
+        "willRenameFiles must not emit resource operations: {renamed}"
+    );
+}
+
 /// The structure requests answer an open document: a hierarchical outline
 /// for a client that takes one, and folding that keeps the closing brace
 /// in view.

@@ -65,10 +65,6 @@ mod linux {
             if let Some((before, then)) = last
                 && warns(total.saturating_sub(before), now.duration_since(then))
             {
-                tracing::info!(
-                    target: vlie_lsp::logging::DAEMON_TARGET,
-                    "the system warns of memory pressure"
-                );
                 pressed.send_replace(true);
                 return;
             }

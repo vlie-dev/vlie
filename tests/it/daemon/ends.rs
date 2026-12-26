@@ -508,3 +508,67 @@ fn daemon_management_stops_open_watch() {
     assert!(watched.wait().unwrap().success());
     super::eventually("watch daemon ends", || !is_running(pid));
 }
+
+/// A background daemon on Unix catches `SIGTERM` and `SIGINT`, drains cleanly,
+/// removes its socket, and records the signal reason in its log.
+#[cfg(unix)]
+#[test]
+fn a_background_daemon_records_sigterm_and_sigint() {
+    for (send, expected) in [
+        (super::process::terminate as fn(u32), "received SIGTERM"),
+        (interrupt as fn(u32), "received SIGINT"),
+    ] {
+        let home = Home::new();
+        let started = home.vlie().args(["daemon", "start"]).output().unwrap();
+        assert!(started.status.success(), "{expected}: {started:?}");
+        let pid = home.only_daemon();
+        send(pid);
+        eventually(&format!("background daemon exits on {expected}"), || {
+            !is_running(pid)
+        });
+        assert!(
+            home.file("sock").is_none(),
+            "{expected}: socket stayed behind"
+        );
+        let log = home.log();
+        assert!(
+            log.contains(&format!("stopped, as {expected}")),
+            "{expected}: missing stop record in daemon log:\n{log}"
+        );
+    }
+}
+
+/// A background daemon that fails while binding its listener records the serve
+/// error in its unfiltered `RECORD_TARGET` stop record.
+#[test]
+fn a_daemon_that_fails_to_serve_records_the_error() {
+    let home = Home::new();
+    let occupied = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = occupied.local_addr().unwrap().port();
+    let token_dir = tempfile::tempdir().unwrap();
+    let token_file = token_dir.path().join("token");
+    std::fs::write(&token_file, "test-token\n").unwrap();
+
+    let output = home
+        .vlie()
+        .args([
+            "daemon",
+            "start",
+            "--listen",
+            &format!("tcp://127.0.0.1:{port}"),
+            "--token-file",
+        ])
+        .arg(&token_file)
+        .output()
+        .unwrap();
+    assert!(
+        !output.status.success(),
+        "daemon unexpectedly bound occupied port {port}: {output:?}"
+    );
+    let log = home.log();
+    assert!(
+        log.contains("stopped, as serving failed:"),
+        "missing serve-failure stop record in daemon log:\n{log}"
+    );
+    drop(occupied);
+}

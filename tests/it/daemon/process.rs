@@ -3,6 +3,8 @@
 
 //! What the tests ask the system about other processes, and do to them.
 
+#[cfg(unix)]
+pub(crate) use platform::terminate;
 pub(crate) use platform::{children, interrupt, interruptible, is_running, kill};
 
 /// Every process below `parent`, at any depth.
@@ -28,6 +30,11 @@ mod platform {
     /// Interrupts `process`, as a terminal does on Ctrl+C.
     pub(crate) fn interrupt(process: u32) {
         signal(process, libc::SIGINT);
+    }
+
+    /// Asks `process` to terminate cleanly (`SIGTERM`).
+    pub(crate) fn terminate(process: u32) {
+        signal(process, libc::SIGTERM);
     }
 
     /// Ends `process` at once, so it cleans nothing up.
