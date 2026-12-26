@@ -22,6 +22,9 @@ one statement at the top level, and reads them as `args.name` in `main`.
 A transform can define `main(ctx, args)` and return `ctx.edits`. Its staged
 changes form a validated transaction on the host's snapshot. `ctx` also names
 the workspace in inline text. `api(\"edits\")` lists the edit primitives.
+`api(\"tx\")` lists the transaction staging calls. Use `dry_run` to preview
+changes or `commit` to write them atomically in a trusted workspace. The
+default `read_only` mode refuses staging calls.
 ";
 
 /// The most columns a line of the reference's prose takes, as the

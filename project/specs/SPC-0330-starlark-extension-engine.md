@@ -537,17 +537,18 @@ A transform may define `main(ctx, args)` with the workspace as its first
 argument. The name `ctx` also denotes the workspace in inline text. Its
 `edits` attribute is the edit set shared by the evaluator. Returning
 that value gives the embedding caller a validated
-`RefactoringTransaction` and a request for another pass, if set.
-Returning any other value produces the ordinary JSON result and discards
-the staged edits. A packaged script with no transform preconditions
-cannot return the edit set. The evaluator never writes workspace files.
-`vlie run` consumes the admitted and semantically validated physical
-transaction to preview a unified diff by default or apply it atomically
-with `--apply` (`SPC-0750`, `REQ-0644`, `REQ-0667`). The `--diff <FILE>`
-option publishes the full preview, and `--allow-dirty` passes the
-dirty-file override to the shared writer. `replace-deprecated-call` is a
-bundled transform that finds a selected deprecated method or function
-and replaces its resolved Java and Kotlin call sites with the supplied
+`RefactoringTransaction` and a request for another pass, if set. In a
+transform-runner invocation, returning any other value produces the
+ordinary JSON result and discards the staged edits. A packaged script
+with no transform preconditions cannot return the edit set in that
+invocation. The evaluator never writes workspace files. `vlie run`
+consumes the admitted and semantically validated physical transaction to
+preview a unified diff by default or apply it atomically with `--apply`
+(`SPC-0750`, `REQ-0644`, `REQ-0667`). The `--diff <FILE>` option
+publishes the full preview, and `--allow-dirty` passes the dirty-file
+override to the shared writer. `replace-deprecated-call` is a bundled
+transform that finds a selected deprecated method or function and
+replaces its resolved Java and Kotlin call sites with the supplied
 replacement name. Both `target` and `replacement` are required
 arguments. The target argument resolves to a declaration. It refuses
 truncated caller or site lists.
@@ -574,10 +575,10 @@ the workspace file identifier and byte range when it denotes workspace
 source. Text edits require such a value issued in the evaluator and
 refuse library locations. An edit set owns its primitive transactions.
 The host merges them with provenance and validates their union as
-specified in SPC-0350. The semantic gate then checks the merged
-transaction for new error-level diagnostics in touched, created, and
-dependent files, in the write turn of the workspace the script read. It
-does so for `run` and `eval` in the CLI and for `vlie_eval` in the
+specified in SPC-0350. The semantic gate then checks a returned
+transform edit set for new error-level diagnostics in touched, created,
+and dependent files, in the write turn of the workspace the script read.
+It does so for `run` and `eval` in the CLI and for `vlie_eval` in the
 daemon, before the transaction is returned and within the attempt’s
 wall-clock deadline. The gate returns the admitted physical transaction
 whose trial revision passed, merging compilation views before preview or
@@ -592,6 +593,53 @@ cancellation retries the same pass without staging its predecessor
 again. A refusal or exhausted pass bound returns an error for the whole
 run. The caller discards the private workspace. Success returns each
 validated pass in order.
+
+#### Evaluation transactions
+
+Inline and packaged evaluations share a single edit set through `tx` and
+`ctx.edits`. The default `read_only` mode refuses `tx` calls and, for
+ordinary evaluations, `ctx.edits` calls. The `vlie run` transform runner
+admits `ctx.edits` in its default mode through the returned edit-set
+contract above. `dry_run` and `commit` collect the edits even when the
+last expression returns an ordinary value. The latter remains the script
+result. A failed, cancelled, or outdated evaluation never hands a batch
+to the writer. A request for another transform pass requires the
+transform runner.
+
+| Call                                                       | Effect                                                                                                                             |
+| ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| `tx.replace(path, start, end, text)`                       | Replace a half-open UTF-8 byte range in the snapshot.                                                                              |
+| `tx.replace_lines(path, start, end, text)`                 | Replace the lines from the one-based start up to but excluding the end.                                                            |
+| `tx.insert(path, offset, text)`                            | Insert at a UTF-8 byte offset.                                                                                                     |
+| `tx.delete(path, start, end)`                              | Delete a half-open byte range.                                                                                                     |
+| `tx.create_file(path, text)`                               | Create a Java or Kotlin source file.                                                                                               |
+| `tx.delete_file(path)`                                     | Delete an existing workspace source file.                                                                                          |
+| `tx.rename_file(path, new_name, update_references = True)` | Rename a source file in its directory, with the same extension. The file-move service updates references by default.               |
+| `tx.rename_symbol(target, new_name)`                       | Resolve a unique declaration target and use the rename service.                                                                    |
+| `tx.apply_fix(fix_id)`                                     | Resolve the identifier against the current offered quick fixes. An identifier with no match or multiple distinct edits is refused. |
+| `tx.format(paths)`                                         | Format the selected files' staged text using their resolved settings.                                                              |
+| `tx.organize_imports(paths)`                               | Deduplicate and order imports in the selected files' staged text, preserving comments.                                             |
+
+Every path resolves within the canonical workspace root, including
+symbolic links and existing ancestors of create targets. The host
+retains only owned transaction data. Quick fixes offered through several
+compilation views of a shared source are compared and staged on the
+declaring file. The host merges primitive edits on the original
+snapshot, then organizes imports and formats selected files on their
+staged text. Both postprocessing calls select existing source files from
+the snapshot. Files created in the same transaction require a later
+evaluation after creation. The merge checks ranges, overlap, staleness
+and targets, and by default checks for additional syntax errors
+(`parse_ok`). `verify = none` omits this final syntax check. Staging
+evaluations use the selected verification, while returned transform edit
+sets use the semantic gate described above. Origin admission and path
+confinement apply to both staging modes. The embedding host prepares an
+owned write batch and unified diff on that snapshot before releasing it.
+Only an explicit `commit` in a trusted workspace hands the batch to the
+atomic disk writer (SPC-0350), which refuses files with unsaved editor
+changes (REQ-0650). `dry_run` returns the diff without writing source
+files. A conflict with the snapshot ends a staging evaluation; read-only
+queries retain their normal retry behavior.
 
 #### Script API and stability
 
@@ -617,12 +665,13 @@ example and check the reference file.
 A packaged script that makes an experimental call its range doesn't
 admit fails at that call, and the message names `script_api`.
 
-| Object      | Calls                                                                                                           |
-| ----------- | --------------------------------------------------------------------------------------------------------------- |
-| `workspace` | `files`, `file`, `find`, `symbols`, `diagnostics`                                                               |
-| file        | `declarations`, `outline`, `diagnostics`, `node_at`, `type_at`, `resolve`; experimental: `completions`, `fixes` |
-| declaration | `refs`, `impls`, `callers`, `callees`, `supertypes`, `subtypes`, `hover`                                        |
-| global      | `api`, `skills`; experimental: `rename_preview(declaration, new_name)`, which applies nothing                   |
+| Object      | Calls                                                                                                                                                   |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `tx`        | `replace`, `replace_lines`, `insert`, `delete`, `create_file`, `delete_file`, `rename_file`, `rename_symbol`, `apply_fix`, `format`, `organize_imports` |
+| `workspace` | `files`, `file`, `find`, `symbols`, `diagnostics`                                                                                                       |
+| file        | `declarations`, `outline`, `diagnostics`, `node_at`, `type_at`, `resolve`; experimental: `completions`, `fixes`                                         |
+| declaration | `refs`, `impls`, `callers`, `callees`, `supertypes`, `subtypes`, `hover`                                                                                |
+| global      | `api`, `skills`; experimental: `rename_preview(declaration, new_name)`, which applies nothing                                                           |
 
 `ws` is a second name of `workspace`. `workspace.diagnostics` accepts an
 optional `overlays` list of `{"path": str, "text": str}` dicts or
@@ -823,13 +872,15 @@ ends early in one of these ways, and each releases the snapshot
   from a checkpoint between its units of work or from a query that warms
   the database. `load_until` in `crates/vlied` is the boundary that
   catches this unwind and drops the database; any other panic goes on.
-- **A write waits for the snapshot.** The host drops the snapshot and
-  starts the script once more on the new state. Salsa reports a query on
-  another thread that the write unwound, and that the run waited for, as
-  a propagated panic. While the host still holds the snapshot, it asks
-  whether a write waits, and takes such a report for the write's. With
-  no write waiting it is a panic. A second write during that attempt
-  ends the run with
+- **A write waits for the snapshot.** The host drops the snapshot. A
+  read-only script or a transform-runner pass starts once more on the
+  new state. A staging evaluation returns a transaction conflict instead
+  of replacing its snapshot. Salsa reports a query on another thread
+  that the write unwound, and that the run waited for, as a propagated
+  panic. While the host still holds the snapshot, it asks whether a
+  write waits, and takes such a report for the write's. With no write
+  waiting it is a panic. A second write during that attempt ends the run
+  with
   `the workspace changed twice during the run; rerun when edits settle`.
 - **A budget is passed.** The message names it, such as
   `script ran more than 10,000,000 ticks`, and the call at which it
@@ -838,20 +889,22 @@ ends early in one of these ways, and each releases the snapshot
 `vlied::script::ScriptWorkspace` follows the workspace's source files
 while it is open. A file watcher feeds the change pipeline of
 `vlie check --watch`, and a thread applies each batch to the database.
-That write is the one a run's snapshot holds up, so an edit on disk
-restarts the run, and the next snapshot holds the whole batch with the
-file contents its diagnostics read. When the files can't be watched, a
-warning says so, and each run answers from the state as loaded. A build
-file isn't followed: the next command sees its edit.
+That write is the one a run's snapshot holds up. An edit on disk
+restarts a read-only run or ends a staging evaluation with a conflict. A
+restarted run's snapshot holds the whole batch with the file contents
+its diagnostics read. When the files can't be watched, a warning says
+so, and each run answers from the state as loaded. A build file isn't
+followed: the next command sees its edit.
 
 A `vlie_eval` run in the daemon follows no files itself. It reads the
 analysis the daemon retains for the root, brought up to date before the
-run, or the workspace of an attached editor, whose edits restart it
-(`SPC-0755`). Both share `vlied::script::run_on` with `ScriptWorkspace`,
-so a script gives one answer on the same files (`REQ-0782`), and the
-semantic gate of `SPC-0350` checks the edits a transform returns on each
-of them. A caller whose next snapshot can be missing uses
-`vlie_script::try_run`, which returns the caller's error.
+run, or the workspace of an attached editor, whose edits restart a
+read-only run or conflict with a staging evaluation (`SPC-0755`). Both
+share `vlied::script::run_on` with `ScriptWorkspace`, so a script gives
+one answer on the same files (`REQ-0782`). The semantic gate of SPC-0350
+checks returned transform edit sets on each of them. A caller whose next
+snapshot can be missing uses `vlie_script::try_run`, which returns the
+caller's error.
 
 #### Discovery and trust of scripts
 

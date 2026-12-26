@@ -780,7 +780,8 @@ disk-only `SiblingBase` (which excludes open editor overlays):
 (`vlie-workspace/src/ref_overlay.rs`) loads a second, read-only `Vfs`
 and Salsa `Db` view representing a trusted workspace at a Git ref
 without creating a physical worktree or mutating the working tree
-(`REQ-6223`):
+(`REQ-6223`). Script evaluations using this view admit read-only mode;
+transaction staging requires the working-tree snapshot (`SPC-0750`).
 
 - `GitScope::ref_delta` (`vlie-workspace/src/git_scope.rs`) resolves the
   ref to a commit (`git rev-parse --verify --quiet <ref>^{commit}`),

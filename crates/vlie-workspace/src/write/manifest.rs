@@ -39,16 +39,25 @@ pub(crate) struct WorkspaceLock {
     _file: File,
 }
 
+/// Check a recovery path against the workspace even in a standalone process.
+fn check_recovery_path(workspace_root: &Path, path: &Path) -> io::Result<()> {
+    let root = workspace_root.canonicalize()?;
+    let canonical = vlie_common::filesystem::canonical_target(&std::path::absolute(path)?)?;
+    vlie_common::filesystem::require_under(&canonical, [&*root])?;
+    vlie_common::filesystem::check_workspace(path)
+}
+
 /// Acquire the exclusive workspace transaction lock at
 /// `<workspace_root>/.vlie/transactions/.lock`.
 pub(crate) fn acquire_lock(workspace_root: &Path) -> io::Result<WorkspaceLock> {
     let tx_root = transactions_root(workspace_root);
-    vlie_common::filesystem::check_workspace(&tx_root)?;
+    check_recovery_path(workspace_root, &tx_root)?;
     fs::create_dir_all(&tx_root)?;
+    check_recovery_path(workspace_root, &tx_root.join(GITIGNORE_FILE))?;
     ensure_gitignore(&tx_root)?;
 
     let lock_path = tx_root.join(LOCK_FILE);
-    vlie_common::filesystem::check_workspace(&lock_path)?;
+    check_recovery_path(workspace_root, &lock_path)?;
     let file = OpenOptions::new()
         .create(true)
         .truncate(false)
@@ -62,15 +71,15 @@ pub(crate) fn acquire_lock(workspace_root: &Path) -> io::Result<WorkspaceLock> {
 /// Ensure `<tx_root>/.gitignore` exists and contains `*\n`, synced to disk.
 fn ensure_gitignore(tx_root: &Path) -> io::Result<()> {
     let gitignore = tx_root.join(GITIGNORE_FILE);
-    if !gitignore.exists() {
-        let mut file = OpenOptions::new()
-            .write(true)
-            .create(true)
-            .truncate(true)
-            .open(&gitignore)?;
-        write_and_sync(&mut file, b"*\n")?;
+    match OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&gitignore)
+    {
+        Ok(mut file) => write_and_sync(&mut file, b"*\n"),
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => Ok(()),
+        Err(error) => Err(error),
     }
-    Ok(())
 }
 
 /// One file operation recorded in a transaction manifest.
@@ -177,6 +186,7 @@ pub(crate) fn generate_run_id() -> String {
 /// List any unfinished run IDs under `<workspace_root>/.vlie/transactions/`.
 pub(crate) fn list_runs(workspace_root: &Path) -> io::Result<Vec<String>> {
     let root = transactions_root(workspace_root);
+    check_recovery_path(workspace_root, &root)?;
     let read_dir = match fs::read_dir(&root) {
         Ok(rd) => rd,
         Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
@@ -201,11 +211,13 @@ pub(crate) fn list_runs(workspace_root: &Path) -> io::Result<Vec<String>> {
 /// `<run>/files/` exist.
 pub(crate) fn init_run_dir(workspace_root: &Path, run_id: &str) -> io::Result<PathBuf> {
     let tx_root = transactions_root(workspace_root);
-    vlie_common::filesystem::check_workspace(&tx_root)?;
+    check_recovery_path(workspace_root, &tx_root)?;
     fs::create_dir_all(&tx_root)?;
+    check_recovery_path(workspace_root, &tx_root.join(GITIGNORE_FILE))?;
     ensure_gitignore(&tx_root)?;
 
     let dir = tx_root.join(run_id);
+    check_recovery_path(workspace_root, &dir)?;
     fs::create_dir_all(files_dir(&dir))?;
     Ok(dir)
 }

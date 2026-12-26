@@ -803,15 +803,16 @@ call resolves its root's slot anew and reads one of these states:
   the endpoint as a finite check does, without the root's admission
   lock, and retries while the editor changes the revision. An edit
   during the run cancels it, including during a private overlay check
-  started by `workspace.diagnostics(overlays = [...])`. The script then
-  starts again on an independent copy of the new revision, which later
-  edits don't cancel. A query of the run that waited for another
-  thread's query, which the edit cancelled, counts as cancelled by the
-  edit too. The semantic gate of a transform's edits then takes one turn
-  of the workspace writer, or runs on the copy the script read
-  (`SPC-0350`). A change of the workspace before that turn restarts the
-  script on a copy as well, and a script that another script's gate
-  cancels restarts the same way.
+  started by `workspace.diagnostics(overlays = [...])`. A read-only
+  (`read_only`) script then starts again on an independent copy of the
+  new revision, which later edits don't cancel. A staging run (`dry_run`
+  or `commit`) ends with status `conflict`. A query of the run that
+  waited for another thread's query, which the edit cancelled, counts as
+  cancelled by the edit too. The semantic gate of a returned transform
+  edit set then takes one turn of the workspace writer, or runs on the
+  copy the script read (`SPC-0350`). A change of the workspace before
+  that turn restarts the script on a copy as well, and a script that
+  another script's gate cancels restarts the same way.
 - **The retained command session**, when no editor serves the root. The
   call takes the root's admission lock, brings the session up to date
   with the disk as a check does, and holds it until the script ends, so

@@ -31,13 +31,13 @@ Language names describe the source languages Vlie supports.
 
 ## Pre-alpha status
 
-| Area              | Available today                                                                                                                                                                                                  | In progress                                                                   |
-| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| Java              | Analysis and formatting for Java 8–25, including Java 25 compact source files, module imports, and flexible constructor bodies                                                                                   | Java 27 language features and additional compiler parity                      |
-| Kotlin            | Parsing and version checks through Kotlin 2.4, smart casts, and analysis of classpath declarations and extension defaults                                                                                        | Kotlin 2.5 language features and broader diagnostic and type-inference parity |
-| Build integration | Trusted Maven and Gradle sync, including mixed workspaces and Android debug variants                                                                                                                             | Additional build layouts, variants, and dependency resolution cases           |
-| Editor tooling    | LSP navigation, completion, diagnostics, formatting, rename, and selected fixes                                                                                                                                  | Broader refactoring support and more verified installation environments       |
-| CI and extensions | JSON, SARIF, GitHub Actions, and GitLab Code Quality diagnostics, compiler-oracle suites, and Starlark processor extensions with API 2.0 and 1.5 compatibility, and Starlark scripts and experimental transforms | Broader extension APIs and framework modeling                                 |
+| Area              | Available today                                                                                                                                                                                                                | In progress                                                                   |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------- |
+| Java              | Analysis and formatting for Java 8–25, including Java 25 compact source files, module imports, and flexible constructor bodies                                                                                                 | Java 27 language features and additional compiler parity                      |
+| Kotlin            | Parsing and version checks through Kotlin 2.4, smart casts, and analysis of classpath declarations and extension defaults                                                                                                      | Kotlin 2.5 language features and broader diagnostic and type-inference parity |
+| Build integration | Trusted Maven and Gradle sync, including mixed workspaces and Android debug variants                                                                                                                                           | Additional build layouts, variants, and dependency resolution cases           |
+| Editor tooling    | LSP navigation, completion, diagnostics, formatting, rename, and selected fixes                                                                                                                                                | Broader refactoring support and more verified installation environments       |
+| CI and extensions | JSON, SARIF, GitHub Actions, and GitLab Code Quality diagnostics, compiler-oracle suites, and Starlark processor extensions with API 2.0 and 1.5 compatibility, and transactional Starlark scripts and experimental transforms | Broader extension APIs and framework modeling                                 |
 
 Java, Kotlin, and Kotlin scripts offer **Extract to local variable** for
 eligible expressions. The action inserts a local binding before its
@@ -638,11 +638,27 @@ replaces resolved calls to the selected deprecated method in Java and
 Kotlin. The
 [example sources](tests/fixtures/transforms/replace-deprecated-call/)
 show the target and replacement used above. Both arguments are required.
-`api("edits")` lists the calls. A run stops at a work, memory, or time
-budget, which the `[starlark]` table of `.vlie.toml` sets; the same
-table configures `rule_dirs` (default `[".vlie/rules"]`) for repository
-`*.star` rule-file discovery (repository rules do not yet run during
-`vlie check` or `vlie lsp`).
+`api("edits")` lists the calls.
+
+Inline and packaged evaluations can also stage edits on `tx`. The
+default read-only mode refuses `tx` calls. Preview them with
+`--mode dry-run`, or write them atomically with `--mode commit` in a
+trusted workspace. Commit refuses files with unsaved editor changes, and
+refuses uncommitted files unless `--allow-dirty` is explicit.
+`--verify parse_ok` (the default) checks syntax; `--verify none` keeps
+the structural checks. Use JSON format for the transaction status and
+bounded unified diff. The transform flags `--apply` and `--diff` are
+separate from staging modes.
+
+```sh
+vlie eval --mode dry-run --format json "tx.rename_symbol('p.Shape#area', 'surface')"
+vlie eval "api('tx')"
+```
+
+A run stops at a work, memory, or time budget, which the `[starlark]`
+table of `.vlie.toml` sets; the same table configures `rule_dirs`
+(default `[".vlie/rules"]`) for repository `*.star` rule-file discovery
+(repository rules do not yet run during `vlie check` or `vlie lsp`).
 
 The engine also provides the WebAssembly Component Model runtime for
 binary extension packs. It admits pinned components through the
@@ -664,10 +680,10 @@ Kotlin code, including cross-language renames. It explains previews,
 semantic targets and what to do after each exit code. To install it,
 copy the `skills/vlie-cli` directory into your agent's skills directory.
 
-The [`vlie-mcp` skill](skills/vlie-mcp/SKILL.md) teaches read-only
-semantic queries with `vlie_eval`, including API discovery, batched
-queries, and recovery from incomplete results or script errors. Copy the
-`skills/vlie-mcp` directory into your agent's skills directory.
+The [`vlie-mcp` skill](skills/vlie-mcp/SKILL.md) teaches semantic
+queries and transaction modes with `vlie_eval`, including API discovery,
+batched queries, and recovery from incomplete results or script errors.
+Copy the `skills/vlie-mcp` directory into your agent's skills directory.
 
 ## MCP protocol preview
 

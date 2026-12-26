@@ -650,3 +650,45 @@ fn refuses_a_batch_when_unsaved_buffers_cannot_be_queried() {
     );
     assert_eq!(fs::read_to_string(&path).expect("kept"), "old");
 }
+
+#[cfg(unix)]
+#[test]
+fn transaction_refuses_an_outside_source_or_recovery_directory() {
+    use std::os::unix::fs::symlink;
+
+    let workspace = tempfile::tempdir().unwrap();
+    let outside = tempfile::tempdir().unwrap();
+    let file = outside.path().join("Outside.java");
+    write_file(&file, "class Outside {}");
+    let operation = FileReplacement::new(
+        &file,
+        ContentHash::of("class Outside {}"),
+        "class Changed {}",
+    );
+    let options = WriteOptions {
+        allow_dirty: true,
+        ..WriteOptions::default()
+    };
+    let batch = WriteBatch {
+        replacements: vec![operation],
+        ..WriteBatch::default()
+    };
+    assert!(write_batch(workspace.path(), &batch, &options).is_err());
+    assert_eq!(fs::read_to_string(&file).unwrap(), "class Outside {}");
+
+    let another = tempfile::tempdir().unwrap();
+    symlink(outside.path(), another.path().join(".vlie")).unwrap();
+    let inside = another.path().join("Inside.kt");
+    write_file(&inside, "class Inside");
+    let batch = WriteBatch {
+        replacements: vec![FileReplacement::new(
+            &inside,
+            ContentHash::of("class Inside"),
+            "class Changed",
+        )],
+        ..WriteBatch::default()
+    };
+    assert!(write_batch(another.path(), &batch, &options).is_err());
+    assert!(!outside.path().join("transactions").exists());
+    assert_eq!(fs::read_to_string(&inside).unwrap(), "class Inside");
+}

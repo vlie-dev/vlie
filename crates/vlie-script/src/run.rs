@@ -22,6 +22,7 @@ use smol_str::SmolStr;
 use starlark::any::ProvidesStaticType;
 use starlark::eval::Evaluator;
 use vlie_common::FileId;
+use vlie_common::evaluation::{EvalMode, Verify};
 use vlie_parser::LineIndex;
 use vlie_salsa::{CallCancellation, SourceFile, VlieDatabase};
 use vlie_starlark::Stability;
@@ -73,6 +74,7 @@ pub(crate) struct Run {
     /// Whether no workspace is loaded, so the first read ends the run.
     detached: bool,
     stability: Stability,
+    pub(crate) evaluation: Option<(EvalMode, Verify)>,
     limits: Limits,
     stopped: AtomicBool,
     stop: Mutex<Option<Stop>>,
@@ -123,6 +125,7 @@ impl Run {
         limits: Limits,
         detached: bool,
         selection: Option<Selection>,
+        evaluation: Option<(EvalMode, Verify)>,
     ) -> Self {
         let Snapshot {
             mut db,
@@ -142,6 +145,7 @@ impl Run {
             called: Mutex::new(None),
             detached,
             stability,
+            evaluation,
             limits,
             stopped: AtomicBool::new(false),
             stop: Mutex::new(None),
@@ -209,6 +213,17 @@ impl Run {
     ) -> starlark::Result<()> {
         // The arguments are bound, so no error is theirs any more.
         self.called.lock().take();
+        if name.starts_with("tx.")
+            && self
+                .evaluation
+                .is_none_or(|(mode, _)| mode == EvalMode::ReadOnly)
+            || name.starts_with("edits.")
+                && self
+                    .evaluation
+                    .is_some_and(|(mode, _)| mode == EvalMode::ReadOnly)
+        {
+            return Err(refuse("transaction calls are forbidden in read_only mode"));
+        }
         self.ticked
             .store(eval.get_total_tick_count(), Ordering::Relaxed);
         if let Some(stability) = api::stability(name)

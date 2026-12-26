@@ -494,3 +494,473 @@ fn mcp_overlays_with_base_returns_json_rpc_error() {
     assert_eq!(reply["error"]["code"], -32602, "{reply}");
     mcp.finish();
 }
+
+#[test]
+fn mcp_transaction_preview_and_cli_are_equal_and_leave_files_untouched() {
+    let config = tempfile::tempdir().unwrap();
+    let root = shapes();
+    let script = "tx.rename_symbol('p.Shape#side', 'length')\n42";
+    let mut mcp = McpClient::start(vlie(config.path()), root.path());
+    let preview = mcp.eval(&json!({"script":script,"mode":"dry_run","no_sync":true}));
+    assert_eq!(preview["isError"], false, "{preview}");
+    let transaction = &preview["structuredContent"]["tx"];
+    assert_eq!(transaction["status"], "dry_run", "{preview}");
+    assert!(transaction["diff"].as_str().unwrap().contains("length"));
+    let output = run(
+        config.path(),
+        root.path(),
+        &[
+            "eval",
+            "--mode",
+            "dry-run",
+            "--format",
+            "json",
+            "--no-sync",
+            script,
+        ],
+    );
+    assert!(output.status.success(), "{}", stderr(&output));
+    let cli: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(cli["tx"], *transaction);
+    assert_eq!(cli["result"], preview["structuredContent"]["result"]);
+    assert_eq!(cli["ok"], preview["structuredContent"]["ok"]);
+    assert_eq!(
+        preview["content"][0]["text"].as_str().unwrap().as_bytes(),
+        output.stdout
+    );
+    assert_eq!(
+        std::fs::read_to_string(root.path().join("src/p/Shape.java")).unwrap(),
+        JAVA
+    );
+    assert_eq!(
+        std::fs::read_to_string(root.path().join("src/q/use.kt")).unwrap(),
+        KOTLIN
+    );
+    mcp.finish();
+}
+
+#[test]
+fn mcp_transaction_read_only_refuses_every_call() {
+    let config = tempfile::tempdir().unwrap();
+    let root = shapes();
+    let mut mcp = McpClient::start(vlie(config.path()), root.path());
+    let calls = [
+        "replace('src/p/Shape.java', 0, 0, '')",
+        "replace_lines('src/p/Shape.java', 1, 2, '')",
+        "insert('src/p/Shape.java', 0, '')",
+        "delete('src/p/Shape.java', 0, 0)",
+        "create_file('New.java', 'class New {}')",
+        "delete_file('src/p/Shape.java')",
+        "rename_file('src/p/Shape.java', 'New.java')",
+        "rename_symbol('p.Shape', 'New')",
+        "apply_fix('missing')",
+        "format(['src/p/Shape.java'])",
+        "organize_imports(['src/p/Shape.java'])",
+    ];
+    for call in calls {
+        let result = mcp.eval(&json!({"script":format!("tx.{call}"), "no_sync":true}));
+        assert_eq!(result["isError"], true, "{call}: {result}");
+        assert!(result.to_string().contains("read_only"), "{call}: {result}");
+    }
+    assert_eq!(
+        std::fs::read_to_string(root.path().join("src/p/Shape.java")).unwrap(),
+        JAVA
+    );
+    mcp.finish();
+}
+
+#[test]
+fn mcp_transaction_commit_requires_trust_and_applies_mixed_edits() {
+    let config = tempfile::tempdir().unwrap();
+    let root = shapes();
+    let kotlin = KOTLIN.replace(
+        "import p.Shape",
+        "import p.Shape\nimport java.util.List\nimport java.util.ArrayList",
+    );
+    write(root.path(), "src/q/use.kt", &kotlin);
+    let script = "tx.rename_symbol('p.Shape#side', 'length')\ntx.organize_imports(['src/p/Shape.java','src/q/use.kt'])\n42";
+    let arguments = json!({"script":script,"mode":"commit","allow_dirty":true,"no_sync":true});
+    let mut mcp = McpClient::start(vlie(config.path()), root.path());
+    mcp.send(
+        Some(1),
+        "tools/call",
+        json!({"name":"vlie_eval","arguments":arguments}),
+    );
+    let refused = mcp.receive();
+    assert_eq!(refused["error"]["code"], -32010, "{refused}");
+    mcp.finish();
+    assert_eq!(
+        std::fs::read_to_string(root.path().join("src/p/Shape.java")).unwrap(),
+        JAVA
+    );
+    let trusted = run(config.path(), root.path(), &["trust", "--grant"]);
+    assert!(trusted.status.success(), "{}", stderr(&trusted));
+    let mut mcp = McpClient::start(vlie(config.path()), root.path());
+    let committed = mcp.eval(&arguments);
+    assert_eq!(
+        committed["structuredContent"]["tx"]["status"], "committed",
+        "{committed}"
+    );
+    assert!(
+        std::fs::read_to_string(root.path().join("src/p/Shape.java"))
+            .unwrap()
+            .contains("int length")
+    );
+    let kotlin = std::fs::read_to_string(root.path().join("src/q/use.kt")).unwrap();
+    assert!(kotlin.contains("shape.length"), "{kotlin}");
+    assert!(
+        kotlin.find("import java.util.ArrayList").unwrap()
+            < kotlin.find("import java.util.List").unwrap(),
+        "{kotlin}"
+    );
+    mcp.finish();
+}
+
+#[cfg(unix)]
+#[test]
+fn mcp_transaction_refuses_paths_outside_root_and_bounds_the_diff() {
+    let config = tempfile::tempdir().unwrap();
+    let root = shapes();
+    let outside = tempfile::tempdir().unwrap();
+    std::os::unix::fs::symlink(outside.path(), root.path().join("outside")).unwrap();
+    let mut mcp = McpClient::start(vlie(config.path()), root.path());
+    for script in [
+        "tx.create_file('../Escape.java', 'class Escape {}')",
+        "tx.create_file('outside/Escape.java', 'class Escape {}')",
+    ] {
+        let answer = mcp.eval(&json!({"script":script,"mode":"dry_run","no_sync":true}));
+        assert_eq!(answer["isError"], true, "{answer}");
+        assert!(answer.to_string().contains("outside"), "{answer}");
+    }
+    let script = "tx.create_file('Huge.java', '// ' + 'é' * 1000 + '\\nclass Huge {}')";
+    let answer =
+        mcp.eval(&json!({"script":script,"mode":"dry_run","max_output_bytes":400,"no_sync":true}));
+    assert!(answer.to_string().len() <= 400, "{answer}");
+    assert_eq!(
+        answer["structuredContent"]["tx"]["status"], "dry_run",
+        "{answer}"
+    );
+    assert_eq!(answer["structuredContent"]["truncated"], true, "{answer}");
+    assert!(!root.path().join("Huge.java").exists());
+    mcp.finish();
+}
+
+#[test]
+fn mcp_transaction_applies_a_stable_fix_identifier() {
+    let config = tempfile::tempdir().unwrap();
+    let root = crate::smoke::import_fix_project("");
+    let mut mcp = McpClient::start(vlie(config.path()), root.path());
+    let answer = mcp.eval(
+        &json!({"script":"tx.apply_fix('add-import:p.Single')", "mode":"dry_run", "no_sync":true}),
+    );
+    assert_eq!(
+        answer["structuredContent"]["tx"]["status"], "dry_run",
+        "{answer}"
+    );
+    assert!(
+        answer["structuredContent"]["tx"]["diff"]
+            .as_str()
+            .unwrap()
+            .contains("+import p.Single;"),
+        "{answer}"
+    );
+    assert!(
+        !std::fs::read_to_string(root.path().join("A.java"))
+            .unwrap()
+            .contains("import p.Single")
+    );
+    mcp.finish();
+}
+
+/// A fix offered through two compilation views is one physical edit and
+/// can be combined with a text edit to the declaring file.
+#[test]
+fn mcp_transaction_applies_a_fix_to_a_shared_source() {
+    let config = tempfile::tempdir().unwrap();
+    let root = tempfile::tempdir().unwrap();
+    let path = "app/commonMain/Use.kt";
+    let source = "package q\n\nfun use(value: Single) = value\n";
+    write(root.path(), path, source);
+    write(
+        root.path(),
+        "app/commonMain/Single.kt",
+        "package p\nclass Single\n",
+    );
+    write(
+        root.path(),
+        "app/jvmMain/Platform.kt",
+        "package platform\nclass Platform\n",
+    );
+    let model = json!({
+        "version": 3, "module_edges_complete": true,
+        "modules": [{
+            "id": "app",
+            "source_roots": [
+                {"path":"app/commonMain","kind":"source","language":"kotlin"},
+                {"path":"app/jvmMain","kind":"source","language":"kotlin"}
+            ],
+            "compilations": [
+                {"name":"commonMain","target_platform":"common",
+                 "source_roots":["app/commonMain"],"scopes":["commonMain"],"classpath":[]},
+                {"name":"jvmMain","target_platform":"jvm",
+                 "source_roots":["app/jvmMain"],"scopes":["jvmMain"],
+                 "kmp_depends_on":["commonMain"],"classpath":[]}
+            ]
+        }]
+    });
+    write(root.path(), ".vlie/project.json", &model.to_string());
+    let script = format!(
+        "tx.apply_fix('add-import:p.Single')\ntx.insert('{path}', {}, '// staged\\n')",
+        source.len()
+    );
+    let mut mcp = McpClient::start(vlie(config.path()), root.path());
+    let result = mcp.eval(&json!({"script":script,"mode":"dry_run","no_sync":true}));
+    let tx = &result["structuredContent"]["tx"];
+    assert_eq!(tx["status"], "dry_run", "{result}");
+    assert_eq!(tx["files_changed"], 1, "{result}");
+    let diff = tx["diff"].as_str().unwrap();
+    assert!(diff.contains("+import p.Single"), "{diff}");
+    assert!(diff.contains("+// staged"), "{diff}");
+    assert_eq!(
+        std::fs::read_to_string(root.path().join(path)).unwrap(),
+        source
+    );
+    mcp.finish();
+}
+
+#[test]
+fn cli_transaction_refuses_base_for_both_staging_modes() {
+    let config = tempfile::tempdir().unwrap();
+    let root = shapes();
+    for mode in ["dry-run", "commit"] {
+        let output = run(
+            config.path(),
+            root.path(),
+            &["eval", "--mode", mode, "--base", "HEAD", "42"],
+        );
+        assert_eq!(output.status.code(), Some(2), "{}", stderr(&output));
+        assert!(
+            stderr(&output).contains("base is read_only"),
+            "{}",
+            stderr(&output)
+        );
+    }
+}
+
+#[test]
+fn cli_transaction_plain_preview_and_bounded_json() {
+    let config = tempfile::tempdir().unwrap();
+    let root = shapes();
+    let script = "tx.insert('src/p/Shape.java', 0, '// staged\\n')\n42";
+    let output = run(
+        config.path(),
+        root.path(),
+        &["eval", "--mode", "dry-run", "--no-sync", script],
+    );
+    assert!(output.status.success(), "{}", stderr(&output));
+    let plain = String::from_utf8(output.stdout).unwrap();
+    assert!(plain.starts_with("42\ndry_run\n"), "{plain}");
+    assert!(plain.contains("+// staged"), "{plain}");
+
+    let script = "tx.create_file('Huge.java', '// ' + 'é' * 1000 + '\\nclass Huge {}')";
+    let output = run(
+        config.path(),
+        root.path(),
+        &[
+            "eval",
+            "--mode",
+            "dry-run",
+            "--no-sync",
+            "--format",
+            "json",
+            "--max-output-bytes",
+            "400",
+            script,
+        ],
+    );
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert!(output.stdout.len() <= 400, "{:?}", output.stdout);
+    let value: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(value["tx"]["status"], "dry_run", "{value}");
+    assert_eq!(value["truncated"], true, "{value}");
+    assert!(!root.path().join("Huge.java").exists());
+    assert_eq!(
+        std::fs::read_to_string(root.path().join("src/p/Shape.java")).unwrap(),
+        JAVA
+    );
+}
+
+#[test]
+fn cli_transaction_refuses_dirty_file_and_keeps_result_on_stdout() {
+    let config = tempfile::tempdir().unwrap();
+    let root = shapes();
+    let git = |args: &[&str]| {
+        let output = std::process::Command::new("git")
+            .current_dir(root.path())
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "git {args:?}: {}", stderr(&output));
+    };
+    git(&["init"]);
+    git(&["add", "src"]);
+    git(&[
+        "-c",
+        "user.name=Test",
+        "-c",
+        "user.email=test@example.com",
+        "-c",
+        "commit.gpgsign=false",
+        "commit",
+        "-m",
+        "Initial sources",
+    ]);
+    let path = "src/p/Shape.java";
+    let dirty = format!("// local change\n{JAVA}");
+    write(root.path(), path, &dirty);
+    assert!(
+        run(config.path(), root.path(), &["trust", "--grant"])
+            .status
+            .success()
+    );
+
+    let script = "tx.insert('src/p/Shape.java', 0, '// staged\\n')\n42";
+    let output = run(
+        config.path(),
+        root.path(),
+        &[
+            "eval",
+            "--mode",
+            "commit",
+            "--no-sync",
+            "--format",
+            "json",
+            script,
+        ],
+    );
+    assert_eq!(output.status.code(), Some(2), "{}", stderr(&output));
+    let result: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(result["ok"], false, "{result}");
+    assert_eq!(result["result"], 42, "{result}");
+    assert_eq!(result["tx"]["status"], "refused", "{result}");
+    assert!(
+        result["tx"]["error"]
+            .as_str()
+            .unwrap()
+            .contains("dirty file"),
+        "{result}"
+    );
+
+    let output = run(
+        config.path(),
+        root.path(),
+        &["eval", "--mode", "commit", "--no-sync", script],
+    );
+    assert_eq!(output.status.code(), Some(2), "{}", stderr(&output));
+    assert!(
+        stderr(&output).contains("dirty file"),
+        "{}",
+        stderr(&output)
+    );
+    let plain = String::from_utf8(output.stdout).unwrap();
+    assert!(plain.starts_with("42\nrefused\n"), "{plain}");
+    assert_eq!(
+        std::fs::read_to_string(root.path().join(path)).unwrap(),
+        dirty
+    );
+}
+
+#[test]
+fn mcp_transaction_cli_commit_uses_the_same_writer() {
+    let config = tempfile::tempdir().unwrap();
+    let root = shapes();
+    let script = "tx.rename_symbol('p.Shape#side', 'length')";
+    let args = [
+        "eval",
+        "--mode",
+        "commit",
+        "--allow-dirty",
+        "--no-sync",
+        "--format",
+        "json",
+        script,
+    ];
+    let refused = run(config.path(), root.path(), &args);
+    assert!(!refused.status.success());
+    assert!(
+        stderr(&refused).contains("is not trusted"),
+        "{}",
+        stderr(&refused)
+    );
+    assert_eq!(
+        std::fs::read_to_string(root.path().join("src/p/Shape.java")).unwrap(),
+        JAVA
+    );
+    assert!(
+        run(config.path(), root.path(), &["trust", "--grant"])
+            .status
+            .success()
+    );
+    let committed = run(config.path(), root.path(), &args);
+    assert!(committed.status.success(), "{}", stderr(&committed));
+    let value: Value = serde_json::from_slice(&committed.stdout).unwrap();
+    assert_eq!(value["tx"]["status"], "committed", "{value}");
+    assert!(
+        std::fs::read_to_string(root.path().join("src/p/Shape.java"))
+            .unwrap()
+            .contains("int length")
+    );
+    assert!(
+        std::fs::read_to_string(root.path().join("src/q/use.kt"))
+            .unwrap()
+            .contains("shape.length")
+    );
+}
+
+/// REQ-6221, REQ-0668: a staging preview carries its edit diff alongside
+/// the diagnostics and provenance of an explicit proposed-source check.
+#[test]
+fn mcp_transaction_preview_keeps_overlay_diagnostics_and_provenance() {
+    let config = tempfile::tempdir().unwrap();
+    let root = shapes();
+    let proposed = "package p; public class Shape { public boolean side = 1; public int area(int by) { return by; } }";
+    let script = concat!(
+        "ARGS = {'text': arg.string(doc = 'Proposed text.')}\n",
+        "def main(args):\n",
+        "    tx.insert('src/p/Shape.java', 0, '// staged\\n')\n",
+        "    return workspace.diagnostics(overlays = [{'path': 'src/p/Shape.java', 'text': args.text}]).items\n",
+    );
+    let mut mcp = McpClient::start(vlie(config.path()), root.path());
+    let result = mcp.eval(&json!({
+        "script": script, "args": {"text": proposed}, "mode": "dry_run", "no_sync": true
+    }));
+    assert_eq!(result["isError"], false, "{result}");
+    let structured = &result["structuredContent"];
+    assert_eq!(structured["tx"]["status"], "dry_run", "{result}");
+    let diff = structured["tx"]["diff"].as_str().unwrap();
+    assert!(diff.contains("+// staged"), "{diff}");
+    assert!(
+        structured["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|diagnostic| {
+                diagnostic["file"] == "src/p/Shape.java"
+                    && diagnostic["code"] == "J08001"
+                    && diagnostic["text_source"] == "overlay"
+            }),
+        "{result}"
+    );
+    let provenance = result["content"].as_array().unwrap().last().unwrap()["text"]
+        .as_str()
+        .unwrap();
+    assert!(
+        provenance.contains(r#""text_source":"overlay""#),
+        "{provenance}"
+    );
+    assert_eq!(
+        std::fs::read_to_string(root.path().join("src/p/Shape.java")).unwrap(),
+        JAVA
+    );
+    mcp.finish();
+}

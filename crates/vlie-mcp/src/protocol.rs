@@ -5,6 +5,7 @@ use std::borrow::Cow;
 use std::path::Path;
 
 use serde_json::{Map, Value, json};
+use vlie_common::evaluation::{EvalMode, Verify};
 
 use crate::{Code, EvalHost, EvalOptions, EvalOutcome};
 
@@ -35,12 +36,12 @@ pub(crate) const PRINT_LEVEL: &str = "info";
 /// Leaves room for the modern result shell, maximum-width omission counts,
 /// and at least one escaped character in a partial text block. Shrinking it
 /// can make a correctable error unreadable.
-pub(crate) const MIN_OUTPUT_BYTES: usize = 256;
+pub const MIN_OUTPUT_BYTES: usize = 256;
 /// Maximum and default tool-result size. A script's result has at most
 /// 60,000 characters of up to four bytes each, escapes included, so the
 /// largest one the host gives still fits whole. Raising it allows larger
 /// payloads into the client's transport and model context.
-pub(crate) const MAX_OUTPUT_BYTES: usize = 262_144;
+pub const MAX_OUTPUT_BYTES: usize = 262_144;
 
 pub(crate) struct RpcError {
     code: i32,
@@ -318,7 +319,7 @@ fn cacheable(mut result: Value) -> Value {
 fn tool_list() -> Value {
     json!({"tools":[{
         "name":TOOL,
-        "description":"Evaluate a read-only Starlark script against the workspace and return its result as JSON. Give either `script`, the text, or `name`, a packaged script. Use `skills(search = \"English prompt\")` for workflows. Call `api()` first: it explains the script API one level at a time, as the resource vlie://api says. vlie://scripts/<name> gives the arguments of a packaged one.",
+        "description":"Evaluate a Starlark script against the workspace and return its result as JSON. Give either `script`, the text, or `name`, a packaged script. Use `mode: dry_run` to preview transaction edits or `mode: commit` to apply them atomically. Use `skills(search = \"English prompt\")` for workflows. Call `api()` first: it explains the script API one level at a time, as the resource vlie://api says. vlie://scripts/<name> gives the arguments of a packaged one.",
         "inputSchema":{
             "type":"object",
             "additionalProperties":false,
@@ -338,8 +339,9 @@ fn tool_list() -> Value {
                     "type":"string",
                     "description":"Analyze a Git ref through a read-only overlay without a worktree."
                 },
-                "mode":{"type":"string","enum":["read_only"],"default":"read_only"},
-                "verify":{"type":"boolean","default":false},
+                "mode":{"type":"string","enum":["read_only","dry_run","commit"],"default":"read_only"},
+                "verify":{"type":"string","enum":["none","parse_ok"],"default":"parse_ok"},
+                "allow_dirty":{"type":"boolean","default":false},
                 "max_output_bytes":{
                     "type":"integer","minimum":MIN_OUTPUT_BYTES,"maximum":MAX_OUTPUT_BYTES,
                     "default":MAX_OUTPUT_BYTES
@@ -385,6 +387,7 @@ fn tool_call(params: &Value, root: &Path, log: bool) -> Result<Action, RpcError>
                 | "base"
                 | "mode"
                 | "verify"
+                | "allow_dirty"
                 | "max_output_bytes"
                 | "max_steps"
         )
@@ -407,18 +410,26 @@ fn tool_call(params: &Value, root: &Path, log: bool) -> Result<Action, RpcError>
         Some(_) => return invalid_argument("args must be an object"),
         None => Map::new(),
     };
-    if arguments
-        .get("mode")
-        .is_some_and(|mode| mode != "read_only")
-    {
-        return invalid_argument("mode must be read_only");
-    }
+    let mode = match arguments.get("mode") {
+        None => EvalMode::ReadOnly,
+        Some(value) => match value.as_str().and_then(|mode| mode.parse().ok()) {
+            Some(mode) => mode,
+            None => return invalid_argument("mode must be read_only, dry_run or commit"),
+        },
+    };
     let flag = |key: &str| match arguments.get(key) {
         Some(value) => value.as_bool(),
         None => Some(false),
     };
-    let Some(verify) = flag("verify") else {
-        return invalid_argument("verify must be a boolean");
+    let verify = match arguments.get("verify") {
+        None => Verify::ParseOk,
+        Some(value) => match value.as_str().and_then(|verify| verify.parse().ok()) {
+            Some(verify) => verify,
+            None => return invalid_argument("verify must be none or parse_ok"),
+        },
+    };
+    let Some(allow_dirty) = flag("allow_dirty") else {
+        return invalid_argument("allow_dirty must be a boolean");
     };
     let Some(no_sync) = flag("no_sync") else {
         return invalid_argument("no_sync must be a boolean");
@@ -429,6 +440,9 @@ fn tool_call(params: &Value, root: &Path, log: bool) -> Result<Action, RpcError>
     let Some(base) = text("base") else {
         return invalid_argument("base must be a string");
     };
+    if base.is_some() && mode != EvalMode::ReadOnly {
+        return invalid_argument("base is read_only and cannot stage transactions");
+    }
     if base.is_some() && disk {
         return invalid_argument("base and disk cannot be used together");
     }
@@ -449,7 +463,9 @@ fn tool_call(params: &Value, root: &Path, log: bool) -> Result<Action, RpcError>
             no_sync,
             disk,
             base,
+            mode,
             verify,
+            allow_dirty,
             max_output_bytes: limit,
             max_steps,
         },

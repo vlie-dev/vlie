@@ -4,7 +4,7 @@
 //! Provenance-aware union of the primitive transactions.
 
 use rowan::{TextRange, TextSize};
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 use vlie_common::FileId;
 use vlie_salsa::{SourceFile, VlieDatabase};
 use vlie_service::imports::ImportBlock;
@@ -17,17 +17,15 @@ pub(super) fn merge(
     run: &Run,
     db: &VlieDatabase,
     primitives: Vec<Primitive>,
+    format: &FxHashSet<FileId>,
+    organize: &FxHashSet<FileId>,
 ) -> Result<RefactoringTransaction, String> {
     let mut tx = RefactoringTransaction::new("Script transform");
     let mut provenance: FxHashMap<FileId, Vec<String>> = FxHashMap::default();
     let mut moves: FxHashMap<FileId, String> = FxHashMap::default();
     for primitive in primitives {
-        if !primitive.transaction.creates.is_empty() || !primitive.transaction.deletes.is_empty() {
-            return Err(format!(
-                "{} proposes unsupported file creation or deletion",
-                primitive.name
-            ));
-        }
+        tx.creates.extend(primitive.transaction.creates);
+        tx.deletes.extend(primitive.transaction.deletes);
         for mut file in primitive.transaction.file_edits {
             absorb_contained(&mut file.edits);
             file.edits
@@ -92,9 +90,67 @@ pub(super) fn merge(
         let source = db.lookup_file(file.file).ok_or("the file is gone")?;
         organize_imports(run, db, source, file);
     }
-    tx.file_edits.sort_by_key(|file| file.file);
-    tx.moves.sort_by_key(|(file, _)| *file);
-    let tx = tx.validate(db).map_err(|e| e.to_string())?;
+    // Check the union before replacing any ranges with formatter output.
+    let mut postprocess: Vec<_> = format.union(organize).copied().collect();
+    if !postprocess.is_empty() {
+        tx = tx
+            .validate_with_syntax(db, false)
+            .map_err(|e| e.to_string())?;
+    }
+    postprocess.sort_unstable();
+    for id in postprocess {
+        let file = db.lookup_file(id).ok_or("the file is gone")?;
+        let original = file.content(db);
+        let mut text = tx
+            .file_edits
+            .iter()
+            .find(|edit| edit.file == id)
+            .map_or_else(|| original.to_string(), |edit| apply(original, &edit.edits));
+        let options = run.analysis().format_options(db, id);
+        if organize.contains(&id) {
+            let block = ImportBlock::from_text(file.path(db), &text, file.language(db));
+            if let Some((range, new_text)) = block.organize(&text, &[], options.imports) {
+                text = apply(
+                    &text,
+                    &[TextEdit {
+                        range,
+                        new_text: new_text.into(),
+                    }],
+                );
+            }
+        }
+        if format.contains(&id) {
+            text = vlie_service::formatting::format_text(
+                file.path(db),
+                &text,
+                file.language(db),
+                &options,
+            )
+            .map_err(|error| error.to_string())?;
+        }
+        tx.file_edits.retain(|edit| edit.file != id);
+        if text != original.as_ref() {
+            run.charge_items(1 + text.len() as u64);
+            tx.edit(
+                db,
+                id,
+                TextRange::up_to(TextSize::of(original.as_ref())),
+                text,
+            )
+            .map_err(|e| e.to_string())?;
+        }
+    }
+    let path = |id| db.lookup_file(id).map(|file| file.path(db).clone());
+    tx.file_edits.sort_by_key(|file| path(file.file));
+    tx.moves.sort_by_key(|(file, _)| path(*file));
+    tx.deletes.sort_by_key(|id| path(*id));
+    tx.creates.sort_by(|a, b| a.0.cmp(&b.0));
+    let syntax = run
+        .evaluation
+        .is_none_or(|(_, verify)| verify == vlie_common::evaluation::Verify::ParseOk);
+    let tx = tx
+        .validate_with_syntax(db, syntax)
+        .map_err(|e| e.to_string())?;
     vlie_service::transaction::admit(db, &tx).map_err(|e| e.to_string())?;
     Ok(tx)
 }

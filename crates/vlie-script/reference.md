@@ -15,7 +15,9 @@ level, and reads them as `args.name` in `main`.
 A transform can define `main(ctx, args)` and return `ctx.edits`. Its
 staged changes form a validated transaction on the host's snapshot.
 `ctx` also names the workspace in inline text. `api("edits")` lists the
-edit primitives.
+edit primitives. `api("tx")` lists the transaction staging calls. Use
+`dry_run` to preview changes or `commit` to write them atomically in a
+trusted workspace. The default `read_only` mode refuses staging calls.
 
 ## `workspace`
 
@@ -268,6 +270,192 @@ Limits: 100 ticks, plus one per edit and replacement byte.
 
 ```python
 ctx.edits.next_pass()
+```
+
+## `tx`
+
+Transaction staging.
+
+### `tx.replace`
+
+`replace(path: str, start: int, end: int, text: str, /) -> None`
+(experimental)
+
+Replace a half-open UTF-8 byte range.
+
+- `path`: A workspace source path.
+- `start`: Inclusive start.
+- `end`: Exclusive end.
+- `text`: Replacement text.
+- Fails when the primitive is refused.
+
+Limits: 100 ticks, plus one per edit and replacement byte.
+
+```python
+tx.replace('src/p/Shape.java', 0, 0, '// note\n')
+```
+
+### `tx.replace_lines`
+
+`replace_lines(path: str, start: int, end: int, text: str, /) -> None`
+(experimental)
+
+Replace whole lines, one-based, end exclusive.
+
+- `path`: A workspace source path.
+- `start`: Inclusive start.
+- `end`: Exclusive end.
+- `text`: Replacement text.
+- Fails when the primitive is refused.
+
+Limits: 100 ticks, plus one per edit and replacement byte.
+
+```python
+tx.replace_lines('src/p/Shape.java', 1, 2, 'package p;\n')
+```
+
+### `tx.insert`
+
+`insert(path: str, offset: int, text: str, /) -> None` (experimental)
+
+Insert at a UTF-8 byte offset.
+
+- `path`: A workspace source path.
+- `offset`: A UTF-8 byte offset.
+- `text`: Replacement text.
+- Fails when the primitive is refused.
+
+Limits: 100 ticks, plus one per edit and replacement byte.
+
+```python
+tx.insert('src/p/Shape.java', 0, '// note\n')
+```
+
+### `tx.delete`
+
+`delete(path: str, start: int, end: int, /) -> None` (experimental)
+
+Delete a half-open UTF-8 byte range.
+
+- `path`: A workspace source path.
+- `start`: Inclusive start.
+- `end`: Exclusive end.
+- Fails when the primitive is refused.
+
+Limits: 100 ticks, plus one per edit and replacement byte.
+
+```python
+tx.delete('src/p/Shape.java', 0, 0)
+```
+
+### `tx.create_file`
+
+`create_file(path: str, text: str, /) -> None` (experimental)
+
+Create a source file.
+
+- `path`: A workspace source path.
+- `text`: Replacement text.
+- Fails when the primitive is refused.
+
+Limits: 100 ticks, plus one per edit and replacement byte.
+
+```python
+tx.create_file('New.java', 'class New {}')
+```
+
+### `tx.delete_file`
+
+`delete_file(path: str, /) -> None` (experimental)
+
+Delete a source file.
+
+- `path`: A workspace source path.
+- Fails when the primitive is refused.
+
+Limits: 100 ticks, plus one per edit and replacement byte.
+
+```python
+tx.delete_file('src/p/Shape.java')
+```
+
+### `tx.rename_file`
+
+`rename_file(path: str, new_name: str, /, *, update_references: bool = True) -> None`
+(experimental)
+
+Rename a file.
+
+- `path`: A workspace source path.
+- `new_name`: Name in the same directory.
+- `update_references`: Update references to the renamed file.
+- Fails when the primitive is refused.
+
+Limits: 100 ticks, plus one per edit and replacement byte.
+
+```python
+tx.rename_file('src/p/Shape.java', 'Form.java')
+```
+
+### `tx.rename_symbol`
+
+`rename_symbol(target: str, new_name: str, /) -> None` (experimental)
+
+Rename a declaration and its references.
+
+- `target`: A unique declaration target.
+- `new_name`: The new name.
+- Fails when the primitive is refused.
+
+Limits: 100 ticks, plus one per edit and replacement byte.
+
+```python
+tx.rename_symbol('p.Shape#area', 'surface')
+```
+
+### `tx.apply_fix`
+
+`apply_fix(fix_id: str, /) -> None` (experimental)
+
+Apply a quick fix.
+
+- `fix_id`: A unique offered quick-fix identifier.
+- Fails when the primitive is refused.
+
+Limits: 100 ticks, plus one per edit and replacement byte.
+
+```python
+tx.apply_fix('fix-it')
+```
+
+### `tx.format`
+
+`format(paths: list[str], /) -> None` (experimental)
+
+Format the staged text of existing snapshot files.
+
+- `paths`: Existing snapshot source paths.
+- Fails when the primitive is refused.
+
+Limits: 100 ticks, plus one per edit and replacement byte.
+
+```python
+tx.format(['src/p/Shape.java'])
+```
+
+### `tx.organize_imports`
+
+`organize_imports(paths: list[str], /) -> None` (experimental)
+
+Organize imports in the staged text of existing snapshot files.
+
+- `paths`: Existing snapshot source paths.
+- Fails when the primitive is refused.
+
+Limits: 100 ticks, plus one per edit and replacement byte.
+
+```python
+tx.organize_imports(['src/p/Shape.java'])
 ```
 
 ## `file`

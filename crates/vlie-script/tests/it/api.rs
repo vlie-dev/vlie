@@ -9,10 +9,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde_json::Value;
 use vlie_common::FileId;
-use vlie_salsa::{TestDb, VlieDatabase};
+use vlie_salsa::{Db as _, TestDb, VlieDatabase};
 use vlie_script::{
     Analysis, Arguments, Fixes, Limits, PackagedScriptInfo, PackagedScripts, Script, ScriptError,
-    Snapshot, packaged_scripts,
+    Snapshot, TransactionHostError, packaged_scripts,
 };
 use vlie_starlark::args::{ArgDecl, ArgSchema, ArgType};
 
@@ -122,6 +122,25 @@ fun g(flag: Boolean) {
 struct Full;
 
 impl Analysis for Full {
+    fn transaction_fix(
+        &self,
+        db: &VlieDatabase,
+        id: &str,
+    ) -> Result<vlie_service::transaction::RefactoringTransaction, TransactionHostError> {
+        if id != "fix-it" {
+            return Err(TransactionHostError::FixNotFound(id.to_owned()));
+        }
+        let file = db
+            .workspace()
+            .and_then(|workspace| workspace.files(db).first())
+            .copied()
+            .expect("test workspace has a source file");
+        let mut tx = vlie_service::transaction::RefactoringTransaction::new("Fix it");
+        tx.insert(db, file, 0.into(), "// fix\n")
+            .map_err(|error| TransactionHostError::Host(Box::new(error)))?;
+        Ok(tx)
+    }
+
     fn diagnostics(&self, db: &VlieDatabase, files: &[FileId], fixes: Fixes) -> Option<Vec<Value>> {
         let record = |&file: &FileId| {
             let path = db.lookup_file(file)?.path(db).strip_prefix("/w/")?;
@@ -180,6 +199,17 @@ fn scripts() -> PackagedScripts {
 
 fn run(db: &TestDb, source: &str) -> Result<String, ScriptError> {
     let script = Script::text("inline", source);
+    let script = if source
+        .split(|ch: char| !ch.is_ascii_alphanumeric() && ch != '_')
+        .any(|word| word == "tx")
+    {
+        script.with_evaluation(
+            vlie_common::evaluation::EvalMode::DryRun,
+            vlie_common::evaluation::Verify::ParseOk,
+        )
+    } else {
+        script
+    };
     let output = vlie_script::run(
         invocation(&script, Limits::default()),
         &AtomicBool::new(false),

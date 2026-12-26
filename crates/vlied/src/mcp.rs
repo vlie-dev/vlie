@@ -7,6 +7,7 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
 use vlie::cli::OutputFormat;
+use vlie_common::evaluation::EvalMode;
 use vlie_lsp::session::TextSource;
 use vlie_mcp::{Code, EvalContext, EvalError, EvalHost, EvalItem, EvalOptions, EvalOutcome};
 use vlie_script::{Arguments, Attached, RunOutput, RunResult, Script, ScriptError};
@@ -138,8 +139,13 @@ fn outcome(
     sources: &[String],
     source: TextSource,
 ) -> Result<EvalOutcome, EvalError> {
+    let evaluation = vlied::script::evaluation_result(&output);
     let outcome = match output.result {
         Ok(mut result) => {
+            let error = result
+                .transaction_report
+                .as_ref()
+                .and_then(|report| report.error.clone());
             let overlay_sources = std::mem::take(&mut result.overlay_text_sources);
             let mut merged: Vec<(String, String)> = if overlay_sources.is_empty() {
                 sources
@@ -158,6 +164,9 @@ fn outcome(
             merged.sort_by(|a, b| a.0.cmp(&b.0));
             merged.dedup();
             let mut items = items(result);
+            if let Some(error) = error {
+                items.push(EvalItem::Text(error));
+            }
             let records = name_text_sources(&mut items, &merged);
             let success = EvalOutcome::success(items);
             if records.is_empty() {
@@ -174,7 +183,18 @@ fn outcome(
         }
         Err(e) => EvalOutcome::error(e.to_string()),
     };
-    Ok(outcome.with_log(output.log))
+    Ok(outcome.with_log(output.log).with_evaluation(evaluation))
+}
+
+fn tool_error(message: String) -> Result<EvalOutcome, EvalError> {
+    outcome(
+        RunOutput {
+            log: String::new(),
+            result: Err(ScriptError::Raised(message)),
+        },
+        &[],
+        TextSource::Disk,
+    )
 }
 
 impl<A> EvalHost for ScriptHost<A>
@@ -206,6 +226,11 @@ where
         context: &EvalContext<'_>,
     ) -> Result<EvalOutcome, EvalError> {
         let root = &options.root;
+        if options.mode == EvalMode::Commit && !vlie_project::is_workspace_trusted(root) {
+            return Err(EvalError::Untrusted(
+                "workspace is not trusted; run 'vlie trust --grant' to trust it".to_owned(),
+            ));
+        }
         let script = match code {
             Code::Inline(text) => Script::text("eval", text.as_str()),
             Code::Packaged(name) => match vlied::script::packaged(root, name, warn) {
@@ -214,10 +239,13 @@ where
                     return Err(EvalError::Untrusted(e.to_string()));
                 }
                 Err(e @ ScriptLookupError::Unknown { .. }) => {
-                    return Ok(EvalOutcome::error(e.to_string()));
+                    return tool_error(e.to_string());
                 }
             },
         };
+        let script = script
+            .with_evaluation(options.mode, options.verify)
+            .with_allow_dirty(options.allow_dirty);
         // stdout carries the protocol, and this writes to stderr alone.
         let cancelled = context.cancelled();
         // A script that only explores the API needs no workspace.
@@ -243,7 +271,7 @@ where
                         "workspace is not trusted; run 'vlie trust --grant' to trust it".to_owned(),
                     ));
                 }
-                Err(e) => return Ok(EvalOutcome::error(format_error_chain(&e))),
+                Err(e) => return tool_error(format_error_chain(&e)),
             };
             let output = workspace.run(
                 &script,
@@ -264,7 +292,7 @@ where
                 outcome(output, &divergent, text_source(options))
             }
             Err(Failure::Untrusted(message)) => Err(EvalError::Untrusted(message)),
-            Err(Failure::Tool(message)) => Ok(EvalOutcome::error(message)),
+            Err(Failure::Tool(message)) => tool_error(message),
         }
     }
 }

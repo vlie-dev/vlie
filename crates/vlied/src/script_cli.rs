@@ -8,13 +8,17 @@ use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use vlie::cli::{ScriptWorkspace as Target, TransformOptions};
+use vlie::cli::{
+    EvaluationOptions, OutputFormat, ScriptWorkspace as Target, TransactionMode, TransactionVerify,
+    TransformOptions,
+};
+use vlie_common::evaluation::{EvalMode, Verify};
 use vlie_salsa::Db;
 use vlie_script::{Arguments, Attached, RunOutput, Script, ScriptError};
 use vlie_service::transaction::RefactoringTransaction;
 use vlie_vfs::Vfs;
 use vlie_workspace::write::{WriteError, WriteOptions};
-use vlied::script::{ScriptCall, ScriptLookupError, ScriptWorkspace};
+use vlied::script::{ScriptCall, ScriptLookupError, ScriptWorkspace, evaluation_result};
 use vlied::transaction::write_batch;
 
 use crate::project_cli::{ensure_model_current, report_failure, report_sync_failure, resolve_dir};
@@ -32,7 +36,8 @@ const SCRIPT_EXTENSION: &str = "star";
 pub(crate) struct Options<'a> {
     pub(crate) config: Option<&'a Path>,
     pub(crate) quiet: bool,
-    pub(crate) format: vlie::cli::OutputFormat,
+    pub(crate) format: OutputFormat,
+    pub(crate) evaluation: EvaluationOptions,
     pub(crate) transform: Option<&'a TransformOptions>,
 }
 
@@ -40,11 +45,13 @@ pub(crate) struct Options<'a> {
 pub(crate) fn run(
     name: &str,
     args: &[(String, String)],
-    target: Target,
+    target: &Target,
     options: Options<'_>,
 ) -> i32 {
-    let root = resolve_dir(target.root);
-    match prepare_run(name, &root, Path::new(".")) {
+    let root = resolve_dir(target.root.clone());
+    match prepare_run(name, &root, Path::new("."))
+        .and_then(|script| configure(script, &root, target, options))
+    {
         Ok(script) => evaluate(
             &root,
             target.no_sync,
@@ -58,9 +65,9 @@ pub(crate) fn run(
 }
 
 /// Evaluates `code`.
-pub(crate) fn eval(code: &str, target: Target, options: Options<'_>) -> i32 {
-    let root = resolve_dir(target.root);
-    match prepare_eval(code, &root) {
+pub(crate) fn eval(code: &str, target: &Target, options: Options<'_>) -> i32 {
+    let root = resolve_dir(target.root.clone());
+    match prepare_eval(code, &root).and_then(|script| configure(script, &root, target, options)) {
         Ok(script) => evaluate(
             &root,
             target.no_sync,
@@ -88,6 +95,57 @@ pub(crate) fn prepare_run(name: &str, root: &Path, directory: &Path) -> Result<S
 pub(crate) fn prepare_eval(code: &str, root: &Path) -> Result<Script, i32> {
     check_root(root)?;
     Ok(Script::text("eval", code))
+}
+
+/// Check write authorization before running a script and select its mode.
+pub(crate) fn configure(
+    script: Script,
+    root: &Path,
+    target: &Target,
+    options: Options<'_>,
+) -> Result<Script, i32> {
+    let evaluation = options.evaluation;
+    let mode = match evaluation.mode {
+        TransactionMode::ReadOnly => EvalMode::ReadOnly,
+        TransactionMode::DryRun => EvalMode::DryRun,
+        TransactionMode::Commit => EvalMode::Commit,
+    };
+    let verify = match evaluation.verify {
+        TransactionVerify::None => Verify::None,
+        TransactionVerify::ParseOk => Verify::ParseOk,
+    };
+    let transform_apply = options.transform.is_some_and(|transform| transform.apply);
+    let transform_output = options
+        .transform
+        .is_some_and(|transform| transform.apply || transform.diff.is_some());
+    if mode != EvalMode::ReadOnly && transform_output {
+        return Err(report_failure(
+            "--apply and --diff cannot be combined with a staging --mode",
+        ));
+    }
+    if evaluation.allow_dirty && !transform_apply && mode != EvalMode::Commit {
+        return Err(report_failure(
+            "--allow-dirty requires --apply or --mode commit",
+        ));
+    }
+    if target.base.is_some() && mode != EvalMode::ReadOnly {
+        return Err(report_failure(
+            "base is read_only and cannot stage transactions",
+        ));
+    }
+    if mode == EvalMode::Commit && !vlie_project::is_workspace_trusted(root) {
+        return Err(report_failure(
+            "workspace is not trusted; run 'vlie trust --grant' to trust it",
+        ));
+    }
+    // The transform runner admits returned ctx.edits through its semantic
+    // gate. It needs the transform invocation even when tx is read-only.
+    let script = if options.transform.is_some() && mode == EvalMode::ReadOnly {
+        script
+    } else {
+        script.with_evaluation(mode, verify)
+    };
+    Ok(script.with_allow_dirty(evaluation.allow_dirty))
 }
 
 fn warn(warning: &str) {
@@ -136,7 +194,7 @@ fn evaluate(
     options: Options<'_>,
 ) -> i32 {
     let never = Arc::new(AtomicBool::new(false));
-    if let Some(code) = explore(root, script, args, &never, options.transform) {
+    if let Some(code) = explore(root, script, args, options, &never) {
         return code;
     }
     evaluate_workspace(root, no_sync, base, script, args, options, &never)
@@ -148,8 +206,8 @@ pub(crate) fn explore(
     root: &Path,
     script: &Script,
     args: &[(String, String)],
+    options: Options<'_>,
     cancelled: &AtomicBool,
-    transform: Option<&TransformOptions>,
 ) -> Option<i32> {
     vlied::script::explore(
         root,
@@ -160,13 +218,13 @@ pub(crate) fn explore(
         cancelled,
     )
     .filter(|output| {
-        transform.is_none()
+        options.transform.is_none()
             || !output
                 .result
                 .as_ref()
                 .is_ok_and(|result| result.transaction.is_some())
     })
-    .map(|output| report_output(output, None, transform))
+    .map(|output| report_output(output, None, options))
 }
 
 /// Evaluate a workspace-dependent script after admission to analysis.
@@ -217,12 +275,12 @@ pub(crate) fn evaluate_workspace(
                         "this transform requests another pass; CLI transforms require a single transaction".into(),
                     ));
                 }
-                rendered = Some(finish_transform(root, db, vfs, tx, transform)?);
+                rendered = Some(finish_transform(root, db, vfs, tx, transform, options.evaluation.allow_dirty)?);
             }
             Ok(())
         },
     );
-    report_output(output, rendered, options.transform)
+    report_output(output, rendered, options)
 }
 
 /// Consume the exact physical transaction checked by the semantic gate.
@@ -232,6 +290,7 @@ fn finish_transform(
     vfs: &Vfs,
     tx: &RefactoringTransaction,
     options: &TransformOptions,
+    allow_dirty: bool,
 ) -> Result<String, ScriptError> {
     let root = Vfs::canonical_path(root);
     let raised = |error: &dyn std::error::Error| {
@@ -241,7 +300,7 @@ fn finish_transform(
         let batch = vlied::transaction::to_write_batch_with_reader(db, tx, &vfs.disk_reader())
             .map_err(|error| raised(&error))?;
         let write_options = WriteOptions {
-            allow_dirty: options.allow_dirty,
+            allow_dirty,
             ..WriteOptions::default()
         };
         write_batch(&root, &batch, &write_options).map_err(|error| writer_error(&error))?;
@@ -294,23 +353,64 @@ fn writer_error(error: &WriteError) -> ScriptError {
 }
 
 /// Writes a run's log and result, and returns the exit status.
-fn report_output(
-    output: RunOutput,
-    rendered: Option<String>,
-    transform: Option<&TransformOptions>,
-) -> i32 {
+fn report_output(output: RunOutput, rendered: Option<String>, options: Options<'_>) -> i32 {
     for line in output.log.lines() {
         report(format_args!("{line}"));
     }
-    match (output.result, rendered) {
-        (Ok(_), Some(diff)) => emit(format_args!("{diff}")).err().unwrap_or(0),
-        (Ok(_), None)
-            if transform.is_some_and(|options| options.apply || options.diff.is_some()) =>
-        {
-            report_failure("the script returned no edit set")
+    let transform_output = options
+        .transform
+        .is_some_and(|transform| transform.apply || transform.diff.is_some());
+    if output.result.is_ok() {
+        if let Some(diff) = rendered {
+            return emit(format_args!("{diff}")).err().unwrap_or(0);
         }
-        (Ok(result), None) => emit(format_args!("{}\n", result.text)).err().unwrap_or(0),
-        (Err(e), _) => {
+        if transform_output {
+            return report_failure("the script returned no edit set");
+        }
+    }
+    if options.format == OutputFormat::Json && !transform_output {
+        let value = vlie_mcp::bound_evaluation(
+            evaluation_result(&output),
+            options.evaluation.max_output_bytes.saturating_sub(1) as usize,
+        );
+        let status = if value["ok"] == true {
+            0
+        } else if matches!(output.result, Err(ScriptError::Target { .. })) {
+            TARGET_MISS
+        } else {
+            2
+        };
+        return emit(format_args!("{value}\n")).err().unwrap_or(status);
+    }
+    if let Ok(result) = &output.result
+        && result.transaction_report.is_some()
+    {
+        let value = vlie_mcp::bound_evaluation(
+            evaluation_result(&output),
+            options.evaluation.max_output_bytes.saturating_sub(1) as usize,
+        );
+        let status = value["tx"]["status"].as_str().unwrap_or_default();
+        let diff = value["tx"]["diff"].as_str().unwrap_or_default();
+        if let Some(error) = value["tx"]["error"].as_str() {
+            report(format_args!("{error}"));
+        }
+        if value["truncated"] == true {
+            report(format_args!("transaction output truncated"));
+        }
+        let code = if value["ok"] == true { 0 } else { 2 };
+        return emit(format_args!("{}\n{status}\n{diff}", value["result"]))
+            .err()
+            .unwrap_or(code);
+    }
+    match output.result {
+        Ok(result) if result.text.len() >= options.evaluation.max_output_bytes as usize => {
+            report_failure("script result exceeds max-output-bytes")
+        }
+        Ok(result) => match emit(format_args!("{}\n", result.text)) {
+            Ok(()) => 0,
+            Err(code) => code,
+        },
+        Err(e) => {
             let code = report_failure(&e);
             match e {
                 ScriptError::Target { .. } => TARGET_MISS,

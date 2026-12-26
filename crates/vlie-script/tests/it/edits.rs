@@ -384,3 +384,216 @@ fn a_pass_request_needs_changes_and_respects_the_pass_bound() {
         assert!(error.to_string().contains(reason), "{error}");
     }
 }
+
+#[test]
+fn transaction_calls_require_an_explicit_staging_mode() {
+    let db = workspace(&[("C.java", "class C {}\n")]);
+    let calls = [
+        "replace('C.java', 6, 7, 'D')",
+        "replace_lines('C.java', 1, 2, 'class D {}')",
+        "insert('C.java', 0, '// note\\n')",
+        "delete('C.java', 6, 7)",
+        "create_file('D.kt', 'class D')",
+        "delete_file('C.java')",
+        "rename_file('C.java', 'D.java')",
+        "rename_symbol('C', 'D')",
+        "apply_fix('missing')",
+        "format(['C.java'])",
+        "organize_imports(['C.java'])",
+    ];
+    for call in calls {
+        let error = crate::support::eval(&db, &format!("tx.{call}"))
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("read_only"), "{call}: {error}");
+    }
+}
+
+#[test]
+fn transaction_stages_java_and_kotlin_resource_and_text_edits() {
+    use vlie_common::evaluation::{EvalMode, Verify};
+
+    let db = workspace(&[("C.java", "class C {}\n"), ("K.kt", "class K\n")]);
+    let script = Script::text(
+        "transaction",
+        "tx.replace('C.java', 6, 7, 'D')\ntx.delete_file('K.kt')\ntx.create_file('New.kt', 'class New\\n')\n42",
+    )
+    .with_evaluation(EvalMode::DryRun, Verify::ParseOk);
+    let result = run_with(&db, &script, &[], Limits::default())
+        .result
+        .unwrap();
+    assert_eq!(result.text, "42");
+    let tx = result.transaction.unwrap();
+    assert_eq!(changed(&db, &tx, "C.java"), "class D {}\n");
+    assert_eq!(tx.deletes.len(), 1);
+    assert_eq!(tx.creates, vec![("/w/New.kt".into(), "class New\n".into())]);
+}
+
+#[test]
+fn transaction_verification_and_overlaps_are_independent() {
+    use vlie_common::evaluation::{EvalMode, Verify};
+
+    let db = workspace(&[("C.java", "class C {}\n")]);
+    let invalid = Script::text("invalid", "tx.delete('C.java', 8, 10)");
+    let evaluate = |script: Script, verify| {
+        run_with(
+            &db,
+            &script.with_evaluation(EvalMode::DryRun, verify),
+            &[],
+            Limits::default(),
+        )
+        .result
+    };
+    assert!(evaluate(invalid.clone(), Verify::ParseOk).is_err());
+    assert!(evaluate(invalid, Verify::None).is_ok());
+    let overlap = Script::text(
+        "overlap",
+        "tx.replace('C.java', 6, 7, 'D')\ntx.delete('C.java', 6, 7)",
+    );
+    let error = evaluate(overlap, Verify::None).unwrap_err().to_string();
+    assert!(error.contains("overlap"), "{error}");
+}
+
+#[test]
+fn transaction_organizes_imports_after_a_cross_language_rename() {
+    use vlie_common::evaluation::{EvalMode, Verify};
+
+    let db = workspace(&[
+        (
+            "p/C.java",
+            "package p;\n\npublic class C { public static int old() { return 1; } }\n",
+        ),
+        (
+            "q/Use.kt",
+            "package q\nimport p.C\nimport java.util.List\nimport java.util.ArrayList\nfun use() = C.old()\n",
+        ),
+    ]);
+    let script = Script::text(
+        "rename",
+        "tx.rename_symbol('p.C#old', 'fresh')\ntx.organize_imports(['q/Use.kt'])",
+    )
+    .with_evaluation(EvalMode::DryRun, Verify::ParseOk);
+    let result = run_with(&db, &script, &[], Limits::default())
+        .result
+        .unwrap();
+    let tx = result.transaction.unwrap();
+    let kotlin = changed(&db, &tx, "Use.kt");
+    assert!(kotlin.contains("C.fresh()"), "{kotlin}");
+    assert!(
+        kotlin.find("import java.util.ArrayList").unwrap()
+            < kotlin.find("import java.util.List").unwrap(),
+        "{kotlin}"
+    );
+    assert!(changed(&db, &tx, "C.java").contains("int fresh()"));
+}
+
+#[test]
+fn transaction_renames_file_and_formats_staged_text() {
+    use vlie_common::evaluation::{EvalMode, Verify};
+
+    let db = workspace(&[
+        ("p/C.java", "package p;\npublic class C{public int x;}\n"),
+        ("q/Use.kt", "package q\nimport p.C\nfun use() = C()\n"),
+    ]);
+    let script = Script::text(
+        "rename",
+        "tx.rename_file('p/C.java', 'D.java')\ntx.format(['p/C.java'])",
+    )
+    .with_evaluation(EvalMode::DryRun, Verify::ParseOk);
+    let result = run_with(&db, &script, &[], Limits::default())
+        .result
+        .unwrap();
+    let tx = result.transaction.unwrap();
+    assert_eq!(tx.moves.len(), 1);
+    assert_eq!(tx.moves[0].1, "D.java");
+    let java = changed(&db, &tx, "C.java");
+    assert!(java.contains("class D {\n"), "{java}");
+    let kotlin = changed(&db, &tx, "Use.kt");
+    assert!(
+        kotlin.contains("import p.D") && kotlin.contains("D()"),
+        "{kotlin}"
+    );
+}
+
+#[test]
+fn transaction_line_and_byte_ranges_use_snapshot_coordinates() {
+    use vlie_common::evaluation::{EvalMode, Verify};
+
+    let db = workspace(&[("C.java", "// café\r\nclass C {}\r\n")]);
+    let script = Script::text(
+        "replace",
+        "tx.replace_lines('C.java', 1, 2, '// note\\r\\n')\ntx.insert('C.java', 19, ' int x; ')",
+    )
+    .with_evaluation(EvalMode::DryRun, Verify::ParseOk);
+    let result = run_with(&db, &script, &[], Limits::default())
+        .result
+        .unwrap();
+    let tx = result.transaction.unwrap();
+    let text = changed(&db, &tx, "C.java");
+    assert_eq!(text, "// note\r\nclass C { int x; }\r\n");
+    let invalid = Script::text("invalid", "tx.delete('C.java', 7, 8)")
+        .with_evaluation(EvalMode::DryRun, Verify::None);
+    assert!(
+        run_with(&db, &invalid, &[], Limits::default())
+            .result
+            .is_err()
+    );
+}
+
+#[test]
+fn transaction_refuses_conflicting_resource_operations() {
+    use vlie_common::evaluation::{EvalMode, Verify};
+
+    let db = workspace(&[("C.java", "class C {}\n")]);
+    for code in [
+        "tx.delete_file('C.java')\ntx.insert('C.java', 0, '// note\\n')",
+        "tx.delete_file('C.java')\ntx.delete_file('C.java')",
+        "tx.create_file('New.java', 'class New {}')\ntx.create_file('New.java', 'class New {}')",
+        "tx.create_file('C.java', 'class C {}')",
+    ] {
+        let script = Script::text("conflicting operations", code)
+            .with_evaluation(EvalMode::DryRun, Verify::None);
+        assert!(
+            run_with(&db, &script, &[], Limits::default())
+                .result
+                .is_err(),
+            "{code}"
+        );
+    }
+}
+
+#[test]
+fn transaction_postprocessing_selects_existing_snapshot_files() {
+    use vlie_common::evaluation::{EvalMode, Verify};
+
+    let db = workspace(&[("C.java", "class C {}\n")]);
+    for method in ["format", "organize_imports"] {
+        let code =
+            format!("tx.create_file('New.java', 'class New {{}}')\ntx.{method}(['New.java'])");
+        let script = Script::text("postprocessing", code.as_str())
+            .with_evaluation(EvalMode::DryRun, Verify::ParseOk);
+        let error = run_with(&db, &script, &[], Limits::default())
+            .result
+            .unwrap_err();
+        assert!(error.to_string().contains("no source file at"), "{error}");
+    }
+}
+
+#[test]
+fn transaction_rename_file_can_skip_reference_updates() {
+    use vlie_common::evaluation::{EvalMode, Verify};
+
+    let db = workspace(&[("p/C.java", "package p; public class C {}")]);
+    let script = Script::text(
+        "file only",
+        "tx.rename_file('p/C.java', 'p/D.java', update_references = False)",
+    )
+    .with_evaluation(EvalMode::DryRun, Verify::ParseOk);
+    let result = run_with(&db, &script, &[], Limits::default())
+        .result
+        .unwrap();
+    let tx = result.transaction.unwrap();
+    assert!(tx.file_edits.is_empty());
+    assert_eq!(tx.moves.len(), 1);
+    assert_eq!(tx.moves[0].1, "D.java");
+}

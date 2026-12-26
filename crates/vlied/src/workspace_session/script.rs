@@ -126,7 +126,7 @@ impl WorkspaceSession {
             Ok::<_, Infallible>(revision.clone())
         });
         drop(revision);
-        if let Some(tx) = transaction_of(&output) {
+        if let Some(tx) = transaction_of(&output, call.script) {
             // The gate's first write would cancel the store's writer.
             loaded.pending_persist.join();
             let workspace = Gated {
@@ -275,7 +275,7 @@ pub fn run_script_with_editor(
                 config,
             })
         })?;
-        if let Some(tx) = transaction_of(&output)
+        if let Some(tx) = transaction_of(&output, call.script)
             && let Some(read) = read
         {
             match read.gate(editor, &settings, tx, limits, call.cancelled) {

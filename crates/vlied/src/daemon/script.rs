@@ -29,16 +29,25 @@ pub(super) fn start(call: &Call, host: &DaemonHost) -> io::Result<Option<Running
         return Ok(None);
     };
     let (request, _) = super::request_of(&cli);
-    let (source, arguments, target, mut transform) = match cli.command {
+    let (source, arguments, target, evaluation, mut transform) = match cli.command {
         Some(Commands::Run {
             script,
             args,
             workspace,
+            evaluation,
             transform,
-        }) => (Source::Run(script), args, workspace, Some(transform)),
-        Some(Commands::Eval { code, workspace }) => {
-            (Source::Eval(code), Vec::new(), workspace, None)
-        }
+        }) => (
+            Source::Run(script),
+            args,
+            workspace,
+            evaluation,
+            Some(transform),
+        ),
+        Some(Commands::Eval {
+            code,
+            workspace,
+            evaluation,
+        }) => (Source::Eval(code), Vec::new(), workspace, evaluation, None),
         _ => return Ok(None),
     };
     let directory = PathBuf::from(&call.directory);
@@ -48,7 +57,7 @@ pub(super) fn start(call: &Call, host: &DaemonHost) -> io::Result<Option<Running
     if let Some(path) = transform.as_mut().and_then(|options| options.diff.as_mut()) {
         *path = directory.join(&*path);
     }
-    let root = directory.join(target.root);
+    let root = directory.join(&target.root);
     if !root.is_dir() {
         return Ok(None);
     }
@@ -72,7 +81,7 @@ pub(super) fn start(call: &Call, host: &DaemonHost) -> io::Result<Option<Running
     let quiet = cli.quiet;
     let format = cli.format;
     let no_sync = target.no_sync;
-    let base = target.base;
+    let base = target.base.clone();
     let stop = Arc::new(AtomicBool::new(false));
     let cancelled = stop.clone();
     let scheduler = host.scheduler.clone();
@@ -97,13 +106,17 @@ pub(super) fn start(call: &Call, host: &DaemonHost) -> io::Result<Option<Running
                         Source::Run(name) => script_cli::prepare_run(&name, &root, &directory),
                         Source::Eval(code) => script_cli::prepare_eval(&code, &root),
                     }?;
-                    if let Some(code) = script_cli::explore(
-                        &root,
-                        &script,
-                        &arguments,
-                        &cancelled,
-                        transform.as_ref(),
-                    ) {
+                    let options = script_cli::Options {
+                        config: None,
+                        quiet,
+                        format,
+                        evaluation,
+                        transform: transform.as_ref(),
+                    };
+                    let script = script_cli::configure(script, &root, &target, options)?;
+                    if let Some(code) =
+                        script_cli::explore(&root, &script, &arguments, options, &cancelled)
+                    {
                         return Err(code);
                     }
                     Ok((script, arguments, transform))
@@ -140,6 +153,7 @@ pub(super) fn start(call: &Call, host: &DaemonHost) -> io::Result<Option<Running
                                     quiet,
                                     format,
                                     transform: transform.as_ref(),
+                                    evaluation,
                                 },
                                 &script_cancelled,
                             );
