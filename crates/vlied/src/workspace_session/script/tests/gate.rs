@@ -295,7 +295,7 @@ fn gate(endpoint: &SessionEndpoint, root: &Path) {
                     workspace.vfs,
                     workspace.layout,
                     &changes,
-                    |_, _| (),
+                    |_, _, _| (),
                 )
                 .unwrap();
             })

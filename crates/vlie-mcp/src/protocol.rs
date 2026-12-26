@@ -340,7 +340,7 @@ fn tool_list() -> Value {
                     "description":"Analyze a Git ref through a read-only overlay without a worktree."
                 },
                 "mode":{"type":"string","enum":["read_only","dry_run","commit"],"default":"read_only"},
-                "verify":{"type":"string","enum":["none","parse_ok"],"default":"parse_ok"},
+                "verify":{"type":"string","enum":["none","parse_ok","no_new_errors"],"default":"parse_ok"},
                 "allow_dirty":{"type":"boolean","default":false},
                 "max_output_bytes":{
                     "type":"integer","minimum":MIN_OUTPUT_BYTES,"maximum":MAX_OUTPUT_BYTES,
@@ -425,7 +425,7 @@ fn tool_call(params: &Value, root: &Path, log: bool) -> Result<Action, RpcError>
         None => Verify::ParseOk,
         Some(value) => match value.as_str().and_then(|verify| verify.parse().ok()) {
             Some(verify) => verify,
-            None => return invalid_argument("verify must be none or parse_ok"),
+            None => return invalid_argument("verify must be none, parse_ok or no_new_errors"),
         },
     };
     let Some(allow_dirty) = flag("allow_dirty") else {

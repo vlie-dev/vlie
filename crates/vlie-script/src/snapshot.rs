@@ -46,6 +46,41 @@ pub struct OverlayDiagnostics {
     pub text_sources: Vec<(String, String)>,
 }
 
+/// A staged file change projected onto a per-call overlay snapshot.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum StagedChange {
+    /// Replace the text (and optionally rename to `new_path`) of an existing file.
+    Edit {
+        /// Original logical path in the base snapshot.
+        path: PathBuf,
+        /// Resulting logical path (equal to `path` unless renamed).
+        new_path: PathBuf,
+        /// Resulting UTF-8 source text.
+        text: Arc<str>,
+    },
+    /// Delete an existing source file.
+    Delete(PathBuf),
+    /// Create a new source file.
+    Create {
+        /// Logical path of the created file.
+        path: PathBuf,
+        /// Initial UTF-8 source text.
+        text: Arc<str>,
+    },
+}
+
+/// An isolated per-call snapshot with staged edits installed as overlays.
+pub struct StagedSnapshot {
+    /// Private database with staged texts applied; never shared as workspace state.
+    pub db: VlieDatabase,
+    /// Optional host analysis bound to the private snapshot's VFS. When `None`,
+    /// the host's base [`Analysis`] is queried against `db`.
+    pub analysis: Option<Arc<dyn Analysis>>,
+    /// Declaring [`FileId`]s of touched files and their dependents in `db`,
+    /// used as the default file set for `tx.check()`.
+    pub checked: Vec<FileId>,
+}
+
 /// A staging operation the embedding analysis could not complete.
 #[derive(Debug, thiserror::Error)]
 pub enum TransactionHostError {
@@ -162,6 +197,44 @@ pub trait Analysis: Send + Sync {
     ) -> Result<OverlayDiagnostics, OverlayError> {
         Err(OverlayError::Failed(
             "overlay diagnostics are unavailable in this host".to_owned(),
+        ))
+    }
+
+    /// Diagnostics and text provenance for proposed source `overlays` layered
+    /// on top of a staged snapshot `db`, ordered by path and position, with
+    /// `fixes` included. Hosts with staged overlay support override this so
+    /// `workspace.diagnostics(..., overlays = [...])` after staging sees both
+    /// staged edits and explicit overlays (with explicit overlays winning per
+    /// path).
+    ///
+    /// # Errors
+    /// Returns [`OverlayError::Invalid`], [`OverlayError::Cancelled`], or
+    /// [`OverlayError::Failed`].
+    fn staged_overlay_diagnostics(
+        &self,
+        _staged_db: &VlieDatabase,
+        overlays: &[(PathBuf, Arc<str>)],
+        paths: Option<&dyn Fn(&str) -> bool>,
+        cancellation: Arc<CallCancellation>,
+    ) -> Result<OverlayDiagnostics, OverlayError> {
+        self.overlay_diagnostics(overlays, paths, cancellation)
+    }
+
+    /// Build an isolated per-call snapshot reflecting `changes` as overlays
+    /// over `base` without mutating the shared VFS or publishing workspace
+    /// state.
+    ///
+    /// # Errors
+    /// Returns [`OverlayError`] when the snapshot cannot be built or was
+    /// cancelled.
+    fn staged_snapshot(
+        &self,
+        _base: &VlieDatabase,
+        _changes: &[StagedChange],
+        _cancellation: Arc<CallCancellation>,
+    ) -> Result<StagedSnapshot, OverlayError> {
+        Err(OverlayError::Failed(
+            "staged snapshots are unavailable in this host".to_owned(),
         ))
     }
 }

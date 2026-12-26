@@ -29,7 +29,9 @@ use crate::api::Type;
 use crate::key::{Key, Member, kind_name};
 use crate::paged::{Limit, Page, sorted_page};
 use crate::place::Place;
-use crate::run::{Run, refuse};
+use crate::run::{Run, Stop, refuse, stopped};
+
+const STALE_DECLARATION: &str = "stale declaration handle: re-query after staging edits";
 
 /// What a declaration says about itself, read once per value.
 #[derive(Debug)]
@@ -181,6 +183,8 @@ pub(crate) struct DeclarationValue {
     pub(crate) run: Arc<Run>,
     #[allocative(skip)]
     pub(crate) key: Key,
+    /// Staging version of the snapshot that issued this handle (`0` for base).
+    pub(crate) snapshot_version: u64,
     #[allocative(skip)]
     described: OnceLock<Option<Arc<Described>>>,
 }
@@ -213,6 +217,18 @@ impl std::fmt::Display for DeclarationValue {
 impl DeclarationValue {
     pub(crate) fn new(run: &Arc<Run>, key: Key) -> Self {
         DeclarationValue {
+            snapshot_version: run.staged_version(),
+            run: Arc::clone(run),
+            key,
+            described: OnceLock::new(),
+        }
+    }
+
+    /// Constructs a handle pinned to the base snapshot (`version = 0`) for
+    /// staging primitives that always target the original revision.
+    pub(crate) fn on_base(run: &Arc<Run>, key: Key) -> Self {
+        DeclarationValue {
+            snapshot_version: 0,
             run: Arc::clone(run),
             key,
             described: OnceLock::new(),
@@ -222,6 +238,7 @@ impl DeclarationValue {
     /// The part `key` names, whose description its declaration gave.
     fn part(run: &Arc<Run>, key: Key, described: Option<Described>) -> Self {
         DeclarationValue {
+            snapshot_version: run.staged_version(),
             run: Arc::clone(run),
             key,
             described: described
@@ -230,8 +247,28 @@ impl DeclarationValue {
         }
     }
 
+    /// Rejects handles captured before a subsequent `tx` staging call so a
+    /// shifted member index or renamed file never resolves to another symbol.
+    pub(crate) fn ensure_fresh(&self) -> starlark::Result<()> {
+        if self.snapshot_version != self.run.staged_version() {
+            return Err(refuse(STALE_DECLARATION));
+        }
+        Ok(())
+    }
+
+    /// Like [`Self::ensure_fresh`], also marking the run stopped so Starlark's
+    /// `get_attr` surfaces the stale-handle error instead of `no attribute`.
+    fn ensure_fresh_attr(&self) -> starlark::Result<()> {
+        if self.snapshot_version != self.run.staged_version() {
+            self.run.stop(Stop::Raised(STALE_DECLARATION.to_owned()));
+            return Err(stopped());
+        }
+        Ok(())
+    }
+
     /// What the declaration is, read from the snapshot the first time.
     pub(crate) fn described(&self) -> starlark::Result<Arc<Described>> {
+        self.ensure_fresh_attr()?;
         let found = match self.described.get() {
             Some(found) => found,
             None => {
@@ -245,7 +282,25 @@ impl DeclarationValue {
             .ok_or_else(|| refuse("the declaration has no name"))
     }
 
+    /// Describes a base-snapshot declaration without triggering a staged read.
+    pub(crate) fn described_base(&self) -> starlark::Result<Arc<Described>> {
+        let found = match self.described.get() {
+            Some(found) => found,
+            None => {
+                self.run.charge("declaration")?;
+                let read = self
+                    .run
+                    .read_base(|db| describe(&self.key, db).map(Arc::new))?;
+                self.described.get_or_init(|| read)
+            }
+        };
+        found
+            .clone()
+            .ok_or_else(|| refuse("the declaration has no name"))
+    }
+
     fn attribute<'v>(&self, name: &str, heap: Heap<'v>) -> starlark::Result<Option<Value<'v>>> {
+        self.ensure_fresh_attr()?;
         let run = &self.run;
         Ok(Some(match name {
             "kind" => heap.alloc(self.described()?.kind),
@@ -416,6 +471,7 @@ impl DeclarationValue {
     ) -> starlark::Result<Value<'v>> {
         let limit = Limit::new(limit)?;
         self.run.enter(call, eval)?;
+        self.ensure_fresh()?;
         let heap = eval.heap();
         let page = self.run.read(|db| {
             let keys = self
@@ -441,6 +497,7 @@ impl DeclarationValue {
     ) -> starlark::Result<Value<'v>> {
         let limit = Limit::new(limit)?;
         self.run.enter(call, eval)?;
+        self.ensure_fresh()?;
         let heap = eval.heap();
         let run = &self.run;
         let page = run.read(|db| {

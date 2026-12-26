@@ -13,7 +13,7 @@ use salsa::Cancelled;
 use smol_str::SmolStr;
 use vlie_analysis::{Jobs, Schedule};
 use vlie_common::scheduler::{Lane, Scheduler};
-use vlie_common::{FileId, Severity, SyntaxKind};
+use vlie_common::{Diagnostic, FileId, Severity, SyntaxKind};
 use vlie_parser::{LineIndex, SyntaxNode};
 use vlie_salsa::{CallCancellation, Db, DiagnosticsConfig, VlieDatabase};
 use vlie_service::transaction::{RefactoringTransaction, TextEdit, apply};
@@ -21,8 +21,8 @@ use vlie_service::{ChangedFile, dependent_files};
 use vlie_vfs::Vfs;
 use vlie_workspace::{SourceLayout, TemporarySource, with_temporary_sources};
 
-use crate::ScriptError;
 use crate::watch::watched;
+use crate::{DiagnosticsDelta, ScriptError};
 
 /// The semantic gate of an exclusively owned workspace. The caller must drop
 /// every database snapshot before asking the gate to install a trial revision.
@@ -61,6 +61,54 @@ impl SemanticGate<'_> {
         tx: &RefactoringTransaction,
         cancelled: impl Fn() -> bool + Send + Sync,
     ) -> Result<RefactoringTransaction, ScriptError> {
+        let Outcome {
+            tx, mut displays, ..
+        } = self.run_gate(db, tx, cancelled, |_, _, _| Vec::new())?;
+        displays.sort();
+        // Compilation views may report the same error at the same place.
+        displays.dedup();
+        if displays.is_empty() {
+            Ok(tx)
+        } else {
+            Err(ScriptError::Raised(format!(
+                "transform introduces error-level diagnostics:\n{}",
+                displays.join("\n")
+            )))
+        }
+    }
+
+    /// Computes the semantic diagnostic delta (`fixed` count and `introduced`
+    /// error-level diagnostics rendered via `render`) in touched, created, and
+    /// dependent files. The gate runs until `cancelled`, which a watching
+    /// thread asks repeatedly, says to stop. The trial revision is removed
+    /// before this returns, including on cancellation or unwind.
+    ///
+    /// # Errors
+    /// Returns a script error when the transaction or analysis cannot be
+    /// validated, or when cancelled or past the attempt deadline.
+    ///
+    /// # Panics
+    /// Propagates unexpected analysis panics after restoring the workspace.
+    pub fn check_delta(
+        &self,
+        db: &mut VlieDatabase,
+        tx: &RefactoringTransaction,
+        cancelled: impl Fn() -> bool + Send + Sync,
+        render: impl FnOnce(&VlieDatabase, &Vfs, &[(FileId, Diagnostic)]) -> Vec<serde_json::Value>,
+    ) -> Result<DiagnosticsDelta, ScriptError> {
+        let Outcome {
+            fixed, introduced, ..
+        } = self.run_gate(db, tx, cancelled, render)?;
+        Ok(DiagnosticsDelta { fixed, introduced })
+    }
+
+    fn run_gate(
+        &self,
+        db: &mut VlieDatabase,
+        tx: &RefactoringTransaction,
+        cancelled: impl Fn() -> bool + Send + Sync,
+        render: impl FnOnce(&VlieDatabase, &Vfs, &[(FileId, Diagnostic)]) -> Vec<serde_json::Value>,
+    ) -> Result<Outcome, ScriptError> {
         let deadline = self.deadline;
         let stop = || {
             if cancelled() {
@@ -80,7 +128,12 @@ impl SemanticGate<'_> {
             return Err(error);
         }
         if tx.is_empty() {
-            return Ok(tx.clone());
+            return Ok(Outcome {
+                tx: tx.clone(),
+                fixed: 0,
+                introduced: Vec::new(),
+                displays: Vec::new(),
+            });
         }
         let call = Arc::new(CallCancellation::default());
         watched(
@@ -90,7 +143,7 @@ impl SemanticGate<'_> {
                 }
             },
             || {
-                let answer = self.check(db, tx, &call);
+                let answer = self.check(db, tx, &call, render);
                 let interrupted = call.finish();
                 if let Some(error) = stop() {
                     Err(error)
@@ -108,7 +161,8 @@ impl SemanticGate<'_> {
         db: &mut VlieDatabase,
         tx: &RefactoringTransaction,
         call: &Arc<CallCancellation>,
-    ) -> Result<RefactoringTransaction, ScriptError> {
+        render: impl FnOnce(&VlieDatabase, &Vfs, &[(FileId, Diagnostic)]) -> Vec<serde_json::Value>,
+    ) -> Result<Outcome, ScriptError> {
         // The gate holds its workspace up, so it takes the batch workers that
         // are free. It waits for none, because this thread analyzes as well.
         let _batch = Scheduler::current()
@@ -133,36 +187,60 @@ impl SemanticGate<'_> {
             let baseline = self.diagnostics(db, &files, Some(&tx))?;
             Ok((tx, staged, files, baseline))
         })?;
-        let after = with_temporary_sources(db, self.vfs, self.layout, &staged, |db, created| {
-            files.extend(created.iter().copied());
-            // Deleted files have no diagnostics in the resulting workspace.
-            files.retain(|&id| db.lookup_file(id).is_some());
-            read(db, call, |db| self.diagnostics(db, &files, None))
-        })
-        .map_err(raised)??;
-        let mut baseline: FxHashSet<_> = baseline.into_iter().map(|error| error.identity).collect();
-        let mut added: Vec<_> = after
-            .into_iter()
-            .filter_map(|error| {
-                let mut identity = error.identity;
-                if baseline.remove(&identity) {
-                    return None;
-                }
-                identity.declaration = error.fallback;
-                (!baseline.remove(&identity)).then_some(error.display)
-            })
-            .collect();
-        added.sort();
-        // Compilation views may report the same error at the same place.
-        added.dedup();
-        if added.is_empty() {
-            Ok(tx)
-        } else {
-            Err(ScriptError::Raised(format!(
-                "transform introduces error-level diagnostics:\n{}",
-                added.join("\n")
-            )))
-        }
+        with_temporary_sources(
+            db,
+            self.vfs,
+            self.layout,
+            &staged,
+            |db, trial_vfs, created| {
+                files.extend(created.iter().copied());
+                // Deleted files have no diagnostics in the resulting workspace.
+                files.retain(|&id| db.lookup_file(id).is_some());
+                read(db, call, |db| {
+                    let after = self.diagnostics(db, &files, None)?;
+                    let mut remaining: FxHashSet<_> =
+                        baseline.into_iter().map(|error| error.identity).collect();
+                    let mut displays = Vec::new();
+                    let mut introduced_raw = Vec::new();
+                    for error in after {
+                        let mut identity = error.identity;
+                        if remaining.remove(&identity) {
+                            continue;
+                        }
+                        identity.declaration = error.fallback;
+                        if remaining.remove(&identity) {
+                            continue;
+                        }
+                        displays.push(error.display);
+                        introduced_raw.push((error.file, error.diagnostic));
+                    }
+                    let fixed_physical: FxHashSet<_> = remaining
+                        .into_iter()
+                        .map(|id| {
+                            (
+                                self.vfs.file_of(id.file),
+                                id.declaration,
+                                id.code,
+                                id.message,
+                                id.ordinal,
+                            )
+                        })
+                        .collect();
+                    let introduced = if introduced_raw.is_empty() {
+                        Vec::new()
+                    } else {
+                        render(db, trial_vfs, &introduced_raw)
+                    };
+                    Ok(Outcome {
+                        tx,
+                        fixed: fixed_physical.len(),
+                        introduced,
+                        displays,
+                    })
+                })
+            },
+        )
+        .map_err(raised)?
     }
 
     // A physical source can have more than one compilation view. Validate
@@ -342,6 +420,7 @@ impl SemanticGate<'_> {
                     .entry((code, message.clone(), declaration.clone()))
                     .or_insert(0);
                 let (line, column) = lines.line_col(diagnostic.range.start().into());
+                let file_id = file.file_id(db);
                 errors.push(Error {
                     display: format!(
                         "{}:{}:{}: error[{code}]: {message}",
@@ -351,12 +430,14 @@ impl SemanticGate<'_> {
                     ),
                     fallback,
                     identity: Identity {
-                        file: file.file_id(db),
+                        file: file_id,
                         declaration,
                         code,
                         message,
                         ordinal: *ordinal,
                     },
+                    file: file_id,
+                    diagnostic,
                 });
                 *ordinal += 1;
             }
@@ -602,8 +683,17 @@ struct Identity {
     ordinal: usize,
 }
 
+struct Outcome {
+    tx: RefactoringTransaction,
+    fixed: usize,
+    introduced: Vec<serde_json::Value>,
+    displays: Vec<String>,
+}
+
 struct Error {
     identity: Identity,
     fallback: DeclarationId,
     display: String,
+    file: FileId,
+    diagnostic: Diagnostic,
 }

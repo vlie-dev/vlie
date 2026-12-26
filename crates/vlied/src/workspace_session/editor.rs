@@ -57,6 +57,7 @@ impl WorkspaceSession {
         let CommandSnapshot {
             mut db,
             vfs,
+            layout: _,
             unsaved,
             open_buffers: _,
             single_root,

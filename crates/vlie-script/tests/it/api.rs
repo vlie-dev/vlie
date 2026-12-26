@@ -170,6 +170,15 @@ impl Analysis for Full {
         };
         Some(files.iter().filter_map(record).collect())
     }
+
+    fn staged_snapshot(
+        &self,
+        base: &VlieDatabase,
+        changes: &[vlie_script::StagedChange],
+        cancellation: Arc<vlie_salsa::CallCancellation>,
+    ) -> Result<vlie_script::StagedSnapshot, vlie_script::OverlayError> {
+        crate::support::test_staged_snapshot(base, changes, cancellation)
+    }
 }
 
 fn fixture() -> TestDb {

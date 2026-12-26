@@ -33,7 +33,7 @@ pub(crate) mod tx;
 pub use semantic::SemanticGate;
 
 /// One primitive's complete answer and the name used in overlap errors.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 struct Primitive {
     name: String,
     transaction: RefactoringTransaction,
@@ -47,6 +47,9 @@ pub(crate) struct EditSet {
     next_pass: bool,
     format: rustc_hash::FxHashSet<FileId>,
     organize: rustc_hash::FxHashSet<FileId>,
+    /// Incremented after every staging call in `dry_run` / `commit` mode so
+    /// subsequent reads rebuild a per-call staged overlay snapshot.
+    pub(crate) staged_version: u64,
 }
 
 #[derive(Debug, ProvidesStaticType, NoSerialize, Allocative)]
@@ -91,7 +94,7 @@ impl EditsValue {
     ) -> starlark::Result<NoneType> {
         let transaction = self
             .run
-            .read(query)?
+            .read_base(query)?
             .map_err(|reason| refuse(format!("{name}: {reason}")))?;
         let cost = transaction
             .file_edits
@@ -116,6 +119,12 @@ impl EditsValue {
     }
 
     fn import(&self, file: &FileValue, name: &str, add: bool) -> starlark::Result<NoneType> {
+        if file.snapshot_version != 0 {
+            return Err(refuse(
+                "cannot apply ctx.edits to a file handle from a staged snapshot; read files \
+                 before staging with tx",
+            ));
+        }
         let operation = if add { "add_import" } else { "remove_import" };
         self.stage(format!("{operation}({})", file.path), |db| {
             let source = source(db, file.file)?;
@@ -156,6 +165,12 @@ impl EditsValue {
         text: &str,
     ) -> starlark::Result<NoneType> {
         let place = &location.0;
+        if place.snapshot_version() != 0 {
+            return Err(refuse(
+                "cannot apply ctx.edits using a location from a staged snapshot; read locations \
+                 before staging with tx or use tx text edits on original snapshot coordinates",
+            ));
+        }
         let name = operation.name();
         self.stage(format!("{name}({}:{})", place.path, place.line), |db| {
             let (id, location) = place
@@ -264,9 +279,18 @@ pub(crate) fn edit_methods(builder: &mut MethodsBuilder) {
         eval: &mut Evaluator<'v, '_, '_>,
     ) -> starlark::Result<NoneType> {
         this.run.enter("edits.rename", eval)?;
-        let label = match this.run.read(|db| declaration.key.target(&this.run, db))? {
+        if declaration.snapshot_version != 0 {
+            return Err(refuse(
+                "cannot rename a declaration from a staged snapshot with ctx.edits; read \
+                 declarations before staging with tx or use tx.rename_symbol",
+            ));
+        }
+        let label = match this
+            .run
+            .read_base(|db| declaration.key.target(&this.run, db))?
+        {
             Some(target) => target,
-            None => declaration.described()?.name.clone(),
+            None => declaration.described_base()?.name.clone(),
         };
         this.stage(format!("rename({label})"), |db| {
             rename_declaration(db, declaration, new_name)
@@ -281,6 +305,12 @@ pub(crate) fn edit_methods(builder: &mut MethodsBuilder) {
         eval: &mut Evaluator<'v, '_, '_>,
     ) -> starlark::Result<NoneType> {
         this.run.enter("edits.move_package", eval)?;
+        if file.snapshot_version != 0 {
+            return Err(refuse(
+                "cannot apply ctx.edits to a file handle from a staged snapshot; read files \
+                 before staging with tx",
+            ));
+        }
         this.stage(format!("move_package({})", file.path), |db| {
             let file = source(db, file.file)?;
             moved_files(
@@ -374,11 +404,95 @@ pub(crate) fn edit_methods(builder: &mut MethodsBuilder) {
 
 /// Merge the returned set and validate it before exposing any of it.
 pub(crate) fn finish(run: &Run) -> starlark::Result<(RefactoringTransaction, bool)> {
-    let set = std::mem::take(&mut *run.edits.lock());
+    let (primitives, format, organize, next_pass) = {
+        let mut edits = run.edits.lock();
+        (
+            std::mem::take(&mut edits.primitives),
+            std::mem::take(&mut edits.format),
+            std::mem::take(&mut edits.organize),
+            edits.next_pass,
+        )
+    };
     let tx = run
-        .read(|db| merge::merge(run, db, set.primitives, &set.format, &set.organize))?
+        .read_base(|db| {
+            merge::merge(
+                run,
+                db,
+                primitives,
+                &format,
+                &organize,
+                merge::MergeMode::Final,
+            )
+        })?
         .map_err(refuse)?;
-    Ok((tx, set.next_pass))
+    Ok((tx, next_pass))
+}
+
+/// Project the currently staged edits onto a list of [`crate::snapshot::StagedChange`]s
+/// against the base snapshot without consuming them.
+pub(crate) fn preview_changes(
+    run: &Run,
+    db: &VlieDatabase,
+) -> starlark::Result<Vec<crate::snapshot::StagedChange>> {
+    let (primitives, format, organize) = {
+        let edits = run.edits.lock();
+        (
+            edits.primitives.clone(),
+            edits.format.clone(),
+            edits.organize.clone(),
+        )
+    };
+    let tx = merge::merge(
+        run,
+        db,
+        primitives,
+        &format,
+        &organize,
+        merge::MergeMode::Preview,
+    )
+    .map_err(refuse)?;
+    let mut touched: rustc_hash::FxHashSet<FileId> = rustc_hash::FxHashSet::default();
+    touched.extend(tx.file_edits.iter().map(|edit| edit.file));
+    touched.extend(tx.moves.iter().map(|(file, _)| *file));
+    touched.extend(tx.deletes.iter().copied());
+    let mut touched: Vec<FileId> = touched.into_iter().collect();
+    touched.sort_unstable();
+    let mut changes = Vec::with_capacity(touched.len() + tx.creates.len());
+    for file in touched {
+        let source = db
+            .lookup_file(file)
+            .ok_or_else(|| refuse("the file is gone"))?;
+        let path = std::path::PathBuf::from(source.path(db).as_str());
+        if tx.deletes.contains(&file) {
+            changes.push(crate::snapshot::StagedChange::Delete(path));
+            continue;
+        }
+        let text: Arc<str> = tx
+            .file_edits
+            .iter()
+            .find(|edit| edit.file == file)
+            .map_or_else(
+                || source.content(db).clone(),
+                |edit| vlie_service::transaction::apply(source.content(db), &edit.edits).into(),
+            );
+        let new_path = tx
+            .moves
+            .iter()
+            .find(|(id, _)| *id == file)
+            .map_or_else(|| path.clone(), |(_, name)| path.with_file_name(name));
+        changes.push(crate::snapshot::StagedChange::Edit {
+            path,
+            new_path,
+            text,
+        });
+    }
+    for (path, text) in tx.creates {
+        changes.push(crate::snapshot::StagedChange::Create {
+            path: std::path::PathBuf::from(path),
+            text: Arc::from(text),
+        });
+    }
+    Ok(changes)
 }
 
 const fn param(name: &'static str, ty: &'static str, doc: &'static str) -> Param {

@@ -35,7 +35,11 @@ refuses dirty files unless `allow_dirty: true` is explicit. Read
 using the result. A successful rollback restores the edits. A conflict
 leaves disk files unchanged; heed any warning about an uncertain editor
 response. `restore_incomplete` means some edits may remain. Use
-`verify: "parse_ok"` (the default) for syntax verification.
+`verify: "parse_ok"` (the default) for syntax verification, or
+`verify: "no_new_errors"` to roll back on any introduced error-level
+diagnostic and inspect `tx.diagnostics_delta`. After staging edits,
+subsequent workspace reads and `tx.check` in the same script inspect the
+staged state without touching disk.
 
 Run a packaged transform with `name` and `args`, such as
 `replace-deprecated-call`. Preview it with `mode: "dry_run"`, then apply
