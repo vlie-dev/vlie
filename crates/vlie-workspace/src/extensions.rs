@@ -396,6 +396,21 @@ impl ConfigNames {
         Self { keywords }
     }
 
+    /// Configuration names of bundled manifests plus any project extensions
+    /// under `project_root/.vlie/extensions/`.
+    pub(crate) fn for_workspace(project_root: &Path) -> Self {
+        let mut names = Self::bundled();
+        let manifests = project_manifests(project_root, ExtensionTrust::Trusted);
+        for manifest in manifests.by_id.into_values() {
+            if let Some(plugin) = manifest.manifest.plugin {
+                for name in plugin.config {
+                    names.keywords.insert(name, plugin.config_import.clone());
+                }
+            }
+        }
+        names
+    }
+
     /// The names of the database's loaded extensions.
     pub fn of_db(db: &dyn Db) -> ConfigNames {
         let mut keywords = BTreeMap::new();

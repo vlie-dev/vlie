@@ -41,8 +41,9 @@ pub(super) fn start(
             dump_cst: false,
             stdin: false,
             no_sync,
+            base,
             ..
-        }) => (project_dir, !no_sync),
+        }) => (project_dir, !no_sync && base.is_none()),
         Some(Commands::Bench {
             scenario: vlie::cli::BenchScenario::Query { project_dir, .. },
         }) => (project_dir, false),

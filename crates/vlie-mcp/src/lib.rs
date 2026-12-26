@@ -94,6 +94,8 @@ pub struct EvalOptions {
     pub no_sync: bool,
     /// Whether to read saved files where an editor holds an unsaved buffer.
     pub disk: bool,
+    /// Optional Git ref to analyze through a read-only overlay without a worktree.
+    pub base: Option<String>,
     /// Whether to verify the result.
     pub verify: bool,
     /// Maximum serialized tool-result bytes, including truncation metadata.

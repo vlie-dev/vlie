@@ -366,6 +366,13 @@ The language is `java` or `kotlin`, and reports name the file `<stdin>`.
 Inside a workspace the snippet sees its sources and classpath; elsewhere
 it is checked alone against the detected JDK.
 
+`vlie check --base <REF>` (as well as `vlie eval --base <REF>`,
+`vlie run --base <REF>`, and MCP `vlie_eval` with `base`) analyzes a Git
+ref in a trusted repository through a read-only overlay without creating
+a worktree or mutating the working tree, editor overlays, or store
+entries, refusing refs whose build or extension configuration files
+differ from the working tree.
+
 `vlie check --dump-cst --file A.java` prints the file's syntax tree as
 JSON (node kinds and byte ranges) without running analysis.
 

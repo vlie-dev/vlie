@@ -17,6 +17,8 @@
 //! | The Git scope distinguishes staged and working-tree source changes and preserves HEAD bytes | pure data structure or algorithm | REQ-0734 | `git_scope::tests::working_tree_and_index_changes` |
 //! | A merge-base scope includes committed source changes and reports reasons for fallback | error path that no source file can reach | REQ-3222 | `git_scope::tests::fallbacks_and_merge_base` |
 //! | Configured Git filters cannot rewrite returned HEAD bytes | configuration, project-model or command-line parsing | REQ-0734 | `git_scope::tests::raw_head_and_git_failure` |
+//! | A read-only ref overlay shares unchanged working-tree texts, decodes ref blobs, and omits files absent at the ref | pure data structure or algorithm | REQ-6223 | `ref_overlay::tests::ref_overlay_shares_unchanged_texts_applies_blobs_and_omits_absent_files` |
+//! | A ref overlay refuses differing build files and names every differing path | error path that no source file can reach | REQ-6223 | `ref_overlay::tests::ref_overlay_refuses_differing_build_files_naming_all` |
 
 mod attach;
 mod bootstrap;
@@ -31,6 +33,7 @@ mod interner;
 mod kmp_metadata;
 mod layout;
 mod placement;
+mod ref_overlay;
 mod rules;
 mod scripts;
 
@@ -65,9 +68,13 @@ pub use interner::{
 };
 
 pub use freshness::{ArchiveStamp, BootstrapFingerprint, BootstrapSettings};
-pub use git_scope::{GitChange, GitChangeKind, GitChangeScope, GitFallback, GitScope};
+pub use git_scope::{GitChange, GitChangeKind, GitChangeScope, GitFallback, GitRefDelta, GitScope};
 pub use placement::{
     Discovery, add_text_file, discover_sources, place_arrivals, reconcile_membership,
+};
+pub use ref_overlay::{
+    RefOverlayReport, SharedWorkingFile, WorkingTreeSnapshot, bootstrap_ref_overlay,
+    bootstrap_ref_overlay_from_delta,
 };
 pub use rules::{
     CollectedRuleFiles, DiscoveredRuleFile, RefusedRuleFile, RuleOrigin, collect_rule_files,

@@ -260,6 +260,13 @@ pub struct WorkspaceScan {
     pub(crate) discovered: Vec<(PathBuf, FileLanguage, std::io::Result<vlie_vfs::DiskRead>)>,
     /// Optional pre-interned entries keyed by discovered file path.
     pub(crate) seeded: FxHashMap<PathBuf, SeededScanEntry>,
+    /// Optional shared-content handles keyed by discovered file path (used by
+    /// read-only ref overlays to share unchanged artifacts with the working tree).
+    pub(crate) shared_overrides: FxHashMap<PathBuf, vlie_salsa::SharedContent>,
+    /// Discovered paths populated from virtual ref blobs; interned by their own
+    /// path (canonicalizing only the parent) so a working-tree symlink cannot
+    /// alias them to its target.
+    pub(crate) virtual_paths: FxHashSet<PathBuf>,
     pub(crate) views: Vec<FileView>,
     pub(crate) path_versions: BTreeMap<PathBuf, TargetVersions>,
     /// The versions of a file no module overrides, compiled by the detected
@@ -437,7 +444,18 @@ pub(crate) fn discover_workspace_with_snapshot(
             ))
         })
         .collect();
-    discover_workspace_with_fingerprints(workspace_root, reader, &known, None)
+    discover_workspace_with_fingerprints(workspace_root, reader, &known, None, None)
+}
+
+/// Virtual file overrides for discovering a workspace at a Git ref without a
+/// physical worktree.
+pub(crate) struct VirtualRefOverlay<'a> {
+    /// Canonical-root-joined paths whose bytes come from Git blobs at the ref.
+    pub(crate) files: &'a FxHashMap<PathBuf, Vec<u8>>,
+    /// Canonical-root-joined paths absent at the ref.
+    pub(crate) removed: &'a FxHashSet<PathBuf>,
+    /// Optional disk-backed working-tree texts shared zero-copy for unchanged files.
+    pub(crate) working_tree: Option<&'a crate::ref_overlay::WorkingTreeSnapshot>,
 }
 
 /// Discover a workspace while reusing decoded fingerprints from unchanged
@@ -447,7 +465,29 @@ pub(crate) fn discover_workspace_with_seeds(
     reader: &vlie_vfs::DiskReader,
     seeds: &FxHashMap<PathBuf, crate::attach::FileSeed>,
 ) -> DiscoveredWorkspace {
-    discover_workspace_with_fingerprints(workspace_root, reader, &FxHashMap::default(), Some(seeds))
+    discover_workspace_with_fingerprints(
+        workspace_root,
+        reader,
+        &FxHashMap::default(),
+        Some(seeds),
+        None,
+    )
+}
+
+/// Discover a workspace as it appears at a Git ref overlay, without mutating
+/// the working tree.
+pub(crate) fn discover_workspace_with_ref_overlay(
+    workspace_root: &Path,
+    reader: &vlie_vfs::DiskReader,
+    overlay: &VirtualRefOverlay<'_>,
+) -> DiscoveredWorkspace {
+    discover_workspace_with_fingerprints(
+        workspace_root,
+        reader,
+        &FxHashMap::default(),
+        None,
+        Some(overlay),
+    )
 }
 
 /// Bootstrap `workspace_root` with no source file of its own, for text that is
@@ -471,6 +511,7 @@ pub fn bootstrap_without_sources<D: Db>(
         resolved,
         &FxHashMap::default(),
         None,
+        None,
     );
     let scan = discovered.read(&vfs.disk_reader(), || {});
     apply_workspace_scan(db, vfs, scan)
@@ -481,13 +522,15 @@ fn discover_workspace_with_fingerprints(
     reader: &vlie_vfs::DiskReader,
     known_snapshot: &FxHashMap<PathBuf, crate::layout::SourceFingerprint>,
     seeds: Option<&FxHashMap<PathBuf, crate::attach::FileSeed>>,
+    overlay: Option<&VirtualRefOverlay<'_>>,
 ) -> DiscoveredWorkspace {
     discover_modules(
         workspace_root,
         reader,
-        resolve_modules(workspace_root),
+        resolve_modules_with_overlay(workspace_root, overlay),
         known_snapshot,
         seeds,
+        overlay,
     )
 }
 
@@ -498,6 +541,7 @@ fn discover_modules(
     mut resolved: ResolvedModules,
     known_snapshot: &FxHashMap<PathBuf, crate::layout::SourceFingerprint>,
     seeds: Option<&FxHashMap<PathBuf, crate::attach::FileSeed>>,
+    overlay: Option<&VirtualRefOverlay<'_>>,
 ) -> DiscoveredWorkspace {
     let span = tracing::debug_span!(
         "discover_workspace",
@@ -537,6 +581,24 @@ fn discover_modules(
     let mut dedup_reader = reader.clone();
     dedup_reader.set_source_encodings(encodings.iter().cloned());
     let fingerprint_of = |path: &Path| {
+        if let Some(bytes) = overlay.and_then(|overlay| overlay.files.get(path)) {
+            return match dedup_reader.decode_bytes(path, bytes) {
+                vlie_vfs::DiskRead::Loaded {
+                    hash, undecodable, ..
+                } => crate::layout::SourceFingerprint::Loaded { hash, undecodable },
+                vlie_vfs::DiskRead::TooLarge => crate::layout::SourceFingerprint::TooLarge,
+            };
+        }
+        if let Some(shared) = overlay
+            .and_then(|overlay| overlay.working_tree)
+            .and_then(|wt| wt.get(path))
+            && shared.encoding == dedup_reader.encoding_for(path)
+        {
+            return crate::layout::SourceFingerprint::Loaded {
+                hash: shared.hash,
+                undecodable: shared.undecodable.clone(),
+            };
+        }
         if let Some(fp) = known_snapshot.get(path) {
             return fp.clone();
         }
@@ -664,7 +726,11 @@ fn discover_modules(
                 };
                 let mut logical = Vec::new();
                 for entry in entries {
-                    let canonical = std::fs::canonicalize(entry).unwrap_or_else(|_| entry.clone());
+                    let canonical = if overlay.is_some() {
+                        Vfs::canonical_path(entry)
+                    } else {
+                        std::fs::canonicalize(entry).unwrap_or_else(|_| entry.clone())
+                    };
                     logical.push(vlie_common::logical_path(&canonical));
                     order.push_root(
                         entry.clone(),
@@ -673,7 +739,9 @@ fn discover_modules(
                         true,
                         SourceFilter::default(),
                     );
-                    for (path, language) in walk_source_files(&canonical, &mut unread) {
+                    for (path, language) in
+                        walk_source_files_with_overlay(&canonical, &mut unread, overlay)
+                    {
                         if language != FileLanguage::Java || !seen.insert(path.clone()) {
                             continue;
                         }
@@ -697,10 +765,13 @@ fn discover_modules(
             }
         }
         for root in &module.roots {
-            let canonical = root
-                .path
-                .canonicalize()
-                .unwrap_or_else(|_| root.path.clone());
+            let canonical = if overlay.is_some() {
+                Vfs::canonical_path(&root.path)
+            } else {
+                root.path
+                    .canonicalize()
+                    .unwrap_or_else(|_| root.path.clone())
+            };
             order.push_root(
                 root.path.clone(),
                 canonical.clone(),
@@ -708,7 +779,8 @@ fn discover_modules(
                 false,
                 root.filter.clone(),
             );
-            for (path, language) in walk_source_files(&canonical, &mut unread) {
+            for (path, language) in walk_source_files_with_overlay(&canonical, &mut unread, overlay)
+            {
                 // A file the build's compiler skips belongs to no module of
                 // this root, so a later one, the catch-all at the last, takes
                 // it as a file outside the default build (REQ-9760).
@@ -878,7 +950,14 @@ fn discover_modules(
     // within the size limit, since no larger file is interned (REQ-1089).
     let files: Vec<_> = discovered
         .into_iter()
-        .filter(|(path, _)| reader.admits(path, trusted.contains(path)) && reader.fits(path))
+        .filter(|(path, _)| {
+            let fits = if let Some(bytes) = overlay.and_then(|overlay| overlay.files.get(path)) {
+                bytes.len() as u64 <= reader.max_file_size()
+            } else {
+                reader.fits(path)
+            };
+            reader.admits(path, trusted.contains(path)) && fits
+        })
         .collect();
     let trusted_roots = resolved
         .modules
@@ -905,6 +984,10 @@ fn discover_modules(
             source_roots,
             discovered: Vec::new(),
             seeded: FxHashMap::default(),
+            shared_overrides: FxHashMap::default(),
+            virtual_paths: overlay
+                .map(|overlay| overlay.files.keys().cloned().collect())
+                .unwrap_or_default(),
             views,
             path_versions,
             default_versions,
@@ -1052,6 +1135,8 @@ pub(crate) fn apply_workspace_scan_with_interner<D: Db>(
         source_roots,
         discovered,
         mut seeded,
+        mut shared_overrides,
+        virtual_paths,
         views,
         path_versions,
         default_versions,
@@ -1090,6 +1175,7 @@ pub(crate) fn apply_workspace_scan_with_interner<D: Db>(
     let mut file_ids: Vec<FileId> = Vec::with_capacity(discovered.len());
     let mut interned_by_id: FxHashMap<FileId, Arc<crate::interner::InternedFile>> =
         FxHashMap::default();
+    let mut shared_by_id: FxHashMap<FileId, vlie_salsa::SharedContent> = FxHashMap::default();
     let mut canonical_dirs: FxHashMap<PathBuf, PathBuf> = FxHashMap::default();
     let mut raw_to_id: FxHashMap<PathBuf, FileId> =
         FxHashMap::with_capacity_and_hasher(discovered.len(), Default::default());
@@ -1112,7 +1198,7 @@ pub(crate) fn apply_workspace_scan_with_interner<D: Db>(
         let seed_entry = seeded.remove(&path);
         let (preferred_id, known_canonical, mut entry) = match seed_entry {
             Some(seed) => (seed.preferred_id, seed.known_canonical, Some(seed.interned)),
-            None => (None, false, None),
+            None => (None, virtual_paths.contains(&path), None),
         };
         let read = match read {
             vlie_vfs::DiskRead::Loaded {
@@ -1154,11 +1240,16 @@ pub(crate) fn apply_workspace_scan_with_interner<D: Db>(
         } else {
             vfs.intern_file(&path, language)
         };
+        let shared_override = shared_overrides.remove(&path);
         raw_to_id.insert(path, file_id);
         vfs.install(file_id, read);
         let shared = entry
             .as_ref()
-            .map(crate::interner::InternedFile::shared_content);
+            .map(crate::interner::InternedFile::shared_content)
+            .or(shared_override);
+        if let Some(shared) = &shared {
+            shared_by_id.insert(file_id, shared.clone());
+        }
         intern_into_db_with_shared(db, vfs, file_id, shared);
         if let Some(entry) = entry {
             interned_by_id.insert(file_id, entry);
@@ -1184,7 +1275,8 @@ pub(crate) fn apply_workspace_scan_with_interner<D: Db>(
         let view = vfs.add_view(file);
         let shared = interned_by_id
             .get(&file)
-            .map(crate::interner::InternedFile::shared_content);
+            .map(crate::interner::InternedFile::shared_content)
+            .or_else(|| shared_by_id.get(&file).cloned());
         if intern_into_db_with_shared(db, vfs, view, shared) {
             file_ids.push(view);
             view_compilations.push((view, file_view.compilation));
@@ -2361,7 +2453,7 @@ fn synced_model(workspace_root: &Path) -> SyncedModel {
 #[cfg(test)]
 fn resolve_synced_modules(workspace_root: &Path) -> Option<Vec<ModuleRoots>> {
     let config = synced_model(workspace_root).config?;
-    synced_modules(workspace_root, &config)
+    synced_modules(workspace_root, &config, None)
 }
 
 /// Modules from an already-synced project model (`.vlie/project.json`,
@@ -2379,6 +2471,7 @@ fn resolve_synced_modules(workspace_root: &Path) -> Option<Vec<ModuleRoots>> {
 fn synced_modules(
     workspace_root: &Path,
     config: &vlie_project::ProjectConfig,
+    overlay: Option<&VirtualRefOverlay<'_>>,
 ) -> Option<Vec<ModuleRoots>> {
     let descriptor_root = workspace_root
         .canonicalize()
@@ -2673,9 +2766,12 @@ fn synced_modules(
                     let class_path = m.compilation_archives(config, c);
                     let mut own_options = own.is_some();
                     let modular = gradle
-                        && c.source_roots
-                            .iter()
-                            .any(|r| workspace_root.join(r).join("module-info.java").is_file());
+                        && c.source_roots.iter().any(|r| {
+                            overlay_file_exists(
+                                &workspace_root.join(r).join("module-info.java"),
+                                overlay,
+                            )
+                        });
                     if modular && javac.module_path.is_empty() {
                         javac.module_path = gradle_module_path(&class_path);
                         own_options |= !javac.module_path.is_empty();
@@ -2985,7 +3081,14 @@ fn build_descriptor(root: &Path) -> Option<PathBuf> {
 fn resolve_convention_modules(
     conventions: Option<&vlie_project::ConventionModel>,
     unsynced: bool,
+    overlay: Option<&VirtualRefOverlay<'_>>,
 ) -> Vec<ModuleRoots> {
+    const CONVENTION_SOURCE_DIRS: &[(&str, &str)] = &[
+        ("src/main/java", "main"),
+        ("src/main/kotlin", "main"),
+        ("src/test/java", "test"),
+        ("src/test/kotlin", "test"),
+    ];
     match conventions {
         Some(model) => model
             .modules
@@ -3004,7 +3107,7 @@ fn resolve_convention_modules(
                 // exercise the parser, not code meant to compile) gets
                 // indexed and analyzed as if it were real project source.
                 // Only roots with a detected language are real source.
-                let roots: Vec<ModuleRoot> = m
+                let mut roots: Vec<ModuleRoot> = m
                     .source_roots
                     .iter()
                     .filter(|r| r.language.is_some())
@@ -3013,6 +3116,25 @@ fn resolve_convention_modules(
                         ModuleRoot::new(r.path.clone(), Some(if test { "test" } else { "main" }))
                     })
                     .collect();
+                if let Some(overlay) = overlay {
+                    let mut existing: FxHashSet<PathBuf> = roots
+                        .iter()
+                        .map(|root| Vfs::canonical_path(&root.path))
+                        .collect();
+                    let module_canon = Vfs::canonical_path(&m.path);
+                    for &(dir, compilation) in CONVENTION_SOURCE_DIRS {
+                        let candidate_canon = module_canon.join(dir);
+                        if !existing.contains(&candidate_canon)
+                            && overlay
+                                .files
+                                .keys()
+                                .any(|path| path.starts_with(&candidate_canon))
+                        {
+                            existing.insert(candidate_canon);
+                            roots.push(ModuleRoot::new(m.path.join(dir), Some(compilation)));
+                        }
+                    }
+                }
                 if roots.is_empty() {
                     return None;
                 }
@@ -3099,6 +3221,22 @@ pub(crate) struct ResolvedModules {
 }
 
 pub(crate) fn resolve_modules(workspace_root: &Path) -> ResolvedModules {
+    resolve_modules_with_overlay(workspace_root, None)
+}
+
+fn overlay_file_exists(path: &Path, overlay: Option<&VirtualRefOverlay<'_>>) -> bool {
+    let Some(overlay) = overlay else {
+        return path.is_file();
+    };
+    let canonical = Vfs::canonical_path(path);
+    !overlay.removed.contains(&canonical)
+        && (overlay.files.contains_key(&canonical) || path.is_file())
+}
+
+fn resolve_modules_with_overlay(
+    workspace_root: &Path,
+    overlay: Option<&VirtualRefOverlay<'_>>,
+) -> ResolvedModules {
     let SyncedModel { config, warning } = synced_model(workspace_root);
     let unsynced = config.is_none();
     let workspace_descriptor = config.as_ref().map_or_else(
@@ -3118,10 +3256,14 @@ pub(crate) fn resolve_modules(workspace_root: &Path) -> ResolvedModules {
         conventions.as_ref(),
     );
     let mut modules = config
-        .and_then(|config| synced_modules(workspace_root, &config))
+        .and_then(|config| synced_modules(workspace_root, &config, overlay))
         .unwrap_or_default();
     let synced_root_count = modules.len();
-    modules.extend(resolve_convention_modules(conventions.as_ref(), unsynced));
+    modules.extend(resolve_convention_modules(
+        conventions.as_ref(),
+        unsynced,
+        overlay,
+    ));
     modules.push(ModuleRoots {
         classpath_incomplete: true,
         id: None,
@@ -3260,6 +3402,38 @@ pub(crate) fn walk_source_files(
         })
         .collect();
     span.record("file_count", files.len());
+    files
+}
+
+/// Like [`walk_source_files`], merging virtual ref-overlay additions and
+/// omitting paths absent at the ref when `overlay` is present.
+fn walk_source_files_with_overlay(
+    root: &Path,
+    unread: &mut Vec<PathBuf>,
+    overlay: Option<&VirtualRefOverlay<'_>>,
+) -> Vec<(PathBuf, FileLanguage)> {
+    let Some(overlay) = overlay else {
+        return walk_source_files(root, unread);
+    };
+    let mut files = if root.is_dir() {
+        walk_source_files(root, unread)
+    } else {
+        Vec::new()
+    };
+    files.retain(|(path, _)| !overlay.removed.contains(path));
+    let present: FxHashSet<PathBuf> = files.iter().map(|(path, _)| path.clone()).collect();
+    for path in overlay.files.keys() {
+        let Ok(relative) = path.strip_prefix(root) else {
+            continue;
+        };
+        if present.contains(path) || !crate::layout::walked_below(relative) {
+            continue;
+        }
+        if let Some(language) = crate::layout::walked_language(path) {
+            files.push((path.clone(), language));
+        }
+    }
+    files.sort_unstable_by(|left, right| left.0.cmp(&right.0));
     files
 }
 

@@ -325,6 +325,10 @@ fn tool_list() -> Value {
                     "type":"boolean","default":false,
                     "description":"Analyze saved files even when an editor has an unsaved buffer."
                 },
+                "base":{
+                    "type":"string",
+                    "description":"Analyze a Git ref through a read-only overlay without a worktree."
+                },
                 "mode":{"type":"string","enum":["read_only"],"default":"read_only"},
                 "verify":{"type":"boolean","default":false},
                 "max_output_bytes":{
@@ -369,6 +373,7 @@ fn tool_call(params: &Value, root: &Path, log: bool) -> Result<Action, RpcError>
                 | "args"
                 | "no_sync"
                 | "disk"
+                | "base"
                 | "mode"
                 | "verify"
                 | "max_output_bytes"
@@ -412,6 +417,12 @@ fn tool_call(params: &Value, root: &Path, log: bool) -> Result<Action, RpcError>
     let Some(disk) = flag("disk") else {
         return invalid_argument("disk must be a boolean");
     };
+    let Some(base) = text("base") else {
+        return invalid_argument("base must be a string");
+    };
+    if base.is_some() && disk {
+        return invalid_argument("base and disk cannot be used together");
+    }
     let max_steps = if let Some(value) = arguments.get("max_steps") {
         let Some(steps) = value.as_u64().filter(|steps| *steps > 0) else {
             return invalid_argument("max_steps must be a positive integer");
@@ -428,6 +439,7 @@ fn tool_call(params: &Value, root: &Path, log: bool) -> Result<Action, RpcError>
             args,
             no_sync,
             disk,
+            base,
             verify,
             max_output_bytes: limit,
             max_steps,

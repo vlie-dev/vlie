@@ -241,6 +241,26 @@ impl WorkspaceSession {
         self.probe = probe;
     }
 
+    /// Capture disk-backed texts from the retained workspace when it matches
+    /// `project_root`, so a read-only ref overlay can share unchanged files
+    /// without re-reading them from disk or touching editor overlays.
+    pub(crate) fn working_tree_snapshot(
+        &self,
+        project_root: &Path,
+    ) -> Option<vlie_workspace::WorkingTreeSnapshot> {
+        let loaded = self.loaded.as_ref()?;
+        let canonical = project_root
+            .canonicalize()
+            .unwrap_or_else(|_| project_root.to_path_buf());
+        if loaded.project_root != canonical {
+            return None;
+        }
+        Some(vlie_workspace::WorkingTreeSnapshot::from_workspace(
+            &loaded.db,
+            &loaded.vfs,
+        ))
+    }
+
     /// Run one read-only service query with the same disk freshness and
     /// analysis state as a check. The benchmark reports its result count.
     ///

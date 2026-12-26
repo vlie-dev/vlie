@@ -38,10 +38,10 @@ states:
 
 ## Status
 
-| Dimension            | Current state                                                                                                                                                                                                                                    |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Implementation state | **Implemented** — `Vfs`, encoding decoder, exclusions, `NativeWatcher`, `Debouncer`, `ChangePipeline`, `BackgroundScanner`, `vlie check --watch`, and LSP watched-file handling are live                                                         |
-| Owning crates        | `crates/vlie-vfs` (`src/{vfs,reader,validate,types,encoding,exclusion,registry,channel,debouncer,watcher,scanner,pipeline}.rs`), bridged by `vlie-salsa/src/vfs_bridge.rs` and `vlie-workspace/src/{changes,placement,delta,interner,attach}.rs` |
+| Dimension            | Current state                                                                                                                                                                                                                                                |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Implementation state | **Implemented** — `Vfs`, encoding decoder, exclusions, `NativeWatcher`, `Debouncer`, `ChangePipeline`, `BackgroundScanner`, `vlie check --watch`, and LSP watched-file handling are live                                                                     |
+| Owning crates        | `crates/vlie-vfs` (`src/{vfs,reader,validate,types,encoding,exclusion,registry,channel,debouncer,watcher,scanner,pipeline}.rs`), bridged by `vlie-salsa/src/vfs_bridge.rs` and `vlie-workspace/src/{changes,placement,delta,interner,attach,ref_overlay}.rs` |
 
 ## Scope
 
@@ -64,22 +64,22 @@ text, classpaths, or environments and add no Salsa reads.
 
 ## Boundary
 
-| Type                 | Purpose                                                                                                                    |
-| -------------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| `FileId`             | Opaque `u32`, stable within a session (`REQ-8253`)                                                                         |
-| `ContentHash`        | xxHash3-128 of decoded UTF-8 content                                                                                       |
-| `FileLanguage`       | `Java`, `Kotlin`, `KotlinScript`, `Groovy`, or `Unknown`                                                                   |
-| `Vfs`                | Maps canonical paths to `FileId`s (plus multi-compilation views via `add_view`), content, overlays, and per-root encodings |
-| `SourceRootRegistry` | Longest-prefix mapping from paths to `(SourceRootId, FileDurability)`                                                      |
-| `ChangePipeline`     | Dual-channel event router: immediate overlays, debounced/deduplicated/hash-validated disk batches                          |
-| `DiskSender`         | Bounded disk-event sender shared by the watcher and scanner; counts every event a full channel drops                       |
-| `OverlaySender`      | Unbounded overlay sender that wakes a pipeline waiting on disk events                                                      |
-| `ScanSnapshot`       | What the scanner checks the disk against: each known file's path, mtime, hash, undecodable record and overlay state        |
-| `DiskReader`         | Reads and decodes a file off the VFS writer, and says which paths the size limit, exclusions and trusted roots admit       |
-| `read_bytes`         | A file's bytes, undecoded and unlimited, for code above the VFS that compares files or reads Git's settings                |
-| `DiskValidation`     | What `Vfs::validate_disk_events` makes of a batch of raw disk events: the `ValidatedChange`s and the deduplicated count    |
-| `DiskStage`          | What the disk held for a batch of raw disk events, read with a `DiskReader` off the VFS writer and applied without a read  |
-| `OverlayEdit`        | An editor's overlay change, `Set` or `Clear`, which `OverlaySender` carries to the pipeline that owns the `Vfs`            |
+| Type                 | Purpose                                                                                                                                                              |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `FileId`             | Opaque `u32`, stable within a session (`REQ-8253`)                                                                                                                   |
+| `ContentHash`        | xxHash3-128 of decoded UTF-8 content                                                                                                                                 |
+| `FileLanguage`       | `Java`, `Kotlin`, `KotlinScript`, `Groovy`, or `Unknown`                                                                                                             |
+| `Vfs`                | Maps canonical paths to `FileId`s (plus multi-compilation views via `add_view`), content, overlays, and per-root encodings                                           |
+| `SourceRootRegistry` | Longest-prefix mapping from paths to `(SourceRootId, FileDurability)`                                                                                                |
+| `ChangePipeline`     | Dual-channel event router: immediate overlays, debounced/deduplicated/hash-validated disk batches                                                                    |
+| `DiskSender`         | Bounded disk-event sender shared by the watcher and scanner; counts every event a full channel drops                                                                 |
+| `OverlaySender`      | Unbounded overlay sender that wakes a pipeline waiting on disk events                                                                                                |
+| `ScanSnapshot`       | What the scanner checks the disk against: each known file's path, mtime, hash, undecodable record and overlay state                                                  |
+| `DiskReader`         | Reads and decodes a file off the VFS writer (or decodes raw blob bytes with `decode_bytes`), and says which paths the size limit, exclusions and trusted roots admit |
+| `read_bytes`         | A file's bytes, undecoded and unlimited, for code above the VFS that compares files or reads Git's settings                                                          |
+| `DiskValidation`     | What `Vfs::validate_disk_events` makes of a batch of raw disk events: the `ValidatedChange`s and the deduplicated count                                              |
+| `DiskStage`          | What the disk held for a batch of raw disk events, read with a `DiskReader` off the VFS writer and applied without a read                                            |
+| `OverlayEdit`        | An editor's overlay change, `Set` or `Clear`, which `OverlaySender` carries to the pipeline that owns the `Vfs`                                                      |
 
 `vlie-vfs` depends only on `vlie-common` (never `vlie-salsa`). The Salsa
 bridge in `crates/vlie-salsa/src/vfs_bridge.rs` applies batches via:
@@ -757,6 +757,51 @@ disk-only `SiblingBase` (which excludes open editor overlays):
   root and reads only the modified files. Otherwise discovery runs with
   the unchanged seeds so unchanged files still skip disk reads while
   delta files are read and interned.
+
+### Read-only Git ref overlay
+
+`vlie_workspace::bootstrap_ref_overlay`
+(`vlie-workspace/src/ref_overlay.rs`) loads a second, read-only `Vfs`
+and Salsa `Db` view representing a trusted workspace at a Git ref
+without creating a physical worktree or mutating the working tree
+(`REQ-6223`):
+
+- `GitScope::ref_delta` (`vlie-workspace/src/git_scope.rs`) resolves the
+  ref to a commit (`git rev-parse --verify --quiet <ref>^{commit}`),
+  compares it against the working tree (`git diff --no-abbrev --raw -z`,
+  `git ls-files --others --exclude-standard --full-name -z`, and
+  `git ls-files --others --ignored --exclude-standard --full-name -z`),
+  refuses any ref whose build or configuration inputs (`.vlie.toml`,
+  `.vlie/project.json`, `is_build_delta_path`, inputs named by
+  `vlie_project::referenced_build_inputs`, `.vlie/extensions/**`, and
+  extension configuration files such as `lombok.config` and their
+  imports) differ from the working tree with
+  `GitFallback::BuildFilesChanged` naming every differing path in sorted
+  order, and reads the ref's raw blobs for differing or
+  working-tree-deleted `.java`, `.kt`, and `.kts` files in one
+  `git cat-file --batch` call.
+- `WorkingTreeSnapshot::from_workspace` captures disk-backed `Arc<str>`
+  texts and `SharedContent` handles from an already-loaded working-tree
+  workspace while excluding files with active editor overlays and files
+  that `vlie_vfs::scan_known_files` reports as stale on disk.
+- Unchanged files share their decoded `Arc<str>` (and `SharedContent`
+  handle when present) with the working tree without re-reading disk;
+  files changed at the ref or deleted in the working tree decode the
+  ref's raw blob bytes through `DiskReader::decode_bytes` using the
+  deepest source root's encoding and VFS size limit and are interned by
+  their own path (canonicalizing only the parent directory so a
+  working-tree symlink cannot alias a regular file from the ref); files
+  absent at the ref (added, untracked, or Git-ignored `.java`, `.kt`,
+  and `.kts` files in the working tree) are omitted from discovery and
+  indexing.
+- Module resolution synthesizes convention source roots
+  (`src/main/java`, `src/main/kotlin`, `src/test/java`,
+  `src/test/kotlin`) that exist only at the ref and evaluates Gradle
+  `module-info.java` presence through the overlay.
+- Callers analyzing a ref overlay (`vlie check --base <ref>`,
+  `vlie eval --base <ref>`, `vlie run --base <ref>`, and MCP `vlie_eval`
+  with `base`) never mutate the working tree, retained session state,
+  editor overlays, or the persistent store's path-sensitive tables.
 
 ## Failure paths
 

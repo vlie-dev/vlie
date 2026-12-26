@@ -48,7 +48,7 @@ pub(super) fn start(call: &Call, host: &DaemonHost) -> io::Result<Option<Running
     }
     // External builds still need a worker process so signals reach the entire
     // build process group, as for a check.
-    if !target.no_sync && super::host::needs_worker_for_sync(&root) {
+    if !target.no_sync && target.base.is_none() && super::host::needs_worker_for_sync(&root) {
         return Ok(None);
     }
     let (stdout, writer) = pipes::output()?;
@@ -66,6 +66,7 @@ pub(super) fn start(call: &Call, host: &DaemonHost) -> io::Result<Option<Running
     let quiet = cli.quiet;
     let format = cli.format;
     let no_sync = target.no_sync;
+    let base = target.base;
     let stop = Arc::new(AtomicBool::new(false));
     let cancelled = stop.clone();
     let scheduler = host.scheduler.clone();
@@ -120,6 +121,7 @@ pub(super) fn start(call: &Call, host: &DaemonHost) -> io::Result<Option<Running
                             let code = script_cli::evaluate_workspace(
                                 &root,
                                 no_sync,
+                                base.as_deref(),
                                 &script,
                                 &arguments,
                                 script_cli::Options {

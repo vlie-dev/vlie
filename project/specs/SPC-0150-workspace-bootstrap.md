@@ -472,6 +472,9 @@ staged readers also return a fallback when a build or project
 configuration input has changed since HEAD, using the same build-input
 classification as the worktree delta. The caller can use these reasons
 to select the whole workspace (`REQ-0734`, `REQ-3222`, `REQ-8854`).
+`GitScope::ref_delta` and `bootstrap_ref_overlay` (`ref_overlay.rs`)
+extend this reader to load a second, read-only `Vfs` and Salsa `Db` view
+at a resolved Git ref without a worktree (`SPC-0140`, `REQ-6223`).
 
 ### Repository group identity
 

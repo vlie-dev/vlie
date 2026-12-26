@@ -325,7 +325,7 @@ pub(crate) fn walked_language(path: &Path) -> Option<FileLanguage> {
 /// Whether the walk descends to a file at `relative` below its root: no
 /// directory on the way is a non-source directory of a `src/main` or
 /// `src/test` strictly inside the root, such as `src/main/resources`.
-fn walked_below(relative: &Path) -> bool {
+pub(crate) fn walked_below(relative: &Path) -> bool {
     let dirs: Vec<&std::ffi::OsStr> = relative.parent().into_iter().flat_map(Path::iter).collect();
     // The walk filters a directory at depth three or more, whose parent and
     // grandparent then lie inside the root.

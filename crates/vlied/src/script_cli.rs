@@ -39,7 +39,14 @@ pub(crate) fn run(
 ) -> i32 {
     let root = resolve_dir(target.root);
     match prepare_run(name, &root, Path::new(".")) {
-        Ok(script) => evaluate(&root, target.no_sync, &script, args, options),
+        Ok(script) => evaluate(
+            &root,
+            target.no_sync,
+            target.base.as_deref(),
+            &script,
+            args,
+            options,
+        ),
         Err(code) => code,
     }
 }
@@ -48,7 +55,14 @@ pub(crate) fn run(
 pub(crate) fn eval(code: &str, target: Target, options: Options<'_>) -> i32 {
     let root = resolve_dir(target.root);
     match prepare_eval(code, &root) {
-        Ok(script) => evaluate(&root, target.no_sync, &script, &[], options),
+        Ok(script) => evaluate(
+            &root,
+            target.no_sync,
+            target.base.as_deref(),
+            &script,
+            &[],
+            options,
+        ),
         Err(code) => code,
     }
 }
@@ -110,6 +124,7 @@ fn script_file(root: &Path, path: &Path, directory: &Path) -> Result<Script, i32
 fn evaluate(
     root: &Path,
     no_sync: bool,
+    base: Option<&str>,
     script: &Script,
     args: &[(String, String)],
     options: Options<'_>,
@@ -118,7 +133,7 @@ fn evaluate(
     if let Some(code) = explore(root, script, args, &never) {
         return code;
     }
-    evaluate_workspace(root, no_sync, script, args, options, &never)
+    evaluate_workspace(root, no_sync, base, script, args, options, &never)
 }
 
 /// Run script exploration without a semantic workspace. A script needing a
@@ -144,6 +159,7 @@ pub(crate) fn explore(
 pub(crate) fn evaluate_workspace(
     root: &Path,
     no_sync: bool,
+    base: Option<&str>,
     script: &Script,
     args: &[(String, String)],
     options: Options<'_>,
@@ -151,14 +167,20 @@ pub(crate) fn evaluate_workspace(
 ) -> i32 {
     if let Err(e) = ensure_model_current(
         root,
-        no_sync,
+        no_sync || base.is_some(),
         options.quiet,
         options.format,
         Some(cancelled),
     ) {
         return report_sync_failure(&e);
     }
-    let workspace = match ScriptWorkspace::open(root, options.config, &[], cancelled, warn) {
+    let workspace = match base {
+        Some(reference) => {
+            ScriptWorkspace::open_base(root, options.config, reference, cancelled, warn)
+        }
+        None => ScriptWorkspace::open(root, options.config, &[], cancelled, warn),
+    };
+    let workspace = match workspace {
         Ok(workspace) => workspace,
         Err(e) => return report_failure(crate::project_cli::format_error_chain(&e)),
     };
