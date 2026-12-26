@@ -1292,15 +1292,16 @@ can.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-26
 - verification: behavioural
 - tests: [crates/vlie-ext-abi/src/version.rs,
+  crates/vlie-ext-abi/tests/it/wit.rs,
   crates/vlie-starlark/src/tests.rs,
   tests/diagnostics/java/06-resolution/UnresolvedMethod_lombok_legacy_api_method_builders_negative.java]
 
-Vlie MUST run a pack built for major version N of the extension
-interface's semantic version on every release whose interface has major
-version N.
+Vlie MUST run a pack built for version N.M of the extension interface's
+semantic version on every release whose interface has major version N
+and minor version M or later.
 
 A pack is built and released apart from Vlie, so a server upgrade that
 breaks the packs a project uses would force every library maintainer to

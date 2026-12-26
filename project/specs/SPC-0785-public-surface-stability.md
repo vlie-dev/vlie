@@ -21,10 +21,10 @@ states:
 
 ## Status
 
-| Field          | Value                                                                                                                                                  |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| State          | **Live** as a rule set that contributors apply to every change of a public surface. The guards named under Behaviour verify parts of it.               |
-| Owning modules | Policy only. The surfaces are owned by `SPC-0230`, `SPC-0750`, `SPC-0760`, `SPC-0770`, `SPC-0330`, `SPC-0260`, `SPC-0268`, `SPC-0880`, and `SPC-0780`. |
+| Field          | Value                                                                                                                                                              |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| State          | **Live** as a rule set that contributors apply to every change of a public surface. The guards named under Behaviour verify parts of it.                           |
+| Owning modules | Policy only. The surfaces are owned by `SPC-0230`, `SPC-0750`, `SPC-0760`, `SPC-0770`, `SPC-0330`, `SPC-0333`, `SPC-0260`, `SPC-0268`, `SPC-0880`, and `SPC-0780`. |
 
 ## Scope
 
@@ -52,6 +52,7 @@ column states what the surface offers today.
 | Subcommands, flags, exit codes   | Same obligation as `.vlie.toml` keys.                                                                                                                                         | `REQ-0802`             | `SPC-0750`                         | Defined in `SPC-0750`.                                                                                                                                                                               |
 | JSON, SARIF, agent schemas       | Same obligation as the command surface.                                                                                                                                       | `REQ-0803`, `REQ-8860` | `SPC-0760`                         | Field-key snapshot tests guard the keys.                                                                                                                                                             |
 | Starlark API                     | The API stays SemVer-versioned and an extension names the version it needs. A change that adds a new major version keeps the previous major version loading.                  | `REQ-0804`             | `SPC-0330`                         | The manifest `extension.api` range must match either API 2.0.0 or 1.5.0. The script API has its own version, 0.1.0, and marks each call stable or experimental.                                      |
+| WebAssembly extension binding    | The `vlie:ext` WIT package stays SemVer-versioned. A release accepts a pack of its major version whose minor version is not newer than its own.                               | `REQ-1432`             | `SPC-0333`                         | `vlie:ext@2.0.0` in `wit/vlie-ext.wit`. No host loads a pack.                                                                                                                                        |
 | LSP custom requests and commands | Every observable custom surface change raises the Vlie client protocol; replacements overlap for one protocol version.                                                        | `REQ-0805`             | `SPC-0260`, `SPC-0268`, `SPC-0880` | The server advertises protocol 4 and feature lists under `experimental.vlie`; `tools/check-editor-protocol.py` checks wire declarations, argument mappings, and payload encoders and decoders in CI. |
 
 ### Release classification

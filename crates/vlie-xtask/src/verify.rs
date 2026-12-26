@@ -413,6 +413,10 @@ impl ChangeScope {
             if path.starts_with("skills/") && graph.all_packages.contains("vlie-script") {
                 changed_crates.insert("vlie-script".to_owned());
             }
+            // `vlie-ext-abi` checks the WIT binding against its model.
+            if path.starts_with("wit/") && graph.all_packages.contains("vlie-ext-abi") {
+                changed_crates.insert("vlie-ext-abi".to_owned());
+            }
             if let Some(krate) = graph.crate_for_path(path) {
                 changed_crates.insert(krate.to_owned());
             }
@@ -1217,6 +1221,11 @@ mod tests {
                     dependencies: vec![],
                 },
                 MetaPackage {
+                    name: "vlie-ext-abi".into(),
+                    manifest_path: root.join("crates/vlie-ext-abi/Cargo.toml"),
+                    dependencies: vec![],
+                },
+                MetaPackage {
                     name: "vlie-common".into(),
                     manifest_path: root.join("crates/vlie-common/Cargo.toml"),
                     dependencies: vec![],
@@ -1362,6 +1371,16 @@ mod tests {
             assert!(!scope.run_all_crates);
             assert!(scope.diagnostic_runs(Tier::Commit).is_empty());
         }
+    }
+
+    #[test]
+    fn maps_a_wit_edit_to_the_extension_data_model() {
+        let graph = sample_graph();
+        let scope = ChangeScope::classify(&graph, vec!["wit/vlie-ext.wit".to_owned()], true);
+        assert_eq!(
+            scope.changed_crates,
+            BTreeSet::from(["vlie-ext-abi".to_owned()])
+        );
     }
 
     #[test]

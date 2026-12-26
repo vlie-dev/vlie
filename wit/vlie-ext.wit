@@ -1,0 +1,526 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+/// The WebAssembly binding of Vlie's extension interface (SPC-0333).
+///
+/// The records and variants of `types` mirror the `vlie-ext-abi` Rust model
+/// one to one, and a test fails when they differ.
+package vlie:ext@2.0.0;
+
+/// The data model extensions read and return.
+///
+/// WIT has no recursive types, so a type, an annotation value, and a member of
+/// a nested class are ids into the `arena` that travels with the message
+/// holding them. An arena entry names only entries before it.
+interface types {
+    /// An index into `arena.types`.
+    type type-id = u32;
+    /// An index into `arena.values`.
+    type value-id = u32;
+    /// An index into `arena.members`.
+    type member-id = u32;
+
+    /// The entries one message's ids name.
+    record arena {
+        types: list<%type>,
+        values: list<annotation-value>,
+        members: list<member>,
+    }
+
+    /// What kind of type a class declaration is.
+    enum class-kind {
+        class,
+        %interface,
+        %enum,
+        %record,
+        annotation,
+        object,
+        companion-object,
+        value-class,
+        fun-interface,
+        type-alias,
+        file-facade,
+    }
+
+    /// A declaration's access level.
+    enum access {
+        public,
+        protected,
+        %package,
+        internal,
+        private,
+    }
+
+    /// Declaration inheritance modality.
+    enum modality {
+        final,
+        open,
+        abstract,
+        sealed,
+    }
+
+    /// Kotlin function type family.
+    enum function-kind {
+        function,
+        reflective,
+    }
+
+    /// Whether a type admits `null`, as the source's annotations say.
+    enum nullness {
+        unknown,
+        nullable,
+        not-null,
+    }
+
+    /// The bound of a wildcard type argument.
+    enum wildcard-bound {
+        extends,
+        super,
+    }
+
+    /// A class or type variable, by the name the source writes.
+    record class-type {
+        name: string,
+        args: list<type-id>,
+        nullable: nullness,
+    }
+
+    record array-type {
+        element: type-id,
+        nullable: nullness,
+    }
+
+    record wildcard-type {
+        bound: option<tuple<wildcard-bound, type-id>>,
+    }
+
+    /// Kotlin function type.
+    record function-type {
+        receiver: option<type-id>,
+        params: list<type-id>,
+        ret: type-id,
+        suspend: bool,
+        kind: function-kind,
+        nullable: nullness,
+    }
+
+    /// A type as the source writes it.
+    variant %type {
+        class(class-type),
+        /// A primitive type or `void`, by its keyword.
+        primitive(string),
+        array(array-type),
+        wildcard(wildcard-type),
+        /// A type parameter's bound `A & B`.
+        intersection(list<type-id>),
+        function(function-type),
+        /// A type the API has no form for; an extension can only hand it back.
+        other,
+    }
+
+    /// An annotation's element value.
+    variant annotation-value {
+        %bool(bool),
+        str(string),
+        /// An enum constant's simple name.
+        enum-constant(string),
+        /// A class literal, as the class type it names.
+        class(type-id),
+        /// An array initializer's elements in order.
+        %list(list<value-id>),
+        /// An annotation written as the value.
+        annotation(annotation-decl),
+        /// Any other expression.
+        other,
+    }
+
+    /// An annotation written on a declaration.
+    record annotation-decl {
+        name: string,
+        qualified-name: option<string>,
+        values: list<tuple<string, value-id>>,
+    }
+
+    record type-param-decl {
+        name: string,
+        bounds: list<type-id>,
+    }
+
+    record field-decl {
+        /// Its index among the class's members, which a fact names it by.
+        slot: u32,
+        name: string,
+        ty: type-id,
+        access: access,
+        modifiers: list<string>,
+        annotations: list<annotation-decl>,
+        has-initializer: bool,
+    }
+
+    /// A parameter or record component.
+    record param-decl {
+        name: string,
+        ty: type-id,
+        annotations: list<annotation-decl>,
+    }
+
+    record constructor-decl {
+        slot: u32,
+        params: list<param-decl>,
+        access: access,
+        annotations: list<annotation-decl>,
+        type-params: list<type-param-decl>,
+        throws: list<type-id>,
+    }
+
+    record method-decl {
+        modality: modality,
+        receiver: option<type-id>,
+        slot: u32,
+        name: string,
+        params: list<param-decl>,
+        /// The written return type, or `none` if Kotlin leaves it inferred.
+        returns: option<type-id>,
+        access: access,
+        modifiers: list<string>,
+        annotations: list<annotation-decl>,
+        type-params: list<type-param-decl>,
+        throws: list<type-id>,
+    }
+
+    /// A top-level Kotlin function.
+    record function-decl {
+        %package: string,
+        name: string,
+        params: list<param-decl>,
+        returns: option<type-id>,
+        receiver: option<type-id>,
+        access: access,
+        modifiers: list<string>,
+        annotations: list<annotation-decl>,
+        type-params: list<type-param-decl>,
+    }
+
+    record enum-constant-decl {
+        slot: u32,
+        name: string,
+        annotations: list<annotation-decl>,
+    }
+
+    record type-alias-decl {
+        %package: string,
+        name: string,
+        access: access,
+        modifiers: list<string>,
+        annotations: list<annotation-decl>,
+        type-params: list<type-param-decl>,
+        aliased: type-id,
+    }
+
+    /// Any one declaration.
+    variant declaration {
+        class(class-decl),
+        method(method-decl),
+        %constructor(constructor-decl),
+        field(field-decl),
+        property(property-decl),
+        function(function-decl),
+        enum-constant(enum-constant-decl),
+        type-alias(type-alias-decl),
+    }
+
+    /// A Kotlin property declared in source.
+    record property-decl {
+        slot: u32,
+        name: string,
+        ty: option<type-id>,
+        receiver: option<type-id>,
+        access: access,
+        modality: modality,
+        modifiers: list<string>,
+        annotations: list<annotation-decl>,
+        is-var: bool,
+        has-initializer: bool,
+    }
+
+    /// A property supplied by an extension.
+    record property-out {
+        name: string,
+        ty: type-id,
+        receiver: option<type-id>,
+        access: access,
+        modality: modality,
+        modifiers: list<string>,
+        annotations: list<annotation-decl>,
+        is-var: bool,
+    }
+
+    /// A type nested in the class.
+    record nested-decl {
+        slot: u32,
+        name: string,
+        kind: class-kind,
+    }
+
+    /// A configuration file on the class's directory path.
+    record config-file {
+        dir: string,
+        text: string,
+        imports: list<imported-config>,
+    }
+
+    /// A configuration file an import line names.
+    record imported-config {
+        path: string,
+        text: string,
+    }
+
+    record import-decl {
+        path: string,
+        is-static: bool,
+        star: bool,
+    }
+
+    /// One class as its file declares it.
+    record class-decl {
+        modality: modality,
+        properties: list<property-decl>,
+        name: string,
+        kind: class-kind,
+        access: access,
+        modifiers: list<string>,
+        annotations: list<annotation-decl>,
+        type-params: list<type-param-decl>,
+        fields: list<field-decl>,
+        record-components: list<param-decl>,
+        constructors: list<constructor-decl>,
+        methods: list<method-decl>,
+        nested: list<nested-decl>,
+        enclosing: list<string>,
+        %package: string,
+        imports: list<import-decl>,
+        superclass: option<type-id>,
+        interfaces: list<type-id>,
+        config: list<config-file>,
+    }
+
+    /// A parameter of a member an extension adds.
+    record param-out {
+        name: string,
+        ty: type-id,
+        annotations: list<annotation-decl>,
+    }
+
+    record method-out {
+        name: string,
+        returns: type-id,
+        params: list<param-out>,
+        access: access,
+        is-static: bool,
+        is-final: bool,
+        is-abstract: bool,
+        type-params: list<type-param-decl>,
+        annotations: list<annotation-decl>,
+        cause: option<string>,
+    }
+
+    record constructor-out {
+        params: list<param-out>,
+        access: access,
+        annotations: list<annotation-decl>,
+        cause: option<string>,
+        assigns: option<list<string>>,
+        origin: option<string>,
+    }
+
+    record field-out {
+        name: string,
+        ty: type-id,
+        access: access,
+        is-static: bool,
+        is-final: bool,
+        annotations: list<annotation-decl>,
+        cause: option<string>,
+        constant: option<field-constant>,
+    }
+
+    /// The constant value of a field an extension adds.
+    variant field-constant {
+        boolean(bool),
+        byte(s8),
+        short(s16),
+        %char(u16),
+        int(s32),
+        long(s64),
+        float(f32),
+        double(f64),
+        %string(string),
+    }
+
+    /// The kinds of nested type an extension may add.
+    enum nested-kind {
+        class,
+        %interface,
+        %enum,
+    }
+
+    record nested-class-out {
+        name: string,
+        kind: nested-kind,
+        members: list<member-id>,
+        access: access,
+        is-static: bool,
+        is-final: bool,
+        is-abstract: bool,
+        type-params: list<type-param-decl>,
+        superclass: option<type-id>,
+        interfaces: list<type-id>,
+        annotations: list<annotation-decl>,
+        cause: option<string>,
+    }
+
+    record enum-constant-out {
+        name: string,
+        cause: option<string>,
+    }
+
+    /// A member an extension adds.
+    variant member {
+        property(property-out),
+        method(method-out),
+        %constructor(constructor-out),
+        field(field-out),
+        nested-class(nested-class-out),
+        enum-constant(enum-constant-out),
+    }
+
+    record synthesize-object-fact {
+        name: string,
+        members: list<member>,
+    }
+
+    record modify-fact {
+        slot: option<u32>,
+        modality: option<modality>,
+        access: option<access>,
+        is-static: option<bool>,
+        is-final: option<bool>,
+        ty: option<type-id>,
+        annotations: list<annotation-decl>,
+    }
+
+    record sneaky-throws-fact {
+        slot: u32,
+        types: list<type-id>,
+    }
+
+    record extension-methods-fact {
+        types: list<type-id>,
+        suppress-base-methods: bool,
+    }
+
+    record delegate-fact {
+        field: string,
+        types: list<type-id>,
+        excludes: list<type-id>,
+    }
+
+    record report-fact {
+        message: string,
+        cause: option<string>,
+        error: bool,
+        slot: option<u32>,
+        annotation: option<string>,
+    }
+
+    record report-uses-fact {
+        name: string,
+        message: string,
+        error: bool,
+    }
+
+    /// A fact an extension states about a class, besides its members.
+    variant fact {
+        add-supertype(type-id),
+        synthesize-companion(list<member>),
+        synthesize-object(synthesize-object-fact),
+        synthesize-top-level(member),
+        modify(modify-fact),
+        sneaky-throws(sneaky-throws-fact),
+        extension-methods(extension-methods-fact),
+        delegate(delegate-fact),
+        report(report-fact),
+        report-uses(report-uses-fact),
+    }
+
+    /// What one call of an extension gives a class.
+    record plugin-output {
+        members: list<member>,
+        facts: list<fact>,
+    }
+
+    /// Whether a local whose type an extension names as inferred is final.
+    enum local-kind {
+        final,
+        mutable,
+    }
+
+    /// An opaque id of a syntax node, valid during the call that received it.
+    type node-id = u32;
+
+    /// The coordinates of a library the project depends on.
+    record dependency {
+        group: string,
+        artifact: string,
+        version: string,
+    }
+}
+
+/// Read-only facts an extension asks the host for. Every function returns
+/// `none` when the host can't answer.
+interface semantic {
+    use types.{annotation-decl, arena, dependency, node-id, type-id};
+
+    /// One type and the arena its ids name.
+    record type-answer {
+        arena: arena,
+        root: type-id,
+    }
+
+    /// Several types and the arena their ids name.
+    record types-answer {
+        arena: arena,
+        roots: list<type-id>,
+    }
+
+    /// Annotations and the arena their values name.
+    record annotations-answer {
+        arena: arena,
+        annotations: list<annotation-decl>,
+    }
+
+    /// The qualified name of the declaration a reference names.
+    resolve: func(reference: node-id) -> option<string>;
+
+    /// The qualified name of the declaration a dotted path names.
+    resolve-path: func(path: string) -> option<string>;
+
+    /// The type of an expression.
+    type-of: func(expression: node-id) -> option<type-answer>;
+
+    /// The annotations on a declaration, with their element values.
+    annotations: func(declaration: node-id) -> option<annotations-answer>;
+
+    /// The direct supertypes of the type at `root` in `arena`.
+    supertypes: func(arena: arena, root: type-id) -> option<types-answer>;
+
+    /// The project's resolved dependencies.
+    dependencies: func() -> option<list<dependency>>;
+}
+
+/// The world a pack is built against. The issues that call into a pack add
+/// its exports.
+world pack {
+    import types;
+    import semantic;
+}
