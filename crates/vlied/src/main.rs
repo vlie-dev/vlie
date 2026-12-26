@@ -917,6 +917,7 @@ fn run_command(
                 config: config.as_deref(),
                 quiet,
                 format,
+                transform: None,
             },
         ),
         Some(Commands::Run {
