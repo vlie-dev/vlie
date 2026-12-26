@@ -63,6 +63,7 @@ states:
     REQ-1499,
     REQ-1509,
     REQ-6219,
+    REQ-0653,
     REQ-0663,
     REQ-0665,
     REQ-0666,
@@ -99,26 +100,27 @@ states:
 
 Java processor plugins (API `2.0.0`), the bundled Lombok extension,
 manifest validation, and live configuration watching operate across
-`vlie check` and `vlie lsp`. Read-only scripts (script API `0.1.0`) run
-from `vlie run`, `vlie eval`, and MCP's `vlie_eval`. A `vlie_eval` run
-reads the unsaved buffers of an attached editor in place of the saved
-files (`SPC-0750`), while `run` and `eval` read the saved files.
+`vlie check` and `vlie lsp`. Read-only scripts and transforms (script
+API `0.1.0`) run from `vlie run`, `vlie eval`, and MCP's `vlie_eval`. A
+`vlie_eval` run reads the unsaved buffers of an attached editor in place
+of the saved files (`SPC-0750`), while `run` and `eval` read the saved
+files.
 
 ## Scope
 
 This specification defines Vlie's Starlark extension engine for Java
-processor plugins (API `2.0.0`) and on-demand scripts (script API
-`0.1.0`): its manifest format, discovery and activation rules, sandboxed
-evaluation model, Salsa query integration, live configuration watching,
-and plugin API, with Lombok as its bundled extension (`SPC-0331`).
-Built-in compiler-mirror diagnostics and the built-in `Lint` catalog
-stay in Rust (`REQ-1412`) because they need direct Salsa query access to
-resolution, inference, and CFG internals withheld from the
-untrusted-code sandbox, run on every `vlie check`, and running built-ins
-inside Starlark would invert the trust boundary for no incrementality
-gain. `.vlie.toml` schema parsing lives in `SPC-0770`. The commands that
-run scripts are in `SPC-0750`. The stability window for the API version
-is set by `SPC-0785`.
+processor plugins (API `2.0.0`) and on-demand scripts and transforms
+(script API `0.1.0`): its manifest format, discovery and activation
+rules, sandboxed evaluation model, Salsa query integration, live
+configuration watching, and plugin API, with Lombok as its bundled
+extension (`SPC-0331`). Built-in compiler-mirror diagnostics and the
+built-in `Lint` catalog stay in Rust (`REQ-1412`) because they need
+direct Salsa query access to resolution, inference, and CFG internals
+withheld from the untrusted-code sandbox, run on every `vlie check`, and
+running built-ins inside Starlark would invert the trust boundary for no
+incrementality gain. `.vlie.toml` schema parsing lives in `SPC-0770`.
+The commands that run scripts are in `SPC-0750`. The stability window
+for the API version is set by `SPC-0785`.
 
 ## Boundary
 
@@ -161,7 +163,8 @@ data model every extension runtime shares: the declaration view a plugin
 reads (`ClassDecl` and its member declarations), the member outputs
 (`Member` and the `*Out` types), the facts (`Fact`), the plugin output
 (`PluginOutput`), typed evaluation failure (`PluginFailure`) and call
-outcome (`CallError`), and the interface version (`API_VERSION`). It
+outcome (`CallError`), transform file preconditions
+(`FilePrecondition`), and the interface version (`API_VERSION`). It
 depends on no Vlie crate and on no runtime, Salsa, or `rowan`, so code
 that reads a plugin's output needs no Starlark. The WebAssembly binding
 of the same model is `SPC-0333`.
@@ -220,9 +223,10 @@ before any Starlark runs:
   load, and `Manifest::parse` doesn't call it.
 - `extension.script_api`: optional SemVer range of the script API; see
   [Scripts](#scripts).
-- `extension.kinds`: non-empty list accepting `"plugin"` and `"script"`
-  (`REQ-0796`). `[plugin]` and `[enable]` are required with `"plugin"`,
-  `[script]` with `"script"`, and each is refused without its kind.
+- `extension.kinds`: non-empty list accepting `"plugin"`, `"script"`,
+  and `"transform"` (`REQ-0796`). `[plugin]` and `[enable]` are required
+  with `"plugin"`, `[script]` with `"script"`, and `[transform]` with
+  `"transform"`. Each is refused without its kind.
 - `plugin.entry`: relative `.star` path inside the extension directory
   with no `..`, `.`, `\`, `:`, or leading `/`, reached through no
   symbolic link, and at most `MAX_SOURCE_BYTES` (1 MiB).
@@ -450,7 +454,7 @@ description = "Most files read, callers listed for one declaration and calls lis
 
 - `extension.api` is a range that holds API version 2.0.0. A range that
   holds only 1.5.0, which a plugin may still give, is refused for an
-  extension with a script.
+  extension with a script or transform.
 
 - `script.entry` follows the rules of `plugin.entry`. The file defines
   `main(args)`, and the value it returns is the result.
@@ -492,6 +496,36 @@ prints nothing. A second binding of `ARGS` at the top level, one under a
 condition or through a tuple, and a declaration in a text without `main`
 end the run with an error, and so does a packaged script that binds
 `ARGS`, so a script has one declaration.
+
+#### Declaring a transform
+
+A packaged transform uses `kinds = ["transform"]` and a `[transform]`
+table with the same entry, name, description, and argument declarations
+as `[script]`, plus a required `applies_to` list of strings. For
+example, `applies_to = ["com.acme.Clock.now", "src/generated/**/*.kt"]`
+admits files that may mention `now` or match the glob. An empty list
+admits no files. A path separator or glob metacharacter identifies a
+glob; other entries are dotted names. Malformed names and globs refuse
+the manifest. Globs match workspace-relative paths, with `*` staying
+inside a directory and `**` crossing directories. An extension may
+package a script and a transform under distinct names. Both use the same
+script API range, trust, discovery, and invocation rules.
+
+The host selects candidates before analysis (`REQ-0653`) for
+`workspace.files`, `workspace.file`, and `workspace.diagnostics`. A path
+match or a positive `vlie_service::may_spell` probe of the word filter
+admits a file. The probe uses the last segment of the qualified name,
+including the filter's implicit Kotlin call mappings such as
+`componentN` for destructuring. References through Java `var`, chained
+calls, and Kotlin inference are admitted when they use that name. Java
+accessors and Kotlin properties may have different source spellings,
+such as `getNow` and `now`. A transform targeting those calls lists both
+spellings in `applies_to`. The filter reads lexed identifier words
+without semantic analysis and may admit unrelated files. The script
+confirms matches using resolved declarations. Explicit declaration
+searches and semantic dependency resolution retain access to workspace
+declarations. Ordinary scripts have no manifest preconditions. Both
+kinds return values through the same read-only host.
 
 #### Script API and stability
 

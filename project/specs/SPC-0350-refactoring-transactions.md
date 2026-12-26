@@ -58,7 +58,8 @@ service operation (rename, quick fixes, source actions, file moves, and
 completion auto-imports), its syntax-only validation contract, the
 `admit` check a writer on disk passes, and its conversion to LSP
 `WorkspaceEdit`. Semantic conflict checks belong to each refactoring
-producer (such as rename in `SPC-0360`).
+producer (such as rename in `SPC-0360`). Transform file-selection
+preconditions belong to the script host (`SPC-0330`).
 
 ## Boundary
 

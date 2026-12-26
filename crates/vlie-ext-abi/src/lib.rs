@@ -37,6 +37,15 @@ pub use host::{
 };
 pub use version::{API_VERSION, ApiVersion, SCRIPT_API_VERSION, compatible};
 
+/// A transform's file-selection precondition, evaluated before analysis.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum FilePrecondition {
+    /// A qualified name whose last segment may occur in the file.
+    Name(SmolStr),
+    /// A glob over workspace-relative paths.
+    Glob(SmolStr),
+}
+
 /// What kind of type a class declaration is.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 pub enum ClassKind {

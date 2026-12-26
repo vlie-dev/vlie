@@ -12,7 +12,8 @@ revised: 2026-12-24
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-service/src/word_filter.rs]
+- tests: [crates/vlie-service/src/word_filter.rs,
+  crates/vlie-script/tests/it/answers.rs]
 
 The word index MUST NOT omit a file that contains a reference to the
 queried name; it may over-include.

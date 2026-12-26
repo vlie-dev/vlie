@@ -73,12 +73,11 @@ pub fn packaged(
 ) -> Result<Script, ScriptLookupError> {
     let mut found = vlie_workspace::collect_scripts(root, trust(root));
     if let Some(script) = found.scripts.remove(name) {
-        return Ok(Script::packaged(
-            name,
-            script.entry,
-            script.manifest.args,
-            script.stability,
-        ));
+        let runnable = Script::packaged(name, script.entry, script.manifest.args, script.stability);
+        return Ok(match script.manifest.applies_to {
+            Some(preconditions) => runnable.with_preconditions(preconditions),
+            None => runnable,
+        });
     }
     if !found.skipped.is_empty() {
         return Err(ScriptLookupError::Untrusted(name.to_owned()));

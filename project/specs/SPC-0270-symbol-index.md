@@ -148,6 +148,7 @@ pub fn workspace_declaration_fingerprint(db: &dyn Db) -> u64;
 // crates/vlie-service/src/word_filter.rs
 #[salsa::tracked(returns(clone))]
 pub fn file_word_filter(db: &dyn Db, file: SourceFile) -> Arc<WordFilter>;
+pub fn may_spell(db: &dyn Db, file: SourceFile, names: &[SmolStr]) -> bool;
 
 impl WordFilter {
  pub fn may_contain(&self, word: &str) -> bool;
@@ -583,9 +584,11 @@ changes.
   (starting with an alphabetic character, `_`, or `$`, trimming
   backticks so Kotlin soft keywords and backticked identifiers are
   included). `may_spell` likewise checks `SourceFile::shared` before
-  probing LMDB. A short Kotlin string-template token contributes its
-  identifier without the dollar prefix or backticks. A Kotlin operator
-  token contributes the name of every function it can call by convention
+  probing LMDB. Transform file selection uses `may_spell` to share the
+  mapped probe used by reference searches (`SPC-0330`). A short Kotlin
+  string-template token contributes its identifier without the dollar
+  prefix or backticks. A Kotlin operator token contributes the name of
+  every function it can call by convention
   (`vlie_resolve::operator_functions`): `+` contributes `plus` and
   `unaryPlus`, `+=` contributes `plusAssign` and `plus`, `[` contributes
   `get` and `set`, and `in` contributes `contains`. A Kotlin construct
