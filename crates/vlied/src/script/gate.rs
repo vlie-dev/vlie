@@ -15,6 +15,7 @@ use vlie_service::transaction::RefactoringTransaction;
 use vlie_vfs::Vfs;
 
 use super::{CheckSettings, transaction};
+use crate::Loaded;
 
 /// The writable workspace a transform's semantic gate runs on, at the
 /// revision the script read.
@@ -23,6 +24,18 @@ pub(crate) struct Gated<'a> {
     pub(crate) vfs: &'a Vfs,
     pub(crate) layout: &'a vlie_workspace::SourceLayout,
     pub(crate) config: vlie_salsa::DiagnosticsConfig,
+}
+
+impl<'a> Gated<'a> {
+    /// The workspace a command session retains.
+    pub(crate) fn of(loaded: &'a mut Loaded) -> Self {
+        Self {
+            db: &mut loaded.db,
+            vfs: &loaded.vfs,
+            layout: &loaded.layout,
+            config: loaded.config,
+        }
+    }
 }
 
 impl CheckSettings {

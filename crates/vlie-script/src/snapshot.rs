@@ -30,6 +30,9 @@ pub enum OverlayError {
     /// The check was cancelled before completion.
     #[error("overlay check was cancelled")]
     Cancelled,
+    /// The workspace changed, so the run's state is no longer there.
+    #[error("the workspace changed")]
+    Changed,
     /// Workspace loading or analysis failed.
     #[error("{0}")]
     Failed(String),
@@ -79,6 +82,37 @@ pub struct StagedSnapshot {
     /// Declaring [`FileId`]s of touched files and their dependents in `db`,
     /// used as the default file set for `tx.check()`.
     pub checked: Vec<FileId>,
+}
+
+/// Staged reads in the database that owns the workspace, for a host whose
+/// runs read a database they can't write, such as a daemon or an editor's
+/// language server. Each read takes one write turn of the owner: it installs
+/// the staged texts, reads, and removes them before the turn ends. Nothing
+/// computed on those texts stays in the workspace.
+pub trait StagedTurns: Send + Sync {
+    /// Takes a write turn. `base` is the run's handle on the workspace, which
+    /// the turn releases before it writes. It installs `changes`, calls `read`
+    /// once on the result and removes them again.
+    ///
+    /// Returns a new handle on the workspace as it was before the turn.
+    ///
+    /// # Errors
+    /// Returns [`OverlayError::Changed`] when the workspace no longer stands at
+    /// the state of `base`, [`OverlayError::Cancelled`] when `cancellation`
+    /// ends the turn, and [`OverlayError::Failed`] when it can't be taken.
+    fn read(
+        &self,
+        base: VlieDatabase,
+        changes: &[StagedChange],
+        cancellation: Arc<CallCancellation>,
+        read: &mut dyn FnMut(&StagedSnapshot),
+    ) -> Result<VlieDatabase, OverlayError>;
+
+    /// Whether another call's write turn cancelled the run's snapshot, which
+    /// left every input as it was.
+    fn cancelled_by_turn(&self) -> bool {
+        false
+    }
 }
 
 /// A staging operation the embedding analysis could not complete.
@@ -218,6 +252,13 @@ pub trait Analysis: Send + Sync {
         cancellation: Arc<CallCancellation>,
     ) -> Result<OverlayDiagnostics, OverlayError> {
         self.overlay_diagnostics(overlays, paths, cancellation)
+    }
+
+    /// How this host reads staged texts in the database that owns the
+    /// workspace. `None` for a host that builds a private
+    /// [`staged_snapshot`](Self::staged_snapshot) instead.
+    fn staged_turns(&self) -> Option<&dyn StagedTurns> {
+        None
     }
 
     /// Build an isolated per-call snapshot reflecting `changes` as overlays

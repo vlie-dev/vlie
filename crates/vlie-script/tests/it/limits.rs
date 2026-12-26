@@ -12,10 +12,13 @@ use vlie_common::FileId;
 use vlie_common::evaluation::{EvalMode, Verify};
 use vlie_salsa::{Db as _, TestDb, VlieDatabase};
 use vlie_script::{
-    Analysis, Fixes, Limits, MAX_RESULT_CHARS, RunOutput, Script, ScriptError, Snapshot,
+    Analysis, Attached, Fixes, Invocation, Limits, MAX_RESULT_CHARS, OverlayError, RunOutput,
+    Script, ScriptError, Snapshot, StagedChange, StagedSnapshot, StagedTurns,
 };
 
-use crate::support::{ROOT, eval, invocation, run_with, snapshot, text, workspace};
+use crate::support::{
+    OnePerFile, ROOT, eval, invocation, run_with, snapshot, test_staged_snapshot, text, workspace,
+};
 
 const JAVA: &str = "class A { void f() {} void g() { f(); } }";
 
@@ -567,5 +570,106 @@ fn cancellation_during_staged_snapshot_returns_clean_error() {
             Err(ScriptError::Cancelled),
             "via_checkpoint={via_checkpoint}"
         );
+    }
+}
+
+/// A host whose staged reads take write turns, which it counts.
+#[derive(Default)]
+struct Turns {
+    taken: AtomicUsize,
+}
+
+impl Analysis for Turns {
+    fn diagnostics(
+        &self,
+        db: &VlieDatabase,
+        files: &[FileId],
+        fixes: Fixes,
+    ) -> Option<Vec<serde_json::Value>> {
+        OnePerFile.diagnostics(db, files, fixes)
+    }
+
+    fn staged_turns(&self) -> Option<&dyn StagedTurns> {
+        Some(self)
+    }
+}
+
+impl StagedTurns for Turns {
+    fn read(
+        &self,
+        base: VlieDatabase,
+        changes: &[StagedChange],
+        cancellation: Arc<vlie_salsa::CallCancellation>,
+        read: &mut dyn FnMut(&StagedSnapshot),
+    ) -> Result<VlieDatabase, OverlayError> {
+        self.taken.fetch_add(1, Ordering::SeqCst);
+        read(&test_staged_snapshot(&base, changes, cancellation)?);
+        Ok(base)
+    }
+}
+
+/// The output of a dry run of `source` on a host with write turns, and the
+/// turns it took.
+fn in_turns(source: &str, ticks: u64) -> (RunOutput, usize) {
+    let db = workspace(&[("A.java", JAVA)]);
+    let analysis = Arc::new(Turns::default());
+    let script = Script::text("inline", source).with_evaluation(EvalMode::DryRun, Verify::ParseOk);
+    let limits = Limits {
+        ticks,
+        ..Limits::default()
+    };
+    let invocation = Invocation {
+        attached: Attached::Diagnostics,
+        ..invocation(&script, limits)
+    };
+    let output = vlie_script::run(invocation, &AtomicBool::new(false), &mut || Snapshot {
+        analysis: Arc::clone(&analysis) as Arc<dyn Analysis>,
+        ..snapshot(db.db())
+    });
+    let taken = analysis.taken.load(Ordering::SeqCst);
+    (output, taken)
+}
+
+/// Reads of one staging version are charged one by one, so a script that
+/// reads in a loop stops at its budget.
+#[test]
+fn repeated_staged_reads_stop_at_the_tick_budget() {
+    let source = r"
+def run():
+    tx.create_file('New.java', 'class New {}')
+    for i in range(1000):
+        tx.check(['A.java'])
+run()
+";
+    let (output, taken) = in_turns(source, 25_000);
+    assert_eq!(
+        text(output),
+        Err(ScriptError::Ticks {
+            ticks: 25_000,
+            call: Some("tx.check".to_owned()),
+        })
+    );
+    // 10,000 ticks for the version and 1,000 for each read leave no more.
+    assert!((10..=14).contains(&taken), "{taken}");
+}
+
+/// A host call on staged state takes one write turn, and so does completing
+/// the diagnostics of a result or showing a declaration in it.
+#[test]
+fn each_read_of_staged_state_takes_one_turn() {
+    let staged = "tx.create_file('New.java', 'class New {}')\n";
+    for (read, turns) in [
+        ("len(ws.diagnostics().items)", 1),
+        // Finding the file takes the other turn.
+        ("len(ws.file('A.java').diagnostics())", 2),
+        // Those, then completing the returned diagnostic.
+        ("ws.file('A.java').diagnostics()", 3),
+        // The query, then showing the declaration.
+        ("ws.find('New').items[0]", 2),
+        ("ws.find('A#f').items[0].type", 2),
+    ] {
+        let (output, taken) = in_turns(&format!("{staged}{read}"), 1_000_000);
+        assert!(output.result.is_ok(), "{read}: {:?}", output.result);
+        assert_eq!(taken, turns, "{read}");
     }
 }

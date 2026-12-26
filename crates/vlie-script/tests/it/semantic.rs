@@ -220,6 +220,7 @@ fn semantic_gate_temporary_sources_restore_on_unwind() {
                 TemporarySource::Create {
                     path: "/w/Added.java".into(),
                     text: Arc::from("class Added {}"),
+                    file: None,
                 },
             ],
             |db, _, created| {

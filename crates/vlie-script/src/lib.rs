@@ -93,6 +93,6 @@ pub use script::{
 };
 pub use snapshot::{
     Analysis, Fixes, OverlayDiagnostics, OverlayError, PackagedScriptInfo, PackagedScripts,
-    Snapshot, StagedChange, StagedSnapshot, TransactionHostError, packaged_scripts,
+    Snapshot, StagedChange, StagedSnapshot, StagedTurns, TransactionHostError, packaged_scripts,
 };
 pub use watch::cancellable;

@@ -14,6 +14,7 @@ use std::thread::JoinHandle;
 
 use parking_lot::Mutex;
 use vlie_salsa::{DiagnosticsConfig, VlieDatabase};
+use vlie_script::StagedTurns;
 use vlie_vfs::{
     ChangePipeline, FileDurability, NativeWatcher, SourceRootId, SourceRootRegistry, Vfs,
 };
@@ -30,6 +31,9 @@ pub(crate) struct Revision {
     /// The diagnostics configuration of `db`.
     pub(crate) config: DiagnosticsConfig,
     pub(crate) editor_snapshot: Option<super::transaction::EditorSnapshot>,
+    /// How the database that owns the workspace reads staged texts. `None`
+    /// for a run that builds a private snapshot of them.
+    pub(crate) turns: Option<Arc<dyn StagedTurns>>,
 }
 
 /// A workspace whose source files are followed until this is dropped.
@@ -103,6 +107,7 @@ impl LiveWorkspace {
             layout: Arc::new(layout),
             config,
             editor_snapshot: None,
+            turns: None,
         }));
         LiveWorkspace {
             current,

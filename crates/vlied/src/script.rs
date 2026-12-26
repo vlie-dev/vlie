@@ -7,6 +7,7 @@
 mod analysis;
 pub(crate) mod gate;
 pub(crate) mod live;
+pub(crate) mod staged_turns;
 pub(crate) mod transaction;
 
 use std::path::{Path, PathBuf};
@@ -230,6 +231,7 @@ pub(crate) fn run_on<E>(
             layout,
             config,
             editor_snapshot,
+            turns,
         } = revisions()?;
         let editor_snapshot = editor_snapshot.or_else(|| {
             if !call
@@ -255,6 +257,7 @@ pub(crate) fn run_on<E>(
                 formats: vlie_project::FormatConfigs::default(),
                 prepared: Arc::clone(&prepared),
                 editor_snapshot,
+                turns,
             }),
             scripts: Arc::clone(&scripts),
         })
@@ -305,6 +308,7 @@ impl ScriptWorkspace {
                 layout: Arc::new(loaded.layout.clone()),
                 config: loaded.config,
                 editor_snapshot: None,
+                turns: None,
             },
             &loaded.project_root,
             &loaded.source_roots,
@@ -457,10 +461,10 @@ impl ScriptWorkspace {
                                     layout: &self.layout,
                                     config: revision.config,
                                 };
-                                self.check
-                                    .gate_delta(workspace, tx, (started, self.limits), || {
-                                        cancelled.load(Ordering::Acquire)
-                                    })
+                                let budget = (started, self.limits);
+                                self.check.gate_delta(workspace, tx, budget, || {
+                                    cancelled.load(Ordering::Acquire)
+                                })
                             })
                             .unwrap_or(Err(ScriptError::Conflict))
                     },

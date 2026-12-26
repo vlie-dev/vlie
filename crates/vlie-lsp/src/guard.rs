@@ -98,7 +98,8 @@ pub(crate) enum Update {
     UsageCounts,
     /// A memo sweep, which cancels every snapshot as a write does.
     Sweep,
-    /// The proposed texts of a semantic gate, which the gate removes again.
+    /// The proposed texts of a script's write turn, which the turn removes
+    /// again.
     Gate,
 }
 
@@ -114,7 +115,7 @@ impl Update {
             Update::Reload => "a reload",
             Update::UsageCounts => "a usage count update",
             Update::Sweep => "a memo sweep",
-            Update::Gate => "a semantic gate",
+            Update::Gate => "a script's write turn",
         }
     }
 }
