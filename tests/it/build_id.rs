@@ -191,3 +191,64 @@ fn a_test_upgrade_build_has_a_different_store_format() {
     );
     assert_eq!(built_identity(dir.path(), Some("revision")), ordinary);
 }
+
+/// A linked worktree still embeds its `HEAD` commit even when the `git`
+/// subprocess fails (for example under shared-repository contention or missing
+/// `safe.directory` config).
+#[cfg(unix)]
+#[test]
+fn a_linked_worktree_resolves_head_when_git_subprocess_fails() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let main_repo = scratch_package();
+    git(main_repo.path(), &["init", "--quiet"]);
+    git(main_repo.path(), &["add", "."]);
+    git(main_repo.path(), &["commit", "--quiet", "-m", "initial"]);
+
+    let worktree_parent = tempfile::tempdir().unwrap();
+    let worktree_dir = worktree_parent.path().join("linked");
+    git(
+        main_repo.path(),
+        &[
+            "worktree",
+            "add",
+            "--quiet",
+            "-b",
+            "linked-branch",
+            worktree_dir.to_str().unwrap(),
+        ],
+    );
+    git(
+        &worktree_dir,
+        &["commit", "--quiet", "--allow-empty", "-m", "worktree"],
+    );
+    git(main_repo.path(), &["pack-refs", "--all"]);
+    let head = git(&worktree_dir, &["rev-parse", "HEAD"]);
+
+    // Shadow `git` with a failing shim so `build.rs` must fall back to reading
+    // `.git` -> `gitdir` -> `commondir` -> `packed-refs`.
+    let shim_dir = tempfile::tempdir().unwrap();
+    let git_shim = shim_dir.path().join("git");
+    std::fs::write(&git_shim, "#!/bin/sh\nexit 128\n").unwrap();
+    let mut perms = std::fs::metadata(&git_shim).unwrap().permissions();
+    perms.set_mode(0o755);
+    std::fs::set_permissions(&git_shim, perms).unwrap();
+
+    let path_var = std::env::var_os("PATH").unwrap_or_default();
+    let mut paths = vec![shim_dir.path().to_path_buf()];
+    paths.extend(std::env::split_paths(&path_var));
+    let shadowed_path = std::env::join_paths(paths).unwrap();
+
+    let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
+    let output = isolated(&cargo, &worktree_dir)
+        .args(["run", "--quiet", "--offline", "--target-dir"])
+        .arg(worktree_dir.join("target"))
+        .env("PATH", shadowed_path)
+        .output()
+        .expect("cargo runs");
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(
+        String::from_utf8(output.stdout).unwrap(),
+        expected_identity(&head)
+    );
+}

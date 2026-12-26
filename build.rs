@@ -47,6 +47,10 @@ fn main() -> ExitCode {
 
 /// The commit of `HEAD`, after telling Cargo which files move when it does.
 fn checked_out_commit() -> Option<String> {
+    checked_out_commit_via_git().or_else(checked_out_commit_from_git_dir)
+}
+
+fn checked_out_commit_via_git() -> Option<String> {
     let commit = git(&["rev-parse", "HEAD"])?;
     // `HEAD` changes on a checkout. On a branch it only names a ref, and a
     // commit moves the ref: a loose file, or a line of `packed-refs`. A ref
@@ -54,15 +58,142 @@ fn checked_out_commit() -> Option<String> {
     // the next commit writes. A `reftable` repository keeps both elsewhere.
     watch_git_path("HEAD");
     if let Some(branch) = git(&["symbolic-ref", "-q", "HEAD"]) {
-        if let Some(path) = git_path(&branch)
-            && let Some(existing) = path.ancestors().find(|path| path.exists())
-        {
-            println!("cargo:rerun-if-changed={}", existing.display());
+        if let Some(path) = git_path(&branch) {
+            watch_existing_ancestor(&path);
         }
         watch_git_path("packed-refs");
     }
     watch_git_path("reftable");
     Some(commit)
+}
+
+/// Reads `HEAD` directly from `.git` (or a linked worktree's `gitdir`) when
+/// invoking `git` fails, e.g. under shared-repository contention or missing
+/// `safe.directory` configuration.
+fn checked_out_commit_from_git_dir() -> Option<String> {
+    let start = std::env::var_os("CARGO_MANIFEST_DIR")
+        .map(PathBuf::from)
+        .or_else(|| std::env::current_dir().ok())?;
+    let git_dir = find_git_dir(&start)?;
+    let common_dir = resolve_common_dir(&git_dir);
+    let head_path = git_dir.join("HEAD");
+    let head = std::fs::read_to_string(&head_path).ok()?;
+    let head = head.trim();
+
+    let commit = if let Some(ref_name) = head.strip_prefix("ref:") {
+        let ref_name = ref_name.trim();
+        let commit = resolve_ref(&git_dir, &common_dir, ref_name)?;
+        watch_existing_ancestor(&common_dir.join(ref_name));
+        watch_if_exists(&common_dir.join("packed-refs"));
+        commit
+    } else if is_commit_oid(head) {
+        head.to_owned()
+    } else {
+        return None;
+    };
+
+    watch_if_exists(&head_path);
+    watch_if_exists(&common_dir.join("reftable"));
+    Some(commit)
+}
+
+fn find_git_dir(start: &Path) -> Option<PathBuf> {
+    if let Some(git_dir) = std::env::var_os("GIT_DIR").filter(|value| !value.is_empty()) {
+        let path = PathBuf::from(git_dir);
+        return Some(if path.is_absolute() {
+            path
+        } else {
+            start.join(path)
+        });
+    }
+    let ceilings: Vec<PathBuf> = std::env::var_os("GIT_CEILING_DIRECTORIES")
+        .map(|raw| std::env::split_paths(&raw).collect())
+        .unwrap_or_default();
+    for dir in start.ancestors() {
+        if ceilings.iter().any(|ceiling| ceiling == dir) {
+            break;
+        }
+        let dot_git = dir.join(".git");
+        if dot_git.is_dir() {
+            return Some(dot_git);
+        }
+        if dot_git.is_file() {
+            let content = std::fs::read_to_string(&dot_git).ok()?;
+            let target = content.trim().strip_prefix("gitdir:")?.trim();
+            if target.is_empty() {
+                return None;
+            }
+            let path = PathBuf::from(target);
+            return Some(if path.is_absolute() {
+                path
+            } else {
+                dir.join(path)
+            });
+        }
+    }
+    None
+}
+
+fn resolve_common_dir(git_dir: &Path) -> PathBuf {
+    let commondir_file = git_dir.join("commondir");
+    let Ok(content) = std::fs::read_to_string(&commondir_file) else {
+        return git_dir.to_path_buf();
+    };
+    let target = content.trim();
+    if target.is_empty() {
+        return git_dir.to_path_buf();
+    }
+    let path = PathBuf::from(target);
+    if path.is_absolute() {
+        path
+    } else {
+        git_dir.join(path)
+    }
+}
+
+fn resolve_ref(git_dir: &Path, common_dir: &Path, ref_name: &str) -> Option<String> {
+    for base in [git_dir, common_dir] {
+        if let Ok(content) = std::fs::read_to_string(base.join(ref_name)) {
+            let trimmed = content.trim();
+            if is_commit_oid(trimmed) {
+                return Some(trimmed.to_owned());
+            }
+        }
+    }
+    let packed = std::fs::read_to_string(common_dir.join("packed-refs")).ok()?;
+    for line in packed.lines() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('#') || line.starts_with('^') {
+            continue;
+        }
+        let mut parts = line.split_whitespace();
+        let Some(oid) = parts.next() else {
+            continue;
+        };
+        let Some(name) = parts.next() else {
+            continue;
+        };
+        if name == ref_name && is_commit_oid(oid) {
+            return Some(oid.to_owned());
+        }
+    }
+    None
+}
+
+fn is_commit_oid(value: &str) -> bool {
+    (value.len() == 40 || value.len() == 64) && value.bytes().all(|byte| byte.is_ascii_hexdigit())
+}
+
+fn watch_if_exists(path: &Path) {
+    if path.exists() {
+        println!("cargo:rerun-if-changed={}", path.display());
+    }
+}
+
+fn watch_existing_ancestor(path: &Path) {
+    if let Some(existing) = path.ancestors().find(|ancestor| ancestor.exists()) {
+        println!("cargo:rerun-if-changed={}", existing.display());
+    }
 }
 
 fn git_path(name: &str) -> Option<PathBuf> {
