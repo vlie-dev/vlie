@@ -547,11 +547,12 @@ counting and receiver-thread filtering (so the notify callback never
 takes locks held by registration), backed by non-blocking existence
 checks during periodic reclaim and inspection. When a worktree's root
 directory disappears (for example after `git worktree remove`), the
-daemon tears down its session and sibling snapshot via `try_lock`
-(deferring teardown to a later pass while a call still holds the session
-lock), unwatches the removed root, removes its slot when no editor is
-attached, prunes zero-reference entries from the interner partition, and
-purges free allocator pages.
+daemon acquires the session via `try_lock` (deferring teardown to a later
+pass while a call still holds the session lock), removes its slot when no
+editor is attached, releases the session and sibling snapshot, prunes
+zero-reference entries from the interner partition, purges free allocator
+pages, and unwatches the removed root. Slot removal precedes session
+reclamation so inspection cannot list a reclaimed worktree as busy.
 
 The call takes the root's asynchronous admission lock before taking a
 batch permit and handing work to the daemon's shared analysis scheduler.
