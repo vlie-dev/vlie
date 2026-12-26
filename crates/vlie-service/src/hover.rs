@@ -414,6 +414,32 @@ fn container<'db>(
     symbol: &DefKind<'db>,
     language: Language,
 ) -> Option<String> {
+    if let DefKind::TypeAlias(loc) = symbol {
+        let owner = match loc {
+            vlie_def::TypeAliasLoc::Member { owner, .. } => Some(*owner),
+            vlie_def::TypeAliasLoc::Library { facade, .. }
+                if !type_decl(db, view, *facade).is_kotlin_file_facade(db) =>
+            {
+                Some(*facade)
+            }
+            _ => None,
+        };
+        let name = match owner {
+            Some(owner) => {
+                let fqn = owner.fqn(db);
+                let path = fqn.class_path.join(".");
+                if fqn.package.is_empty() {
+                    path
+                } else {
+                    format!("{}.{path}", fqn.package)
+                }
+            }
+            None => vlie_def::alias_declaration(db, view, *loc)?
+                .package
+                .to_string(),
+        };
+        return (!name.is_empty()).then_some(name);
+    }
     let (tid, own) = match symbol {
         DefKind::Type(tid) => (*tid, true),
         DefKind::Function(m)
@@ -486,7 +512,10 @@ fn header_text(node: &SyntaxNode) -> String {
                 // `int x = 1` and Kotlin's `fun f() = 1` end at the `=`,
                 // which may sit in a node of the body, though not a
                 // parameter's default value.
-                if token.text() == "=" && !in_parameters(&token, node) {
+                if token.text() == "="
+                    && node.kind() != SyntaxKind::KT_TYPEALIAS_DECL
+                    && !in_parameters(&token, node)
+                {
                     break;
                 }
                 if space && !out.is_empty() && !hugs(&out, token.text()) {

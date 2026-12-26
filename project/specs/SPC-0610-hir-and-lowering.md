@@ -2,7 +2,7 @@
 id: SPC-0610
 artifact: spec
 status: live
-revised: 2026-12-24
+revised: 2026-12-26
 states:
   [
     REQ-2600,
@@ -407,17 +407,17 @@ distinct from `BitAnd`/`BitOr` in HIR (`&&`/`||` vs. Java `&`, `|`,
   `DefKind<'db>` already wraps Salsa-interned handles `TypeId<'db>` and
   `FunctionLoc<'db>` or small keys `u32`/`u16`/`BindingId`, avoiding a
   second Salsa interning table and indirection overhead). `DefKind<'db>`
-  variants are `Type(TypeId)`, `Function(MemberId)`, `Field(MemberId)`,
-  `Property(MemberId)`, `Constructor(MemberId)`,
-  `Local { body_owner, binding }`, `TypeParam { owner, index }`, and
-  `Package(vlie_salsa::Name)`, where `MemberId<'db>` pairs
-  `owner: TypeId<'db>` with `index: u32`. The interned package name
-  keeps `size_of::<DefId<'db>>` at most 16 bytes. Equality and hashing
-  compare `DefKind` structurally. `DefKind::Local` is valid only within
-  the inference revision (and Salsa-tracked queries directly invalidated
-  by that body's `function_body`/`inference`) that produced it
-  (`REQ-2621`), and persistent or cross-request structures (`SymbolId`,
-  `FileUsages`) exclude `DefKind::Local`.
+  variants are `Type(TypeId)`, `TypeAlias(TypeAliasLoc)`,
+  `Function(MemberId)`, `Field(MemberId)`, `Property(MemberId)`,
+  `Constructor(MemberId)`, `Local { body_owner, binding }`,
+  `TypeParam { owner, index }`, and `Package(vlie_salsa::Name)`, where
+  `MemberId<'db>` pairs `owner: TypeId<'db>` with `index: u32`. The
+  interned package name keeps `size_of::<DefId<'db>>` at most 16 bytes.
+  Equality and hashing compare `DefKind` structurally. `DefKind::Local`
+  is valid only within the inference revision (and Salsa-tracked queries
+  directly invalidated by that body's `function_body`/`inference`) that
+  produced it (`REQ-2621`), and persistent or cross-request structures
+  (`SymbolId`, `FileUsages`) exclude `DefKind::Local`.
 
 ### Source map (`BodySourceMap`)
 

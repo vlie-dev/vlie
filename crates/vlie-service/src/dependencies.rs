@@ -249,14 +249,32 @@ pub(crate) fn has_untracked_dependency(db: &dyn Db, file: SourceFile) -> bool {
     }
     let view = crate::navigation::view_of(db, file);
     let mut seen = met_classes(db, file);
-    seen.extend(
-        file_references(db, file)
-            .iter()
-            .filter_map(|(symbol, _)| crate::symbol::owner_of(symbol)),
-    );
-    let mut queue: Vec<TypeId<'_>> = seen.iter().copied().collect();
     let mut nodes = FxHashSet::default();
     let own = file.file_id(db);
+    for (symbol, _) in file_references(db, file).iter() {
+        if let vlie_hir::DefKind::TypeAlias(loc) = symbol {
+            if let Some((declaring, _)) = vlie_def::source_alias_item(db, *loc)
+                && declaring != own
+            {
+                let Some(&node) = graph.files.get(&declaring) else {
+                    return true;
+                };
+                nodes.insert(node);
+            }
+            if let Some(ty) = vlie_def::aliased_type(db, own, *loc)
+                && let Some(expanded) = vlie_resolve::resolve_type_ref_to_id(
+                    db,
+                    &vlie_resolve::file_import_map(db, file),
+                    &ty,
+                )
+            {
+                seen.insert(expanded);
+            }
+        } else if let Some(owner) = crate::symbol::owner_of(symbol) {
+            seen.insert(owner);
+        }
+    }
+    let mut queue: Vec<TypeId<'_>> = seen.iter().copied().collect();
     while let Some(class) = queue.pop() {
         if let DeclOrigin::Source(declaring)
         | DeclOrigin::Anonymous {

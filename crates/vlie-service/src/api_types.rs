@@ -25,6 +25,9 @@ const MAX_DEPTH: u32 = 64;
 pub fn declaration_type(db: &dyn Db, symbol: &DefKind<'_>) -> Option<api::Type> {
     match symbol {
         DefKind::Type(tid) => Some(class(db, *tid)),
+        DefKind::TypeAlias(loc) => {
+            Some(vlie_def::alias_declaration(db, ClassViewKey::POOL, *loc)?.aliased)
+        }
         DefKind::Constructor(m) => Some(class(db, m.owner)),
         DefKind::Function(m) | DefKind::Field(m) | DefKind::Property(m) => {
             let view = ClassViewKey::POOL;

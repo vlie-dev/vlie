@@ -2,7 +2,7 @@
 id: SPC-0600
 artifact: spec
 status: live
-revised: 2026-12-24
+revised: 2026-12-26
 states:
   [
     REQ-5723,
@@ -964,7 +964,9 @@ arms.
   arguments into that type and keeps the use's nullability, and
   `vlie-infer` resolves the expansion in place of the reference, so a
   member use, a supertype and a type argument written through an alias
-  behave as the aliased type does.
+  behave as the aliased type does. Navigation reads the declaration
+  through `type_alias_in_scope`, which retains the alias identity and
+  honors class and type-parameter shadowing.
 - **Kotlin package type aliases**. The module tables read each Kotlin
   source's `file_top_levels` result. When the file has a matching
   archive, the per-file query reads the archived item tree in place and

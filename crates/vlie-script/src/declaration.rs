@@ -338,8 +338,17 @@ impl DeclarationValue {
                     Some(heap.alloc(AllocList(list)))
                 }
                 "nested" => {
-                    let nested = class.nested.iter().filter_map(|n| self.nested(&n.name));
-                    let list: Vec<Value<'v>> = nested.map(|value| heap.alloc(value)).collect();
+                    let list: Vec<Value<'v>> = class
+                        .nested
+                        .iter()
+                        .filter_map(|n| {
+                            if n.kind == vlie_ext_abi::ClassKind::TypeAlias {
+                                Some(self.member(heap, Member::TypeAlias, n.slot))
+                            } else {
+                                self.nested(&n.name).map(|value| heap.alloc(value))
+                            }
+                        })
+                        .collect();
                     Some(heap.alloc(AllocList(list)))
                 }
                 _ => values::class_field(heap, class, name),
@@ -377,7 +386,7 @@ impl DeclarationValue {
                 member: Some((kind, index)),
             },
             // Neither has members in the data model.
-            other @ (Key::Site { .. } | Key::Part { .. }) => other.clone(),
+            other @ (Key::Site { .. } | Key::Part { .. } | Key::Alias { .. }) => other.clone(),
         };
         heap.alloc(DeclarationValue::new(&self.run, key))
     }
@@ -502,8 +511,25 @@ pub(crate) fn language_name(language: Language) -> &'static str {
 }
 
 fn describe(key: &Key, db: &VlieDatabase) -> Option<Described> {
+    if matches!(
+        key,
+        Key::Alias { .. }
+            | Key::Named {
+                member: Some((Member::TypeAlias, _)),
+                ..
+            }
+    ) && let Some(DefKind::TypeAlias(loc)) = key.symbol(db)
+    {
+        let alias = vlie_def::alias_declaration(db, ClassViewKey::POOL, loc)?;
+        return Some(Described {
+            kind: "type_alias",
+            name: alias.name.clone(),
+            model: Some(Model::Declaration(Declaration::TypeAlias(Box::new(alias)))),
+        });
+    }
     let (fqn, member) = match key {
         Key::Named { fqn, member, .. } => (fqn, member),
+        Key::Alias { .. } => return None,
         Key::Site { kind, name, .. } => {
             return Some(Described {
                 kind,
@@ -555,6 +581,7 @@ fn describe(key: &Key, db: &VlieDatabase) -> Option<Described> {
                     Member::Field => "field",
                     Member::Property => "property",
                     Member::Constructor => "constructor",
+                    Member::TypeAlias => "type_alias",
                 };
                 (
                     kind,
@@ -628,8 +655,7 @@ impl DeclarationValue {
                 Declaration::Property(_) => &schema::PROPERTY,
                 Declaration::Function(_) => &schema::FUNCTION,
                 Declaration::EnumConstant(_) => &schema::ENUM_CONSTANT,
-                // No symbol names a type alias, so no script holds one.
-                Declaration::TypeAlias(_) => &schema::DECLARATION,
+                Declaration::TypeAlias(_) => &schema::TYPE_ALIAS,
             },
             Some(Model::Parameter(_)) => &schema::PARAMETER,
             Some(Model::TypeParameter(_)) => &schema::TYPE_PARAMETER,

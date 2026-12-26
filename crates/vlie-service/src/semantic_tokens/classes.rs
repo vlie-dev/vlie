@@ -118,9 +118,28 @@ pub(super) fn def_class<'db>(
             body_owner,
             binding,
         } => locals::class(db, *body_owner, *binding, root),
+        DefKind::TypeAlias(_) => Some((TokenType::Type, 0)),
         DefKind::TypeParam { .. } => Some((TokenType::TypeParameter, 0)),
         DefKind::Package(_) => Some((TokenType::Namespace, 0)),
     }
+}
+
+/// Typealias uses inherit the deprecation of the type to which they expand.
+pub(super) fn alias_modifiers<'db>(
+    db: &'db dyn Db,
+    file: SourceFile,
+    loc: vlie_def::TypeAliasLoc<'db>,
+) -> u32 {
+    let Some(ty) = vlie_def::aliased_type(db, file.file_id(db), loc) else {
+        return 0;
+    };
+    let Some(tid) =
+        vlie_resolve::resolve_type_ref_to_id(db, &vlie_resolve::file_import_map(db, file), &ty)
+    else {
+        return 0;
+    };
+    let view = crate::navigation::symbol_view(db, file);
+    deprecated_bit(&type_decl(db, view, tid).annotations(db))
 }
 
 /// Whether the Kotlin type or import name at `range` names a typealias, whose

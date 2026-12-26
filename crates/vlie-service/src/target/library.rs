@@ -158,6 +158,13 @@ pub(super) fn matches<'db>(
         let lowered = base.to_lowercase();
         for jar in classpath.jars(db).iter() {
             let symbols = vlie_stubs::jar_symbol_index(db, jar.jar_id(db));
+            for alias in symbols
+                .callables()
+                .named(base)
+                .filter(|entry| entry.kind == vlie_stubs::LibraryCallableKind::TypeAlias)
+            {
+                qualified_owners(&index, alias.facade, &mut owners);
+            }
             for entry in symbols.search(fst::automaton::Str::new(&lowered)) {
                 if entry.name == base && !entry.kind.is_type() {
                     qualified_owners(&index, &entry.container, &mut owners);
@@ -173,6 +180,9 @@ pub(super) fn matches<'db>(
                 .into_iter()
                 .map(str::to_owned),
         );
+    }
+    if let Some((owner, _)) = base.rsplit_once('.') {
+        qualified_owners(&index, owner, &mut owners);
     }
     // A public multi-file facade may inherit all its declarations from its
     // part classes, so looking at the facade's own member array is insufficient.
@@ -192,6 +202,15 @@ pub(super) fn matches<'db>(
         let decl = DefKind::Type(owner);
         if matches_name(db, decl, query, simple) {
             out.insert(decl);
+        }
+        let alias_name = member_query.unwrap_or_else(|| base.rsplit('.').next().unwrap_or(base));
+        if let Some(alias) =
+            vlie_def::declared_type_alias(db, ClassViewKey::POOL, owner, alias_name)
+        {
+            let symbol = DefKind::TypeAlias(alias);
+            if matches_name(db, symbol, query, simple) {
+                out.insert(symbol);
+            }
         }
         let ty = vlie_def::type_decl_in(db, ClassViewKey::POOL, owner);
         for member in ty.members(db).iter() {

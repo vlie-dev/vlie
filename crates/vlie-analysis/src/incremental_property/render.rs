@@ -237,6 +237,7 @@ fn render_def<'db>(db: &'db TestDb, def: &vlie_hir::DefId<'db>) -> String {
             t.fqn(db.db()).class_path.join("."),
             render_origin(db.db(), &t.origin(db.db()))
         ),
+        DefKind::TypeAlias(loc) => format!("alias {loc:?}"),
         DefKind::Package(name) => format!("package {}", name.text(db.db())),
         DefKind::Function(m) => member("fn", &m),
         DefKind::Field(m) => member("field", &m),

@@ -20,7 +20,7 @@ use vlie_common::Language;
 use vlie_def::MemberItem;
 use vlie_hir::DefKind;
 use vlie_parser::SyntaxNode;
-use vlie_salsa::{Db, DeclOrigin, FileId, FqName, TypeId};
+use vlie_salsa::{Db, DeclOrigin, FqName, TypeId};
 use vlie_stubs::{ClassStub, MemberKind, MemberStub};
 
 mod docs;
@@ -127,8 +127,7 @@ pub struct LibraryLocation {
     /// The declared name.
     pub focus_range: TextRange,
     /// The declaration's identity, so a client's later request can name it
-    /// again without a workspace file to find it in (ADR-0455). `None` for a
-    /// typealias, which no symbol stands for.
+    /// again without a workspace file to find it in (ADR-0455).
     pub symbol: Option<crate::symbol::SymbolId>,
 }
 
@@ -164,6 +163,42 @@ fn location_in<'db>(
     symbol: &DefKind<'db>,
     select: impl FnOnce(TypeId<'db>) -> Option<vlie_def::ClassCopy>,
 ) -> Option<LibraryLocation> {
+    if let DefKind::TypeAlias(vlie_def::TypeAliasLoc::Library { facade, index }) = symbol {
+        let copy = select(*facade)?;
+        let (document, stub) = document_of(db, *facade, &copy)?;
+        let (full_range, focus_range) = if facade::is_facade(&stub) {
+            facade::locate(
+                &document,
+                &stub,
+                facade::Declared::TypeAlias(*index as usize),
+            )?
+        } else {
+            let alias = stub
+                .kotlin_info
+                .as_ref()?
+                .type_aliases
+                .get(*index as usize)?;
+            let parsed = Parsed::of(&document);
+            let class = vlie_def::class_item_for_fqn(&parsed.tree, &facade.fqn(db))?;
+            let ast_id = class.members.iter().find_map(|member| match member {
+                MemberItem::TypeAlias(written) if written.name.as_str() == alias.name => {
+                    Some(written.ast_id)
+                }
+                _ => None,
+            })?;
+            parsed.ranges(ast_id)?
+        };
+        return Some(LibraryLocation {
+            document,
+            full_range,
+            focus_range,
+            symbol: crate::symbol::SymbolId::of_in(
+                db,
+                vlie_def::ClassViewKey::of_archive(db, copy.jar_index)?,
+                symbol,
+            ),
+        });
+    }
     let (owner, member) = match symbol {
         DefKind::Type(tid) => (*tid, None),
         DefKind::Function(m)
@@ -189,27 +224,6 @@ fn location_in<'db>(
             vlie_def::ClassViewKey::of_archive(db, copy.jar_index)?,
             symbol,
         )?),
-    })
-}
-
-/// The declaration of the typealias at `index` of the metadata of the file
-/// facade `facade`, in the document of the facade's copy the compilation of
-/// `from` reads.
-pub(crate) fn alias_location(
-    db: &dyn Db,
-    from: FileId,
-    facade: TypeId<'_>,
-    index: u32,
-) -> Option<LibraryLocation> {
-    let copy = vlie_def::class_copy_in(db, vlie_def::ClassViewKey::of_file(db, from), facade)?;
-    let (document, stub) = document_of(db, facade, &copy)?;
-    let alias = facade::Declared::TypeAlias(index as usize);
-    let (full_range, focus_range) = facade::locate(&document, &stub, alias)?;
-    Some(LibraryLocation {
-        document,
-        full_range,
-        focus_range,
-        symbol: None,
     })
 }
 
@@ -1026,6 +1040,9 @@ fn declared_at<'db>(
         vlie_def::Item::Property(p) if p.ast_id == ast_id => {
             facade::member_at(db, jar_index, document, &parsed.tree, ast_id)
         }
+        vlie_def::Item::TypeAlias(alias) if alias.ast_id == ast_id => {
+            facade::member_at(db, jar_index, document, &parsed.tree, ast_id)
+        }
         _ => None,
     })
 }
@@ -1051,6 +1068,13 @@ fn declared_in<'db>(
             found = match member {
                 MemberItem::Nested(nested) => {
                     declared_in(db, jar_index, package, nested, ast_id, path, parsed)
+                }
+                MemberItem::TypeAlias(alias) if alias.ast_id == ast_id => {
+                    type_in_archive(db, jar_index, package, path).and_then(|owner| {
+                        let view = vlie_def::ClassViewKey::of_archive(db, jar_index)?;
+                        vlie_def::declared_type_alias(db, view, owner, alias.name.as_str())
+                            .map(DefKind::TypeAlias)
+                    })
                 }
                 _ if member_item_ast_id(member) == Some(ast_id) => {
                     type_in_archive(db, jar_index, package, path).and_then(|owner| {

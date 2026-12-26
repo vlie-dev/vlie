@@ -297,7 +297,7 @@ pub(super) fn render_kotlin(stub: &ClassStub, nested: &[Arc<ClassStub>]) -> Stri
             kotlin_member(stub, member, "", &mut out);
         }
         for alias in stub.kotlin_info.iter().flat_map(|info| &info.type_aliases) {
-            kotlin_type_alias(alias, &mut out);
+            kotlin_type_alias(alias, "", &mut out);
         }
         return out;
     }
@@ -348,6 +348,9 @@ fn kotlin_class(stub: &ClassStub, nested: &[Arc<ClassStub>], depth: usize, out: 
     for (_, member) in rendered_kotlin_members(stub) {
         kotlin_member(stub, member, &inner, out);
     }
+    for alias in info.iter().flat_map(|info| &info.type_aliases) {
+        kotlin_type_alias(alias, &inner, out);
+    }
     for class in nested {
         kotlin_class(class, &[], depth + 1, out);
     }
@@ -388,7 +391,7 @@ pub(super) fn rendered_kotlin_members(
 }
 
 /// A typealias with its expanded type, unless it is private.
-fn kotlin_type_alias(alias: &KotlinTypeAlias, out: &mut String) {
+fn kotlin_type_alias(alias: &KotlinTypeAlias, indent: &str, out: &mut String) {
     if alias.visibility == KotlinVisibility::Private {
         return;
     }
@@ -408,7 +411,7 @@ fn kotlin_type_alias(alias: &KotlinTypeAlias, out: &mut String) {
     };
     let _ = writeln!(
         out,
-        "typealias {}{params} = {}",
+        "{indent}typealias {}{params} = {}",
         kotlin_identifier(&alias.name),
         declared_type(aliased)
     );

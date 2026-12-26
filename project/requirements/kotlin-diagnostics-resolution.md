@@ -51,12 +51,13 @@ declaration, the semantic analysis MUST report K06003 EnumEntryAsType.
 
 - class: functional
 - status: approved
-- revised: 2026-12-23
+- revised: 2026-12-26
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/06-resolution/FunctionTypedPropertyCallIsClean.kt,
   tests/diagnostics/kotlin/06-resolution/UnresolvedBareName.kt,
   tests/diagnostics/kotlin/06-resolution/TypeAliasMemberUseIsClean.kt,
+  tests/diagnostics/kotlin/06-resolution/TypeAliasDeclarationIdentityClean.kt,
   tests/diagnostics/kotlin/06-resolution/TypeAliasMemberUseOfUnknownMember.kt,
   tests/diagnostics/kotlin/06-resolution/TypeAliasArgumentAndNullabilityAreKept.kt,
   tests/diagnostics/kotlin/06-resolution/LibraryTypeAliasMemberUseIsClean.kt,

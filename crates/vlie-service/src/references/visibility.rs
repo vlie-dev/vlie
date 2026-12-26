@@ -31,6 +31,7 @@ fn declaring_file(db: &dyn Db, symbol: &DefKind<'_>) -> Option<FileId> {
     match symbol {
         DefKind::Local { body_owner, .. } => Some(body_owner.file(db)),
         DefKind::Type(tid) => source_file(&tid.origin(db)),
+        DefKind::TypeAlias(loc) => vlie_def::source_alias_item(db, *loc).map(|(file, _)| file),
         DefKind::Function(member)
         | DefKind::Field(member)
         | DefKind::Property(member)

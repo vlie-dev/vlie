@@ -2,7 +2,7 @@
 id: SPC-0310
 artifact: spec
 status: live
-revised: 2026-12-24
+revised: 2026-12-26
 states:
   [
     REQ-1365,
@@ -142,26 +142,30 @@ full behavior below applies at `FullSemantic`.
   conversion preserves the declaration’s wildcard spelling.
   `TypePrinter` displays `val name: Type` or `var name: Type` in Kotlin
   and `Type name` in Java.
-- **Source declarations (`Type`, `Function`, `Field`, `Property`,
-  `Constructor`)**: loads the declaration node from
+- **Source declarations (`Type`, `TypeAlias`, `Function`, `Field`,
+  `Property`, `Constructor`)**: loads the declaration node from
   `vlie_parser::queries::expanded_cst` or for an anonymous method or
   property through its body collector index and the full CST, and
   extracts `header_text` when the declaration and hovered file share a
   language, keeping modifiers, type, name, and parameters while
   stripping annotations and comments, collapsing whitespace, and
-  stopping at the body or a non-parameter `=`. Cross-language
+  stopping at the body or a non-parameter `=` except in a type alias,
+  whose right-hand side is part of its declaration. Cross-language
   declarations use the shared renderer. Java hover reads the resolved
   JVM member in its caller view, including the projected facade index,
   inferred return type, receiver parameter, and accessor name.
   Declaration navigation and documentation use the corresponding source
   declaration.
-- **Library declarations (`Type`, `Function`, `Field`, `Property`,
-  `Constructor`)**: synthesizes a signature from `TypeDecl` and the
-  active `ClassViewKey` in the hovered file's language (`render.rs`,
-  shared with signature help and generated library documents):
+- **Library declarations (`Type`, `TypeAlias`, `Function`, `Field`,
+  `Property`, `Constructor`)**: synthesizes a signature from `TypeDecl`
+  and the active `ClassViewKey` in the hovered file's language
+  (`render.rs`, shared with signature help and generated library
+  documents):
 - Types render as `<keyword> <SimpleName>` (`class`, `interface`, `enum`
   / `enum class`, `object`, `@interface` / `annotation class`,
   `record`).
+- Kotlin type aliases render as their declaration in the selected
+  library document, including the aliased type.
 - Constructors render as `<SimpleName>(<params>)`.
 - Methods render as `fun <name>(<params>): <Ret>` in Kotlin or
   `<Ret> <name>(<params>)` in Java. Kotlin metadata supplies the

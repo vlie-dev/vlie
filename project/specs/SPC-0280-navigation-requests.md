@@ -2,7 +2,7 @@
 id: SPC-0280
 artifact: spec
 status: live
-revised: 2026-12-24
+revised: 2026-12-26
 states:
   [
     REQ-1330,
@@ -116,10 +116,12 @@ one symbol and read `symbol_at`, its first:
   definition on an import's last name returns every declaration the
   import brings in (`imported_declarations`, `REQ-8606`): the class,
   each overload of a class's member, and in Kotlin the typealias and
-  each visible top-level function and property. A typealias import goes
-  to the alias, not to the class it names. A Kotlin `init` block has no
-  body of its own: the `ClassInit` body lowers it with the primary
-  constructor's parameters, typed, and the class's properties in scope.
+  each visible top-level function and property. A Kotlin typealias
+  declaration, import or type reference resolves to the alias through
+  `DefKind::TypeAlias(TypeAliasLoc)`. The alias has its own source
+  location or metadata location. A Kotlin `init` block has no body of
+  its own: the `ClassInit` body lowers it with the primary constructor's
+  parameters, typed, and the class's properties in scope.
 - **Operators**: `navigation::use_at` takes the identifier or the Kotlin
   operator that starts at the cursor, and otherwise the one that holds
   or ends at it. So the start of every range find references reports
@@ -374,13 +376,13 @@ one symbol and read `symbol_at`, its first:
   decompiling bytecode, because decompiled bodies can mislead when
   wrong. Stubs render in Java or Kotlin (when `kotlin_info` is present,
   rendering Kotlin properties without JVM accessors and file facades as
-  top-level declarations, typealiases among them), omit private and
-  synthetic members, use the shared renderer (`SPC-0310`) with Kotlin
-  metadata when available, name each JVM parameter as its class file
-  does (`MethodParameters` or debug information) and otherwise `arg0`,
-  `arg1`, ... so the declaration parses, omit bodies, and emit
-  `@Deprecated` only (other annotations and Javadoc/KDoc are not carried
-  in `ClassStub`).
+  top-level declarations, typealiases among them, and rendering nested
+  aliases within their class), omit private and synthetic members, use
+  the shared renderer (`SPC-0310`) with Kotlin metadata when available,
+  name each JVM parameter as its class file does (`MethodParameters` or
+  debug information) and otherwise `arg0`, `arg1`, ... so the
+  declaration parses, omit bodies, and emit `@Deprecated` only (other
+  annotations and Javadoc/KDoc are not carried in `ClassStub`).
 - **Locating inside library documents**: Both source and rendered stubs
   are parsed to extract their `ItemTree` and locate declarations by name
   and parameter count, disambiguating class member overloads by

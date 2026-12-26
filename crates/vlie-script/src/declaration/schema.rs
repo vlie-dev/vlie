@@ -148,7 +148,11 @@ pub(crate) const CLASS: Type = Type {
         .shown_by("workspace.find(\"r.Rich.Pair\").items[0].record_components"),
         field("constructors", "list[ConstructorDecl]", "Its constructors."),
         field("methods", "list[MethodDecl]", "Its methods."),
-        field("nested", "list[ClassDecl]", "The types declared in it."),
+        field(
+            "nested",
+            "list[Declaration]",
+            "The types and type aliases declared in it.",
+        ),
         field(
             "enclosing",
             "list[str]",
@@ -254,6 +258,30 @@ pub(crate) const FIELD: Type = Type {
         )
         .shown_by("workspace.find(\"r.Rich#count\").items[0].annotations"),
         field("has_initializer", "bool", "Whether it has an initializer."),
+    ],
+    methods: &[],
+};
+
+/// The declaration of `TypeAliasDecl`.
+pub(crate) const TYPE_ALIAS: Type = Type {
+    name: "TypeAliasDecl",
+    doc: "A Kotlin type alias.",
+    example: "workspace.find(\"q.Side\").items[0]",
+    base: Some(&DECLARATION),
+    fields: &[
+        field("package", "str", "The file's package."),
+        field("access", "str", "Its declared access."),
+        field("modifiers", "list[str]", "Its written modifiers.")
+            .shown_by("workspace.find(\"q.Sides\").items[0].modifiers"),
+        field(
+            "annotations",
+            "list[AnnotationDecl]",
+            "The annotations written on it.",
+        )
+        .shown_by("workspace.find(\"q.Sides\").items[0].annotations"),
+        field("type_params", "list[TypeParamDecl]", "Its type parameters.")
+            .shown_by("workspace.find(\"q.Sides\").items[0].type_params"),
+        field("aliased", "TypeRef", "The type it stands for, as written."),
     ],
     methods: &[],
 };

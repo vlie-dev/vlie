@@ -253,7 +253,8 @@ impl PerFileIndex for UsageIndex {
     /// after `?.`.
     /// 17 includes annotation names and Java annotation element keys.
     /// 18 holds one list per state of the declarations some checkout has.
-    const FORMAT_VERSION: u32 = 18;
+    /// 19 records type references to aliases under their own identity.
+    const FORMAT_VERSION: u32 = 19;
     const NEEDS_CURRENT_CHECK: bool = true;
     type Value = StoredUsages;
 

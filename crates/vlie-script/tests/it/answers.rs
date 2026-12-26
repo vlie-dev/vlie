@@ -533,3 +533,134 @@ fn an_outline_keeps_its_nesting_and_order() {
         ])
     );
 }
+
+#[test]
+fn a_type_alias_has_a_declaration_and_a_round_trip_target() {
+    let db = workspace(&[(
+        "src/q/Use.kt",
+        "package q\n\ntypealias Side = Int\nfun use(s: Side) = s\n",
+    )]);
+    assert_eq!(
+        targets(&db, "workspace.file('src/q/Use.kt').declarations()"),
+        json!(["q.Side", "q.use"])
+    );
+    for query in ["q.Side", "src/q/Use.kt:3:11"] {
+        assert_eq!(
+            targets(&db, &format!("workspace.find('{query}').items")),
+            json!(["q.Side"])
+        );
+    }
+    assert_eq!(
+        targets(&db, "workspace.file('src/q/Use.kt').resolve((4, 12))"),
+        json!(["q.Side"])
+    );
+    assert_eq!(
+        json(&db, "api(\"TypeAliasDecl\")[\"name\"]"),
+        json!("TypeAliasDecl")
+    );
+    assert_eq!(
+        json(&db, "workspace.find('q.Side').items[0].kind"),
+        json!("type_alias")
+    );
+    assert_eq!(
+        json(&db, "workspace.find('q.Side').items[0].aliased.name"),
+        json!("Int")
+    );
+    assert!(
+        json(&db, "workspace.find('q.Side').items[0].hover()")
+            .as_str()
+            .is_some_and(|text| text.contains("typealias Side = Int"))
+    );
+    assert_eq!(
+        json(
+            &db,
+            "[(r.location.line, r.kind) for r in workspace.find('q.Side').items[0].refs().items]"
+        ),
+        json!([[4, "type"]])
+    );
+}
+
+#[test]
+fn a_nested_type_alias_is_reached_through_its_owner_and_import() {
+    let db = workspace(&[
+        (
+            "src/q/Owner.kt",
+            "package q\nclass Owner { typealias Side = Int }\n",
+        ),
+        (
+            "src/r/Use.kt",
+            "package r\nimport q.Owner.Side as Edge\nfun use(s: Edge) = s\n",
+        ),
+    ]);
+    assert_eq!(
+        targets(
+            &db,
+            "[d for d in workspace.file('src/q/Owner.kt').declarations() if d.kind == 'type_alias']"
+        ),
+        json!(["q.Owner.Side"])
+    );
+    assert_eq!(
+        targets(&db, "workspace.find('q.Owner').items[0].nested"),
+        json!(["q.Owner.Side"])
+    );
+    assert_eq!(
+        targets(&db, "workspace.file('src/r/Use.kt').resolve((3, 12))"),
+        json!(["q.Owner.Side"])
+    );
+    assert_eq!(
+        targets(&db, "workspace.file('src/r/Use.kt').resolve((2, 16))"),
+        json!(["q.Owner.Side"])
+    );
+    assert_eq!(
+        json(&db, "workspace.find('q.Owner.Side').items[0].owner.target"),
+        json!("q.Owner")
+    );
+}
+
+#[test]
+fn a_library_type_alias_is_a_declaration_with_a_target() {
+    let Some(path) = vlie_stubs::detect_kotlin_stdlib() else {
+        assert!(std::env::var_os("CI").is_none());
+        return;
+    };
+    let mut db = TestDb::new();
+    let classpath = ClasspathInput::new(
+        db.db(),
+        vec![vlie_salsa::JarEntry::new(path, [0; 16])].into(),
+    );
+    db.db_mut().set_classpath(classpath);
+    db.add_file_at(
+        &format!("{ROOT}/src/q/Use.kt"),
+        "package q\nimport kotlin.collections.ArrayList\nfun use(s: ArrayList<Int>) = s\n",
+        Language::Kotlin,
+    );
+    db.seal_workspace();
+    let found = "workspace.find('kotlin.collections.ArrayList').items";
+    assert_eq!(targets(&db, found), json!(["kotlin.collections.ArrayList"]));
+    assert_eq!(
+        targets(&db, "workspace.file('src/q/Use.kt').resolve((2, 27))"),
+        json!(["kotlin.collections.ArrayList"])
+    );
+    assert_eq!(
+        json(&db, &format!("[d.kind for d in {found}]")),
+        json!(["type_alias"])
+    );
+    assert_eq!(
+        json(&db, &format!("[p.name for p in {found}[0].type_params]")),
+        json!(["E"])
+    );
+}
+
+#[test]
+fn a_type_alias_target_distinguishes_a_same_named_function() {
+    let db = workspace(&[(
+        "src/q/Use.kt",
+        "package q\nclass Row\ntypealias Rows = Row\nfun Rows(n: Int) = Row()\n",
+    )]);
+    let alias = "[d for d in workspace.find('q.Rows').items if d.kind == 'type_alias']";
+    assert_eq!(targets(&db, alias), json!(["q.Rows@typealias"]));
+    assert_eq!(
+        targets(&db, "workspace.find('q.Rows@typealias').items"),
+        json!(["q.Rows@typealias"])
+    );
+}

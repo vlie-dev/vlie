@@ -2,7 +2,7 @@
 id: SPC-0320
 artifact: spec
 status: live
-revised: 2026-12-25
+revised: 2026-12-26
 states:
   [
     REQ-1380,
@@ -194,7 +194,7 @@ semantic facts refine identifiers after indexing.
   token (`REQ-8809`). A resolved name in a short template entry,
   `"$name"`, is classified like any other use, and the lexical `string`
   token keeps the `$` before it. A Kotlin type or import name that names
-  a `typealias` (`type_alias_named`) is a `type`, with only the
+  a `typealias` (`DefKind::TypeAlias`) is a `type`, with only the
   `DEPRECATED` of the type it stands for. Constructing a `@Deprecated`
   class is `deprecated`, as naming the class is.
 - **Operators**: a `ReferenceKind::Operator` reference classifies what

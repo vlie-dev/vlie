@@ -2,7 +2,7 @@
 id: SPC-0290
 artifact: spec
 status: live
-revised: 2026-12-25
+revised: 2026-12-26
 states:
   [
     REQ-1334,
@@ -192,7 +192,9 @@ current archive or a fresh semantic query.
 ### Per-file semantic indexing (`file_references` and `file_usages`)
 
 - **`file_references`** (`crates/vlie-service/src/references/index.rs`)
-  indexes one file revision by `DefKind`:
+  indexes one file revision by `DefKind`. Kotlin type references and
+  imports that name type aliases use `DefKind::TypeAlias` and the alias
+  usage key.
 - **Body references**: Walks every body in
   `navigation::file_bodies(db, file)` (including Java annotation
   element-value bodies per `REQ-1334`), reading `spelling::resolutions`

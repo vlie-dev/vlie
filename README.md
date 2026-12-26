@@ -448,7 +448,8 @@ A script learns the API from the binary, one level at a time: `api()`
 lists the areas and types, `api("ws.find")` explains one call and
 `api(search = "callers")` finds one. It needs no synced or trusted
 workspace. The [script API reference](crates/vlie-script/reference.md)
-holds the same.
+holds the same. Kotlin type aliases are declarations with reusable
+targets, and `api("TypeAliasDecl")` describes their fields.
 
 ```sh
 vlie eval "api()"
