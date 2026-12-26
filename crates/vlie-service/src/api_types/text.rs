@@ -8,7 +8,7 @@ use vlie_ext_abi as api;
 use super::MAX_DEPTH;
 
 /// `ty` as Kotlin or Java source writes it, with `?` marking what Kotlin
-/// knows to be nullable. A part nested deeper than [`MAX_DEPTH`] is written
+/// knows to be nullable. A part nested more than 64 levels deep is written
 /// `<unknown>`, as [`api::Type::Other`] is, so a type a caller built itself
 /// can't exhaust the stack.
 pub fn type_text(ty: &api::Type, kotlin: bool) -> String {
