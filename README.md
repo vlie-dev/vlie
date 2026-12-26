@@ -595,10 +595,11 @@ diff without editing source files. Use `--diff <FILE>` for the complete
 preview when it exceeds the 60,000-character stdout limit. Use `--apply`
 to write the transaction atomically after origin and semantic checks.
 `--allow-dirty` permits edits to uncommitted files or workspaces without
-Git. The writer also refuses unsaved editor buffers. The CLI refuses new
-error-level diagnostics in touched, created, or dependent files. The
-bundled `replace-deprecated-call` transform replaces resolved calls to
-the selected deprecated method in Java and Kotlin. The
+Git. The writer also refuses unsaved editor buffers. The CLI and the MCP
+tool `vlie_eval` refuse new error-level diagnostics in touched, created,
+or dependent files. The bundled `replace-deprecated-call` transform
+replaces resolved calls to the selected deprecated method in Java and
+Kotlin. The
 [example sources](tests/fixtures/transforms/replace-deprecated-call/)
 show the target and replacement used above. Both arguments are required.
 `api("edits")` lists the calls. A run stops at a work, memory, or time

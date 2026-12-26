@@ -138,7 +138,7 @@ impl crate::WorkspaceSession {
         warning: &mut dyn FnMut(&str),
     ) -> Result<Answer, crate::QueryError> {
         use crate::QueryError;
-        use crate::workspace_session::editor::snapshot_result;
+        use crate::workspace_session::editor::{Restarts, snapshot_result};
         if let Some(editor) = &self.editor {
             let root = vlie_vfs::Vfs::canonical_path(root);
             let stop = self.cancellation.clone().unwrap_or_default();
@@ -146,8 +146,9 @@ impl crate::WorkspaceSession {
                 Some(path) => vlie_project::load(path)?,
                 None => vlie_project::load_from(&root)?,
             };
+            let mut restarts = Restarts::default();
             let result = loop {
-                let result = snapshot_result(Some(&stop), || {
+                let result = snapshot_result(Some(&stop), |reads| {
                     use vlie_lsp::session::{Isolation, TextSource};
                     let refresh = editor
                         .call(root.clone(), &stop, |state| state.prepare_command_refresh())?
@@ -168,6 +169,7 @@ impl crate::WorkspaceSession {
                     for message in &snapshot.0.warnings {
                         warning(message);
                     }
+                    reads.snapshot(snapshot.0.gate.clone());
                     snapshot.0.db.set_call(Some(stop.clone()));
                     let mut answer = stop.scoped(|| answer(&snapshot.0.db, &root, request));
                     answer.disk_sources = snapshot
@@ -180,7 +182,7 @@ impl crate::WorkspaceSession {
                     Ok::<_, QueryError>(answer)
                 });
                 match result {
-                    Err(QueryError::Editor(error)) if error.can_retry() => {}
+                    Err(QueryError::Editor(error)) if restarts.allow(&error) => {}
                     result => break result,
                 }
             };

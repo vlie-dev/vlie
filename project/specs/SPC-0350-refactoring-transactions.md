@@ -47,7 +47,7 @@ states:
 
 | Aspect         | Current state                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation | **Implemented** — `RefactoringTransaction`, syntax-only validation, `admit` (`AdmitError`, `RefusedOrigin`), `vlie_lsp::edits::to_workspace_edit`, the shared atomic disk writer (`vlie_workspace::write`), and host-layer conversion and unified-diff preview (`vlied::transaction`). The script host merges and validates its edit sets in the same transaction type and runs the semantic gate on an owned workspace.                                                                                                                                                                                                   |
+| Implementation | **Implemented** — `RefactoringTransaction`, syntax-only validation, `admit` (`AdmitError`, `RefusedOrigin`), `vlie_lsp::edits::to_workspace_edit`, the shared atomic disk writer (`vlie_workspace::write`), and host-layer conversion and unified-diff preview (`vlied::transaction`). The script host merges and validates its edit sets in the same transaction type and runs the semantic gate on a workspace the process can write.                                                                                                                                                                                    |
 | Owning crates  | `crates/vlie-service/src/transaction.rs` (transaction data model, builder, validation, `admit`, `apply`), `crates/vlie-service/src/transaction/splice.rs` (`Splice`, `splice`, `create`), `crates/vlie-lsp/src/edits.rs` (`EditContext`, `to_workspace_edit`), `crates/vlie-script/src/edits/{merge,semantic}.rs` (script edit-set union and semantic gate), `crates/vlie-workspace/src/write.rs` (atomic disk writer, git dirty query, `restore`, `discard`), `crates/vlied/src/transaction.rs` (`write_batch`, `to_write_batch`, `render_unified_diff`), `crates/vlied/src/editor_session.rs` (the unsaved-buffer query) |
 
 ## Scope
@@ -62,8 +62,8 @@ LSP `WorkspaceEdit`, the shared atomic disk writer
 host-layer conversion and unified-diff preview (`vlied::transaction`).
 Semantic conflict checks belong to each refactoring producer (such as
 rename in `SPC-0360`). The script host validates the semantics of merged
-edits on an owned workspace. Transform file-selection preconditions
-belong to the script host (`SPC-0330`).
+edits in the workspace's write turn. Transform file-selection
+preconditions belong to the script host (`SPC-0330`).
 
 The CLI consumer `vlie rename` renders the validated transaction as a
 unified diff by default. With `--apply`, it validates and admits the
@@ -90,7 +90,7 @@ flowchart LR
  Tx --> Val["RefactoringTransaction::validate(db)"]
  Val -->|"Ok(validated)"| Lsp["vlie_lsp::edits::to_workspace_edit(db, tx, cx)"]
  Val -->|"Ok(validated)"| Host["Script host transaction"]
- Host -->|"Owned CLI workspace"| Gate["SemanticGate::validate_for_write"]
+ Host -->|"Write turn of the workspace: CLI, retained session, editor or copy"| Gate["SemanticGate::validate_for_write"]
  Gate -->|"Admitted physical transaction"| Preview["CLI diff or atomic writer"]
  Gate -->|"New error"| Err
  Val -->|"Err(TransactionError)"| Err["Refuse whole edit (no partial edits)"]
@@ -118,13 +118,39 @@ dependent pass uses the staged output of the preceding pass (SPC-0330).
 
 ### Script semantic gate
 
-In a process that owns its database, the script host's
-`SemanticGate::validate_for_write` refuses a merged transaction that
-introduces an error-level diagnostic in an edited, created, or dependent
-source file (`REQ-0643`, `REQ-0652`). The CLI finishes evaluation and
-releases the snapshot before taking an exclusive write turn on that same
-revision. A disk change between evaluation and the write turn retries
-the run on the current revision.
+The script host's `SemanticGate::validate_for_write` refuses a merged
+transaction that introduces an error-level diagnostic in an edited,
+created, or dependent source file (`REQ-0643`, `REQ-0652`). A snapshot
+can't take overlays, so the gate needs the writable database at the
+revision the script read. The run finishes evaluation and releases its
+snapshot, and the gate then takes the write turn of the workspace:
+
+- **A script's own workspace** (`run` and `eval`). The turn holds the
+  lock under which disk changes are applied. A disk change between
+  evaluation and the turn retries the run on the current revision.
+- **The daemon's retained command session** (`vlie_eval`). The call
+  holds the session from its disk refresh until the gate ends. Changes
+  on disk are applied before the next call, and calls on the same root
+  wait for the turn.
+- **An attached editor's workspace** (`vlie_eval`).
+  `ServerState::gate_turn` runs the gate as one turn of the workspace
+  writer (SPC-0260), if the workspace still stands at the script's
+  revision. Otherwise the run starts again on an independent copy.
+- **An independent copy of the editor's workspace**, which a run reads
+  after an edit restarted it and for the text on disk. The gate writes
+  to that copy, and no other call reads it.
+
+Turns on one workspace are serialized. During a turn, the writer handles
+no watcher event, request or call, and hands out no snapshot, so nothing
+computed on the proposed texts is published, sent to a client or stored
+as the workspace's state. The gate's first write cancels the snapshots
+other calls read. A gate leaves every input as it was, so it isn't a new
+revision of the workspace: a second script's gate and the next wave of a
+check go ahead on the revision they started from. SPC-0260 and SPC-0755
+define how the cancelled work goes on.
+
+A gate analyzes on its own thread and on the batch workers that are free
+(SPC-0755).
 
 The gate validates the transaction and its origins again, normalizes
 compilation views to their physical files, and computes each resulting
@@ -580,7 +606,7 @@ admits the physical transaction before staging any trial text.
 | Two edits of one file overlap (or two distinct inserts at one offset) | `TransactionError::Overlap { file, first, second }` (`REQ-1436`)                                                           |
 | File content hash changed or range out of bounds                      | `TransactionError::StaleContent(file)` / `ConvertError::StaleContent(file)`; caller retries on fresh revision (`REQ-1437`) |
 | Patched file has more parse errors than original                      | `TransactionError::BreaksSyntax(file)` (`REQ-1438`)                                                                        |
-| A transform adds an error-level diagnostic in its owned workspace     | The script gate returns `ScriptError::Raised` listing the new errors (`REQ-0643`, `REQ-0652`)                              |
+| A transform adds an error-level diagnostic to its workspace           | The script gate returns `ScriptError::Raised` listing the new errors (`REQ-0643`, `REQ-0652`)                              |
 | Transaction touches a generated, library or decompiled file           | `AdmitError::NotWritten { path, origin }` (`REQ-0651`)                                                                     |
 | Missing or unsuitable answer to a refactoring option                  | `TransactionError::InvalidOption { key, reason }` (`REQ-1440`)                                                             |
 | Client lacks `"create"` or `"delete"` resource op                     | `to_workspace_edit` returns `REQUEST_FAILED` and sends no partial edit (`REQ-6047`, `REQ-6048`)                            |

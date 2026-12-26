@@ -1448,11 +1448,13 @@ impl WorkspaceSession {
     ) -> Result<CheckOutcome, CheckError> {
         let mut fallback_sources = Vec::new();
         if let Some(editor) = &self.editor {
+            let mut restarts = workspace_session::editor::Restarts::default();
             let result = loop {
-                match workspace_session::editor::snapshot_result(self.cancellation.as_ref(), || {
-                    self.check_editor(request)
-                }) {
-                    Err(CheckError::Editor(error)) if error.can_retry() => {}
+                match workspace_session::editor::snapshot_result(
+                    self.cancellation.as_ref(),
+                    |reads| self.check_editor(request, reads),
+                ) {
+                    Err(CheckError::Editor(error)) if restarts.allow(&error) => {}
                     result => break result,
                 }
             };

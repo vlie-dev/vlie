@@ -63,7 +63,9 @@ conflict and shadowing validation.
 - revised: 2026-12-26
 - verification: behavioural
 - tests: [crates/vlie-script/tests/it/semantic.rs,
-  crates/vlied/tests/it/script.rs]
+  crates/vlied/tests/it/script.rs,
+  crates/vlied/src/workspace_session/script/tests/gate.rs,
+  crates/vlie-lsp/src/session/gate.rs]
 
 Vlie MUST refuse a Starlark script's edits when applying them would
 introduce any new error-level diagnostic in any file they touch or in a

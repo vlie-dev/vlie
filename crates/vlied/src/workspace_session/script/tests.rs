@@ -16,6 +16,8 @@ use vlie_script::{Arguments, Attached, Script};
 use super::*;
 use crate::CallCancellation;
 
+mod gate;
+
 /// How long an answer may take on a busy machine.
 const PATIENCE: Duration = Duration::from_secs(60);
 

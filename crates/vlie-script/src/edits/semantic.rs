@@ -5,7 +5,6 @@
 
 use std::path::Path;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use rowan::TextSize;
@@ -13,6 +12,7 @@ use rustc_hash::{FxHashMap, FxHashSet};
 use salsa::Cancelled;
 use smol_str::SmolStr;
 use vlie_analysis::{Jobs, Schedule};
+use vlie_common::scheduler::{Lane, Scheduler};
 use vlie_common::{FileId, Severity, SyntaxKind};
 use vlie_parser::{LineIndex, SyntaxNode};
 use vlie_salsa::{CallCancellation, Db, DiagnosticsConfig, VlieDatabase};
@@ -44,8 +44,10 @@ pub struct SemanticGate<'a> {
 impl SemanticGate<'_> {
     /// Returns the admitted physical transaction whose trial revision passed
     /// the semantic gate. Callers must use this transaction for disk writes
-    /// so multiple compilation views of a file become one edit. The trial
-    /// revision is removed before the gate returns.
+    /// so multiple compilation views of a file become one edit. The gate runs
+    /// until `cancelled`, which a watching thread asks repeatedly, says to
+    /// stop. The trial revision is removed before the gate returns, including
+    /// on cancellation or unwind.
     ///
     /// # Errors
     /// Refuses new error-level diagnostics in touched or dependent files, or
@@ -57,11 +59,11 @@ impl SemanticGate<'_> {
         &self,
         db: &mut VlieDatabase,
         tx: &RefactoringTransaction,
-        cancelled: &AtomicBool,
+        cancelled: impl Fn() -> bool + Send + Sync,
     ) -> Result<RefactoringTransaction, ScriptError> {
         let deadline = self.deadline;
         let stop = || {
-            if cancelled.load(Ordering::Acquire) {
+            if cancelled() {
                 return Some(ScriptError::Cancelled);
             }
             if let Some((started, limit)) = deadline
@@ -107,6 +109,11 @@ impl SemanticGate<'_> {
         tx: &RefactoringTransaction,
         call: &Arc<CallCancellation>,
     ) -> Result<RefactoringTransaction, ScriptError> {
+        // The gate holds its workspace up, so it takes the batch workers that
+        // are free. It waits for none, because this thread analyzes as well.
+        let _batch = Scheduler::current()
+            .filter(|(_, lane)| *lane == Lane::Interactive)
+            .map(|(scheduler, _)| scheduler.enter(Lane::Batch));
         let (tx, staged, mut files, baseline) = read(db, call, |db| {
             // Validate against the same snapshot before computing any trial text.
             let tx = self.physical_transaction(db, tx)?;

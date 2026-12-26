@@ -28,6 +28,7 @@ use crate::bridge::Client;
 use crate::cancellation::revision_cancelled;
 use crate::guard::Claim;
 use crate::server::ServerState;
+use crate::session::GateMark;
 
 /// How a run's resuming work asks for newer snapshots: the loopback to the
 /// main loop, the run's rerun rules, and the revision of the last snapshot
@@ -36,7 +37,25 @@ use crate::server::ServerState;
 pub(crate) struct Resume {
     client: Client,
     reruns: Reruns,
-    latest: Arc<Mutex<SnapshotVersion>>,
+    latest: Arc<Mutex<Latest>>,
+}
+
+/// The last snapshot a run took, or before its first one the revision it
+/// asks from, with a mark no gate settles.
+#[derive(Default)]
+struct Latest {
+    version: SnapshotVersion,
+    gate: GateMark,
+}
+
+impl Latest {
+    /// A snapshot taken in this turn of `state`.
+    fn of(state: &ServerState) -> Self {
+        Self {
+            version: SnapshotVersion::current(state),
+            gate: state.workspace.gates.mark(),
+        }
+    }
 }
 
 impl Resume {
@@ -46,18 +65,26 @@ impl Resume {
         Self {
             client,
             reruns,
-            latest: Arc::new(Mutex::new(started)),
+            latest: Arc::new(Mutex::new(Latest {
+                version: started,
+                ..Latest::default()
+            })),
         }
     }
 
     /// The revision of the last snapshot the run took.
     pub(super) fn latest(&self) -> SnapshotVersion {
-        *self.latest.lock()
+        self.latest.lock().version
+    }
+
+    /// Whether a semantic gate cancelled the last snapshot the run took.
+    pub(super) fn is_gated(&self) -> bool {
+        self.latest.lock().gate.is_gated()
     }
 
     /// The run starts on a snapshot of `state`'s revision.
     pub(super) fn started_at(&self, state: &ServerState) {
-        *self.latest.lock() = SnapshotVersion::current(state);
+        *self.latest.lock() = Latest::of(state);
     }
 
     /// What `answer` gives on the main loop at the ask's turn, blocking this
@@ -124,8 +151,8 @@ impl Snapshots {
         let latest = resume.latest.clone();
         let cancel = self.cancel.clone();
         let claim = resume.ask(move |state| {
-            let (claim, version) = grant(state, started, reruns, cancel.as_ref())?;
-            *latest.lock() = version;
+            let (claim, granted) = grant(state, started, reruns, cancel.as_ref())?;
+            *latest.lock() = granted;
             Some(claim)
         })??;
         claim.take()
@@ -136,17 +163,22 @@ impl Snapshots {
     /// cancellation point and an edit would wait with it. `None` once
     /// anything changed since, even a change the run's rules go on after,
     /// because what the work read before then no longer holds. That ends the
-    /// run as cancelled, and its rules decide whether it runs again.
+    /// run as cancelled, and its rules decide whether it runs again. A
+    /// semantic gate changed nothing, so the work goes on after one.
     ///
     /// Call it holding no other snapshot of the run's, as [`Self::next`].
     pub(crate) fn again(&mut self) -> Option<VlieDatabase> {
         let resume = self.resume.as_ref()?;
         let started = resume.latest();
+        let latest = resume.latest.clone();
         let cancel = self.cancel.clone();
         let claim = resume.ask(move |state| {
-            (SnapshotVersion::current(state) == started)
-                .then(|| claim(state, cancel.as_ref()))
-                .flatten()
+            if !SnapshotVersion::current(state).has_inputs_of(started) {
+                return None;
+            }
+            let claim = claim(state, cancel.as_ref())?;
+            *latest.lock() = Latest::of(state);
+            Some(claim)
         })??;
         claim.take()
     }
@@ -159,7 +191,7 @@ impl Snapshots {
         let resume = self.resume.as_ref()?;
         let started = resume.latest();
         resume
-            .ask(move |state| SnapshotVersion::current(state) == started)?
+            .ask(move |state| SnapshotVersion::current(state).has_inputs_of(started))?
             .then_some(started)
     }
 
@@ -183,7 +215,7 @@ impl Snapshots {
 }
 
 /// A snapshot of `state`'s current revision, claimed through the guard,
-/// with that revision's version, when `reruns` let a run whose last
+/// with what the run records of it, when `reruns` let a run whose last
 /// snapshot was of revision `started` go on at it; `None` after a reload or
 /// once a newer request superseded the run.
 fn grant(
@@ -191,12 +223,12 @@ fn grant(
     started: SnapshotVersion,
     reruns: Reruns,
     cancel: Option<&CancelHandle>,
-) -> Option<(Claim, SnapshotVersion)> {
+) -> Option<(Claim, Latest)> {
     let current = SnapshotVersion::current(state);
     if current.reloads != started.reloads || !current.permits(started, reruns, StartKind::Rerun) {
         return None;
     }
-    Some((claim(state, cancel)?, current))
+    Some((claim(state, cancel)?, Latest::of(state)))
 }
 
 /// A snapshot of `state`'s current revision, claimed through the guard, or
@@ -275,10 +307,10 @@ mod tests {
     #[test]
     fn a_granted_round_takes_the_edited_revision_through_the_guard() {
         let (mut state, file, started) = edited(false);
-        let (claim, version) =
+        let (claim, granted) =
             grant(&mut state, started, Reruns::ALWAYS, None).expect("the round was refused");
-        assert_eq!(version, SnapshotVersion::current(&state));
-        assert_ne!(version, started);
+        assert_eq!(granted.version, SnapshotVersion::current(&state));
+        assert_ne!(granted.version, started);
         assert_eq!(state.workspace.db.outstanding_snapshots(), 1);
         let snapshot = claim.take().expect("nothing shed the snapshot");
         assert_eq!(text(&snapshot, file), "class B {}");

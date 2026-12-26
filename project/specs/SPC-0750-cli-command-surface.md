@@ -871,19 +871,20 @@ the workspace root where possible (`REQ-0644`, `REQ-0667`). It writes no
 source files by default. A diff exceeding 60,000 characters is refused
 with guidance to use `--diff <FILE>`, which publishes the complete diff
 atomically. The specified output path must not be a workspace source
-file. With `--apply`, the host admits only written source, checks for
-newly introduced error-level diagnostics in touched, created and
-dependent files, and converts the validated physical transaction to the
-shared atomic writer's input (SPC-0350). Each invocation evaluates the
-transform against its own workspace snapshot. A successful apply leaves
-stdout empty. The writer refuses stale disk content and unsaved editor
-buffers, and refuses dirty files unless the dirty-file guard is
-explicitly waived. It applies the whole transaction or restores the
-original files. Confined daemon attachments check the diff destination
-and all written paths against the workspace root. Transform flags
-requiring an edit set fail if the script returns an ordinary result.
-`run` refuses a request for another pass. `eval` returns JSON `null` for
-an edit set without writing it.
+file. Before a preview or a write, and for `eval` too, the semantic gate
+refuses an edit set with a list of any newly introduced error-level
+diagnostics in touched, created, and dependent files (SPC-0350). With
+`--apply`, the host admits only written source and converts the
+validated physical transaction to the shared atomic writer's input. Each
+invocation evaluates the transform against its own workspace snapshot. A
+successful apply leaves stdout empty. The writer refuses stale disk
+content and unsaved editor buffers, and refuses dirty files unless the
+dirty-file guard is explicitly waived. It applies the whole transaction
+or restores the original files. Confined daemon attachments check the
+diff destination and all written paths against the workspace root.
+Transform flags requiring an edit set fail if the script returns an
+ordinary result. `run` refuses a request for another pass. `eval`
+returns JSON `null` for an edit set without writing it.
 
 ### `vlie rename [OPTIONS] <TARGET> <NEW-NAME>`
 

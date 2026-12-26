@@ -180,7 +180,7 @@ fn deliver(state: &mut ServerState, collected: UsageCollected) -> bool {
         refreshed,
         revision,
     } = collected;
-    if revision != SnapshotVersion::current(state) {
+    if !SnapshotVersion::current(state).has_inputs_of(revision) {
         collect(state);
         return false;
     }

@@ -8,7 +8,7 @@ pub(crate) mod live;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
 use rustc_hash::FxHashSet;
@@ -175,6 +175,49 @@ pub(crate) struct CheckSettings {
     pub(crate) is_base: bool,
     pub(crate) editor: Option<Arc<vlie_lsp::session::SessionEndpoint>>,
     pub(crate) unsaved_paths: Arc<[PathBuf]>,
+}
+
+/// The writable workspace a transform's semantic gate runs on, at the
+/// revision the script read.
+pub(crate) struct Gated<'a> {
+    pub(crate) db: &'a mut VlieDatabase,
+    pub(crate) vfs: &'a Vfs,
+    pub(crate) layout: &'a vlie_workspace::SourceLayout,
+    pub(crate) config: vlie_salsa::DiagnosticsConfig,
+}
+
+impl CheckSettings {
+    /// Admits the edits `tx` of a script that started at `started` and gives
+    /// their physical transaction, or refuses them when they add an error to
+    /// `workspace` (REQ-0643). The workspace is as it was afterwards.
+    pub(crate) fn gate(
+        &self,
+        workspace: Gated<'_>,
+        tx: &RefactoringTransaction,
+        (started, limits): (Instant, Limits),
+        cancelled: impl Fn() -> bool + Send + Sync,
+    ) -> Result<RefactoringTransaction, ScriptError> {
+        let Gated {
+            db,
+            vfs,
+            layout,
+            config,
+        } = workspace;
+        SemanticGate {
+            root: &self.project_root,
+            vfs,
+            layout,
+            config: Some(config),
+            jobs: self.jobs,
+            deadline: Some((started, limits.deadline)),
+        }
+        .validate_for_write(db, tx, cancelled)
+    }
+}
+
+/// The edits a script returned, which its semantic gate has yet to admit.
+pub(crate) fn transaction_of(output: &RunOutput) -> Option<&RefactoringTransaction> {
+    output.result.as_ref().ok()?.transaction.as_deref()
 }
 
 /// One call of a script over a workspace.
@@ -370,27 +413,24 @@ impl ScriptWorkspace {
                     };
                 }
             };
-            let Some((tx, next_pass)) = output.result.as_ref().ok().and_then(|result| {
-                result
-                    .transaction
-                    .as_deref()
-                    .map(|tx| (tx, result.next_pass))
-            }) else {
+            let Some(tx) = transaction_of(&output) else {
                 return output;
             };
+            let next_pass = output.result.as_ref().is_ok_and(|result| result.next_pass);
             let Some(expected) = expected else {
                 return output;
             };
             if let Some(checked) = self.live.on_revision(&expected, |revision| {
-                let tx = SemanticGate {
-                    root: &self.check.project_root,
+                let workspace = Gated {
+                    db: &mut revision.db,
                     vfs: &revision.vfs,
                     layout: &self.layout,
-                    config: Some(revision.config),
-                    jobs: self.check.jobs,
-                    deadline: Some((started, self.limits.deadline)),
-                }
-                .validate_for_write(&mut revision.db, tx, cancelled)?;
+                    config: revision.config,
+                };
+                let budget = (started, self.limits);
+                let tx = self
+                    .check
+                    .gate(workspace, tx, budget, || cancelled.load(Ordering::Acquire))?;
                 finish(&revision.db, &revision.vfs, &tx, next_pass)
             }) {
                 if let Err(error) = checked {
