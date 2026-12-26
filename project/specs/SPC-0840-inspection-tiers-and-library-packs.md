@@ -2,7 +2,7 @@
 id: SPC-0840
 artifact: spec
 status: live
-revised: 2026-12-24
+revised: 2026-12-26
 states:
   [
     REQ-1419,
@@ -33,20 +33,21 @@ states:
 
 ## Status
 
-| Field                   | Value                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state    | **Implemented** for diagnostics built into the binary and Starlark processor plugins; scripts and transforms add none                                                                                                                                                                                                                                                                                                        |
-| Owning crates / modules | `vlie-ext-abi` (data model and `API_VERSION`), `vlie-starlark` (`lib.rs`, `manifest.rs`, `engine.rs`, `rules.rs`, `convert.rs`), `vlie-workspace::extensions`, `vlie-workspace::rules`, `vlie-def::extensions`, `vlie-analysis`, `vlie-lsp` (`diagnostics.rs`, `delivery.rs`), `extensions/lombok/`, `vlie-bench` (`bench/edit.rs`), `vlie::Session::enable_all_diagnostics`, `vlie-salsa` (`DiagnosticsConfig::enable_all`) |
+| Field                   | Value                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state    | **Implemented** for diagnostics built into the binary and Starlark processor plugins. Scripts and transforms add none, and the WebAssembly runtime admits import-only components                                                                                                                                                                                                                                                          |
+| Owning crates / modules | `vlie-ext-abi` (data model and `API_VERSION`), `vlie-starlark` (`lib.rs`, `manifest.rs`, `engine.rs`, `rules.rs`, `convert.rs`), `vlie-wasm`, `vlie-workspace::extensions`, `vlie-workspace::rules`, `vlie-def::extensions`, `vlie-analysis`, `vlie-lsp` (`diagnostics.rs`, `delivery.rs`), `extensions/lombok/`, `vlie-bench` (`bench/edit.rs`), `vlie::Session::enable_all_diagnostics`, `vlie-salsa` (`DiagnosticsConfig::enable_all`) |
 
 ## Scope
 
 This specification defines where Vlie's diagnostics are implemented (the
-Rust binary and Starlark processor plugins), how they run incrementally
-on source, and how the edit latency budget is evaluated. Diagnostic
-codes and `.vlie.toml` `[lint]` configuration live in `SPC-0250` and
-`SPC-0770`, source suppression lives in `SPC-0240`, the Starlark
-extension runtime lives in `SPC-0330`, and the WebAssembly binding of
-the extension interface lives in `SPC-0333`.
+Rust binary, Starlark processor plugins, and failures of admitted
+WebAssembly components), how they run incrementally on source, and how
+the edit latency budget is evaluated. Diagnostic codes and `.vlie.toml`
+`[lint]` configuration live in `SPC-0250` and `SPC-0770`, source
+suppression lives in `SPC-0240`, the Starlark extension runtime lives in
+`SPC-0330`, and the WebAssembly binding of the extension interface lives
+in `SPC-0333`.
 
 ## Boundary
 
@@ -62,6 +63,7 @@ by `crates/vlie-testsuite/tests/it/crate_graph.rs`.
 flowchart TD
  SRC["Source files (Java / Kotlin)"] --> CORE["Rust core Salsa queries (vlie-parser, vlie-def, vlie-infer, vlie-cfg, vlie-analysis)"]
  LOMBOK["Bundled / project Starlark plugin (vlie-starlark, kinds = ['plugin'])"] -->|"Java synthetic members + diagnostics"| DEF["vlie-def::extensions"]
+ WASM["Admitted WebAssembly component (vlie-wasm)"] -->|"call failure"| DEF
  DEF --> CORE
  CORE --> DIAG["Incremental diagnostics via all_diagnostics (vlie check, vlie lsp)"]
 ```
@@ -131,8 +133,9 @@ resolution, type inference, control-flow graphs, and dataflow analyses.
   compilation via `[enable].processor` (matching
   `META-INF/services/javax.annotation.processing.Processor`) or
   `[enable].always`. `vlie-def` calls the database’s `ExtensionHost`
-  through `vlie-ext-abi`; `vlie-workspace` installs the Starlark
-  implementation.
+  through `vlie-ext-abi`. `vlie-workspace` installs the Starlark and
+  Wasmtime implementations together. The Wasmtime runtime admits pinned
+  binary components to the import-only WIT world (`SPC-0333`).
 - `Manifest::parse` validates the optional
   `[enable].library = "group:artifact"` and `library_versions` metadata.
   Activation reads only `[enable].processor` and `[enable].always`.

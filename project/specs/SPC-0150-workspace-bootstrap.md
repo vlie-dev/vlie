@@ -2,7 +2,7 @@
 id: SPC-0150
 artifact: spec
 status: live
-revised: 2026-12-25
+revised: 2026-12-26
 states:
   [
     REQ-8875,
@@ -445,8 +445,9 @@ compiled root:
   `SourceEncoding` on `Vfs` before reading and interning files.
 - **Extensions**: `collect_extensions` / `apply_extensions`
   (`extensions.rs`) load Starlark scripts configured in `.vlie.toml`
-  `[extensions]` into a Starlark host and installs its structural
-  `ActiveExtensions` input.
+  `[extensions]` into a Starlark host and install it together with a
+  Wasmtime host in `ExtensionHosts`, with their structural
+  `ActiveExtensions` input (SPC-0333).
 
 ### Repository group identity
 

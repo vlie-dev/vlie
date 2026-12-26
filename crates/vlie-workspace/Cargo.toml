@@ -12,9 +12,11 @@ workspace = true
 
 [dependencies]
 vlie-common = { path = "../vlie-common" }
+vlie-ext-abi = { path = "../vlie-ext-abi" }
 vlie-project = { path = "../vlie-project" }
 vlie-salsa = { path = "../vlie-salsa" }
 vlie-starlark = { path = "../vlie-starlark" }
+vlie-wasm = { path = "../vlie-wasm" }
 vlie-stubs = { path = "../vlie-stubs" }
 vlie-vfs = { path = "../vlie-vfs" }
 filetime = "0.2"
@@ -28,6 +30,9 @@ tracing = { workspace = true }
 walkdir = "2"
 
 [dev-dependencies]
+semver = "1"
+sha2 = "0.10"
+wat = "1"
 vlie-def = { path = "../vlie-def" }
 vlie-types = { path = "../vlie-types" }
 vlie-analysis = { path = "../vlie-analysis" }

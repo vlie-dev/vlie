@@ -270,8 +270,9 @@ and in-project Starlark extensions (`REQ-8491`, `REQ-8492`):
   (`extensions/lombok/`, compiled into the binary) and project-local
   `.vlie/extensions/`, enforcing a deterministic tick budget and 10 MB
   heap cap. `vlie-workspace` installs the runtime as an `ExtensionHost`
-  on the database. Per-extension queries in `vlie-def` read raw class
-  declarations and call the host via `vlie-ext-abi` (`SPC-0330`).
+  on the database alongside its WebAssembly host (`SPC-0333`).
+  Per-extension queries in `vlie-def` read raw class declarations and
+  call the host via `vlie-ext-abi` (`SPC-0330`).
 - **Declaration augmentation:**
   `vlie_def::extensions::java_declarations(db, file)` applies enabled
   plugins' outputs on each Java class's `ItemTree` (never mutating the

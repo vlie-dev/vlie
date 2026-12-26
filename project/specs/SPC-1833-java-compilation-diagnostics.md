@@ -2,7 +2,7 @@
 id: SPC-1833
 artifact: spec
 status: live
-revised: 2026-12-24
+revised: 2026-12-26
 states:
   [
     REQ-1448,
@@ -762,8 +762,12 @@ compilation theme `33` without a `javac` counterpart). The fixture
 Lombok plugin passing its tick budget on a class javac accepts; unit
 tests in `vlie-analysis` pin the tick and heap budget messages and the
 attribution of unsupported outputs, and tests in `vlie-starlark` and
-`crates/vlie-workspace/tests/extensions.rs` cover the failure causes.
-Level: Warning. Message:
+`crates/vlie-workspace/tests/extensions.rs` cover the failure causes. A
+WebAssembly pack that exhausts fuel, exceeds its linear memory cap or
+traps gives the same warning, with the pack and rule in the failure
+message (REQ-1429, SPC-0333). The workspace test
+`failed_wasm_calls_report_warnings_and_other_extensions_continue` checks
+its attribution and isolation. Level: Warning. Message:
 `"The extension '{0}' failed on class '{1}', so Vlie shows none of the members it adds there: {2}"`
 
 ### J33059 ExtensionError

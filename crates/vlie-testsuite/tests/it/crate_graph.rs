@@ -22,6 +22,7 @@ const LAYERS: &[(&str, i8)] = &[
     ("vlie-project", 1),
     ("vlie-store", 1),
     ("vlie-starlark", 1),
+    ("vlie-wasm", 1),
     ("vlie-parser", 2),
     ("vlie-types", 2),
     ("vlie-stubs", 2),

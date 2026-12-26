@@ -3,25 +3,26 @@ id: SPC-0333
 artifact: spec
 status: live
 revised: 2026-12-26
-states: [REQ-1432]
+states: [REQ-1428, REQ-1429, REQ-1430, REQ-1432]
 ---
 
 # Extension interface
 
 ## Status
 
-| Field                   | Value                                                                                                       |
-| ----------------------- | ----------------------------------------------------------------------------------------------------------- |
-| Implementation state    | **Implemented** as a contract: the WIT package and the compatibility rule. No host loads a WebAssembly pack |
-| Owning crates / modules | `wit/vlie-ext.wit`, `vlie-ext-abi` (data model, `bridge.rs`, `version.rs`), and its check `tests/it/wit.rs` |
+| Field                   | Value                                                                                        |
+| ----------------------- | -------------------------------------------------------------------------------------------- |
+| Implementation state    | **Implemented** WIT contract, component admission, restricted imports and per-call execution |
+| Owning crates / modules | `wit/vlie-ext.wit`, `vlie-ext-abi`, `vlie-wasm`, `vlie-workspace::ExtensionHosts`            |
 
 ## Scope
 
 This specification defines the WebAssembly binding of the extension
 interface: the WIT package a pack is built against, how it mirrors the
-`vlie-ext-abi` model, its version, and which versions are accepted. The
-model and the Starlark runtime that reads it are in `SPC-0330`, and what
-extension code may reach is in `SPC-0332`.
+`vlie-ext-abi` model, its version, which versions are accepted, and the
+Wasmtime host that admits and executes components. The model and the
+Starlark runtime that reads it are in `SPC-0330`, and what extension
+code may reach is in `SPC-0332`.
 
 ## Boundary
 
@@ -81,7 +82,9 @@ and a resolved declaration is its qualified name.
 | `supertypes`   | An arena and a type in it | The direct supertypes, with their arena     |
 | `dependencies` | Nothing                   | The group, artifact and version of each one |
 
-No host implements these functions.
+`vlie-wasm` generates its linker bindings from this WIT world. During a
+declaration-stage call the host has no semantic view, so all six
+functions return `none`. Each checks cancellation before returning.
 
 ### Versioning and compatibility
 
@@ -97,17 +100,86 @@ accepted pack accepted.
 A Starlark manifest states a SemVer range instead, which `SPC-0330`
 defines.
 
+### Component admission and execution
+
+`vlie-wasm` accepts binary components of at most 1 MiB and verifies the
+component bytes against their pinned SHA-256 digest before compilation.
+The binary reader refuses container nesting beyond 64 levels and
+structured expression nesting beyond 256 levels. Before compiling, the
+binary reader follows component values through definitions, arguments,
+exports, and lexical aliases with a bounded worklist. It counts the root
+instance and every expanded component and core instance declaration,
+including synthetic instances, and refuses more than 128 instances or 8
+MiB of expanded component input. It refuses an instantiation whose
+target cannot be resolved from the admitted binary. Wasmtime compiles
+each component with Cranelift and checks its imports against the
+WIT-generated linker before any start function runs. The linker admits
+only the two compatible `vlie:ext` interfaces and the functions above.
+It links no WASI implementation.
+
+One engine configuration enables fuel metering, NaN canonicalization and
+deterministic relaxed SIMD. Threads, shared memory, asynchronous
+component execution, epoch interruption, and copy-on-write memory
+initialization are disabled. The latter makes active data initialization
+consume fuel consistently across release platforms. Each call creates a
+fresh store, instantiates the component and executes its entry point
+within the same budget. The import-only world runs its start functions
+and returns an empty declaration output on success. The store has
+1,000,000 fuel units, 16 MiB of total linear memory, 16,384 total table
+elements, at most 32 each of core instances, memories, and tables, 4,096
+component handle slots, and a 256 KiB Wasm stack. Each host import has 1
+MiB of separate Wasmtime lifting fuel to bound the data copied from
+guest memory into host values. A call has a separate 16 MiB aggregate
+input lifting allowance. Resolve-path charges twice the decoded string
+length to account for UTF-16 encoding, and a nonempty arena reserves the
+full per-import allowance. The last refused crossing can copy up to 1
+MiB more, so total variable-size lifting is bounded by 17 MiB. Scalar
+imports also consume instruction fuel. A memory or table request over
+the host limit traps immediately. Guest backtraces are disabled. An
+entry-point failure discards the entire store.
+
+A synchronous host import checks the call's cancellation probe inside a
+panic boundary. The probe is borrowed in scoped thread-local storage for
+the duration of the call, because Wasmtime requires a static store type.
+A panic is retained as owned data and returned to the guest as a trap.
+After guest execution has stopped, the call drops the store and resumes
+the original unwind. A probe that returns cancellation also ends the
+call, allowing declaration analysis to re-raise the revision's
+cancellation. No cancelled answer is memoized.
+
+`ExtensionHosts` combines the Starlark and Wasmtime hosts in the
+workspace database, rejects duplicate identities across runtimes and
+publishes both sets of descriptors in application order. The workspace
+manifest discovery accepts Starlark source extensions. The caller adds
+pinned binary packs to `CollectedExtensions` with their descriptor,
+version and bytes. `admit_pack` invokes `WasmHost::load` and records a
+refusal in `RefusedExtension` on failure. `apply_collected_extensions`
+installs the admitted hosts and returns the refusal report that the
+workspace's callers display.
+
 ## Failure paths
 
-A version `compatible` refuses has no other effect: no host loads packs,
-so nothing reports it.
+`WasmHost::load` refuses incompatible versions, invalid binaries,
+duplicate identities, digest mismatches and unresolved or incompatible
+imports. A refusal names the pack and its reason, including the import
+on a link failure, and leaves previously admitted packs available. A
+call that exhausts fuel, passes a resource limit or traps returns a
+failure naming the pack and rule. Count-limit errors name the limited
+entity, and unexpected Wasmtime failures log their cause chain.
+Declaration analysis reports this failure as `J33058 ExtensionFailed` at
+the class name, with warning severity. A cancelled call unwinds on the
+host after its store has been dropped.
 
 ## Verification
 
-| Behavior                                                                | Test                                  |
-| ----------------------------------------------------------------------- | ------------------------------------- |
-| The WIT types and the Rust model match, in both directions              | `crates/vlie-ext-abi/tests/it/wit.rs` |
-| The package version is `API_VERSION`                                    | `crates/vlie-ext-abi/tests/it/wit.rs` |
-| The world's host functions are a pinned list, with no export            | `crates/vlie-ext-abi/tests/it/wit.rs` |
-| Same major and older minor accepted; newer minor or other major refused | `crates/vlie-ext-abi/src/version.rs`  |
-| A change under `wit/` selects the `vlie-ext-abi` tests                  | `crates/vlie-xtask/src/verify.rs`     |
+| Behavior                                                                         | Test                                             |
+| -------------------------------------------------------------------------------- | ------------------------------------------------ |
+| The WIT types and the Rust model match, in both directions                       | `crates/vlie-ext-abi/tests/it/wit.rs`            |
+| The package version is `API_VERSION`                                             | `crates/vlie-ext-abi/tests/it/wit.rs`            |
+| The world's host functions are a pinned list, with no export                     | `crates/vlie-ext-abi/tests/it/wit.rs`            |
+| Same major and older minor accepted; newer minor or other major refused          | `crates/vlie-ext-abi/src/version.rs`             |
+| A change under `wit/` selects the `vlie-ext-abi` and `vlie-wasm` tests           | `crates/vlie-xtask/src/verify.rs`                |
+| Engine settings, store freshness, fuel accounting, limits, and cancellation      | `crates/vlie-wasm/src/tests.rs`                  |
+| Forbidden imports, tampered binaries, and the reviewed linker                    | `crates/vlie-wasm/src/tests.rs`                  |
+| Every semantic import checks cancellation and returns no answer when unavailable | `crates/vlie-wasm/src/imports.rs`                |
+| Failed packs produce warnings while other extensions continue                    | `crates/vlie-workspace/tests/wasm_extensions.rs` |

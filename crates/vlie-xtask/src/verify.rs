@@ -413,9 +413,13 @@ impl ChangeScope {
             if path.starts_with("skills/") && graph.all_packages.contains("vlie-script") {
                 changed_crates.insert("vlie-script".to_owned());
             }
-            // `vlie-ext-abi` checks the WIT binding against its model.
-            if path.starts_with("wit/") && graph.all_packages.contains("vlie-ext-abi") {
-                changed_crates.insert("vlie-ext-abi".to_owned());
+            // The ABI checks the WIT model; the runtime generates its imports from it.
+            if path.starts_with("wit/") {
+                for krate in ["vlie-ext-abi", "vlie-wasm"] {
+                    if graph.all_packages.contains(krate) {
+                        changed_crates.insert(krate.to_owned());
+                    }
+                }
             }
             if let Some(krate) = graph.crate_for_path(path) {
                 changed_crates.insert(krate.to_owned());
@@ -1226,6 +1230,13 @@ mod tests {
                     dependencies: vec![],
                 },
                 MetaPackage {
+                    name: "vlie-wasm".into(),
+                    manifest_path: root.join("crates/vlie-wasm/Cargo.toml"),
+                    dependencies: vec![MetaDep {
+                        name: "vlie-ext-abi".into(),
+                    }],
+                },
+                MetaPackage {
                     name: "vlie-common".into(),
                     manifest_path: root.join("crates/vlie-common/Cargo.toml"),
                     dependencies: vec![],
@@ -1374,12 +1385,12 @@ mod tests {
     }
 
     #[test]
-    fn maps_a_wit_edit_to_the_extension_data_model() {
+    fn maps_a_wit_edit_to_the_extension_data_model_and_runtime() {
         let graph = sample_graph();
         let scope = ChangeScope::classify(&graph, vec!["wit/vlie-ext.wit".to_owned()], true);
         assert_eq!(
             scope.changed_crates,
-            BTreeSet::from(["vlie-ext-abi".to_owned()])
+            BTreeSet::from(["vlie-ext-abi".to_owned(), "vlie-wasm".to_owned()])
         );
     }
 

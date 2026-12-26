@@ -507,6 +507,12 @@ table configures `rule_dirs` (default `[".vlie/rules"]`) for repository
 `*.star` rule-file discovery (repository rules do not yet run during
 `vlie check` or `vlie lsp`).
 
+The engine also provides the WebAssembly Component Model runtime for
+binary extension packs. It admits pinned components through the
+versioned WIT interface under deterministic fuel and memory limits. The
+[extension interface specification](project/specs/SPC-0333-extension-interface.md)
+describes the runtime's current import-only boundary.
+
 ## Agent skills
 
 Scripts can discover the running binary's skills with `skills()`, read

@@ -2,7 +2,7 @@
 id: SPC-0332
 artifact: spec
 status: live
-revised: 2026-12-25
+revised: 2026-12-26
 states:
   [
     REQ-0792,
@@ -25,10 +25,10 @@ states:
 
 ## Status
 
-| Aspect               | Current state                                                                                                                                                                                                                                                                                                                                                                                |
-| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state | **Implemented** for Starlark processor plugins, read-only scripts, and file-filtered transforms; library discovery and sandboxed loading exist for repository rule files (`vlie check` and `vlie lsp` do not run them)                                                                                                                                                                       |
-| Owning crates        | `crates/vlie-starlark` (sandbox, rule evaluation), `crates/vlie-def/src/extensions.rs` (query boundary and failure), `crates/vlie-workspace/src/extensions.rs` (discovery and configuration reads), `crates/vlie-workspace/src/rules.rs` (repository rule discovery), `crates/vlie-workspace/src/scripts.rs` (script discovery), `crates/vlie-script` (script host), `extensions/` (bundled) |
+| Aspect               | Current state                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state | **Implemented** for Starlark processor plugins, read-only scripts, file-filtered transforms, and admitted WebAssembly components; library discovery and sandboxed loading exist for repository rule files (`vlie check` and `vlie lsp` do not run them)                                                                                                                                                                                            |
+| Owning crates        | `crates/vlie-starlark` (sandbox, rule evaluation), `crates/vlie-wasm` (component admission and runtime), `crates/vlie-def/src/extensions.rs` (query boundary and failure), `crates/vlie-workspace/src/extensions.rs` (discovery and configuration reads), `crates/vlie-workspace/src/rules.rs` (repository rule discovery), `crates/vlie-workspace/src/scripts.rs` (script discovery), `crates/vlie-script` (script host), `extensions/` (bundled) |
 
 ## Scope
 
@@ -40,7 +40,7 @@ reading it.
 This specification states what extension code may reach, who might abuse
 it, how each limit is enforced, and which test checks it. The engine and
 the script host are in `SPC-0330`; the bundled Lombok plugin is in
-`SPC-0331`.
+`SPC-0331`. The WebAssembly host is in `SPC-0333`.
 
 ## Assets
 
@@ -64,31 +64,32 @@ the script host are in `SPC-0330`; the bundled Lombok plugin is in
 
 ## Extension kinds
 
-The host runs three extension kinds in commands: Starlark processor
-plugins, which analysis calls, and scripts and transforms, which a
-caller runs on demand. The rules for a script also apply to transforms.
-A transform's `applies_to` narrows file candidates but is not an access
-boundary. Repository rule-file discovery (`vlie-workspace::rules`) and
-sandboxed module loading (`vlie-starlark::RuleModule`) exist as library
-functions that share the plugin sandbox, but neither `vlie check` nor
-`vlie lsp` invokes them and a repository rule file produces no
-diagnostics. The host loads no WebAssembly (WASI) component or
-downloaded package, and it keeps no extension download, `.cwasm`, or
-remote-source cache. Each command-only workspace and language server
-session owns a Salsa database. A compatible finite check or query
-attached to an editor reads its revision after verifying configuration
-and trust. A command with incompatible settings uses its own disk
-revision and extension host. The immutable extension host belongs to the
-database, alongside structural extension inputs (`ActiveExtensions`,
-`ExtensionConfigFiles`). The background daemon serves compatible finite
-calls on retained workspace revisions and may serve several language
-server sessions in one process (`SPC-0755`). Databases of unrelated
-workspaces share no extension host, input, or result. `vlie lsp` serves
-several workspace folders from one database and takes extension
-selection from the first folder, so an `always = true` plugin of that
-folder also runs on the other folders' Java classes and reads the
-configuration files found for them. The extension requirements
-(`REQ-8810` to `REQ-8817`) apply to every kind.
+The host runs Starlark processor plugins, which analysis calls, and
+scripts and transforms, which a caller runs on demand. The rules for a
+script also apply to transforms. A transform's `applies_to` narrows file
+candidates but is not an access boundary. Repository rule-file discovery
+(`vlie-workspace::rules`) and sandboxed module loading
+(`vlie-starlark::RuleModule`) exist as library functions that share the
+plugin sandbox, but neither `vlie check` nor `vlie lsp` invokes them and
+a repository rule file produces no diagnostics. The host also admits
+WebAssembly components bound to the import-only `vlie:ext` world
+(`SPC-0333`). Workspace discovery reads Starlark manifests and sources.
+`WasmHost::load` accepts pinned binary components from its caller. The
+host keeps no extension download, `.cwasm`, or remote-source cache. Each
+command-only workspace and language server session owns a Salsa
+database. A compatible finite check or query attached to an editor reads
+its revision after verifying configuration and trust. A command with
+incompatible settings uses its own disk revision and extension host. The
+immutable extension host belongs to the database, alongside structural
+extension inputs (`ActiveExtensions`, `ExtensionConfigFiles`). The
+background daemon serves compatible finite calls on retained workspace
+revisions and may serve several language server sessions in one process
+(`SPC-0755`). Databases of unrelated workspaces share no extension host,
+input, or result. `vlie lsp` serves several workspace folders from one
+database and takes extension selection from the first folder, so an
+`always = true` plugin of that folder also runs on the other folders'
+Java classes and reads the configuration files found for them. The
+extension requirements (`REQ-8810` to `REQ-8817`) apply to every kind.
 
 ## Rules for a Starlark processor plugin
 
@@ -104,6 +105,18 @@ configuration files found for them. The extension requirements
 | No grant of trust, sync, or build (`REQ-8815`)                                                                                   | The host global and prelude surface is a reviewed list; a name outside it fails the test                                                                                                                                                                                                               | `starlark_host_api_exposes_no_trust_grant_or_sync_capability`, `the_exposed_symbols_are_a_reviewed_documented_list`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | A failed call fails that class only (`REQ-8814`, `REQ-1448`)                                                                     | `ExtensionFailure` in the tracked query discards the plugin's members and facts for the class; `ExtensionFailedCheck` reports `J33058` at the class name                                                                                                                                               | `a_failing_extension_reports_at_its_class_and_nothing_else_changes`, `a_failing_plugin_adds_nothing_and_records_its_failure`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | A failed load refuses that extension only (`REQ-8814`)                                                                           | `collect_extensions` evaluates each entry file and returns a `RefusedExtension` naming the directory and the reason; `vlie check` prints it as a warning and `vlie lsp` logs it                                                                                                                        | `an_extension_that_fails_to_evaluate_is_refused_and_named`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+
+## Rules for a WebAssembly component
+
+| Rule                                                                            | Enforcing mechanism                                                                                                                                                                                                                                                | Checking test                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| :------------------------------------------------------------------------------ | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | :----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| No filesystem, network, clock, random, environment or process access (REQ-8810) | Generated WIT-only linker, no WASI, validated interface name and version                                                                                                                                                                                           | `capability_imports_and_runtime_loading_are_refused_at_admission`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| No state lives beyond a call (REQ-8811, REQ-8817)                               | Fresh store and instance per call, workspace-owned host, and cancellation probe scoped to the calling thread                                                                                                                                                       | `every_call_starts_with_fresh_state_and_repeatable_fuel`, `cancellation_from_an_import_unwinds_after_guest_execution`, `a_pack_cannot_observe_a_same_named_pack_in_another_workspace`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| No runtime loading (REQ-8812)                                                   | No module or component loader import, binary-only admission before execution                                                                                                                                                                                       | `capability_imports_and_runtime_loading_are_refused_at_admission`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| Metered deterministic execution, bounded sources and growth (REQ-8813)          | Engine settings, source, nesting and expanded-instantiation checks, fuel, aggregate memory and table limits, entity and handle counts, per-import and aggregate lifting fuel, and guest stack bound in SPC-0333. The import-only world returns no declaration data | `engine_settings_are_deterministic`, `exhausted_calls_are_repeatable_and_other_packs_continue`, `tampered_and_oversized_components_are_refused_before_compilation`, `shared_memory_is_refused`, `recursive_calls_and_table_allocations_are_bounded`, `excessively_nested_binary_code_is_refused_before_compilation`, `expanded_instantiations_are_bounded_before_compilation`, `repeated_component_input_is_bounded_before_compilation`, `admitted_component_values_travel_through_arguments_and_aliases`, `core_instance_count_is_bounded`, `memory_count_is_bounded`, `table_count_is_bounded`, `memory_is_charged_across_all_core_instances`, `host_import_lifting_is_bounded`, `total_host_import_input_is_bounded`, `data_initialization_has_a_portable_exact_fuel_count` |
+| An isolated, named failure (REQ-8814)                                           | `LoadError` names the pack and rejected import, recorded by `CollectedExtensions::admit_pack` in `RefusedExtension`. A failed invocation discards its store and returns a rule-specific `PluginFailure`, reported as `J33058`                                      | `failed_wasm_calls_report_warnings_and_other_extensions_continue`, `a_refused_pack_is_reported_by_the_workspace_with_its_import`, `capability_imports_and_runtime_loading_are_refused_at_admission`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| Reviewed host surface (REQ-8815)                                                | Bindings generated from WIT. The ABI test pins every import, parameter and result in SPC-0333                                                                                                                                                                      | `the_world_imports_the_semantic_functions_and_exports_nothing`, `capability_imports_and_runtime_loading_are_refused_at_admission`, `every_semantic_import_polls_cancellation_and_returns_none`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| Pinned artifact (REQ-8816)                                                      | SHA-256 verification before Wasmtime compiles the bytes, and admission accepts only binary components                                                                                                                                                              | `tampered_and_oversized_components_are_refused_before_compilation`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 
 ## Rules for a script
 
@@ -146,6 +159,18 @@ paths, non-UTF-8 files, and files over `MAX_SOURCE_BYTES` in
 `RefusedRuleFile`.
 
 ## Accepted exposures
+
+- **Compilation and native allocation cost.** A binary component is
+  capped at 1 MiB before Wasmtime validates and compiles it. Fuel meters
+  execution, and the store bounds live linear memory and tables. Native
+  compilation and Wasmtime metadata allocate outside the linear memory
+  count. Admission bounds source size, container and expression nesting,
+  expanded instance declarations (128), and expanded component input (8
+  MiB), which constrain compilation work without measuring native heap
+  allocation. Hostcall fuel bounds lifting per import (1 MiB) and the
+  aggregate input allowance bounds variable-size lifting across an
+  invocation (17 MiB including the last refused import). The guest stack
+  is limited in native bytes.
 
 - **A script's result carries source text.** A script can return any
   text of the workspace, up to the result bound, to the caller that ran

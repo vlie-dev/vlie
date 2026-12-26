@@ -31,7 +31,7 @@ pub const PROJECT_EXTENSIONS_DIR: &str = ".vlie/extensions";
 /// An extension that wasn't loaded, and why.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RefusedExtension {
-    /// The directory it was read from, or its id for a bundled one.
+    /// The source directory or the identity of a bundled extension or pack.
     pub location: String,
     pub reason: String,
 }
@@ -221,12 +221,23 @@ impl From<bool> for ExtensionTrust {
 
 /// The extensions available to the workspace and the sources omitted.
 pub struct CollectedExtensions {
-    /// Loaded Starlark host ready for analysis.
-    pub host: StarlarkHost,
+    /// Runtime hosts ready for analysis.
+    pub host: crate::ExtensionHosts,
     /// Extensions refused because loading failed.
     pub refused: Vec<RefusedExtension>,
     /// Extension directories skipped for lack of trust.
     pub skipped: Vec<PathBuf>,
+}
+
+impl CollectedExtensions {
+    /// Admit a pinned binary component and record a refused pack in the same
+    /// report as other extension load failures. A refusal leaves admitted
+    /// extensions available.
+    pub fn admit_pack(&mut self, pack: vlie_wasm::PackSource<'_>) {
+        if let Err(refusal) = self.host.admit_pack(pack) {
+            self.refused.push(refusal);
+        }
+    }
 }
 
 /// The extensions omitted when installing workspace inputs.
@@ -290,7 +301,7 @@ pub fn collect_extensions(project_root: &Path, trust: ExtensionTrust) -> Collect
         }
     }
     CollectedExtensions {
-        host,
+        host: host.into(),
         refused,
         skipped,
     }
@@ -306,11 +317,23 @@ pub fn apply_extensions(
     project_root: &Path,
     trust: ExtensionTrust,
 ) -> ExtensionReport {
+    let collected = collect_extensions(project_root, trust);
+    apply_collected_extensions(db, config, project_root, collected)
+}
+
+/// Install a discovered collection, including any pinned packs its caller
+/// admitted, and return its load refusals for the workspace's diagnostic report.
+pub fn apply_collected_extensions(
+    db: &mut VlieDatabase,
+    config: &Config,
+    project_root: &Path,
+    collected: CollectedExtensions,
+) -> ExtensionReport {
     let CollectedExtensions {
         host,
         refused,
         skipped,
-    } = collect_extensions(project_root, trust);
+    } = collected;
     let enable: BTreeSet<SmolStr> = config.extensions.enable.iter().map(SmolStr::new).collect();
     let disable: BTreeSet<SmolStr> = config.extensions.disable.iter().map(SmolStr::new).collect();
     db.set_extension_host(Arc::new(host), enable, disable);

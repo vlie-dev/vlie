@@ -179,8 +179,9 @@ above `vlie-service` and below the binaries that call it.
 `vlie-def/src/extensions.rs` adapts `ItemTree` declarations to and from
 the `vlie_ext_abi` types inside tracked Salsa queries, and
 `vlie-workspace/src/extensions.rs` loads extension sources and
-configuration files and installs the immutable `StarlarkHost`
-identically for `vlie check` and `vlie lsp` (`REQ-1457`).
+configuration files and installs the immutable `StarlarkHost` alongside
+the Wasmtime host in `ExtensionHosts` identically for `vlie check` and
+`vlie lsp` (`REQ-1457`).
 
 ### Packaging, manifest, and API versioning
 
@@ -248,9 +249,10 @@ seeded by the bundled manifest (see `SPC-0790`).
 ### Discovery and activation of plugins
 
 `vlie_workspace::extensions::collect_extensions` and `apply_extensions`
-load the Starlark host and install its structural `ActiveExtensions`
-Salsa input for both `vlie check` (`crates/vlied/src/lib.rs`) and
-`vlie lsp` (`crates/vlie-lsp/src/server.rs`):
+load the Starlark host, compose it with the WebAssembly host, and
+install the structural `ActiveExtensions` Salsa input for both
+`vlie check` (`crates/vlied/src/lib.rs`) and `vlie lsp`
+(`crates/vlie-lsp/src/server.rs`):
 
 | Source         | Location                                         | Loading                                                                                                                 |
 | -------------- | ------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------- |
