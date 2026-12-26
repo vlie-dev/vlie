@@ -25,9 +25,9 @@ states:
 
 ## Status
 
-| Aspect               | Current state                                                                                                                                                                                                                                                                                             |
-| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state | **Implemented** for Starlark processor plugins, repository rule-file loading, and read-only scripts |
+| Aspect               | Current state                                                                                                                                                                                                                                                                                                                                                                                |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state | **Implemented** for Starlark processor plugins and read-only scripts; library discovery and sandboxed loading exist for repository rule files (`vlie check` and `vlie lsp` do not run them)                                                                                                                                                                                                  |
 | Owning crates        | `crates/vlie-starlark` (sandbox, rule evaluation), `crates/vlie-def/src/extensions.rs` (query boundary and failure), `crates/vlie-workspace/src/extensions.rs` (discovery and configuration reads), `crates/vlie-workspace/src/rules.rs` (repository rule discovery), `crates/vlie-workspace/src/scripts.rs` (script discovery), `crates/vlie-script` (script host), `extensions/` (bundled) |
 
 ## Scope
@@ -55,25 +55,29 @@ the script host are in `SPC-0330`; the bundled Lombok plugin is in
 
 ## Actors
 
-| Actor                                         | Capability                                                                                                                                 |
-| --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ |
-| A plugin or script in the analyzed repository | Ships `.vlie/extensions/<dir>/` with arbitrary `.star` source that the host evaluates on the repository's classes or a caller runs by name |
-| A downloaded pack                             | Third-party code obtained outside the repository                                                                                           |
-| A tampered package or cache entry             | Replaces an artifact after it was published or stored                                                                                      |
-| A malicious workspace in a shared process     | Tries to read or influence another workspace's analysis                                                                                    |
+| Actor                                                           | Capability                                                                                                                            |
+| --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| A plugin, script, or repository rule in the analyzed repository | Ships `.vlie/extensions/<dir>/` or `*.star` files under `[starlark].rule_dirs` (default `.vlie/rules/`) with arbitrary `.star` source |
+| A downloaded pack                                               | Third-party code obtained outside the repository                                                                                      |
+| A tampered package or cache entry                               | Replaces an artifact after it was published or stored                                                                                 |
+| A malicious workspace in a shared process                       | Tries to read or influence another workspace's analysis                                                                               |
 
 ## Extension kinds
 
-The host runs two extension kinds: Starlark processor plugins, which
-analysis calls, and scripts, which a caller runs on demand. It loads no
-Starlark rule entry point, WebAssembly (WASI) component, or downloaded
-package, and it keeps no extension download, `.cwasm`, or remote-source
-cache. Each command-only workspace and language server session owns a
-Salsa database. A compatible finite check or query attached to an editor
-reads its revision after verifying configuration and trust. A command
-with incompatible settings uses its own disk revision and extension
-host. The immutable extension host belongs to the database, alongside
-structural extension inputs (`ActiveExtensions`,
+The host runs two extension kinds in commands: Starlark processor
+plugins, which analysis calls, and scripts, which a caller runs on
+demand. Repository rule-file discovery (`vlie-workspace::rules`) and
+sandboxed module loading (`vlie-starlark::RuleModule`) exist as library
+functions that share the plugin sandbox, but neither `vlie check` nor
+`vlie lsp` invokes them and a repository rule file produces no
+diagnostics. The host loads no WebAssembly (WASI) component or
+downloaded package, and it keeps no extension download, `.cwasm`, or
+remote-source cache. Each command-only workspace and language server
+session owns a Salsa database. A compatible finite check or query
+attached to an editor reads its revision after verifying configuration
+and trust. A command with incompatible settings uses its own disk
+revision and extension host. The immutable extension host belongs to the
+database, alongside structural extension inputs (`ActiveExtensions`,
 `ExtensionConfigFiles`). The background daemon serves compatible finite
 calls on retained workspace revisions and may serve several language
 server sessions in one process (`SPC-0755`). Databases of unrelated
@@ -89,7 +93,7 @@ configuration files found for them. The extension requirements
 | Rule                                                                                                                             | Enforcing mechanism                                                                                                                                                                                                                                                                                    | Checking test                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
 | -------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Reads only the `ClassDecl` passed to `members`, the configuration files the host reads for it, and the host globals (`REQ-8810`) | `Globals::extended_by` over the standard globals with `LibraryExtension::StructType`, plus the prelude imported in `evaluate()`; `convert::class_value` is the one value passed in                                                                                                                     | `a_plugin_reads_the_class_and_returns_members`, `the_exposed_symbols_are_a_reviewed_documented_list`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| No file-system, network, clock, randomness, environment, or process name is bound (`REQ-8810`, `REQ-1399`)                       | No such function is in the global set; an unbound name fails when the entry file or rule file loads                                                                                                                                                                                                     | `a_plugin_names_no_ambient_capability`, `the_exposed_symbols_are_a_reviewed_documented_list`, `rule_file_globals_expose_no_ambient_capabilities`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| No file-system, network, clock, randomness, environment, or process name is bound (`REQ-8810`, `REQ-1399`)                       | No such function is in the global set; an unbound name fails when the entry file or rule file loads                                                                                                                                                                                                    | `a_plugin_names_no_ambient_capability`, `the_exposed_symbols_are_a_reviewed_documented_list`, `rule_file_globals_expose_no_ambient_capabilities`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | No `load` of another file (`REQ-8812`)                                                                                           | `Dialect { enable_load: false }`                                                                                                                                                                                                                                                                       | `a_plugin_that_loads_another_file_does_not_load`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | No state survives a call (`REQ-8811`)                                                                                            | Each call evaluates in a fresh module heap over the frozen plugin module, so a mutation of module-level data raises `Immutable`                                                                                                                                                                        | `a_plugin_cannot_keep_state_between_calls`                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | Bounded loop iterations, calls, heap, and call depth, counted deterministically (`REQ-8813`, `REQ-1398`, `REQ-1402`)             | The evaluator's tick limit (calls and loop and comprehension iterations) and heap limit (peak plus frozen heap) are checked every 1,000 ticks and when a call ends; a cancellation probe stops a call without recording a failure; `MAX_CALL_STACK = 200`                                              | `a_plugin_stops_at_its_tick_budget_the_same_way_each_run`, `a_plugin_stops_at_its_heap_budget`, `a_comprehension_stops_at_the_heap_budget`, `a_comprehension_that_allocates_nothing_stops_at_the_step_budget`, `a_comprehension_loop_stops_identically_on_repeated_runs`, `a_single_statement_past_the_heap_budget_fails`, `a_large_return_value_is_measured_when_the_call_ends`, `a_cancelled_call_is_not_a_plugin_failure`, `a_cancelled_plugin_call_is_not_memoized_as_a_failure`, `a_pending_write_stops_an_in_flight_plugin_call`, `an_entry_file_past_a_budget_does_not_load`, `a_zero_budget_runs_nothing`, `a_plugin_that_recurses_without_bound_fails_instead_of_overflowing` |
@@ -132,7 +136,12 @@ loaded workspace.
 Workspace-supplied Starlark requires explicit workspace trust before
 evaluation (REQ-0792). A plugin is disabled by `[extensions].disable`
 and activated by the rules in `SPC-0330`; a trusted in-project extension
-replaces a bundled one with the same `id`.
+replaces a bundled one with the same `id`. Repository rule-file
+discovery (`collect_rule_files`) records user rule paths in `skipped`
+unread when the workspace is untrusted, and refuses symbolic links
+(files, subdirectories, or directory components), non-directory rule
+paths, non-UTF-8 files, and files over `MAX_SOURCE_BYTES` in
+`RefusedRuleFile`.
 
 ## Accepted exposures
 
@@ -188,5 +197,11 @@ replaces a bundled one with the same `id`.
   extension is refused, `RefusedExtension` names its directory and the
   reason, `vlie check` prints a warning on stderr, `vlie lsp` logs it,
   and the other extensions load.
+- **A rule file fails discovery or loading**: a symlink, unsafe path,
+  non-directory rule path, unreadable/non-UTF-8 file, or file over
+  `MAX_SOURCE_BYTES` is omitted and recorded in `RefusedRuleFile`; a
+  syntax error, `load`, unbound name, depth overrun, or budget overrun
+  in `RuleModule::load` returns `LoadError` and leaves other rule files
+  unaffected.
 - **An invalid manifest**: the extension is refused before any of its
   code runs, in the same way.

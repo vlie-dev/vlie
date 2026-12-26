@@ -465,7 +465,8 @@ The
 describes the manifest and every call. A run stops at a work, memory, or
 time budget, which the `[starlark]` table of `.vlie.toml` sets; the same
 table configures `rule_dirs` (default `[".vlie/rules"]`) for repository
-`*.star` rule files.
+`*.star` rule-file discovery (repository rules do not yet run during
+`vlie check` or `vlie lsp`).
 
 ## Agent skills
 

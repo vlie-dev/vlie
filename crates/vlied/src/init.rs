@@ -168,6 +168,7 @@ mod tests {
                     script_ticks,
                     script_heap_mb,
                     script_deadline_seconds,
+                    unknown_keys,
                 },
             format:
                 FormatSection {
@@ -209,6 +210,7 @@ mod tests {
             script_deadline_seconds,
             Some(defaults::SCRIPT_DEADLINE_SECONDS)
         );
+        assert!(unknown_keys.is_empty());
         assert_eq!(use_editorconfig, Some(true));
         assert_eq!(shared, layout_defaults(true, true));
         assert_eq!(java, layout_defaults(true, false));

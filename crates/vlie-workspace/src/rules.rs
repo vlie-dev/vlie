@@ -12,8 +12,9 @@ use std::collections::BTreeSet;
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
+use vlie_common::ContentHash;
 use vlie_project::Config;
-use vlie_starlark::{BUNDLED_RULES, LoadError, RuleModule, rules as starlark_rules};
+use vlie_starlark::{BUNDLED_RULES, LoadError, RuleModule};
 use walkdir::WalkDir;
 
 use crate::extensions::{ExtensionTrust, read_regular_file};
@@ -27,8 +28,8 @@ pub enum RuleOrigin {
     User,
 }
 
-/// One discovered Starlark rule file, with its source text, Blake3 content
-/// hash, and origin.
+/// One discovered Starlark rule file, with its source text, content hash, and
+/// origin.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct DiscoveredRuleFile {
     /// Path relative to the project root for user rules, or logical relative
@@ -36,8 +37,8 @@ pub struct DiscoveredRuleFile {
     pub path: PathBuf,
     /// The UTF-8 Starlark source text.
     pub text: Arc<str>,
-    /// Blake3 digest of [`Self::text`].
-    pub content_hash: [u8; 32],
+    /// Content hash of [`Self::text`].
+    pub content_hash: ContentHash,
     /// Whether this rule file is bundled or user-supplied.
     pub origin: RuleOrigin,
 }
@@ -90,9 +91,9 @@ pub fn collect_rule_files_from_config(
 /// directory.
 ///
 /// Missing directories are ignored. Symbolic links along `rule_dirs` or
-/// inside them are refused. When `trust` is [`ExtensionTrust::Untrusted`],
-/// user rule files are recorded in [`CollectedRuleFiles::skipped`] without
-/// reading their contents.
+/// inside them (whether files or subdirectories) are refused. When `trust` is
+/// [`ExtensionTrust::Untrusted`], user rule files are recorded in
+/// [`CollectedRuleFiles::skipped`] without reading their contents.
 pub fn collect_rule_files(
     project_root: &Path,
     rule_dirs: &[PathBuf],
@@ -106,12 +107,13 @@ pub fn collect_rule_files(
         files.push(DiscoveredRuleFile {
             path: PathBuf::from(bundled.path),
             text: Arc::from(bundled.source),
-            content_hash: starlark_rules::content_hash(bundled.source),
+            content_hash: ContentHash::of(bundled.source),
             origin: RuleOrigin::Bundled,
         });
     }
 
     let mut seen = BTreeSet::new();
+    let mut seen_refused = BTreeSet::new();
     for rule_dir in rule_dirs {
         if !is_safe_relative_dir(rule_dir) {
             refused.push(RefusedRuleFile {
@@ -125,6 +127,7 @@ pub fn collect_rule_files(
         };
 
         let mut discovered_paths = Vec::new();
+        let mut dir_symlinks = Vec::new();
         for entry in WalkDir::new(&full_dir).follow_links(false) {
             let entry = match entry {
                 Ok(entry) => entry,
@@ -146,16 +149,21 @@ pub fn collect_rule_files(
                 .map_or_else(|_| path.to_path_buf(), Path::to_path_buf);
             let is_star = path.extension().is_some_and(|ext| ext == "star");
             if entry.file_type().is_symlink() {
-                if is_star {
-                    refused.push(RefusedRuleFile {
-                        path: rel_path,
-                        reason: "symbolic links may not be used for rule files".into(),
-                    });
-                }
+                dir_symlinks.push(rel_path);
                 continue;
             }
             if entry.file_type().is_file() && is_star {
                 discovered_paths.push((rel_path, path.to_path_buf()));
+            }
+        }
+
+        dir_symlinks.sort();
+        for rel_path in dir_symlinks {
+            if seen_refused.insert(rel_path.clone()) {
+                refused.push(RefusedRuleFile {
+                    path: rel_path,
+                    reason: "symbolic links may not be used inside rule directories".into(),
+                });
             }
         }
 
@@ -171,7 +179,7 @@ pub fn collect_rule_files(
             }
             match read_regular_file(&abs_path) {
                 Ok(text) => {
-                    let content_hash = starlark_rules::content_hash(&text);
+                    let content_hash = ContentHash::of(&text);
                     files.push(DiscoveredRuleFile {
                         path: rel_path,
                         text: Arc::from(text),
@@ -272,6 +280,8 @@ fn resolve_trusted_dir(
 
 #[cfg(test)]
 mod tests {
+    use vlie_starlark::manifest::MAX_SOURCE_BYTES;
+
     use super::*;
 
     fn write_file(root: &Path, rel: &str, content: &str) {
@@ -321,7 +331,7 @@ mod tests {
 
         for file in &collected.files {
             assert_eq!(file.origin, RuleOrigin::User);
-            assert_eq!(file.content_hash, starlark_rules::content_hash(&file.text));
+            assert_eq!(file.content_hash, ContentHash::of(&file.text));
             let loaded = load_rule_file(file).expect("rule file loads without manifest");
             assert_eq!(loaded.exported_names(), vec!["RULE"]);
         }
@@ -397,29 +407,112 @@ mod tests {
         assert!(collected.skipped.is_empty());
     }
 
+    #[test]
+    fn unsafe_and_non_directory_rule_dirs_are_refused() {
+        let tmp = tempfile::tempdir().unwrap();
+        write_file(tmp.path(), "not-a-dir", "plain file\n");
+
+        let collected = collect_rule_files(
+            tmp.path(),
+            &[
+                PathBuf::from("../outside"),
+                PathBuf::from("/etc/rules"),
+                PathBuf::from("not-a-dir"),
+            ],
+            ExtensionTrust::Trusted,
+        );
+        assert!(collected.files.is_empty());
+        let refused_paths: Vec<PathBuf> =
+            collected.refused.iter().map(|r| r.path.clone()).collect();
+        assert_eq!(
+            refused_paths,
+            vec![
+                PathBuf::from("../outside"),
+                PathBuf::from("/etc/rules"),
+                PathBuf::from("not-a-dir"),
+            ]
+        );
+    }
+
+    #[test]
+    fn oversized_and_non_utf8_rule_files_are_refused() {
+        let tmp = tempfile::tempdir().unwrap();
+        let rules_dir = tmp.path().join(".vlie/rules");
+        std::fs::create_dir_all(&rules_dir).unwrap();
+        std::fs::write(
+            rules_dir.join("big.star"),
+            format!("#{}\n", "x".repeat(MAX_SOURCE_BYTES)),
+        )
+        .unwrap();
+        std::fs::write(rules_dir.join("binary.star"), [0xff_u8, 0xfe, 0x00]).unwrap();
+        write_file(tmp.path(), ".vlie/rules/good.star", "OK = 1\n");
+
+        let collected =
+            collect_rule_files_from_config(tmp.path(), &Config::default(), ExtensionTrust::Trusted);
+        assert_eq!(collected.files.len(), 1);
+        assert_eq!(
+            collected.files[0].path,
+            PathBuf::from(".vlie/rules/good.star")
+        );
+        let refused_paths: Vec<PathBuf> =
+            collected.refused.iter().map(|r| r.path.clone()).collect();
+        assert_eq!(
+            refused_paths,
+            vec![
+                PathBuf::from(".vlie/rules/big.star"),
+                PathBuf::from(".vlie/rules/binary.star"),
+            ]
+        );
+    }
+
     #[cfg(unix)]
     #[test]
-    fn symlinks_in_rule_dirs_are_refused() {
+    fn symlinks_for_files_subdirectories_and_rule_dirs_are_refused() {
         use std::os::unix::fs::symlink;
 
         let tmp = tempfile::tempdir().unwrap();
         let outside = tempfile::tempdir().unwrap();
         write_file(outside.path(), "secret.star", "X = 1\n");
+        write_file(outside.path(), "shared/team.star", "Y = 2\n");
 
+        // Symlinked `.star` file and symlinked subdirectory inside `.vlie/rules`.
         std::fs::create_dir_all(tmp.path().join(".vlie/rules")).unwrap();
         symlink(
             outside.path().join("secret.star"),
             tmp.path().join(".vlie/rules/link.star"),
         )
         .unwrap();
+        symlink(
+            outside.path().join("shared"),
+            tmp.path().join(".vlie/rules/shared"),
+        )
+        .unwrap();
 
-        let collected =
-            collect_rule_files_from_config(tmp.path(), &Config::default(), ExtensionTrust::Trusted);
+        // A rule directory that is itself a symlink, and one that passes
+        // through a symlinked parent directory.
+        symlink(outside.path().join("shared"), tmp.path().join("linked-dir")).unwrap();
+        symlink(outside.path(), tmp.path().join("linked-parent")).unwrap();
+
+        let collected = collect_rule_files(
+            tmp.path(),
+            &[
+                PathBuf::from(".vlie/rules"),
+                PathBuf::from("linked-dir"),
+                PathBuf::from("linked-parent/shared"),
+            ],
+            ExtensionTrust::Trusted,
+        );
         assert!(collected.files.is_empty());
-        assert_eq!(collected.refused.len(), 1);
+        let refused_paths: Vec<PathBuf> =
+            collected.refused.iter().map(|r| r.path.clone()).collect();
         assert_eq!(
-            collected.refused[0].path,
-            PathBuf::from(".vlie/rules/link.star")
+            refused_paths,
+            vec![
+                PathBuf::from(".vlie/rules/link.star"),
+                PathBuf::from(".vlie/rules/shared"),
+                PathBuf::from("linked-dir"),
+                PathBuf::from("linked-parent/shared"),
+            ]
         );
     }
 }

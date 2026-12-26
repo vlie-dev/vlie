@@ -21,6 +21,12 @@ pub use vlie_config::{DEFAULT_IDLE_TIMEOUT_SECS, DaemonConfig, LogLevel, UserCon
 
 use crate::format::{FormatConfigError, FormatSection, parse_section};
 
+mod starlark;
+
+pub use starlark::{
+    MAX_SCRIPT_DEADLINE_SECONDS, MAX_SCRIPT_HEAP_MB, MAX_SCRIPT_TICKS, StarlarkSection,
+};
+
 /// Warning for daemon settings found in a workspace configuration.
 pub const WORKSPACE_DAEMON_WARNING: &str =
     "[daemon] in workspace configuration is ignored; use the user config.toml";
@@ -49,50 +55,6 @@ pub struct Config {
     /// Whether this workspace attempted to set user-only daemon settings.
     pub daemon_ignored: bool,
 }
-
-/// The `[starlark]` table: repository rule directories and the budgets of one
-/// script run. `None` keeps each setting's default.
-///
-/// A cloned repository brings its own `.vlie.toml`, so rule directories must
-/// stay inside the project root and each script budget has a maximum no file
-/// can pass.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct StarlarkSection {
-    /// Directories relative to the project root searched for `*.star` rules.
-    /// `None` defaults to `[".vlie/rules"]`.
-    pub rule_dirs: Option<Vec<PathBuf>>,
-    /// The most ticks a run may take, host calls included.
-    pub script_ticks: Option<u64>,
-    /// The most MiB a run may allocate.
-    pub script_heap_mb: Option<u64>,
-    /// The most seconds a run may last.
-    pub script_deadline_seconds: Option<u64>,
-}
-
-impl StarlarkSection {
-    /// The configured rule directories, or the default `[".vlie/rules"]`
-    /// when `[starlark].rule_dirs` is unset.
-    #[must_use]
-    pub fn effective_rule_dirs(&self) -> Vec<PathBuf> {
-        match &self.rule_dirs {
-            Some(dirs) => dirs.clone(),
-            None => vlie_common::config_defaults::STARLARK_RULE_DIRS
-                .iter()
-                .map(PathBuf::from)
-                .collect(),
-        }
-    }
-}
-
-/// The largest `[starlark].script_ticks`, a hundred times the default. A run
-/// that uses it up takes minutes.
-pub const MAX_SCRIPT_TICKS: u64 = 1_000_000_000;
-/// The largest `[starlark].script_heap_mb`. The analysis shares the
-/// process's memory with it.
-pub const MAX_SCRIPT_HEAP_MB: u64 = 1024;
-/// The largest `[starlark].script_deadline_seconds`, ten minutes. A caller
-/// waits that long for a script that hangs.
-pub const MAX_SCRIPT_DEADLINE_SECONDS: u64 = 600;
 
 /// The `[extensions]` table (ADR-0686): the extension ids to run on every
 /// Java file and those never to run, which wins.
@@ -230,77 +192,10 @@ struct RawConfig {
     #[serde(default)]
     extensions: RawExtensionsSection,
     #[serde(default)]
-    starlark: RawStarlarkSection,
+    starlark: starlark::RawStarlarkSection,
     #[serde(default)]
     format: Option<toml::Value>,
     daemon: Option<toml::Value>,
-}
-
-#[derive(Debug, Deserialize, Default)]
-struct RawStarlarkSection {
-    rule_dirs: Option<Vec<String>>,
-    script_ticks: Option<u64>,
-    script_heap_mb: Option<u64>,
-    script_deadline_seconds: Option<u64>,
-}
-
-/// Validates one `[starlark].rule_dirs` entry: must be a non-empty relative
-/// path that stays inside the project root (no absolute prefix or `..`).
-fn validate_rule_dir(raw: String) -> Result<PathBuf, ConfigError> {
-    if raw.is_empty() {
-        return Err(ConfigError::InvalidRuleDir {
-            path: raw,
-            reason: "path must not be empty",
-        });
-    }
-    if raw.contains('\0') {
-        return Err(ConfigError::InvalidRuleDir {
-            path: raw,
-            reason: "path must not contain NUL bytes",
-        });
-    }
-    let has_windows_drive =
-        raw.len() >= 2 && raw.as_bytes()[0].is_ascii_alphabetic() && raw.as_bytes()[1] == b':';
-    if Path::new(&raw).is_absolute()
-        || raw.starts_with('/')
-        || raw.starts_with('\\')
-        || has_windows_drive
-    {
-        return Err(ConfigError::InvalidRuleDir {
-            path: raw,
-            reason: "path must be relative to the project root",
-        });
-    }
-    if raw.split(['/', '\\']).any(|segment| segment == "..")
-        || Path::new(&raw).components().any(|c| {
-            matches!(
-                c,
-                std::path::Component::ParentDir
-                    | std::path::Component::RootDir
-                    | std::path::Component::Prefix(_)
-            )
-        })
-    {
-        return Err(ConfigError::InvalidRuleDir {
-            path: raw,
-            reason: "path must stay within the project root",
-        });
-    }
-    Ok(PathBuf::from(raw))
-}
-
-/// `value` when it is a budget `[starlark].{key}` may have.
-fn script_budget(
-    key: &'static str,
-    value: Option<u64>,
-    max: u64,
-) -> Result<Option<u64>, ConfigError> {
-    match value {
-        Some(value) if value == 0 || value > max => {
-            Err(ConfigError::InvalidScriptBudget { key, value, max })
-        }
-        value => Ok(value),
-    }
 }
 
 #[derive(Debug, Deserialize, Default)]
@@ -423,30 +318,7 @@ pub fn parse(content: &str, path: &Path) -> Result<Config, ConfigError> {
         return Err(ConfigError::InvalidExtensionId { id: id.clone() });
     }
 
-    let rule_dirs = raw
-        .starlark
-        .rule_dirs
-        .map(|dirs| {
-            dirs.into_iter()
-                .map(validate_rule_dir)
-                .collect::<Result<Vec<_>, _>>()
-        })
-        .transpose()?;
-
-    let starlark = StarlarkSection {
-        rule_dirs,
-        script_ticks: script_budget("script_ticks", raw.starlark.script_ticks, MAX_SCRIPT_TICKS)?,
-        script_heap_mb: script_budget(
-            "script_heap_mb",
-            raw.starlark.script_heap_mb,
-            MAX_SCRIPT_HEAP_MB,
-        )?,
-        script_deadline_seconds: script_budget(
-            "script_deadline_seconds",
-            raw.starlark.script_deadline_seconds,
-            MAX_SCRIPT_DEADLINE_SECONDS,
-        )?,
-    };
+    let starlark = starlark::parse_section(raw.starlark)?;
     let format = parse_section(raw.format.as_ref())?;
 
     Ok(Config {
@@ -569,93 +441,6 @@ mod tests {
     fn schema_version_must_be_an_unsigned_integer() {
         assert!(matches!(
             parse_str("schema_version = \"1\"\n").unwrap_err(),
-            ConfigError::Toml { .. }
-        ));
-    }
-
-    /// A budget is bounded at both ends: an untrusted workspace's file is
-    /// read too, and zero would let nothing run.
-    #[test]
-    fn a_script_budget_stays_between_one_and_its_maximum() {
-        let config = parse_str(
-            "[starlark]\nscript_ticks = 5\nscript_heap_mb = 1024\nscript_deadline_seconds = 600\n",
-        )
-        .unwrap();
-        assert_eq!(
-            config.starlark,
-            StarlarkSection {
-                rule_dirs: None,
-                script_ticks: Some(5),
-                script_heap_mb: Some(MAX_SCRIPT_HEAP_MB),
-                script_deadline_seconds: Some(MAX_SCRIPT_DEADLINE_SECONDS),
-            }
-        );
-        for (line, bad) in [
-            ("script_ticks = 0", "script_ticks"),
-            ("script_ticks = 1000000001", "script_ticks"),
-            ("script_heap_mb = 1025", "script_heap_mb"),
-            ("script_deadline_seconds = 601", "script_deadline_seconds"),
-        ] {
-            assert!(
-                matches!(
-                    parse_str(&format!("[starlark]\n{line}\n")),
-                    Err(ConfigError::InvalidScriptBudget { key, .. }) if key == bad
-                ),
-                "{line}"
-            );
-        }
-    }
-
-    /// REQ-8894: `[starlark].rule_dirs` parses relative directories, defaults
-    /// to `[".vlie/rules"]`, and rejects empty, absolute, or escaping paths.
-    #[test]
-    fn starlark_rule_dirs_default_and_validation() {
-        let default_cfg = parse_str("").unwrap();
-        assert_eq!(default_cfg.starlark.rule_dirs, None);
-        assert_eq!(
-            default_cfg.starlark.effective_rule_dirs(),
-            vec![PathBuf::from(".vlie/rules")]
-        );
-
-        let configured = parse_str(
-            r#"
-            [starlark]
-            rule_dirs = [".vlie/rules", "tools/lint-rules"]
-            "#,
-        )
-        .unwrap();
-        assert_eq!(
-            configured.starlark.effective_rule_dirs(),
-            vec![
-                PathBuf::from(".vlie/rules"),
-                PathBuf::from("tools/lint-rules"),
-            ]
-        );
-
-        let empty_list = parse_str("[starlark]\nrule_dirs = []\n").unwrap();
-        assert_eq!(empty_list.starlark.rule_dirs, Some(Vec::new()));
-        assert!(empty_list.starlark.effective_rule_dirs().is_empty());
-
-        for bad in [
-            "",
-            "/etc/rules",
-            "\\windows\\rules",
-            "C:\\rules",
-            "../outside",
-            "a/../../outside",
-            "a/../b",
-            "..\\outside",
-        ] {
-            let toml_text = format!("[starlark]\nrule_dirs = [{bad:?}]\n");
-            let err = parse_str(&toml_text).unwrap_err();
-            assert!(
-                matches!(err, ConfigError::InvalidRuleDir { ref path, .. } if path == bad),
-                "expected InvalidRuleDir for {bad:?}, got {err:?}"
-            );
-        }
-
-        assert!(matches!(
-            parse_str("[starlark]\nrule_dirs = \".vlie/rules\"\n").unwrap_err(),
             ConfigError::Toml { .. }
         ));
     }

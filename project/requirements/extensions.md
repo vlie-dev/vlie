@@ -2031,7 +2031,7 @@ restart.
 - status: approved
 - revised: 2026-12-26
 - verification: behavioural
-- tests: [crates/vlie-project/src/config.rs,
+- tests: [crates/vlie-project/src/config/starlark.rs,
   crates/vlie-workspace/src/rules.rs]
 
 The engine MUST discover Starlark rules from the directories listed in

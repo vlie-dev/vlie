@@ -12,7 +12,7 @@
 use smol_str::SmolStr;
 use starlark::environment::{FrozenModule, Module};
 
-use crate::engine::{LoadError, evaluate_in, globals, parse};
+use crate::engine::{LoadError, evaluate_in, parse};
 
 /// One bundled repository rule file compiled into the binary.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -25,22 +25,6 @@ pub struct BundledRuleSource {
 
 /// Bundled repository rule files compiled into the Vlie binary, in order.
 pub const BUNDLED_RULES: &[BundledRuleSource] = &[];
-
-/// Computes the Blake3 content hash of a Starlark rule file's source text.
-#[must_use]
-pub fn content_hash(source: &str) -> [u8; 32] {
-    *blake3::hash(source.as_bytes()).as_bytes()
-}
-
-/// Returns the sorted list of global names exposed to repository rule files.
-#[must_use]
-pub fn global_names() -> Vec<SmolStr> {
-    let globals = globals();
-    let mut names: Vec<SmolStr> = globals.names().map(|n| SmolStr::new(n.as_str())).collect();
-    names.sort();
-    names.dedup();
-    names
-}
 
 /// A repository `.star` rule file that has been parsed, evaluated in the
 /// sandboxed plugin globals under the default budget, and frozen.
@@ -109,8 +93,6 @@ impl RuleModule {
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeSet;
-
-    use starlark::docs::{DocFunction, DocItem, DocMember};
 
     use super::*;
     use crate::manifest::MAX_SOURCE_BYTES;
@@ -182,23 +164,9 @@ METADATA = struct(id = RULE_ID, severity = "warning")
     /// clock, or random-number builtin is exposed.
     #[test]
     fn rule_file_globals_expose_no_ambient_capabilities() {
-        fn params(function: &DocFunction) -> Vec<String> {
-            let p = &function.params;
-            p.pos_only
-                .iter()
-                .chain(&p.pos_or_named)
-                .chain(&p.args)
-                .chain(&p.named_only)
-                .chain(&p.kwargs)
-                .map(|param| param.name.clone())
-                .collect()
-        }
-
-        let names: BTreeSet<String> = global_names().into_iter().map(Into::into).collect();
-        let reviewed: BTreeSet<String> = REVIEWED_RULE_GLOBALS
-            .iter()
-            .map(|&s| s.to_owned())
-            .collect();
+        let exposed = crate::engine::exposed_rule_symbols();
+        let names: BTreeSet<&str> = exposed.iter().map(|s| s.name.as_str()).collect();
+        let reviewed: BTreeSet<&str> = REVIEWED_RULE_GLOBALS.iter().copied().collect();
         let unreviewed: Vec<_> = names.difference(&reviewed).collect();
         assert!(
             unreviewed.is_empty(),
@@ -249,40 +217,24 @@ METADATA = struct(id = RULE_ID, severity = "warning")
             "subprocess",
         ];
 
-        let doc = globals().documentation();
-        for (name, item) in &doc.members {
-            let mut identifiers = vec![name.as_str()];
-            let param_names;
-            let member_names;
-            match item {
-                DocItem::Member(DocMember::Function(f)) => {
-                    param_names = params(f);
-                    identifiers.extend(param_names.iter().map(String::as_str));
-                }
-                DocItem::Type(ty) => {
-                    param_names = ty.constructor.as_ref().map(params).unwrap_or_default();
-                    member_names = ty.members.keys().cloned().collect::<Vec<_>>();
-                    identifiers.extend(param_names.iter().map(String::as_str));
-                    identifiers.extend(member_names.iter().map(String::as_str));
-                }
-                DocItem::Module(module) => {
-                    member_names = module.members.keys().cloned().collect::<Vec<_>>();
-                    identifiers.extend(member_names.iter().map(String::as_str));
-                }
-                DocItem::Member(DocMember::Property(_)) => {}
-            }
-            for ident in identifiers {
+        for symbol in &exposed {
+            for ident in std::iter::once(&symbol.name)
+                .chain(&symbol.parameters)
+                .chain(&symbol.members)
+            {
                 let lower = ident.to_ascii_lowercase();
                 for segment in lower.split('_') {
                     assert!(
                         !forbidden_words.contains(&segment),
-                        "rule-file global `{name}` exposes forbidden capability via `{ident}` (matched word `{segment}`)"
+                        "rule-file global `{}` exposes forbidden capability via `{ident}` (matched word `{segment}`)",
+                        symbol.name
                     );
                 }
                 for word in forbidden_substrings {
                     assert!(
                         !lower.contains(word),
-                        "rule-file global `{name}` exposes forbidden capability via `{ident}` (matched `{word}`)"
+                        "rule-file global `{}` exposes forbidden capability via `{ident}` (matched `{word}`)",
+                        symbol.name
                     );
                 }
             }
@@ -349,14 +301,5 @@ METADATA = struct(id = RULE_ID, severity = "warning")
             RuleModule::load("mem.star", over_heap),
             Err(LoadError::Budget)
         ));
-    }
-
-    #[test]
-    fn content_hash_is_deterministic_and_sensitive_to_changes() {
-        let h1 = content_hash("RULE = 1\n");
-        let h2 = content_hash("RULE = 1\n");
-        let h3 = content_hash("RULE = 2\n");
-        assert_eq!(h1, h2);
-        assert_ne!(h1, h3);
     }
 }

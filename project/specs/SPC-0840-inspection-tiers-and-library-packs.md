@@ -33,9 +33,9 @@ states:
 
 ## Status
 
-| Field                   | Value                                                                                                                                                                                                                                                                                                                                                                                   |
-| ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state    | **Implemented** for diagnostics built into the binary and Starlark processor plugins; scripts, the other extension kind, add none                                                                                                                                                                                                                                                       |
+| Field                   | Value                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state    | **Implemented** for diagnostics built into the binary and Starlark processor plugins; scripts, the other extension kind, add none                                                                                                                                                                                                                                                                                            |
 | Owning crates / modules | `vlie-ext-abi` (data model and `API_VERSION`), `vlie-starlark` (`lib.rs`, `manifest.rs`, `engine.rs`, `rules.rs`, `convert.rs`), `vlie-workspace::extensions`, `vlie-workspace::rules`, `vlie-def::extensions`, `vlie-analysis`, `vlie-lsp` (`diagnostics.rs`, `delivery.rs`), `extensions/lombok/`, `vlie-bench` (`bench/edit.rs`), `vlie::Session::enable_all_diagnostics`, `vlie-salsa` (`DiagnosticsConfig::enable_all`) |
 
 ## Scope
@@ -103,13 +103,15 @@ resolution, type inference, control-flow graphs, and dataflow analyses.
   implemented built-in advisories (`J43001`–`J43006`, `J50001`–`J50003`,
   `J54001`–`J54006`, `K46001`, `K50001`) run in Rust inside the core
   analysis crates.
-- **Repository Starlark rule discovery and loading (`REQ-1433`,
-  `REQ-8894`)**: `crates/vlie-workspace/src/rules.rs` walks
+- **Repository Starlark rule discovery and loading libraries
+  (`REQ-1433`, `REQ-8894`)**: `crates/vlie-workspace/src/rules.rs` walks
   `[starlark].rule_dirs` (defaulting to `[".vlie/rules"]`) in order,
-  collects `*.star` files sorted by path with their text, Blake3
-  content hash, and origin (`Bundled` or `User`), and
+  collects `*.star` files sorted by path with their text,
+  `vlie_common::ContentHash`, and origin (`Bundled` or `User`), and
   `crates/vlie-starlark/src/rules.rs` evaluates each file in the
-  sandboxed plugin globals with no manifest or build step.
+  sandboxed plugin globals with no manifest or build step. Neither
+  `vlie check` nor `vlie lsp` invokes these library functions, so
+  repository rule files produce no diagnostics.
 - **Bundled and project Starlark processor plugins**:
 - `crates/vlie-starlark` parses and validates `vlie-extension.toml`
   manifests (API versions `2.0.0` and `1.5.0`, rejecting unknown fields
