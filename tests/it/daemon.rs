@@ -84,11 +84,13 @@ impl Home {
             .vlie()
             .args([
                 "check",
+                "--all",
                 "--no-sync",
                 "--jobs",
                 "0",
                 "--session-probe",
                 "saturate",
+                "--project",
             ])
             .arg(project)
             .stdout(Stdio::null())
@@ -199,7 +201,7 @@ fn project() -> tempfile::TempDir {
 }
 
 fn check(mut vlie: Command, project: &Path) -> Output {
-    vlie.args(["check", "--quiet"])
+    vlie.args(["check", "--all", "--quiet", "--project"])
         .arg(project)
         .output()
         .expect("vlie runs")
@@ -319,7 +321,7 @@ fn daemon_user_configuration_controls_forwarding_and_workspace_keys_warn() {
     let forwarded = || {
         home.vlie()
             .env("VLIE_DAEMON_ENABLED", "true")
-            .args(["check", "--no-sync"])
+            .args(["check", "--all", "--no-sync", "--project"])
             .arg(project.path())
             .output()
             .unwrap()
@@ -640,7 +642,7 @@ fn workspace_checks_stay_warm_and_see_disk_edits() {
             .map(|project| {
                 scope.spawn(|| {
                     home.vlie()
-                        .args(["check", "--no-sync"])
+                        .args(["check", "--all", "--no-sync", "--project"])
                         .arg(project.path())
                         .output()
                         .unwrap()
@@ -795,7 +797,7 @@ fn alternating_check_options_keep_the_session_warm() {
     {
         let run = |mut command: Command| {
             command
-                .args(["check", "--no-sync", "--format", "json"])
+                .args(["check", "--no-sync", "--format", "json", "--project"])
                 .arg(project.path())
                 .args(options)
                 .output()
@@ -840,7 +842,7 @@ fn a_panicked_daemon_check_discards_only_its_workspace() {
     let roots = [project(), project(), project()];
     let run = |root: &Path, probe: &[&str]| {
         home.vlie()
-            .args(["check", "--no-sync"])
+            .args(["check", "--all", "--no-sync", "--project"])
             .arg(root)
             .args(probe)
             .output()
@@ -966,7 +968,7 @@ fn changed_classpath_content_invalidates_the_daemon_session() {
         for expected in ["Cold run", "Warm run"] {
             let output = home
                 .vlie()
-                .args(["check", "--no-sync"])
+                .args(["check", "--all", "--no-sync", "--project"])
                 .arg(root.path())
                 .output()
                 .unwrap();
@@ -995,13 +997,13 @@ fn changed_classpath_content_invalidates_the_daemon_session() {
     for root in &roots {
         let output = home
             .vlie()
-            .args(["check", "--no-sync"])
+            .args(["check", "--all", "--no-sync", "--project"])
             .arg(root.path())
             .output()
             .unwrap();
         let cold = home
             .vlie()
-            .args(["--no-daemon", "check", "--no-sync"])
+            .args(["--no-daemon", "check", "--all", "--no-sync", "--project"])
             .arg(root.path())
             .output()
             .unwrap();
@@ -1018,7 +1020,7 @@ fn changed_classpath_content_invalidates_the_daemon_session() {
         );
         let warm = home
             .vlie()
-            .args(["check", "--no-sync"])
+            .args(["check", "--all", "--no-sync", "--project"])
             .arg(root.path())
             .output()
             .unwrap();

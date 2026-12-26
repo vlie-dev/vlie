@@ -82,8 +82,16 @@ struct CheckRun {
 /// from the model the serial preparation left: the checks run several at
 /// once, so none may start a build or stop at a trust refusal (REQ-3751).
 /// `--limit 0` lists every diagnostic, because each one is compared.
-fn check_arguments() -> [&'static str; 6] {
-    ["check", "--no-sync", "--format", "json", "--limit", "0"]
+fn check_arguments() -> [&'static str; 7] {
+    [
+        "check",
+        "--all",
+        "--no-sync",
+        "--format",
+        "json",
+        "--limit",
+        "0",
+    ]
 }
 
 fn run_vlie_check(binary: &Path, dir: &Path, workers: usize) -> Result<CheckRun> {
@@ -100,6 +108,7 @@ fn run_vlie_check(binary: &Path, dir: &Path, workers: usize) -> Result<CheckRun>
         // The cores the harness doesn't spend on other projects.
         .arg("--jobs")
         .arg(workers.to_string())
+        .arg("--project")
         .arg(dir)
         .output()
         .with_context(|| format!("failed to run {}", binary.display()))?;

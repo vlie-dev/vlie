@@ -116,6 +116,7 @@ fn check_base_matches_checkout_of_head_minus_one() {
             "--format",
             "json",
             "--quiet",
+            "--project",
             root.to_str().unwrap(),
         ])
         .output()
@@ -125,9 +126,11 @@ fn check_base_matches_checkout_of_head_minus_one() {
         .env("XDG_CONFIG_HOME", config_home.path())
         .args([
             "check",
+            "--all",
             "--format",
             "json",
             "--quiet",
+            "--project",
             checkout_dir.path().to_str().unwrap(),
         ])
         .output()
@@ -190,9 +193,11 @@ fn check_base_leaves_working_tree_and_store_unchanged() {
         .env("XDG_CACHE_HOME", cache_home.path())
         .args([
             "check",
+            "--all",
             "--format",
             "json",
             "--quiet",
+            "--project",
             root.to_str().unwrap(),
         ])
         .output()
@@ -217,6 +222,7 @@ fn check_base_leaves_working_tree_and_store_unchanged() {
             "--format",
             "json",
             "--quiet",
+            "--project",
             root.to_str().unwrap(),
         ])
         .output()
@@ -274,6 +280,7 @@ fn check_base_refuses_differing_build_files_naming_them() {
             "--base",
             "HEAD~1",
             "--quiet",
+            "--project",
             root.to_str().unwrap(),
         ])
         .output()
@@ -300,7 +307,13 @@ fn check_base_rejects_untrusted_workspace_and_conflicting_flags() {
 
     let untrusted = crate::vlie_command()
         .env("XDG_CONFIG_HOME", config_home.path())
-        .args(["check", "--base", "HEAD", root.to_str().unwrap()])
+        .args([
+            "check",
+            "--base",
+            "HEAD",
+            "--project",
+            root.to_str().unwrap(),
+        ])
         .output()
         .expect("run vlie check --base on untrusted workspace");
     assert_eq!(untrusted.status.code(), Some(2));
@@ -312,8 +325,8 @@ fn check_base_rejects_untrusted_workspace_and_conflicting_flags() {
 
     let dir = root.to_str().unwrap();
     for args in [
-        vec!["check", "--base", "HEAD", "--watch", dir],
-        vec!["check", "--base", "HEAD", "--disk", dir],
+        vec!["check", "--base", "HEAD", "--watch", "--project", dir],
+        vec!["check", "--base", "HEAD", "--disk", "--project", dir],
         vec![
             "check",
             "--base",
@@ -321,6 +334,7 @@ fn check_base_rejects_untrusted_workspace_and_conflicting_flags() {
             "--dump-cst",
             "--file",
             "App.java",
+            "--project",
             dir,
         ],
     ] {
@@ -352,7 +366,8 @@ fn check_base_daemon_revalidates_stale_session_and_preserves_editor_overlays() {
     assert_eq!(grant.status.code(), Some(0));
 
     // Warm the daemon's retained session with clean A.java.
-    let warm = workspace.run_on_root(&["check", "--format", "json", "--quiet"]);
+    let warm =
+        workspace.run_on_root(&["check", "--all", "--format", "json", "--quiet", "--project"]);
     assert_eq!(warm.status.code(), Some(0));
 
     // Commit a syntax error on disk without touching the daemon first.
@@ -361,7 +376,15 @@ fn check_base_daemon_revalidates_stale_session_and_preserves_editor_overlays() {
     run_git(root, &["commit", "-m", "syntax error"]);
 
     // `--base HEAD` through the daemon must revalidate and report J01004, not the stale clean text.
-    let head = workspace.run_on_root(&["check", "--base", "HEAD", "--format", "json", "--quiet"]);
+    let head = workspace.run_on_root(&[
+        "check",
+        "--base",
+        "HEAD",
+        "--format",
+        "json",
+        "--quiet",
+        "--project",
+    ]);
     assert_eq!(
         head.status.code(),
         Some(1),
@@ -392,7 +415,15 @@ fn check_base_daemon_revalidates_stale_session_and_preserves_editor_overlays() {
     }));
 
     // `--base HEAD~1` must still see the clean HEAD~1 commit, ignoring the unsaved overlay.
-    let base = workspace.run_on_root(&["check", "--base", "HEAD~1", "--format", "json", "--quiet"]);
+    let base = workspace.run_on_root(&[
+        "check",
+        "--base",
+        "HEAD~1",
+        "--format",
+        "json",
+        "--quiet",
+        "--project",
+    ]);
     assert_eq!(
         base.status.code(),
         Some(0),
@@ -468,6 +499,7 @@ fn check_base_matches_checkout_for_maven_ref_only_root_kotlin_and_ignored_files(
             "--format",
             "json",
             "--quiet",
+            "--project",
             root.to_str().unwrap(),
         ])
         .output()
@@ -477,9 +509,11 @@ fn check_base_matches_checkout_for_maven_ref_only_root_kotlin_and_ignored_files(
         .env("XDG_CONFIG_HOME", config_home.path())
         .args([
             "check",
+            "--all",
             "--format",
             "json",
             "--quiet",
+            "--project",
             checkout_dir.path().to_str().unwrap(),
         ])
         .output()
@@ -543,6 +577,7 @@ fn check_base_refuses_referenced_build_inputs_and_lombok_config() {
             "--base",
             "HEAD~1",
             "--quiet",
+            "--project",
             root.to_str().unwrap(),
         ])
         .output()

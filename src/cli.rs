@@ -168,8 +168,37 @@ pub enum Commands {
     /// Check sources.
     Check {
         /// Project root (default: current directory).
-        #[arg(default_value = ".")]
-        project_dir: PathBuf,
+        #[arg(long, default_value = ".", value_name = "DIR")]
+        project: PathBuf,
+
+        /// Files or directories to check (all files under each path).
+        #[arg(
+            value_name = "PATHS",
+            conflicts_with_all = ["all", "changed_since", "staged", "file", "stdin"]
+        )]
+        paths: Vec<PathBuf>,
+
+        /// Check the whole workspace.
+        #[arg(
+            long,
+            conflicts_with_all = ["changed_since", "staged", "file", "stdin"]
+        )]
+        all: bool,
+
+        /// Check only files changed between `git merge-base HEAD <REF>` and HEAD.
+        #[arg(
+            long,
+            value_name = "REF",
+            conflicts_with_all = ["staged", "file", "stdin", "base", "watch"]
+        )]
+        changed_since: Option<String>,
+
+        /// Check staged files and their dependents.
+        #[arg(
+            long,
+            conflicts_with_all = ["file", "stdin", "base", "watch"]
+        )]
+        staged: bool,
 
         /// Watch for file changes and re-run diagnostics on each change.
         #[arg(long, short)]

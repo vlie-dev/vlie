@@ -125,7 +125,14 @@ fn daemon_management_stop_drains_a_running_check() {
     std::fs::write(root.path().join("A.java"), "class A {}").unwrap();
     let mut running = home
         .vlie()
-        .args(["check", "--no-sync", "--session-probe", "drain"])
+        .args([
+            "check",
+            "--all",
+            "--no-sync",
+            "--session-probe",
+            "drain",
+            "--project",
+        ])
         .arg(root.path())
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
@@ -310,7 +317,7 @@ fn daemon_management_foreground_json_keeps_shared_check_human() {
                 .is_ok_and(|status| status["pid"].is_number())
     });
     let checked = client()
-        .args(["check", "--quiet", "--no-sync"])
+        .args(["check", "--all", "--quiet", "--no-sync", "--project"])
         .arg(root.path())
         .output()
         .unwrap();
@@ -475,9 +482,11 @@ fn the_daemon_log_is_shown_rotated_and_keeps_panics() {
     for verbose in [&[][..], &["--verbose"]] {
         let mut args = vec![
             "check",
+            "--all",
             "--no-sync",
             "--session-probe",
             "panic",
+            "--project",
             project_dir,
         ];
         args.extend(verbose);
@@ -614,10 +623,12 @@ fn concurrent_panicking_workers_keep_the_log_bounded() {
                     .vlie()
                     .args([
                         "check",
+                        "--all",
                         "--verbose",
                         "--no-sync",
                         "--session-probe",
                         "panic",
+                        "--project",
                     ])
                     .arg(project.path())
                     .output()

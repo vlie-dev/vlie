@@ -647,6 +647,7 @@ fn run_vlie(
                 .args(["--jobs", jobs])
                 .arg("--config")
                 .arg(project.dir.join(".vlie.toml"))
+                .arg("--project")
                 .arg(project.dir)
                 .current_dir(project.dir)
                 .env("VLIE_NO_DAEMON", "1");
@@ -680,7 +681,7 @@ fn run_vlie(
 /// from the list would read as one `vlie` doesn't report.
 fn check_command(vlie: &Path) -> Command {
     let mut command = Command::new(vlie);
-    command.args(["check", "--format", "json"]);
+    command.args(["check", "--all", "--format", "json"]);
     command.args(["--min-severity", "warning", "--limit", "0"]);
     command
 }

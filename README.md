@@ -347,7 +347,7 @@ To sync a project you trust and then analyze the resulting model:
 
 ```sh
 vlie sync --trust --project-dir /path/to/project
-vlie check --no-sync /path/to/project
+vlie check --all --no-sync --project /path/to/project
 ```
 
 Workspace processors and scripts under `.vlie/extensions/` require
@@ -356,7 +356,7 @@ running a build, including in CI:
 
 ```sh
 vlie trust --grant /path/to/project
-vlie check --no-sync /path/to/project
+vlie check --all --no-sync --project /path/to/project
 ```
 
 Until trust is granted, diagnostics about generated members may be
@@ -365,6 +365,16 @@ incorrect. Use `vlie trust --revoke /path/to/project` to revoke consent.
 When the language server opens a Maven or Gradle folder that was never
 synced, it asks to sync it. With `vlie.sync` set to `"automatic"`, a
 trusted folder syncs at once.
+
+`vlie check` checks working-tree changes relative to `HEAD` and their
+workspace dependents by default (falling back to the whole workspace
+with a reason on stderr when Git is unavailable, the workspace is
+untrusted, or a change cannot be bounded). Pass `--all` or `.` at the
+workspace root for a whole-workspace check, `[PATHS...]` for specific
+files or directories, `--staged` for staged changes and their
+dependents, `--changed-since <REF>` for commits since
+`git merge-base HEAD <REF>`, or `--project <DIR>` to point at another
+workspace root.
 
 `vlie check` lists at most 50 diagnostics, keeping the most severe, and
 says on stderr how many it left out. Pass `--limit <N>` for another

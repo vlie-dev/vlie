@@ -89,11 +89,13 @@ fn daemon_completion_bypasses_a_saturated_check() {
         .vlie()
         .args([
             "check",
+            "--all",
             "--no-sync",
             "--jobs",
             "0",
             "--session-probe",
             "saturate",
+            "--project",
         ])
         .arg(batch.path())
         .stdout(Stdio::null())

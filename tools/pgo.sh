@@ -43,7 +43,7 @@ run_workload() {
   for project in "${PROJECTS[@]}"; do
     [ -d "$corpus/$project" ] || fail "training project $project is missing from $corpus"
     status=0
-    "$binary" --oneshot check --no-sync "$corpus/$project" > /dev/null || status=$?
+    "$binary" --oneshot check --all --no-sync --project "$corpus/$project" > /dev/null || status=$?
     if [ "$status" -gt 1 ]; then
       fail "$binary --oneshot check exited $status on $project"
     fi
@@ -148,7 +148,7 @@ collect_static_profile() {
     fi
     rm -f "$work/profile.fdata"
     [ "$attempt" -lt 3 ] || break
-    "$binary" --oneshot check --no-sync "$corpus/$project" > /dev/null || [ "$?" -le 1 ] \
+    "$binary" --oneshot check --all --no-sync --project "$corpus/$project" > /dev/null || [ "$?" -le 1 ] \
       || fail "$binary --oneshot check crashed on $project"
   done
   fail "the BOLT training run wrote no usable profile for $project"

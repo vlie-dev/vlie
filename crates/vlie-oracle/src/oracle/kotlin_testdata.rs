@@ -510,6 +510,7 @@ fn run_vlie_test(vlie: &Path, test: &StagedTest, stdlib_jar: &Path) -> Result<Ve
         .args(["--jobs", "1"])
         .arg("--config")
         .arg(test.project_dir.join(".vlie.toml"))
+        .arg("--project")
         .arg(&test.project_dir)
         .current_dir(&test.project_dir)
         .env("KOTLIN_STDLIB", stdlib_jar)

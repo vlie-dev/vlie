@@ -196,10 +196,10 @@ inputs, allocator overhead, and mapped pages. The server high-water mark
 through each checkpoint is included for context.
 
 The separate batch budget applies to the kernel-reported peak RSS in a
-fresh `vlie check --no-sync --jobs 2` process that analyzes all 50,000
-sources. The report goes to the CI job summary. An unavailable
-measurement, failed workload, or reading at or above its limit fails the
-required check.
+fresh `vlie check --all --no-sync --jobs 2 --project <dir>` process that
+analyzes all 50,000 sources. The report goes to the CI job summary. An
+unavailable measurement, failed workload, or reading at or above its
+limit fails the required check.
 
 #### Reporting rules for performance changes
 
@@ -1081,15 +1081,15 @@ runs `tools/pgo.sh` for `vlied` on its own native runner, in this order:
    Windows the feature ends the run through the C runtime, which writes
    the profile; `std::process::exit` skips it.
 3. **Profile collection.** `pgo.sh train` runs
-   `vlied --oneshot check --no-sync` over the three projects with the
-   instrumented binary. Exit status `0` and `1` (diagnostics found) are
-   accepted; any other status, a missing project, or an empty profile
-   directory fails the leg, because a profile from a smaller workload
-   would optimize for something else. `pgo.sh merge` merges the raw
-   profiles with the toolchain's `llvm-profdata`
-   (`rustup component add llvm-tools`). On `win32-arm64` the
-   instrumented binary links with `rust-lld`, because the MSVC linker
-   breaks the names in the profile (rust-lang/rust#150123).
+   `vlied --oneshot check --all --no-sync --project <dir>` over the
+   three projects with the instrumented binary. Exit status `0` and `1`
+   (diagnostics found) are accepted; any other status, a missing
+   project, or an empty profile directory fails the leg, because a
+   profile from a smaller workload would optimize for something else.
+   `pgo.sh merge` merges the raw profiles with the toolchain's
+   `llvm-profdata` (`rustup component add llvm-tools`). On `win32-arm64`
+   the instrumented binary links with `rust-lld`, because the MSVC
+   linker breaks the names in the profile (rust-lang/rust#150123).
 4. **Optimized build.** `--profile dist` with
    `-C profile-use=<merged profile>`. The three BOLT legs also link with
    `-C link-arg=-Wl,--emit-relocs`, which BOLT needs.

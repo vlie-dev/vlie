@@ -234,7 +234,7 @@ fn a_call_does_what_a_run_without_the_daemon_does() {
     // with a variable of its own, which has `check` report its phases.
     let first = home
         .vlie()
-        .args(["check", "--quiet"])
+        .args(["check", "--all", "--quiet", "--project"])
         .arg(project().path())
         .env("VLIE_PHASES", "1")
         .output()
@@ -263,7 +263,7 @@ fn a_call_does_what_a_run_without_the_daemon_does() {
             Build::None,
             &[(&["check", "--quiet", "--fail-on", "bogus"], fails)],
         ),
-        (Build::None, &[(&["check", "missing"], fails)]),
+        (Build::None, &[(&["check", "--project", "missing"], fails)]),
         (
             Build::None,
             &[(&["check", "--dump-cst", "--file", "src/K.kt"], Some(0))],
@@ -402,7 +402,7 @@ fn retained_checks_match_standalone_options() {
     let first = home
         .vlie()
         .env("VLIE_STORE", "0")
-        .args(["check", "--quiet"])
+        .args(["check", "--all", "--quiet", "--project"])
         .arg(project().path())
         .output()
         .unwrap();

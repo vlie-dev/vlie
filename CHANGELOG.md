@@ -14,6 +14,16 @@ schemas, extension APIs, LSP custom requests) only with an entry under a
 
 ### Breaking
 
+- **A bare `vlie check` checks changed files and their dependents.**
+  With no path argument and no scope flag, `vlie check` now checks
+  working-tree changes relative to `HEAD` and every workspace file whose
+  diagnostics those changes can alter, falling back to the whole
+  workspace with a reason on stderr when Git or the dependent search
+  cannot bound the scope. Positional `PROJECT_DIR` is replaced by
+  `--project <DIR>` (default `.`) and positional `[PATHS...]`. Pass
+  `--all` (or `.` at the workspace root) in CI jobs that need a
+  whole-workspace check, `--staged` for staged changes and their
+  dependents, or `--changed-since <REF>` for merge-base changes alone.
 - **`vlie check` lists at most 50 diagnostics.** In `text`, `compact`,
   `json` and `agent` output it keeps the most severe, and a line on
   stderr says how many it left out. A script or CI job that reads the

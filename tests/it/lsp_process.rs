@@ -361,7 +361,7 @@ fn checking_during_an_editor_session_preserves_both_results() {
         std::fs::write(root.join("B.java"), "class B {").unwrap();
         let check = || {
             vlie()
-                .arg("check")
+                .args(["check", "--all", "--project"])
                 .arg(&root)
                 .args(["--format", "json"])
                 .stdout(Stdio::piped())
@@ -744,7 +744,7 @@ fn daemon_check_reads_editor_overlay_and_explicit_disk() {
                 "json",
                 "--file",
             ]);
-            command.arg(&path).arg(&root);
+            command.arg(&path).arg("--project").arg(&root);
             if disk {
                 command.arg("--disk");
             }
@@ -816,7 +816,7 @@ fn editor_and_two_checks_use_one_workspace_slot() {
     let answered_before = home.answered();
     let check = || {
         home.vlie()
-            .args(["check", "--no-sync"])
+            .args(["check", "--all", "--no-sync", "--project"])
             .arg(&root)
             .output()
             .unwrap()
@@ -928,7 +928,15 @@ fn two_editors_share_overlay_inputs_and_disk_provenance() {
     let check = |disk: bool, worker: bool| {
         let mut command = home.vlie();
         command
-            .args(["check", "--quiet", "--no-sync", "--format", "json"])
+            .args([
+                "check",
+                "--all",
+                "--quiet",
+                "--no-sync",
+                "--format",
+                "json",
+                "--project",
+            ])
             .arg(root.join("."));
         if disk {
             command.arg("--disk");
@@ -967,11 +975,13 @@ fn two_editors_share_overlay_inputs_and_disk_provenance() {
         .vlie()
         .args([
             "check",
+            "--all",
             "--watch",
             "--quiet",
             "--no-sync",
             "--format",
             "json",
+            "--project",
         ])
         .arg(&root)
         .stdout(Stdio::piped())
@@ -1018,7 +1028,15 @@ fn two_editors_share_overlay_inputs_and_disk_provenance() {
         std::os::unix::fs::symlink(&root, &alias).unwrap();
         let output = home
             .vlie()
-            .args(["check", "--quiet", "--no-sync", "--format", "json"])
+            .args([
+                "check",
+                "--all",
+                "--quiet",
+                "--no-sync",
+                "--format",
+                "json",
+                "--project",
+            ])
             .arg(alias)
             .output()
             .unwrap();

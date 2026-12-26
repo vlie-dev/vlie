@@ -183,7 +183,10 @@ fn every_surface_reports_the_same_diagnostics() {
     open(&mut editor, &workspace, "src/B.kt", KOTLIN);
     indexed(&mut editor);
 
-    let command_line = reported(&checked(&workspace, &["check", "--format", "json"]));
+    let command_line = reported(&checked(
+        &workspace,
+        &["check", "--all", "--format", "json", "--project"],
+    ));
     let files: Vec<&str> = command_line.iter().map(|found| found.0.as_str()).collect();
     assert_eq!(files, ["src/A.java", "src/B.kt"], "{command_line:?}");
 
@@ -412,7 +415,7 @@ fn attached_surfaces_share_one_workspace_and_one_usage_collection() {
     assert_eq!(reported(objects(&asked(&mut agent, None))).len(), 2);
     // The check waits for the collection, so it must run beside this test.
     let calls_before = workspace.calls_run();
-    let mut check = workspace.start_on_root(&["check"]);
+    let mut check = workspace.start_on_root(&["check", "--all", "--project"]);
     crate::daemon::eventually("the daemon runs the check", || {
         workspace.calls_run() > calls_before
     });

@@ -123,6 +123,7 @@ fn measure_case(binary: &Path, files: usize, changes: usize, runs: usize) -> Res
         "--quiet",
         "--file",
         base_sample.to_str().context("UTF-8 path")?,
+        "--project",
         base.to_str().context("UTF-8 path")?,
     ])?;
     ensure!(
@@ -153,6 +154,7 @@ fn measure_case(binary: &Path, files: usize, changes: usize, runs: usize) -> Res
             "--quiet",
             "--file",
             first_changed.to_str().context("UTF-8 path")?,
+            "--project",
             target.to_str().context("UTF-8 path")?,
         ])?;
         let elapsed = started.elapsed().as_secs_f64();

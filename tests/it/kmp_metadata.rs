@@ -87,9 +87,11 @@ fn diagnostics(root: &Path) -> Vec<(String, String)> {
     let output = crate::vlie_command()
         .args([
             "check",
+            "--all",
             "--no-sync",
             "--format",
             "json",
+            "--project",
             root.to_str().unwrap(),
         ])
         .env("VLIE_STORE", "0")

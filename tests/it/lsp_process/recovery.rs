@@ -252,7 +252,14 @@ fn three_crashes_after_successful_replay_end_the_bridge() {
 fn draining_check(home: &Home, root: &std::path::Path) -> Child {
     let mut check = home
         .vlie()
-        .args(["check", "--no-sync", "--session-probe", "drain"])
+        .args([
+            "check",
+            "--all",
+            "--no-sync",
+            "--session-probe",
+            "drain",
+            "--project",
+        ])
         .arg(root)
         .stdout(Stdio::null())
         .stderr(Stdio::piped())

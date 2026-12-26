@@ -108,7 +108,15 @@ fn check(root: &Path) -> Vec<String> {
 /// model is rejected or whose files aren't read fails here.
 fn diagnostics(root: &Path) -> Vec<Value> {
     let output = crate::vlie_command()
-        .args(["check", "--no-sync", "--quiet", "--format", "json"])
+        .args([
+            "check",
+            "--all",
+            "--no-sync",
+            "--quiet",
+            "--format",
+            "json",
+            "--project",
+        ])
         .arg(root)
         .output()
         .unwrap();

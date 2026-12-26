@@ -84,7 +84,10 @@ fn check_of_a_path_that_is_not_a_directory_exits_2() {
     let missing = temp.path().join("missing");
     for path in [&source, &missing] {
         let path = path.to_str().expect("UTF-8 temp path");
-        for args in [&["check", path][..], &["check", path, "--watch"]] {
+        for args in [
+            &["check", "--project", path][..],
+            &["check", "--project", path, "--watch"],
+        ] {
             let (code, stderr) = run(args);
             assert_eq!(code, 2, "{args:?}: {stderr}");
             assert!(stderr.contains("is not a directory"), "{args:?}: {stderr}");
@@ -101,6 +104,7 @@ fn dump_cst_ignores_an_invalid_project_directory() {
     let missing = temp.path().join("missing");
     let (code, stderr) = run(&[
         "check",
+        "--project",
         missing.to_str().expect("UTF-8 temp path"),
         "--dump-cst",
         "--file",

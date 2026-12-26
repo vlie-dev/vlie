@@ -148,7 +148,7 @@ preserves the root project's existing `.vlie/project.json` and
 ```text
 vlie sync [--project-dir <dir>] [--build-system gradle|maven] [--offline] [--verbose] [--build] [--resync] [--trust]
 vlie trust [--grant [<dir>] | --revoke [<dir>]]
-vlie check [--no-sync] [<project-dir>]
+vlie check [--no-sync] [--project <dir>] [PATHS...]
 ```
 
 Vlie never statically evaluates Gradle or Maven build scripts (REQ-1125)

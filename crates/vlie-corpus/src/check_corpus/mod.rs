@@ -8,7 +8,7 @@
 //! Unlike `crates/vlie-corpus/src/corpus/` (the lexer/parser conformance
 //! corpus, which calls stage APIs in-process over individual files), this is
 //! a true end-to-end integration check: it builds the `vlie` binary and
-//! shells out to `vlie check --format json --limit 0 <dir>`, as a user who
+//! shells out to `vlie check --all --no-sync --format json --limit 0 --project <dir>`, as a user who
 //! wants every diagnostic would, against whole downloaded project trees.
 //!
 //! See `project/specs/SPC-0820-check-corpus-harness.md` for

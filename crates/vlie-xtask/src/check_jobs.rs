@@ -175,11 +175,13 @@ impl Run {
 fn run_check(binary: &Path, project: &Path, jobs: &str) -> Result<Run> {
     let output = Command::new(binary)
         .arg("check")
+        .arg("--all")
         // A stale corpus model would be refused as untrusted, as in
         // `check-corpus`.
         .arg("--no-sync")
         .arg("--jobs")
         .arg(jobs)
+        .arg("--project")
         .arg(project)
         .env("VLIE_NO_DAEMON", "1")
         .output()

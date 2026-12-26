@@ -293,7 +293,14 @@ fn batch(binary: &Path) -> Result<()> {
     generate(workspace.path()).context("generating the batch reference workspace")?;
     let cache = tempfile::tempdir()?;
     let output = vlie_corpus::rusage::command_reporting_peak_rss(binary)
-        .args(["check", "--no-sync", "--jobs", ANALYSIS_JOBS])
+        .args([
+            "check",
+            "--all",
+            "--no-sync",
+            "--jobs",
+            ANALYSIS_JOBS,
+            "--project",
+        ])
         .arg(workspace.path())
         .current_dir(workspace.path())
         .env("XDG_CACHE_HOME", cache.path())

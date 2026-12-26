@@ -82,7 +82,14 @@ fn check(
     std::fs::create_dir_all(root.join(".vlie")).expect("model directory");
     std::fs::write(root.join(".vlie/project.json"), model.to_string()).expect("project model");
     let output = crate::vlie_command()
-        .args(["check", "--no-sync", "--format", "json"])
+        .args([
+            "check",
+            "--all",
+            "--no-sync",
+            "--format",
+            "json",
+            "--project",
+        ])
         .arg(root)
         .env("VLIE_STORE", "0")
         .output()

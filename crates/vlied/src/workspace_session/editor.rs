@@ -25,11 +25,6 @@ impl WorkspaceSession {
         let config_dir = request.project_dir.to_path_buf();
         let config_path = request.config_path.map(Path::to_path_buf);
         let root = project_dir.clone();
-        // A text is never checked against an editor's buffers.
-        let only = match request.scope {
-            crate::CheckScope::File(path) => Some(Vfs::canonical_path(path)),
-            crate::CheckScope::WorkingSet | crate::CheckScope::Text(_) => None,
-        };
         let source = self.text_source;
         let floor = request.min_severity;
         let format = request.reporting.format;
@@ -75,28 +70,19 @@ impl WorkspaceSession {
             .workspace()
             .map(|workspace| workspace.files(&db).to_vec())
             .unwrap_or_default();
-        let candidates = if only.is_some() {
-            files.clone()
-        } else {
-            crate::in_working_set(&db, &project_dir, &files)
-        };
-        let mut analyzed: Vec<_> = candidates
-            .into_iter()
-            .filter(|&id| {
-                let path = vfs.file_path(id);
-                only.as_ref().map_or_else(
-                    || single_root || path.starts_with(&project_dir),
-                    |only| path == only,
-                )
-            })
+        let root_files: Vec<_> = files
+            .iter()
+            .copied()
+            .filter(|&id| single_root || vfs.file_path(id).starts_with(&project_dir))
             .collect();
-        if only.is_none()
-            && diagnostics_config.min_severity(&db) == Some(vlie_common::Severity::Error)
-            && !crate::promotes_non_error_to_error(&db, diagnostics_config)
-            && let Some(build) = db.default_build()
-        {
-            analyzed.retain(|&id| build.builds(&db, id));
-        }
+        let (analyzed, scope_report) = crate::scope::select_targets(
+            &db,
+            &vfs,
+            &project_dir,
+            &root_files,
+            diagnostics_config,
+            request.scope,
+        );
         let text_sources = unsaved
             .iter()
             .filter(|path| single_root || path.starts_with(&project_dir))
@@ -197,6 +183,7 @@ impl WorkspaceSession {
             memos: None,
             warnings,
             skipped_extensions,
+            scope_report,
         })
     }
 

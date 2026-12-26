@@ -126,7 +126,7 @@ fn measure(
         // work here, and why the reporter is optional.
         let mut command = vlie_corpus::rusage::command_reporting_peak_rss(binary);
         command
-            .arg("check")
+            .args(["check", "--all", "--project"])
             .arg(&project.dir)
             .env("VLIE_MEMORY", "1");
         if let Some(jobs) = args.jobs {

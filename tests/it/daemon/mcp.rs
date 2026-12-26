@@ -125,7 +125,12 @@ fn a_later_session_answers_from_the_warm_workspace() {
         assert_eq!(children(home.only_daemon()), Vec::<u32>::new());
         agent.finish();
     }
-    let checked = home.vlie().arg("check").arg(root.path()).output().unwrap();
+    let checked = home
+        .vlie()
+        .args(["check", "--all", "--project"])
+        .arg(root.path())
+        .output()
+        .unwrap();
     let report = String::from_utf8_lossy(&checked.stderr);
     assert!(report.contains("Warm run"), "{report}");
 

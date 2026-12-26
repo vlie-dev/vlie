@@ -38,12 +38,10 @@ pub(super) fn attach(
         Some(Commands::Lsp {
             settings_schema: false,
         }) if method.is_lsp() => Path::new("."),
-        Some(
-            Commands::Check { project_dir, .. }
-            | Commands::Bench {
-                scenario: BenchScenario::Query { project_dir, .. },
-            },
-        ) if method == Method::Command => project_dir,
+        Some(Commands::Check { project, .. }) if method == Method::Command => project,
+        Some(Commands::Bench {
+            scenario: BenchScenario::Query { project_dir, .. },
+        }) if method == Method::Command => project_dir,
         Some(Commands::Run { workspace, .. } | Commands::Eval { workspace, .. })
             if method == Method::Command =>
         {
@@ -119,7 +117,10 @@ pub(crate) fn translate_cli(cli: &mut Cli, session: &SessionPaths) -> io::Result
     }
     match &mut cli.command {
         Some(Commands::Check {
-            project_dir,
+            project,
+            paths,
+            changed_since,
+            staged,
             file,
             output,
             no_sync,
@@ -134,9 +135,24 @@ pub(crate) fn translate_cli(cli: &mut Cli, session: &SessionPaths) -> io::Result
                     "--base is unavailable in a confined attachment",
                 ));
             }
-            workspace(project_dir)?;
+            if changed_since.is_some() {
+                return Err(io::Error::new(
+                    io::ErrorKind::PermissionDenied,
+                    "--changed-since is unavailable in a confined attachment",
+                ));
+            }
+            if *staged {
+                return Err(io::Error::new(
+                    io::ErrorKind::PermissionDenied,
+                    "--staged is unavailable in a confined attachment",
+                ));
+            }
+            workspace(project)?;
+            for path in paths {
+                workspace(path)?;
+            }
             for (path, file) in overlay {
-                *path = session.model_target(project_dir, path)?;
+                *path = session.model_target(project, path)?;
                 if file.as_path() != Path::new("-") {
                     read(file)?;
                 }
