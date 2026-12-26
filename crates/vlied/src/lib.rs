@@ -1814,6 +1814,11 @@ impl Session {
         &self.loaded.db
     }
 
+    /// The disk reader with the project's source encodings.
+    pub fn disk_reader(&self) -> vlie_vfs::DiskReader {
+        self.loaded.vfs.disk_reader()
+    }
+
     /// `file`'s absolute path.
     pub fn path(&self, file: FileId) -> &Path {
         self.loaded.vfs.file_path(file)

@@ -35,7 +35,8 @@ declaration and shadowing collisions, rewriting declarations and
 references across language boundaries using projected JVM names
 (`REQ-9916`), renaming matching top-level class files and Kotlin
 file-facade references, and serving LSP `textDocument/prepareRename` and
-`textDocument/rename`.
+`textDocument/rename`. The CLI `vlie rename` uses the same service
+operations at the resolved declaration (`SPC-0750`).
 
 Transaction construction, edit validation, and LSP `WorkspaceEdit`
 encoding are specified in `SPC-0350`. Cursor resolution (`symbols_at`)
@@ -64,6 +65,12 @@ by `crates/vlie-testsuite/tests/layers.rs`.
 
 ### Service API (`vlie_service::rename`)
 
+`rename_declaration` verifies that the name at the declaration's source
+location belongs to the selected declaration before preparing and
+executing the rename. Synthetic members that borrow another
+declaration's location are refused. Constructors select their class and
+record accessors share the record component's name.
+
 `crates/vlie-service/src/rename.rs` exposes the rename entry points and
 error type. `rename` builds and validates a `RefactoringTransaction`
 (`SPC-0350`) directly rather than returning a separate edit struct:
@@ -79,6 +86,12 @@ pub fn rename(
  db: &dyn Db,
  file: SourceFile,
  offset: TextSize,
+ new_name: &str,
+) -> Result<RefactoringTransaction, RenameError>;
+
+pub fn rename_declaration<'db>(
+ db: &'db dyn Db,
+ declaration: DefKind<'db>,
  new_name: &str,
 ) -> Result<RefactoringTransaction, RenameError>;
 

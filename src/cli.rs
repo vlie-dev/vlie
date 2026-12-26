@@ -279,6 +279,22 @@ pub enum Commands {
         #[arg(long, value_enum, hide = true, conflicts_with_all = ["watch", "dump_cst"])]
         session_probe: Option<SessionProbe>,
     },
+    /// Rename.
+    #[command(long_about = "Preview or apply a semantic rename.")]
+    Rename {
+        /// Declaration target.
+        target: String,
+        /// New declaration name.
+        new_name: String,
+        /// Write the rename atomically.
+        #[arg(long)]
+        apply: bool,
+        /// Permit writes to dirty files or a workspace without git.
+        #[arg(long, requires = "apply")]
+        allow_dirty: bool,
+        #[command(flatten)]
+        workspace: ScriptWorkspace,
+    },
     /// Run Starlark script.
     #[command(
         long_about = "Run a Starlark script over the workspace: a packaged one by its name, or a `.star` file. \
@@ -622,7 +638,7 @@ pub enum NavigationOperation {
     Supertypes,
 }
 
-/// The workspace `vlie run` and `vlie eval` read.
+/// The workspace `vlie run`, `vlie eval` and `vlie rename` read.
 #[derive(clap::Args)]
 pub struct ScriptWorkspace {
     /// Workspace directory (default: current directory).

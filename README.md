@@ -485,6 +485,11 @@ uses the diagnostic settings of the deepest workspace folder containing
 it, or the first folder for files outside the workspace. Changes to the
 folder's `.vlie.toml` take effect without restarting the server.
 
+Use `vlie rename 'p.Shape#area' size` to preview a semantic rename
+across Java and Kotlin as a unified diff. Add `--apply` to write the
+changes atomically. The default writer requires a trusted Git workspace
+and clean target files. Add `--allow-dirty` to bypass that Git check.
+
 Run `vlie fmt --check` to verify formatting or
 `vlie check --format sarif` to export diagnostics. With
 `--output <FILE>`, each report atomically replaces the destination file.

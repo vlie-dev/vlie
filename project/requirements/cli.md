@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: cli
-revised: 2026-12-25
+revised: 2026-12-26
 ---
 
 # CLI requirements
@@ -151,9 +151,10 @@ regardless of the default check scope.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-26
 - verification: behavioural
-- tests: [tests/it/navigation_cli.rs, tests/it/inspection_cli.rs]
+- tests: [tests/it/navigation_cli.rs, tests/it/inspection_cli.rs,
+  tests/it/rename_cli.rs]
 - imposed: the owner's instruction of 2026-12-06
 
 Every service-layer query for definitions, references, implementations,
@@ -1037,9 +1038,10 @@ JSON object per diagnostic carrying `partial_ast`, `enclosing_scope`,
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-26
 - verification: behavioural
-- tests: [crates/vlie-mcp/tests/it/conformance.rs]
+- tests: [crates/vlie-mcp/tests/it/conformance.rs,
+  tests/it/rename_cli.rs]
 
 Vlie MUST provide both direct fast CLI subcommands (including atomic
 batch fix, refactor, and rename) and a single-tool Starlark MCP server

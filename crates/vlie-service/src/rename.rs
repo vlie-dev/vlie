@@ -94,6 +94,42 @@ pub fn prepare_rename(
     Ok((token.text_range(), name))
 }
 
+/// Rename a resolved declaration through its written name. Synthetic members
+/// can borrow another declaration's location, so verify the identity before
+/// passing the position to the editor rename operations. Constructors share
+/// the class name, and a record component shares the name of its accessor.
+pub fn rename_declaration<'db>(
+    db: &'db dyn Db,
+    declaration: DefKind<'db>,
+    new_name: &str,
+) -> Result<RefactoringTransaction, RenameError> {
+    if !crate::semantic(db) {
+        return Err(UNANALYZED);
+    }
+    let declaration = match declaration {
+        DefKind::Constructor(member) => DefKind::Type(member.owner),
+        declaration => declaration,
+    };
+    let location = def_target(db, &declaration).ok_or(RenameError::NotRenamable {
+        reason: "a library declaration or a declaration without a source name",
+    })?;
+    let file = db.lookup_file(location.file).ok_or(RenameError::NoSymbol)?;
+    let offset = location.focus_range.start();
+    let names = named_symbols_at(db, file, offset);
+    let family = record_component_family(db, symbol_view(db, file), &declaration);
+    if names.is_empty()
+        || names
+            .iter()
+            .any(|name| *name != declaration && !family.contains(name))
+    {
+        return Err(RenameError::NotRenamable {
+            reason: "a declaration without a written name of its own",
+        });
+    }
+    prepare_rename(db, file, offset)?;
+    rename(db, file, offset, new_name)
+}
+
 /// A symbol a rename changes, and the name it takes.
 struct Renamed<'db> {
     symbol: DefKind<'db>,

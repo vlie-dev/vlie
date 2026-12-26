@@ -442,15 +442,9 @@ fn symbol_starting_at(
 /// The declarations `target` selects, or why it selects none: a name, a
 /// position with a workspace path, or the target a declaration has.
 pub(crate) fn find(run: &Run, db: &VlieDatabase, target: &str) -> Result<Vec<Key>, &'static str> {
-    use vlie_service::target::resolve_target;
+    use vlie_service::target::resolve_target_in_root;
     let target = target.trim();
-    // A path form holds a `:` and the database knows its file in full.
-    let full = if target.contains(':') {
-        run.full_path(target)
-    } else {
-        target.to_owned()
-    };
-    match resolve_target(db, &full) {
+    match resolve_target_in_root(db, run.root(), target) {
         Ok(symbol) => Ok(Key::of(db, &symbol).into_iter().collect()),
         // Neither a method's type parameter nor a parameter without a body
         // is a symbol, and both have a position.

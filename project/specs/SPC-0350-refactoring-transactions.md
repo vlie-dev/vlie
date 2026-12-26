@@ -64,6 +64,12 @@ Semantic conflict checks belong to each refactoring producer (such as
 rename in `SPC-0360`). Transform file-selection preconditions belong to
 the script host (`SPC-0330`).
 
+The CLI consumer `vlie rename` renders the validated transaction as a
+unified diff by default. With `--apply`, it validates and admits the
+transaction, converts it with the workspace disk reader's source
+encodings, and submits the owned batch through
+`vlied::transaction::write_batch`, including the unsaved-buffer check.
+
 ## Boundary
 
 This specification governs the owning workspace crate(s) listed in

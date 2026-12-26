@@ -91,6 +91,42 @@ pub fn resolve_target<'db>(
     }
 }
 
+/// Resolve a target relative to a workspace's logical root, and present any
+/// ambiguous candidates relative to the same root.
+pub fn resolve_target_in_root<'db>(
+    db: &'db dyn Db,
+    root: &str,
+    target: &str,
+) -> Result<Resolved<'db>, TargetError<'db>> {
+    let target = target.trim();
+    let prefix = format!("{}/", root.trim_end_matches('/'));
+    let path = target.rsplit_once("::").map(|(path, _)| path).or_else(|| {
+        let (rest, _) = target.rsplit_once(':')?;
+        let (path, _) = rest.rsplit_once(':')?;
+        Some(path)
+    });
+    let full = if !root.is_empty()
+        && path.is_some_and(|path| !path.is_empty() && !std::path::Path::new(path).is_absolute())
+    {
+        format!("{prefix}{target}")
+    } else {
+        target.to_owned()
+    };
+    resolve_target(db, &full).map_err(|error| match error {
+        TargetError::Ambiguous(mut candidates) => {
+            for candidate in &mut candidates {
+                if !root.is_empty()
+                    && let Some(relative) = candidate.target.strip_prefix(&prefix)
+                {
+                    candidate.target = relative.to_owned();
+                }
+            }
+            TargetError::Ambiguous(candidates)
+        }
+        error => error,
+    })
+}
+
 fn qualify(package: &str, name: &str) -> String {
     if package.is_empty() {
         name.to_owned()
