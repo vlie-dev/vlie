@@ -293,12 +293,26 @@ fn concurrent_requests_correlate_across_client_daemon_and_trace() {
     let _ = cancelled_worker.wait().unwrap();
     let cancelled_worker_id = extract_request_id(&cancelled_worker_stderr);
 
-    // Wait until daemon finishes logging the last request before stopping trace.
+    let first_id = extract_request_id(&first_stderr);
+    let second_id = extract_request_id(&second_stderr);
+    let worker_id = extract_request_id(&worker_stderr);
+    assert_ne!(first_id, second_id);
+
+    // A client can leave before the daemon has closed its request, so wait for
+    // every request to finish before stopping the trace.
+    let request_ids = [
+        &first_id,
+        &second_id,
+        &worker_id,
+        &cancelled_work_id,
+        &cancelled_wait_id,
+        &cancelled_worker_id,
+    ];
     eventually("all requests finished in daemon log", || {
         let log = home.log();
-        log.contains(&format!(
-            "request_id={cancelled_worker_id} status=\"cancelled\""
-        ))
+        request_ids
+            .iter()
+            .all(|id| log.contains(&format!("request_id={id} status=")))
     });
     interrupt(trace_child.id());
     let trace_status = trace_child.wait().unwrap();
@@ -318,11 +332,6 @@ fn concurrent_requests_correlate_across_client_daemon_and_trace() {
         String::from_utf8_lossy(&list.stdout)
     );
 
-    let first_id = extract_request_id(&first_stderr);
-    let second_id = extract_request_id(&second_stderr);
-    let worker_id = extract_request_id(&worker_stderr);
-    assert_ne!(first_id, second_id);
-
     // Worker process logged its request_id too.
     assert!(
         worker_stderr.contains("handling daemon worker request")
@@ -332,14 +341,7 @@ fn concurrent_requests_correlate_across_client_daemon_and_trace() {
 
     // Daemon log records every request_id.
     let daemon_log = home.log();
-    for id in [
-        &first_id,
-        &second_id,
-        &worker_id,
-        &cancelled_work_id,
-        &cancelled_wait_id,
-        &cancelled_worker_id,
-    ] {
+    for id in request_ids {
         assert!(
             daemon_log.contains(id),
             "daemon log missing request_id {id}:\n{daemon_log}"

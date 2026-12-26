@@ -1,0 +1,250 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! Scripts on the workspace of an editor whose language server runs in this
+//! process, so a test edits at a known point of a run.
+
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
+
+use serde_json::{Value, json};
+use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _, DuplexStream};
+use vlie_common::scheduler::Scheduler;
+use vlie_lsp::session::WorkspaceActor;
+use vlie_script::{Arguments, Attached, Script};
+
+use super::*;
+use crate::CallCancellation;
+
+/// How long an answer may take on a busy machine.
+const PATIENCE: Duration = Duration::from_secs(60);
+
+/// A script that ends once the workspace has a type named `Renamed`.
+const WAITS: &str = "def run():
+    for _ in range(1000000000):
+        if workspace.find('Renamed').total:
+            return [d.name for f in workspace.files().items for d in f.declarations()]
+run()";
+
+/// An editor with some folders open, and its connection.
+struct Editor {
+    endpoint: Arc<SessionEndpoint>,
+    runtime: tokio::runtime::Runtime,
+    input: DuplexStream,
+    /// The version of the document the editor has open.
+    version: u32,
+    _state: tempfile::TempDir,
+}
+
+impl Editor {
+    /// Opens `folders` and waits until the workspace is indexed.
+    fn open(folders: &[&Path]) -> Self {
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let state = tempfile::tempdir().unwrap();
+        let (input, server_input) = tokio::io::duplex(1 << 16);
+        let (server_output, mut output) = tokio::io::duplex(1 << 16);
+        let endpoint = SessionEndpoint::new(|endpoint, _, _| {
+            if endpoint.attached_actor().is_none() {
+                endpoint.set_actor(WorkspaceActor::new().unwrap());
+            }
+            Ok(())
+        });
+        let (attached, handle) = (Arc::clone(&endpoint), runtime.handle().clone());
+        let directory = state.path().to_path_buf();
+        std::thread::Builder::new()
+            .stack_size(vlie_common::depth::stack_size())
+            .spawn(move || {
+                vlie_lsp::serve_scoped(
+                    server_input,
+                    server_output,
+                    &vlie_lsp::logging::Scope::new(std::io::sink()),
+                    &Scheduler::new(2, 1).unwrap(),
+                    &handle,
+                    std::future::pending(),
+                    |state| {
+                        state.set_workspace_cache_dir(directory.join("cache"));
+                        state.set_trust_config_dir(Some(directory));
+                        attached.attach(state);
+                    },
+                )
+            })
+            .unwrap();
+        // No test reads what the server says.
+        runtime.spawn(async move {
+            let mut buffer = [0; 1 << 12];
+            while matches!(output.read(&mut buffer).await, Ok(1..)) {}
+        });
+        let mut editor = Self {
+            endpoint,
+            runtime,
+            input,
+            version: 0,
+            _state: state,
+        };
+        let folders: Vec<_> = folders
+            .iter()
+            .map(|path| json!({"uri": vlie_lsp::uri::from_path(path), "name": "folder"}))
+            .collect();
+        editor.send(&json!({"id": 1, "method": "initialize", "params": {
+            "processId": null, "capabilities": {}, "workspaceFolders": folders}}));
+        editor.send(&json!({"method": "initialized", "params": {}}));
+        editor
+    }
+
+    fn send(&mut self, message: &Value) {
+        let mut message = message.clone();
+        message["jsonrpc"] = json!("2.0");
+        let body = message.to_string();
+        let frame = format!("Content-Length: {}\r\n\r\n{body}", body.len());
+        self.runtime
+            .block_on(self.input.write_all(frame.as_bytes()))
+            .unwrap();
+    }
+
+    /// Gives `file` the unsaved text `text`.
+    fn edit(&mut self, file: &Path, text: &str) {
+        self.version += 1;
+        let (uri, version) = (vlie_lsp::uri::from_path(file), self.version);
+        self.send(&if version == 1 {
+            json!({"method": "textDocument/didOpen", "params": {"textDocument":
+                {"uri": uri, "languageId": "java", "version": version, "text": text}}})
+        } else {
+            json!({"method": "textDocument/didChange", "params": {
+                "textDocument": {"uri": uri, "version": version},
+                "contentChanges": [{"text": text}]}})
+        });
+    }
+
+    /// Waits until the editor's own database has `text` for `file`, which it
+    /// gets only once no run holds a snapshot of the state before.
+    fn has_applied(&self, root: &Path, file: &Path, text: &str) {
+        let deadline = Instant::now() + PATIENCE;
+        loop {
+            let endpoint = Arc::clone(&self.endpoint);
+            let (send, receive) = mpsc::channel();
+            let (root, file) = (root.to_path_buf(), file.to_path_buf());
+            // A turn behind a write that waits for a snapshot never comes.
+            std::thread::spawn(move || {
+                let snapshot = endpoint.call(root, &Arc::default(), |state| {
+                    state.command_snapshot(TextSource::Overlay, None, Isolation::Shared)
+                });
+                let found = snapshot.ok().and_then(Result::ok).and_then(|snapshot| {
+                    let id = snapshot
+                        .vfs
+                        .all_files()
+                        .find(|&id| snapshot.vfs.file_path(id) == file)?;
+                    let source = snapshot.db.lookup_file(id)?;
+                    Some(source.content(&snapshot.db).to_string())
+                });
+                drop(send.send(found));
+            });
+            let found = receive
+                .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+                .expect("the editor's workspace takes the edit");
+            if found.as_deref() == Some(text) {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    /// The revision of the editor's database.
+    fn revision(&self, root: &Path) -> u64 {
+        self.endpoint
+            .call(
+                root.to_path_buf(),
+                &Arc::<CallCancellation>::default(),
+                |state| state.command_snapshot(TextSource::Overlay, None, Isolation::Shared),
+            )
+            .unwrap()
+            .unwrap()
+            .revision
+    }
+}
+
+/// A folder with one saved Java file, and a budget no test passes.
+fn folder() -> (tempfile::TempDir, PathBuf, PathBuf) {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let file = root.join("A.java");
+    std::fs::write(&file, "class Saved {}").unwrap();
+    std::fs::write(
+        root.join(".vlie.toml"),
+        "[starlark]\nscript_ticks = 1000000000\nscript_deadline_seconds = 600\n",
+    )
+    .unwrap();
+    (dir, root, file)
+}
+
+fn run(
+    endpoint: &SessionEndpoint,
+    root: &Path,
+    source: TextSource,
+    script: &str,
+    on_start: &mut dyn FnMut(RunSource),
+) -> Result<EditorRun, OpenError> {
+    let call = ScriptCall {
+        script: &Script::text("inline", script),
+        arguments: Arguments::Text(&[]),
+        ticks: None,
+        attached: Attached::Nothing,
+        cancelled: &AtomicBool::new(false),
+    };
+    run_script_with_editor(endpoint, root, source, call, &mut |_| {}, on_start)
+}
+
+/// REQ-0665: an edit during a run on the editor's own database restarts it
+/// on a copy of the new state. A further edit goes ahead while the script
+/// reads that copy, and neither ends the run nor shows in its answer.
+#[test]
+fn a_run_restarts_on_a_copy_that_no_later_edit_cancels() {
+    let (_dir, root, file) = folder();
+    let mut editor = Editor::open(&[&root]);
+    editor.edit(&file, "class First {}");
+    editor.has_applied(&root, &file, "class First {}");
+    let endpoint = Arc::clone(&editor.endpoint);
+    let mut sources = Vec::new();
+    let output = run(
+        &endpoint,
+        &root,
+        TextSource::Overlay,
+        WAITS,
+        &mut |source| {
+            sources.push(source);
+            match source {
+                // The script waits for this edit, whose write waits for the
+                // snapshot the script reads.
+                RunSource::Editor => editor.edit(&file, "class Renamed {}"),
+                RunSource::EditorCopy => {
+                    editor.edit(&file, "class Later {}");
+                    editor.has_applied(&root, &file, "class Later {}");
+                }
+                _ => panic!("no session: {source:?}"),
+            }
+        },
+    )
+    .unwrap();
+    assert_eq!(output.output.result.unwrap().text, r#"["Renamed"]"#);
+    assert_eq!(output.unsaved, [file]);
+    assert_eq!(sources, [RunSource::Editor, RunSource::EditorCopy]);
+}
+
+/// An editor with several folders is refused as it is, whichever
+/// text the script asks for: nothing changes its database, so no request of
+/// the editor is cancelled.
+#[test]
+fn an_editor_with_other_folders_is_left_alone() {
+    let ((_one, root, file), (_two, other, _)) = (folder(), folder());
+    let mut editor = Editor::open(&[&root, &other]);
+    editor.edit(&file, "class Unsaved {}");
+    editor.has_applied(&root, &file, "class Unsaved {}");
+    let revision = editor.revision(&root);
+    for source in [TextSource::Overlay, TextSource::Disk] {
+        let refused = run(&editor.endpoint, &root, source, "1", &mut |source| {
+            panic!("no script runs: {source:?}")
+        });
+        let error = refused.err().expect("the script sees one folder alone");
+        assert!(error.can_fallback(), "{error}");
+        assert_eq!(editor.revision(&root), revision);
+    }
+}

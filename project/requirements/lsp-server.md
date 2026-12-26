@@ -55,7 +55,7 @@ LSP server MUST drop the request future and answer
   crates/vlie-lsp/src/delivery/batch.rs,
   crates/vlie-lsp/src/executor/reruns/tests.rs,
   crates/vlie-lsp/tests/it/session/middleware.rs,
-  crates/vlie-common/src/scheduler.rs,
+  crates/vlie-common/src/scheduler.rs, tests/it/daemon/mcp.rs,
   tests/it/lsp_process/scheduling.rs]
 
 Completion, hover, and go-to-definition requests MUST NOT wait behind

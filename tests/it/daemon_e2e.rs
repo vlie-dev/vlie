@@ -244,6 +244,8 @@ fn an_agent_sees_the_editors_unsaved_text() {
 
     let files = ["src/A.java", "src/B.kt", "src/C.java"];
     let unsaved = asked(&mut agent, None);
+    // No worker loaded the workspace apart from the editor's.
+    assert_eq!(workspace.logged("a script reads the editor's workspace"), 2);
     let found = reported(objects(&unsaved));
     let found_in: Vec<&str> = found.iter().map(|found| found.0.as_str()).collect();
     assert_eq!(found_in, files, "{unsaved}");
@@ -273,6 +275,91 @@ fn an_agent_sees_the_editors_unsaved_text() {
         assert_eq!(text_sources(&result), [], "{result}");
         agent.finish();
     }
+    stop(editor);
+}
+
+/// REQ-6222: an agent reads the workspace an attached editor already has.
+/// REQ-0665: an edit while its script runs starts the script again on the
+/// text the edit left.
+#[test]
+fn an_agent_shares_the_editors_workspace_and_follows_its_edits() {
+    let workspace = workspace(&[
+        ("src/A.java", CLEAN),
+        (
+            ".vlie.toml",
+            "[starlark]\nscript_ticks = 1000000000\nscript_deadline_seconds = 600\n",
+        ),
+    ]);
+    let mut editor = workspace.editor();
+    open(&mut editor, &workspace, "src/A.java", CLEAN);
+    indexed(&mut editor);
+    let mut agent = workspace.agent();
+    asked(&mut agent, None);
+    let runs = || workspace.logged("a script reads the editor's workspace");
+    assert_eq!(runs(), 1);
+    // No command session was loaded beside it.
+    assert_eq!(workspace.logged("a script reads a "), 0);
+
+    let waits = "def run():
+    for _ in range(1000000000):
+        if workspace.find('Renamed').total:
+            return [d.target for d in workspace.file('src/A.java').declarations()][:1]
+run()";
+    agent.send(
+        Some(50),
+        "tools/call",
+        json!({"name":"vlie_eval","arguments":{"script":waits}}),
+    );
+    // The script holds its snapshot from then on.
+    crate::daemon::eventually("the script starts", || runs() == 2);
+    let renamed = CLEAN.replace("class A", "class Renamed");
+    edit(&mut editor, &workspace, "src/A.java", &renamed);
+    let reply = agent.receive();
+    assert_eq!(reply["id"], 50, "{reply}");
+    assert_eq!(
+        reply["result"]["content"][0]["text"], "[\"Renamed\"]\n",
+        "one state holds the whole edit: {reply}"
+    );
+    assert_eq!(
+        workspace.logged("a script reads a copy of the editor's workspace"),
+        1
+    );
+    agent.finish();
+    stop(editor);
+}
+
+/// REQ-0767: an agent on one folder of an editor with several sees that
+/// folder's files alone, with its unsaved text.
+#[test]
+fn an_agent_on_one_of_several_folders_sees_that_folder() {
+    let workspace = workspace(&[("one/A.java", CLEAN), ("two/B.java", CLEAN)]);
+    let folder = |name: &str| {
+        let path = workspace.root().join(name);
+        json!({"uri":file_uri(&path),"name":name})
+    };
+    let mut editor = LspClient::start(workspace.vlie());
+    editor.send(
+        &json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{
+        "processId":null,"capabilities":{},"trace":"messages",
+        "workspaceFolders":[folder("one"), folder("two")]}}),
+    );
+    editor.receive_until(|message| message["id"] == 1);
+    editor.send(&json!({"jsonrpc":"2.0","method":"initialized","params":{}}));
+    let unsaved = CLEAN.replace("class A", "class Unsaved");
+    open(&mut editor, &workspace, "one/A.java", &unsaved);
+    indexed(&mut editor);
+    pulled(&mut editor, &workspace, 2, "one/A.java");
+
+    let mut agent = McpClient::start(workspace.vlie(), &workspace.root().join("one"));
+    let types = "[d.target for f in workspace.files().items for d in f.declarations()]";
+    for _ in 0..2 {
+        let result = agent.eval(&json!({"script":types}));
+        let text = result["content"][0]["text"].as_str().unwrap();
+        assert!(text.starts_with("[\"Unsaved\""), "{result}");
+        assert!(!text.contains("\"A\""), "{result}");
+        assert_eq!(text_sources(&result), from("overlay", &["A.java"]));
+    }
+    agent.finish();
     stop(editor);
 }
 

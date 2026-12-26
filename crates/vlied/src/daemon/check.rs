@@ -61,15 +61,8 @@ pub(super) fn start(
     // First try in-process build-fingerprint template reuse so a sibling
     // worktree with identical build files stays in the daemon and attaches via
     // the interner without spawning a build tool.
-    if may_sync && super::host::needs_worker_for_sync(root.path()) {
-        let reused = vlie_project::sync::try_reuse_template(
-            root.path(),
-            &vlie_project::sync::SyncOptions::new(root.path().to_path_buf()),
-        )
-        .unwrap_or(false);
-        if !reused {
-            return Ok(None);
-        }
+    if may_sync && super::host::needs_build(root.path()) {
+        return Ok(None);
     }
     // These measurements report process-wide values. A fresh worker gives
     // their callers the same isolated counters as a standalone invocation.

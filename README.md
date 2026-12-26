@@ -150,16 +150,16 @@ features, including when a remote daemon serves the session.
 in a background `vlied`, which `vlie` starts on first use, one per user
 and build. During an upgrade, each build serves its own clients and
 keeps its own store format while sharing the workspace collection
-permit. Compatible checks reuse warm analysis for their workspace and
-verify source files and extensions against disk before answering. A
-compatible finite check with an attached editor reads its unsaved
-buffers by default. Use `vlie check --disk` to analyze saved text. For
-files with unsaved edits, the answer identifies the text source
-(`overlay` or `disk`). Workspaces have isolated analysis state. It exits
-after ten minutes without a client. Daemon settings live in
-`config.toml` in `$XDG_CONFIG_HOME/vlie` (by default `~/.config/vlie`;
-empty and relative configuration roots are ignored), or in the
-corresponding environment variables:
+permit. Compatible checks and the calls of `vlie mcp` reuse one warm
+analysis of their workspace and verify source files and extensions
+against disk before answering. A compatible finite check with an
+attached editor reads its unsaved buffers by default. Use
+`vlie check --disk` to analyze saved text. For files with unsaved edits,
+the answer identifies the text source (`overlay` or `disk`). Workspaces
+have isolated analysis state. It exits after ten minutes without a
+client. Daemon settings live in `config.toml` in `$XDG_CONFIG_HOME/vlie`
+(by default `~/.config/vlie`; empty and relative configuration roots are
+ignored), or in the corresponding environment variables:
 
 ```toml
 [daemon]
@@ -521,8 +521,10 @@ pass `--root <DIR>`. The hidden command serves MCP revisions
 `2026-07-28` and `2025-11-25`. The tool `vlie_eval` evaluates Starlark
 text or runs a packaged script, the resource `vlie://api` says how to
 explore the script API with `api()`, and `vlie://scripts/<name>` gives a
-packaged script's arguments. When an editor attached to the daemon holds
-a file of the workspace unsaved, `vlie_eval` reads the editor's text and
+packaged script's arguments. The background `vlied` serves the session
+on the analysis it keeps for the workspace, so a new agent session
+doesn't load it again. When an editor attached to the daemon holds a
+file of the workspace unsaved, `vlie_eval` reads the editor's text and
 says so; pass `disk: true` for the saved files.
 
 ## Editor integrations

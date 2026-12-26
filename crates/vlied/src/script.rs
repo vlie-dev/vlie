@@ -4,13 +4,15 @@
 //! Scripts over a loaded workspace, for `vlie run`, `vlie eval` and the MCP
 //! server's `vlie_eval` (SPC-0330).
 
-mod live;
+pub(crate) mod live;
 
+use std::convert::Infallible;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
 use rustc_hash::FxHashSet;
+use vlie_common::scheduler::{Lane, Scheduler};
 use vlie_common::{ContentHash, FileId};
 use vlie_project::config::MAX_SCRIPT_TICKS;
 use vlie_salsa::{Db as _, VlieDatabase};
@@ -139,6 +141,15 @@ fn with_ticks(limits: Limits, ticks: Option<u64>) -> Limits {
     }
 }
 
+/// The limits the `[starlark]` table of a workspace sets.
+pub(crate) fn limits_of(starlark: &vlie_project::StarlarkSection) -> Limits {
+    Limits::configured(
+        starlark.script_ticks,
+        starlark.script_heap_mb,
+        starlark.script_deadline_seconds,
+    )
+}
+
 fn trust(root: &Path) -> vlie_workspace::ExtensionTrust {
     vlie_project::is_workspace_trusted(root).into()
 }
@@ -155,10 +166,56 @@ pub struct ScriptWorkspace {
 
 /// What a check of the workspace runs with, whatever its state.
 #[derive(Clone)]
-struct CheckSettings {
-    project_root: PathBuf,
-    config: vlie_salsa::DiagnosticsConfig,
-    jobs: vlie_analysis::Jobs,
+pub(crate) struct CheckSettings {
+    pub(crate) project_root: PathBuf,
+    pub(crate) jobs: vlie_analysis::Jobs,
+}
+
+/// One call of a script over a workspace.
+#[derive(Copy, Clone, Debug)]
+pub struct ScriptCall<'a> {
+    /// The script.
+    pub script: &'a Script,
+    /// The values for the arguments it declares.
+    pub arguments: Arguments<'a>,
+    /// The tick budget in place of the configured one, up to the most a file
+    /// may configure.
+    pub ticks: Option<u64>,
+    /// What the caller reads next to the result's text.
+    pub attached: Attached,
+    /// Set by the caller to end the call.
+    pub cancelled: &'a AtomicBool,
+}
+
+/// Runs `call` on a state from `revisions`, and on another when a write
+/// cancels the run.
+pub(crate) fn run_on<E>(
+    settings: &CheckSettings,
+    limits: Limits,
+    call: ScriptCall<'_>,
+    revisions: &mut dyn FnMut() -> Result<Revision, E>,
+) -> Result<RunOutput, E> {
+    let invocation = Invocation {
+        script: call.script,
+        arguments: call.arguments,
+        limits: with_ticks(limits, call.ticks),
+        attached: call.attached,
+    };
+    let scripts = listed(&settings.project_root);
+    vlie_script::try_run(invocation, call.cancelled, &mut || {
+        let Revision { db, vfs, config } = revisions()?;
+        Ok(Snapshot {
+            db,
+            root: vlie_common::logical_path(&settings.project_root),
+            analysis: Arc::new(CheckAnalysis {
+                vfs,
+                config,
+                settings: settings.clone(),
+                formats: vlie_project::FormatConfigs::default(),
+            }),
+            scripts: Arc::clone(&scripts),
+        })
+    })
 }
 
 impl ScriptWorkspace {
@@ -183,14 +240,13 @@ impl ScriptWorkspace {
             load_until(call, root, config_path, &mut on_warning)
         })??;
         apply_buffers(&mut loaded, buffers);
-        let limits = Limits::configured(
-            loaded.starlark.script_ticks,
-            loaded.starlark.script_heap_mb,
-            loaded.starlark.script_deadline_seconds,
-        );
+        let limits = limits_of(&loaded.starlark);
         let live = LiveWorkspace::new(
-            loaded.db,
-            loaded.vfs,
+            Revision {
+                db: loaded.db,
+                vfs: Arc::new(loaded.vfs),
+                config: loaded.config,
+            },
             &loaded.project_root,
             &loaded.source_roots,
             &mut on_warning,
@@ -200,7 +256,6 @@ impl ScriptWorkspace {
             limits,
             check: CheckSettings {
                 project_root: loaded.project_root,
-                config: loaded.config,
                 jobs: loaded.jobs,
             },
             _prefetch: loaded.prefetch,
@@ -217,31 +272,22 @@ impl ScriptWorkspace {
         attached: Attached,
         cancelled: &AtomicBool,
     ) -> RunOutput {
-        let invocation = Invocation {
+        let call = ScriptCall {
             script,
             arguments,
-            limits: with_ticks(self.limits, ticks),
+            ticks,
             attached,
+            cancelled,
         };
-        let scripts = listed(&self.check.project_root);
-        vlie_script::run(invocation, cancelled, &mut || {
-            let Revision { db, vfs } = self.live.revision();
-            Snapshot {
-                db,
-                root: vlie_common::logical_path(&self.check.project_root),
-                analysis: Arc::new(CheckAnalysis {
-                    vfs,
-                    settings: self.check.clone(),
-                    formats: vlie_project::FormatConfigs::default(),
-                }),
-                scripts: Arc::clone(&scripts),
-            }
-        })
+        let Ok(output) = run_on(&self.check, self.limits, call, &mut || {
+            Ok::<_, Infallible>(self.live.revision())
+        });
+        output
     }
 }
 
 /// Puts each source file of `buffers` in place of its saved text.
-fn apply_buffers(loaded: &mut Loaded, buffers: &[(PathBuf, Arc<str>)]) {
+pub(crate) fn apply_buffers(loaded: &mut Loaded, buffers: &[(PathBuf, Arc<str>)]) {
     let members: FxHashSet<FileId> = loaded
         .db
         .workspace()
@@ -294,10 +340,20 @@ pub enum OpenError {
     Script(#[from] ScriptError),
 }
 
+impl OpenError {
+    /// Whether an editor's workspace can't serve the call, which can then
+    /// load a state of its own.
+    pub fn can_fallback(&self) -> bool {
+        matches!(self, Self::Load(CheckError::Editor(error)) if error.can_fallback())
+    }
+}
+
 /// The diagnostics `vlie check` reports, on a script's snapshot.
 struct CheckAnalysis {
     /// The files of that snapshot.
     vfs: Arc<Vfs>,
+    /// The configuration of that snapshot.
+    config: vlie_salsa::DiagnosticsConfig,
     settings: CheckSettings,
     formats: vlie_project::FormatConfigs,
 }
@@ -313,11 +369,7 @@ impl Analysis for CheckAnalysis {
         files: &[FileId],
         fixes: Fixes,
     ) -> Option<Vec<serde_json::Value>> {
-        let CheckSettings {
-            project_root,
-            config,
-            jobs,
-        } = &self.settings;
+        let CheckSettings { project_root, jobs } = &self.settings;
         // A script names a file once, and each compilation that reads it has
         // a view of its own.
         let units: Vec<vlie_salsa::SourceFile> = files
@@ -325,6 +377,12 @@ impl Analysis for CheckAnalysis {
             .flat_map(|&file| self.vfs.ids_of(file))
             .filter_map(|id| db.lookup_file(id))
             .collect();
+        // A sweep over many files isn't interactive work. It takes the batch
+        // workers that are free and waits for none, because this thread goes
+        // through the files as well.
+        let _batch = Scheduler::current()
+            .filter(|(_, lane)| *lane == Lane::Interactive)
+            .map(|(scheduler, _)| scheduler.enter(Lane::Batch));
         let schedule = vlie_analysis::Schedule::LongestFirst;
         let reports = vlie_analysis::diagnostics_for(db, &units, &schedule, *jobs).ok()?;
         let reporter = Reporter {
@@ -332,7 +390,7 @@ impl Analysis for CheckAnalysis {
             db,
             vfs: &self.vfs,
             project_root,
-            config: *config,
+            config: self.config,
             formats: &self.formats,
         };
         let mut completed = vlie_analysis::CompletedClassFiles::new();
@@ -345,7 +403,7 @@ impl Analysis for CheckAnalysis {
             db,
             project_root,
             found.iter().map(|(file, d)| (*file, d)),
-            *config,
+            self.config,
             completed.into_diagnostics(db),
             None,
         );

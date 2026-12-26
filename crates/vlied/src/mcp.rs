@@ -2,24 +2,95 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use std::io;
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 
 use vlie::cli::OutputFormat;
 use vlie_lsp::session::TextSource;
 use vlie_mcp::{Code, EvalContext, EvalHost, EvalItem, EvalOptions, EvalOutcome, Untrusted};
-use vlie_script::{Arguments, Attached, RunOutput, RunResult, Script};
+use vlie_script::{Arguments, Attached, RunOutput, RunResult, Script, ScriptError};
 use vlie_vfs::Vfs;
-use vlied::script::{ScriptLookupError, ScriptWorkspace};
+use vlied::script::{OpenError, ScriptLookupError, ScriptWorkspace};
 
 use crate::project_cli::{ensure_model_current, format_error_chain, plain};
 use crate::streams::report;
 
-/// Runs scripts over the workspace the server was started for.
-struct ScriptHost {
+/// Answers a session's calls. `answer` runs a script over a workspace, which
+/// is all that differs between a server's process and the daemon.
+pub(crate) struct ScriptHost<A> {
     reference: String,
-    /// The daemon that started this process, whose editors' unsaved buffers
-    /// a call reads (REQ-0767).
-    daemon_process: Option<u32>,
+    answer: A,
+}
+
+/// What a script gave.
+pub(crate) struct Answer {
+    pub(crate) output: RunOutput,
+    /// The files whose text in an editor differs from the disk.
+    pub(crate) unsaved: Vec<PathBuf>,
+}
+
+/// Why a script gave no answer.
+pub(crate) enum Failure {
+    /// The user hasn't trusted the workspace.
+    Untrusted(String),
+    /// Anything else, which the call's result says.
+    Tool(String),
+}
+
+impl Failure {
+    pub(crate) fn tool(message: impl std::fmt::Display) -> Self {
+        Self::Tool(plain(&message.to_string()))
+    }
+
+    pub(crate) fn cancelled() -> Self {
+        Self::tool(ScriptError::Cancelled)
+    }
+
+    /// The panic hook has printed the panic.
+    pub(crate) fn panicked() -> Self {
+        Self::tool("internal failure; the analysis panicked")
+    }
+}
+
+impl From<OpenError> for Failure {
+    fn from(error: OpenError) -> Self {
+        Self::tool(format_error_chain(&error))
+    }
+}
+
+impl<A> ScriptHost<A>
+where
+    A: Fn(&Script, &EvalOptions, &Arc<AtomicBool>) -> Result<Answer, Failure> + Sync,
+{
+    pub(crate) fn new(answer: A) -> Self {
+        Self {
+            reference: vlie_script::resource_text(),
+            answer,
+        }
+    }
+}
+
+/// The text a call reads where an editor holds an unsaved buffer.
+pub(crate) fn text_source(options: &EvalOptions) -> TextSource {
+    if options.disk {
+        TextSource::Disk
+    } else {
+        TextSource::Overlay
+    }
+}
+
+/// Brings the project model of `root` up to date in this process.
+pub(crate) fn ensure_synced(root: &Path, cancelled: &Arc<AtomicBool>) -> Result<(), Failure> {
+    ensure_model_current(root, false, true, OutputFormat::Text, Some(cancelled))
+        .map(drop)
+        .map_err(|e| match e.refusal_message() {
+            Some(refusal) => Failure::Untrusted(format!(
+                "{}; here that option is the argument `no_sync`",
+                plain(&refusal)
+            )),
+            None => Failure::tool(format_error_chain(&e)),
+        })
 }
 
 /// Names the text each file in `sources` was read from in each of its
@@ -42,7 +113,7 @@ fn name_text_sources(items: &mut [EvalItem], sources: &[String], source: TextSou
         .collect()
 }
 
-fn warn(warning: &str) {
+pub(crate) fn warn(warning: &str) {
     report(format_args!("warning: {warning}"));
 }
 
@@ -77,7 +148,10 @@ fn outcome(output: RunOutput, sources: &[String], source: TextSource) -> EvalOut
     outcome.with_log(output.log)
 }
 
-impl EvalHost for ScriptHost {
+impl<A> EvalHost for ScriptHost<A>
+where
+    A: Fn(&Script, &EvalOptions, &Arc<AtomicBool>) -> Result<Answer, Failure> + Sync,
+{
     fn api_reference(&self) -> &str {
         &self.reference
     }
@@ -127,55 +201,69 @@ impl EvalHost for ScriptHost {
         if let Some(output) = explored {
             return Ok(outcome(output, &[], TextSource::Disk));
         }
-        let synced = ensure_model_current(
-            root,
-            options.no_sync,
-            true,
-            OutputFormat::Text,
-            Some(cancelled),
-        );
-        if let Err(e) = synced {
-            return match e.refusal_message() {
-                Some(refusal) => Err(Untrusted(format!(
-                    "{}; here that option is the argument `no_sync`",
-                    plain(&refusal)
-                ))),
-                None => Ok(EvalOutcome::error(plain(&format_error_chain(&e)))),
-            };
-        }
-        let buffers = match vlied::worker_editor_buffers(self.daemon_process, root) {
-            Ok(buffers) => buffers,
-            Err(e) => {
-                return Ok(EvalOutcome::error(format!(
-                    "can't ask the daemon for unsaved editor buffers: {e}"
-                )));
+        match (self.answer)(&script, options, cancelled) {
+            Ok(Answer { output, unsaved }) => {
+                let root = Vfs::canonical_path(root);
+                let divergent: Vec<String> = unsaved
+                    .iter()
+                    .map(|path| vlied::output::path_to_json_string(&vlied::relativize(path, &root)))
+                    .collect();
+                Ok(outcome(output, &divergent, text_source(options)))
             }
-        };
-        let root_path = Vfs::canonical_path(root);
-        let divergent: Vec<String> = buffers
-            .iter()
-            .map(|(path, _)| {
-                let relative = vlied::relativize(path, &root_path);
-                vlied::output::path_to_json_string(&relative)
-            })
-            .collect();
-        let (source, overlays) = if options.disk {
-            (TextSource::Disk, &[][..])
-        } else {
-            (TextSource::Overlay, buffers.as_slice())
-        };
-        let workspace = match ScriptWorkspace::open(root, None, overlays, cancelled, warn) {
-            Ok(workspace) => workspace,
-            Err(e) => return Ok(EvalOutcome::error(format_error_chain(&e))),
-        };
-        let output = workspace.run(
-            &script,
-            Arguments::Json(&options.args),
-            options.max_steps,
-            Attached::Diagnostics,
-            cancelled,
-        );
-        Ok(outcome(output, &divergent, source))
+            Err(Failure::Untrusted(message)) => Err(Untrusted(message)),
+            Err(Failure::Tool(message)) => Ok(EvalOutcome::error(message)),
+        }
+    }
+}
+
+/// Runs a script on a workspace of its own, with the unsaved text of the
+/// editors `daemon_process` serves, the daemon that started this process
+/// (REQ-0767).
+fn answer(
+    daemon_process: Option<u32>,
+    script: &Script,
+    options: &EvalOptions,
+    cancelled: &Arc<AtomicBool>,
+) -> Result<Answer, Failure> {
+    let root = &options.root;
+    if !options.no_sync {
+        ensure_synced(root, cancelled)?;
+    }
+    let buffers = vlied::worker_editor_buffers(daemon_process, root).map_err(|e| {
+        Failure::tool(format_args!(
+            "can't ask the daemon for unsaved editor buffers: {e}"
+        ))
+    })?;
+    let overlays = match text_source(options) {
+        TextSource::Overlay => buffers.as_slice(),
+        TextSource::Disk => &[],
+    };
+    let workspace = ScriptWorkspace::open(root, None, overlays, cancelled, warn)?;
+    let output = workspace.run(
+        script,
+        Arguments::Json(&options.args),
+        options.max_steps,
+        Attached::Diagnostics,
+        cancelled,
+    );
+    Ok(Answer {
+        output,
+        unsaved: buffers.into_iter().map(|(path, _)| path).collect(),
+    })
+}
+
+/// The exit code of a server that served `root` until `served`, after a
+/// report of what ended it early.
+pub(crate) fn exit_code(served: io::Result<()>, root: &Path) -> i32 {
+    match served {
+        Ok(()) => 0,
+        Err(error) => {
+            report(format_args!(
+                "Error: vlie mcp (root {}): {error}",
+                root.display()
+            ));
+            2
+        }
     }
 }
 
@@ -187,10 +275,9 @@ pub(super) fn run(root: &Path, daemon_process: Option<u32>) -> i32 {
     unsafe {
         libc::signal(libc::SIGPIPE, libc::SIG_IGN);
     }
-    let host = ScriptHost {
-        reference: vlie_script::resource_text(),
-        daemon_process,
-    };
+    let host = ScriptHost::new(|script, options, cancelled| {
+        answer(daemon_process, script, options, cancelled)
+    });
     let serve = || {
         let root = root.canonicalize()?;
         if !root.metadata()?.is_dir() {
@@ -207,14 +294,5 @@ pub(super) fn run(root: &Path, daemon_process: Option<u32>) -> i32 {
             vlie::version(),
         )
     };
-    match serve() {
-        Ok(()) => 0,
-        Err(error) => {
-            report(format_args!(
-                "Error: vlie mcp (root {}): {error}",
-                root.display()
-            ));
-            2
-        }
-    }
+    exit_code(serve(), root)
 }

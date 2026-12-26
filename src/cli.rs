@@ -111,6 +111,15 @@ pub enum Commands {
         /// Trust the workspace before syncing.
         #[arg(long)]
         trust: bool,
+
+        /// Do what a command does before it answers: sync only when the
+        /// build files changed, with the options of the last sync.
+        #[arg(
+            long,
+            hide = true,
+            conflicts_with_all = ["build_system", "offline", "build", "resync", "capture", "trust"]
+        )]
+        if_stale: bool,
     },
     /// Write .vlie.toml.
     Init {

@@ -233,6 +233,8 @@ pub enum SessionError {
     Unavailable,
     #[error("the command configuration or trust differs from the editor workspace")]
     Configuration,
+    #[error("the editor workspace has other folders besides the command's")]
+    OtherFolders,
     #[error("the analysis revision changed during the command")]
     RevisionChanged,
     #[error("the workspace writer is waiting for active snapshots")]
@@ -257,7 +259,10 @@ impl SessionError {
 
     /// Whether a finite call may safely use a command-only disk revision.
     pub fn can_fallback(&self) -> bool {
-        matches!(self, Self::Closed | Self::Unavailable | Self::Configuration)
+        matches!(
+            self,
+            Self::Closed | Self::Unavailable | Self::Configuration | Self::OtherFolders
+        )
     }
 }
 
@@ -279,6 +284,16 @@ impl TextSource {
             Self::Disk => "disk",
         }
     }
+}
+
+/// Whether a command shares the editor's database.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Isolation {
+    /// Read a snapshot of it, whose warm answers the next edit cancels.
+    Shared,
+    /// Read a database of its own with the same inputs and no answers yet,
+    /// which no edit cancels.
+    Private,
 }
 
 /// A workspace analysis revision and the paths whose editor text differs.
@@ -367,6 +382,19 @@ impl ServerState {
             && self.workspace.db.availability() == vlie_salsa::AvailabilityLevel::FullSemantic
     }
 
+    /// Accept a command that can't tell its folder's files from those of the
+    /// editor's other folders.
+    ///
+    /// # Errors
+    /// Returns [`SessionError::OtherFolders`] when there are others.
+    pub fn require_single_folder(&self) -> Result<(), SessionError> {
+        if self.roots.len() == 1 {
+            Ok(())
+        } else {
+            Err(SessionError::OtherFolders)
+        }
+    }
+
     /// Capture the inputs for a command's filesystem verification.
     pub fn prepare_command_refresh(&self) -> CommandRefresh {
         CommandRefresh {
@@ -397,6 +425,8 @@ impl ServerState {
     }
 
     /// Prepare a command snapshot and release the main loop before analysis.
+    /// Disk text and a severity floor need inputs of their own, so either
+    /// makes the snapshot private.
     ///
     /// # Errors
     /// Returns an error when the selected revision cannot be prepared.
@@ -404,9 +434,11 @@ impl ServerState {
         &mut self,
         source: TextSource,
         floor: Option<vlie_common::Severity>,
+        isolation: Isolation,
     ) -> Result<CommandSnapshot, SessionError> {
         crate::idle::command_activity(self);
-        let private = source == TextSource::Disk || floor.is_some();
+        let private =
+            isolation == Isolation::Private || source == TextSource::Disk || floor.is_some();
         let mut snapshot = self.with_workspace(source, floor, |view| {
             let db = if private {
                 view.db.rebuild_into(VlieDatabase::new())

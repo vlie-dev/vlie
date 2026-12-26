@@ -50,6 +50,74 @@ fn rename_preview_preserves_a_java_getter_read_as_a_kotlin_property() {
     }
 }
 
+/// The types a script finds on `session`, or why it found none, and whether
+/// the session was warm.
+fn types(
+    session: &mut WorkspaceSession,
+    root: &Path,
+    buffers: &[(PathBuf, Arc<str>)],
+    cancelled: bool,
+) -> Result<(String, bool), String> {
+    let script = vlie_script::Script::text(
+        "inline",
+        "[d.name for f in workspace.files().items for d in f.declarations()]",
+    );
+    let call = crate::script::ScriptCall {
+        script: &script,
+        arguments: vlie_script::Arguments::Text(&[]),
+        ticks: None,
+        attached: vlie_script::Attached::Nothing,
+        cancelled: &cancelled.into(),
+    };
+    let mut sources = Vec::new();
+    let output = session
+        .run_script(
+            root,
+            buffers,
+            call,
+            &mut |warning| panic!("{warning}"),
+            &mut |source| sources.push(source),
+        )
+        .map_err(|error| error.to_string())?;
+    let warm = match sources[..] {
+        [RunSource::WarmSession] => true,
+        [RunSource::ColdSession] => false,
+        _ => panic!("one attempt on the session: {sources:?}"),
+    };
+    Ok((output.result.unwrap().text, warm))
+}
+
+/// A script reads the text it is given in place of the saved one, and the
+/// next call on the session reads the disk again.
+#[test]
+fn a_script_on_unsaved_text_leaves_the_session_nothing_of_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    let file = root.join("A.java");
+    std::fs::write(&file, "class Saved {}").unwrap();
+    let mut session = WorkspaceSession::retained();
+    let saved = r#"["Saved"]"#.to_owned();
+    let mut run = |buffers: &[_]| types(&mut session, &root, buffers, false).unwrap();
+    assert_eq!(run(&[]), (saved.clone(), false));
+    assert_eq!(run(&[]), (saved.clone(), true));
+    let buffers = [(file, Arc::from("class Unsaved {}"))];
+    assert_eq!(run(&buffers), (r#"["Unsaved"]"#.to_owned(), true));
+    assert_eq!(run(&[]), (saved, false));
+}
+
+/// A call cancelled before its workspace is ready leaves a session the next
+/// call loads.
+#[test]
+fn a_cancelled_script_call_leaves_a_usable_session() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("A.java"), "class Saved {}").unwrap();
+    let mut session = WorkspaceSession::retained();
+    types(&mut session, dir.path(), &[], true).unwrap_err();
+    assert!(!session.is_loaded());
+    let (found, warm) = types(&mut session, dir.path(), &[], false).unwrap();
+    assert_eq!((found.as_str(), warm), (r#"["Saved"]"#, false));
+}
+
 /// A hibernated session holds no database, and its next call loads one
 /// that sees what changed on disk meanwhile.
 #[test]

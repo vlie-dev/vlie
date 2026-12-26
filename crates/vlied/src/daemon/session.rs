@@ -32,6 +32,8 @@ pub(super) enum Stop {
     Check(std::sync::Arc<vlied::CallCancellation>),
     /// Interrupt a script and its workspace analysis.
     Script(std::sync::Arc<std::sync::atomic::AtomicBool>),
+    /// End the streams of an agent's session.
+    Mcp(tokio::sync::watch::Sender<bool>),
 }
 
 impl Session {
@@ -98,6 +100,9 @@ impl Session {
             Some(Stop::Check(cancellation)) => cancellation.cancel(),
             Some(Stop::Script(cancelled)) => {
                 cancelled.store(true, std::sync::atomic::Ordering::Release);
+            }
+            Some(Stop::Mcp(stop)) => {
+                stop.send_replace(true);
             }
             None => {}
         }

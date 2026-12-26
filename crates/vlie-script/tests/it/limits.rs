@@ -140,6 +140,8 @@ struct Waiting {
     waits: AtomicUsize,
     /// Set when a call starts to wait.
     entered: Arc<AtomicBool>,
+    /// Whether what waits is a query on another thread.
+    elsewhere: bool,
 }
 
 impl Waiting {
@@ -147,8 +149,25 @@ impl Waiting {
         Arc::new(Waiting {
             waits: AtomicUsize::new(waits),
             entered: Arc::default(),
+            elsewhere: false,
         })
     }
+
+    /// Calls that wait for a query another thread runs, as a script on an
+    /// editor's database waits for a request's.
+    fn elsewhere(waits: usize) -> Arc<Waiting> {
+        Arc::new(Waiting {
+            waits: AtomicUsize::new(waits),
+            entered: Arc::default(),
+            elsewhere: true,
+        })
+    }
+}
+
+/// Unwinds as Salsa does once a query on another thread unwound, whatever
+/// the reason.
+fn propagate() -> ! {
+    std::panic::resume_unwind(Box::new(salsa::Cancelled::PropagatedPanic))
 }
 
 impl Analysis for Waiting {
@@ -166,10 +185,17 @@ impl Analysis for Waiting {
             .is_ok()
         {
             self.entered.store(true, Ordering::Release);
-            loop {
-                db.unwind_if_revision_cancelled();
-                std::thread::sleep(Duration::from_millis(1));
+            let ended = salsa::Cancelled::catch(std::panic::AssertUnwindSafe(|| {
+                loop {
+                    db.unwind_if_revision_cancelled();
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+            }));
+            let Err::<std::convert::Infallible, _>(cancelled) = ended;
+            if self.elsewhere {
+                propagate();
             }
+            std::panic::resume_unwind(Box::new(cancelled));
         }
         Some(Vec::new())
     }
@@ -248,11 +274,19 @@ fn edit_only_file(db: &mut TestDb, text: &str) {
     db.set_file_text(file.expect("the workspace has a file"), text);
 }
 
-/// Runs a script that waits in its first `waits` attempts, while another
-/// thread edits the file once for each.
-fn run_during_edits(waits: usize) -> RunOutput {
+/// Runs a script that waits in its first attempts, as `analysis` says, while
+/// another thread edits the file once for each.
+fn run_during_edits(analysis: &Arc<Waiting>) -> RunOutput {
+    /// Lets the editing thread go when the run ends, by a panic too.
+    struct Ended<'a>(&'a AtomicBool);
+    impl Drop for Ended<'_> {
+        fn drop(&mut self) {
+            self.0.store(true, Ordering::Release);
+        }
+    }
+
     let db = Mutex::new(workspace(&[("A.java", JAVA)]));
-    let analysis = Waiting::new(waits);
+    let waits = analysis.waits.load(Ordering::Acquire);
     let entered = Arc::clone(&analysis.entered);
     let ended = AtomicBool::new(false);
     std::thread::scope(|scope| {
@@ -270,7 +304,8 @@ fn run_during_edits(waits: usize) -> RunOutput {
                 edit_only_file(&mut db, &format!("class Edit{edit} {{}}"));
             }
         });
-        let output = vlie_script::run(
+        let _ended = Ended(&ended);
+        vlie_script::run(
             invocation(
                 &Script::text(
                     "inline",
@@ -282,12 +317,10 @@ fn run_during_edits(waits: usize) -> RunOutput {
             &mut || Snapshot {
                 db: db.lock().clone(),
                 root: ROOT.into(),
-                analysis: Arc::clone(&analysis) as Arc<dyn Analysis>,
+                analysis: Arc::clone(analysis) as Arc<dyn Analysis>,
                 scripts: vlie_script::packaged_scripts(Vec::new),
             },
-        );
-        ended.store(true, Ordering::Release);
-        output
+        )
     })
 }
 
@@ -295,14 +328,97 @@ fn run_during_edits(waits: usize) -> RunOutput {
 /// the answer mixes no two states (REQ-0665).
 #[test]
 fn a_run_restarts_once_on_the_newer_snapshot() {
-    let output = run_during_edits(1);
-    assert_eq!(output.log, "started\n");
-    assert_eq!(text(output).as_deref(), Ok(r#"["Edit0"]"#));
+    // The edit may unwind a query of the run's own, or one on another thread
+    // that the run waits for.
+    for analysis in [Waiting::new(1), Waiting::elsewhere(1)] {
+        let output = run_during_edits(&analysis);
+        assert_eq!(output.log, "started\n");
+        assert_eq!(text(output).as_deref(), Ok(r#"["Edit0"]"#));
+    }
+}
+
+/// A panic on another thread is no edit: the next state would meet it again,
+/// so it reaches the caller.
+#[test]
+fn a_panic_the_run_waited_for_is_raised_again() {
+    struct Panicked;
+    impl Analysis for Panicked {
+        fn diagnostics(
+            &self,
+            _: &VlieDatabase,
+            _: &[FileId],
+            _: Fixes,
+        ) -> Option<Vec<serde_json::Value>> {
+            propagate()
+        }
+    }
+    let db = workspace(&[("A.java", JAVA)]);
+    let attempts = AtomicUsize::new(0);
+    let raised = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        vlie_script::run(
+            invocation(
+                &Script::text("inline", "workspace.diagnostics()"),
+                Limits::default(),
+            ),
+            &AtomicBool::new(false),
+            &mut || {
+                attempts.fetch_add(1, Ordering::AcqRel);
+                Snapshot {
+                    db: db.db().clone(),
+                    root: ROOT.into(),
+                    analysis: Arc::new(Panicked),
+                    scripts: vlie_script::packaged_scripts(Vec::new),
+                }
+            },
+        )
+    }))
+    .unwrap_err();
+    assert!(matches!(
+        raised.downcast_ref(),
+        Some(salsa::Cancelled::PropagatedPanic)
+    ));
+    assert_eq!(attempts.into_inner(), 1);
 }
 
 #[test]
 fn a_second_edit_during_the_run_ends_it() {
-    assert_eq!(run_during_edits(2).result, Err(ScriptError::ChangedTwice));
+    for analysis in [Waiting::new(2), Waiting::elsewhere(2)] {
+        let output = run_during_edits(&analysis);
+        assert_eq!(output.result, Err(ScriptError::ChangedTwice));
+    }
+}
+
+/// A workspace that is gone when the run needs its next state gives the
+/// caller's own error, and nothing of the attempt before.
+#[test]
+fn a_run_without_a_second_snapshot_ends_with_the_callers_error() {
+    let mut db = workspace(&[("A.java", JAVA)]);
+    let analysis = Waiting::new(1);
+    let first = Snapshot {
+        db: db.db().clone(),
+        root: ROOT.into(),
+        analysis: Arc::clone(&analysis) as Arc<dyn Analysis>,
+        scripts: vlie_script::packaged_scripts(Vec::new),
+    };
+    let mut snapshots = vec![first];
+    let output = std::thread::scope(|scope| {
+        let run = scope.spawn(move || {
+            vlie_script::try_run(
+                invocation(
+                    &Script::text("inline", "workspace.diagnostics()"),
+                    Limits::default(),
+                ),
+                &AtomicBool::new(false),
+                &mut || snapshots.pop().ok_or("the workspace closed"),
+            )
+        });
+        while !analysis.entered.load(Ordering::Acquire) {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        edit_only_file(&mut db, "class Edited {}");
+        run.join().expect("the run ends")
+    });
+    assert_eq!(output.err(), Some("the workspace closed"));
 }
 
 /// Runs share neither a heap nor a budget (REQ-0666).

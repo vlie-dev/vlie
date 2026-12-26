@@ -134,6 +134,12 @@ impl EndToEnd {
     /// How many calls the daemon has started to run, by its log.
     #[must_use]
     pub fn calls_run(&self) -> usize {
+        self.logged(" runs a ")
+    }
+
+    /// How often the daemon's log holds `text`.
+    #[must_use]
+    pub fn logged(&self, text: &str) -> usize {
         let Ok(files) = std::fs::read_dir(self.runtime.path().join("vlie")) else {
             return 0;
         };
@@ -142,7 +148,7 @@ impl EndToEnd {
             .map(|file| file.path())
             .filter(|path| path.extension().is_some_and(|e| e == "log"))
             .filter_map(|path| std::fs::read_to_string(path).ok())
-            .map(|log| log.matches(" runs a ").count())
+            .map(|log| log.matches(text).count())
             .sum()
     }
 

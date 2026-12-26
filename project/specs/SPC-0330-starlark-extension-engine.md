@@ -739,8 +739,12 @@ ends early in one of these ways, and each releases the snapshot
   the database. `load_until` in `crates/vlied` is the boundary that
   catches this unwind and drops the database; any other panic goes on.
 - **A write waits for the snapshot.** The host drops the snapshot and
-  starts the script once more on the new state. A second write during
-  that attempt ends the run with
+  starts the script once more on the new state. Salsa reports a query on
+  another thread that the write unwound, and that the run waited for, as
+  a propagated panic. While the host still holds the snapshot, it asks
+  whether a write waits, and takes such a report for the write's. With
+  no write waiting it is a panic. A second write during that attempt
+  ends the run with
   `the workspace changed twice during the run; rerun when edits settle`.
 - **A budget is passed.** The message names it, such as
   `script ran more than 10,000,000 ticks`, and the call at which it
@@ -754,6 +758,14 @@ restarts the run, and the next snapshot holds the whole batch with the
 file contents its diagnostics read. When the files can't be watched, a
 warning says so, and each run answers from the state as loaded. A build
 file isn't followed: the next command sees its edit.
+
+A `vlie_eval` run in the daemon follows no files itself. It reads the
+analysis the daemon retains for the root, brought up to date before the
+run, or the workspace of an attached editor, whose edits restart it
+(`SPC-0755`). Both share `vlied::script::run_on` with `ScriptWorkspace`,
+so a script gives one answer on the same files (`REQ-0782`). A caller
+whose next snapshot can be missing uses `vlie_script::try_run`, which
+returns the caller's error.
 
 #### Discovery and trust of scripts
 

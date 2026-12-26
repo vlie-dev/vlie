@@ -34,7 +34,7 @@ workspace-trust refusal from diagnostic findings and other errors.
   crates/vlie-project/tests/it/snapshot.rs,
   crates/vlie-project/tests/it/concurrency.rs,
   crates/vlie-corpus/src/check_corpus/sync.rs, tests/it/trust_cli.rs,
-  tests/it/smoke.rs]
+  tests/it/smoke.rs, tests/it/daemon/mcp.rs]
 
 When a trusted workspace's build files have changed since its last sync,
 a CLI or MCP call MUST synchronize the project model before answering,

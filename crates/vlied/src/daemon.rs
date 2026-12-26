@@ -11,6 +11,7 @@ mod host;
 mod launch;
 mod listen;
 mod log;
+mod mcp;
 mod path_stream;
 mod paths;
 mod pipes;

@@ -32,12 +32,12 @@ use super::worker::Worker;
 const OUTBOX: usize = 4;
 
 /// How long what a lost client left running may take to end by itself.
-const END_PATIENCE: Duration = Duration::from_secs(5);
+pub(super) const END_PATIENCE: Duration = Duration::from_secs(5);
 
 /// How long a call that ended may leave its output silent before the client
 /// hears of its end. A process it left behind, such as a build tool's daemon,
 /// can hold the stream open for hours.
-const SILENCE: Duration = Duration::from_secs(1);
+pub(super) const SILENCE: Duration = Duration::from_secs(1);
 
 /// A call under way.
 pub(super) struct Running {
@@ -77,7 +77,7 @@ impl Body {
         }
     }
 
-    async fn wait(&mut self) -> Outcome {
+    pub(super) async fn wait(&mut self) -> Outcome {
         match self {
             Body::Worker(worker) => worker.wait().await,
             Body::Session(session) => session.wait().await,
@@ -85,7 +85,7 @@ impl Body {
     }
 
     /// Does what Ctrl+C in the client's terminal does to a process there.
-    fn interrupt(&mut self) {
+    pub(super) fn interrupt(&mut self) {
         match self {
             Body::Worker(worker) => worker.interrupt(),
             Body::Session(session) => session.stop(),
@@ -101,7 +101,7 @@ impl Body {
     }
 
     /// Ends what [`terminate`](Self::terminate) didn't.
-    fn kill(&mut self) {
+    pub(super) fn kill(&mut self) {
         match self {
             Body::Worker(worker) => worker.kill(),
             // A thread can't be ended from outside. It ends at its next step.
@@ -267,14 +267,6 @@ pub(super) async fn answer(
         Outcome::Signaled(signal) => (None, Some(*signal)),
         Outcome::Unstarted(_) | Outcome::Refused(_) | Outcome::ReconnectLsp => (None, None),
     };
-    if let Some(request_id) = &request_id {
-        tracing::debug!(
-            target: DAEMON_TARGET,
-            request_id = %request_id,
-            status,
-            "finished {method} call"
-        );
-    }
     trace.begin_phase("write_reply", None, None);
     // A client that left needs no answer.
     if let Ok(payload) = vlie::daemon::to_payload(&outcome) {
@@ -284,6 +276,16 @@ pub(super) async fn answer(
     drop(writer.await);
     trace.end_phase("ok");
     trace.finish(status, exit_code, signal);
+    // Logged once the trace has closed the request, so a recording stopped
+    // after this line holds the whole call.
+    if let Some(request_id) = &request_id {
+        tracing::debug!(
+            target: DAEMON_TARGET,
+            request_id = %request_id,
+            status,
+            "finished {method} call"
+        );
+    }
 }
 
 async fn answer_control(
@@ -407,7 +409,7 @@ fn start(
     method: Method,
     call: Call,
     origin: Origin,
-    host: &DaemonHost,
+    host: &Arc<DaemonHost>,
     trace: &RequestTrace,
 ) -> Result<Started, StartError> {
     let mut call = call;
@@ -483,22 +485,16 @@ fn start(
             )?
         }
         Method::Command if !isolated_logging && host.matches(&call) => {
-            match tokio::task::block_in_place(|| super::check::start(&call, host, trace))? {
-                Some(running) => {
-                    trace.set_session_kind("check");
+            match tokio::task::block_in_place(|| start_in_process(&call, host, trace))? {
+                Some((kind, running)) => {
+                    trace.set_session_kind(kind);
                     running
                 }
-                None => match tokio::task::block_in_place(|| super::script::start(&call, host))? {
-                    Some(running) => {
-                        trace.set_session_kind("check");
-                        running
-                    }
-                    None => {
-                        trace.set_session_kind("worker");
-                        record_call_workspace(&call, parsed_cli.as_ref(), trace);
-                        Worker::start(&call, host.log.as_deref())?
-                    }
-                },
+                None => {
+                    trace.set_session_kind("worker");
+                    record_call_workspace(&call, parsed_cli.as_ref(), trace);
+                    Worker::start(&call, host.log.as_deref())?
+                }
             }
         }
         Method::Lsp | Method::LspReconnect | Method::Command => {
@@ -515,6 +511,22 @@ fn start(
         raw_stdout: false,
         is_check,
     })
+}
+
+/// Starts a command the daemon can run in its own process, with the kind of
+/// its session, or gives `None` for one that needs a worker.
+fn start_in_process(
+    call: &Call,
+    host: &Arc<DaemonHost>,
+    trace: &RequestTrace,
+) -> std::io::Result<Option<(&'static str, Running)>> {
+    if let Some(running) = super::mcp::start(call, host, trace)? {
+        return Ok(Some(("mcp", running)));
+    }
+    if let Some(running) = super::check::start(call, host, trace)? {
+        return Ok(Some(("check", running)));
+    }
+    Ok(super::script::start(call, host)?.map(|running| ("check", running)))
 }
 
 fn record_call_workspace(call: &Call, cli: Option<&vlie::cli::Cli>, trace: &RequestTrace) {
