@@ -94,7 +94,7 @@ impl<'a> Access<'a> {
         let _turn = self.turns.turn.lock();
         // The main loop answers this and never waits for a turn.
         self.revision()?;
-        self.turns.write(|| store.hold(entries));
+        store.hold(entries);
         Some(())
     }
 
