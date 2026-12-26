@@ -16,6 +16,7 @@ mod pressure;
 mod reclaim;
 mod script;
 mod session;
+pub(crate) mod trace;
 mod worker;
 
 use std::path::PathBuf;
@@ -398,13 +399,23 @@ enum Served {
 
 async fn answer(incoming: Incoming, origin: Origin, host: Arc<DaemonHost>) -> Served {
     let _connected = host.connected();
+    let trace_guard = trace::RequestTraceGuard::start();
+    let request_trace = trace_guard.handle();
+    request_trace.begin_phase("handshake", None, None);
     match incoming.handshake().await {
         Ok(channel) => {
-            call::answer(channel, origin, &host).await;
+            request_trace.end_phase("ok");
+            call::answer(channel, origin, &host, request_trace).await;
             Served::Call
         }
-        Err(vlie_ipc::Error::Closed) => Served::Nothing,
+        Err(vlie_ipc::Error::Closed) => {
+            request_trace.end_phase("closed");
+            request_trace.finish("closed", None, None);
+            Served::Nothing
+        }
         Err(e) => {
+            request_trace.end_phase("failed");
+            request_trace.finish("failed", None, None);
             tracing::warn!(target: DAEMON_TARGET, "a client was refused: {e}");
             Served::Nothing
         }

@@ -9,12 +9,13 @@ use std::panic::AssertUnwindSafe;
 
 use tokio::io::DuplexStream;
 use tokio::sync::oneshot;
-use vlie::daemon::{CHUNK, Outcome};
+use vlie::daemon::{CHUNK, Outcome, RequestId};
 use vlie_ipc::StreamKind;
 use vlie_lsp::logging::Scope;
 
-use super::call::{Body, Running};
+use super::call::{Body, Running, outcome_status};
 use super::pipes;
+use super::trace::RequestTrace;
 
 /// A running in-process call.
 pub(super) struct Session {
@@ -40,6 +41,8 @@ impl Session {
         log_notice: Option<&str>,
         roots: super::host::LspRoots,
         scheduler: vlie_common::scheduler::Scheduler,
+        request_id: RequestId,
+        trace: RequestTrace,
     ) -> io::Result<Running> {
         let (input, session_input) = tokio::io::duplex(CHUNK);
         let (session_output, output) = tokio::io::duplex(CHUNK);
@@ -55,7 +58,8 @@ impl Session {
             // The main loop parses each edit here (REQ-9889).
             .stack_size(vlie_common::depth::stack_size())
             .spawn(move || {
-                let scope = Scope::new(session_log);
+                trace.begin_phase("work", Some("lsp"), None);
+                let scope = Scope::with_request_id(session_log, request_id.as_str());
                 let outcome = run(
                     session_input,
                     session_output,
@@ -65,6 +69,7 @@ impl Session {
                     &roots,
                     (&scheduler, &runtime),
                 );
+                trace.end_phase(outcome_status(&outcome, false, false));
                 // The connection may be gone, and the session with it.
                 drop(ended.send(outcome));
             })?;

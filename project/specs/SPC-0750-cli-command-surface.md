@@ -288,7 +288,7 @@ Invoking `vlie` with no subcommand prints the same version line as
 | `vlie sync`        | Extract Gradle or Maven project model into `.vlie/project.json`                                                                                                               |
 | `vlie init`        | Write a commented default `.vlie.toml` in the current directory (`REQ-8862`)                                                                                                  |
 | `vlie trust`       | List, grant or revoke trusted workspaces in the per-user trust list                                                                                                           |
-| `vlie daemon`      | Start, inspect, evict workspaces, compact caches, read the log, and stop the daemon                                                                                           |
+| `vlie daemon`      | Start, inspect, trace, evict workspaces, compact caches, read the log, and stop the daemon                                                                                    |
 | `vlie doctor`      | Report workspace setup and model health                                                                                                                                       |
 | `vlie lsp`         | Serve LSP over stdio, or emit editor settings JSON Schema                                                                                                                     |
 | `vlie mcp`         | Hidden Model Context Protocol server over stdio                                                                                                                               |
@@ -315,16 +315,19 @@ Invoking `vlie` with no subcommand prints the same version line as
 - `gc` sweeps retained database memos, clears the decoded stub memo,
   flushes pending stub writes, compacts open stores, and purges free
   allocator memory.
-
 - `logs [-f | --follow] [--lines N]` prints the daemon's log, or follows
   it (SPC-0755). `--format` does not change its lines.
+- `trace --output <FILE> [--seconds <N>]` records a Chrome trace JSON
+  file from the running daemon without restarting it, stopping after
+  `<N>` seconds or on Ctrl+C (`SPC-0755`).
 
-Only `start` starts a daemon. The remaining operations succeed when no
-daemon runs, and inspection reports its absence. The inspection commands
-support text and JSON output (SPC-0760). Explicit administration uses
-the local per-user, per-build daemon address (SPC-0755), independent of
-the automatic forwarding opt-out. It exits `2` when `--daemon-addr` is
-given or the effective daemon address is set, including an empty value.
+Only `start` starts a daemon. `trace` exits `2` when no daemon runs; the
+remaining operations succeed when no daemon runs, and inspection reports
+its absence. The inspection commands support text and JSON output
+(SPC-0760). Explicit administration uses the local per-user, per-build
+daemon address (SPC-0755), independent of the automatic forwarding
+opt-out. It exits `2` when `--daemon-addr` is given or the effective
+daemon address is set, including an empty value.
 
 ### Global flags and environment variables
 

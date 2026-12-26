@@ -75,6 +75,7 @@ struct ScopedStderr {
     writer: Mutex<Box<dyn io::Write + Send>>,
     command: bool,
     origin: Origin,
+    request_id: Option<Arc<str>>,
 }
 
 /// What the work of a session is for, as its records name it.
@@ -196,6 +197,20 @@ impl Scope {
             writer: Mutex::new(Box::new(stderr)),
             command: false,
             origin: Origin::new("lsp", Vec::new()),
+            request_id: None,
+        }))
+    }
+
+    /// A new session's scope carrying the daemon request's correlation ID.
+    pub fn with_request_id(
+        stderr: impl io::Write + Send + 'static,
+        request_id: impl Into<Arc<str>>,
+    ) -> Self {
+        Self(Arc::new(ScopedStderr {
+            writer: Mutex::new(Box::new(stderr)),
+            command: false,
+            origin: Origin::new("lsp", Vec::new()),
+            request_id: Some(request_id.into()),
         }))
     }
 
@@ -209,12 +224,34 @@ impl Scope {
             writer: Mutex::new(Box::new(stderr)),
             command: true,
             origin: Origin::new(request, vec![workspace]),
+            request_id: None,
+        }))
+    }
+
+    /// A finite CLI call scope carrying the daemon request's correlation ID.
+    pub fn for_command_with_request_id(
+        stderr: impl io::Write + Send + 'static,
+        request: &'static str,
+        workspace: PathBuf,
+        request_id: impl Into<Arc<str>>,
+    ) -> Self {
+        Self(Arc::new(ScopedStderr {
+            writer: Mutex::new(Box::new(stderr)),
+            command: true,
+            origin: Origin::new(request, vec![workspace]),
+            request_id: Some(request_id.into()),
         }))
     }
 
     /// Whether this thread works for a finite CLI command.
     pub fn is_command() -> bool {
         Self::current().is_some_and(|scope| scope.0.command)
+    }
+
+    /// The daemon request correlation ID of the calling thread's session, if any.
+    #[must_use]
+    pub fn current_request_id() -> Option<Arc<str>> {
+        Self::current().and_then(|scope| scope.0.request_id.clone())
     }
 
     /// The scope of the calling thread.

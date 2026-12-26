@@ -21,6 +21,7 @@ mod mcp;
 mod memory;
 mod parity;
 pub(crate) mod process;
+mod trace;
 #[cfg(vlie_test_upgrade_build)]
 mod upgrade;
 

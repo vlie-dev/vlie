@@ -41,7 +41,13 @@ fn run(args: &[OsString]) -> i32 {
             let token_file = cli.token_file.as_deref();
             return client::run_at(address, token_file, command_line, forwarding, terminal);
         }
-        if let Some(code) = client::run(command_line, forwarding, terminal, cli.quiet) {
+        if let Some(code) = client::run(
+            command_line,
+            forwarding,
+            terminal,
+            cli.quiet,
+            cli.log_format,
+        ) {
             return code;
         }
     }

@@ -13,7 +13,11 @@ use syn::{Attribute, Item};
 /// Every wire version and the digest of its message types, oldest first. A
 /// change of the types appends a row at a new `IPC_PROTOCOL_VERSION`; a row
 /// that is here stays.
-const HISTORY: &[(u32, u64)] = &[(2, 0x34aa_4c8f_3e54_f1b1), (3, 0x98a4_efb4_dc2d_99a7)];
+const HISTORY: &[(u32, u64)] = &[
+    (2, 0x34aa_4c8f_3e54_f1b1),
+    (3, 0x98a4_efb4_dc2d_99a7),
+    (4, 0xff18_c0e9_a216_6525),
+];
 
 /// The sources that declare what travels between a client and a daemon.
 const SOURCES: &[&str] = &[

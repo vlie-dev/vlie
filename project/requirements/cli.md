@@ -1243,7 +1243,8 @@ level with `--verbose`.
 - status: approved
 - revised: 2026-12-25
 - verification: behavioural
-- tests: [tests/it/logging.rs, crates/vlie-lsp/tests/it/invalidation.rs,
+- tests: [tests/it/logging.rs, tests/it/daemon/trace.rs,
+  crates/vlie-lsp/tests/it/invalidation.rs,
   crates/vlie-testsuite/tests/counts.rs,
   crates/vlie-salsa/src/inputs.rs,
   crates/vlie-analysis/src/driver/pool.rs,
@@ -1276,7 +1277,8 @@ with no `log` dependency and no `println!` or `eprintln!` outside tests.
   crates/vlie-testsuite/tests/counts.rs, tests/it/lsp_process.rs,
   crates/vlied/src/logging.rs, crates/vlie-lsp/src/logging.rs,
   tests/it/daemon/management.rs, tests/it/daemon/address.rs,
-  tests/it/smoke.rs]
+  tests/it/smoke.rs, tests/it/daemon/trace.rs,
+  crates/vlied/src/daemon/trace.rs]
 
 Logging SHOULD offer a human-readable default and a JSON format
 (`--log-format json`), with timing events for expensive queries, with

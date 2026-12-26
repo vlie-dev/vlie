@@ -55,12 +55,14 @@ pub fn adopt(context: Option<Context>) {
     CURRENT.set(context);
 }
 
-/// `work`, which runs in the calling thread's context on whichever thread
-/// runs it.
+/// `work`, which runs in the calling thread's context and current tracing span
+/// on whichever thread runs it.
 pub fn carry<R>(work: impl FnOnce() -> R) -> impl FnOnce() -> R {
     let context = current();
+    let span = tracing::Span::current();
     move || {
         let _entered = enter(context);
+        let _span = span.enter();
         work()
     }
 }

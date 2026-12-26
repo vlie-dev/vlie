@@ -340,6 +340,15 @@ pub enum DaemonCommand {
         #[arg(long, value_name = "N")]
         lines: Option<usize>,
     },
+    /// Record a Chrome trace JSON file from the running daemon.
+    Trace {
+        /// Output path for the Chrome trace JSON file.
+        #[arg(long, value_name = "FILE")]
+        output: PathBuf,
+        /// Stop recording after this many seconds.
+        #[arg(long, value_name = "N", value_parser = clap::value_parser!(u64).range(1..))]
+        seconds: Option<u64>,
+    },
 }
 
 /// Hidden probes used by the daemon integration tests.

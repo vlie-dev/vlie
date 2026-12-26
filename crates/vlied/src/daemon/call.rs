@@ -4,13 +4,16 @@
 //! One client's call: its streams and interrupts between the connection and
 //! whatever runs it.
 
+use std::path::PathBuf;
 use std::time::Duration;
 
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::sync::{mpsc, watch};
 use tokio::task::JoinSet;
 use tokio::time::Instant;
-use vlie::daemon::{CHUNK, Call, INPUT_WINDOW, Method, Outcome, input_credit};
+use vlie::daemon::{
+    CHUNK, Call, Control, ControlReply, INPUT_WINDOW, Method, Outcome, RequestId, input_credit,
+};
 use vlie_ipc::{Channel, Message, Receiver, Sender, StreamKind};
 use vlie_lsp::logging::DAEMON_TARGET;
 
@@ -18,6 +21,7 @@ use super::host::DaemonHost;
 use super::listen::Origin;
 use super::pipes::{Input, Output};
 use super::session::Session;
+use super::trace::RequestTrace;
 use super::worker::Worker;
 
 /// Messages that wait for a slow client. A full queue stops the call's
@@ -49,14 +53,23 @@ pub(super) enum Body {
 }
 
 impl Body {
-    fn log_start(&self, method: &str) {
+    fn log_start(&self, method: &str, request_id: &RequestId) {
         match self {
             Body::Worker(worker) => {
                 let process = worker.process();
-                tracing::debug!(target: DAEMON_TARGET, process, "a worker runs a {method} call");
+                tracing::debug!(
+                    target: DAEMON_TARGET,
+                    request_id = %request_id,
+                    process,
+                    "a worker runs a {method} call"
+                );
             }
             Body::Session(_) => {
-                tracing::debug!(target: DAEMON_TARGET, "this process runs a {method} call");
+                tracing::debug!(
+                    target: DAEMON_TARGET,
+                    request_id = %request_id,
+                    "this process runs a {method} call"
+                );
             }
         }
     }
@@ -95,7 +108,12 @@ impl Body {
 }
 
 /// Runs the one call of the client on `channel`.
-pub(super) async fn answer(channel: Channel, origin: Origin, host: &std::sync::Arc<DaemonHost>) {
+pub(super) async fn answer(
+    channel: Channel,
+    origin: Origin,
+    host: &std::sync::Arc<DaemonHost>,
+    trace: RequestTrace,
+) {
     let (mut sender, mut receiver) = channel.split();
     // A handshaken client gets a reply even during shutdown. Give a client
     // that has not sent a request the handshake's existing patience to do so.
@@ -105,7 +123,10 @@ pub(super) async fn answer(channel: Channel, origin: Origin, host: &std::sync::A
         () = async { drop(stopping.wait_for(|stopping| *stopping).await); } => {
             match tokio::time::timeout(END_PATIENCE, receiver.receive()).await {
                 Ok(request) => request,
-                Err(_) => return,
+                Err(_) => {
+                    trace.finish("closed", None, None);
+                    return;
+                }
             }
         }
     };
@@ -115,72 +136,240 @@ pub(super) async fn answer(channel: Channel, origin: Origin, host: &std::sync::A
         payload,
     })) = request
     else {
+        trace.finish("closed", None, None);
         return;
     };
+    trace.set_method(&method);
     if method == vlie::daemon::CONTROL_METHOD {
-        let reply = match vlie::daemon::from_payload(&payload) {
-            Ok(_) if origin == Origin::Address => vlie::daemon::ControlReply::Error(
-                "remote daemon administration is unavailable".into(),
-            ),
-            Ok(request) => host.control(request).await,
-            Err(error) => vlie::daemon::ControlReply::Error(error.to_string()),
-        };
-        if let Ok(payload) = vlie::daemon::to_payload(&reply) {
-            drop(sender.send(&Message::Response { id, payload }).await);
-        }
+        answer_control(
+            id,
+            &payload,
+            origin,
+            &mut sender,
+            &mut receiver,
+            host,
+            &trace,
+        )
+        .await;
         return;
     }
-    let Some(method) = Method::from_name(&method) else {
+    let Some(parsed_method) = Method::from_name(&method) else {
         let outcome = Outcome::Unstarted(StartError::UnknownMethod.to_string());
+        trace.begin_phase("write_reply", None, None);
         if let Ok(payload) = vlie::daemon::to_payload(&outcome) {
             drop(sender.send(&Message::Response { id, payload }).await);
         }
+        trace.end_phase("ok");
+        trace.finish("unstarted", None, None);
         return;
     };
-    let reconnect = method == Method::LspReconnect;
+    let reconnect = parsed_method == Method::LspReconnect;
+    let call: Result<Call, _> = vlie::daemon::from_payload(&payload);
+    let request_id = call.as_ref().ok().map(|call| call.request_id.clone());
+    if let Ok(call) = &call {
+        trace.set_request(&call.request_id, call.client_pid);
+    }
     if *host.stopping.borrow() {
         let outcome = if reconnect {
             Outcome::ReconnectLsp
         } else {
             Outcome::Unstarted("the daemon is stopping".into())
         };
+        trace.begin_phase("write_reply", None, None);
         if let Ok(payload) = vlie::daemon::to_payload(&outcome) {
             drop(sender.send(&Message::Response { id, payload }).await);
         }
+        trace.end_phase("ok");
+        trace.finish("unstarted", None, None);
         return;
     }
     let (messages, outbox) = mpsc::channel(OUTBOX);
     let writer = tokio::spawn(send_all(sender, outbox));
-    let outcome = match start(method, &payload, origin, host) {
-        Ok((running, open_ended)) => {
-            running.body.log_start(if method.is_lsp() {
-                Method::Lsp.name()
-            } else {
-                method.name()
-            });
-            if reconnect {
-                host.record_reconnect();
-                tracing::info!(target: DAEMON_TARGET, "language server reconnected");
+    let mut is_check = false;
+    let (outcome, cancelled) = match call {
+        Ok(call) => {
+            let call_id = call.request_id.clone();
+            match start(parsed_method, call, origin, host, &trace) {
+                Ok((running, open_ended, check_command)) => {
+                    is_check = check_command;
+                    running.body.log_start(
+                        if parsed_method.is_lsp() {
+                            Method::Lsp.name()
+                        } else {
+                            parsed_method.name()
+                        },
+                        &call_id,
+                    );
+                    if reconnect {
+                        host.record_reconnect();
+                        tracing::info!(
+                            target: DAEMON_TARGET,
+                            request_id = %call_id,
+                            "language server reconnected"
+                        );
+                    }
+                    let worker_pid = match &running.body {
+                        Body::Worker(worker) => worker.process(),
+                        Body::Session(_) => None,
+                    };
+                    let is_worker = matches!(running.body, Body::Worker(_));
+                    if let Some(pid) = worker_pid {
+                        trace.set_worker_pid(pid);
+                    }
+                    // The client reads its input from here on, so nothing after this
+                    // may answer that the call never started.
+                    if let Ok(credit) = input_credit(INPUT_WINDOW) {
+                        drop(messages.send(credit).await);
+                    }
+                    let stop = open_ended.then(|| host.stopping.subscribe());
+                    if is_worker {
+                        trace.begin_phase("work", Some("worker"), worker_pid);
+                        let (outcome, cancelled) =
+                            conduct(running, receiver, id, &messages, stop, parsed_method).await;
+                        trace.end_phase(outcome_status(&outcome, cancelled, is_check));
+                        (outcome, cancelled)
+                    } else {
+                        conduct(running, receiver, id, &messages, stop, parsed_method).await
+                    }
+                }
+                Err(reason) => {
+                    tracing::warn!(
+                        target: DAEMON_TARGET,
+                        request_id = %call_id,
+                        "a {} call didn't start: {reason}",
+                        parsed_method.name()
+                    );
+                    (Outcome::Unstarted(reason.to_string()), false)
+                }
             }
-            // The client reads its input from here on, so nothing after this
-            // may answer that the call never started.
-            if let Ok(credit) = input_credit(INPUT_WINDOW) {
-                drop(messages.send(credit).await);
-            }
-            let stop = open_ended.then(|| host.stopping.subscribe());
-            conduct(running, receiver, id, &messages, stop, method).await
         }
         Err(reason) => {
-            tracing::warn!(target: DAEMON_TARGET, "a {} call didn't start: {reason}", method.name());
-            Outcome::Unstarted(reason.to_string())
+            tracing::warn!(
+                target: DAEMON_TARGET,
+                "a {} call didn't start: {reason}",
+                parsed_method.name()
+            );
+            (Outcome::Unstarted(reason.to_string()), false)
         }
     };
+    let status = outcome_status(&outcome, cancelled, is_check);
+    let (exit_code, signal) = match &outcome {
+        Outcome::Exited(code) => (Some(*code), None),
+        Outcome::Signaled(signal) => (None, Some(*signal)),
+        Outcome::Unstarted(_) | Outcome::ReconnectLsp => (None, None),
+    };
+    if let Some(request_id) = &request_id {
+        tracing::debug!(
+            target: DAEMON_TARGET,
+            request_id = %request_id,
+            status,
+            "finished {method} call"
+        );
+    }
+    trace.begin_phase("write_reply", None, None);
     // A client that left needs no answer.
     if let Ok(payload) = vlie::daemon::to_payload(&outcome) {
         drop(messages.send(Message::Response { id, payload }).await);
     }
     drop(messages);
     drop(writer.await);
+    trace.end_phase("ok");
+    trace.finish(status, exit_code, signal);
+}
+
+async fn answer_control(
+    id: u64,
+    payload: &[u8],
+    origin: Origin,
+    sender: &mut Sender,
+    receiver: &mut Receiver,
+    host: &std::sync::Arc<DaemonHost>,
+    trace: &RequestTrace,
+) {
+    trace.set_session_kind("control");
+    let reply = match vlie::daemon::from_payload::<Control>(payload) {
+        Ok(_) if origin == Origin::Address => {
+            ControlReply::Error("remote daemon administration is unavailable".into())
+        }
+        Ok(Control::Trace { output }) => {
+            trace.exclude_from_trace();
+            let output = PathBuf::from(output);
+            match super::trace::TraceGuard::start(&output) {
+                Ok(guard) => {
+                    if sender
+                        .send(&Message::Progress {
+                            id,
+                            payload: Vec::new(),
+                        })
+                        .await
+                        .is_ok()
+                    {
+                        let mut stopping = host.stopping.subscribe();
+                        loop {
+                            tokio::select! {
+                                message = receiver.receive() => match message {
+                                    Ok(Some(Message::Cancel { .. })) | Ok(None) | Err(_) => break,
+                                    Ok(Some(_)) => {}
+                                },
+                                () = async { drop(stopping.wait_for(|s| *s).await); } => break,
+                            }
+                        }
+                    }
+                    match tokio::task::spawn_blocking(move || guard.finish()).await {
+                        Ok(Ok(())) => ControlReply::Done,
+                        Ok(Err(error)) => ControlReply::Error(error.to_string()),
+                        Err(error) => ControlReply::Error(error.to_string()),
+                    }
+                }
+                Err(error) => ControlReply::Error(error.to_string()),
+            }
+        }
+        Ok(request) => {
+            trace.begin_phase("work", Some("control"), None);
+            let reply = host.control(request).await;
+            let status = if matches!(reply, ControlReply::Error(_)) {
+                "failed"
+            } else {
+                "ok"
+            };
+            trace.end_phase(status);
+            reply
+        }
+        Err(error) => ControlReply::Error(error.to_string()),
+    };
+    let status = if matches!(reply, ControlReply::Error(_)) {
+        "failed"
+    } else {
+        "ok"
+    };
+    trace.begin_phase("write_reply", None, None);
+    if let Ok(payload) = vlie::daemon::to_payload(&reply) {
+        drop(sender.send(&Message::Response { id, payload }).await);
+    }
+    trace.end_phase("ok");
+    trace.finish(status, None, None);
+}
+
+/// Maps a call's [`Outcome`] and cancellation state to a trace status label.
+/// A `check` command that completes with exit code `1` reported diagnostics
+/// normally and maps to `"ok"`.
+pub(super) fn outcome_status(outcome: &Outcome, cancelled: bool, is_check: bool) -> &'static str {
+    if cancelled {
+        return "cancelled";
+    }
+    match outcome {
+        Outcome::Exited(0) => "ok",
+        Outcome::Exited(1) if is_check => "ok",
+        #[cfg(windows)]
+        Outcome::Exited(code) if *code == vlie::handoff::console::INTERRUPTED_EXIT => "cancelled",
+        Outcome::Exited(_) => "failed",
+        #[cfg(unix)]
+        Outcome::Signaled(signal) if *signal == libc::SIGINT || *signal == libc::SIGTERM => {
+            "cancelled"
+        }
+        Outcome::Signaled(_) => "failed",
+        Outcome::Unstarted(_) | Outcome::ReconnectLsp => "unstarted",
+    }
 }
 
 /// Why a request started nothing.
@@ -188,8 +377,6 @@ pub(super) async fn answer(channel: Channel, origin: Origin, host: &std::sync::A
 enum StartError {
     #[error("the daemon knows no such call")]
     UnknownMethod,
-    #[error("the request can't be read: {0}")]
-    Request(#[from] vlie_ipc::Error),
     #[error(transparent)]
     Io(#[from] std::io::Error),
     #[error("{0}")]
@@ -198,20 +385,23 @@ enum StartError {
 
 fn start(
     method: Method,
-    payload: &[u8],
+    call: Call,
     origin: Origin,
     host: &DaemonHost,
-) -> Result<(Running, bool), StartError> {
-    let call: Call = vlie::daemon::from_payload(payload)?;
+    trace: &RequestTrace,
+) -> Result<(Running, bool, bool), StartError> {
     let call = match origin {
         Origin::Local => call,
         Origin::Address => host.localize(call).map_err(StartError::Elsewhere)?,
     };
-    let (open_ended_command, isolated_logging) = {
+    let parsed_cli = {
         use clap::Parser as _;
         let args =
             std::iter::once(std::ffi::OsString::from("vlie")).chain(call.args.iter().cloned());
-        vlie::cli::Cli::try_parse_from(args).map_or((false, false), |cli| {
+        vlie::cli::Cli::try_parse_from(args).ok()
+    };
+    let (open_ended_command, isolated_logging, is_check) =
+        parsed_cli.as_ref().map_or((false, false, false), |cli| {
             (
                 matches!(
                     cli.command,
@@ -221,28 +411,71 @@ fn start(
                     )
                 ),
                 cli.verbose || cli.log_format == vlie::cli::LogFormat::Json,
+                matches!(cli.command, Some(vlie::cli::Commands::Check { .. })),
             )
-        })
-    };
+        });
     let open_ended = method.is_lsp() || open_ended_command;
     let running = match method {
         Method::Lsp | Method::LspReconnect if !isolated_logging && host.matches(&call) => {
-            Session::start(host.log_notice(), host.lsp_roots(), host.scheduler.clone())?
+            trace.set_session_kind("lsp");
+            let (roots, tracked) = host.lsp_roots();
+            trace.set_lsp_roots(tracked);
+            Session::start(
+                host.log_notice(),
+                roots,
+                host.scheduler.clone(),
+                call.request_id,
+                trace.clone(),
+            )?
         }
         Method::Command if !isolated_logging && host.matches(&call) => {
-            match tokio::task::block_in_place(|| super::check::start(&call, host))? {
-                Some(running) => running,
+            match tokio::task::block_in_place(|| super::check::start(&call, host, trace))? {
+                Some(running) => {
+                    trace.set_session_kind("check");
+                    running
+                }
                 None => match tokio::task::block_in_place(|| super::script::start(&call, host))? {
-                    Some(running) => running,
-                    None => Worker::start(&call, host.log.as_deref())?,
+                    Some(running) => {
+                        trace.set_session_kind("check");
+                        running
+                    }
+                    None => {
+                        trace.set_session_kind("worker");
+                        record_call_workspace(&call, parsed_cli.as_ref(), trace);
+                        Worker::start(&call, host.log.as_deref())?
+                    }
                 },
             }
         }
         Method::Lsp | Method::LspReconnect | Method::Command => {
+            trace.set_session_kind("worker");
+            record_call_workspace(&call, parsed_cli.as_ref(), trace);
             Worker::start(&call, host.log.as_deref())?
         }
     };
-    Ok((running, open_ended))
+    Ok((running, open_ended, is_check))
+}
+
+fn record_call_workspace(call: &Call, cli: Option<&vlie::cli::Cli>, trace: &RequestTrace) {
+    use vlie::cli::{BenchScenario, Commands};
+    let base = PathBuf::from(&call.directory);
+    let target = cli.and_then(|cli| match cli.command.as_ref()? {
+        Commands::Check { project_dir, .. } | Commands::Sync { project_dir, .. } => {
+            Some(base.join(project_dir))
+        }
+        Commands::Bench {
+            scenario: BenchScenario::Query { project_dir, .. },
+        } => Some(base.join(project_dir)),
+        Commands::Run { workspace, .. } | Commands::Eval { workspace, .. } => {
+            Some(base.join(&workspace.root))
+        }
+        Commands::Trust { revoke, grant } => revoke
+            .as_ref()
+            .or(grant.as_ref())
+            .map(|path| base.join(path)),
+        _ => None,
+    });
+    trace.set_workspace_raw(target.unwrap_or(base));
 }
 
 /// Carries `running`'s streams until it ends.
@@ -253,7 +486,7 @@ async fn conduct(
     messages: &mpsc::Sender<Message>,
     mut stop: Option<watch::Receiver<bool>>,
     method: Method,
-) -> Outcome {
+) -> (Outcome, bool) {
     let Running {
         mut body,
         input,
@@ -269,6 +502,7 @@ async fn conduct(
     }
 
     let mut connected = true;
+    let mut cancelled = false;
     let mut kill_at = None;
     let mut draining = false;
     let outcome = loop {
@@ -284,10 +518,14 @@ async fn conduct(
                         }
                     }
                     Ok(Some(Message::StreamEnd { .. })) => chunks = None,
-                    Ok(Some(Message::Cancel { .. })) => body.interrupt(),
+                    Ok(Some(Message::Cancel { .. })) => {
+                        cancelled = true;
+                        body.interrupt();
+                    }
                     // Nothing waits for the call anymore.
                     Ok(_) | Err(_) => {
                         connected = false;
+                        cancelled = true;
                         chunks = None;
                         body.terminate();
                         kill_at = Some(Instant::now() + END_PATIENCE);
@@ -297,6 +535,7 @@ async fn conduct(
             () = wait_for_stop(&mut stop), if stop.is_some() => {
                 stop = None;
                 draining = true;
+                cancelled = true;
                 body.interrupt();
                 kill_at = Some(Instant::now() + END_PATIENCE);
             }
@@ -310,11 +549,12 @@ async fn conduct(
     feeder.abort();
     ended.send_replace(true);
     while pumps.join_next().await.is_some() {}
-    if draining && method.is_lsp() {
+    let outcome = if draining && method.is_lsp() {
         Outcome::ReconnectLsp
     } else {
         outcome
-    }
+    };
+    (outcome, cancelled)
 }
 
 async fn wait_for_stop(stop: &mut Option<watch::Receiver<bool>>) {

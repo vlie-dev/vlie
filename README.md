@@ -215,6 +215,8 @@ Use `vlie daemon start` to start it explicitly (`--foreground` keeps it
 attached, and `-v` raises the foreground daemon's default log level),
 `vlie daemon status --format json` to inspect process metrics,
 `vlie daemon list` to list retained and open editor workspaces,
+`vlie daemon trace --output trace.json [--seconds N]` to record live
+Chrome trace JSON (openable in Perfetto) without restarting the daemon,
 `vlie daemon evict <path>` to release one, `vlie daemon gc` to reclaim
 cached memory, and `vlie daemon stop` to shut down after finite calls
 finish and editor, MCP and watch sessions end. An open `vlie lsp` bridge

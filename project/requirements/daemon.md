@@ -340,3 +340,26 @@ Measuring all four operations across the full five-project probe set
 verifies that keeping the analysis session and usage indexes warm in the
 daemon yields a real wall-time advantage over cold startup before fixed
 millisecond budgets are established.
+
+## REQ-0775
+
+- class: functional
+- status: approved
+- revised: 2026-12-25
+- verification: behavioural
+- tests: [tests/it/daemon/trace.rs, crates/vlied/src/daemon/trace.rs,
+  src/daemon.rs]
+
+Each request handled by the `vlied` daemon MUST carry one correlation
+identifier recorded by the client, the daemon, and any worker process
+that runs it, and `vlied` MUST trace each request's handshake, slot
+wait, work (including nested analysis stage spans), and reply write to a
+Chrome trace JSON file on demand via `vlie daemon trace` without
+restarting the daemon, without closing open sessions, without recording
+source text, environment values, or classpaths, and with zero hot-path
+cost when recording is off.
+
+A multiplexed daemon serves editors, CLI commands, and agents at once;
+correlating logs and recording live wait/work spans on demand lets users
+diagnose contention and latency without restarting the daemon and losing
+the live state.
