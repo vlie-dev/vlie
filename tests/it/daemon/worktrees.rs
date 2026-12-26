@@ -9,6 +9,7 @@ use std::path::Path;
 use std::process::{Child, Command, Stdio};
 
 use serde_json::{Value, json};
+use vlie_testsuite::file_uri;
 
 use super::{Home, eventually};
 
@@ -96,16 +97,6 @@ fn read_lsp(reader: &mut BufReader<impl Read>) -> Value {
     serde_json::from_slice(&buf).unwrap()
 }
 
-fn file_uri(path: &Path) -> String {
-    let canonical = path.canonicalize().unwrap();
-    let s = canonical.to_string_lossy().replace('\\', "/");
-    if s.starts_with('/') {
-        format!("file://{s}")
-    } else {
-        format!("file:///{s}")
-    }
-}
-
 fn spawn_lsp_on_root(home: &Home, root: &Path) -> (Child, BufReader<std::process::ChildStdout>) {
     let mut child = home
         .vlie()
@@ -117,7 +108,7 @@ fn spawn_lsp_on_root(home: &Home, root: &Path) -> (Child, BufReader<std::process
         .expect("vlie lsp spawns");
     let mut reader = BufReader::new(child.stdout.take().unwrap());
     let stdin = child.stdin.as_mut().unwrap();
-    let uri = file_uri(root);
+    let uri = file_uri(&root.canonicalize().unwrap());
     send_lsp(
         stdin,
         &json!({
@@ -175,7 +166,7 @@ fn spawn_lsp_with_progress(
         .expect("vlie lsp spawns");
     let mut reader = BufReader::new(child.stdout.take().unwrap());
     let stdin = child.stdin.as_mut().unwrap();
-    let uri = file_uri(root);
+    let uri = file_uri(&root.canonicalize().unwrap());
     send_lsp(
         stdin,
         &json!({
@@ -236,9 +227,10 @@ fn spawn_lsp_with_progress(
 fn sibling_worktrees_isolate_diagnostics_edits_and_lsp_overlays() {
     let home = Home::new();
     let tmp = tempfile::tempdir().unwrap();
-    let base = tmp.path().join("base");
+    let base = tmp.path().join("base space");
     let sibling = tmp.path().join("sibling");
     std::fs::create_dir_all(base.join("src")).unwrap();
+    assert!(file_uri(&base.canonicalize().unwrap()).contains("base%20space"));
     for i in 0..8 {
         std::fs::write(
             base.join(format!("src/C{i}.java")),
@@ -345,7 +337,7 @@ fn sibling_worktrees_isolate_diagnostics_edits_and_lsp_overlays() {
 
     // Open an LSP session on base with an unsaved broken overlay on shared file C0.java.
     let (mut lsp, mut lsp_reader) = spawn_lsp_on_root(&home, &base);
-    let c0_uri = file_uri(&base.join("src/C0.java"));
+    let c0_uri = file_uri(&base.join("src/C0.java").canonicalize().unwrap());
     send_lsp(
         lsp.stdin.as_mut().unwrap(),
         &json!({
@@ -726,7 +718,7 @@ fn editor_base_and_sibling_survive_checks_second_editor_and_disk_updates() {
             "method": "textDocument/didOpen",
             "params": {
                 "textDocument": {
-                    "uri": file_uri(&base.join("src/C0.java")),
+                    "uri": file_uri(&base.join("src/C0.java").canonicalize().unwrap()),
                     "languageId": "java",
                     "version": 1,
                     "text": "class C0 { int bad() { return \"overlay\"; } }\n"
@@ -742,7 +734,7 @@ fn editor_base_and_sibling_survive_checks_second_editor_and_disk_updates() {
             "jsonrpc": "2.0",
             "method": "workspace/didChangeWatchedFiles",
             "params": {
-                "changes": [{ "uri": file_uri(&new_file), "type": 1 }]
+                "changes": [{ "uri": file_uri(&new_file.canonicalize().unwrap()), "type": 1 }]
             }
         }),
     );

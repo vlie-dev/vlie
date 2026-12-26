@@ -2,7 +2,7 @@
 id: SPC-0882
 artifact: spec
 status: live
-revised: 2026-12-24
+revised: 2026-12-26
 states:
   [
     REQ-6951,
@@ -339,7 +339,11 @@ TypeScript 7.0.
 The `end-to-end` job of `editor-vscode.yml` uses the local bundled
 package and `@vscode/test-electron` to exercise the editor contract with
 the real release server on Maven and Gradle fixtures, as specified by
-SPC-0880.
+SPC-0880. Each scenario uses a private daemon directory, clears
+inherited daemon overrides, and attempts to stop that daemon after the
+editor exits before deleting the installed package and workspace.
+Cleanup attempts continue if shutdown fails, and all failures are
+reported.
 
 ### Security
 

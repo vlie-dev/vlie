@@ -21,17 +21,17 @@ fn build_id(client: &Path) -> String {
     String::from_utf8(output.stdout).unwrap().trim().to_owned()
 }
 
-fn pid(mut command: Command) -> u32 {
+fn status(mut command: Command) -> Value {
     let output = command
         .args(["daemon", "status", "--format", "json"])
         .output()
         .unwrap();
     assert!(output.status.success(), "{output:?}");
-    serde_json::from_slice::<Value>(&output.stdout).unwrap()["pid"]
-        .as_u64()
-        .unwrap()
-        .try_into()
-        .unwrap()
+    serde_json::from_slice(&output.stdout).unwrap()
+}
+
+fn pid(command: Command) -> u32 {
+    status(command)["pid"].as_u64().unwrap().try_into().unwrap()
 }
 
 fn indexed(server: &LspClient) {
@@ -114,7 +114,7 @@ fn item_trees(format: &Path) -> Vec<(Vec<u8>, Vec<u8>)> {
 
 /// Both builds take and release the same sync lock, even on a failed sync.
 /// A source-only fixture makes the resync fail without invoking a build tool.
-fn sync_lock_released(root: &Path, commands: [Command; 2], endpoints: [&vlie_ipc::Endpoint; 2]) {
+fn sync_lock_released(root: &Path, commands: [Command; 2], logs: [&Path; 2]) {
     let lock_dir = root.join(".vlie");
     std::fs::create_dir_all(&lock_dir).unwrap();
     let lock = std::fs::File::options()
@@ -125,13 +125,13 @@ fn sync_lock_released(root: &Path, commands: [Command; 2], endpoints: [&vlie_ipc
         .open(lock_dir.join("sync.lock"))
         .unwrap();
     lock.try_lock().unwrap();
-    let count = |endpoint: &vlie_ipc::Endpoint| {
-        std::fs::read_to_string(endpoint.log_path())
+    let count = |log: &Path| {
+        std::fs::read_to_string(log)
             .unwrap()
             .matches("runs a command call")
             .count()
     };
-    let before = endpoints.map(count);
+    let before = logs.map(count);
     let mut calls = commands.map(|mut command| {
         command
             .args(["sync", "--resync", "--offline", "--project-dir"])
@@ -142,10 +142,9 @@ fn sync_lock_released(root: &Path, commands: [Command; 2], endpoints: [&vlie_ipc
             .unwrap()
     });
     eventually("both sync calls reach their daemon", || {
-        endpoints
-            .iter()
+        logs.iter()
             .zip(before)
-            .all(|(endpoint, before)| count(endpoint) == before + 1)
+            .all(|(log, before)| count(log) == before + 1)
     });
     for child in &mut calls {
         assert!(child.try_wait().unwrap().is_none());
@@ -244,7 +243,10 @@ fn daemon_upgrade_coexistence() {
     );
     let new_pid = pid(new_command());
     assert_ne!(old_pid, new_pid);
-    let new_log = || std::fs::read_to_string(new_endpoint.log_path()).unwrap();
+    let old_log_path = PathBuf::from(status(old_command())["log"].as_str().unwrap());
+    let new_log_path = PathBuf::from(status(new_command())["log"].as_str().unwrap());
+    assert_ne!(old_log_path, new_log_path);
+    let new_log = || std::fs::read_to_string(&new_log_path).unwrap();
     let before_mcp = new_log().matches("runs a command call").count();
     assert_eq!(before_mcp, 1);
     mcp(new_command(), &root);
@@ -278,7 +280,7 @@ fn daemon_upgrade_coexistence() {
     sync_lock_released(
         &root,
         [old_command(), new_command()],
-        [&old_endpoint, &new_endpoint],
+        [&old_log_path, &new_log_path],
     );
     let new_entries = item_trees(&new_data);
     assert_checked(&check(new_command(), &root));

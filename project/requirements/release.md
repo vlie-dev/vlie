@@ -180,9 +180,10 @@ extension.
 
 - class: non-functional
 - status: approved
-- revised: 2026-12-25
+- revised: 2026-12-26
 - verification: evaluation
-- tests: [tools/acceptance/run.py, tools/test-release-workflow.py]
+- tests: [tools/acceptance/run.py, tools/test-release-workflow.py,
+  editors/vscode/scripts/e2e.ts]
 
 Before each release, verify that the bundled Vlie server starts after
 installation from the release channel on macOS, Windows, Linux with

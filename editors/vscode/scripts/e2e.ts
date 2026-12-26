@@ -8,6 +8,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readdirSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -88,13 +89,68 @@ async function acceptDialogs(port: number): Promise<string[]> {
   return accepted;
 }
 
+// Wait for the daemon to drain, and on Windows for the executable to be released.
+async function stopDaemon(client: string, env: NodeJS.ProcessEnv): Promise<void> {
+  const status = () =>
+    JSON.parse(
+      execFileSync(client, ["daemon", "status", "--format", "json"], { env, encoding: "utf8" }),
+    ) as { pid?: number; running?: boolean };
+  const { pid } = status();
+  execFileSync(client, ["daemon", "stop"], { env, stdio: "inherit" });
+  const deadline = Date.now() + 60_000;
+  const stopped = () => {
+    if (status().running !== false) return false;
+    if (process.platform !== "win32" || pid === undefined) return true;
+    try {
+      process.kill(pid, 0);
+      return false;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ESRCH") return true;
+      throw error;
+    }
+  };
+  while (!stopped()) {
+    assert.ok(Date.now() < deadline, "Scenario daemon did not stop");
+    await new Promise((resolve) => setTimeout(resolve, 250));
+  }
+}
+
 for (const project of ["maven", "gradle"]) {
-  const scratch = mkdtempSync(join(tmpdir(), "vlie-e2e-" + project + "-"));
+  // Keep the isolated daemon socket within the Unix socket path limit.
+  const scratch = mkdtempSync(
+    join(process.platform === "win32" ? tmpdir() : "/tmp", "vlie-e2e-" + project + "-"),
+  );
   const workspace = join(scratch, "workspace");
   const extensions = join(scratch, "extensions");
   const user = join(scratch, "user");
   const harness = join(scratch, "harness");
   const result = join(scratch, "result.txt");
+  const env: NodeJS.ProcessEnv = { ...process.env };
+  // Match the Rust integration harness: ambient daemon overrides must not
+  // redirect, disable, or change the lifetime of the scenario's daemon.
+  const daemonOverrides = [
+    "VLIE_DAEMON_DIR",
+    "VLIE_NO_DAEMON",
+    "VLIE_DAEMON_ENABLED",
+    "VLIE_DAEMON_IDLE_TIMEOUT_SECS",
+    "VLIE_DAEMON_MAX_MEMORY_MB",
+    "VLIE_DAEMON_ADDRESS",
+    "VLIE_DAEMON_LOG_LEVEL",
+    "VLIE_DAEMON_ADDR",
+    "VLIE_DAEMON_TOKEN",
+    "VLIE_PATH_MAP",
+    "VLIE_DAEMON_IDLE_SECS",
+    "VLIE_DAEMON_PRESSURE_FILE",
+  ];
+  for (const name of Object.keys(env)) {
+    // Windows environment variable names are case-insensitive.
+    if (daemonOverrides.includes(process.platform === "win32" ? name.toUpperCase() : name)) {
+      delete env[name];
+    }
+  }
+  env.VLIE_DAEMON_DIR = scratch;
+  let client: string | undefined;
+  const failures: unknown[] = [];
   try {
     cpSync(join(process.env.VLIE_E2E_FIXTURES ?? join(root, "test/e2e"), project), workspace, {
       recursive: true,
@@ -126,6 +182,7 @@ for (const project of ["maven", "gradle"]) {
       JSON.stringify({
         "security.workspace.trust.startupPrompt": "always",
         "vlie.captureBuildDiagnostics": false,
+        "vlie.server.source": "bundled",
         "vlie.trace.server": "verbose",
         "workbench.startupEditor": "none",
         "window.dialogStyle": "custom",
@@ -136,6 +193,11 @@ for (const project of ["maven", "gradle"]) {
       stdio: "inherit",
       shell: process.platform === "win32",
     });
+    const binary = process.platform === "win32" ? "vlie.exe" : "vlie";
+    client = readdirSync(extensions)
+      .map((name) => join(extensions, name, "server", binary))
+      .find((path) => existsSync(path));
+    assert.ok(client, "The installed extension must bundle Vlie");
     const port = await availablePort();
     const child = spawn(
       executable,
@@ -158,7 +220,7 @@ for (const project of ["maven", "gradle"]) {
       ],
       {
         env: {
-          ...process.env,
+          ...env,
           VLIE_E2E_EXTENSIONS: extensions,
           VLIE_E2E_USER: user,
           VLIE_E2E_RESULT: result,
@@ -191,6 +253,7 @@ for (const project of ["maven", "gradle"]) {
     }
     if (!done) {
       child.kill();
+      await exited;
       throw new Error(project + ": VS Code scenario timed out");
     }
     assert.equal(await exited, 0, project + ": installed extension scenario failed");
@@ -198,7 +261,26 @@ for (const project of ["maven", "gradle"]) {
     assert.equal(readFileSync(result, "utf8"), "passed");
     assert.ok(accepted.has("trust"), "Workspace trust dialog was not accepted");
     assert.ok(accepted.has("sync"), "First-sync dialog was not accepted");
+  } catch (error) {
+    failures.push(error);
   } finally {
-    rmSync(scratch, { recursive: true, force: true, maxRetries: 5 });
+    // The daemon outlives VS Code and Windows keeps its bundled executable
+    // locked until it exits. Stop only the daemon belonging to this scenario.
+    try {
+      if (client) {
+        await stopDaemon(client, env);
+      }
+    } catch (error) {
+      failures.push(error);
+    } finally {
+      try {
+        rmSync(scratch, { recursive: true, force: true, maxRetries: 5 });
+      } catch (error) {
+        failures.push(error);
+      }
+    }
+  }
+  if (failures.length > 0) {
+    throw new AggregateError(failures, project + ": VS Code scenario or cleanup failed");
   }
 }

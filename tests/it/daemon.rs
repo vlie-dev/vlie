@@ -106,6 +106,7 @@ impl Home {
     }
 
     /// The simulated source of memory pressure, which Linux daemons watch.
+    #[cfg(target_os = "linux")]
     fn pressure_file(&self) -> PathBuf {
         self.dir.path().join("pressure")
     }

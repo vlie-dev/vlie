@@ -109,7 +109,9 @@ coordinate through the workspace's `.vlie/sync.lock`, also independently
 of the daemon build. A daemon with no remaining client retires under its
 own startup lock and removes its listening endpoint. Garbage collection
 operates on the receiving build's retained state and leaves other live
-builds reachable.
+builds reachable. The platform workflow runs the coexistence test with
+two distinct store formats on Linux, macOS, and Windows. Required CI
+compiles the same upgrade test configuration on Linux.
 
 ## Starting
 
@@ -907,12 +909,16 @@ with Ctrl+C (sending `Cancel`), the client disconnects, or the daemon
 stops. Requests already in flight when recording starts have their start
 timestamps clamped to the recording origin so `ts + dur` equals the real
 end offset, and requests still open when recording stops are emitted cut
-at the stop timestamp with `status = "in_progress"`. A background writer
-thread fed by a bounded queue emits `ph: "X"` complete span events,
-`ph: "M"` thread-name metadata events, and a `vlie_trace_dropped`
-metadata event if any events were dropped under backpressure, flushes
-the closing array before replying `ControlReply::Done`, and rejects
-concurrent trace sessions.
+at the stop timestamp with `status = "in_progress"`. Stopping recording
+locks the live request registry, each request state, and the active
+recorder in that order before establishing the cutoff. A request that
+finishes concurrently either emits its completed spans before that cut
+or is captured in the snapshot at the cutoff. A background writer thread
+fed by a bounded queue emits `ph: "X"` complete span events, `ph: "M"`
+thread-name metadata events, and a `vlie_trace_dropped` metadata event
+if any events were dropped under backpressure, flushes the closing array
+before replying `ControlReply::Done`, and rejects concurrent trace
+sessions.
 
 Analysis-stage capture uses a per-layer `TraceFilter` whose
 `max_level_hint()` returns `LevelFilter::OFF` and whose
