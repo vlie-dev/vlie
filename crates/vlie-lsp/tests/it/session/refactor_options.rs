@@ -586,3 +586,59 @@ async fn change_signature_is_not_offered_without_the_input_request_capability() 
         session.actions
     );
 }
+
+#[tokio::test]
+async fn change_signature_is_not_offered_on_java_call_to_kotlin_function() {
+    let kt_text = "open class K {\n    fun foo(a: Int): Int = a\n}\n";
+    let java_text = "class A {\n    int run(K k) { return k.foo(1); }\n}\n";
+    for takes_input in [true, false] {
+        let workspace = tempfile::tempdir().unwrap();
+        let kt_path = workspace.path().join("K.kt");
+        let java_path = workspace.path().join("A.java");
+        std::fs::write(&kt_path, kt_text).unwrap();
+        std::fs::write(&java_path, java_text).unwrap();
+        let kt_uri = vlie_lsp::uri::from_path(&kt_path).0;
+        let java_uri = vlie_lsp::uri::from_path(&java_path).0;
+        let root = vlie_lsp::uri::from_path(workspace.path());
+        let (mut client, _server) = start_configured(None, |_| {});
+        client
+            .request(
+                1,
+                "initialize",
+                json!({"processId": null, "rootUri": root.0, "capabilities": capabilities(takes_input, false)}),
+            )
+            .await;
+        client.notify("initialized", json!({})).await;
+        client
+            .notify(
+                "textDocument/didOpen",
+                json!({"textDocument": {"uri": kt_uri, "languageId": "kotlin", "version": 1, "text": kt_text}}),
+            )
+            .await;
+        client
+            .notify(
+                "textDocument/didOpen",
+                json!({"textDocument": {"uri": java_uri, "languageId": "java", "version": 1, "text": java_text}}),
+            )
+            .await;
+        let start = json!({"line": 1, "character": 28});
+        let listed = client
+            .request(
+                2,
+                "textDocument/codeAction",
+                json!({
+                    "textDocument": {"uri": java_uri},
+                    "range": {"start": start, "end": start},
+                    "context": {"diagnostics": [], "only": ["refactor"]},
+                }),
+            )
+            .await;
+        let actions = listed["result"].as_array().cloned().unwrap_or_default();
+        assert!(
+            !actions
+                .iter()
+                .any(|a| a["title"] == "Change signature of 'foo'"),
+            "change-signature must not be offered for Kotlin function called from Java (takes_input={takes_input}): {actions:?}"
+        );
+    }
+}

@@ -69,6 +69,13 @@ values of retained parameters, and update Java callers of
 Kotlin parameters while preserving Kotlin argument bindings and
 supplying constant defaults to Java callers when needed.
 
+Java **Change signature**
+(`vlie refactor change-signature <path>:<line>:<col> --option name=<new> --option parameters="#1 int b, #0 int a, int bonus = 0"`)
+edits a Java method or constructor name, return type, access modifier,
+parameters, and `throws` clause across its override family and all Java
+and Kotlin callers. In editors, it is offered to clients that support
+the `vlie/inputRequest` option prompt.
+
 Hover, signature help, and generated library documents share declaration
 formatting. Kotlin signatures display platform nullability, mutable
 properties, extension receivers, modifiers, default-value markers,

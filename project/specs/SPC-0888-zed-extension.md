@@ -126,9 +126,10 @@ reason its step was skipped, the release page, and the
 ## Refactoring input
 
 Zed's extension API can't answer a custom server request, so the client
-declares no `experimental.vlieInputRequest`. The server then uses each
-option's default and refuses a refactoring with an option that has none
-(`SPC-0370`).
+declares no `experimental.vlieInputRequest`. The server withholds an
+action whose provider requires the input prompt (such as Java change
+signature), uses each option's default for other actions, and refuses a
+refactoring with an option that has none (`SPC-0370`).
 
 ## Format on save, sync and library documents
 

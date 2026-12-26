@@ -505,14 +505,18 @@ pub fn register(router: &mut Router<ServerState>) {
                         if let Some((diagnostic, _)) = trigger {
                             value["diagnostics"] = json!([diagnostic]);
                         }
+                        // An action that needs an input prompt is withheld from
+                        // editors that cannot prompt or apply edits.
+                        if fixes.requires_input_prompt(db, file, &action.data)
+                            && (!applies_edits || !takes_input)
+                        {
+                            return None;
+                        }
                         // An action that needs answers computes its edit
                         // only once the user gave them, and sends it itself.
                         let asks = !fixes.options(db, file, &action.data).is_empty();
                         if asks {
-                            if !applies_edits
-                                || (!takes_input
-                                    && fixes.requires_input_prompt(db, file, &action.data))
-                            {
+                            if !applies_edits {
                                 return None;
                             }
                             value.as_object_mut()?.remove("data");

@@ -568,4 +568,55 @@ class Calc {
         bad_params_err.to_string().contains("not_a_param"),
         "expected malformed value in error: {bad_params_err}"
     );
+
+    // Unresolved `return_type` and `throws` types name both the option key and type text.
+    let bad_ret_err = compute_fix_with_options(
+        db,
+        file,
+        method_data,
+        &FormatOptions::default(),
+        &[("return_type".to_owned(), "Missing".to_owned())],
+    )
+    .unwrap_err();
+    assert!(
+        bad_ret_err.to_string().contains("return_type")
+            && bad_ret_err.to_string().contains("Missing"),
+        "expected `return_type` and `Missing` in error: {bad_ret_err}"
+    );
+
+    let bad_throws_err = compute_fix_with_options(
+        db,
+        file,
+        method_data,
+        &FormatOptions::default(),
+        &[("throws".to_owned(), "Missing".to_owned())],
+    )
+    .unwrap_err();
+    assert!(
+        bad_throws_err.to_string().contains("throws")
+            && bad_throws_err.to_string().contains("Missing"),
+        "expected `throws` and `Missing` in error: {bad_throws_err}"
+    );
+}
+
+#[test]
+fn provider_does_not_offer_on_java_call_to_kotlin_function() {
+    let src = "\
+class A {
+    int run(K k) { return k.foo(1); }
+}
+// file: K.kt
+open class K {
+    fun foo(a: Int): Int = a
+}";
+    let writer = workspace("A.java", src);
+    let db = writer.test_db().db();
+    let file = writer.source_file(0);
+
+    let call_off = TextSize::try_from(file.content(db).find("foo(1)").unwrap()).unwrap();
+    let offers = ChangeSignature.offer_range(db, file, TextRange::empty(call_off));
+    assert!(
+        offers.is_empty(),
+        "change-signature must not be offered on a Java call to a Kotlin function: {offers:?}"
+    );
 }

@@ -640,9 +640,7 @@ diagnostic carries, with the WorkspaceEdit of TextEdits each fix makes.
 - verification: behavioural
 - tests: [crates/vlie-service/src/fixes/harness.rs,
   crates/vlie-service/src/refactor/signature/tests.rs,
-  crates/vlie-service/src/refactor/signature/tests/rewrites.rs,
-  crates/vlie-lsp/tests/it/session/refactor_options.rs,
-  tests/it/refactor_cli.rs]
+  crates/vlie-service/src/refactor/signature/tests/rewrites.rs]
 
 Applying a CodeAction, of kind `quickfix` or any other, MUST leave the
 edited file with no error-level diagnostic it didn't have before.

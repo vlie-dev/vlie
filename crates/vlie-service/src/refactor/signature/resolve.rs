@@ -33,7 +33,14 @@ pub(super) fn resolve_signature<'db>(
     let (new_name, name_changed) = resolve_name(current, options, release)?;
     let old_is_void = !current.is_constructor && current.return_type.as_deref() == Some("void");
     let old_return_type = resolve_old_return_type(db, &fim, primary, old_is_void);
-    let return_type = resolve_return_type(db, &fim, primary, current, options)?;
+    let return_type =
+        resolve_return_type(db, &fim, primary, current, options).map_err(|err| match err {
+            Refusal::InvalidOption(reason) => Refusal::InvalidOption(format_smolstr!(
+                "`{}`: {reason}",
+                super::options::OPT_RETURN_TYPE
+            )),
+            other => other,
+        })?;
     let access = options.access.filter(|&a| a != current.access);
 
     let old_item_params = existing_item_type_refs(db, primary);
@@ -61,7 +68,14 @@ pub(super) fn resolve_signature<'db>(
         )),
         other => other,
     })?;
-    let (throws, added_checked_exceptions) = resolve_throws(db, &fim, primary, current, options)?;
+    let (throws, added_checked_exceptions) = resolve_throws(db, &fim, primary, current, options)
+        .map_err(|err| match err {
+            Refusal::InvalidOption(reason) => Refusal::InvalidOption(format_smolstr!(
+                "`{}`: {reason}",
+                super::options::OPT_THROWS
+            )),
+            other => other,
+        })?;
 
     if !name_changed
         && return_type.is_none()
@@ -165,7 +179,7 @@ fn resolve_return_type<'db>(
     let (type_ref, _) = parse_java_type(trimmed).ok_or_else(|| {
         Refusal::InvalidOption(format_smolstr!("invalid return type `{trimmed}`"))
     })?;
-    let semantic = resolve_type_in_member(db, fim, primary, &type_ref)?;
+    let semantic = resolve_type_in_member(db, fim, primary, &type_ref, trimmed)?;
     Ok(Some(ResolvedReturn::Type { semantic, type_ref }))
 }
 
@@ -266,7 +280,7 @@ fn resolve_params<'db>(
                     let (tr, _) = parse_java_type(raw).ok_or_else(|| {
                         Refusal::InvalidOption(format_smolstr!("invalid parameter type `{raw}`"))
                     })?;
-                    let sem = resolve_type_in_member(db, fim, primary, &tr)?;
+                    let sem = resolve_type_in_member(db, fim, primary, &tr, raw)?;
                     params_changed = true;
                     param_types_changed = true;
                     (tr, Some(sem), true)
@@ -307,7 +321,7 @@ fn resolve_params<'db>(
                 let (tr, _) = parse_java_type(ty).ok_or_else(|| {
                     Refusal::InvalidOption(format_smolstr!("invalid parameter type `{ty}`"))
                 })?;
-                let sem = resolve_type_in_member(db, fim, primary, &tr)?;
+                let sem = resolve_type_in_member(db, fim, primary, &tr, ty)?;
                 let default = if *is_vararg && default_value.trim().is_empty() {
                     None
                 } else {
@@ -392,7 +406,7 @@ fn resolve_throws<'db>(
         let (tr, _) = parse_java_type(raw).ok_or_else(|| {
             Refusal::InvalidOption(format_smolstr!("invalid exception type `{raw}`"))
         })?;
-        let sem = resolve_type_in_member(db, fim, primary, &tr)?;
+        let sem = resolve_type_in_member(db, fim, primary, &tr, raw)?;
         let already_covered = old_throws
             .iter()
             .any(|&old_ty| checker.is_subtype(sem, old_ty));
@@ -409,10 +423,11 @@ fn resolve_type_in_member<'db>(
     fim: &vlie_resolve::FileImportMap<'db>,
     entry: &FamilyMember<'db>,
     type_ref: &TypeRef,
+    raw: &str,
 ) -> Result<Type<'db>, Refusal> {
     vlie_infer::resolve_member_type_ref(db, fim, entry.owner, entry.member.index, type_ref)
         .ok_or_else(|| {
-            Refusal::InvalidOption(SmolStr::new_static("type does not resolve in scope"))
+            Refusal::InvalidOption(format_smolstr!("type `{raw}` does not resolve in scope"))
         })
 }
 

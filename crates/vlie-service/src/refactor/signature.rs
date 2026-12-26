@@ -128,7 +128,15 @@ impl FixProvider for ChangeSignature {
             return Vec::new();
         };
         let view = symbol_view(db, file);
-        if override_family(db, view, symbol).is_err() {
+        let Ok(family) = override_family(db, view, symbol) else {
+            return Vec::new();
+        };
+        let Some(primary) = primary_member(&family, symbol) else {
+            return Vec::new();
+        };
+        if primary.file.language(db) != Language::Java
+            || read_current_signature(db, primary).is_none()
+        {
             return Vec::new();
         }
         let Some(target) = SymbolId::of(db, &symbol) else {
@@ -233,6 +241,9 @@ pub fn option_specs(
     let Some(primary) = primary_member(&family, target) else {
         return Vec::new();
     };
+    if primary.file.language(db) != Language::Java {
+        return Vec::new();
+    }
     let Some(current) = read_current_signature(db, primary) else {
         return Vec::new();
     };
