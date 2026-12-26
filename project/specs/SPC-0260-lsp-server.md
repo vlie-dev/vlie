@@ -711,6 +711,15 @@ a private scheduler and transport runtime:
   gate as the cause when a gate cancelled its run. A request refused
   before its first run, or refused a rerun because of another change,
   doesn't name one.
+- **Staged read turns (`session/gate.rs`, `REQ-0668`, `REQ-6221`)**.
+  `ServerState::staged_read_turn` is the same turn for one read of a
+  script's staged texts (`SPC-0350`). It suppresses publication and
+  cancels and restarts other work as a gate's turn does, and counts with
+  the gates. The `GateMark` names which kind cancelled, so a
+  `Reruns::NEVER` request and a command that fails name the staged read
+  as the cause. The script reads on its own thread while the writer
+  waits: `SessionEndpoint::lend` hands the writer's staged state to the
+  call and holds the turn until the call has dropped it.
 - Client `$/cancelRequest` drops the request future and answers
   `-32800 RequestCancelled`. A request cancelled while waiting for a
   permit uses no snapshot or analysis thread.

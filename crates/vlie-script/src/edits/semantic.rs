@@ -361,7 +361,11 @@ impl SemanticGate<'_> {
                 before: None,
                 after: Some(text.clone()),
             });
-            staged.push(TemporarySource::Create { path, text });
+            staged.push(TemporarySource::Create {
+                path,
+                text,
+                file: None,
+            });
         }
         Ok(Changes {
             changed,

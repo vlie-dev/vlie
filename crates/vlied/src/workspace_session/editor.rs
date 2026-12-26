@@ -283,16 +283,17 @@ impl Reads {
 /// How a finite call goes on once a write cancels its snapshot.
 #[derive(Default)]
 pub(crate) struct Restarts {
-    after_gate: bool,
+    after_turn: bool,
 }
 
 impl Restarts {
     /// Whether the call that ended with `error` starts again: after every
-    /// change of the workspace, and after one semantic gate. A second gate
-    /// ends it, and `error` names the gate.
+    /// change of the workspace, and after one write turn of a script. A
+    /// second turn ends it, and `error` names the semantic gate or the staged
+    /// read.
     pub(crate) fn allow(&mut self, error: &SessionError) -> bool {
-        if matches!(error, SessionError::Gate) {
-            !std::mem::replace(&mut self.after_gate, true)
+        if matches!(error, SessionError::Gate | SessionError::StagedRead) {
+            !std::mem::replace(&mut self.after_turn, true)
         } else {
             error.can_retry()
         }

@@ -30,8 +30,10 @@ use vlie_starlark::Stability;
 
 use crate::api;
 use crate::error::ScriptError;
-use crate::limits::{CALL_TICKS, Limits, RESNAPSHOT_TICKS};
-use crate::snapshot::{Analysis, Fixes, PackagedScripts, Snapshot, StagedSnapshot};
+use crate::limits::{CALL_TICKS, Limits, RESNAPSHOT_TICKS, STAGED_READ_TICKS};
+use crate::snapshot::{
+    Analysis, Fixes, OverlayError, PackagedScripts, Snapshot, StagedSnapshot, StagedTurns,
+};
 use crate::workspace::Selection;
 
 /// Why a run must end before its script does.
@@ -73,6 +75,8 @@ pub(crate) struct Run {
     /// Per-call staged overlay snapshot built on demand after any `tx` edit.
     /// Dropped with [`Run`]; never published or cached as workspace state.
     staged: Mutex<Option<CachedStaged>>,
+    /// The staging version whose re-snapshot the run has paid for.
+    paid_version: AtomicU64,
     /// The host call currently executing, used when attributing a re-snapshot
     /// tick budget failure.
     current_call: Mutex<&'static str>,
@@ -157,6 +161,7 @@ impl Run {
         Run {
             db: Mutex::new(Some(db)),
             staged: Mutex::new(None),
+            paid_version: AtomicU64::new(0),
             current_call: Mutex::new("workspace"),
             cancellation,
             root,
@@ -274,12 +279,17 @@ impl Run {
         Ok(())
     }
 
-    /// Charges a staged re-snapshot against the tick budget before building it.
-    fn charge_resnapshot(&self, name: &'static str) -> starlark::Result<()> {
+    /// Charges a read of staged state against the tick budget before it, and
+    /// the re-snapshot of a staging version the run reads first.
+    fn charge_staged(&self, name: &'static str) -> starlark::Result<()> {
         if self.is_stopped() {
             return Err(stopped());
         }
-        self.charge_items(RESNAPSHOT_TICKS);
+        let version = self.staged_version();
+        if self.paid_version.swap(version, Ordering::AcqRel) != version {
+            self.charge_items(RESNAPSHOT_TICKS);
+        }
+        self.charge_items(STAGED_READ_TICKS);
         if self.is_over_budget() {
             self.stop(Stop::Ticks(name));
             return Err(stopped());
@@ -326,9 +336,8 @@ impl Run {
     }
 
     /// Ensures `self.staged` holds an up-to-date isolated snapshot for the
-    /// current `staged_version`, charging [`RESNAPSHOT_TICKS`] whenever a new
-    /// snapshot is built.
-    fn ensure_staged(&self, call: &'static str) -> starlark::Result<()> {
+    /// current `staged_version`.
+    fn ensure_staged(&self) -> starlark::Result<()> {
         let version = self.staged_version();
         if version == 0 {
             return Ok(());
@@ -341,7 +350,6 @@ impl Run {
         {
             return Ok(());
         }
-        self.charge_resnapshot(call)?;
         if self.detached {
             self.stop(Stop::NeedsWorkspace);
             return Err(stopped());
@@ -378,16 +386,87 @@ impl Run {
                 *self.staged.lock() = Some(CachedStaged { version, snapshot });
                 Ok(())
             }
-            Err(crate::snapshot::OverlayError::Cancelled) => {
-                self.stop(if self.is_outdated() {
-                    Stop::Changed
-                } else {
-                    Stop::Cancelled
-                });
+            Err(error) => Err(self.refuse_overlay(error)),
+        }
+    }
+
+    /// Ends the run for a staged snapshot or turn that gave no state to read.
+    fn refuse_overlay(&self, error: OverlayError) -> starlark::Error {
+        match error {
+            OverlayError::Changed => self.stop(Stop::Changed),
+            OverlayError::Cancelled => self.stop(if self.is_outdated() {
+                Stop::Changed
+            } else {
+                Stop::Cancelled
+            }),
+            OverlayError::Invalid(message) | OverlayError::Failed(message) => {
+                return refuse(message);
+            }
+        }
+        stopped()
+    }
+
+    /// Runs `query` on the staged state in one write turn of the database that
+    /// owns the workspace. The run gives its snapshot up for the turn and
+    /// reads the one the turn gives back.
+    fn in_turn<R>(
+        &self,
+        turns: &dyn StagedTurns,
+        query: impl FnOnce(&StagedSnapshot) -> R,
+    ) -> starlark::Result<R> {
+        if self.detached {
+            self.stop(Stop::NeedsWorkspace);
+            return Err(stopped());
+        }
+        if self.must_stop() {
+            return Err(stopped());
+        }
+        let changes = self.read_base(|db| crate::edits::preview_changes(self, db))??;
+        let Some(base) = self.db.lock().take() else {
+            return Err(refuse("the workspace is already being read"));
+        };
+        let cancellation = Arc::clone(&self.cancellation);
+        let mut query = Some(query);
+        let mut answer = None;
+        let turn = self.catch_interruption(|| {
+            turns.read(base, &changes, cancellation, &mut |staged| {
+                if let Some(query) = query.take() {
+                    answer = Some(Cancelled::catch(AssertUnwindSafe(|| query(staged))));
+                }
+            })
+        });
+        *self.progress.lock() = Instant::now();
+        let turn = turn.map_err(|reason| {
+            self.stop(reason);
+            stopped()
+        })?;
+        match turn {
+            Ok(mut base) => {
+                base.set_call(Some(Arc::clone(&self.cancellation)));
+                *self.db.lock() = Some(base);
+            }
+            Err(error) => return Err(self.refuse_overlay(error)),
+        }
+        let Some(answer) = answer else {
+            return Err(refuse("the write turn read nothing"));
+        };
+        self.settle_staged(answer)
+    }
+
+    /// The answer of a query on staged state, or why the run ends.
+    fn settle_staged<R>(&self, answer: Result<R, Cancelled>) -> starlark::Result<R> {
+        let answer = answer.map_err(|cancelled| match cancelled {
+            Cancelled::Local => Stop::Cancelled,
+            Cancelled::PropagatedPanic if !self.is_outdated() => Stop::Panicked,
+            _ => Stop::Changed,
+        });
+        match answer {
+            Ok(_) if self.is_stopped() => Err(stopped()),
+            Ok(answer) => Ok(answer),
+            Err(reason) => {
+                self.stop(reason);
                 Err(stopped())
             }
-            Err(crate::snapshot::OverlayError::Invalid(message))
-            | Err(crate::snapshot::OverlayError::Failed(message)) => Err(refuse(message)),
         }
     }
 
@@ -490,7 +569,11 @@ impl Run {
         }
 
         let call = *self.current_call.lock();
-        self.ensure_staged(call)?;
+        self.charge_staged(call)?;
+        if let Some(turns) = self.analysis.staged_turns() {
+            return self.in_turn(turns, query);
+        }
+        self.ensure_staged()?;
         let taken = self.staged.lock().take();
         let Some(cached) = taken else {
             return Err(refuse("the workspace is already being read"));
@@ -505,21 +588,9 @@ impl Run {
         // The staged snapshot is isolated to this run and dropped on unwind or
         // completion, so no half-computed state escapes.
         let answer = Cancelled::catch(AssertUnwindSafe(|| query(&cached.snapshot)));
-        let answer = answer.map_err(|cancelled| match cancelled {
-            Cancelled::Local => Stop::Cancelled,
-            Cancelled::PropagatedPanic if !self.is_outdated() => Stop::Panicked,
-            _ => Stop::Changed,
-        });
         drop(lent);
         *self.progress.lock() = Instant::now();
-        match answer {
-            Ok(_) if self.is_stopped() => Err(stopped()),
-            Ok(answer) => Ok(answer),
-            Err(reason) => {
-                self.stop(reason);
-                Err(stopped())
-            }
-        }
+        self.settle_staged(answer)
     }
 
     pub(crate) fn analysis(&self) -> &dyn Analysis {
@@ -540,32 +611,34 @@ impl Run {
         self.called.lock().take()
     }
 
-    /// The diagnostics of `files`, or with their fixes, on the active snapshot.
-    pub(crate) fn analyze(
+    /// The diagnostics of the files `select` names, or with their fixes. Both
+    /// run in one read of the active snapshot, so a host call takes one write
+    /// turn and is charged once. `select` also gets the files a staged state
+    /// lists for a check, and answers `None` to analyze nothing.
+    pub(crate) fn analyze_selected(
         &self,
-        files: &[FileId],
         fixes: Fixes,
-    ) -> starlark::Result<Vec<serde_json::Value>> {
+        select: impl FnOnce(&VlieDatabase, Option<&[FileId]>) -> Option<Vec<FileId>>,
+    ) -> starlark::Result<Option<Vec<serde_json::Value>>> {
+        let diagnose = |analysis: &dyn Analysis, db: &VlieDatabase, files: &[FileId]| {
+            let answer = analysis.diagnostics(db, files, fixes);
+            answer.unwrap_or_else(|| {
+                // The analysis catches the cancellation of its own threads,
+                // so this one looks for the request or the write behind it.
+                db.unwind_if_revision_cancelled();
+                self.stop(Stop::Changed);
+                Vec::new()
+            })
+        };
         if self.staged_version() == 0 {
             return self.read_base(|db| {
-                let answer = self.analysis.diagnostics(db, files, fixes);
-                answer.unwrap_or_else(|| {
-                    // The analysis catches the cancellation of its own threads,
-                    // so this one looks for the request or the write behind it.
-                    db.unwind_if_revision_cancelled();
-                    self.stop(Stop::Changed);
-                    Vec::new()
-                })
+                select(db, None).map(|files| diagnose(&*self.analysis, db, &files))
             });
         }
         self.with_staged(|staged| {
             let analysis = staged.analysis.as_deref().unwrap_or(&*self.analysis);
-            let answer = analysis.diagnostics(&staged.db, files, fixes);
-            answer.unwrap_or_else(|| {
-                staged.db.unwind_if_revision_cancelled();
-                self.stop(Stop::Changed);
-                Vec::new()
-            })
+            select(&staged.db, Some(&staged.checked))
+                .map(|files| diagnose(analysis, &staged.db, &files))
         })
     }
 
@@ -575,34 +648,23 @@ impl Run {
         &self,
         globs: Option<&GlobSet>,
     ) -> starlark::Result<Vec<serde_json::Value>> {
-        if self.staged_version() == 0 {
-            let ids: Vec<FileId> = self.read_base(|db| {
-                let all = crate::workspace::matching_files(self, db, globs);
-                let ids: Vec<FileId> = all.iter().map(|file| file.file_id(db)).collect();
-                if globs.is_some() {
-                    ids
-                } else {
-                    self.analysis.checked(db, ids)
-                }
-            })?;
-            return self.analyze(&ids, Fixes::Include);
-        }
-        self.with_staged(|staged| {
-            let ids = match globs {
-                Some(globs) => crate::workspace::matching_files(self, &staged.db, Some(globs))
-                    .into_iter()
-                    .map(|file| file.file_id(&staged.db))
-                    .collect(),
-                None => staged.checked.clone(),
-            };
-            let analysis = staged.analysis.as_deref().unwrap_or(&*self.analysis);
-            let answer = analysis.diagnostics(&staged.db, &ids, Fixes::Include);
-            answer.unwrap_or_else(|| {
-                staged.db.unwind_if_revision_cancelled();
-                self.stop(Stop::Changed);
-                Vec::new()
+        let found = self.analyze_selected(Fixes::Include, |db, checked| {
+            if globs.is_none()
+                && let Some(checked) = checked
+            {
+                return Some(checked.to_vec());
+            }
+            let ids: Vec<FileId> = crate::workspace::matching_files(self, db, globs)
+                .iter()
+                .map(|file| file.file_id(db))
+                .collect();
+            Some(if globs.is_some() {
+                ids
+            } else {
+                self.analysis.checked(db, ids)
             })
-        })
+        })?;
+        Ok(found.unwrap_or_default())
     }
 
     /// The diagnostics of proposed source `overlays`, checked in a private
@@ -660,11 +722,11 @@ impl Run {
                 }
                 Ok(found.diagnostics)
             }
-            Err(crate::snapshot::OverlayError::Invalid(message)) => {
+            Err(OverlayError::Invalid(message)) => {
                 self.stop(Stop::InvalidOverlay(message));
                 Err(stopped())
             }
-            Err(crate::snapshot::OverlayError::Cancelled) => {
+            Err(OverlayError::Cancelled) => {
                 self.stop(if self.is_outdated() {
                     Stop::Changed
                 } else {
@@ -672,7 +734,8 @@ impl Run {
                 });
                 Err(stopped())
             }
-            Err(crate::snapshot::OverlayError::Failed(message)) => Err(refuse(message)),
+            Err(OverlayError::Failed(message)) => Err(refuse(message)),
+            Err(error @ OverlayError::Changed) => Err(self.refuse_overlay(error)),
         }
     }
 

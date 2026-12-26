@@ -84,6 +84,16 @@ impl FileValue {
             .find(|file| self.run.shown_path(file.path(db)) == self.path.as_str())
     }
 
+    /// The diagnostics of the file's compilation, found and analyzed in one
+    /// read.
+    fn analyze(&self, fixes: Fixes) -> starlark::Result<Vec<serde_json::Value>> {
+        let found = self.run.analyze_selected(fixes, |db, _| {
+            let file = self.resolve_source(db)?;
+            Some(vec![file.file_id(db)])
+        })?;
+        found.ok_or_else(|| refuse(format!("{} is gone", self.path)))
+    }
+
     /// Reads the file, which the active snapshot holds unless deleted.
     fn read<R>(&self, query: impl FnOnce(&VlieDatabase, SourceFile) -> R) -> starlark::Result<R> {
         self.run
@@ -274,8 +284,7 @@ pub(crate) fn file_methods(builder: &mut MethodsBuilder) {
         eval: &mut Evaluator<'v, '_, '_>,
     ) -> starlark::Result<Value<'v>> {
         this.run.enter("file.diagnostics", eval)?;
-        let id = this.read(|db, file| file.file_id(db))?;
-        let mut found = this.run.analyze(&[id], Fixes::Omit)?;
+        let mut found = this.analyze(Fixes::Omit)?;
         // A check of one file also reports its whole compilation, which is
         // no diagnostic of the file.
         found.retain(|d| d["file"] == this.path.as_str());
@@ -387,8 +396,7 @@ pub(crate) fn file_methods(builder: &mut MethodsBuilder) {
             let values: Vec<Value<'v>> = fixes.iter().map(|fix| json::value(heap, fix)).collect();
             return Ok(heap.alloc(AllocList(values)));
         }
-        let id = this.read(|db, file| file.file_id(db))?;
-        let found = this.run.analyze(&[id], Fixes::Include)?;
+        let found = this.analyze(Fixes::Include)?;
         let fixes = found
             .iter()
             .find(|d| diagnostic::Id::of(d).as_ref() == Some(&wanted))

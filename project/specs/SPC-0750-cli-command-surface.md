@@ -893,6 +893,8 @@ API, their budgets, and the trust a workspace's own scripts need
 | Option                   | Command       | Current behavior                                                                                                            |
 | ------------------------ | ------------- | --------------------------------------------------------------------------------------------------------------------------- |
 | `--arg <NAME=VALUE>`     | `run`         | Give the argument the script declares as `NAME` a value; repeat it for a list. Checked before the script runs (`REQ-0789`). |
+| `--apply`                | `run`         | Apply the admitted, semantically checked transaction atomically. Conflicts with `--base` and `--diff`.                      |
+| `--diff <FILE>`          | `run`         | Publish the complete unified diff of a transform to a file instead of stdout. Conflicts with `--apply`.                     |
 | `--root <DIR>`           | `run`, `eval` | The workspace; the current directory by default. One that isn't a directory exits `2`.                                      |
 | `--no-sync`              | `run`, `eval` | Answer from the last synced model (`REQ-0678`).                                                                             |
 | `--base <REF>`           | `run`, `eval` | Analyze a trusted repository's Git `<REF>` through a read-only overlay without a worktree (`SPC-0140`, `REQ-6223`).         |
@@ -927,16 +929,16 @@ refuses a returned transform edit set with any newly introduced
 error-level diagnostics in touched, created, and dependent files
 (SPC-0350). The gate also checks returned edit sets from `eval`. With
 `--apply`, the host admits only written source and converts the
-validated physical transaction to the shared atomic writer's input. Each
-invocation evaluates the transform against its own workspace snapshot. A
+validated physical transaction to the shared atomic writer's input. A
 successful apply leaves stdout empty. The writer refuses stale disk
 content and unsaved editor buffers, and refuses dirty files unless the
 dirty-file guard is explicitly waived. It applies the whole transaction
 or restores the original files. Confined daemon attachments check the
 diff destination and all written paths against the workspace root.
 Transform flags requiring an edit set fail if the script returns an
-ordinary result. `run` refuses a request for another pass. `eval`
-returns JSON `null` for an edit set without writing it.
+ordinary result, and they cannot be combined with a staging `--mode`.
+`run` refuses a request for another pass. `eval` returns JSON `null` for
+an edit set without writing it.
 
 ### `vlie rename [OPTIONS] <TARGET> <NEW-NAME>`
 

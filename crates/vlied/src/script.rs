@@ -6,6 +6,7 @@
 
 mod analysis;
 pub(crate) mod live;
+pub(crate) mod staged_turns;
 mod transaction;
 
 use std::path::{Path, PathBuf};
@@ -189,7 +190,55 @@ pub(crate) struct Gated<'a> {
     pub(crate) config: vlie_salsa::DiagnosticsConfig,
 }
 
+impl<'a> Gated<'a> {
+    /// The workspace a command session retains.
+    pub(crate) fn of(loaded: &'a mut Loaded) -> Self {
+        Self {
+            db: &mut loaded.db,
+            vfs: &loaded.vfs,
+            layout: &loaded.layout,
+            config: loaded.config,
+        }
+    }
+}
+
+/// Whether `script` stages edits, whose gate reports a diagnostics delta.
+pub(crate) fn is_staging(script: &Script) -> bool {
+    script
+        .evaluation()
+        .is_some_and(|(mode, _)| mode != EvalMode::ReadOnly)
+}
+
 impl CheckSettings {
+    /// Computes the diagnostics the edits `tx` add to and remove from
+    /// `workspace` (REQ-6221). The workspace is as it was afterwards.
+    pub(crate) fn gate_delta(
+        &self,
+        workspace: Gated<'_>,
+        tx: &RefactoringTransaction,
+        (started, limits): (Instant, Limits),
+        cancelled: impl Fn() -> bool + Send + Sync,
+    ) -> Result<DiagnosticsDelta, ScriptError> {
+        let Gated {
+            db,
+            vfs,
+            layout,
+            config,
+        } = workspace;
+        let root = &self.project_root;
+        SemanticGate {
+            root,
+            vfs,
+            layout,
+            config: Some(config),
+            jobs: self.jobs,
+            deadline: Some((started, limits.deadline)),
+        }
+        .check_delta(db, tx, cancelled, |db, vfs, introduced| {
+            render_introduced_diagnostics(db, vfs, root, introduced)
+        })
+    }
+
     /// Admits the edits `tx` of a script that started at `started` and gives
     /// their physical transaction, or refuses them when they add an error to
     /// `workspace` (REQ-0643). The workspace is as it was afterwards.
@@ -215,35 +264,6 @@ impl CheckSettings {
             deadline: Some((started, limits.deadline)),
         }
         .validate_for_write(db, tx, cancelled)
-    }
-
-    /// Computes the semantic diagnostic delta of staged edits `tx` for a
-    /// `verify = "no_new_errors"` evaluation on `workspace` (REQ-6221).
-    /// The workspace is as it was afterwards.
-    pub(crate) fn gate_delta(
-        &self,
-        workspace: Gated<'_>,
-        tx: &RefactoringTransaction,
-        (started, limits): (Instant, Limits),
-        cancelled: impl Fn() -> bool + Send + Sync,
-    ) -> Result<DiagnosticsDelta, ScriptError> {
-        let Gated {
-            db,
-            vfs,
-            layout,
-            config,
-        } = workspace;
-        SemanticGate {
-            root: &self.project_root,
-            vfs,
-            layout,
-            config: Some(config),
-            jobs: self.jobs,
-            deadline: Some((started, limits.deadline)),
-        }
-        .check_delta(db, tx, cancelled, |db, vfs, introduced| {
-            render_introduced_diagnostics(db, vfs, &self.project_root, introduced)
-        })
     }
 }
 
@@ -283,7 +303,7 @@ pub struct ScriptCall<'a> {
 /// cancels the run. Returns any prepared transaction separately so the caller
 /// can run `verify = "no_new_errors"` on an exclusive write turn before
 /// previewing or committing.
-pub(crate) fn run_on_prepared<E>(
+pub(crate) fn run_on<E>(
     settings: &CheckSettings,
     limits: Limits,
     call: ScriptCall<'_>,
@@ -304,6 +324,7 @@ pub(crate) fn run_on_prepared<E>(
             vfs,
             layout,
             config,
+            turns,
         } = revisions()?;
         Ok(Snapshot {
             db,
@@ -315,6 +336,7 @@ pub(crate) fn run_on_prepared<E>(
                 settings: settings.clone(),
                 formats: vlie_project::FormatConfigs::default(),
                 prepared: Arc::clone(&prepared),
+                turns,
             }),
             scripts: Arc::clone(&scripts),
         })
@@ -356,6 +378,7 @@ impl ScriptWorkspace {
                 vfs: Arc::new(loaded.vfs),
                 layout: Arc::new(loaded.layout.clone()),
                 config: loaded.config,
+                turns: None,
             },
             &loaded.project_root,
             &loaded.source_roots,
@@ -455,32 +478,27 @@ impl ScriptWorkspace {
         while attempts < 2 {
             let mut expected = None;
             let mut started = Instant::now();
-            let (mut output, prepared) =
-                match run_on_prepared(&self.check, self.limits, call, &mut || {
-                    // A race at the write turn spends the same one-retry budget
-                    // as a revision change during evaluation.
-                    if attempts == 2 {
-                        return Err(ScriptError::ChangedTwice);
-                    }
-                    attempts += 1;
-                    let revision = self.live.revision();
-                    started = Instant::now();
-                    expected = Some(Arc::clone(&revision.vfs));
-                    Ok(revision)
-                }) {
-                    Ok(result) => result,
-                    Err(error) => {
-                        return RunOutput {
-                            log: String::new(),
-                            result: Err(error),
-                        };
-                    }
-                };
-            if call
-                .script
-                .evaluation()
-                .is_some_and(|(mode, _)| mode != EvalMode::ReadOnly)
-            {
+            let (mut output, prepared) = match run_on(&self.check, self.limits, call, &mut || {
+                // A race at the write turn spends the same one-retry budget
+                // as a revision change during evaluation.
+                if attempts == 2 {
+                    return Err(ScriptError::ChangedTwice);
+                }
+                attempts += 1;
+                let revision = self.live.revision();
+                started = Instant::now();
+                expected = Some(Arc::clone(&revision.vfs));
+                Ok(revision)
+            }) {
+                Ok(result) => result,
+                Err(error) => {
+                    return RunOutput {
+                        log: String::new(),
+                        result: Err(error),
+                    };
+                }
+            };
+            if is_staging(call.script) {
                 finish_staged(&self.check, call.script, &mut output, prepared, |tx| {
                     let Some(expected) = expected.as_ref() else {
                         return Err(ScriptError::Conflict);
@@ -493,10 +511,10 @@ impl ScriptWorkspace {
                                 layout: &self.layout,
                                 config: revision.config,
                             };
-                            self.check
-                                .gate_delta(workspace, tx, (started, self.limits), || {
-                                    cancelled.load(Ordering::Acquire)
-                                })
+                            let budget = (started, self.limits);
+                            self.check.gate_delta(workspace, tx, budget, || {
+                                cancelled.load(Ordering::Acquire)
+                            })
                         })
                         .unwrap_or(Err(ScriptError::Conflict))
                 });

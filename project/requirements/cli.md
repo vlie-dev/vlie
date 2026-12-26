@@ -92,7 +92,9 @@ how long and for whom each result may be cached.
 - tests: [tests/it/check_cli.rs, tests/it/daemon.rs,
   tests/it/lsp_process/overlays.rs, tests/it/daemon/address/mapped.rs,
   tests/it/script_surfaces.rs, crates/vlie-script/tests/it/answers.rs,
-  crates/vlie-script/tests/it/edits.rs, crates/vlied/src/overlay.rs]
+  crates/vlie-script/tests/it/edits.rs, crates/vlied/src/overlay.rs,
+  tests/it/daemon/mcp.rs,
+  crates/vlied/src/workspace_session/script/tests/gate.rs]
 
 An agent MUST be able to obtain, through both the CLI and MCP, the
 diagnostics a source file would produce for caller-supplied text without
@@ -1058,7 +1060,8 @@ JSON object per diagnostic carrying `partial_ast`, `enclosing_scope`,
   crates/vlied/src/workspace_session/script/tests.rs,
   crates/vlied/tests/it/script.rs,
   crates/vlie-workspace/src/write/tests.rs,
-  crates/vlie-workspace/tests/write.rs]
+  crates/vlie-workspace/tests/write.rs, tests/it/daemon/mcp.rs,
+  crates/vlied/src/workspace_session/script/tests/gate.rs]
 
 Vlie MUST provide both direct fast CLI subcommands (including atomic
 batch fix, refactor, and rename) and a single-tool Starlark MCP server

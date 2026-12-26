@@ -52,3 +52,71 @@ fn a_text_is_placed_by_the_files_the_build_compiles() {
         .count();
     assert_eq!(listed, 1);
 }
+
+/// A proposed source outside every root takes the module a text added for
+/// good would take, and the trial leaves no placement behind.
+#[test]
+fn a_temporary_create_outside_the_roots_is_placed_beside_a_built_file() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let outside = dir.path().canonicalize().expect("canonical root");
+    let root = outside.join("project");
+    let model = serde_json::json!({"version": 2, "modules": [{
+        "id": ":app", "path": ".", "dependencies": [],
+        "source_roots": [{"path": "src/main/java", "kind": "source", "language": "java"}]
+    }]});
+    std::fs::create_dir_all(root.join(".vlie")).expect("directory");
+    std::fs::create_dir_all(root.join("src/main/java")).expect("directory");
+    std::fs::write(root.join(".vlie/project.json"), model.to_string()).expect("model");
+    std::fs::write(root.join("src/main/java/A.java"), "class A {}").expect("source");
+    let mut db = vlie_salsa::VlieDatabase::new();
+    let mut vfs = Vfs::new();
+    let layout = bootstrap_workspace(&mut db, &mut vfs, &root).layout;
+    let create = [TemporarySource::Create {
+        path: vlie_common::logical_path(&outside.join("B.java")),
+        text: Arc::from("class B {}"),
+        file: None,
+    }];
+    let placed = |db: &vlie_salsa::VlieDatabase| {
+        db.module_assignments()
+            .expect("modules")
+            .by_file(db)
+            .clone()
+    };
+    let before = placed(&db);
+    let (module, built) = with_temporary_sources(&mut db, &vfs, &layout, &create, |db, _, ids| {
+        let modules = db.module_assignments().expect("modules");
+        let build = db.default_build().expect("a synced build");
+        (
+            modules
+                .module_of(db, ids[0])
+                .map(|module| module.to_string()),
+            build.builds(db, ids[0]),
+        )
+    })
+    .expect("a trial");
+    assert_eq!(module.as_deref(), Some(":app"));
+    assert!(built);
+    assert_eq!(placed(&db), before);
+}
+
+/// A later trial gives a created path the id an earlier one gave it.
+#[test]
+fn a_temporary_create_keeps_the_id_it_is_given() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let root = dir.path().canonicalize().expect("canonical root");
+    std::fs::write(root.join("A.java"), "class A {}").expect("source");
+    let mut db = vlie_salsa::VlieDatabase::new();
+    let mut vfs = Vfs::new();
+    let layout = bootstrap_workspace(&mut db, &mut vfs, &root).layout;
+    let mut given = None;
+    for _ in 0..2 {
+        let create = [TemporarySource::Create {
+            path: vlie_common::logical_path(&root.join("B.java")),
+            text: Arc::from("class B {}"),
+            file: given,
+        }];
+        let id = with_temporary_sources(&mut db, &vfs, &layout, &create, |_, _, ids| ids[0])
+            .expect("a trial");
+        assert_eq!(*given.get_or_insert(id), id);
+    }
+}

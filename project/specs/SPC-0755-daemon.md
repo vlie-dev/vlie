@@ -579,22 +579,23 @@ changed revision causes the command to retry. A script's semantic gate
 cancels the snapshots of the commands beside it without changing the
 revision (`SPC-0350`). A command starts again after one gate. A second
 gate that cancels it ends it with exit `2` and an error that names the
-gate. A gate between two waves cancels nothing, and the command goes on.
-Disk or severity overrides use an independent revision and restore
-editor inputs before the next turn. A check that needs a build
-invocation, a watch, a CST dump, a process-wide instrumentation run, and
-commands requiring a separate process use worker processes. Matching
-`run` and `eval` calls first explore the script on the interactive lane.
-A script that needs a semantic workspace acquires a batch permit and
-loads its own workspace before evaluation. The host consumes a
-transform's validated physical transaction within that workspace's write
-turn, publishing the diff or applying the edits with the shared atomic
-writer as `vlie run` requests (`SPC-0750`, `SPC-0350`). A relative diff
-destination belongs to the caller's directory. Scripts that need
-automatic external build synchronization use the worker process path. A
-launch mismatch also uses a worker with the client's engine,
-environment, directory and umask (`REQ-0768`). Resource limits and
-scheduling priority are the daemon's.
+gate. A script's read of its staged edits takes a turn of the same kind,
+and the error then names the staged read. A gate between two waves
+cancels nothing, and the command goes on. Disk or severity overrides use
+an independent revision and restore editor inputs before the next turn.
+A check that needs a build invocation, a watch, a CST dump, a
+process-wide instrumentation run, and commands requiring a separate
+process use worker processes. Matching `run` and `eval` calls first
+explore the script on the interactive lane. A script that needs a
+semantic workspace acquires a batch permit and loads its own workspace
+before evaluation. The host consumes a transform's validated physical
+transaction within that workspace's write turn, publishing the diff or
+applying the edits with the shared atomic writer as `vlie run` requests
+(`SPC-0750`, `SPC-0350`). A relative diff destination belongs to the
+caller's directory. Scripts that need automatic external build
+synchronization use the worker process path. A launch mismatch also uses
+a worker with the client's engine, environment, directory and umask
+(`REQ-0768`). Resource limits and scheduling priority are the daemon's.
 
 A command-only session reuses valid Salsa inputs and memos until it is
 hibernated or evicted, an editor attaches, or the daemon ends. Editor
@@ -808,19 +809,21 @@ call resolves its root's slot anew and reads one of these states:
   new revision, which later edits don't cancel. A staging run (`dry_run`
   or `commit`) ends with status `conflict`. A query of the run that
   waited for another thread's query, which the edit cancelled, counts as
-  cancelled by the edit too. The semantic gate of a returned transform
-  edit set then takes one turn of the workspace writer, or runs on the
-  copy the script read (`SPC-0350`). A change of the workspace before
-  that turn restarts the script on a copy as well, and a script that
-  another script's gate cancels restarts the same way.
+  cancelled by the edit too. Each read of staged edits, and the semantic
+  gate of an edit set, takes one turn of the workspace writer, or runs
+  on the copy the script read (`SPC-0350`). A change of the workspace
+  before that turn restarts a transform on a copy as well, and ends a
+  staging run with `conflict`. A script that another script's turn
+  cancels starts again on a copy, a staging run too.
 - **The retained command session**, when no editor serves the root. The
   call takes the root's admission lock, brings the session up to date
   with the disk as a check does, and holds it until the script ends, so
   sessions and commands on one root take turns and share one warm
   database (`REQ-0760`). The script reads the state the call began with,
   and the next call sees what changed on disk meanwhile (`REQ-0766`).
-  The semantic gate of a transform's edits runs on the session before
-  the call gives it up, and leaves it warm with the texts it had.
+  Reads of staged edits and the semantic gate run on the session's
+  database before the call gives it up, and leave it warm with the texts
+  it had.
 - **A state loaded apart**, when the editor's workspace can't serve the
   call: it is still indexing, its indexing failed, its configuration or
   trust decision differs, or it has other folders, whose files the

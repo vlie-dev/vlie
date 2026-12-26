@@ -455,7 +455,9 @@ where
         };
         match with_reruns(first, version, reruns, permit, Some(resume), fresh).await {
             // Any other run goes on after a gate, so a later change ended it.
-            Err(Run::Cancelled) if reruns == Reruns::NEVER && resume.is_gated() => Err(Run::Gated),
+            Err(Run::Cancelled) if reruns == Reruns::NEVER => {
+                Err(resume.turn_cause().map_or(Run::Cancelled, Run::Gated))
+            }
             ended => ended,
         }
     }

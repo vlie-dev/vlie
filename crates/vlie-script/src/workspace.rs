@@ -351,12 +351,12 @@ pub(crate) fn workspace_methods(builder: &mut MethodsBuilder) {
             let page = Page::new(found, total, limit);
             return Ok(page.alloc(run, heap, |d| heap.alloc(DiagnosticValue::new_complete(d))));
         }
-        let ids: Vec<_> = run.read(|db| {
+        let found = run.analyze_selected(Fixes::Omit, |db, _| {
             let found = self::files(run, db, &globs);
             let ids = found.iter().map(|file| file.file_id(db)).collect();
-            run.analysis().checked(db, ids)
+            Some(run.analysis().checked(db, ids))
         })?;
-        let found = run.analyze(&ids, Fixes::Omit)?;
+        let found = found.unwrap_or_default();
         let total = found.len();
         let heap = eval.heap();
         let page = Page::new(found, total, limit);

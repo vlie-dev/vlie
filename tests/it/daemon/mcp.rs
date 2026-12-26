@@ -9,7 +9,7 @@ use std::process::{Child, Command, Stdio};
 use std::thread::JoinHandle;
 
 use serde_json::{Value, json};
-use vlie_testsuite::McpClient;
+use vlie_testsuite::{LspClient, McpClient, file_uri};
 
 use super::parity::write_build;
 use super::process::{children, descendants, interrupt, interruptible};
@@ -393,4 +393,140 @@ fn a_cancelled_call_ends_its_build() {
     let files = json!({"script":"workspace.files().total", "no_sync":true});
     assert_eq!(text(&agent.eval(&files)), "2\n");
     agent.finish();
+}
+
+/// What `vlie mcp` answers for `script` in a dry run that checks `verify`.
+fn dry_run(command: Command, root: &Path, script: &str, verify: &str) -> Value {
+    let mut agent = McpClient::start(command, root);
+    let answer = agent.eval(&json!({
+        "script": script,
+        "mode": "dry_run",
+        "verify": verify,
+        "no_sync": true,
+    }));
+    agent.finish();
+    assert_eq!(answer["isError"], false, "{answer}");
+    answer["structuredContent"].clone()
+}
+
+/// REQ-0668, REQ-6221: through `vlied`, a script that stages an import fix
+/// sees its diagnostic gone from `tx.check`, while the file on disk and the
+/// attached editor's published diagnostics stay as they were. The same script
+/// gives the same bytes without an editor and without a daemon.
+#[test]
+fn a_staged_read_takes_the_write_turn_and_leaks_nothing() {
+    let home = Home::new();
+    let project = crate::smoke::import_fix_project("");
+    let root = project.path().canonicalize().unwrap();
+    let file = root.join("A.java");
+    let saved = std::fs::read_to_string(&file).unwrap();
+    std::fs::write(
+        root.join("p/Other.java"),
+        "package p;\npublic class Other {}\n",
+    )
+    .unwrap();
+    let kotlin = "class Uses {\n    val other: Other? = null\n}\n";
+    std::fs::write(root.join("Uses.kt"), kotlin).unwrap();
+    let script = concat!(
+        "def errors(page):\n",
+        "    return sorted([d.file + ':' + d.code for d in page.items if d.severity == 'error'])\n",
+        "before = errors(ws.diagnostics())\n",
+        "tx.apply_fix('add-import:p.Single')\n",
+        "tx.insert('Uses.kt', 0, 'import p.Other\\n')\n",
+        "{'before': before, 'checked': errors(tx.check()), ",
+        "'named': errors(tx.check(['A.java'])), ",
+        "'types': [d.name for d in ws.file('A.java').declarations()]}\n",
+    );
+
+    let mut editor = LspClient::start(home.vlie());
+    editor.initialize(&root, &json!(std::process::id()));
+    let uri = file_uri(&file);
+    editor.send(
+        &json!({"jsonrpc": "2.0", "method": "textDocument/didOpen", "params": {
+        "textDocument": {"uri": uri, "languageId": "java", "version": 1, "text": saved}}}),
+    );
+    let published = |message: &Value| {
+        message["method"] == "textDocument/publishDiagnostics" && message["params"]["uri"] == uri
+    };
+    let unresolved = |message: &Value| {
+        message["params"]["diagnostics"]
+            .as_array()
+            .is_some_and(|diagnostics| !diagnostics.is_empty())
+    };
+    // The two arrive in either order.
+    let (mut reported, mut collected) = (false, false);
+    editor.receive_until(|message| {
+        reported |= published(message) && unresolved(message);
+        collected |= message["method"] == "$/logTrace"
+            && message["params"]["message"] == "usage collection finished";
+        reported && collected
+    });
+
+    let through_editor = dry_run(home.vlie(), &root, script, "no_new_errors");
+    assert!(
+        home.log().contains("a script reads the editor's workspace"),
+        "{}",
+        home.log()
+    );
+    assert_eq!(through_editor["result"]["checked"], json!([]));
+    assert_eq!(through_editor["result"]["named"], json!([]));
+    assert_eq!(through_editor["result"]["types"], json!(["A", "s"]));
+    let before = through_editor["result"]["before"].as_array().unwrap();
+    assert_eq!(before.len(), 2, "{through_editor}");
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), saved);
+
+    // Whatever the server published up to this answer still has the error.
+    editor.send(
+        &json!({"jsonrpc": "2.0", "id": 900, "method": "textDocument/documentSymbol",
+        "params": {"textDocument": {"uri": uri}}}),
+    );
+    editor.receive_until(|message| {
+        if published(message) {
+            assert!(unresolved(message), "{message}");
+        }
+        message["id"] == 900 && message.get("method").is_none()
+    });
+    drop(editor);
+
+    let alone = Home::new();
+    let through_session = dry_run(alone.vlie(), &root, script, "no_new_errors");
+    assert_eq!(runs_on(&alone, "cold"), 1, "{}", alone.log());
+    let mut in_process = crate::script_cli::vlie(alone.runtime().path());
+    in_process.env("VLIE_NO_DAEMON", "1");
+    let without_daemon = dry_run(in_process, &root, script, "no_new_errors");
+    assert_eq!(through_editor, without_daemon);
+    assert_eq!(through_session, without_daemon);
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), saved);
+}
+
+/// REQ-0668: a result that shows a staged declaration, or staged diagnostics
+/// with their fixes, is read from the staged state through `vlied` as it is
+/// without a daemon.
+#[test]
+fn a_returned_staged_value_is_the_same_with_and_without_a_daemon() {
+    let home = Home::new();
+    let project = crate::smoke::import_fix_project("");
+    let root = project.path().canonicalize().unwrap();
+    let script = concat!(
+        "tx.create_file('New.java', 'class New { Single s; }')\n",
+        "{'declaration': ws.find('New').items[0], ",
+        "'workspace': ws.diagnostics(['New.java']).items, ",
+        "'file': ws.file('New.java').diagnostics()}\n",
+    );
+    let through_daemon = dry_run(home.vlie(), &root, script, "parse_ok");
+    assert_eq!(runs_on(&home, "cold"), 1, "{}", home.log());
+    let mut in_process = crate::script_cli::vlie(home.runtime().path());
+    in_process.env("VLIE_NO_DAEMON", "1");
+    let alone = dry_run(in_process, &root, script, "parse_ok");
+    assert_eq!(through_daemon, alone);
+    let result = &alone["result"];
+    assert_eq!(result["declaration"]["name"], "New", "{alone}");
+    assert_eq!(
+        result["declaration"]["location"]["path"], "New.java",
+        "{alone}"
+    );
+    for list in ["workspace", "file"] {
+        assert_eq!(result[list][0]["file"], "New.java", "{alone}");
+    }
+    assert_ne!(alone["diagnostics"][0]["fixes"], json!([]), "{alone}");
 }
