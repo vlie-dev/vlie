@@ -2,7 +2,7 @@
 id: SPC-0815
 artifact: spec
 status: live
-revised: 2026-12-20
+revised: 2026-12-26
 states:
   [
     REQ-7071,
@@ -110,7 +110,7 @@ cargo xtask oracle --javac-examples tests/.cache/java/test/langtools/tools/javac
 flowchart LR
  Inputs["Inputs (files, testData, synced project, or javac examples)"] --> Stage["Stage project / plan compilations"]
  Stage --> Compiler["Reference compiler (javac / kotlinc)"]
- Stage --> Vlie["vlie check --format json --min-severity warning"]
+ Stage --> Vlie["vlie check --format json --min-severity warning --limit 0"]
  Compiler --> Parse["Parse errors and warnings (1-based line/col)"]
  Vlie --> Parse
  Descriptors["vlie_common::DiagnosticKind::ALL"] --> KeyMap["Runtime KeyMap (bare, fragment, kind)"]

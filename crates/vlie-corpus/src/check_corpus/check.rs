@@ -56,7 +56,7 @@ pub(super) fn build_vlie_binary(profile: &str) -> Result<PathBuf> {
     Ok(Path::new("target").join(profile).join("vlie"))
 }
 
-/// Runs `<binary> check --format json <dir>`, returning its exit code and
+/// Runs `<binary> check --no-sync --format json --limit 0 <dir>`, returning its exit code and
 /// every **error**-severity diagnostic, with `file` relativized to `dir` (so
 /// baselines are portable across machines/CI runners, which see different
 /// absolute download paths).
@@ -81,8 +81,9 @@ struct CheckRun {
 /// The arguments every corpus `vlie check` starts with. `--no-sync` answers
 /// from the model the serial preparation left: the checks run several at
 /// once, so none may start a build or stop at a trust refusal (REQ-3751).
-fn check_arguments() -> [&'static str; 4] {
-    ["check", "--no-sync", "--format", "json"]
+/// `--limit 0` lists every diagnostic, because each one is compared.
+fn check_arguments() -> [&'static str; 6] {
+    ["check", "--no-sync", "--format", "json", "--limit", "0"]
 }
 
 fn run_vlie_check(binary: &Path, dir: &Path, workers: usize) -> Result<CheckRun> {
@@ -720,6 +721,7 @@ exit 1
         let arguments = check_arguments();
         assert_eq!(arguments[0], "check");
         assert!(arguments.contains(&"--no-sync"), "{arguments:?}");
+        assert!(arguments.ends_with(&["--limit", "0"]), "{arguments:?}");
     }
 
     /// GNU `time` reports the signal that killed its child, which then reads

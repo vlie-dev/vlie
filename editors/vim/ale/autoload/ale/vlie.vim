@@ -101,10 +101,15 @@ endfunction
 
 function! ale#vlie#CheckCommand(buffer) abort
     let l:root = ale#vlie#FindProjectRoot(a:buffer)
+    let l:options = ale#Var(a:buffer, 'vlie_check_options')
+    " The handler filters the project's diagnostics down to the buffer's, so a
+    " limited list could hide them all. `vlie` rejects a repeated `--limit`.
+    let l:limit = l:options =~# '\(^\|\s\)--limit\>' ? '' : ' --limit 0'
 
     return ale#command#CdString(l:root)
     \   . '%e check --format json --quiet'
-    \   . ale#Pad(ale#Var(a:buffer, 'vlie_check_options'))
+    \   . l:limit
+    \   . ale#Pad(l:options)
     \   . ' ' . ale#Escape(l:root)
 endfunction
 
@@ -176,6 +181,13 @@ function! ale#vlie#Handle(buffer, lines) abort
 
         if type(l:record) is v:t_dict && has_key(l:record, 'skipped_extensions')
             call add(l:notices, l:record.message)
+            continue
+        endif
+
+        " A `--limit` in the options leaves diagnostics out, which `vlie`
+        " says even with `--quiet`.
+        if l:line =~# '^vlie: \d\+ more diagnostics\? in .* not shown'
+            call add(l:notices, trim(l:line))
             continue
         endif
 

@@ -2,7 +2,7 @@
 id: SPC-0886
 artifact: spec
 status: live
-revised: 2026-12-25
+revised: 2026-12-26
 states: [REQ-8830, REQ-9967]
 ---
 
@@ -104,14 +104,16 @@ for `java` and `kotlin`. The selection is read as ALE reads it: a
 buffer-local `b:ale_linters` List, else its Dictionary, else
 `g:ale_linters`, per dot-separated filetype.
 
-- **`vlie`** runs `vlie check --format json --quiet` on the project root
-  when ALE lints a saved file. It keeps the records of the current
-  buffer and turns zero-based UTF-16 ranges into one-based lines and
-  byte columns. The JSON skipped-extension notice becomes a warning at
-  line 1, and its matching stderr warning is ignored to avoid
-  duplication. Other non-record output, with no diagnostic for the
-  buffer, becomes one error at line 1. When `vlie_lsp` is selected for
-  the filetype, this linter does not run.
+- **`vlie`** runs `vlie check --format json --quiet --limit 0` on the
+  project root when ALE lints a saved file. A `--limit` in
+  `g:ale_vlie_check_options` replaces `--limit 0`, and the line that
+  counts what it left out becomes a warning at line 1. The linter keeps
+  the records of the current buffer and turns zero-based UTF-16 ranges
+  into one-based lines and byte columns. The JSON skipped-extension
+  notice becomes a warning at line 1, and its matching stderr warning is
+  ignored to avoid duplication. Other non-record output, with no
+  diagnostic for the buffer, becomes one error at line 1. When
+  `vlie_lsp` is selected for the filetype, this linter does not run.
 - **`vlie_lsp`** runs `vlie lsp` over stdio, only when selected.
   `g:ale_vlie_settings` supplies the `vlie` settings section, limited to
   the server's schema keys, and `g:ale_vlie_telemetry` the telemetry

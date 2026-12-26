@@ -24,6 +24,7 @@ use rustc_hash::FxHashMap;
 use serde::Serialize;
 use vlie_project::{ClasspathItem, CompilationConfig, FailedBuild, ModuleConfig, ProjectConfig};
 
+use super::check_command;
 use super::keymap::KeyMap;
 use super::parse::{ToolDiagnostic, parse_javac_line, parse_vlie_line};
 use super::report::{self, Report};
@@ -1214,8 +1215,7 @@ fn run_vlie(
     setting: Setting,
     scratch: &Path,
 ) -> Result<Vec<ToolDiagnostic>> {
-    let mut command = Command::new(vlie);
-    command.args(["check", "--format", "json", "--min-severity", "warning"]);
+    let mut command = check_command(vlie);
     if setting == Setting::All {
         let config = scratch.join("all-lints.vlie.toml");
         fs::write(&config, super::all_lints_toml())?;

@@ -490,7 +490,7 @@ fn json_diagnostic(file: &str, source: &str, code: &str) -> serde_json::Value {
 
 /// A project with the `Single` type in `p` and `A.java`, whose unresolved
 /// `Single` offers an import fix, with `vlie_toml` as the `.vlie.toml`.
-fn import_fix_project(vlie_toml: &str) -> tempfile::TempDir {
+pub(crate) fn import_fix_project(vlie_toml: &str) -> tempfile::TempDir {
     let tmp = tempfile::TempDir::new().unwrap();
     let root = tmp.path();
     std::fs::create_dir_all(root.join("p")).unwrap();
@@ -1675,9 +1675,11 @@ fn check_watch_exits_2_when_output_path_is_unwritable() {
 
 /// A running `vlie check --watch --format json`, killed on drop, with the
 /// diagnostics it prints delivered one JSON value per line.
-struct Watch {
+pub(crate) struct Watch {
     child: std::process::Child,
     diagnostics: std::sync::mpsc::Receiver<serde_json::Value>,
+    /// Every line of stderr after the ones `start` consumed.
+    stderr: std::sync::mpsc::Receiver<String>,
 }
 
 impl Drop for Watch {
@@ -1690,14 +1692,26 @@ impl Drop for Watch {
 impl Watch {
     /// Starts the watch over `root` and returns once it announces readiness,
     /// which follows the initial report; fails if that takes over 60 seconds.
-    fn start(root: &std::path::Path, args: &[&str]) -> Self {
+    pub(crate) fn start(root: &std::path::Path, args: &[&str]) -> Self {
+        let watch = Self::spawn(root, &[&["--format", "json"], args].concat());
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        while !watch
+            .stderr_line(deadline.saturating_duration_since(std::time::Instant::now()))
+            .expect("vlie check --watch did not announce readiness on stderr")
+            .contains("Watching for changes")
+        {}
+        watch
+    }
+
+    /// Starts the watch over `root` with `args`, which name the format, and
+    /// returns at once.
+    pub(crate) fn spawn(root: &std::path::Path, args: &[&str]) -> Self {
         use std::io::{BufRead, BufReader};
         use std::process::Stdio;
         use std::sync::mpsc;
-        use std::time::Duration;
 
         let mut child = crate::vlie_command()
-            .args(["check", "--watch", "--format", "json"])
+            .args(["check", "--watch"])
             .args(args)
             .arg(root)
             .env("VLIE_STORE", "0")
@@ -1707,12 +1721,10 @@ impl Watch {
             .expect("failed to spawn vlie check --watch");
         let stdout = child.stdout.take().expect("piped stdout");
         let stderr = child.stderr.take().expect("piped stderr");
-        let (ready_tx, ready_rx) = mpsc::sync_channel::<()>(1);
+        let (line_tx, lines) = mpsc::channel();
         std::thread::spawn(move || {
             for line in BufReader::new(stderr).lines().map_while(Result::ok) {
-                if line.contains("Watching for changes") {
-                    let _ = ready_tx.try_send(());
-                }
+                let _ = line_tx.send(line);
             }
         });
         let (tx, diagnostics) = mpsc::channel();
@@ -1723,16 +1735,21 @@ impl Watch {
                 }
             }
         });
-        let watch = Self { child, diagnostics };
-        ready_rx
-            .recv_timeout(Duration::from_secs(60))
-            .expect("vlie check --watch did not announce readiness on stderr");
-        watch
+        Self {
+            child,
+            diagnostics,
+            stderr: lines,
+        }
+    }
+
+    /// The next line of stderr, if one arrives within `timeout`.
+    pub(crate) fn stderr_line(&self, timeout: std::time::Duration) -> Option<String> {
+        self.stderr.recv_timeout(timeout).ok()
     }
 
     /// The diagnostics printed until half a second passes with none more,
     /// which lets the reader thread deliver what was written.
-    fn drain(&self) -> Vec<serde_json::Value> {
+    pub(crate) fn drain(&self) -> Vec<serde_json::Value> {
         std::iter::from_fn(|| {
             self.diagnostics
                 .recv_timeout(std::time::Duration::from_millis(500))
@@ -1742,7 +1759,7 @@ impl Watch {
     }
 
     /// Waits up to 20 seconds for a diagnostic and returns it.
-    fn next(&self) -> Option<serde_json::Value> {
+    pub(crate) fn next(&self) -> Option<serde_json::Value> {
         self.diagnostics
             .recv_timeout(std::time::Duration::from_secs(20))
             .ok()

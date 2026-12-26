@@ -89,6 +89,7 @@ fn dump_cst_rejects_missing_file_and_conflicting_flags() {
             "--min-severity",
             "error",
         ],
+        &["check", "--dump-cst", "--file", "A.java", "--limit", "1"],
     ] {
         let output = crate::vlie_command()
             .args(args)

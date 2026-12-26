@@ -32,7 +32,7 @@ use walkdir::WalkDir;
 
 use super::keymap::KeyMap;
 use super::parse::{ToolDiagnostic, parse_kotlinc_line, parse_vlie_line};
-use super::{KotlinStdlib, all_lints_toml, kotlin_stdlib, report, tool_version};
+use super::{KotlinStdlib, all_lints_toml, check_command, kotlin_stdlib, report, tool_version};
 
 /// Which subset of Kotlin compiler `testData` tests `--kotlin-testdata` runs.
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Hash, ValueEnum)]
@@ -506,8 +506,7 @@ fn run_kotlinc_test(test: &StagedTest) -> Result<Vec<ToolDiagnostic>> {
 }
 
 fn run_vlie_test(vlie: &Path, test: &StagedTest, stdlib_jar: &Path) -> Result<Vec<ToolDiagnostic>> {
-    let output = Command::new(vlie)
-        .args(["check", "--format", "json", "--min-severity", "warning"])
+    let output = check_command(vlie)
         .args(["--jobs", "1"])
         .arg("--config")
         .arg(test.project_dir.join(".vlie.toml"))
@@ -561,6 +560,41 @@ mod tests {
             jar: dir.join("kotlin-stdlib.jar"),
             version: "2.4.20".to_string(),
         }
+    }
+
+    /// A diagnostic cut from `vlie check`'s list would read as compiler-only,
+    /// so the run asks for the whole list: the stand-in `vlie` reports its
+    /// finding only then.
+    #[cfg(unix)]
+    #[test]
+    fn a_kotlin_test_run_asks_vlie_for_every_diagnostic() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("a.kt");
+        let vlie = dir.path().join("vlie");
+        fs::write(
+            &vlie,
+            r#"#!/bin/sh
+case "$*" in *"--limit 0"*) ;; *) exit 0 ;; esac
+echo '{"file":"a.kt","severity":"error","code":"K08001","range":{"start":{"line":0,"character":0},"end":{"line":0,"character":1}}}'
+"#,
+        )
+        .unwrap();
+        fs::set_permissions(&vlie, fs::Permissions::from_mode(0o755)).unwrap();
+        let test = StagedTest {
+            project_dir: dir.path().to_path_buf(),
+            bundle: parse_kotlin_testdata("fun f() {}\n", "a.kt"),
+            modules: vec![StagedModule {
+                name: "main".to_string(),
+                deps: Vec::new(),
+                root: dir.path().to_path_buf(),
+                files: vec![("a.kt".to_string(), file, Language::Kotlin)],
+            }],
+        };
+
+        let found = run_vlie_test(&vlie, &test, &dir.path().join("stdlib.jar")).unwrap();
+        assert_eq!(found.len(), 1);
     }
 
     #[test]

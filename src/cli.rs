@@ -179,6 +179,11 @@ pub enum Commands {
         #[arg(long, value_enum)]
         min_severity: Option<SeverityFloor>,
 
+        /// Print at most N diagnostics, the most severe first to be kept; 0
+        /// prints all. Defaults to 50, and to all for sarif, github and gitlab.
+        #[arg(long, value_name = "N")]
+        limit: Option<usize>,
+
         /// Exit 1 when a reported diagnostic is at least this severe.
         /// Not valid with `--watch`, which never exits on a threshold.
         #[arg(long, value_enum, default_value = "error", conflicts_with = "watch")]
@@ -188,7 +193,7 @@ pub enum Commands {
         #[arg(
             long,
             requires = "file",
-            conflicts_with_all = ["watch", "min_severity", "fail_on", "output"]
+            conflicts_with_all = ["watch", "min_severity", "limit", "fail_on", "output"]
         )]
         dump_cst: bool,
 

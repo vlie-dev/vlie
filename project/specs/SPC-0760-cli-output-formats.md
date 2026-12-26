@@ -39,10 +39,10 @@ states:
 
 ## Status
 
-| Field          | Value                                                                                                                                                                                                                                                                                                                                                                                                           |
-| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| State          | **Live** — `text`, `compact`, `json`, `sarif`, `agent`, `github`, and `gitlab` are implemented and wired to `--format` / `-f`.                                                                                                                                                                                                                                                                                  |
-| Owning modules | Root `vlie` package: `src/cli.rs` (`OutputFormat`). `crates/vlied`: `crates/vlied/src/output.rs` (`render`, `format_text`, `format_compact`, `format_json`, `format_sarif`, `format_github`, `format_gitlab`), `crates/vlied/src/agent.rs` (`format_agent`), `crates/vlied/src/lib.rs` (`FileDiagnostic`, `merge_views`, `relativize`, `compilation_reports_with_class_files`), and `crates/vlied/src/main.rs`. |
+| Field          | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| State          | **Live** — `text`, `compact`, `json`, `sarif`, `agent`, `github`, and `gitlab` are implemented and wired to `--format` / `-f`.                                                                                                                                                                                                                                                                                                                                                         |
+| Owning modules | Root `vlie` package: `src/cli.rs` (`OutputFormat`). `crates/vlied`: `crates/vlied/src/output/limit.rs` (`result_limit`, `cut`, `Omitted`), `crates/vlied/src/output.rs` (`render`, `format_text`, `format_compact`, `format_json`, `format_sarif`, `format_github`, `format_gitlab`), `crates/vlied/src/agent.rs` (`format_agent`), `crates/vlied/src/lib.rs` (`FileDiagnostic`, `merge_views`, `relativize`, `compilation_reports_with_class_files`), and `crates/vlied/src/main.rs`. |
 
 ## Scope
 
@@ -187,6 +187,39 @@ dispatched by `vlied::output::render` (`crates/vlied/src/output.rs`) on
   their diagnostic schemas stable across minor versions, guarded by
   exact field-key snapshot tests in `crates/vlied/src/output/tests.rs`
   and `crates/vlied/src/agent/tests.rs`.
+
+### Result limit
+
+`vlie check --limit <N>` bounds how many diagnostics a report lists, in
+single-pass and `--watch` runs, on stdout and in `--output` alike
+(`REQ-0727`). `0` lifts the limit. Without the flag the default depends
+on the format:
+
+| Format                             | Default |
+| ---------------------------------- | ------- |
+| `text`, `compact`, `json`, `agent` | `50`    |
+| `sarif`, `github`, `gitlab`        | none    |
+
+The code-scanning formats are whole unless `--limit` is passed, because
+a code-scanning system closes each alert an upload leaves out.
+
+The selection is `vlied::output::limit::cut`, a pure function over the
+reported list that runs before the formatter:
+
+- It keeps the most severe diagnostics: `error`, then `warning`,
+  `information` and `hint`. Equal severities are taken in report order,
+  by `(file, line, col, code)` and then end of range, message and module
+  (`REQ-0728`, `REQ-3216`). The kept diagnostics print in report order.
+- `--min-severity` filters before the limit cuts. The exit code and the
+  `N diagnostic(s) found.` line count every diagnostic that passes the
+  filter, listed or not (`REQ-0670`).
+- A kept diagnostic is unchanged, its JSON `fixes` included. SARIF rules
+  cover the listed results.
+- When the limit cuts, one line goes to stderr, `--quiet` included
+  (`REQ-0730`):
+  `vlie: 350 more diagnostics in 28 files not shown; pass --limit 0 or narrow the paths`,
+  with `diagnostic` and `file` in the singular for a count of one. A
+  watch writes it for each report it cuts.
 
 ### `text` (default)
 

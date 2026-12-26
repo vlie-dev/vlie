@@ -113,7 +113,18 @@ function! s:Units() abort
     " The root is the project directory, a path with a space in it.
     call s:Equal(g:vlie_fixture, ale#vlie#FindProjectRoot(l:buffer), 'the project root is the .vlie.toml directory')
     let l:command = ale#vlie#CheckCommand(l:buffer)
-    call s:Check(l:command =~# '%e check --format json --quiet ', 'the command runs vlie check as JSON', l:command)
+    call s:Check(l:command =~# '%e check --format json --quiet --limit 0 ', 'the command runs vlie check as JSON, unlimited', l:command)
+    let g:ale_vlie_check_options = '--limit=5'
+    let l:limited = ale#vlie#CheckCommand(l:buffer)
+    call s:Check(l:limited =~# '--quiet --limit=5 ' && l:limited !~# '--limit 0', 'a --limit option replaces the default', l:limited)
+    let g:ale_vlie_check_options = ''
+
+    let l:omitted = 'vlie: 3 more diagnostics in 2 files not shown; pass --limit 0 or narrow the paths'
+    call s:Equal(
+    \   [{'lnum': 1, 'col': 1, 'type': 'W', 'text': l:omitted}],
+    \   ale#vlie#Handle(l:buffer, [json_encode(l:other), l:omitted]),
+    \   'the omission line is a warning, not an error'
+    \)
     call s:Check(l:command =~# 'my\\\? project' || l:command =~# "my project", 'the command quotes the root', l:command)
 
     " The two modes exclude each other.

@@ -43,8 +43,8 @@ use vlie_project::sync::{
 };
 use walkdir::WalkDir;
 
-use super::KeyMap;
 use super::parse::{ToolDiagnostic, parse_vlie_line};
+use super::{KeyMap, check_command};
 
 /// The subdirectories javac's example driver gives a role beyond holding a
 /// package, at any depth of the example.
@@ -930,8 +930,7 @@ fn compare_example(example: &Example, tools: &Tools<'_>, work: &Path) -> Result<
         .with_context(|| format!("running {}", tools.java.display()))?;
     let (compiler, parsed) = parse_helper(&String::from_utf8_lossy(&output.stdout), &staged_files);
 
-    let output = Command::new(tools.vlie)
-        .args(["check", "--format", "json", "--min-severity", "warning"])
+    let output = check_command(tools.vlie)
         .args(["--jobs", "1", "--config"])
         .arg(project.join(".vlie.toml"))
         .arg(&project)

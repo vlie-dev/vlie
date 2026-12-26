@@ -2,7 +2,7 @@
 id: SPC-0820
 artifact: spec
 status: live
-revised: 2026-12-25
+revised: 2026-12-26
 states:
   [
     REQ-0312,
@@ -82,12 +82,12 @@ require.
 
 The harness builds (or receives) the real `vlie` CLI binary, downloads
 and models pinned upstream Java, Kotlin, and mixed repositories on
-demand, runs `vlie check --format json --min-severity error` against
-each project, compares the errors against committed baselines, ignoring
-the JSON skipped-extension notice (SPC-0760), and writes per-run JSON
-artifacts and merged CI reports. It does not own the in-process parser
-conformance corpus (`SPC-0800`), gold fixtures (`SPC-0790`), or the
-compiler conformance oracle (`SPC-0815`).
+demand, runs `vlie check --format json --limit 0 --min-severity error`
+against each project, compares the errors against committed baselines,
+ignoring the JSON skipped-extension notice (SPC-0760), and writes
+per-run JSON artifacts and merged CI reports. It does not own the
+in-process parser conformance corpus (`SPC-0800`), gold fixtures
+(`SPC-0790`), or the compiler conformance oracle (`SPC-0815`).
 
 ## Boundary
 
@@ -131,7 +131,7 @@ flowchart LR
  Prepare --> Build["Build vlie (--profile release) or use --vlie"]
  Build --> Pool["LPT-ordered Rayon pool (memory-bounded --jobs)"]
  Pool --> Cache["Result cache (tests/.cache/check-corpus/.results/)"]
- Cache -->|miss| Vlie["/usr/bin/time + vlie check --format json --min-severity error --jobs <workers>"]
+ Cache -->|miss| Vlie["/usr/bin/time + vlie check --format json --limit 0 --min-severity error --jobs <workers>"]
  Vlie --> Compare["Baseline multiset compare + Stats"]
  Cache -->|hit| Compare
  Compare --> Out["Declaration-order stdout + .artifacts/<commit>.json & latest.json"]
@@ -369,26 +369,27 @@ columns churn on upstream formatting changes, whereas pinned commits
 same-code errors on one line (pinned commits producing drifting entries
 across runs of the same commit indicate unstable identity and require
 revisiting the key). Only `error`-severity diagnostics are tracked: the
-harness invokes `vlie check --min-severity error` (result-neutral
-because baselines track only errors, avoiding serializing, piping, and
-parsing 1–2 orders of magnitude of discarded warnings; `run_vlie_check`
-keeps its `raw.severity != "error"` loop guard for compatibility with
-binaries lacking the flag, and the harness must drop
-`--min-severity error` if `check-corpus` counts or baselines warnings).
-`excluded_paths` filters whole-segment directory prefixes (`REQ-3755`),
-may exclude a directory only when the upstream project's own build
-excludes it rather than to hide diagnostics in real source (`REQ-3756`),
-requires a non-blank `reason` for each entry (`load_baseline` rejects a
-blank or missing one, naming the file and prefix), and prints drop
-counts (flagging zero-hit stale prefixes without failing, `REQ-3753`,
-`REQ-3754`). Remaining errors are compared against `entries` as a
-multiset of `(file, line, code)`: any unnamed error is recorded in
-`added` and fails the run (`REQ-9708`, `REQ-3758`); disappeared baseline
-entries are reported as `fixed` without failing. Missing baseline files
-and baseline files without an `entries` array deserialize with empty
-`entries` so every error fails until regenerated without aborting other
-projects. `--update-baseline` runs only on the owner's request and
-rewrites `entries` and `environment` while preserving `excluded_paths`
+harness invokes `vlie check --limit 0 --min-severity error`, listing
+every error (the severity floor is result-neutral because baselines
+track only errors, avoiding serializing, piping, and parsing 1–2 orders
+of magnitude of discarded warnings; `run_vlie_check` keeps its
+`raw.severity != "error"` loop guard for compatibility with binaries
+lacking the flag, and the harness must drop `--min-severity error` if
+`check-corpus` counts or baselines warnings). `excluded_paths` filters
+whole-segment directory prefixes (`REQ-3755`), may exclude a directory
+only when the upstream project's own build excludes it rather than to
+hide diagnostics in real source (`REQ-3756`), requires a non-blank
+`reason` for each entry (`load_baseline` rejects a blank or missing one,
+naming the file and prefix), and prints drop counts (flagging zero-hit
+stale prefixes without failing, `REQ-3753`, `REQ-3754`). Remaining
+errors are compared against `entries` as a multiset of
+`(file, line, code)`: any unnamed error is recorded in `added` and fails
+the run (`REQ-9708`, `REQ-3758`); disappeared baseline entries are
+reported as `fixed` without failing. Missing baseline files and baseline
+files without an `entries` array deserialize with empty `entries` so
+every error fails until regenerated without aborting other projects.
+`--update-baseline` runs only on the owner's request and rewrites
+`entries` and `environment` while preserving `excluded_paths`
 (`REQ-8870`); it starts from an empty baseline only when no file exists,
 and a baseline file that does not load fails the update without being
 overwritten.

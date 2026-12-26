@@ -12,6 +12,15 @@ schemas, extension APIs, LSP custom requests) only with an entry under a
 
 ## [Unreleased]
 
+### Breaking
+
+- **`vlie check` lists at most 50 diagnostics.** In `text`, `compact`,
+  `json` and `agent` output it keeps the most severe, and a line on
+  stderr says how many it left out. A script or CI job that reads the
+  whole list must pass `--limit 0`. SARIF, `github` and `gitlab` output
+  is not limited by default, and the exit code still counts every
+  diagnostic.
+
 ## [0.0.3-pre-alpha] - 2026-12-26
 
 The daemon behind your editor and the command line now limits its memory
