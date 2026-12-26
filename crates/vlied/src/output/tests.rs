@@ -1002,3 +1002,108 @@ fn watch_gitlab_framing_preserves_provenance() {
         items
     );
 }
+
+/// REQ-0733, REQ-3214: `text` prints at most three shell-safe `fix:` lines per
+/// diagnostic followed by an overflow line, single-quotes paths with
+/// shell-special characters, and `compact` prints no fix lines.
+#[test]
+fn text_format_prints_fix_lines_with_overflow_and_shell_quoting_while_compact_omits_them() {
+    let source = "class Foo {\n  List x;\n}\n";
+    let mut plain = diag(
+        "src/Foo.java",
+        source,
+        DiagnosticKind::UnresolvedTypeRef,
+        (14, 18),
+    );
+    plain.fixes = vec![serde_json::json!({
+        "id": "add-import:java.util.List",
+        "title": "Import 'java.util.List'",
+        "edit": {}
+    })];
+    let out = format_text(std::slice::from_ref(&plain), false);
+    assert!(
+        out.contains("\n fix: vlie fix src/Foo.java:2:3 --fix add-import:java.util.List\n"),
+        "expected unquoted fix line, got:\n{out}"
+    );
+    assert!(
+        !format_compact(std::slice::from_ref(&plain)).contains("fix:"),
+        "compact must omit fix lines"
+    );
+
+    let mut spaced = diag(
+        "src/my dir/Foo.java",
+        source,
+        DiagnosticKind::UnresolvedTypeRef,
+        (14, 18),
+    );
+    spaced.fixes = vec![
+        serde_json::json!({"id": "add-import:a.List", "title": "Import a.List", "edit": {}}),
+        serde_json::json!({"id": "add-import:b.List", "title": "Import b.List", "edit": {}}),
+        serde_json::json!({"id": "add-import:c.List", "title": "Import c.List", "edit": {}}),
+        serde_json::json!({"id": "add-import:d.List", "title": "Import d.List", "edit": {}}),
+        serde_json::json!({"id": "add-import:e.List", "title": "Import e.List", "edit": {}}),
+    ];
+    let out = format_text(std::slice::from_ref(&spaced), false);
+    let lines: Vec<&str> = out.lines().collect();
+    assert_eq!(lines.len(), 5, "diagnostic + 3 fixes + overflow:\n{out}");
+    assert_eq!(
+        lines[1],
+        " fix: vlie fix 'src/my dir/Foo.java:2:3' --fix add-import:a.List"
+    );
+    assert_eq!(
+        lines[2],
+        " fix: vlie fix 'src/my dir/Foo.java:2:3' --fix add-import:b.List"
+    );
+    assert_eq!(
+        lines[3],
+        " fix: vlie fix 'src/my dir/Foo.java:2:3' --fix add-import:c.List"
+    );
+    assert_eq!(lines[4], " (2 more fixes: --format json lists them)");
+    assert!(
+        !format_compact(std::slice::from_ref(&spaced)).contains("fix:"),
+        "compact must omit fix lines"
+    );
+
+    // Singular overflow wording for 4 fixes.
+    spaced.fixes.pop();
+    let out = format_text(std::slice::from_ref(&spaced), false);
+    assert!(
+        out.ends_with(" (1 more fix: --format json lists them)\n"),
+        "expected singular overflow, got:\n{out}"
+    );
+
+    // Single quotes in path and `$` in fix id are escaped for POSIX shells and fish.
+    assert_eq!(
+        fix_lines::shell_quote("src/a'b/Foo.java:1:1"),
+        "'src/a'\\''b/Foo.java:1:1'"
+    );
+    assert_eq!(
+        fix_lines::shell_quote("add-import:pkg.Outer$Inner"),
+        "'add-import:pkg.Outer$Inner'"
+    );
+
+    // Leading-hyphen relative paths are prefixed with `./` so clap parses them
+    // as positional targets, and non-default project directories are preserved.
+    let mut hyphen = diag(
+        "-weird/Foo.java",
+        source,
+        DiagnosticKind::UnresolvedTypeRef,
+        (14, 18),
+    );
+    hyphen.fixes = vec![serde_json::json!({
+        "id": "add-import:java.util.List",
+        "title": "Import 'java.util.List'",
+        "edit": {}
+    })];
+    let out = format_text_in_project(
+        std::slice::from_ref(&hyphen),
+        false,
+        Some(Path::new("../other project")),
+    );
+    assert!(
+        out.contains(
+            "\n fix: vlie fix --project-dir '../other project' ./-weird/Foo.java:2:3 --fix add-import:java.util.List\n"
+        ),
+        "expected --project-dir and ./- prefix, got:\n{out}"
+    );
+}

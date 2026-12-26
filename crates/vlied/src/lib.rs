@@ -40,6 +40,7 @@ use vlie_vfs::Vfs;
 pub mod agent;
 pub mod cst_dump;
 pub mod editor_session;
+pub mod fix;
 pub mod fmt;
 pub mod init;
 pub mod navigation;
@@ -1658,7 +1659,10 @@ fn run_loaded_check(
         stats.jar_bytes,
     );
     let waves = Waves {
-        fixes: matches!(format, OutputFormat::Json | OutputFormat::Agent),
+        fixes: matches!(
+            format,
+            OutputFormat::Text | OutputFormat::Json | OutputFormat::Agent
+        ),
         size: Waves::CHECK_SIZE,
         store: store.as_ref(),
         costs: costs.as_ref(),

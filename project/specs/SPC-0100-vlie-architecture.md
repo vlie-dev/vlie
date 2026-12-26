@@ -94,31 +94,32 @@ metadata (`.vlie/project.json`, `.vlie.toml`), Java and Kotlin source
 files, JARs, `.class` directories, and JDK images (`jimage`, `ct.sym`,
 `rt.jar`), and exposes these interfaces over one engine:
 
-| Interface | Consumer          | Purpose                                                                                                                                                                                                                                                   |
-| --------- | ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| CLI       | CI and automation | Deterministic checking (`text`, `compact`, `json`, `sarif`, `agent`, `github`, `gitlab`), semantic navigation, formatting (`fmt`), semantic rename (`rename`), build sync, workspace setup reporting (`doctor`), scripts (`run`, `eval`), LSP entry point |
-| LSP       | Editors           | LSP 3.18.0 over stdio: navigation, completion, formatting, diagnostics, refactoring, semantic tokens                                                                                                                                                      |
-| MCP       | Agent clients     | Stdio protocol serving one evaluation tool and the Vlie API resource (`SPC-0750`)                                                                                                                                                                         |
+| Interface | Consumer          | Purpose                                                                                                                                                                                                                                                                                     |
+| --------- | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| CLI       | CI and automation | Deterministic checking (`text`, `compact`, `json`, `sarif`, `agent`, `github`, `gitlab`), semantic navigation, formatting (`fmt`), single-fix preview/apply (`fix`), semantic rename (`rename`), build sync, workspace setup reporting (`doctor`), scripts (`run`, `eval`), LSP entry point |
+| LSP       | Editors           | LSP 3.18.0 over stdio: navigation, completion, formatting, diagnostics, refactoring, semantic tokens                                                                                                                                                                                        |
+| MCP       | Agent clients     | Stdio protocol serving one evaluation tool and the Vlie API resource (`SPC-0750`)                                                                                                                                                                                                           |
 
 The `vlie` command line (`src/cli.rs`) exposes `sync`, `init`, `trust`,
 `doctor`, `daemon`, `check`, `def`, `type-def`, `impls`, `refs`,
-`hierarchy`, `symbols`, `outline`, `hover`, `type-at`, `fmt`, `rename`,
-`run`, `eval`, `lsp` (including `--settings-schema`), `version`, and the
-hidden `mcp`, `bench workspace` and `bench query` commands. `vlie`
-answers help and `version` itself. Its JSON version response probes the
-matching sibling engine for the editor protocol and feature lists and
-inspects daemon state without starting one (SPC-0750). It sends `check`,
-`def`, `type-def`, `impls`, `refs`, `hierarchy`, `symbols`, `outline`,
-`hover`, `type-at`, `run`, `eval`, `fmt`, `sync`, `trust`, `lsp`, `mcp`,
-and `bench query` to a background `vlied`, one per user and build, which
-it starts on demand and which exits when idle, under operating system
-memory pressure on Linux and macOS once no client is connected, or after
-an explicit stop drains calls ([SPC-0755](SPC-0755-daemon.md)). The
-client also handles explicit daemon startup and sends administration
-requests for inspection, eviction, GC, and shutdown over the local
-channel. Its LSP bridge restores editor buffers and session state when
-the daemon connection is lost. Other commands, and any command the
-caller keeps from the daemon, run as `vlied --oneshot`.
+`hierarchy`, `symbols`, `outline`, `hover`, `type-at`, `fmt`, `fix`,
+`rename`, `run`, `eval`, `lsp` (including `--settings-schema`),
+`version`, and the hidden `mcp`, `bench workspace` and `bench query`
+commands. `vlie` answers help and `version` itself. Its JSON version
+response probes the matching sibling engine for the editor protocol and
+feature lists and inspects daemon state without starting one (SPC-0750).
+It sends `check`, `def`, `type-def`, `impls`, `refs`, `hierarchy`,
+`symbols`, `outline`, `hover`, `type-at`, `run`, `eval`, `fmt`, `fix`,
+`sync`, `trust`, `lsp`, `mcp`, and `bench query` to a background
+`vlied`, one per user and build, which it starts on demand and which
+exits when idle, under operating system memory pressure on Linux and
+macOS once no client is connected, or after an explicit stop drains
+calls ([SPC-0755](SPC-0755-daemon.md)). The client also handles explicit
+daemon startup and sends administration requests for inspection,
+eviction, GC, and shutdown over the local channel. Its LSP bridge
+restores editor buffers and session state when the daemon connection is
+lost. Other commands, and any command the caller keeps from the daemon,
+run as `vlied --oneshot`.
 
 Vlie is not an IDE, a build system, an AI agent, an editor replacement,
 or a compiler: it does not generate bytecode (`REQ-1480`), does not

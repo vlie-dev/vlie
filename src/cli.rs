@@ -295,7 +295,7 @@ pub enum Commands {
         #[command(flatten)]
         workspace: ScriptWorkspace,
     },
-    /// Run Starlark script.
+    /// Run Starlark.
     #[command(
         long_about = "Run a Starlark script over the workspace: a packaged one by its name, or a `.star` file. \
                             Transforms preview a unified diff by default; other results go to stdout as JSON. `print` goes to stderr."
@@ -315,7 +315,7 @@ pub enum Commands {
         #[command(flatten)]
         transform: TransformOptions,
     },
-    /// Evaluate Starlark text.
+    /// Eval Starlark.
     #[command(
         long_about = "Evaluate Starlark text over the workspace. The value of its last expression \
                             goes to stdout as JSON and `print` to stderr."
@@ -361,7 +361,7 @@ pub enum Commands {
     Hover(TargetArgs),
     /// Show a type.
     TypeAt(TargetArgs),
-    /// Format Java/Kotlin.
+    /// Format sources.
     Fmt {
         /// Files, directories, or glob patterns to format (default: current directory).
         paths: Vec<PathBuf>,
@@ -400,7 +400,55 @@ pub enum Commands {
         #[arg(long, value_name = "PATH")]
         stdin_filepath: Option<PathBuf>,
     },
-    /// Serve LSP over stdio.
+    /// Preview/apply fix.
+    Fix {
+        /// Target file (`<path>`) or diagnostic position (`<path>:<line>:<column>`).
+        #[arg(
+            value_name = "TARGET",
+            required_unless_present_any = ["restore", "discard"],
+            conflicts_with_all = ["restore", "discard"]
+        )]
+        target: Option<String>,
+
+        /// Stable identifier of the fix to preview or apply.
+        #[arg(
+            long,
+            value_name = "ID",
+            required_unless_present_any = ["restore", "discard"],
+            conflicts_with_all = ["restore", "discard"]
+        )]
+        fix: Option<String>,
+
+        /// Write the fix to disk instead of printing a unified diff preview.
+        #[arg(long, conflicts_with_all = ["restore", "discard"])]
+        apply: bool,
+
+        /// Allow writing to files with uncommitted changes or outside version control.
+        #[arg(long, conflicts_with_all = ["restore", "discard"])]
+        allow_dirty: bool,
+
+        /// Restore an interrupted run from `.vlie/transactions/<RUN>`.
+        #[arg(long, value_name = "RUN", conflicts_with = "discard")]
+        restore: Option<String>,
+
+        /// Discard the backup copies of an interrupted run under `.vlie/transactions/<RUN>`.
+        #[arg(long, value_name = "RUN", conflicts_with = "restore")]
+        discard: Option<String>,
+
+        /// Project root (default: current directory).
+        #[arg(long, value_name = "DIR", default_value = ".")]
+        project_dir: PathBuf,
+
+        /// Skip automatic sync and the missing-model hint.
+        #[arg(long, conflicts_with_all = ["restore", "discard"])]
+        no_sync: bool,
+
+        /// Exercise interrupted-run recovery by stopping after commit before
+        /// removing `.vlie/transactions/<run>/`.
+        #[arg(long, hide = true, requires = "apply", conflicts_with_all = ["restore", "discard"])]
+        inject_stop: bool,
+    },
+    /// LSP server.
     Lsp {
         /// Print the editor settings the server reads as a JSON Schema
         /// document, and exit.
