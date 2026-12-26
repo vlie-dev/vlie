@@ -686,7 +686,7 @@ fn run_command(
                     mode: vlied::ChangedMode::Staged,
                     synced,
                 }
-            } else if base.is_some() {
+            } else if base.is_some() || !overlays.is_empty() {
                 vlied::CheckScope::WorkingSet
             } else {
                 vlied::CheckScope::Changed {
