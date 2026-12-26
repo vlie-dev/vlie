@@ -173,6 +173,7 @@ impl BootstrapSettings {
             config: config.map(|path| {
                 let settings = vlie_project::load(&path).ok().map(|mut config| {
                     config.daemon_ignored = false;
+                    config.starlark.unknown_keys.clear();
                     config
                 });
                 ConfigInput {

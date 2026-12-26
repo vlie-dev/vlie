@@ -175,7 +175,7 @@ impl std::fmt::Debug for Extension {
     }
 }
 
-fn globals() -> Globals {
+pub(crate) fn globals() -> Globals {
     Globals::extended_by(&[LibraryExtension::StructType])
 }
 
@@ -200,6 +200,20 @@ pub(crate) struct ExposedSymbol {
 /// does, and a prelude that doesn't load is an error, never a shorter list.
 #[cfg(test)]
 pub(crate) fn exposed_symbols() -> Result<Vec<ExposedSymbol>, LoadError> {
+    let prelude = load_prelude()?;
+    Ok(symbols_of(&globals(), Some(&prelude)))
+}
+
+/// Every symbol the host exposes to repository rule files: the sandboxed host
+/// globals without the plugin prelude, extracted with the same walk as
+/// [`exposed_symbols`] so both sandbox checks cannot drift.
+#[cfg(test)]
+pub(crate) fn exposed_rule_symbols() -> Vec<ExposedSymbol> {
+    symbols_of(&globals(), None)
+}
+
+#[cfg(test)]
+fn symbols_of(globals: &Globals, prelude: Option<&FrozenModule>) -> Vec<ExposedSymbol> {
     use starlark::docs::{DocFunction, DocItem, DocMember};
 
     fn parameters(function: &DocFunction) -> Vec<String> {
@@ -215,13 +229,14 @@ pub(crate) fn exposed_symbols() -> Result<Vec<ExposedSymbol>, LoadError> {
             .collect()
     }
 
-    let prelude = load_prelude()?;
-    let globals = globals();
+    let prelude_members = prelude
+        .map(|module| module.documentation().members)
+        .unwrap_or_default();
     let mut symbols: Vec<ExposedSymbol> = globals
         .documentation()
         .members
         .into_iter()
-        .chain(prelude.documentation().members)
+        .chain(prelude_members)
         .map(|(name, item)| {
             let (parameters, members) = match &item {
                 DocItem::Member(DocMember::Function(function)) => {
@@ -241,12 +256,20 @@ pub(crate) fn exposed_symbols() -> Result<Vec<ExposedSymbol>, LoadError> {
             }
         })
         .collect();
-    // A name the documentation leaves out is still a name plugin code can
+    // A name the documentation leaves out is still a name Starlark code can
     // use, so it is listed too, with nothing known about it.
+    let prelude_names: Vec<String> = prelude
+        .map(|module| {
+            module
+                .names()
+                .map(|name| name.as_str().to_owned())
+                .collect()
+        })
+        .unwrap_or_default();
     let undocumented: Vec<String> = globals
         .names()
-        .chain(prelude.names())
         .map(|name| name.as_str().to_owned())
+        .chain(prelude_names)
         .filter(|name| !symbols.iter().any(|symbol| symbol.name == *name))
         .collect();
     symbols.extend(undocumented.into_iter().map(|name| ExposedSymbol {
@@ -256,7 +279,7 @@ pub(crate) fn exposed_symbols() -> Result<Vec<ExposedSymbol>, LoadError> {
     }));
     symbols.sort_by(|a, b| a.name.cmp(&b.name));
     symbols.dedup_by(|a, b| a.name == b.name);
-    Ok(symbols)
+    symbols
 }
 
 /// The dialect every evaluation parses: the standard one without `load`, so
@@ -325,8 +348,8 @@ pub fn budget_failure(eval: &Evaluator<'_, '_, '_>, budget: Budget) -> Option<Pl
 }
 
 /// Evaluates `ast` in `module` under the default budget, as every step of
-/// loading a plugin does.
-fn evaluate_in(module: &Module<'_>, ast: AstModule) -> Result<(), LoadError> {
+/// loading a plugin or rule file does.
+pub(crate) fn evaluate_in(module: &Module<'_>, ast: AstModule) -> Result<(), LoadError> {
     let mut eval = Evaluator::new(module);
     let budget = Budget::default();
     limit(&mut eval, budget).map_err(|e| LoadError::Starlark(e.to_string()))?;

@@ -77,16 +77,29 @@ impl ServerState {
         self.format_configs.clear_missing();
         let config = match vlie_project::find_config_file(&root) {
             Some(path) => {
-                let key = format!("config:{}", Vfs::canonical_path(&path).display());
+                let canonical = Vfs::canonical_path(&path);
+                let key = format!("config:{}", canonical.display());
+                let starlark_key = format!("config-starlark:{}", canonical.display());
                 match vlie_project::load(&path) {
                     Ok(config) => {
                         window::clear_condition(self, &key);
                         self.format_configs
                             .observe_daemon(&path, config.daemon_ignored);
+                        let starlark_warnings = config.starlark.unknown_key_warnings();
+                        if starlark_warnings.is_empty() {
+                            window::clear_condition(self, &starlark_key);
+                        } else {
+                            window::show_once(
+                                self,
+                                &starlark_key,
+                                format!("{}: {}", path.display(), starlark_warnings.join("; ")),
+                            );
+                        }
                         config
                     }
                     Err(e) => {
                         self.format_configs.observe_daemon(&path, false);
+                        window::clear_condition(self, &starlark_key);
                         window::show_once(
                             self,
                             &key,

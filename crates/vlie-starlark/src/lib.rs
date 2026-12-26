@@ -24,6 +24,7 @@ mod convert;
 mod engine;
 mod host;
 pub mod manifest;
+pub mod rules;
 pub mod values;
 
 use std::sync::OnceLock;
@@ -33,6 +34,7 @@ use vlie_ext_abi as api;
 pub use engine::{Budget, Extension, LoadError};
 pub use host::{ExtensionOrigin, ExtensionSource, StarlarkHost};
 pub use manifest::{MANIFEST_FILE, Manifest, ManifestError, Stability};
+pub use rules::{BUNDLED_RULES, BundledRuleSource, RuleModule};
 pub use vlie_ext_abi::{CallError, PluginFailure};
 
 /// The sandbox a script's host evaluates in: the same parser bounds, dialect

@@ -1000,8 +1000,10 @@ memory.
 
 - class: non-functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-26
 - verification: static
+- tests: [crates/vlie-starlark/src/rules.rs,
+  crates/vlie-starlark/src/tests.rs]
 
 A Starlark rule MUST NOT have access to the filesystem, the network, a
 clock, or a random-number source.
@@ -1307,8 +1309,10 @@ rebuild at once.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-26
 - verification: behavioural
+- tests: [crates/vlie-starlark/src/rules.rs,
+  crates/vlie-workspace/src/rules.rs]
 
 Vlie MUST load a repository's own rules from Starlark source in the
 repository, with no build step.
@@ -2025,8 +2029,10 @@ restart.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-26
 - verification: behavioural
+- tests: [crates/vlie-project/src/config/starlark.rs,
+  crates/vlie-workspace/src/rules.rs]
 
 The engine MUST discover Starlark rules from the directories listed in
 `[starlark].rule_dirs` of `.vlie.toml`.

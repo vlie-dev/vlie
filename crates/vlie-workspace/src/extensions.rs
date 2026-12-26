@@ -146,7 +146,7 @@ pub(crate) fn read_entry(dir: &Path, entry: &str) -> Result<String, String> {
 
 /// The text of the regular file `path`, refusing a symbolic link and a file
 /// over the size cap.
-fn read_regular_file(path: &Path) -> Result<String, String> {
+pub(crate) fn read_regular_file(path: &Path) -> Result<String, String> {
     let meta = std::fs::symlink_metadata(path)
         .map_err(|e| format!("can't read {}: {e}", path.display()))?;
     if !meta.file_type().is_file() {

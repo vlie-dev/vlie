@@ -21,6 +21,7 @@ mod interner;
 mod kmp_metadata;
 mod layout;
 mod placement;
+mod rules;
 mod scripts;
 
 pub use attach::{
@@ -54,5 +55,9 @@ pub use interner::{
 
 pub use freshness::{ArchiveStamp, BootstrapFingerprint, BootstrapSettings};
 pub use placement::{Discovery, discover_sources, place_arrivals, reconcile_membership};
+pub use rules::{
+    CollectedRuleFiles, DiscoveredRuleFile, RefusedRuleFile, RuleOrigin, collect_rule_files,
+    collect_rule_files_from_config, load_rule_file,
+};
 pub use scripts::{CollectedScripts, PackagedScript, collect_scripts, list_scripts};
 pub use vlie_project::{RepoGroupId, discover_common_dir, discover_repo_group, repo_group_id};
