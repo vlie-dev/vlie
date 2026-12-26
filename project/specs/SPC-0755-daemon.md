@@ -109,7 +109,9 @@ coordinate through the workspace's `.vlie/sync.lock`, also independently
 of the daemon build. A daemon with no remaining client retires under its
 own startup lock and removes its listening endpoint. Garbage collection
 operates on the receiving build's retained state and leaves other live
-builds reachable.
+builds reachable. The platform workflow runs the coexistence test with
+two distinct store formats on Linux, macOS, and Windows. Required CI
+compiles the same upgrade test configuration on Linux.
 
 ## Starting
 

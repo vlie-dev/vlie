@@ -2,7 +2,7 @@
 id: SPC-0880
 artifact: spec
 status: live
-revised: 2026-12-25
+revised: 2026-12-26
 states:
   [
     REQ-6951,
@@ -622,11 +622,13 @@ offline from Maven Local.
 
 VS Code installs a local VSIX that bundles both binaries in an isolated
 extension directory, accepts workspace trust and the first-sync
-explanation, and waits for successful sync progress. Neovim loads the
-shipped plugin alone, signals fixture trust, requests a sync, and waits
-for its successful progress end. The Neovim client omits the diagnostic
-pull capability when it cannot refresh diagnostics, so Vlie delivers
-updated diagnostics through push notifications. Both require a
+explanation, and waits for successful sync progress. Each VS Code
+scenario selects the bundled server, uses its own daemon directory, and
+stops that daemon before removing the installed extension. Neovim loads
+the shipped plugin alone, signals fixture trust, requests a sync, and
+waits for its successful progress end. The Neovim client omits the
+diagnostic pull capability when it cannot refresh diagnostics, so Vlie
+delivers updated diagnostics through push notifications. Both require a
 dependency hover and definition and exactly the deliberate diagnostic
 through the editor's diagnostic API.
 `editors/vscode/scripts/download-vscode.ts` downloads VS Code 1.91.0 for

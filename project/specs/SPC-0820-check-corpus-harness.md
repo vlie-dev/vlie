@@ -499,8 +499,10 @@ an alternate pair with `VLIE_TEST_UPGRADE_BUILD`, and runs
 `daemon::upgrade::daemon_upgrade_coexistence` and
 `daemon::mcp::daemon_management_stops_open_mcp` with `--exact`. The
 coexistence test is compiled only for the alternate build and requires
-the ordinary client's path in `VLIE_TEST_OLD_CLIENT`. These jobs run
-outside `ci.yml`, whose jobs run on Linux only.
+the ordinary client's path in `VLIE_TEST_OLD_CLIENT` when executed. The
+platform jobs run outside `ci.yml`, whose jobs run on Linux only. The
+required build-and-test workflow also compiles the `vlie` integration
+test target with `VLIE_TEST_UPGRADE_BUILD` and warnings denied.
 
 ### Closed disagreements
 

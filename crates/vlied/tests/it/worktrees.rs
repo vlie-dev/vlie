@@ -31,8 +31,7 @@ const SOURCES: &[(&str, &str)] = &[
 
 fn git(dir: &Path, args: &[&str]) {
     let status = Command::new("git")
-        .arg("-C")
-        .arg(dir)
+        .current_dir(dir)
         .args(["-c", "user.name=t", "-c", "user.email=t@example.com"])
         .args(["-c", "commit.gpgsign=false"])
         .args(args)
@@ -97,8 +96,18 @@ fn worktrees(dir: &Path) -> [PathBuf; 2] {
     zip::ZipWriter::new(jar).finish().expect("an archive");
     git(&main, &["add", "."]);
     git(&main, &["commit", "-q", "-m", "first"]);
-    let path = linked.to_str().expect("a UTF-8 path");
-    git(&main, &["worktree", "add", "-q", path, "-b", "other"]);
+    // Git on Windows cannot consume the verbatim path from canonicalize.
+    git(
+        &main,
+        &[
+            "worktree",
+            "add",
+            "-q",
+            "../linked-elsewhere",
+            "-b",
+            "other",
+        ],
+    );
     for root in [&main, &linked] {
         sync(root);
     }
