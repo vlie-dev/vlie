@@ -163,7 +163,8 @@ reads (`ClassDecl` and its member declarations), the member outputs
 (`PluginOutput`), typed evaluation failure (`PluginFailure`) and call
 outcome (`CallError`), and the interface version (`API_VERSION`). It
 depends on no Vlie crate and on no runtime, Salsa, or `rowan`, so code
-that reads a plugin's output needs no Starlark.
+that reads a plugin's output needs no Starlark. The WebAssembly binding
+of the same model is `SPC-0333`.
 
 `vlie-starlark` depends on `vlie-ext-abi` and no other Vlie crate; it
 owns the manifest parser (`manifest.rs`), a script's argument
@@ -214,11 +215,9 @@ before any Starlark runs:
   version `1.5.0`, or the extension is refused. A minor API version may
   add a `cls` field, a constructor, a kind, or a manifest table; major
   versions may remove or rename them. The version check reads this range
-  alone. `vlie_ext_abi::ApiVersion::supports` is a separate predicate
-  that compares two interface versions: they are compatible when their
-  major versions are equal, whatever their minor versions (`REQ-1432`).
-  It decides nothing about which extensions or major versions a release
-  loads, and `Manifest::parse` doesn't call it.
+  alone. `vlie_ext_abi::compatible`, the rule for a WebAssembly pack's
+  version (`SPC-0333`), decides nothing about which Starlark extensions
+  load, and `Manifest::parse` doesn't call it.
 - `extension.script_api`: optional SemVer range of the script API; see
   [Scripts](#scripts).
 - `extension.kinds`: non-empty list accepting `"plugin"` and `"script"`

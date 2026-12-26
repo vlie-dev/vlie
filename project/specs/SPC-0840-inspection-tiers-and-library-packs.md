@@ -44,8 +44,9 @@ This specification defines where Vlie's diagnostics are implemented (the
 Rust binary and Starlark processor plugins), how they run incrementally
 on source, and how the edit latency budget is evaluated. Diagnostic
 codes and `.vlie.toml` `[lint]` configuration live in `SPC-0250` and
-`SPC-0770`, source suppression lives in `SPC-0240`, and the Starlark
-extension runtime lives in `SPC-0330`.
+`SPC-0770`, source suppression lives in `SPC-0240`, the Starlark
+extension runtime lives in `SPC-0330`, and the WebAssembly binding of
+the extension interface lives in `SPC-0333`.
 
 ## Boundary
 

@@ -8,8 +8,11 @@
 //! contract an extension is written against, so they stay stable within a
 //! minor release while the item tree they are made from changes; `vlie-def`
 //! converts between the two. [`API_VERSION`] is the contract's version, and
-//! [`ApiVersion::supports`] says whether one version of it is compatible
-//! with another. What a release loads is each runtime's decision.
+//! [`compatible`] says whether a pack built for another version of it is
+//! accepted.
+//!
+//! A WebAssembly pack binds to `wit/vlie-ext.wit`, whose records and variants
+//! mirror these types one to one (SPC-0333).
 //!
 //! The crate names no runtime, so each runtime converts its own values to
 //! and from these types: `vlie-starlark` does for Starlark.
@@ -18,18 +21,21 @@
 //!
 //! | Invariant | Category (REQ-9420) | Requirement | Test |
 //! | :-- | :-- | :-- | :-- |
-//! | An interface version is compatible with the versions that share its major version, whatever their minor version, and with no others. | a pure data structure or algorithm | REQ-1432 | `version::tests::a_version_is_compatible_with_its_own_major_version_only` |
+//! | A pack is accepted when its major version is the interface's and its minor version is not newer. | a pure data structure or algorithm | REQ-1432 | `version::tests::a_pack_of_this_major_version_and_no_newer_minor_is_compatible` |
+//! | The WIT package and the Rust model describe the same types. | a pure data structure or algorithm | REQ-1432 | `tests/it/wit.rs::the_wit_types_mirror_the_rust_model` |
 
+mod bridge;
 mod host;
 mod version;
 
 use smol_str::SmolStr;
 
+pub use bridge::{Dependency, NodeId};
 pub use host::{
     ActiveExtensions, CallError, ExtensionHost, ExtensionInfo, NoExtensions, PluginFailure,
     qualified_name_candidates,
 };
-pub use version::{API_VERSION, ApiVersion, SCRIPT_API_VERSION};
+pub use version::{API_VERSION, ApiVersion, SCRIPT_API_VERSION, compatible};
 
 /// What kind of type a class declaration is.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]

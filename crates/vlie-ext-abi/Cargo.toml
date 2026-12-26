@@ -11,5 +11,10 @@ description = "Versioned data model that Vlie's extensions read and return"
 workspace = true
 
 [dependencies]
+semver = "1"
 smol_str = { workspace = true }
 thiserror = "2"
+
+[dev-dependencies]
+syn = { version = "2", features = ["full"] }
+wit-parser = { version = "0.264", default-features = false, features = ["std"] }

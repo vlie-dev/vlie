@@ -33,51 +33,63 @@ pub const SCRIPT_API_VERSION: ApiVersion = ApiVersion {
     patch: 0,
 };
 
-impl ApiVersion {
-    /// Whether this interface version is compatible with `built_for`, the
-    /// version an extension was built for: exactly when both have the same
-    /// major version (REQ-1432), whatever their minor versions.
-    ///
-    /// This compares two versions and doesn't decide what a release loads.
-    /// A release may offer more than one major version (REQ-0804), and a
-    /// Starlark extension is loaded by its manifest's `api` range, which
-    /// can also demand a minimum minor version.
-    pub const fn supports(self, built_for: ApiVersion) -> bool {
-        self.major == built_for.major
-    }
-}
-
 impl std::fmt::Display for ApiVersion {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "{}.{}.{}", self.major, self.minor, self.patch)
     }
 }
 
+/// Whether a pack built for version `pack` of the extension interface is
+/// accepted (REQ-1432): exactly when its major version is [`API_VERSION`]'s
+/// and its minor version is not newer. A newer minor version may use a part
+/// this interface lacks. The patch version doesn't change the shape, so it
+/// doesn't count.
+pub fn compatible(pack: &semver::Version) -> bool {
+    accepts(API_VERSION, pack)
+}
+
+/// [`compatible`] for any interface version.
+fn accepts(interface: ApiVersion, pack: &semver::Version) -> bool {
+    pack.major == interface.major && pack.minor <= interface.minor
+}
+
 #[cfg(test)]
 mod tests {
-    use super::ApiVersion;
+    use semver::Version;
+
+    use super::{API_VERSION, ApiVersion, accepts, compatible};
 
     #[test]
-    fn a_version_is_compatible_with_its_own_major_version_only() {
-        let version = |major, minor, patch| ApiVersion {
-            major,
-            minor,
-            patch,
+    fn a_pack_of_this_major_version_and_no_newer_minor_is_compatible() {
+        let interface = ApiVersion {
+            major: 2,
+            minor: 3,
+            patch: 1,
         };
-        let interface = version(2, 3, 1);
-        for (built_for, compatible) in [
-            (version(2, 3, 1), true),
-            (version(2, 0, 0), true),
-            (version(2, 3, 9), true),
-            (version(2, 9, 0), true),
-            (version(1, 3, 1), false),
-            (version(3, 0, 0), false),
+        for (pack, accepted) in [
+            ("2.3.1", true),
+            ("2.0.0", true),
+            ("2.2.9", true),
+            ("2.3.9", true),
+            ("2.4.0", false),
+            ("1.3.1", false),
+            ("3.0.0", false),
         ] {
+            let pack = Version::parse(pack).expect("a version");
             assert_eq!(
-                interface.supports(built_for),
-                compatible,
-                "interface {interface}, extension built for {built_for}"
+                accepts(interface, &pack),
+                accepted,
+                "interface {interface}, pack built for {pack}"
             );
         }
+    }
+
+    #[test]
+    fn compatible_compares_with_the_declared_interface_version() {
+        let declared = Version::new(API_VERSION.major, API_VERSION.minor, API_VERSION.patch);
+        assert!(compatible(&declared));
+        let newer = Version::new(API_VERSION.major, API_VERSION.minor + 1, 0);
+        assert!(!compatible(&newer));
+        assert!(!compatible(&Version::new(API_VERSION.major + 1, 0, 0)));
     }
 }
