@@ -816,16 +816,17 @@ constructor declaration header or on a Java call (`CALL_EXPR`,
 `RefactoringOption`s, each with the current declaration value as its
 default (`access`, `keep_delegating_overload`, and `keep_side_effects`
 as `OptionKind::Choice`; `name`, `return_type`, `parameters`, and
-`throws` as `OptionKind::Text`). `ChangeSignature::requires_input_prompt`
-returns `true`, so editors without `experimental.vlieInputRequest` are
-not offered the action. Answers are stored in
-`FixData::ChangeSignature::options` (`BTreeMap<SmolStr, SmolStr>`) and
-parsed by `ChangeSignatureOptions::from_answers`.
+`throws` as `OptionKind::Text`).
+`ChangeSignature::requires_input_prompt` returns `true`, so editors
+without `experimental.vlieInputRequest` are not offered the action.
+Answers are stored in `FixData::ChangeSignature::options`
+(`BTreeMap<SmolStr, SmolStr>`) and parsed by
+`ChangeSignatureOptions::from_answers`.
 `ChangeSignature::compute_with_options` merges CLI `key=value` options
 into the action's answers before calling `change_signature_with_answers`
 (the shared entry point of the provider and of the script call
-`tx.change_signature`, `SPC-0330`), refusing duplicate keys, unknown keys
-(naming the key), and malformed values (naming `parameters` for
+`tx.change_signature`, `SPC-0330`), refusing duplicate keys, unknown
+keys (naming the key), and malformed values (naming `parameters` for
 malformed parameter lists):
 
 | Key                        | Meaning and syntax                                                                                                                                                                                                                                                                                                                                                                                             |
