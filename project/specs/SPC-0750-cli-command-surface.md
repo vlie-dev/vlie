@@ -1560,10 +1560,16 @@ import organization, shared declaration targets and transactional
 semantic edits, including cross-language renames. It directs agents to
 use Vlie for semantic reference searches and renames, to preview edits
 before applying, to ask the user before trusting a workspace, and to
-interpret command exit codes. Longer workflows live in `references/`. It
-sends the agent to `vlie <command> --help` for flags, and its body is at
-most 120 lines. Users install it by copying the `skills/vlie-cli`
-directory into their agent's skills directory.
+interpret command exit codes. Its daemon and worktree section teaches
+inspection with `vlie daemon status` and automatic attachment through
+`vlie check`. The `references/worktrees.md` page explains repository
+groups and attach deltas through `vlie daemon list`, automatic
+build-model reuse for trusted sibling roots, explicit `vlie sync` to run
+the build tool, and daemon fallback and recovery (`SPC-0755`,
+`SPC-0160`). Longer workflows live in `references/`. It sends the agent
+to `vlie <command> --help` for flags, and its body is at most 120 lines.
+Users install it by copying the `skills/vlie-cli` directory into their
+agent's skills directory.
 
 `vlie-mcp` (`skills/vlie-mcp/SKILL.md`) teaches an MCP agent to explore
 with `api()` level by level, name declarations with targets

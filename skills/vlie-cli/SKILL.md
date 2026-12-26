@@ -39,18 +39,11 @@ and Kotlin without compiling the project.
 Run commands from the project root.
 
 **`vlie sync`** reads a Gradle or Maven build into `.vlie/project.json`.
-Run it when `check` or `fmt --organize-imports` needs the build's
-dependencies and source roots. Sources outside a build can be checked
-without a model.
-
-`check` syncs a trusted build when the model is missing or build files
-change. An untrusted build without a model is checked with an incomplete
-classpath; if its model is stale, `check` exits `2`. `--no-sync` skips
-automatic sync.
-
-```sh
-vlie sync
-```
+`check` automatically syncs a trusted build when its model is missing or
+stale. An untrusted build without a model gets an incomplete classpath;
+if its model is stale, `check` exits `2`. `--no-sync` skips automatic
+sync. Run sync if `fmt --organize-imports` needs a model. Sources
+outside a build can be checked without one.
 
 **Trust.** Syncing executes the project's build code; workspace
 extensions, including processors, also require trust. An untrusted
@@ -72,6 +65,13 @@ work without it.
 
 **`vlie doctor`** reports setup and model health. Read its report even
 when it exits `0`.
+
+## Daemon and worktrees
+
+Run `vlie daemon status` to inspect the shared daemon. From each sibling
+Git worktree, run `vlie check` normally to attach and reuse warm
+analysis and matching build models. Use explicit `vlie sync` when you
+need to run the build tool. See [Worktrees](references/worktrees.md).
 
 ## Diagnostics
 
@@ -105,9 +105,8 @@ vlie refs 'geometry.Circle#perimeter()'
 vlie outline src/main/java/geometry/Circle.java
 ```
 
-Use a qualified declaration target or source position and reuse
-canonical candidate targets when a name is ambiguous. See
-[Navigation](references/navigation.md) for target syntax and examples.
+Use qualified targets or source positions; reuse canonical candidates
+when ambiguous. See [Navigation](references/navigation.md).
 
 `vlie eval` evaluates Starlark and prints JSON; `vlie run` executes a
 packaged script or `.star` file. Explore the script API with `api()`.
