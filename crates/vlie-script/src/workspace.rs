@@ -10,6 +10,7 @@ use vlie_starlark::Stability;
 
 use allocative::Allocative;
 use globset::{GlobBuilder, GlobSet, GlobSetBuilder};
+use smol_str::SmolStr;
 use starlark::any::ProvidesStaticType;
 use starlark::environment::{GlobalsBuilder, Methods, MethodsBuilder, MethodsStatic};
 use starlark::eval::Evaluator;
@@ -17,6 +18,7 @@ use starlark::values::list_or_tuple::UnpackListOrTuple;
 use starlark::values::structs::AllocStruct;
 use starlark::values::{NoSerialize, StarlarkValue, Value, starlark_value};
 use starlark::{starlark_module, starlark_simple_value};
+use vlie_ext_abi::FilePrecondition;
 use vlie_salsa::{Db as _, SourceFile, VlieDatabase};
 use vlie_service::{Destination, FoundSymbol, SearchScope};
 
@@ -63,6 +65,36 @@ fn globs<'a>(patterns: impl IntoIterator<Item = &'a str>) -> starlark::Result<Gl
     set.build().map_err(invalid)
 }
 
+/// Preconditions compiled once per run, before selecting source files.
+pub(crate) struct Selection {
+    names: Vec<SmolStr>,
+    paths: GlobSet,
+}
+
+impl Selection {
+    pub(crate) fn new(entries: &[FilePrecondition]) -> starlark::Result<Self> {
+        let mut names = Vec::new();
+        let mut patterns = Vec::new();
+        for entry in entries {
+            match entry {
+                FilePrecondition::Name(name) => {
+                    names.push(name.rsplit('.').next().unwrap_or(name).into());
+                }
+                FilePrecondition::Glob(pattern) => patterns.push(pattern.as_str()),
+            }
+        }
+        Ok(Self {
+            names,
+            paths: globs(patterns)?,
+        })
+    }
+
+    fn admits(&self, run: &Run, db: &VlieDatabase, file: SourceFile) -> bool {
+        self.paths.is_match(run.shown_path(file.path(db)))
+            || (!self.names.is_empty() && vlie_service::may_spell(db, file, &self.names))
+    }
+}
+
 /// The workspace's files `globs` matches, in path order. A file several
 /// compilations read is listed once.
 fn files(run: &Run, db: &VlieDatabase, globs: &GlobSet) -> Vec<SourceFile> {
@@ -75,6 +107,11 @@ fn files(run: &Run, db: &VlieDatabase, globs: &GlobSet) -> Vec<SourceFile> {
         .filter(|&id| vlie_salsa::declaring_file(db, id) == id)
         .filter_map(|id| db.lookup_file(id))
         .filter(|file| globs.is_match(run.shown_path(file.path(db))))
+        .filter(|&file| {
+            run.selection
+                .as_ref()
+                .is_none_or(|selection| selection.admits(run, db, file))
+        })
         .collect();
     found.sort_by(|a, b| a.path(db).cmp(b.path(db)));
     found
@@ -119,6 +156,11 @@ pub(crate) fn workspace_methods(builder: &mut MethodsBuilder) {
             ids.filter(|&id| vlie_salsa::declaring_file(db, id) == id)
                 .filter_map(|id| db.lookup_file(id))
                 .find(|file| run.shown_path(file.path(db)) == path)
+                .filter(|&file| {
+                    run.selection
+                        .as_ref()
+                        .is_none_or(|selection| selection.admits(run, db, file))
+                })
                 .map(|file| FileValue::new(run, db, file))
         })?;
         Ok(found.map_or_else(Value::new_none, |file| eval.heap().alloc(file)))

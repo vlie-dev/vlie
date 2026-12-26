@@ -30,6 +30,7 @@ use crate::api;
 use crate::error::ScriptError;
 use crate::limits::{CALL_TICKS, Limits};
 use crate::snapshot::{Analysis, PackagedScripts, Snapshot};
+use crate::workspace::Selection;
 
 /// Why a run must end before its script does.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -61,6 +62,8 @@ pub(crate) struct Run {
     cancellation: Arc<CallCancellation>,
     /// The workspace root's logical path, without a trailing slash.
     root: SmolStr,
+    /// The transform's file-selection preconditions, if declared.
+    pub(crate) selection: Option<Selection>,
     analysis: Arc<dyn Analysis>,
     scripts: PackagedScripts,
     /// The type of the object whose call is unpacking its arguments.
@@ -104,6 +107,7 @@ impl Run {
         stability: Stability,
         limits: Limits,
         detached: bool,
+        selection: Option<Selection>,
     ) -> Self {
         let Snapshot {
             mut db,
@@ -117,6 +121,7 @@ impl Run {
             db: Mutex::new(Some(db)),
             cancellation,
             root,
+            selection,
             analysis,
             scripts,
             called: Mutex::new(None),

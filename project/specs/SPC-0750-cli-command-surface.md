@@ -656,10 +656,11 @@ the watcher and scanner and exits the check.
 
 ### `vlie run [OPTIONS] <NAME|PATH>` and `vlie eval [OPTIONS] <CODE>`
 
-`vlie run` runs a packaged script by its name, or the `.star` file at a
-path; an argument that ends in `.star` is a path. `vlie eval` evaluates
-Starlark text. `SPC-0330` specifies scripts, their API, their budgets,
-and the trust a workspace's own scripts need (`REQ-0778`, `REQ-0791`).
+`vlie run` runs a packaged script or transform by its name, or the
+`.star` file at a path; an argument that ends in `.star` is a path.
+`vlie eval` evaluates Starlark text. `SPC-0330` specifies scripts, their
+API, their budgets, and the trust a workspace's own scripts need
+(`REQ-0778`, `REQ-0791`).
 
 | Option               | Command       | Current behavior                                                                                                            |
 | -------------------- | ------------- | --------------------------------------------------------------------------------------------------------------------------- |

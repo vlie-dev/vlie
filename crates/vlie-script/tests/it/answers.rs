@@ -738,3 +738,134 @@ fn a_type_alias_expression_respects_value_shadowing_and_import_spelling() {
         json!([2, 3, 4])
     );
 }
+
+/// REQ-0653: only admitted files are passed to the diagnostic analysis.
+#[test]
+fn transform_preconditions_skip_unrelated_java_and_kotlin_files() {
+    use vlie_ext_abi::FilePrecondition;
+    use vlie_starlark::{Stability, args::ArgSchema};
+
+    let db = workspace(&[
+        (
+            "src/Caller.java",
+            "class Caller { void f() { var c = clock(); c.now(); } }",
+        ),
+        ("src/Caller.kt", "fun call() = clock().now()"),
+        ("src/Unrelated.java", "class Unrelated {}"),
+        ("src/Unrelated.kt", "fun unrelated() = 0"),
+        ("extra/Selected.kt", "fun selected() = 1"),
+    ]);
+    // OnePerFile emits exactly one diagnostic per file it is asked to analyze.
+    let source = r#"def main(args):
+    return {
+        "files": [f.path for f in workspace.files().items],
+        "diagnostics": [d.file for d in workspace.diagnostics().items],
+        "java": [f.path for f in workspace.files("**/*.java").items],
+        "excluded": workspace.file("src/Unrelated.java"),
+    }
+"#;
+    let run = |preconditions| {
+        let script = Script::packaged(
+            "transform",
+            source.into(),
+            ArgSchema::default(),
+            Stability::Stable,
+        )
+        .with_preconditions(preconditions);
+        let result = text(run_with(&db, &script, &[], Limits::default())).unwrap();
+        serde_json::from_str::<serde_json::Value>(&result).unwrap()
+    };
+    let name = FilePrecondition::Name("com.acme.Clock.now".into());
+    assert_eq!(
+        run(vec![name.clone()]),
+        json!({
+            "files": ["src/Caller.java", "src/Caller.kt"],
+            "diagnostics": ["src/Caller.java", "src/Caller.kt"],
+            "java": ["src/Caller.java"], "excluded": null
+        })
+    );
+    assert_eq!(
+        run(vec![name, FilePrecondition::Glob("extra/**".into())]),
+        json!({
+            "files": ["extra/Selected.kt", "src/Caller.java", "src/Caller.kt"],
+            "diagnostics": ["extra/Selected.kt", "src/Caller.java", "src/Caller.kt"],
+            "java": ["src/Caller.java"], "excluded": null
+        })
+    );
+    assert_eq!(
+        run(Vec::new()),
+        json!({
+            "files": [], "diagnostics": [], "java": [], "excluded": null
+        })
+    );
+}
+
+/// REQ-0653: implicit component calls are candidates even without a written name.
+#[test]
+fn transform_preconditions_admit_kotlin_destructuring() {
+    use vlie_ext_abi::FilePrecondition;
+    use vlie_starlark::{Stability, args::ArgSchema};
+
+    let db = workspace(&[
+        (
+            "Destructure.kt",
+            "fun read(p: Pair<Int, Int>) { val (a, b) = p }",
+        ),
+        (
+            "Explicit.kt",
+            "fun read(p: Pair<Int, Int>) = p.component1()",
+        ),
+        ("Unrelated.kt", "val unrelated = 0"),
+    ]);
+    let script = Script::packaged(
+        "transform",
+        "def main(args): return [f.path for f in workspace.files().items]".into(),
+        ArgSchema::default(),
+        Stability::Stable,
+    )
+    .with_preconditions(vec![FilePrecondition::Name(
+        "kotlin.Pair.component1".into(),
+    )]);
+    assert_eq!(
+        text(run_with(&db, &script, &[], Limits::default())).unwrap(),
+        r#"["Destructure.kt","Explicit.kt"]"#
+    );
+}
+
+/// REQ-0653: explicit declaration searches retain access to excluded files.
+#[test]
+fn transform_preconditions_preserve_declaration_searches() {
+    use vlie_ext_abi::FilePrecondition;
+    use vlie_starlark::{Stability, args::ArgSchema};
+
+    let db = workspace(&[
+        (
+            "p/Hidden.java",
+            "package p; public class Hidden { public static int value() { return 1; } }",
+        ),
+        (
+            "p/Caller.java",
+            "package p; class Caller { int now() { return Hidden.value(); } }",
+        ),
+    ]);
+    let script = Script::packaged(
+        "transform",
+        r#"def main(args):
+    return {
+        "files": [f.path for f in workspace.files().items],
+        "found": [d.target for d in workspace.find("p.Hidden").items],
+        "symbols": [d.target for d in workspace.symbols("Hidden").items],
+        "callees": [c.declaration.target for c in workspace.find("p.Caller#now").items[0].callees().items],
+    }
+"#
+        .into(),
+        ArgSchema::default(),
+        Stability::Stable,
+    )
+    .with_preconditions(vec![FilePrecondition::Name("p.Caller.now".into())]);
+    let result = text(run_with(&db, &script, &[], Limits::default())).unwrap();
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&result).unwrap(),
+        json!({"files": ["p/Caller.java"], "found": ["p.Hidden"], "symbols": ["p.Hidden"], "callees": ["p.Hidden#value"]})
+    );
+}

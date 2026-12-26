@@ -27,6 +27,14 @@ interface types {
         members: list<member>,
     }
 
+    /// A transform's file-selection precondition, evaluated before analysis.
+    variant file-precondition {
+        /// A qualified name whose last segment may occur in the file.
+        name(string),
+        /// A glob over workspace-relative paths.
+        glob(string),
+    }
+
     /// What kind of type a class declaration is.
     enum class-kind {
         class,

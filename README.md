@@ -481,8 +481,14 @@ vlie run path/to/script.star
 `deprecated-callers` is bundled and lists the callers of every method
 and function annotated `@Deprecated`, Java's or Kotlin's. Package your
 own under `.vlie/extensions/<dir>/`, with a `vlie-extension.toml` that
-declares its name and arguments; it runs once you trust the workspace.
-The
+declares its name and arguments; it runs once you trust the workspace. A
+packaged transform uses `kinds = ["transform"]` and a `[transform]`
+table with
+`applies_to = ["com.acme.Clock.now", "src/generated/**/*.kt"]`, for
+example. File enumeration and bulk diagnostics skip files unless a path
+glob matches or the file may mention the qualified name's last segment.
+List both spellings when a Java accessor and Kotlin property use
+different names, such as `getNow` and `now`. The
 [extension specification](project/specs/SPC-0330-starlark-extension-engine.md#scripts)
 describes the manifest and every call. A run stops at a work, memory, or
 time budget, which the `[starlark]` table of `.vlie.toml` sets; the same

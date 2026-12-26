@@ -1498,3 +1498,88 @@ fn kotlin_outputs_validate_names_modifiers_and_shapes() {
         );
     }
 }
+
+#[test]
+fn transform_manifest_declares_file_preconditions() {
+    let source = SCRIPT_MANIFEST
+        .replace("script]", "transform]")
+        .replace("[script.args", "[transform.args")
+        .replace("\"script\"]", "\"transform\"]")
+        .replace(
+            "[transform]\n",
+            "[transform]\napplies_to = [\"com.acme.Clock.now\", \"src/**/*.kt\"]\n",
+        );
+    let manifest = Manifest::parse(&source).unwrap();
+    let transform = manifest.transform.unwrap();
+    assert_eq!(
+        transform.applies_to.unwrap(),
+        [
+            vlie_ext_abi::FilePrecondition::Name("com.acme.Clock.now".into()),
+            vlie_ext_abi::FilePrecondition::Glob("src/**/*.kt".into()),
+        ]
+    );
+    assert!(manifest.script.is_none());
+    assert!(matches!(
+        Manifest::parse(&source.replace("[transform]", "[transform]\nunknown = true")),
+        Err(ManifestError::Toml(_))
+    ));
+    let missing = source
+        .lines()
+        .filter(|line| !line.starts_with("applies_to ="))
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(matches!(
+        Manifest::parse(&missing),
+        Err(ManifestError::MissingPreconditions)
+    ));
+    let stray = SCRIPT_MANIFEST.replace("[script]", "[script]\napplies_to = []");
+    assert!(matches!(
+        Manifest::parse(&stray),
+        Err(ManifestError::ScriptPreconditions)
+    ));
+    for (from, to) in [("src/**/*.kt", "src/["), ("com.acme.Clock.now", "com..now")] {
+        assert!(
+            matches!(Manifest::parse(&source.replace(from, to)), Err(ManifestError::Precondition(value)) if value == to)
+        );
+    }
+    assert!(matches!(
+        Manifest::parse(&source.replace(">=2.0, <3.0", ">=1.0, <2.0")),
+        Err(ManifestError::Api { .. })
+    ));
+}
+
+#[test]
+fn script_and_transform_share_a_manifest_with_distinct_names() {
+    let source = SCRIPT_MANIFEST.replace(
+        "kinds = [\"script\"]",
+        "kinds = [\"script\", \"transform\"]",
+    ) + r#"
+[transform]
+entry = "transform.star"
+name = "transform-callers"
+description = "Transforms callers."
+applies_to = ["p.Clock.now"]
+
+[transform.args.limit]
+type = "int"
+default = 5
+description = "How many to transform."
+"#;
+    let manifest = Manifest::parse(&source).unwrap();
+    let script = manifest.script.unwrap();
+    let transform = manifest.transform.unwrap();
+    assert_eq!(script.name, "callers");
+    assert!(script.applies_to.is_none());
+    assert_eq!(transform.name, "transform-callers");
+    assert_eq!(transform.entry, "transform.star");
+    assert_eq!(transform.description, "Transforms callers.");
+    assert_eq!(transform.args.args().len(), 1);
+    assert_eq!(
+        transform.applies_to.unwrap(),
+        [vlie_ext_abi::FilePrecondition::Name("p.Clock.now".into())]
+    );
+    assert!(matches!(
+        Manifest::parse(&source.replace("transform-callers", "callers")),
+        Err(ManifestError::DuplicateScriptName)
+    ));
+}

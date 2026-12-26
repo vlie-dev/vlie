@@ -4692,6 +4692,7 @@ name = "vlie-starlark"
 version = "0.0.3-pre-alpha"
 dependencies = [
  "blake3",
+ "globset",
  "semver",
  "serde",
  "serde_json",

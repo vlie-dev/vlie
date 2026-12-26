@@ -82,7 +82,16 @@ fn collect(
             Ok(manifest) if by_id.contains_key(&manifest.id) => {}
             Ok(manifest) => {
                 let entry = Arc::from(bundled.entry);
-                if let Some(script) = packaged(ExtensionOrigin::Bundled, &manifest, entry) {
+                for declared in [manifest.script.as_ref(), manifest.transform.as_ref()]
+                    .into_iter()
+                    .flatten()
+                {
+                    let script = packaged(
+                        ExtensionOrigin::Bundled,
+                        declared,
+                        manifest.script_stability(),
+                        Arc::clone(&entry),
+                    );
                     scripts.insert(script.manifest.name.clone(), script);
                 }
             }
@@ -94,20 +103,25 @@ fn collect(
     }
     let mut by_name: BTreeMap<SmolStr, Vec<PackagedScript>> = BTreeMap::new();
     for project in by_id.into_values() {
-        let Some(declared) = &project.manifest.script else {
-            continue;
-        };
-        match entry_of(&project.dir, &declared.entry) {
-            Ok(entry) => {
-                let origin = ExtensionOrigin::Project(project.dir);
-                if let Some(script) = packaged(origin, &project.manifest, entry) {
+        for declared in [
+            project.manifest.script.as_ref(),
+            project.manifest.transform.as_ref(),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            match entry_of(&project.dir, &declared.entry) {
+                Ok(entry) => {
+                    let origin = ExtensionOrigin::Project(project.dir.clone());
+                    let script =
+                        packaged(origin, declared, project.manifest.script_stability(), entry);
                     by_name
                         .entry(script.manifest.name.clone())
                         .or_default()
                         .push(script);
                 }
+                Err(reason) => refused.push(RefusedExtension::project(&project.dir, reason)),
             }
-            Err(reason) => refused.push(RefusedExtension::project(&project.dir, reason)),
         }
     }
     let bundled: BTreeSet<SmolStr> = scripts.keys().cloned().collect();
@@ -133,15 +147,16 @@ fn collect(
 
 fn packaged(
     origin: ExtensionOrigin,
-    manifest: &Manifest,
+    manifest: &ScriptManifest,
+    stability: Stability,
     entry: Arc<str>,
-) -> Option<PackagedScript> {
-    Some(PackagedScript {
+) -> PackagedScript {
+    PackagedScript {
         origin,
-        manifest: manifest.script.clone()?,
-        stability: manifest.script_stability(),
+        manifest: manifest.clone(),
+        stability,
         entry,
-    })
+    }
 }
 
 #[cfg(test)]
@@ -188,6 +203,81 @@ mod tests {
         assert_eq!(plugins.refused, Vec::new());
         let bundled = vlie_starlark::StarlarkHost::bundled_sources();
         assert_eq!(plugins.host.extensions().len(), bundled.len());
+    }
+
+    #[test]
+    fn transform_discovery_preserves_preconditions() {
+        let root = tempfile::tempdir().unwrap();
+        write(root.path(), "one", "count", ENTRY);
+        let path = root
+            .path()
+            .join(crate::PROJECT_EXTENSIONS_DIR)
+            .join("one")
+            .join(vlie_starlark::MANIFEST_FILE);
+        let manifest = std::fs::read_to_string(&path)
+            .unwrap()
+            .replace("kinds = [\"script\"]", "kinds = [\"transform\"]")
+            .replace(
+                "[script]",
+                "[transform]\napplies_to = [\"com.acme.Clock.now\"]",
+            );
+        std::fs::write(path, manifest).unwrap();
+        let scripts = collect_scripts(root.path(), ExtensionTrust::Trusted);
+        assert!(scripts.refused.is_empty());
+        assert_eq!(
+            scripts.scripts["count"]
+                .manifest
+                .applies_to
+                .as_ref()
+                .unwrap()
+                .len(),
+            1
+        );
+        assert_eq!(scripts.scripts["count"].entry.as_ref(), ENTRY);
+        assert!(
+            !collect_scripts(root.path(), ExtensionTrust::Untrusted)
+                .scripts
+                .contains_key("count")
+        );
+    }
+
+    #[test]
+    fn script_and_transform_are_discovered_from_one_extension() {
+        let root = tempfile::tempdir().unwrap();
+        write(root.path(), "one", "count", ENTRY);
+        let dir = root.path().join(crate::PROJECT_EXTENSIONS_DIR).join("one");
+        let path = dir.join(vlie_starlark::MANIFEST_FILE);
+        let manifest = std::fs::read_to_string(&path).unwrap().replace(
+            "kinds = [\"script\"]",
+            "kinds = [\"script\", \"transform\"]",
+        ) + r#"
+[transform]
+entry = "transform.star"
+name = "transform-count"
+description = "Transforms files."
+applies_to = ["p.Clock.now"]
+"#;
+        let transform_entry = "def main(args):\n    return 2\n";
+        std::fs::write(path, manifest).unwrap();
+        std::fs::write(dir.join("transform.star"), transform_entry).unwrap();
+        let scripts = collect_scripts(root.path(), ExtensionTrust::Trusted);
+        assert!(scripts.refused.is_empty());
+        assert_eq!(
+            names(&scripts),
+            ["count", "deprecated-callers", "transform-count"]
+        );
+        assert_eq!(scripts.scripts["count"].entry.as_ref(), ENTRY);
+        assert!(scripts.scripts["count"].manifest.applies_to.is_none());
+        assert_eq!(
+            scripts.scripts["transform-count"].entry.as_ref(),
+            transform_entry
+        );
+        assert!(
+            scripts.scripts["transform-count"]
+                .manifest
+                .applies_to
+                .is_some()
+        );
     }
 
     /// Listing reads manifests alone, so a script whose entry is missing is

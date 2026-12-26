@@ -14,6 +14,7 @@ use starlark::environment::{Globals, GlobalsBuilder, LibraryExtension, Module};
 use starlark::eval::Evaluator;
 use starlark::values::Value;
 use vlie_common::FileId;
+use vlie_ext_abi::FilePrecondition;
 use vlie_salsa::VlieDatabase;
 use vlie_starlark::args::{ArgSchema, ArgValues};
 use vlie_starlark::{Budget, PluginFailure, Stability, sandbox};
@@ -39,6 +40,7 @@ pub struct Script {
     /// The manifest's declaration, or `None` for a script that declares its
     /// arguments itself.
     schema: Option<ArgSchema>,
+    preconditions: Option<Vec<FilePrecondition>>,
 }
 
 impl Script {
@@ -55,7 +57,14 @@ impl Script {
             source: entry,
             stability,
             schema: Some(schema),
+            preconditions: None,
         }
+    }
+
+    /// Restricts the packaged script's file candidates to these preconditions.
+    pub fn with_preconditions(mut self, preconditions: Vec<FilePrecondition>) -> Self {
+        self.preconditions = Some(preconditions);
+        self
     }
 
     /// Inline text or a single file, which runs against this Vlie's own
@@ -66,6 +75,7 @@ impl Script {
             source: source.into(),
             stability: Stability::Experimental,
             schema: None,
+            preconditions: None,
         }
     }
 }
@@ -224,7 +234,22 @@ fn attempt(
 ) -> Attempt {
     let limits = invocation.limits;
     let stability = invocation.script.stability;
-    let run = Arc::new(Run::new(snapshot, stability, limits, detached));
+    let selection = match invocation
+        .script
+        .preconditions
+        .as_deref()
+        .map(workspace::Selection::new)
+        .transpose()
+    {
+        Ok(selection) => selection,
+        Err(error) => {
+            return Attempt::Done(RunOutput {
+                log: String::new(),
+                result: Err(ScriptError::Load(error.to_string())),
+            });
+        }
+    };
+    let run = Arc::new(Run::new(snapshot, stability, limits, detached, selection));
     let log = Log::default();
     let started = Instant::now();
     let look = || {

@@ -209,6 +209,9 @@ editing existing ones.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-starlark/src/tests.rs,
+  crates/vlie-script/tests/it/answers.rs,
+  crates/vlie-workspace/src/scripts.rs, tests/it/script_cli.rs]
 
 A Starlark script MUST be able to declare file-selection preconditions
 specifying which files it applies to so that Vlie skips all non-matching

@@ -196,7 +196,7 @@ pub use text_search::{TextMatch, TextSearch, TextSearchError, text_search};
 /// The symbol a name declares or names, which the request families start
 /// from.
 pub use vlie_hir::DefKind;
-pub use word_filter::{WordFilter, file_word_filter};
+pub use word_filter::{WordFilter, file_word_filter, may_spell};
 
 pub use structure::{
     FoldKind, FoldingRange, LinkTarget, Symbol, SymbolKind, document_links, document_symbols,

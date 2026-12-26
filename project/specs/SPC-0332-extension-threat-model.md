@@ -27,7 +27,7 @@ states:
 
 | Aspect               | Current state                                                                                                                                                                                                                                                                                                                                                                                |
 | -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state | **Implemented** for Starlark processor plugins and read-only scripts; library discovery and sandboxed loading exist for repository rule files (`vlie check` and `vlie lsp` do not run them)                                                                                                                                                                                                  |
+| Implementation state | **Implemented** for Starlark processor plugins, read-only scripts, and file-filtered transforms; library discovery and sandboxed loading exist for repository rule files (`vlie check` and `vlie lsp` do not run them)                                                                                                                                                                       |
 | Owning crates        | `crates/vlie-starlark` (sandbox, rule evaluation), `crates/vlie-def/src/extensions.rs` (query boundary and failure), `crates/vlie-workspace/src/extensions.rs` (discovery and configuration reads), `crates/vlie-workspace/src/rules.rs` (repository rule discovery), `crates/vlie-workspace/src/scripts.rs` (script discovery), `crates/vlie-script` (script host), `extensions/` (bundled) |
 
 ## Scope
@@ -55,18 +55,20 @@ the script host are in `SPC-0330`; the bundled Lombok plugin is in
 
 ## Actors
 
-| Actor                                                           | Capability                                                                                                                            |
-| --------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| A plugin, script, or repository rule in the analyzed repository | Ships `.vlie/extensions/<dir>/` or `*.star` files under `[starlark].rule_dirs` (default `.vlie/rules/`) with arbitrary `.star` source |
-| A downloaded pack                                               | Third-party code obtained outside the repository                                                                                      |
-| A tampered package or cache entry                               | Replaces an artifact after it was published or stored                                                                                 |
-| A malicious workspace in a shared process                       | Tries to read or influence another workspace's analysis                                                                               |
+| Actor                                                                      | Capability                                                                                                                            |
+| -------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| A plugin, script, transform, or repository rule in the analyzed repository | Ships `.vlie/extensions/<dir>/` or `*.star` files under `[starlark].rule_dirs` (default `.vlie/rules/`) with arbitrary `.star` source |
+| A downloaded pack                                                          | Third-party code obtained outside the repository                                                                                      |
+| A tampered package or cache entry                                          | Replaces an artifact after it was published or stored                                                                                 |
+| A malicious workspace in a shared process                                  | Tries to read or influence another workspace's analysis                                                                               |
 
 ## Extension kinds
 
-The host runs two extension kinds in commands: Starlark processor
-plugins, which analysis calls, and scripts, which a caller runs on
-demand. Repository rule-file discovery (`vlie-workspace::rules`) and
+The host runs three extension kinds in commands: Starlark processor
+plugins, which analysis calls, and scripts and transforms, which a
+caller runs on demand. The rules for a script also apply to transforms.
+A transform's `applies_to` narrows file candidates but is not an access
+boundary. Repository rule-file discovery (`vlie-workspace::rules`) and
 sandboxed module loading (`vlie-starlark::RuleModule`) exist as library
 functions that share the plugin sandbox, but neither `vlie check` nor
 `vlie lsp` invokes them and a repository rule file produces no

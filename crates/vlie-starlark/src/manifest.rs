@@ -14,7 +14,7 @@ use std::collections::BTreeMap;
 use semver::{Version, VersionReq};
 use serde::Deserialize;
 use smol_str::SmolStr;
-use vlie_ext_abi::{API_VERSION, SCRIPT_API_VERSION};
+use vlie_ext_abi::{API_VERSION, FilePrecondition, SCRIPT_API_VERSION};
 
 use crate::args::{ArgDecl, ArgDeclError, ArgSchema, ArgType, is_one_line};
 
@@ -111,6 +111,8 @@ pub struct ScriptManifest {
     /// What it answers, in one line.
     pub description: String,
     pub args: ArgSchema,
+    /// File preconditions for a transform; ordinary scripts have none.
+    pub applies_to: Option<Vec<FilePrecondition>>,
 }
 
 /// A validated manifest, which holds at least one kind.
@@ -127,6 +129,8 @@ pub struct Manifest {
     pub plugin: Option<PluginManifest>,
     /// The script, when `kinds` holds `script`.
     pub script: Option<ScriptManifest>,
+    /// The transform, when `kinds` holds `transform`.
+    pub transform: Option<ScriptManifest>,
 }
 
 /// Why a manifest refuses its extension.
@@ -146,7 +150,9 @@ pub enum ManifestError {
     Api { needs: String },
     #[error("it needs script API {needs}, and this Vlie offers {SCRIPT_API_VERSION}")]
     ScriptApi { needs: String },
-    #[error("kinds {0:?} hold one this Vlie doesn't run; it runs `plugin` and `script`")]
+    #[error(
+        "kinds {0:?} hold one this Vlie doesn't run; it runs `plugin`, `script` and `transform`"
+    )]
     Kinds(Vec<String>),
     #[error("kinds hold `{kind}`, so the manifest needs a [{table}] table")]
     MissingTable {
@@ -162,6 +168,14 @@ pub enum ManifestError {
     ScriptName(String),
     #[error("the script's description isn't one line of text")]
     ScriptDescription,
+    #[error("invalid transform precondition `{0}`")]
+    Precondition(String),
+    #[error("[transform] must give `applies_to`")]
+    MissingPreconditions,
+    #[error("`applies_to` belongs in [transform]")]
+    ScriptPreconditions,
+    #[error("script and transform must have distinct names")]
+    DuplicateScriptName,
     #[error(transparent)]
     Arg(#[from] ArgDeclError),
     #[error("entry `{0}` isn't a relative path to a `.star` file inside the extension")]
@@ -183,6 +197,7 @@ struct RawManifest {
     plugin: Option<RawPlugin>,
     enable: Option<RawEnable>,
     script: Option<RawScript>,
+    transform: Option<RawScript>,
 }
 
 #[derive(Deserialize)]
@@ -214,6 +229,7 @@ struct RawScript {
     description: String,
     #[serde(default)]
     args: BTreeMap<String, RawArg>,
+    applies_to: Option<Vec<String>>,
 }
 
 #[derive(Deserialize)]
@@ -363,8 +379,24 @@ impl PluginManifest {
     }
 }
 
+enum ScriptKind {
+    Script,
+    Transform,
+}
+
 impl ScriptManifest {
-    fn parse(raw: RawScript) -> Result<ScriptManifest, ManifestError> {
+    fn parse(raw: RawScript, kind: ScriptKind) -> Result<ScriptManifest, ManifestError> {
+        let applies_to = match (kind, raw.applies_to) {
+            (ScriptKind::Transform, Some(entries)) => Some(
+                entries
+                    .into_iter()
+                    .map(precondition)
+                    .collect::<Result<Vec<_>, _>>()?,
+            ),
+            (ScriptKind::Transform, None) => return Err(ManifestError::MissingPreconditions),
+            (ScriptKind::Script, Some(_)) => return Err(ManifestError::ScriptPreconditions),
+            (ScriptKind::Script, None) => None,
+        };
         if !is_relative_star_path(&raw.entry) {
             return Err(ManifestError::Entry(raw.entry));
         }
@@ -391,7 +423,22 @@ impl ScriptManifest {
             name: raw.name.into(),
             description: raw.description,
             args: ArgSchema::new(args),
+            applies_to,
         })
+    }
+}
+
+fn precondition(value: String) -> Result<FilePrecondition, ManifestError> {
+    if value.contains(['/', '*', '?', '[', ']', '{', '}', '\\']) {
+        globset::GlobBuilder::new(&value)
+            .literal_separator(true)
+            .build()
+            .map_err(|_| ManifestError::Precondition(value.clone()))?;
+        Ok(FilePrecondition::Glob(value.into()))
+    } else if is_binary_name(&value) {
+        Ok(FilePrecondition::Name(value.into()))
+    } else {
+        Err(ManifestError::Precondition(value))
     }
 }
 
@@ -426,19 +473,26 @@ impl Manifest {
             reason: e.to_string(),
         })?;
         let api = version_req("api", &ext.api)?;
-        if ext.kinds.is_empty() || ext.kinds.iter().any(|k| k != "plugin" && k != "script") {
+        if ext.kinds.is_empty()
+            || ext
+                .kinds
+                .iter()
+                .any(|k| k != "plugin" && k != "script" && k != "transform")
+        {
             return Err(ManifestError::Kinds(ext.kinds));
         }
         let holds = |kind: &str| ext.kinds.iter().any(|k| k == kind);
-        let (is_plugin, is_script) = (holds("plugin"), holds("script"));
+        let (is_plugin, is_script, is_transform) =
+            (holds("plugin"), holds("script"), holds("transform"));
         // Scripts came with API 2.0, and the 1.x adapter serves plugins alone.
-        if !api.matches(&HOST_API) && (is_script || !api.matches(&LEGACY_API)) {
+        if !api.matches(&HOST_API) && (is_script || is_transform || !api.matches(&LEGACY_API)) {
             return Err(ManifestError::Api { needs: ext.api });
         }
         let plugin = of_kind(is_plugin, "plugin", "plugin", raw.plugin)?;
         let enable = of_kind(is_plugin, "plugin", "enable", raw.enable)?;
         let script = of_kind(is_script, "script", "script", raw.script)?;
-        if !is_script && ext.script_api.is_some() {
+        let transform = of_kind(is_transform, "transform", "transform", raw.transform)?;
+        if !is_script && !is_transform && ext.script_api.is_some() {
             return Err(ManifestError::StrayKey {
                 kind: "script",
                 key: "script_api",
@@ -456,6 +510,17 @@ impl Manifest {
                 needs: range.to_string(),
             });
         }
+        let script = script
+            .map(|raw| ScriptManifest::parse(raw, ScriptKind::Script))
+            .transpose()?;
+        let transform = transform
+            .map(|raw| ScriptManifest::parse(raw, ScriptKind::Transform))
+            .transpose()?;
+        if let (Some(script), Some(transform)) = (&script, &transform)
+            && script.name == transform.name
+        {
+            return Err(ManifestError::DuplicateScriptName);
+        }
         Ok(Manifest {
             id: ext.id.into(),
             version,
@@ -466,7 +531,8 @@ impl Manifest {
                 .zip(enable)
                 .map(|(plugin, enable)| PluginManifest::parse(plugin, enable))
                 .transpose()?,
-            script: script.map(ScriptManifest::parse).transpose()?,
+            script,
+            transform,
         })
     }
 

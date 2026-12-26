@@ -571,3 +571,48 @@ fn skills_ignore_workspace_documents() {
     assert_eq!(trusted.stdout, output.stdout);
     assert!(!root.path().join(".vlie/project.json").exists());
 }
+
+/// REQ-0653: the manifest's preconditions reach the CLI and MCP run host.
+#[test]
+fn a_packaged_transform_filters_files_in_cli_and_mcp() {
+    let config = tempfile::tempdir().unwrap();
+    let root = deprecated_workspace();
+    let dir = ".vlie/extensions/area-callers";
+    write(
+        root.path(),
+        &format!("{dir}/vlie-extension.toml"),
+        r#"[extension]
+id = "area-callers"
+version = "1.0.0"
+api = ">=2.0, <3.0"
+kinds = ["transform"]
+
+[transform]
+entry = "main.star"
+name = "area-callers"
+description = "Finds files that may call area."
+applies_to = ["p.Old.area", "src/r/Mine.java"]
+"#,
+    );
+    write(
+        root.path(),
+        &format!("{dir}/main.star"),
+        "def main(args):\n    return [f.path for f in workspace.files().items]\n",
+    );
+    let granted = run(config.path(), root.path(), &["trust", "--grant"]);
+    assert_eq!(granted.status.code(), Some(0), "{}", stderr(&granted));
+    let output = run(config.path(), root.path(), &["run", "area-callers"]);
+    assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+    let expected = json!(["src/p/Old.java", "src/q/use.kt", "src/r/Mine.java"]);
+    assert_eq!(
+        serde_json::from_slice::<Value>(&output.stdout).unwrap(),
+        expected
+    );
+    let replies = mcp(
+        vlie(config.path()),
+        root.path(),
+        &[eval(json!({"name":"area-callers"}))],
+    );
+    let text = replies[0]["result"]["content"][0]["text"].as_str().unwrap();
+    assert_eq!(serde_json::from_str::<Value>(text).unwrap(), expected);
+}

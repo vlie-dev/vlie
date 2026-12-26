@@ -28,7 +28,10 @@ impl ArchivedWordFilter {
     }
 }
 
-pub(crate) fn may_spell(db: &dyn Db, file: SourceFile, names: &[smol_str::SmolStr]) -> bool {
+/// Whether the file may spell any of the names, including implicit Kotlin
+/// calls represented by the word filter. Uses the shared or persisted filter
+/// when available, without resolving declarations.
+pub fn may_spell(db: &dyn Db, file: SourceFile, names: &[smol_str::SmolStr]) -> bool {
     let mut words = names.iter().map(|name| filter_word(name));
     if let Some(filter) = shared_word_filter(db, file) {
         return words.any(|word| filter.may_contain(word));
