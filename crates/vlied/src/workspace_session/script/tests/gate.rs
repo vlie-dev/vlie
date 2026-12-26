@@ -7,6 +7,7 @@ use std::fmt::Write as _;
 use std::sync::Barrier;
 
 use vlie::cli::OutputFormat;
+use vlie_common::evaluation::{EvalMode, Verify};
 
 use super::*;
 use crate::workspace_session::editor::{Restarts, next_wave};
@@ -345,6 +346,35 @@ fn is_read(endpoint: &SessionEndpoint, root: &Path) -> Option<bool> {
 /// what it does alone: nothing of the proposed texts.
 #[test]
 fn a_check_beside_a_gate_starts_again_and_succeeds() {
+    check_beside(|endpoint, root| gate(endpoint, root));
+}
+
+/// The same for a staged read of another script.
+#[test]
+fn a_check_beside_a_staged_read_starts_again_and_succeeds() {
+    check_beside(|endpoint, root| {
+        let (output, sources) = stage(endpoint, root, CHECKS, &mut || {});
+        assert_eq!(sources, [RunSource::Editor]);
+        assert_eq!(output.output.result.unwrap().text, CHECKED);
+    });
+}
+
+/// A staged `ws.diagnostics()` or `file.diagnostics()` is one turn, so a
+/// check beside it restarts once as well.
+#[test]
+fn a_check_beside_staged_diagnostics_starts_again_and_succeeds() {
+    check_beside(|endpoint, root| {
+        let script = "tx.insert('p/B.java', 11, 'class Extra { Missing m; } ')
+len([d for d in ws.diagnostics(['p/B.java']).items if d.file == 'p/B.java'])";
+        let (output, sources) = stage(endpoint, root, script, &mut || {});
+        assert_eq!(sources, [RunSource::Editor]);
+        assert_eq!(output.output.result.unwrap().text, "1");
+    });
+}
+
+/// Runs `turn` while a `check` reads the editor's workspace, and compares the
+/// check's findings with those it has alone.
+fn check_beside(turn: impl FnOnce(&Arc<SessionEndpoint>, &Path)) {
     let (_dir, root) = project();
     for class in 0..20 {
         let mut text = format!("package p;\nclass F{class} {{\n");
@@ -396,8 +426,8 @@ fn a_check_beside_a_gate_starts_again_and_succeeds() {
         };
         let beside = spawn();
         wait_for_reader(&editor.endpoint, &root);
-        gate(&editor.endpoint, &root);
-        // The gate waited for the only snapshot of the first run to go, so
+        turn(&editor.endpoint, &root);
+        // The turn waited for the only snapshot of the first run to go, so
         // this one is the second run's.
         wait_for_reader(&editor.endpoint, &root);
         (beside.join().unwrap(), spawn().join().unwrap())
@@ -438,6 +468,22 @@ fn a_gate_right_after_a_wave_counts_as_a_gate() {
 /// edit between them doesn't count.
 #[test]
 fn a_call_two_gates_cancel_names_the_gate() {
+    let error = call_two_turns_cancel(|endpoint, root| gate(endpoint, root));
+    assert!(error.contains("semantic gate"), "{error}");
+}
+
+/// The error of a call that staged reads cancel twice names them.
+#[test]
+fn a_call_two_staged_reads_cancel_names_the_staged_read() {
+    let error = call_two_turns_cancel(|endpoint, root| {
+        let (output, _) = stage(endpoint, root, CHECKS, &mut || {});
+        assert_eq!(output.output.result.unwrap().text, CHECKED);
+    });
+    assert!(error.contains("staged read"), "{error}");
+}
+
+/// The error of a call that `turn` cancels twice, with an edit in between.
+fn call_two_turns_cancel(turn: impl Fn(&Arc<SessionEndpoint>, &Path)) -> String {
     let (_dir, root) = project();
     let a = root.join("p/A.java");
     let mut editor = Editor::open(&[&root]);
@@ -468,11 +514,142 @@ fn a_call_two_gates_cancel_names_the_gate() {
         }
     });
     wait_reading.recv().unwrap();
-    gate(&endpoint, &root);
+    turn(&endpoint, &root);
     wait_reading.recv().unwrap();
     editor.edit(&a, &format!("{A}\n"));
     wait_reading.recv().unwrap();
-    gate(&endpoint, &root);
-    let error = call.join().unwrap().unwrap_err().to_string();
-    assert!(error.contains("semantic gate"), "{error}");
+    turn(&endpoint, &root);
+    call.join().unwrap().unwrap_err().to_string()
+}
+
+/// Stages a use of an unknown type in Java and in Kotlin, and checks the
+/// staged state.
+const CHECKS: &str = "tx.insert('p/B.java', 11, 'class Extra { Missing m; } ')
+tx.insert('p/C.kt', 10, 'class More(val x: Absent)\\n')
+sorted([d.file + ' ' + d.code for d in tx.check().items if d.file.startswith('p/')])";
+
+/// What [`CHECKS`] answers.
+const CHECKED: &str = r#"["p/B.java J06007","p/C.kt K06001"]"#;
+
+fn staging(script: &str) -> Script {
+    Script::text("inline", script).with_evaluation(EvalMode::DryRun, Verify::ParseOk)
+}
+
+/// Runs `script` in a dry run on the editor's workspace, calling `started`
+/// before the first attempt, and gives the states its attempts read.
+fn stage(
+    endpoint: &Arc<SessionEndpoint>,
+    root: &Path,
+    script: &str,
+    started: &mut dyn FnMut(),
+) -> (EditorRun, Vec<RunSource>) {
+    let script = staging(script);
+    let call = ScriptCall {
+        script: &script,
+        arguments: Arguments::Text(&[]),
+        ticks: None,
+        attached: Attached::Nothing,
+        cancelled: &AtomicBool::new(false),
+    };
+    let mut sources = Vec::new();
+    let output = run_script_with_editor(
+        endpoint,
+        root,
+        TextSource::Overlay,
+        call,
+        &mut |_| {},
+        &mut |source| {
+            if sources.is_empty() {
+                started();
+            }
+            sources.push(source);
+        },
+    )
+    .unwrap();
+    (output, sources)
+}
+
+/// REQ-0668, REQ-6221: staged reads run in the write turn of the editor's
+/// workspace and of the retained command session. Both leave the workspace at
+/// its revision with its own texts, and answer alike.
+#[test]
+fn staged_reads_take_a_turn_that_leaves_the_workspace_as_it_was() {
+    let (_dir, root) = project();
+    let b = root.join("p/B.java");
+    let saved = std::fs::read_to_string(&b).unwrap();
+    let editor = Editor::open(&[&root]);
+    settle(&editor.endpoint, &root);
+    let revision = editor.revision(&root);
+    let (output, sources) = stage(&editor.endpoint, &root, CHECKS, &mut || {});
+    assert_eq!(sources, [RunSource::Editor]);
+    assert_eq!(output.output.result.unwrap().text, CHECKED);
+    assert_eq!(editor.revision(&root), revision);
+    editor.has_applied(&root, &b, &saved);
+
+    let mut session = WorkspaceSession::retained();
+    for script in [staging(CHECKS), staging(CHECKS)] {
+        let call = ScriptCall {
+            script: &script,
+            arguments: Arguments::Text(&[]),
+            ticks: None,
+            attached: Attached::Nothing,
+            cancelled: &AtomicBool::new(false),
+        };
+        let output = session
+            .run_script(&root, &[], call, &mut |_| {}, &mut |_| {})
+            .unwrap();
+        assert_eq!(output.result.unwrap().text, CHECKED);
+    }
+    assert_eq!(std::fs::read_to_string(&b).unwrap(), saved);
+}
+
+/// Another call's write turn leaves every input as it was, so the staging run
+/// it cancels starts again instead of ending in a conflict.
+#[test]
+fn a_staging_run_a_turn_cancels_starts_again() {
+    let (_dir, root) = project();
+    let editor = Editor::open(&[&root]);
+    settle(&editor.endpoint, &root);
+    let endpoint = Arc::clone(&editor.endpoint);
+    let mut turn = None;
+    let (output, sources) = stage(&editor.endpoint, &root, CHECKS, &mut || {
+        let (endpoint, root) = (Arc::clone(&endpoint), root.clone());
+        turn = Some(std::thread::spawn(move || gate(&endpoint, &root)));
+        // The turn's write now waits for the snapshot the script holds.
+        std::thread::sleep(Duration::from_secs(1));
+    });
+    turn.unwrap().join().unwrap();
+    assert_eq!(sources, [RunSource::Editor, RunSource::EditorCopy]);
+    assert_eq!(output.output.result.unwrap().text, CHECKED);
+}
+
+/// Each turn gives a created file the id the first one gave it, so a handle
+/// on its declaration resolves in a later turn of the run, on the command
+/// session and on the editor's workspace.
+#[test]
+fn a_handle_on_a_created_file_resolves_in_later_turns() {
+    let (_dir, root) = project();
+    let script = "tx.create_file('p/New.java', 'package p; class New {}')
+tx.create_file('p/More.kt', 'package p\\nclass More\\n')
+found = [ws.find('New').items[0], ws.file('p/More.kt').declarations()[0]]
+[d.name for d in found]";
+    let expected = r#"["New","More"]"#;
+    let editor = Editor::open(&[&root]);
+    settle(&editor.endpoint, &root);
+    let (output, sources) = stage(&editor.endpoint, &root, script, &mut || {});
+    assert_eq!(sources, [RunSource::Editor]);
+    assert_eq!(output.output.result.unwrap().text, expected);
+
+    let script = staging(script);
+    let call = ScriptCall {
+        script: &script,
+        arguments: Arguments::Text(&[]),
+        ticks: None,
+        attached: Attached::Nothing,
+        cancelled: &AtomicBool::new(false),
+    };
+    let output = WorkspaceSession::retained()
+        .run_script(&root, &[], call, &mut |_| {}, &mut |_| {})
+        .unwrap();
+    assert_eq!(output.result.unwrap().text, expected);
 }

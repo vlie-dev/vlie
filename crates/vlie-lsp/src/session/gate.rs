@@ -1,9 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! The write turn of a transform's semantic gate (SPC-0350).
+//! The write turn of a script's semantic gate and of its staged reads
+//! (SPC-0350).
 //!
-//! A gate analyzes proposed texts in the workspace's own database and puts
+//! Each analyzes proposed texts in the workspace's own database and puts
 //! every input back before its turn ends. The writer handles nothing else
 //! meanwhile, so no snapshot of the proposed revision leaves the turn and no
 //! diagnostics computed on it are published. The gate's writes cancel the
@@ -12,7 +13,7 @@
 //! cancelled runs again.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::time::Instant;
 
 use vlie_salsa::{DiagnosticsConfig, VlieDatabase};
@@ -22,7 +23,26 @@ use super::SessionError;
 use crate::guard::Update;
 use crate::server::ServerState;
 
-/// What a semantic gate borrows for its turn. It must restore every input it
+/// Why a script took a write turn that left every input as it was.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TurnCause {
+    /// The semantic gate of a script's edits.
+    Gate,
+    /// A read of the edits a script has staged.
+    StagedRead,
+}
+
+impl TurnCause {
+    /// The turn as an error names it.
+    pub(crate) fn describe(self) -> &'static str {
+        match self {
+            Self::Gate => "semantic gate",
+            Self::StagedRead => "staged read",
+        }
+    }
+}
+
+/// What a semantic gate or a staged read borrows for its turn. It must restore every input it
 /// changes, and drop every clone of the database, before it returns or
 /// unwinds.
 pub struct GateWorkspace<'a> {
@@ -45,13 +65,17 @@ pub(crate) struct GateTurns {
 }
 
 impl GateTurns {
-    /// A gate starts. Call it before the gate's first write, so work that
+    /// A turn starts. Call it before the turn's first write, so work that
     /// write cancels finds its cause.
-    fn begin(&mut self) {
+    fn begin(&mut self, cause: TurnCause) {
         self.count += 1;
+        let settled = match cause {
+            TurnCause::Gate => GATE,
+            TurnCause::StagedRead => STAGED_READ,
+        };
         std::mem::take(&mut self.mark)
             .0
-            .store(true, Ordering::Release);
+            .store(settled, Ordering::Release);
     }
 
     /// A write other than a gate's cancels the snapshots handed out so far,
@@ -70,26 +94,36 @@ impl GateTurns {
     }
 }
 
-/// Tells the work that reads a snapshot whether a gate cancelled it.
+const GATE: u8 = 1;
+const STAGED_READ: u8 = 2;
+
+/// Tells the work that reads a snapshot whether a gate or a staged read
+/// cancelled it.
 ///
 /// The snapshots taken between two writes share one mark. The write that
 /// cancels them settles it, so what comes later doesn't change the answer.
 /// Take it in the turn that takes the snapshot: a gate can start right after.
 #[derive(Clone, Debug, Default)]
-pub struct GateMark(Arc<AtomicBool>);
+pub struct GateMark(Arc<AtomicU8>);
 
 impl GateMark {
-    pub(crate) fn is_gated(&self) -> bool {
-        self.0.load(Ordering::Acquire)
+    /// The turn that cancelled the snapshot, if one did.
+    pub fn cause(&self) -> Option<TurnCause> {
+        match self.0.load(Ordering::Acquire) {
+            GATE => Some(TurnCause::Gate),
+            STAGED_READ => Some(TurnCause::StagedRead),
+            _ => None,
+        }
     }
 
-    /// Why the snapshot was cancelled: [`SessionError::Gate`] for a gate, and
+    /// Why the snapshot was cancelled: [`SessionError::Gate`] for a gate,
+    /// [`SessionError::StagedRead`] for a staged read, and
     /// [`SessionError::RevisionChanged`] for any other write.
     pub fn cancellation(&self) -> SessionError {
-        if self.is_gated() {
-            SessionError::Gate
-        } else {
-            SessionError::RevisionChanged
+        match self.cause() {
+            Some(TurnCause::Gate) => SessionError::Gate,
+            Some(TurnCause::StagedRead) => SessionError::StagedRead,
+            None => SessionError::RevisionChanged,
         }
     }
 }
@@ -112,6 +146,34 @@ impl ServerState {
         revision: u64,
         gate: impl FnOnce(GateWorkspace<'_>) -> T,
     ) -> Result<T, SessionError> {
+        self.write_turn(TurnCause::Gate, revision, gate)
+    }
+
+    /// The mark of a snapshot taken in this turn of the writer.
+    pub fn gate_mark(&self) -> GateMark {
+        self.workspace.gates.mark()
+    }
+
+    /// Lend the writable workspace to `read` for this turn, as
+    /// [`gate_turn`](Self::gate_turn) does, for a script's read of the edits
+    /// it has staged.
+    ///
+    /// # Errors
+    /// As [`gate_turn`](Self::gate_turn).
+    pub fn staged_read_turn<T>(
+        &mut self,
+        revision: u64,
+        read: impl FnOnce(GateWorkspace<'_>) -> T,
+    ) -> Result<T, SessionError> {
+        self.write_turn(TurnCause::StagedRead, revision, read)
+    }
+
+    fn write_turn<T>(
+        &mut self,
+        cause: TurnCause,
+        revision: u64,
+        gate: impl FnOnce(GateWorkspace<'_>) -> T,
+    ) -> Result<T, SessionError> {
         if self.workspace.db_mutations != revision {
             return Err(SessionError::RevisionChanged);
         }
@@ -121,8 +183,8 @@ impl ServerState {
             .diagnostics_config()
             .ok_or(SessionError::Unavailable)?;
         crate::idle::command_activity(self);
-        // The guard drops queued snapshots, so the gate counts before it.
-        self.workspace.gates.begin();
+        // The guard drops queued snapshots, so the turn counts before it.
+        self.workspace.gates.begin(cause);
         self.guard_snapshots(Update::Gate, Instant::now());
         let workspace = &mut self.workspace;
         // The gate restores its inputs on an unwind too, and nothing else it
@@ -142,19 +204,21 @@ impl ServerState {
 #[cfg(test)]
 mod tests {
     use std::collections::{BTreeMap, BTreeSet};
+    use std::path::PathBuf;
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::time::Duration;
 
     use gen_lsp_types::{LspRequestMethod, MessageDirection, Request, WorkspaceDiagnosticRequest};
     use salsa::Database as _;
     use serde_json::{Value, json};
-    use vlie_salsa::{Db as _, FileId};
+    use vlie_salsa::{CallCancellation, Db as _, FileId};
     use vlie_workspace::{TemporarySource, with_temporary_sources};
 
     use super::*;
     use crate::cancellation::SERVER_CANCELLED;
     use crate::executor::SnapshotVersion;
     use crate::guard::tests::Wire;
+    use crate::session::{Lender, SessionEndpoint};
 
     const SAVED: &str = "class A { int n = 1; }";
     const PROPOSED: &str = "class A { int n = \"\"; }";
@@ -344,6 +408,16 @@ mod tests {
     /// other's error names the gate.
     #[tokio::test(flavor = "multi_thread")]
     async fn requests_a_gate_cancels_run_again_or_name_it() {
+        requests_a_turn_cancels(TurnCause::Gate).await;
+    }
+
+    /// The same for the write turn of a script's staged read.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn requests_a_staged_read_cancels_run_again_or_name_it() {
+        requests_a_turn_cancels(TurnCause::StagedRead).await;
+    }
+
+    async fn requests_a_turn_cancels(cause: TurnCause) {
         let (_root, _, initialize) = folder();
         let runs = Arc::new(AtomicUsize::new(0));
         let (started, mut wait_started) = tokio::sync::mpsc::channel(4);
@@ -372,9 +446,13 @@ mod tests {
                         pull.clone(),
                     )
                 })
-                .request::<Gate, _>(|state, _| {
+                .request::<Gate, _>(move |state, _| {
                     let revision = state.workspace.db_mutations;
-                    let turn = state.gate_turn(revision, |workspace| propose(workspace, |_, _| ()));
+                    let analyze = |workspace: GateWorkspace<'_>| propose(workspace, |_, _| ());
+                    let turn = match cause {
+                        TurnCause::Gate => state.gate_turn(revision, analyze),
+                        TurnCause::StagedRead => state.staged_read_turn(revision, analyze),
+                    };
                     std::future::ready(Ok(json!(turn.is_ok())))
                 });
         });
@@ -391,7 +469,7 @@ mod tests {
         let pulled = wire.response(2).await;
         assert_eq!(pulled["error"]["code"], json!(SERVER_CANCELLED.0));
         let message = pulled["error"]["message"].as_str().unwrap();
-        assert!(message.contains("semantic gate"), "{pulled}");
+        assert!(message.contains(cause.describe()), "{pulled}");
         assert_eq!(runs.load(Ordering::SeqCst), 3);
     }
 
@@ -464,5 +542,110 @@ mod tests {
             })
             .await;
         assert_eq!(last["params"]["version"], json!(3), "{last}");
+    }
+
+    /// A server on a folder, the endpoint attached to it and the canonical
+    /// folder.
+    async fn attached() -> (tempfile::TempDir, Wire, Arc<SessionEndpoint>, PathBuf) {
+        let (root, _, initialize) = folder();
+        let path = root.path().canonicalize().unwrap();
+        let (send, receive) = std::sync::mpsc::channel();
+        let mut wire = Wire::serve(move |router| {
+            router.request::<Gate, _>(move |state, _| {
+                let endpoint = SessionEndpoint::new(|_, _, _| Ok(()));
+                endpoint.attach(state);
+                send.send(endpoint).unwrap();
+                std::future::ready(Ok(json!(true)))
+            });
+        });
+        wire.initialize_ready(initialize).await;
+        wire.send_request(1, "test/gate", Value::Null).await;
+        wire.response(1).await;
+        (root, wire, receive.recv().unwrap(), path)
+    }
+
+    /// The turn lasts while the borrower reads what it lent, and ends without
+    /// a loan when it lends nothing or the borrower unwinds.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_lent_value_holds_the_turn_until_it_is_returned() {
+        let (_root, _wire, endpoint, root) = attached().await;
+        tokio::task::spawn_blocking(move || {
+            let call = Arc::<CallCancellation>::default();
+            let returned = Arc::new(AtomicUsize::new(0));
+            let seen = Arc::clone(&returned);
+            let (turn, borrowed) = endpoint
+                .lend(
+                    root.clone(),
+                    &call,
+                    move |_, lender| {
+                        lender.lend(7);
+                        seen.load(Ordering::SeqCst)
+                    },
+                    |value| {
+                        std::thread::sleep(Duration::from_millis(100));
+                        returned.store(1, Ordering::SeqCst);
+                        value + 1
+                    },
+                )
+                .unwrap();
+            assert_eq!((turn, borrowed), (1, Some(8)));
+
+            let (turn, borrowed) = endpoint
+                .lend(
+                    root.clone(),
+                    &call,
+                    |_, _: Lender<()>| 3,
+                    |()| panic!("nothing was lent"),
+                )
+                .unwrap();
+            assert_eq!((turn, borrowed), (3, None::<()>));
+
+            let unwound = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                endpoint.lend(
+                    root.clone(),
+                    &call,
+                    |_, lender| lender.lend(()),
+                    |()| -> () { panic!("the borrower fails") },
+                )
+            }));
+            assert!(unwound.is_err());
+            assert!(endpoint.call(root, &call, |_| ()).is_ok());
+        })
+        .await
+        .unwrap();
+    }
+
+    /// A call cancelled while its turn waits for the writer stops waiting, and
+    /// the turn never runs.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_loan_cancelled_before_its_turn_is_abandoned() {
+        let (_root, _wire, endpoint, root) = attached().await;
+        tokio::task::spawn_blocking(move || {
+            let (release, released) = std::sync::mpsc::channel::<()>();
+            let (held, holds) = std::sync::mpsc::channel();
+            let writer = std::thread::spawn({
+                let (endpoint, root) = (Arc::clone(&endpoint), root.clone());
+                move || {
+                    endpoint.call(root, &Arc::default(), move |_| {
+                        held.send(()).unwrap();
+                        let _ = released.recv();
+                    })
+                }
+            });
+            holds.recv().unwrap();
+            let call = Arc::<CallCancellation>::default();
+            call.cancel();
+            let abandoned = endpoint.lend(
+                root,
+                &call,
+                |_, _: Lender<()>| panic!("the turn ran"),
+                |()| (),
+            );
+            assert!(matches!(abandoned, Err(SessionError::Cancelled)));
+            drop(release);
+            writer.join().unwrap().unwrap();
+        })
+        .await
+        .unwrap();
     }
 }

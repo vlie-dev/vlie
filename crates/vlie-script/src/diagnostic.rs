@@ -171,15 +171,15 @@ pub(crate) fn complete(run: &Run, held: &[(Arc<Json>, bool)]) -> starlark::Resul
     let mut whole: rustc_hash::FxHashMap<Id, Json> = if incomplete.is_empty() {
         rustc_hash::FxHashMap::default()
     } else {
-        let files = run.read(|db| files_of(run, db, &incomplete))?;
-        if files.is_empty() {
-            rustc_hash::FxHashMap::default()
-        } else {
-            run.analyze(&files, Fixes::Include)?
-                .into_iter()
-                .filter_map(|object| Some((Id::of(&object)?, object)))
-                .collect()
-        }
+        let found = run.analyze_selected(Fixes::Include, |db, _| {
+            let files = files_of(run, db, &incomplete);
+            (!files.is_empty()).then_some(files)
+        })?;
+        found
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|object| Some((Id::of(&object)?, object)))
+            .collect()
     };
     run.charge_items(kept.len() as u64);
     Ok(kept

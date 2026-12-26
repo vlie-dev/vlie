@@ -299,6 +299,42 @@ impl DeclarationValue {
             .ok_or_else(|| refuse("the declaration has no name"))
     }
 
+    /// What a result shows of the declaration, read together so a staged
+    /// state is read once. Charges what reading each attribute would.
+    pub(crate) fn summary<'v>(
+        &self,
+        heap: Heap<'v>,
+    ) -> starlark::Result<[(&'static str, Value<'v>); 4]> {
+        self.ensure_fresh_attr()?;
+        let run = &self.run;
+        if self.described.get().is_none() {
+            run.charge("declaration")?;
+        }
+        run.charge("declaration.target")?;
+        run.charge("declaration.location")?;
+        let (described, target, place) = run.read(|db| {
+            let described = match self.described.get() {
+                Some(found) => found.clone(),
+                None => describe(&self.key, db).map(Arc::new),
+            };
+            (described, self.key.target(run, db), self.key.place(run, db))
+        })?;
+        let described = self
+            .described
+            .get_or_init(|| described)
+            .clone()
+            .ok_or_else(|| refuse("the declaration has no name"))?;
+        Ok([
+            ("kind", heap.alloc(described.kind)),
+            ("name", heap.alloc(described.name.as_str())),
+            (
+                "target",
+                optional(target, |target| heap.alloc(target.as_str())),
+            ),
+            ("location", optional(place, |place| place.alloc(heap))),
+        ])
+    }
+
     fn attribute<'v>(&self, name: &str, heap: Heap<'v>) -> starlark::Result<Option<Value<'v>>> {
         self.ensure_fresh_attr()?;
         let run = &self.run;
@@ -326,13 +362,28 @@ impl DeclarationValue {
             }
             "type" => {
                 run.charge("declaration.type")?;
-                let ty =
-                    run.read(|db| vlie_service::declaration_type(db, &self.key.symbol(db)?))?;
-                match (ty, &self.described()?.model) {
-                    (Some(ty), _) => values::type_value(heap, &ty),
+                // Without a type, the description says whether one is written,
+                // so both come from one read.
+                let (ty, described) = run.read(|db| {
+                    let ty = self
+                        .key
+                        .symbol(db)
+                        .and_then(|symbol| vlie_service::declaration_type(db, &symbol));
+                    let described = (ty.is_none() && self.described.get().is_none())
+                        .then(|| describe(&self.key, db).map(Arc::new));
+                    (ty, described)
+                })?;
+                if let Some(described) = described {
+                    run.charge("declaration")?;
+                    self.described.get_or_init(|| described);
+                }
+                match ty {
+                    Some(ty) => values::type_value(heap, &ty),
                     // A parameter without a body has only its written type.
-                    (None, Some(Model::Parameter(p))) => values::type_value(heap, &p.ty),
-                    (None, _) => Value::new_none(),
+                    None => match &self.described()?.model {
+                        Some(Model::Parameter(p)) => values::type_value(heap, &p.ty),
+                        _ => Value::new_none(),
+                    },
                 }
             }
             _ => match &self.described()?.model {

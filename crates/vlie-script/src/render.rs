@@ -178,9 +178,12 @@ impl<'v> Output<'_, 'v> {
             }
             return self.summary(value, &diagnostic.fields(), depth);
         }
-        let names: &[&str] = if value.downcast_ref::<DeclarationValue>().is_some() {
-            &["kind", "name", "target", "location"]
-        } else if value.downcast_ref::<FileValue>().is_some() {
+        if let Some(declaration) = value.downcast_ref::<DeclarationValue>() {
+            let fields = declaration.summary(self.heap).map_err(unrenderable)?;
+            let fields = fields.map(|(name, field)| (name.to_owned(), field));
+            return self.fields(fields.into_iter(), depth);
+        }
+        let names: &[&str] = if value.downcast_ref::<FileValue>().is_some() {
             &["path", "language"]
         } else if value
             .downcast_ref::<crate::place::LocationValue>()

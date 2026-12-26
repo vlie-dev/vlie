@@ -80,6 +80,7 @@ use crate::cancellation::{
 use crate::document::{Document, Located};
 use crate::guard::SnapshotGuard;
 use crate::server::ServerState;
+use crate::session::TurnCause;
 use crate::structure::Text;
 
 /// What a run hands its analysis thread with its work and snapshot: the
@@ -165,8 +166,9 @@ where
 pub(crate) enum Run<T> {
     Done(T),
     Cancelled,
-    /// A semantic gate cancelled the run of a [`Reruns::NEVER`] request.
-    Gated,
+    /// A script's write turn cancelled the run of a [`Reruns::NEVER`]
+    /// request.
+    Gated(TurnCause),
     /// Salsa's `PropagatedPanic` while no write waited on the revision: a
     /// query the run needs panicked, on another thread or in an earlier
     /// execution of its cycle head in this revision, and every run on the
@@ -502,9 +504,9 @@ fn answer<T>(
             format_args!("{method} {PROPAGATED}"),
         )),
         Err(Run::Failed(error)) => Err(error),
-        Err(Run::Gated) => {
+        Err(Run::Gated(cause)) => {
             let mut error = cancelled;
-            error.message = format!("a script's semantic gate cancelled {method}");
+            error.message = format!("a script's {} cancelled {method}", cause.describe());
             Err(error)
         }
         Err(Run::Cancelled | Run::Done(_)) => Err(cancelled),

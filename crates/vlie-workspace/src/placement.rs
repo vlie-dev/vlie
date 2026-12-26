@@ -202,6 +202,39 @@ impl Inputs {
         Self::flag(&mut self.on_source_path, file, on_source_path);
     }
 
+    /// Gives `file`, which no discovery lists, the entries of the member of
+    /// the default build nearest above it, or else of the first one of
+    /// `language`. The default build compiles it.
+    fn place_beside_neighbor(
+        &mut self,
+        vfs: &Vfs,
+        members: &[FileId],
+        file: FileId,
+        language: FileLanguage,
+    ) {
+        // A file outside the default build has no module, classpath or level
+        // to give.
+        let built: Vec<FileId> = members
+            .iter()
+            .copied()
+            .filter(|&id| id != file && !self.unbuilt.contains(&id))
+            .collect();
+        let neighbor = nearest_members(vfs, &built, &[file])
+            .pop()
+            .flatten()
+            .or_else(|| {
+                built
+                    .iter()
+                    .copied()
+                    .find(|&id| vfs.file_of(id) == id && vfs.language(id) == language)
+            });
+        if let Some(neighbor) = neighbor {
+            self.copy(neighbor, file);
+        }
+        Self::flag(&mut self.unbuilt, file, false);
+        Self::flag(&mut self.on_source_path, file, false);
+    }
+
     /// Record what `scan` gives the file found at `walked` as `file`.
     fn place(&mut self, file: FileId, walked: &Path, scan: &WorkspaceScan) {
         Self::put(
@@ -403,27 +436,7 @@ pub fn add_text_file<D: Db>(
     vfs.set_overlay(file, content);
 
     let mut inputs = Inputs::read(db);
-    // A file outside the default build has no module, classpath or level to
-    // give.
-    let built: Vec<FileId> = members
-        .iter()
-        .copied()
-        .filter(|&id| id != file && !inputs.unbuilt.contains(&id))
-        .collect();
-    let neighbor = nearest_members(vfs, &built, &[file])
-        .pop()
-        .flatten()
-        .or_else(|| {
-            built
-                .iter()
-                .copied()
-                .find(|&id| vfs.file_of(id) == id && vfs.language(id) == language)
-        });
-    if let Some(neighbor) = neighbor {
-        inputs.copy(neighbor, file);
-    }
-    Inputs::flag(&mut inputs.unbuilt, file, false);
-    Inputs::flag(&mut inputs.on_source_path, file, false);
+    inputs.place_beside_neighbor(vfs, &members, file, language);
     let creation = create(vfs, file);
     vlie_salsa::apply_vfs_changes(db, &[creation]);
     inputs.write(db);
