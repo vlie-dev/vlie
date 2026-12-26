@@ -11,6 +11,16 @@ use std::path::{Path, PathBuf};
 use smol_str::SmolStr;
 pub use vlie_config::user_config_dir;
 
+/// The user's configured cache directory (`$XDG_CACHE_HOME/vlie`,
+/// `%LOCALAPPDATA%\vlie`, `%USERPROFILE%\.cache\vlie`, or `$HOME/.cache/vlie`),
+/// without falling back to the shared system temporary directory.
+///
+/// Empty and relative values count as unset. Returns `None` when no private
+/// user cache root is configured.
+pub fn configured_user_cache_dir() -> Option<PathBuf> {
+    cache_dir(Platform::current(), |key| std::env::var_os(key))
+}
+
 /// Vlie's directory in the user's cache: where what Vlie keeps across
 /// projects lives, such as decoded library stubs, extracted library sources
 /// and a downloaded JDK, outside any repository.
@@ -21,8 +31,7 @@ pub use vlie_config::user_config_dir;
 /// `vlie` under [`std::env::temp_dir`], so the result is always absolute and
 /// never lands in the current directory. Empty and relative values count as unset.
 pub fn user_cache_dir() -> PathBuf {
-    cache_dir(Platform::current(), |key| std::env::var_os(key))
-        .unwrap_or_else(|| std::env::temp_dir().join("vlie"))
+    configured_user_cache_dir().unwrap_or_else(|| std::env::temp_dir().join("vlie"))
 }
 
 /// The directory under `cache_root` where the worktrees of one repository
