@@ -3,7 +3,7 @@
 
 //! Coalesce sole quick fixes into a validated source action.
 
-use vlie_common::{Diagnostic, Language};
+use vlie_common::Diagnostic;
 use vlie_salsa::{Db, SourceFile};
 
 use super::{
@@ -16,7 +16,7 @@ use crate::transaction::{RefactoringTransaction, TransactionError};
 
 /// The only fix each of `shown` offers, for the diagnostics that offer
 /// exactly one, which needs no choice from the user (REQ-9932).
-fn sole_fixes(
+pub(super) fn sole_fixes(
     registry: &[&dyn FixProvider],
     db: &dyn Db,
     file: SourceFile,
@@ -35,49 +35,8 @@ fn sole_fixes(
         .collect()
 }
 
-/// Apply sole quick fixes together, coalescing import changes before adding site edits.
-pub(super) struct FixAll;
-
-impl FixProvider for FixAll {
-    fn kind(&self) -> ActionKind {
-        ActionKind::FixAll
-    }
-
-    fn languages(&self) -> &'static [Language] {
-        &[Language::Java, Language::Kotlin, Language::KotlinScript]
-    }
-
-    fn offer_file(
-        &self,
-        registry: &[&dyn FixProvider],
-        db: &dyn Db,
-        file: SourceFile,
-        shown: &[Diagnostic],
-        _layout: &dyn Fn() -> ImportLayout,
-    ) -> Vec<(String, FixData)> {
-        let fixes = sole_fixes(registry, db, file, shown);
-        if fixes.is_empty() {
-            return Vec::new();
-        }
-        vec![("Fix all".to_owned(), FixData::FixAll { fixes })]
-    }
-
-    fn compute(
-        &self,
-        registry: &[&dyn FixProvider],
-        db: &dyn Db,
-        file: SourceFile,
-        data: &FixData,
-        options: &FormatOptions,
-    ) -> Option<Result<RefactoringTransaction, TransactionError>> {
-        let FixData::FixAll { fixes } = data else {
-            return None;
-        };
-        Some(batch(registry, db, file, fixes, options))
-    }
-}
-
-fn batch(
+/// Validate each member against the registry and combine its edits.
+pub(super) fn compute(
     registry: &[&dyn FixProvider],
     db: &dyn Db,
     file: SourceFile,

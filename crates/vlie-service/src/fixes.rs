@@ -21,7 +21,6 @@ mod level;
 mod organize;
 mod quick;
 
-use batch::FixAll;
 pub use compute::compute_fix;
 use compute::{compute_with, quick_fix_allowed, quick_owner};
 pub use level::LanguageLevel;
@@ -617,6 +616,48 @@ impl FixProvider for OrganizeImports {
         let block = ImportBlock::of(db, file);
         let edit = block.organize(file.content(db), &indices(&block, remove), options.imports);
         Some(transaction_of(db, file, "Organize imports", edit, options))
+    }
+}
+
+/// Apply sole quick fixes together, coalescing import changes before adding site edits.
+struct FixAll;
+
+impl FixProvider for FixAll {
+    fn kind(&self) -> ActionKind {
+        ActionKind::FixAll
+    }
+
+    fn languages(&self) -> &'static [Language] {
+        &[Language::Java, Language::Kotlin, Language::KotlinScript]
+    }
+
+    fn offer_file(
+        &self,
+        registry: &[&dyn FixProvider],
+        db: &dyn Db,
+        file: SourceFile,
+        shown: &[Diagnostic],
+        _layout: &dyn Fn() -> ImportLayout,
+    ) -> Vec<(String, FixData)> {
+        let fixes = batch::sole_fixes(registry, db, file, shown);
+        if fixes.is_empty() {
+            return Vec::new();
+        }
+        vec![("Fix all".to_owned(), FixData::FixAll { fixes })]
+    }
+
+    fn compute(
+        &self,
+        registry: &[&dyn FixProvider],
+        db: &dyn Db,
+        file: SourceFile,
+        data: &FixData,
+        options: &FormatOptions,
+    ) -> Option<Result<RefactoringTransaction, TransactionError>> {
+        let FixData::FixAll { fixes } = data else {
+            return None;
+        };
+        Some(batch::compute(registry, db, file, fixes, options))
     }
 }
 
