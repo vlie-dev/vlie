@@ -8,35 +8,42 @@
 //! `.agents/skills/`) carries a `.vlie-skills.manifest.json` file alongside the
 //! installed `vlie-*` skill bundles. The manifest records every Vlie-managed
 //! relative file path, its SHA-256 digest, and its skill version so updates
-//! rewrite untouched files atomically, preserve user-modified files with a
-//! warning unless `force` is set, remove files dropped by newer Vlie versions,
-//! and leave non-Vlie sibling skills untouched.
+//! rewrite untouched files atomically, preserve user-modified and untracked
+//! files with a warning, remove dropped untouched Vlie files, and leave
+//! non-Vlie sibling skills untouched.
 
+mod fs;
+mod manifest;
+
+use std::cmp::Ordering;
 use std::collections::BTreeMap;
 use std::collections::BTreeSet;
 use std::fmt;
 use std::fmt::Write as _;
-use std::fs::OpenOptions;
 use std::io;
-use std::io::Write as _;
-#[cfg(unix)]
-use std::os::unix::fs::OpenOptionsExt as _;
-#[cfg(unix)]
-use std::os::unix::fs::PermissionsExt as _;
 use std::path::Path;
 use std::path::PathBuf;
 
-use serde::Deserialize;
-use serde::Serialize;
-use sha2::Digest as _;
-use sha2::Sha256;
 use thiserror::Error;
 
-/// Manifest file stored beside installed `vlie-*` skill directories.
-pub const MANIFEST_FILE_NAME: &str = ".vlie-skills.manifest.json";
+pub use self::manifest::MANIFEST_FILE_NAME;
+pub use self::manifest::MANIFEST_SCHEMA_VERSION;
+pub use self::manifest::ManifestFileEntry;
+pub use self::manifest::SkillsManifest;
+pub use self::manifest::manifest_path;
+pub use self::manifest::read_manifest;
+pub use self::manifest::sha256_hex;
 
-/// Current manifest JSON schema version.
-pub const MANIFEST_SCHEMA_VERSION: u32 = 1;
+use self::fs::ReplaceOutcome;
+use self::fs::create_confined_file;
+use self::fs::inspect_confined_target;
+use self::fs::read_confined_regular_file_if_exists;
+use self::fs::remove_confined_file;
+use self::fs::replace_confined_file;
+use self::fs::resolve_confined_path;
+use self::fs::with_dir_lock;
+use self::manifest::validate_relative_path;
+use self::manifest::write_manifest;
 
 /// Version of the running `vlie` binary stamped into installed skill bundles.
 pub const BINARY_VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -77,27 +84,7 @@ pub fn embedded_bundle() -> SkillBundle<'static> {
     }
 }
 
-/// Per-file record inside `.vlie-skills.manifest.json`.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct ManifestFileEntry {
-    /// Lowercase hexadecimal SHA-256 digest of the installed file bytes.
-    pub sha256: String,
-    /// Skill version that produced this file.
-    pub version: String,
-}
-
-/// On-disk digest manifest tracking Vlie-managed skill files in one skills directory.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct SkillsManifest {
-    /// Manifest schema version (currently [`MANIFEST_SCHEMA_VERSION`]).
-    pub schema_version: u32,
-    /// Vlie binary version of the skill bundle.
-    pub version: String,
-    /// Map from relative POSIX path to its recorded digest and version.
-    pub files: BTreeMap<String, ManifestFileEntry>,
-}
-
-/// Non-fatal warning emitted when a user-modified or unmanaged file is preserved.
+/// Non-fatal warning emitted when a user-modified or untracked file is preserved.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SkillWarning {
     /// Relative POSIX path of the affected file.
@@ -119,7 +106,7 @@ pub struct InstallReport {
     pub written: Vec<String>,
     /// Relative POSIX paths already matching the bundle on disk.
     pub unchanged: Vec<String>,
-    /// Relative POSIX paths skipped because the file on disk was modified by the user.
+    /// Relative POSIX paths skipped because the file on disk was untracked or user-modified.
     pub skipped: Vec<String>,
     /// Warnings describing any preserved files.
     pub warnings: Vec<SkillWarning>,
@@ -144,9 +131,9 @@ pub struct UpdateReport {
     pub unchanged: Vec<String>,
     /// Relative POSIX paths deleted because the current bundle no longer ships them.
     pub removed: Vec<String>,
-    /// Relative POSIX paths preserved because they differed from the manifest and `force` was `false`.
+    /// Relative POSIX paths preserved because they were untracked or modified locally.
     pub skipped: Vec<String>,
-    /// Warnings describing preserved user-modified files.
+    /// Warnings describing preserved files.
     pub warnings: Vec<SkillWarning>,
     /// Whether `.vlie-skills.manifest.json` was created or updated.
     pub manifest_written: bool,
@@ -163,8 +150,12 @@ impl UpdateReport {
 /// Summary returned by [`uninstall`].
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct UninstallReport {
-    /// Relative POSIX paths of manifest-tracked files removed from disk.
+    /// Relative POSIX paths of untouched manifest-tracked files removed from disk.
     pub removed: Vec<String>,
+    /// Relative POSIX paths of locally modified tracked files preserved on disk.
+    pub skipped: Vec<String>,
+    /// Warnings describing preserved user-modified files.
+    pub warnings: Vec<SkillWarning>,
     /// Whether `.vlie-skills.manifest.json` existed and was removed.
     pub manifest_removed: bool,
 }
@@ -187,9 +178,17 @@ pub enum SkillsStatus {
         /// Installed skill bundle version.
         version: String,
     },
-    /// Installed files are untouched relative to the manifest, but differ from
-    /// the current binary bundle.
+    /// Installed files are untouched relative to the manifest, but are older
+    /// than or differ in content from the current binary bundle.
     Outdated {
+        /// Version recorded in `.vlie-skills.manifest.json`.
+        installed_version: String,
+        /// Version shipped by the current binary.
+        binary_version: String,
+    },
+    /// Installed files are untouched relative to the manifest, and were
+    /// installed by a newer version of Vlie than the running binary.
+    Newer {
         /// Version recorded in `.vlie-skills.manifest.json`.
         installed_version: String,
         /// Version shipped by the current binary.
@@ -218,7 +217,7 @@ impl fmt::Display for SkillsStatus {
                 if installed_version == binary_version {
                     write!(
                         f,
-                        "outdated (installed v{installed_version}, binary v{binary_version})"
+                        "outdated (installed v{installed_version} differs from binary v{binary_version})"
                     )
                 } else {
                     write!(
@@ -227,6 +226,13 @@ impl fmt::Display for SkillsStatus {
                     )
                 }
             }
+            Self::Newer {
+                installed_version,
+                binary_version,
+            } => write!(
+                f,
+                "newer (installed v{installed_version} > binary v{binary_version})"
+            ),
             Self::Modified { modified_files, .. } => {
                 write!(f, "modified ({})", modified_files.join(", "))
             }
@@ -262,6 +268,25 @@ pub enum SkillsError {
         /// Offending relative path string.
         rel_path: String,
     },
+    /// A symlink was encountered inside the skills directory where a real directory
+    /// or regular file is required.
+    #[error("symbolic link not allowed inside skills directory at `{}`", path.display())]
+    SymlinkNotAllowed {
+        /// Path of the offending symbolic link.
+        path: PathBuf,
+    },
+    /// A managed skill destination or metadata file is not a regular file.
+    #[error("expected a regular file at `{}`", path.display())]
+    NotRegularFile {
+        /// Path of the offending entry.
+        path: PathBuf,
+    },
+    /// Another writer created, modified, or replaced a skill file concurrently.
+    #[error("concurrent modification detected at `{}`", path.display())]
+    Conflict {
+        /// Path that changed concurrently.
+        path: PathBuf,
+    },
     /// A filesystem read, write, rename, or delete operation failed.
     #[error("i/o error at `{}`", path.display())]
     Io {
@@ -271,23 +296,6 @@ pub enum SkillsError {
         #[source]
         source: io::Error,
     },
-}
-
-/// Returns the manifest path `<dir>/.vlie-skills.manifest.json`.
-#[must_use]
-pub fn manifest_path(dir: &Path) -> PathBuf {
-    dir.join(MANIFEST_FILE_NAME)
-}
-
-/// Computes the lowercase hexadecimal SHA-256 digest of `bytes`.
-#[must_use]
-pub fn sha256_hex(bytes: &[u8]) -> String {
-    let digest = Sha256::digest(bytes);
-    let mut out = String::with_capacity(digest.len() * 2);
-    for byte in digest {
-        write!(out, "{byte:02x}").expect("invariant: writing to String succeeds");
-    }
-    out
 }
 
 /// Stamps `vlie-skill-version: <version>` into a `SKILL.md` file's YAML
@@ -349,11 +357,13 @@ fn split_frontmatter_end(after_open: &str) -> Option<(&str, &str)> {
 /// `.vlie-skills.manifest.json`.
 ///
 /// Running `install` a second time into an already up-to-date directory makes
-/// zero changes on disk. Pre-existing files whose contents differ from the
-/// manifest (or are untracked) are preserved with a warning.
+/// zero changes on disk. Untracked pre-existing files (even with identical
+/// bytes) and user-modified tracked files are preserved with a warning and are
+/// never adopted or overwritten.
 ///
 /// # Errors
-/// Returns [`SkillsError`] when the existing manifest is malformed or an I/O
+/// Returns [`SkillsError`] when the existing manifest is malformed, a path
+/// escapes confinement, a concurrent modification is detected, or an I/O
 /// operation fails.
 pub fn install(dir: &Path) -> Result<InstallReport, SkillsError> {
     install_bundle(dir, &embedded_bundle())
@@ -363,290 +373,287 @@ pub fn install(dir: &Path) -> Result<InstallReport, SkillsError> {
 ///
 /// # Errors
 /// Returns [`SkillsError`] when a bundle or manifest path is invalid, an
-/// existing manifest is malformed, or an I/O operation fails.
+/// existing manifest is malformed, a path escapes confinement, a concurrent
+/// modification is detected, or an I/O operation fails.
 pub fn install_bundle(dir: &Path, bundle: &SkillBundle<'_>) -> Result<InstallReport, SkillsError> {
-    let existing_manifest = read_manifest(dir)?;
-    let mut new_files = existing_manifest
-        .as_ref()
-        .map_or_else(BTreeMap::new, |manifest| manifest.files.clone());
-
-    let mut report = InstallReport::default();
-    let mut any_skipped_for_bundle = false;
-
-    for file in &bundle.files {
-        validate_relative_path(file.path)?;
-        let stamped = stamp_skill_version(file.path, file.contents, bundle.version);
-        let desired_sha = sha256_hex(stamped.as_bytes());
-        let target = join_relative(dir, file.path);
-
-        match read_optional_bytes(&target)? {
-            None => {
-                atomic_write_file(&target, stamped.as_bytes())?;
-                report.written.push(file.path.to_owned());
-                new_files.insert(
-                    file.path.to_owned(),
-                    ManifestFileEntry {
-                        sha256: desired_sha,
-                        version: bundle.version.to_owned(),
-                    },
-                );
-            }
-            Some(disk_bytes) => {
-                let disk_sha = sha256_hex(&disk_bytes);
-                if disk_sha == desired_sha {
-                    report.unchanged.push(file.path.to_owned());
-                    new_files.insert(
-                        file.path.to_owned(),
-                        ManifestFileEntry {
-                            sha256: desired_sha,
-                            version: bundle.version.to_owned(),
-                        },
-                    );
-                } else if existing_manifest
-                    .as_ref()
-                    .and_then(|manifest| manifest.files.get(file.path))
-                    .is_some_and(|entry| entry.sha256 == disk_sha)
-                {
-                    atomic_write_file(&target, stamped.as_bytes())?;
-                    report.written.push(file.path.to_owned());
-                    new_files.insert(
-                        file.path.to_owned(),
-                        ManifestFileEntry {
-                            sha256: desired_sha,
-                            version: bundle.version.to_owned(),
-                        },
-                    );
-                } else {
-                    any_skipped_for_bundle = true;
-                    report.skipped.push(file.path.to_owned());
-                    report.warnings.push(SkillWarning {
-                        path: file.path.to_owned(),
-                        message: "existing file differs from Vlie manifest; keeping user copy"
-                            .to_owned(),
-                    });
-                }
-            }
-        }
-    }
-
-    let manifest_version = if any_skipped_for_bundle {
-        existing_manifest
-            .as_ref()
-            .map_or_else(|| bundle.version.to_owned(), |m| m.version.clone())
-    } else {
-        bundle.version.to_owned()
-    };
-
-    let new_manifest = SkillsManifest {
-        schema_version: MANIFEST_SCHEMA_VERSION,
-        version: manifest_version,
-        files: new_files,
-    };
-
-    if existing_manifest.as_ref() != Some(&new_manifest) {
-        write_manifest(dir, &new_manifest)?;
-        report.manifest_written = true;
-    }
-
-    Ok(report)
+    let report = reconcile_bundle_with_hook(dir, bundle, false, false, &mut |_| Ok(()))?;
+    Ok(InstallReport {
+        written: report.written,
+        unchanged: report.unchanged,
+        skipped: report.skipped,
+        warnings: report.warnings,
+        manifest_written: report.manifest_written,
+    })
 }
 
 /// Updates Vlie's embedded Agent Skills in `dir`.
 ///
-/// Untouched Vlie files are rewritten atomically in place. Files whose on-disk
-/// digest no longer matches `.vlie-skills.manifest.json` are preserved with a
-/// warning unless `force` is `true`. Vlie files recorded in the manifest that
-/// the current binary no longer ships are deleted (unless user-modified and
-/// `force` is `false`), leaving non-Vlie sibling skills untouched.
+/// Untouched Vlie files are rewritten atomically in place. Tracked files whose
+/// on-disk digest no longer matches `.vlie-skills.manifest.json` are preserved
+/// with a warning unless `force` is `true`. Untracked files are never adopted
+/// or overwritten, even when `force` is `true`. Untouched Vlie files recorded
+/// in the manifest that the current binary no longer ships are deleted, leaving
+/// non-Vlie sibling skills untouched.
 ///
 /// # Errors
-/// Returns [`SkillsError`] when the existing manifest is malformed or an I/O
+/// Returns [`SkillsError`] when the existing manifest is malformed, a path
+/// escapes confinement, a concurrent modification is detected, or an I/O
 /// operation fails.
 pub fn update(dir: &Path, force: bool) -> Result<UpdateReport, SkillsError> {
     update_bundle(dir, &embedded_bundle(), force)
 }
 
-/// Updates `dir` to match `bundle`, preserving user-modified files with a
-/// warning unless `force` is `true`.
+/// Updates `dir` to match `bundle`, preserving untracked files unconditionally
+/// and preserving locally modified tracked files with a warning unless `force`
+/// is `true`.
 ///
 /// # Errors
 /// Returns [`SkillsError`] when a bundle or manifest path is invalid, an
-/// existing manifest is malformed, or an I/O operation fails.
+/// existing manifest is malformed, a path escapes confinement, a concurrent
+/// modification is detected, or an I/O operation fails.
 pub fn update_bundle(
     dir: &Path,
     bundle: &SkillBundle<'_>,
     force: bool,
 ) -> Result<UpdateReport, SkillsError> {
-    let existing_manifest = read_manifest(dir)?;
-    let mut new_files = BTreeMap::new();
-    let mut desired_paths = BTreeSet::new();
-    let mut report = UpdateReport::default();
-    let mut any_skipped = false;
+    reconcile_bundle_with_hook(dir, bundle, force, true, &mut |_| Ok(()))
+}
 
+fn reconcile_bundle_with_hook<H>(
+    dir: &Path,
+    bundle: &SkillBundle<'_>,
+    force: bool,
+    prune_dropped: bool,
+    before_persist: &mut H,
+) -> Result<UpdateReport, SkillsError>
+where
+    H: FnMut(&Path) -> io::Result<()>,
+{
     for file in &bundle.files {
         validate_relative_path(file.path)?;
-        desired_paths.insert(file.path);
-        let stamped = stamp_skill_version(file.path, file.contents, bundle.version);
-        let desired_sha = sha256_hex(stamped.as_bytes());
-        let target = join_relative(dir, file.path);
-        let old_entry = existing_manifest
-            .as_ref()
-            .and_then(|manifest| manifest.files.get(file.path));
+    }
 
-        match read_optional_bytes(&target)? {
-            None => {
-                atomic_write_file(&target, stamped.as_bytes())?;
+    with_dir_lock(dir, true, false, || {
+        let existing_manifest = read_manifest(dir)?;
+        let mut working_manifest = existing_manifest.clone().unwrap_or_else(|| SkillsManifest {
+            schema_version: MANIFEST_SCHEMA_VERSION,
+            version: bundle.version.to_owned(),
+            files: BTreeMap::new(),
+        });
+
+        let mut desired_paths = BTreeSet::new();
+        let mut report = UpdateReport::default();
+        let mut any_skipped = false;
+
+        for file in &bundle.files {
+            desired_paths.insert(file.path);
+            let stamped = stamp_skill_version(file.path, file.contents, bundle.version);
+            let desired_sha = sha256_hex(stamped.as_bytes());
+            let old_entry = existing_manifest
+                .as_ref()
+                .and_then(|manifest| manifest.files.get(file.path));
+
+            let (_, exists) = inspect_confined_target(dir, file.path)?;
+
+            if !exists {
+                create_confined_file(dir, file.path, stamped.as_bytes(), |p| before_persist(p))?;
                 report.written.push(file.path.to_owned());
-                new_files.insert(
+                working_manifest.files.insert(
                     file.path.to_owned(),
                     ManifestFileEntry {
                         sha256: desired_sha,
                         version: bundle.version.to_owned(),
                     },
                 );
+                write_manifest(dir, &working_manifest)?;
+                report.manifest_written = true;
+                continue;
             }
-            Some(disk_bytes) => {
-                let disk_sha = sha256_hex(&disk_bytes);
-                if disk_sha == desired_sha {
+
+            // An existing file not listed in the manifest is unmanaged user
+            // content: never adopt it and never overwrite it, even with `force`.
+            let Some(old_entry) = old_entry else {
+                any_skipped = true;
+                report.skipped.push(file.path.to_owned());
+                report.warnings.push(SkillWarning {
+                    path: file.path.to_owned(),
+                    message: "untracked file already exists; keeping unmanaged copy".to_owned(),
+                });
+                continue;
+            };
+
+            let expected_sha = if force {
+                None
+            } else {
+                Some(old_entry.sha256.as_str())
+            };
+            match replace_confined_file(dir, file.path, expected_sha, stamped.as_bytes(), |p| {
+                before_persist(p)
+            })? {
+                ReplaceOutcome::AlreadyMatches => {
                     report.unchanged.push(file.path.to_owned());
-                    new_files.insert(
+                    let new_entry = ManifestFileEntry {
+                        sha256: desired_sha,
+                        version: bundle.version.to_owned(),
+                    };
+                    if working_manifest.files.get(file.path) != Some(&new_entry) {
+                        working_manifest
+                            .files
+                            .insert(file.path.to_owned(), new_entry);
+                    }
+                }
+                ReplaceOutcome::Replaced => {
+                    report.written.push(file.path.to_owned());
+                    working_manifest.files.insert(
                         file.path.to_owned(),
                         ManifestFileEntry {
                             sha256: desired_sha,
                             version: bundle.version.to_owned(),
                         },
                     );
-                } else {
-                    let is_untouched = old_entry.is_some_and(|entry| entry.sha256 == disk_sha);
-                    if is_untouched || force {
-                        atomic_write_file(&target, stamped.as_bytes())?;
-                        report.written.push(file.path.to_owned());
-                        new_files.insert(
-                            file.path.to_owned(),
-                            ManifestFileEntry {
-                                sha256: desired_sha,
-                                version: bundle.version.to_owned(),
-                            },
-                        );
-                    } else {
-                        any_skipped = true;
-                        report.skipped.push(file.path.to_owned());
-                        report.warnings.push(SkillWarning {
-                            path: file.path.to_owned(),
-                            message: "file was modified locally; keeping user copy (pass --force to overwrite)".to_owned(),
-                        });
-                        if let Some(entry) = old_entry {
-                            new_files.insert(file.path.to_owned(), entry.clone());
+                    write_manifest(dir, &working_manifest)?;
+                    report.manifest_written = true;
+                }
+                ReplaceOutcome::ModifiedLocally => {
+                    any_skipped = true;
+                    report.skipped.push(file.path.to_owned());
+                    report.warnings.push(SkillWarning {
+                        path: file.path.to_owned(),
+                        message: "file was modified locally; keeping user copy (pass --force to overwrite)".to_owned(),
+                    });
+                }
+            }
+        }
+
+        if prune_dropped && let Some(old_manifest) = &existing_manifest {
+            for (old_path, old_entry) in &old_manifest.files {
+                if desired_paths.contains(old_path.as_str()) {
+                    continue;
+                }
+                let target = resolve_confined_path(dir, old_path)?;
+                match read_confined_regular_file_if_exists(dir, &target)? {
+                    None => {
+                        working_manifest.files.remove(old_path);
+                    }
+                    Some(disk_bytes) => {
+                        let disk_sha = sha256_hex(&disk_bytes);
+                        if disk_sha == old_entry.sha256 || force {
+                            if remove_confined_file(dir, old_path)? {
+                                report.removed.push(old_path.clone());
+                            }
+                            working_manifest.files.remove(old_path);
+                            write_manifest(dir, &working_manifest)?;
+                            report.manifest_written = true;
+                        } else {
+                            any_skipped = true;
+                            report.skipped.push(old_path.clone());
+                            report.warnings.push(SkillWarning {
+                                path: old_path.clone(),
+                                message: "removed skill file was modified locally; keeping user copy (pass --force to delete)".to_owned(),
+                            });
                         }
                     }
                 }
             }
         }
-    }
 
-    if let Some(old_manifest) = &existing_manifest {
-        for (old_path, old_entry) in &old_manifest.files {
-            if desired_paths.contains(old_path.as_str()) {
-                continue;
-            }
-            let target = join_relative(dir, old_path);
-            match read_optional_bytes(&target)? {
-                None => {}
+        let final_version = if any_skipped {
+            existing_manifest
+                .as_ref()
+                .map_or_else(|| bundle.version.to_owned(), |m| m.version.clone())
+        } else {
+            bundle.version.to_owned()
+        };
+        working_manifest.version = final_version;
+
+        let should_write_final_manifest = match &existing_manifest {
+            None => !working_manifest.files.is_empty() || !any_skipped,
+            Some(previous) => previous != &working_manifest,
+        };
+        if should_write_final_manifest {
+            write_manifest(dir, &working_manifest)?;
+            report.manifest_written = true;
+        }
+
+        Ok(report)
+    })
+}
+
+/// Removes untouched Vlie files recorded in `.vlie-skills.manifest.json`,
+/// prunes now-empty directories created for them strictly inside `dir`, and
+/// deletes the manifest itself.
+///
+/// Locally modified tracked files are preserved with a warning so user edits
+/// are never destroyed. Non-Vlie sibling skills and unrelated files are left
+/// untouched.
+///
+/// # Errors
+/// Returns [`SkillsError`] when the manifest is malformed, contains an unsafe
+/// path, encounters a symlink or non-regular file, or a filesystem removal
+/// fails.
+pub fn uninstall(dir: &Path) -> Result<UninstallReport, SkillsError> {
+    with_dir_lock(dir, false, true, || {
+        let Some(mut manifest) = read_manifest(dir)? else {
+            return Ok(UninstallReport::default());
+        };
+
+        let mut report = UninstallReport::default();
+        let entries: Vec<(String, ManifestFileEntry)> = manifest
+            .files
+            .iter()
+            .map(|(path, entry)| (path.clone(), entry.clone()))
+            .collect();
+
+        for (rel_path, entry) in entries {
+            let target = resolve_confined_path(dir, &rel_path)?;
+            match read_confined_regular_file_if_exists(dir, &target)? {
+                None => {
+                    let _ = remove_confined_file(dir, &rel_path)?;
+                    manifest.files.remove(&rel_path);
+                    write_manifest(dir, &manifest)?;
+                }
                 Some(disk_bytes) => {
-                    let disk_sha = sha256_hex(&disk_bytes);
-                    if disk_sha == old_entry.sha256 || force {
-                        remove_file_and_prune_parents(dir, &target)?;
-                        report.removed.push(old_path.clone());
+                    if sha256_hex(&disk_bytes) == entry.sha256 {
+                        if remove_confined_file(dir, &rel_path)? {
+                            report.removed.push(rel_path.clone());
+                        }
+                        manifest.files.remove(&rel_path);
+                        write_manifest(dir, &manifest)?;
                     } else {
-                        any_skipped = true;
-                        report.skipped.push(old_path.clone());
+                        report.skipped.push(rel_path.clone());
                         report.warnings.push(SkillWarning {
-                            path: old_path.clone(),
-                            message: "removed skill file was modified locally; keeping user copy (pass --force to delete)".to_owned(),
+                            path: rel_path,
+                            message: "file was modified locally; keeping user copy".to_owned(),
                         });
-                        new_files.insert(old_path.clone(), old_entry.clone());
                     }
                 }
             }
         }
-    }
 
-    let manifest_version = if any_skipped {
-        existing_manifest
-            .as_ref()
-            .map_or_else(|| bundle.version.to_owned(), |m| m.version.clone())
-    } else {
-        bundle.version.to_owned()
-    };
-
-    let new_manifest = SkillsManifest {
-        schema_version: MANIFEST_SCHEMA_VERSION,
-        version: manifest_version,
-        files: new_files,
-    };
-
-    if existing_manifest.as_ref() != Some(&new_manifest) {
-        write_manifest(dir, &new_manifest)?;
-        report.manifest_written = true;
-    }
-
-    Ok(report)
-}
-
-/// Removes only the files recorded in `.vlie-skills.manifest.json`, prunes
-/// now-empty directories created for them inside `dir`, and deletes the
-/// manifest itself. Non-Vlie sibling skills and unrelated files are left alone.
-///
-/// # Errors
-/// Returns [`SkillsError`] when the manifest is malformed, contains an unsafe
-/// path, or a filesystem removal fails.
-pub fn uninstall(dir: &Path) -> Result<UninstallReport, SkillsError> {
-    let Some(manifest) = read_manifest(dir)? else {
-        return Ok(UninstallReport::default());
-    };
-
-    let mut report = UninstallReport::default();
-    for rel_path in manifest.files.keys() {
-        let target = join_relative(dir, rel_path);
-        match std::fs::remove_file(&target) {
+        let manifest_file = manifest_path(dir);
+        match std::fs::remove_file(&manifest_file) {
             Ok(()) => {
-                report.removed.push(rel_path.clone());
-                prune_empty_parents(dir, target.parent());
+                report.manifest_removed = true;
             }
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {
-                prune_empty_parents(dir, target.parent());
-            }
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
             Err(source) => {
                 return Err(SkillsError::Io {
-                    path: target,
+                    path: manifest_file,
                     source,
                 });
             }
         }
-    }
 
-    let manifest_file = manifest_path(dir);
-    match std::fs::remove_file(&manifest_file) {
-        Ok(()) => {
-            report.manifest_removed = true;
-        }
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
-        Err(source) => {
-            return Err(SkillsError::Io {
-                path: manifest_file,
-                source,
-            });
-        }
-    }
-
-    Ok(report)
+        Ok(report)
+    })
 }
 
 /// Inspects the installation status of Vlie's embedded Agent Skills in `dir`.
 ///
 /// # Errors
 /// Returns [`SkillsError`] when the manifest is malformed, contains an unsafe
-/// path, or an I/O error prevents reading a tracked file.
+/// path, encounters a symlink or non-regular file, or an I/O error prevents
+/// reading a tracked file.
 pub fn status(dir: &Path) -> Result<SkillsStatus, SkillsError> {
     status_bundle(dir, &embedded_bundle())
 }
@@ -655,7 +662,8 @@ pub fn status(dir: &Path) -> Result<SkillsStatus, SkillsError> {
 ///
 /// # Errors
 /// Returns [`SkillsError`] when a path is invalid, the manifest is malformed,
-/// or an I/O error prevents reading a tracked file.
+/// encounters a symlink or non-regular file, or an I/O error prevents reading a
+/// tracked file.
 pub fn status_bundle(dir: &Path, bundle: &SkillBundle<'_>) -> Result<SkillsStatus, SkillsError> {
     let Some(manifest) = read_manifest(dir)? else {
         return Ok(SkillsStatus::NotInstalled);
@@ -663,8 +671,8 @@ pub fn status_bundle(dir: &Path, bundle: &SkillBundle<'_>) -> Result<SkillsStatu
 
     let mut modified_files = Vec::new();
     for (rel_path, entry) in &manifest.files {
-        let target = join_relative(dir, rel_path);
-        match read_optional_bytes(&target)? {
+        let target = resolve_confined_path(dir, rel_path)?;
+        match read_confined_regular_file_if_exists(dir, &target)? {
             Some(bytes) if sha256_hex(&bytes) == entry.sha256 => {}
             _ => modified_files.push(rel_path.clone()),
         }
@@ -691,206 +699,96 @@ pub fn status_bundle(dir: &Path, bundle: &SkillBundle<'_>) -> Result<SkillsStatu
         );
     }
 
-    if manifest.version != bundle.version || manifest.files != expected_files {
-        return Ok(SkillsStatus::Outdated {
+    match compare_versions(&manifest.version, bundle.version) {
+        Ordering::Less => Ok(SkillsStatus::Outdated {
             installed_version: manifest.version,
             binary_version: bundle.version.to_owned(),
-        });
+        }),
+        Ordering::Greater => Ok(SkillsStatus::Newer {
+            installed_version: manifest.version,
+            binary_version: bundle.version.to_owned(),
+        }),
+        Ordering::Equal => {
+            if manifest.files == expected_files {
+                Ok(SkillsStatus::Current {
+                    version: manifest.version,
+                })
+            } else {
+                Ok(SkillsStatus::Outdated {
+                    installed_version: manifest.version,
+                    binary_version: bundle.version.to_owned(),
+                })
+            }
+        }
     }
+}
 
-    Ok(SkillsStatus::Current {
-        version: manifest.version,
+/// Compares two SemVer 2.0.0 version strings (ignoring optional `+build`
+/// metadata), falling back to lexical ordering for non-SemVer strings.
+fn compare_versions(installed: &str, binary: &str) -> Ordering {
+    match (parse_semver(installed), parse_semver(binary)) {
+        (Some(a), Some(b)) => a
+            .core
+            .cmp(&b.core)
+            .then_with(|| compare_prerelease(a.pre, b.pre)),
+        _ => installed.cmp(binary),
+    }
+}
+
+struct ParsedSemver<'a> {
+    core: (u64, u64, u64),
+    pre: Option<&'a str>,
+}
+
+fn parse_semver(raw: &str) -> Option<ParsedSemver<'_>> {
+    let without_build = raw.split('+').next()?;
+    let (core_str, pre) = match without_build.split_once('-') {
+        Some((core, pre)) if !pre.is_empty() => (core, Some(pre)),
+        Some(_) => return None,
+        None => (without_build, None),
+    };
+    let mut parts = core_str.split('.');
+    let major = parts.next()?.parse::<u64>().ok()?;
+    let minor = parts.next()?.parse::<u64>().ok()?;
+    let patch = parts.next()?.parse::<u64>().ok()?;
+    if parts.next().is_some() {
+        return None;
+    }
+    Some(ParsedSemver {
+        core: (major, minor, patch),
+        pre,
     })
 }
 
-/// Reads and validates `.vlie-skills.manifest.json` from `dir`, returning
-/// `Ok(None)` when the manifest does not exist.
-///
-/// # Errors
-/// Returns [`SkillsError`] when the manifest cannot be read, cannot be parsed,
-/// uses an unsupported schema version, or lists an invalid relative path.
-pub fn read_manifest(dir: &Path) -> Result<Option<SkillsManifest>, SkillsError> {
-    let path = manifest_path(dir);
-    let Some(bytes) = read_optional_bytes(&path)? else {
-        return Ok(None);
-    };
-    let manifest: SkillsManifest =
-        serde_json::from_slice(&bytes).map_err(|error| SkillsError::InvalidManifest {
-            path: path.clone(),
-            message: error.to_string(),
-        })?;
-    if manifest.schema_version != MANIFEST_SCHEMA_VERSION {
-        return Err(SkillsError::UnsupportedManifestVersion {
-            path,
-            found: manifest.schema_version,
-        });
-    }
-    for rel_path in manifest.files.keys() {
-        validate_relative_path(rel_path)?;
-    }
-    Ok(Some(manifest))
-}
-
-fn write_manifest(dir: &Path, manifest: &SkillsManifest) -> Result<(), SkillsError> {
-    let path = manifest_path(dir);
-    let mut json =
-        serde_json::to_string_pretty(manifest).expect("invariant: SkillsManifest serializes");
-    json.push('\n');
-    atomic_write_file(&path, json.as_bytes())
-}
-
-fn validate_relative_path(rel_path: &str) -> Result<(), SkillsError> {
-    if rel_path.is_empty()
-        || rel_path == MANIFEST_FILE_NAME
-        || rel_path.starts_with('/')
-        || rel_path.ends_with('/')
-        || rel_path.contains('\\')
-        || rel_path.contains('\0')
-    {
-        return Err(SkillsError::InvalidPath {
-            rel_path: rel_path.to_owned(),
-        });
-    }
-    for segment in rel_path.split('/') {
-        if segment.is_empty() || segment == "." || segment == ".." {
-            return Err(SkillsError::InvalidPath {
-                rel_path: rel_path.to_owned(),
-            });
+fn compare_prerelease(a: Option<&str>, b: Option<&str>) -> Ordering {
+    match (a, b) {
+        (None, None) => Ordering::Equal,
+        // A normal release has higher precedence than a pre-release.
+        (None, Some(_)) => Ordering::Greater,
+        (Some(_), None) => Ordering::Less,
+        (Some(a), Some(b)) => {
+            let mut a_ids = a.split('.');
+            let mut b_ids = b.split('.');
+            loop {
+                match (a_ids.next(), b_ids.next()) {
+                    (None, None) => return Ordering::Equal,
+                    (None, Some(_)) => return Ordering::Less,
+                    (Some(_), None) => return Ordering::Greater,
+                    (Some(x), Some(y)) => {
+                        let ord = match (x.parse::<u64>(), y.parse::<u64>()) {
+                            (Ok(nx), Ok(ny)) => nx.cmp(&ny),
+                            (Ok(_), Err(_)) => Ordering::Less,
+                            (Err(_), Ok(_)) => Ordering::Greater,
+                            (Err(_), Err(_)) => x.cmp(y),
+                        };
+                        if ord != Ordering::Equal {
+                            return ord;
+                        }
+                    }
+                }
+            }
         }
     }
-    Ok(())
-}
-
-fn join_relative(dir: &Path, rel_path: &str) -> PathBuf {
-    let mut path = dir.to_path_buf();
-    for segment in rel_path.split('/') {
-        path.push(segment);
-    }
-    path
-}
-
-fn read_optional_bytes(path: &Path) -> Result<Option<Vec<u8>>, SkillsError> {
-    match std::fs::read(path) {
-        Ok(bytes) => Ok(Some(bytes)),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
-        Err(source) => Err(SkillsError::Io {
-            path: path.to_path_buf(),
-            source,
-        }),
-    }
-}
-
-fn atomic_write_file(path: &Path, payload: &[u8]) -> Result<(), SkillsError> {
-    let parent = path
-        .parent()
-        .filter(|parent| !parent.as_os_str().is_empty())
-        .unwrap_or_else(|| Path::new("."));
-    std::fs::create_dir_all(parent).map_err(|source| SkillsError::Io {
-        path: parent.to_path_buf(),
-        source,
-    })?;
-
-    let mut options = OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    let mut existing_mode = None;
-
-    match std::fs::symlink_metadata(path) {
-        Ok(metadata)
-            if !metadata.is_file() && !metadata.is_dir() && !metadata.file_type().is_symlink() =>
-        {
-            return Err(SkillsError::Io {
-                path: path.to_path_buf(),
-                source: io::Error::new(
-                    io::ErrorKind::InvalidInput,
-                    "skill destination is not a regular file",
-                ),
-            });
-        }
-        #[cfg(unix)]
-        Ok(metadata) if metadata.is_file() => {
-            let mode = metadata.permissions().mode() & 0o777;
-            options.mode(mode);
-            existing_mode = Some(mode);
-        }
-        Err(error) if error.kind() != io::ErrorKind::NotFound => {
-            return Err(SkillsError::Io {
-                path: path.to_path_buf(),
-                source: error,
-            });
-        }
-        _ => {}
-    }
-
-    let mut temp = tempfile::Builder::new()
-        .make_in(parent, |temp_path| options.open(temp_path))
-        .map_err(|source| SkillsError::Io {
-            path: parent.to_path_buf(),
-            source,
-        })?;
-    temp.write_all(payload).map_err(|source| SkillsError::Io {
-        path: temp.path().to_path_buf(),
-        source,
-    })?;
-    #[cfg(unix)]
-    if let Some(mode) = existing_mode {
-        temp.as_file()
-            .set_permissions(std::fs::Permissions::from_mode(mode))
-            .map_err(|source| SkillsError::Io {
-                path: temp.path().to_path_buf(),
-                source,
-            })?;
-    }
-    temp.as_file()
-        .sync_all()
-        .map_err(|source| SkillsError::Io {
-            path: temp.path().to_path_buf(),
-            source,
-        })?;
-    temp.persist(path).map_err(|error| SkillsError::Io {
-        path: path.to_path_buf(),
-        source: error.error,
-    })?;
-    sync_dir(parent);
-    Ok(())
-}
-
-fn remove_file_and_prune_parents(root: &Path, target: &Path) -> Result<(), SkillsError> {
-    match std::fs::remove_file(target) {
-        Ok(()) => {
-            prune_empty_parents(root, target.parent());
-            Ok(())
-        }
-        Err(error) if error.kind() == io::ErrorKind::NotFound => {
-            prune_empty_parents(root, target.parent());
-            Ok(())
-        }
-        Err(source) => Err(SkillsError::Io {
-            path: target.to_path_buf(),
-            source,
-        }),
-    }
-}
-
-fn prune_empty_parents(root: &Path, mut current: Option<&Path>) {
-    while let Some(dir) = current {
-        if dir == root || !dir.starts_with(root) {
-            break;
-        }
-        if std::fs::remove_dir(dir).is_err() {
-            break;
-        }
-        current = dir.parent();
-    }
-}
-
-fn sync_dir(dir: &Path) {
-    #[cfg(unix)]
-    if let Ok(handle) = std::fs::File::open(dir) {
-        let _ = handle.sync_all();
-    }
-    #[cfg(not(unix))]
-    let _ = dir;
 }
 
 #[cfg(test)]
@@ -955,12 +853,13 @@ mod tests {
     }
 
     #[test]
-    fn validate_relative_path_rejects_traversal_and_manifest() {
+    fn validate_relative_path_rejects_traversal_reserved_and_metadata_paths() {
         assert!(validate_relative_path("vlie-cli/SKILL.md").is_ok());
         assert!(validate_relative_path("vlie-cli/references/exit-codes.md").is_ok());
         for bad in [
             "",
             ".vlie-skills.manifest.json",
+            ".vlie-skills.lock",
             "/etc/passwd",
             "../outside.md",
             "vlie-cli/../escape.md",
@@ -968,11 +867,123 @@ mod tests {
             "vlie-cli\\SKILL.md",
             "vlie-cli/",
             "vlie-cli//SKILL.md",
+            "C:vlie-cli/SKILL.md",
+            "vlie-cli/CON.md",
+            "vlie-cli/nul",
+            "vlie-cli/SKILL.md ",
+            "vlie-cli/SKILL.md.",
         ] {
             assert!(
                 validate_relative_path(bad).is_err(),
                 "expected `{bad}` to be rejected"
             );
         }
+    }
+
+    #[test]
+    fn compare_versions_follows_semver_precedence() {
+        assert_eq!(compare_versions("0.0.3", "0.0.4"), Ordering::Less);
+        assert_eq!(compare_versions("0.0.4", "0.0.3"), Ordering::Greater);
+        assert_eq!(compare_versions("0.0.3-pre-alpha", "0.0.3"), Ordering::Less);
+        assert_eq!(
+            compare_versions("0.0.3", "0.0.3-pre-alpha"),
+            Ordering::Greater
+        );
+        assert_eq!(
+            compare_versions("0.0.3-alpha.2", "0.0.3-alpha.10"),
+            Ordering::Less
+        );
+        assert_eq!(
+            compare_versions("0.0.3+build1", "0.0.3+build2"),
+            Ordering::Equal
+        );
+    }
+
+    #[test]
+    fn concurrent_modification_before_persist_returns_conflict_and_keeps_writer_bytes() {
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path();
+
+        let v1 = SkillBundle {
+            version: "0.0.3",
+            files: vec![EmbeddedSkillFile {
+                path: "vlie-cli/SKILL.md",
+                contents: "---\nname: vlie-cli\nvlie-skill-version: 0.0.3\n---\n\n# v1\n",
+            }],
+        };
+        let v2 = SkillBundle {
+            version: "0.0.4",
+            files: vec![EmbeddedSkillFile {
+                path: "vlie-cli/SKILL.md",
+                contents: "---\nname: vlie-cli\nvlie-skill-version: 0.0.4\n---\n\n# v2\n",
+            }],
+        };
+        install_bundle(dir, &v1).unwrap();
+
+        let concurrent_edit =
+            "---\nname: vlie-cli\nvlie-skill-version: 0.0.3\n---\n\n# concurrent user edit\n";
+        let err = reconcile_bundle_with_hook(dir, &v2, false, true, &mut |target| {
+            // Simulate another process replacing the target file after read
+            // and before atomic rename.
+            let sibling = target.with_extension("concurrent");
+            std::fs::write(&sibling, concurrent_edit)?;
+            std::fs::rename(&sibling, target)?;
+            Ok(())
+        })
+        .unwrap_err();
+
+        assert!(matches!(err, SkillsError::Conflict { .. }));
+        assert_eq!(
+            std::fs::read_to_string(dir.join("vlie-cli/SKILL.md")).unwrap(),
+            concurrent_edit
+        );
+    }
+
+    #[test]
+    fn mid_install_failure_preserves_manifest_tracking_for_already_written_files() {
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path();
+
+        let bundle = SkillBundle {
+            version: "0.0.3",
+            files: vec![
+                EmbeddedSkillFile {
+                    path: "vlie-cli/SKILL.md",
+                    contents: "---\nname: vlie-cli\nvlie-skill-version: 0.0.3\n---\n\n# CLI\n",
+                },
+                EmbeddedSkillFile {
+                    path: "vlie-mcp/SKILL.md",
+                    contents: "---\nname: vlie-mcp\nvlie-skill-version: 0.0.3\n---\n\n# MCP\n",
+                },
+            ],
+        };
+
+        let mut calls = 0;
+        let err = reconcile_bundle_with_hook(dir, &bundle, false, false, &mut |_| {
+            calls += 1;
+            if calls == 2 {
+                return Err(io::Error::other("injected disk failure"));
+            }
+            Ok(())
+        })
+        .unwrap_err();
+
+        assert!(matches!(err, SkillsError::Io { .. }));
+        // The first file was written AND checkpointed into the manifest so it
+        // is neither orphaned nor lost on recovery or uninstall.
+        let manifest = read_manifest(dir).unwrap().expect("checkpointed manifest");
+        assert!(manifest.files.contains_key("vlie-cli/SKILL.md"));
+        assert!(!manifest.files.contains_key("vlie-mcp/SKILL.md"));
+
+        // Re-running install recovers cleanly and finishes the second file.
+        let recovered = install_bundle(dir, &bundle).unwrap();
+        assert_eq!(recovered.written, vec!["vlie-mcp/SKILL.md".to_owned()]);
+        assert_eq!(recovered.unchanged, vec!["vlie-cli/SKILL.md".to_owned()]);
+        assert_eq!(
+            status_bundle(dir, &bundle).unwrap(),
+            SkillsStatus::Current {
+                version: "0.0.3".to_owned(),
+            }
+        );
     }
 }

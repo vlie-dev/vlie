@@ -371,3 +371,204 @@ fn malformed_or_unsafe_manifest_returns_typed_error() {
     ));
     assert_eq!(fs::read_to_string(&outside).unwrap(), "keep me");
 }
+
+#[test]
+fn untracked_collisions_are_never_adopted_overwritten_or_uninstalled() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let v1 = v1_bundle();
+    let v2 = v2_bundle();
+
+    // Pre-create a file whose bytes happen to match Vlie's v1 bundle verbatim.
+    let unmanaged = dir.join("vlie-cli/SKILL.md");
+    fs::create_dir_all(unmanaged.parent().unwrap()).unwrap();
+    let original_bytes = v1.files[0].contents;
+    fs::write(&unmanaged, original_bytes).unwrap();
+
+    // Install must NOT adopt the untracked file even though bytes match.
+    let installed = install_bundle(dir, &v1).unwrap();
+    assert_eq!(installed.skipped, vec!["vlie-cli/SKILL.md".to_owned()]);
+    assert_eq!(installed.warnings.len(), 1);
+    let manifest = read_manifest(dir).unwrap().expect("manifest exists");
+    assert!(!manifest.files.contains_key("vlie-cli/SKILL.md"));
+    assert!(
+        manifest
+            .files
+            .contains_key("vlie-cli/references/exit-codes.md")
+    );
+    assert!(manifest.files.contains_key("vlie-legacy/SKILL.md"));
+
+    // Even `update(..., force = true)` must NOT overwrite an untracked file.
+    let forced = update_bundle(dir, &v2, true).unwrap();
+    assert_eq!(forced.skipped, vec!["vlie-cli/SKILL.md".to_owned()]);
+    assert_eq!(forced.warnings.len(), 1);
+    assert_eq!(fs::read_to_string(&unmanaged).unwrap(), original_bytes);
+    let manifest = read_manifest(dir).unwrap().expect("manifest exists");
+    assert!(!manifest.files.contains_key("vlie-cli/SKILL.md"));
+    assert!(manifest.files.contains_key("vlie-mcp/SKILL.md"));
+
+    // Subsequent uninstall removes Vlie's tracked files and manifest, leaving
+    // the unmanaged file completely intact.
+    let removed = uninstall(dir).unwrap();
+    assert!(removed.manifest_removed);
+    assert!(!dir.join("vlie-mcp/SKILL.md").exists());
+    assert_eq!(fs::read_to_string(&unmanaged).unwrap(), original_bytes);
+}
+
+#[test]
+fn uninstall_preserves_locally_modified_tracked_files_with_warning() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let v1 = v1_bundle();
+    install_bundle(dir, &v1).unwrap();
+
+    let cli_skill = dir.join("vlie-cli/SKILL.md");
+    let user_edit = "---\nname: vlie-cli\nvlie-skill-version: 0.0.3\n---\n\n# User edits\n";
+    fs::write(&cli_skill, user_edit).unwrap();
+
+    let report = uninstall(dir).unwrap();
+    assert!(report.changed());
+    assert!(report.manifest_removed);
+    assert!(
+        report
+            .removed
+            .contains(&"vlie-cli/references/exit-codes.md".to_owned())
+    );
+    assert!(report.removed.contains(&"vlie-legacy/SKILL.md".to_owned()));
+    assert_eq!(report.skipped, vec!["vlie-cli/SKILL.md".to_owned()]);
+    assert_eq!(report.warnings.len(), 1);
+
+    assert_eq!(fs::read_to_string(&cli_skill).unwrap(), user_edit);
+    assert!(!dir.join("vlie-legacy").exists());
+    assert!(!manifest_path(dir).exists());
+    assert!(!dir.join(".vlie-skills.lock").exists());
+    assert_eq!(status_bundle(dir, &v1).unwrap(), SkillsStatus::NotInstalled);
+}
+
+#[test]
+fn status_distinguishes_newer_installed_version_and_same_version_drift() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path();
+    let v1 = v1_bundle();
+    let v2 = v2_bundle();
+
+    install_bundle(dir, &v2).unwrap();
+
+    // Older binary inspecting a newer installed bundle must report `Newer`,
+    // never `Outdated` with a false `<` comparison.
+    let newer = status_bundle(dir, &v1).unwrap();
+    assert_eq!(
+        newer,
+        SkillsStatus::Newer {
+            installed_version: "0.0.4".to_owned(),
+            binary_version: "0.0.3".to_owned(),
+        }
+    );
+    assert_eq!(
+        newer.to_string(),
+        "newer (installed v0.0.4 > binary v0.0.3)"
+    );
+
+    // Same version with different content reports same-version drift clearly.
+    let v2_drifted = SkillBundle {
+        version: "0.0.4",
+        files: vec![
+            EmbeddedSkillFile {
+                path: "vlie-cli/SKILL.md",
+                contents: "---\nname: vlie-cli\nvlie-skill-version: 0.0.4\n---\n\n# CLI v2 updated\n",
+            },
+            EmbeddedSkillFile {
+                path: "vlie-mcp/SKILL.md",
+                contents: "---\nname: vlie-mcp\n---\n\n# MCP v2\n",
+            },
+        ],
+    };
+    let drifted = status_bundle(dir, &v2_drifted).unwrap();
+    assert_eq!(
+        drifted,
+        SkillsStatus::Outdated {
+            installed_version: "0.0.4".to_owned(),
+            binary_version: "0.0.4".to_owned(),
+        }
+    );
+    assert_eq!(
+        drifted.to_string(),
+        "outdated (installed v0.0.4 differs from binary v0.0.4)"
+    );
+}
+
+#[test]
+fn confinement_rejects_non_regular_target_and_symlinks() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path().join("skills");
+    fs::create_dir_all(&dir).unwrap();
+
+    // A directory at a skill file path must be rejected.
+    fs::create_dir_all(dir.join("vlie-cli/SKILL.md")).unwrap();
+    assert!(matches!(
+        install_bundle(&dir, &v1_bundle()),
+        Err(SkillsError::NotRegularFile { .. })
+    ));
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::symlink;
+
+        let outside = temp.path().join("outside");
+        fs::create_dir_all(&outside).unwrap();
+        let outside_file = outside.join("SKILL.md");
+        fs::write(&outside_file, "outside secret").unwrap();
+
+        // Symlinked skill directory pointing outside `skills/`.
+        let dir_sym_parent = temp.path().join("skills-sym-dir");
+        fs::create_dir_all(&dir_sym_parent).unwrap();
+        symlink(&outside, dir_sym_parent.join("vlie-cli")).unwrap();
+        assert!(matches!(
+            install_bundle(&dir_sym_parent, &v1_bundle()),
+            Err(SkillsError::SymlinkNotAllowed { .. })
+        ));
+        assert_eq!(fs::read_to_string(&outside_file).unwrap(), "outside secret");
+
+        // Symlinked skill file pointing outside `skills/`.
+        let dir_sym_file = temp.path().join("skills-sym-file");
+        fs::create_dir_all(dir_sym_file.join("vlie-cli")).unwrap();
+        symlink(&outside_file, dir_sym_file.join("vlie-cli/SKILL.md")).unwrap();
+        assert!(matches!(
+            install_bundle(&dir_sym_file, &v1_bundle()),
+            Err(SkillsError::SymlinkNotAllowed { .. })
+        ));
+        assert_eq!(fs::read_to_string(&outside_file).unwrap(), "outside secret");
+
+        // Symlinked manifest pointing outside `skills/`.
+        let dir_sym_manifest = temp.path().join("skills-sym-manifest");
+        fs::create_dir_all(&dir_sym_manifest).unwrap();
+        symlink(&outside_file, dir_sym_manifest.join(MANIFEST_FILE_NAME)).unwrap();
+        assert!(matches!(
+            status(&dir_sym_manifest),
+            Err(SkillsError::SymlinkNotAllowed { .. })
+        ));
+    }
+}
+
+#[test]
+fn overlapping_install_and_update_threads_serialize_cleanly() {
+    let temp = tempfile::tempdir().unwrap();
+    let dir = temp.path().to_path_buf();
+
+    std::thread::scope(|scope| {
+        for _ in 0..4 {
+            let dir = dir.clone();
+            scope.spawn(move || {
+                install_bundle(&dir, &v1_bundle()).unwrap();
+                update_bundle(&dir, &v2_bundle(), false).unwrap();
+            });
+        }
+    });
+
+    assert_eq!(
+        status_bundle(&dir, &v2_bundle()).unwrap(),
+        SkillsStatus::Current {
+            version: "0.0.4".to_owned(),
+        }
+    );
+}
