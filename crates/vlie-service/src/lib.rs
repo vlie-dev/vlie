@@ -152,6 +152,7 @@ pub fn set_memo_capacity(db: &mut dyn vlie_salsa::Db, budget: vlie_common::MemoB
         hover::set_memo_capacity(db, cap);
         library::set_memo_capacity(db, cap);
         inlay_hints::set_memo_capacity(db, cap);
+        lenses::set_memo_capacity(db, cap);
         references::set_memo_capacity(db, cap);
     }
     if let Some(cap) = budget.capacity(32, 2) {

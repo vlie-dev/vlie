@@ -445,3 +445,93 @@ fn stored_operator_references_follow_a_declaration_edit() {
         assert_ne!(found, expected, "{edited}");
     }
 }
+
+/// Explicit references reuse the unchanged callers' confirmed keys after a
+/// comment or a method-body edit, and still resolve after declaration edits.
+#[test]
+fn reference_search_reuses_unchanged_files_after_non_declaration_edits() {
+    use crate::references::CONTEXT_BODIES;
+
+    let logs = Arc::new(Mutex::new(None));
+    let mut db = VlieDatabase::with_logs(logs.clone());
+    let kotlin = "package q\nfun use() = p.Lib.twice(1)";
+    let files = open(
+        &mut db,
+        &[
+            ("p/Lib.java", LIB),
+            ("q/User.java", USER),
+            ("q/Use.kt", kotlin),
+        ],
+    );
+    let before = CONTEXT_BODIES.get();
+    let expected = twice_refs(&db, files[0]);
+    assert_eq!(expected.len(), 3);
+    assert_eq!(
+        CONTEXT_BODIES.get(),
+        before,
+        "references do not need completion contexts"
+    );
+    for changed in [
+        format!("// comment\n{LIB}"),
+        LIB.replace("return v;", "return v + 1;"),
+    ] {
+        files[0]
+            .set_content(&mut db)
+            .to(Arc::from(changed.as_str()));
+        files[0]
+            .set_content_hash(&mut db)
+            .to(ContentHash::of(&changed));
+        let at = TextSize::of(&changed[..changed.find("twice").unwrap()]);
+        let symbol = crate::symbol_at(&db, files[0], at).unwrap();
+        *logs.lock() = Some(Vec::new());
+        let actual: Vec<_> = find_references(&db, &symbol, false)
+            .into_iter()
+            .map(|r| (r.file, r.range, r.kind))
+            .collect();
+        let ran = logs.lock().take().unwrap();
+        assert_eq!(actual, expected);
+        assert!(
+            !ran.iter().any(|e| e.contains("file_usages(")),
+            "unchanged reference keys must be reused: {ran:?}"
+        );
+        assert_eq!(CONTEXT_BODIES.get(), before);
+        assert_eq!(
+            ran.iter()
+                .filter(|e| e.contains("confirmed_references("))
+                .count(),
+            1,
+            "only the edited file needs a new confirmation slot: {ran:?}"
+        );
+        assert!(
+            ran.iter()
+                .filter(|e| e.contains("file_references("))
+                .count()
+                <= 1,
+            "unaffected files must retain confirmed keys: {ran:?}"
+        );
+    }
+    let changed = LIB
+        .replace("twice(int v)", "twice(String v)")
+        .replace("return v;", "return 0;");
+    files[0]
+        .set_content(&mut db)
+        .to(Arc::from(changed.as_str()));
+    files[0]
+        .set_content_hash(&mut db)
+        .to(ContentHash::of(&changed));
+    let mut fresh = VlieDatabase::new();
+    let fresh_files = open(
+        &mut fresh,
+        &[
+            ("p/Lib.java", &changed),
+            ("q/User.java", USER),
+            ("q/Use.kt", kotlin),
+        ],
+    );
+    let expected = twice_refs(&fresh, fresh_files[0]);
+    assert!(
+        !expected.is_empty(),
+        "the recovery resolution confirms the new signature"
+    );
+    assert_eq!(twice_refs(&db, files[0]), expected);
+}

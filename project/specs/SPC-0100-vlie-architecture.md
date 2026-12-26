@@ -483,11 +483,12 @@ During startup, `AvailabilityLevel` only rises in declaration order
 `VlieDatabase` (`crates/vlie-salsa/src/db.rs`) and advanced via
 compare-and-exchange in `set_availability`, so advancing availability
 invalidates no memoized queries (`REQ-1035`, `SPC-0110`). The LSP
-executor gates requests before snapshot creation. Untracked service
-entry points select partial answers and diagnostic stages. `vlie check`
-always requests the full pipeline. Diagnostic composition reduces the
-requested level for individual pathological files (`SPC-0240`),
-independently of workspace availability.
+executor gates requests before snapshot creation. References wait for a
+usable index or report its unavailability (`SPC-0290`). Untracked
+service entry points select partial answers and diagnostic stages.
+`vlie check` always requests the full pipeline. Diagnostic composition
+reduces the requested level for individual pathological files
+(`SPC-0240`), independently of workspace availability.
 
 Every language server session reaches `FullSemantic`, because the server
 indexes whatever the workspace holds (`SPC-0260`). A session with no

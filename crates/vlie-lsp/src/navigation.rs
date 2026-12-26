@@ -23,7 +23,7 @@ use vlie_service::Destination;
 use crate::bridge::Client;
 use crate::convert::Converter;
 use crate::document::Document;
-use crate::executor::{on_document, on_snapshot};
+use crate::executor::{on_document, on_snapshot, on_snapshot_to_completion};
 use crate::router::Router;
 use crate::server::{ServerState, UriMapper};
 
@@ -133,6 +133,7 @@ struct ReferenceSink<'a> {
     cx: Converter<'a>,
     partial: Option<Partial>,
     found: Vec<Location>,
+    current: FxHashSet<Location>,
     failed: Option<ResponseError>,
 }
 
@@ -142,6 +143,7 @@ impl<'a> ReferenceSink<'a> {
             cx,
             partial,
             found: Vec::new(),
+            current: FxHashSet::default(),
             failed: None,
         }
     }
@@ -173,13 +175,26 @@ impl<'a> ReferenceSink<'a> {
 
     fn take(&mut self, locations: Vec<Location>) {
         match &self.partial {
-            Some(partial) => partial.send(locations),
+            Some(partial) => {
+                self.current.extend(locations.iter().cloned());
+                partial.send(locations);
+            }
             None => self.found.extend(locations),
         }
     }
 
     /// The request's result: every location, or none once they streamed.
     fn finish(self) -> Result<Vec<Location>, ResponseError> {
+        if let Some(partial) = &self.partial
+            && !partial.sent.lock().is_subset(&self.current)
+        {
+            // Partial results cannot be retracted. A retry may add results,
+            // but must reject a batch from a superseded project or text.
+            return Err(ResponseError::new(
+                async_lsp::ErrorCode::CONTENT_MODIFIED,
+                "the project changed the references already streamed",
+            ));
+        }
         match self.failed {
             Some(error) => Err(error),
             None => Ok(self.found),
@@ -269,7 +284,6 @@ pub fn register(router: &mut Router<ServerState>) {
     router.request::<ReferencesRequest, _>(|state, params| {
         let at = params.text_document_position_params;
         let include_declaration = params.context.include_declaration;
-        let uris = state.uri_mapper();
         let partial = params
             .partial_result_params
             .partial_result_token
@@ -278,58 +292,70 @@ pub fn register(router: &mut Router<ServerState>) {
                 token,
                 sent: Arc::default(),
             });
-        let answered = on_document::<ReferencesRequest, _, _>(
-            state,
-            &at.text_document.uri,
-            Ok(None),
-            move |db, document, text| {
-                let offset = text.offset(at.position);
-                let mut out =
-                    ReferenceSink::new(Converter::new(db, &uris, text.encoding), partial.clone());
-                let (symbol, view) = match document {
-                    Document::Workspace(file) => {
-                        let symbols = vlie_service::symbols_at(db, *file, offset);
-                        if symbols.is_empty() {
-                            return Ok(None);
-                        }
-                        vlie_service::find_references_by_file_in(
-                            db,
-                            vlie_service::navigation::symbol_view(db, *file),
-                            &symbols,
-                            include_declaration,
-                            &mut |batch| out.workspace(batch),
-                        );
-                        return out.finish().map(Some);
+        let answered =
+            on_snapshot_to_completion::<ReferencesRequest, _, _, _>(state, move |state| {
+                let located = crate::document::locate(state, &at.text_document.uri);
+                let encoding = state.encoding;
+                let uris = state.uri_mapper();
+                let partial = partial.clone();
+                move |db| {
+                    if db.availability() < vlie_salsa::AvailabilityLevel::FullSemantic {
+                        return Err(ResponseError::new(
+                            async_lsp::ErrorCode::REQUEST_FAILED,
+                            "workspace indexing is still in progress",
+                        ));
                     }
-                    Document::Library(library) => {
-                        let Some((symbol, _)) =
-                            vlie_service::library::library_symbol_at(db, library, offset)
-                        else {
-                            return Ok(None);
-                        };
-                        let Some(view) = vlie_service::library::document_view(db, library) else {
-                            return Ok(None);
-                        };
-                        if include_declaration {
-                            for location in
-                                vlie_service::library::library_definition(db, library, offset)
-                            {
-                                out.library(&location);
+                    let mut out = ReferenceSink::new(Converter::new(db, &uris, encoding), partial);
+                    let Some(document) = Document::resolve(db, &located) else {
+                        return out.finish().map(|_| None);
+                    };
+                    let text = document.text(db, encoding);
+                    let offset = text.offset(at.position);
+                    let (symbol, view) = match &document {
+                        Document::Workspace(file) => {
+                            let symbols = vlie_service::symbols_at(db, *file, offset);
+                            if symbols.is_empty() {
+                                return out.finish().map(|_| None);
                             }
+                            vlie_service::find_references_by_file_in(
+                                db,
+                                vlie_service::navigation::symbol_view(db, *file),
+                                &symbols,
+                                include_declaration,
+                                &mut |batch| out.workspace(batch),
+                            );
+                            return out.finish().map(Some);
                         }
-                        (symbol, view)
-                    }
-                };
-                vlie_service::find_references_by_file_in(
-                    db,
-                    view,
-                    std::slice::from_ref(&symbol),
-                    false,
-                    &mut |batch| out.workspace(batch),
-                );
-                out.finish().map(Some)
-            },
-        );
+                        Document::Library(library) => {
+                            let Some((symbol, _)) =
+                                vlie_service::library::library_symbol_at(db, library, offset)
+                            else {
+                                return out.finish().map(|_| None);
+                            };
+                            let Some(view) = vlie_service::library::document_view(db, library)
+                            else {
+                                return out.finish().map(|_| None);
+                            };
+                            if include_declaration {
+                                for location in
+                                    vlie_service::library::library_definition(db, library, offset)
+                                {
+                                    out.library(&location);
+                                }
+                            }
+                            (symbol, view)
+                        }
+                    };
+                    vlie_service::find_references_by_file_in(
+                        db,
+                        view,
+                        std::slice::from_ref(&symbol),
+                        false,
+                        &mut |batch| out.workspace(batch),
+                    );
+                    out.finish().map(Some)
+                }
+            });
         async move { answered.await? }
     });
     go_to::<DefinitionRequest, _, _>(
@@ -374,4 +400,37 @@ pub fn register(router: &mut Router<ServerState>) {
         },
         |p| p.text_document_position_params,
     );
+}
+
+#[cfg(test)]
+mod reference_retry_tests {
+    use super::*;
+
+    #[test]
+    fn retry_rejects_locations_absent_from_the_completed_answer() {
+        let state = ServerState::for_test();
+        let db = VlieDatabase::new();
+        let uris = state.uri_mapper();
+        let location = Location {
+            uri: gen_lsp_types::Uri("file:///Target.java".into()),
+            range: Range::default(),
+        };
+        let partial = Partial {
+            client: state.client().clone(),
+            token: gen_lsp_types::ProgressToken::String("references".into()),
+            sent: Arc::default(),
+        };
+        partial.sent.lock().insert(location.clone());
+        let sink = || {
+            ReferenceSink::new(
+                Converter::new(&db, &uris, state.encoding),
+                Some(partial.clone()),
+            )
+        };
+        let changed = sink().finish().unwrap_err();
+        assert_eq!(changed.code, async_lsp::ErrorCode::CONTENT_MODIFIED);
+        let mut unchanged = sink();
+        unchanged.current.insert(location);
+        assert_eq!(unchanged.finish().unwrap(), Vec::<Location>::new());
+    }
 }

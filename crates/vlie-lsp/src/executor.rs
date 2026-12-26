@@ -526,6 +526,44 @@ where
     }))
 }
 
+/// A document request that must finish after an internal change, resolving
+/// the URI and its mapper again for every snapshot. Before initial semantic
+/// availability the handler's ordinary empty result is still appropriate.
+pub(crate) fn on_document_to_completion<R, T, F>(
+    state: &mut ServerState,
+    uri: &Uri,
+    empty: T,
+    work: F,
+) -> impl Future<Output = Result<T, ResponseError>> + Send + 'static + use<R, T, F>
+where
+    R: Request,
+    T: Clone + Send + Sync + 'static,
+    F: Fn(&VlieDatabase, &Document, &Text, &crate::server::UriMapper) -> T + Send + Sync + 'static,
+{
+    if !available::<R>(state) {
+        return futures::future::Either::Left(std::future::ready(Ok(empty)));
+    }
+    let uri = uri.clone();
+    let work = Arc::new(work);
+    futures::future::Either::Right(on_snapshot_to_completion::<R, T, _, _>(
+        state,
+        move |state| {
+            let located = crate::document::locate(state, &uri);
+            let encoding = state.encoding;
+            let uris = state.uri_mapper();
+            let empty = empty.clone();
+            let work = work.clone();
+            move |db| match Document::resolve(db, &located) {
+                Some(document) => {
+                    let text = document.text(db, encoding);
+                    work(db, &document, &text, &uris)
+                }
+                None => empty,
+            }
+        },
+    ))
+}
+
 /// [`on_document`] for a request a newer one of its method for the same
 /// document supersedes (REQ-1355), holding `ticket` from that method's
 /// [`Superseding`] tracker. A superseded request drops its unclaimed

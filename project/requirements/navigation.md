@@ -158,16 +158,17 @@ compiles.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-26
 - verification: behavioural
 - tests: [crates/vlie-service/src/references.rs]
 
 Find references MUST limit its candidate files by the symbol's
-visibility: the declaring file for a private or local symbol, the
-package for a package-private one, the declaring compilation and
-compilations granted access through directed friend or refinement edges
-for a Kotlin `internal` one, and the workspace plus dependencies for a
-public or protected one.
+visibility: the declaring file for a private or local symbol, or a
+body-local or anonymous class and its members, the package for a
+package-private one, the declaring compilation and compilations granted
+access through directed friend or refinement edges for a Kotlin
+`internal` one, and the workspace plus dependencies for a public or
+protected one.
 
 ## REQ-1336
 
@@ -195,13 +196,29 @@ its getter name, and its setter name.
 Find references on an overridable member MUST include, recursively,
 references to its overrides and implementations.
 
+## REQ-1338
+
+- class: non-functional
+- status: approved
+- revised: 2026-12-26
+- verification: evaluation
+- tests: [crates/vlie-bench/src/bench/references.rs,
+  .github/workflows/lsp-budgets.yml]
+
+With an empty store and a usable workspace index, the first complete
+references answer for the common public symbol in the 2,000-source mixed
+reference benchmark SHOULD arrive in under five seconds on the nightly
+release runner (`SPC-0830`).
+
 ## REQ-1339
 
 - class: non-functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-26
 - verification: evaluation
-- tests: [crates/vlie-service/tests/sweep.rs]
+- tests: [crates/vlie-service/tests/sweep.rs,
+  crates/vlie-bench/src/bench/references.rs,
+  .github/workflows/lsp-budgets.yml]
 
 Find references on a package-private symbol SHOULD complete in under 50
 ms.
@@ -210,9 +227,11 @@ ms.
 
 - class: non-functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-26
 - verification: evaluation
-- tests: [crates/vlie-service/tests/sweep.rs]
+- tests: [crates/vlie-service/tests/sweep.rs,
+  crates/vlie-bench/src/bench/references.rs,
+  .github/workflows/lsp-budgets.yml]
 
 Find references on a public symbol with a common name SHOULD complete in
 under 200 ms.

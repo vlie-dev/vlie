@@ -243,6 +243,7 @@ impl ServerState {
 
 #[cfg(test)]
 pub(crate) mod tests {
+    mod reference_retries;
     mod wire_server;
 
     use std::sync::mpsc;

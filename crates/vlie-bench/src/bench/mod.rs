@@ -30,6 +30,7 @@ mod memory;
 mod parse;
 mod probe;
 mod record;
+mod references;
 mod servers;
 mod soak;
 mod workspace;
@@ -73,6 +74,8 @@ enum BenchCommand {
     /// Measure each LSP request class's latency against its budget, over
     /// stdio (ADR-0442).
     Lsp(lsp::LspArgs),
+    /// Measure exact reference answers on generated Java, Kotlin and mixed workspaces.
+    References(references::ReferencesArgs),
     /// Check the LSP and batch memory budgets on the reference workspace.
     Memory(memory::MemoryArgs),
     /// Time one keystroke's incremental reparse against a whole parse, in
@@ -96,6 +99,7 @@ pub(crate) fn run(args: BenchArgs) -> Result<()> {
         BenchCommand::Compare(args) => compare::run(&args),
         BenchCommand::Workspace(args) => workspace::run(&args),
         BenchCommand::Lsp(args) => lsp::run(args),
+        BenchCommand::References(args) => references::run(args),
         BenchCommand::Memory(args) => memory::run(&args),
         BenchCommand::Keystroke(args) => keystroke::run(args),
         BenchCommand::Servers(args) => servers::run(&args),

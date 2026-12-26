@@ -592,38 +592,48 @@ it for any other request has no defined way to recover.
 
 - class: functional
 - status: approved
-- revised: 2026-12-20
+- revised: 2026-12-26
 - verification: behavioural
 - tests: [crates/vlie-lsp/src/cancellation.rs,
   crates/vlie-lsp/src/executor/reruns/tests.rs,
-  crates/vlie-lsp/src/server/tests.rs]
+  crates/vlie-lsp/src/guard/tests/reference_retries.rs,
+  crates/vlie-lsp/src/server/tests.rs,
+  crates/vlie-lsp/tests/it/session.rs,
+  crates/vlie-lsp/src/navigation.rs,
+  crates/vlie-bench/src/bench/references.rs]
 
 When an internal state change, such as a project model reload,
 invalidates a running request that the server may not cancel, the LSP
-server MUST answer that request with `-32801 ContentModified`.
+server MUST answer that request with `-32801 ContentModified` unless it
+uses the retry policy described below.
 
 The 3.18 specification reserves `ContentModified` for this case, and
 clients hide it from the user and may retry, so the user sees no error
-for work the server threw away. `workspace/willRenameFiles` is not
-invalidated by an internal change or reload: clients apply its edit once
-as the file moves and cannot retry it, so it re-prepares against the
-rebuilt workspace instead (`REQ-9865`, `REQ-9866`) and fails explicitly
-if rebuilding fails.
+for work the server threw away. References, available code-lens
+requests, and `workspace/willRenameFiles` MUST instead re-prepare
+against the current workspace after an internal change or reload.
+References MUST wait for indexing or explicitly report its failure or
+unavailability. A reference request that already streamed a location
+that the completed retry excludes MUST return `ContentModified` so the
+client discards the obsolete partial result. Rebuilding failures are
+reported explicitly (`REQ-9865`, `REQ-9866`).
 
 ## REQ-9818
 
 - class: functional
 - status: approved
-- revised: 2026-11-14
+- revised: 2026-12-26
 - verification: behavioural
 - tests: [crates/vlie-lsp/src/cancellation.rs,
   crates/vlie-lsp/src/executor/reruns/tests.rs,
-  crates/vlie-lsp/src/guard.rs]
+  crates/vlie-lsp/src/guard.rs, crates/vlie-lsp/src/navigation.rs]
 
 When a document change arrives while a request that the server may not
 cancel is running, the LSP server MUST answer that request with a result
-computed on either the old or the new document state, and never with an
-error.
+computed on either the old or the new document state. A references
+request whose already streamed location is absent from the completed
+retry returns `ContentModified` to prevent an obsolete result from being
+retained.
 
 The 3.18 specification says a server "should NOT send" `ContentModified`
 because of a content change in its unprocessed messages, since a result
@@ -816,11 +826,11 @@ progress reports.
 
 - class: functional
 - status: approved
-- revised: 2026-12-23
+- revised: 2026-12-26
 - verification: behavioural
 - tests: [crates/vlie-lsp/tests/it/session.rs,
-  crates/vlie-lsp/src/delivery.rs, crates/vlie-lsp/src/partial.rs,
-  crates/vlie-service/src/references.rs]
+  crates/vlie-lsp/src/navigation.rs, crates/vlie-lsp/src/delivery.rs,
+  crates/vlie-lsp/src/partial.rs, crates/vlie-service/src/references.rs]
 
 When a references, workspace symbol, call hierarchy or workspace
 diagnostic request carries a `partialResultToken`, the LSP server MUST

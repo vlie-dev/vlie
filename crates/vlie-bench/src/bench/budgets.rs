@@ -10,6 +10,9 @@ pub(super) enum Budget {
     Semantics,
     Typing,
     PrivateReferences,
+    PackageReferences,
+    PublicReferences,
+    ColdPublicReferences,
     SemanticTokens,
     ColdFullTokens,
     CachedDeltaTokens,
@@ -24,18 +27,21 @@ impl Budget {
     /// Requirement threshold in the unit of its table row.
     pub(super) const fn limit(self) -> u64 {
         match self {
-            Self::Syntax => 20,            // REQ-9881
-            Self::Semantics => 50,         // REQ-9882, REQ-1478
-            Self::Typing => 50,            // REQ-1345, REQ-1366
-            Self::PrivateReferences => 20, // REQ-3900
-            Self::ColdFullTokens => 30,    // REQ-1380
-            Self::CachedDeltaTokens => 5,  // REQ-1381
-            Self::SemanticTokens => 20,    // REQ-8385
-            Self::Formatting => 100,       // REQ-3902
-            Self::Hover => 100,            // REQ-1365
-            Self::ColdStart => 1000,       // REQ-9894
-            Self::Keystroke => 5,          // REQ-9883
-            Self::MemoryGrowth => 10,      // REQ-4014
+            Self::Syntax => 20,                 // REQ-9881
+            Self::Semantics => 50,              // REQ-9882, REQ-1478
+            Self::Typing => 50,                 // REQ-1345, REQ-1366
+            Self::PrivateReferences => 20,      // REQ-3900
+            Self::PackageReferences => 50,      // REQ-1339
+            Self::PublicReferences => 200,      // REQ-1340
+            Self::ColdPublicReferences => 5000, // REQ-1338
+            Self::ColdFullTokens => 30,         // REQ-1380
+            Self::CachedDeltaTokens => 5,       // REQ-1381
+            Self::SemanticTokens => 20,         // REQ-8385
+            Self::Formatting => 100,            // REQ-3902
+            Self::Hover => 100,                 // REQ-1365
+            Self::ColdStart => 1000,            // REQ-9894
+            Self::Keystroke => 5,               // REQ-9883
+            Self::MemoryGrowth => 10,           // REQ-4014
         }
     }
 

@@ -27,6 +27,8 @@ use crate::references::{ArchivedReferenceKind, ReferenceKind, file_references_wi
 use crate::symbol::{index_key, type_index_key};
 use crate::workspace_symbols::stored_range;
 
+mod reference_keys;
+
 /// One use of a type or member.
 #[derive(
     Clone,
@@ -376,21 +378,29 @@ pub(crate) fn for_key(
     db: &dyn Db,
     file: SourceFile,
     key: &str,
+    work: &mut crate::references::SearchWork,
     mut emit: impl FnMut(TextRange, ReferenceKind),
 ) {
-    if archived(db, file, |v| {
+    let started = work.start();
+    let archived = archived(db, file, |v| {
         for usage in v.usages.iter().filter(|u| u.key.as_str() == key) {
             if let Ok(kind) = rkyv::deserialize::<ReferenceKind, rkyv::rancor::Error>(&usage.kind) {
                 emit((&usage.range).into(), kind);
             }
         }
-    })
-    .is_none()
-    {
-        for u in file_usages(db, file).of(key) {
-            emit(u.range, u.kind);
-        }
+    });
+    work.store += crate::references::SearchWork::elapsed(started);
+    if archived.is_some() {
+        work.archived += 1;
+        return;
     }
+    let started = work.start();
+    if reference_keys::for_key(db, file, key, emit) {
+        work.cached += 1;
+    } else {
+        work.resolved += 1;
+    }
+    work.resolution += crate::references::SearchWork::elapsed(started);
 }
 
 #[cfg(test)]

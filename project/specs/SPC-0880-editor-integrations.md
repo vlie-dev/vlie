@@ -341,6 +341,10 @@ request, so they declare nothing and get each option's default.
 
 ### Library documents, progress, and protocol extensions
 
+- **References**: VS Code's language client sends
+  `textDocument/references` without a partial-result token. Its editor
+  reference provider returns the promise of the complete location list.
+  Clients supplying a token receive streamed file batches (`SPC-0290`).
 - **Library documents (`crates/vlie-lsp/src/library.rs`)**: Clients
   declaring `workspace.textDocumentContent` receive
   `vlie-lib:///<archive>/<path>` URIs (the server also accepts

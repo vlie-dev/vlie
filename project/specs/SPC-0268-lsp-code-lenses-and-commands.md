@@ -2,7 +2,7 @@
 id: SPC-0268
 artifact: spec
 status: live
-revised: 2026-12-25
+revised: 2026-12-26
 states:
   [
     REQ-9837,
@@ -63,9 +63,13 @@ by `crates/vlie-testsuite/tests/layers.rs`.
 - **References lens (`REQ-9837`)**: Placed on the declaration name range
   of every class, interface, enum, record, annotation, object, method,
   Kotlin top-level function, constructor, field, and Kotlin property;
-  resolves via `find_references_in`, using the symbol's archive view for
+  resolves through a bounded Salsa memo of exact reference targets
+  (`reference_lens_targets`), using the symbol's archive view for
   library declarations and counting uses through every copy with the
-  same usage identity (`SPC-0270`).
+  same usage identity (`SPC-0270`). The memo supplies the count and
+  command locations together, including zero references. A repeated
+  resolve reuses its targets while dependencies hold. After an edit the
+  search reuses unchanged per-file confirmed keys (`SPC-0290`).
 - **Implementations lens (`REQ-9939`)**:
 - Always shown (even at count `0`) on declarations that must be
   implemented: interfaces (`Interface`, `FunInterface`), `abstract` or
@@ -97,9 +101,11 @@ by `crates/vlie-testsuite/tests/layers.rs`.
   Locations that `Converter` cannot map are skipped and logged so the
   displayed count matches the shown list.
 - **Resolve after edits (`REQ-9942`)**: `codeLens/resolve` reads the
-  lens's document through `on_document`. When the content hash matches
-  the payload, it computes the current count directly. After an edit,
-  the `SymbolId` must resolve and the current list from
+  lens's document through `on_document_to_completion`. Listing and
+  resolve retry internal changes and re-prepare the document and URI
+  mapper on the current snapshot. When the content hash matches the
+  payload, it computes the current count directly. After an edit, the
+  `SymbolId` must resolve and the current list from
   `vlie_service::lenses::code_lenses` or `library_code_lenses` must
   contain that symbol at the lens's range in the negotiated position
   encoding. Otherwise the server returns `-32801 ContentModified` and

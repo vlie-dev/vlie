@@ -2398,11 +2398,9 @@ async fn will_rename_files_orders_each_kotlin_files_imports_by_its_own_layout() 
     await_daemon_notices(&mut client, 1).await;
 }
 
-/// Restart the session's server, which indexes the workspace again, and
-/// send `workspace/willRenameFiles` with `params` as id 3 while the client
-/// holds the new index's progress token back, so the request arrives
-/// before the rebuilt index and is answered after it. Returns the answer.
-async fn rename_during_a_reload(client: &mut TestClient, params: Value) -> Value {
+/// Restart the session's server and hold the new index's progress token
+/// before the scan begins. The caller decides when the scan may proceed.
+async fn hold_reload(client: &mut TestClient) -> Value {
     let create = "window/workDoneProgress/create";
     // The first indexing's token, answered already, is no token to hold.
     client.skipped.retain(|m| m["method"] != create);
@@ -2415,7 +2413,12 @@ async fn rename_during_a_reload(client: &mut TestClient, params: Value) -> Value
         )
         .await;
     assert!(restarted.get("error").is_none(), "{restarted}");
-    let token = client.server_request(create).await;
+    client.server_request(create).await
+}
+
+/// Send a rename while the rebuilt index is held back.
+async fn rename_during_a_reload(client: &mut TestClient, params: Value) -> Value {
+    let token = hold_reload(client).await;
     client.send(
         &json!({"jsonrpc": "2.0", "id": 3, "method": "workspace/willRenameFiles", "params": params}),
     );
@@ -2507,6 +2510,58 @@ async fn will_rename_files_fails_when_reload_indexing_is_cancelled() {
         "cancelled reload must not return a silent null edit: {failed}"
     );
     assert_eq!(failed["error"]["code"], -32803, "{failed}");
+}
+
+/// REQ-9817: references asked for a closed file during reload wait for the
+/// new file table and index, or report its cancellation explicitly.
+#[tokio::test]
+async fn references_during_reload_wait_for_the_rebuilt_index() {
+    let files = [
+        ("Anchor.java", "class Anchor {}"),
+        ("Target.java", "class Target {}"),
+        ("User.java", "class User { Target a; }"),
+    ];
+    for cancelled in [false, true] {
+        let (mut client, workspace, uris) =
+            session_on(&files, json!({"window": {"workDoneProgress": true}})).await;
+        let token = hold_reload(&mut client).await;
+        // This closed file changes before the withheld reload scan reads it.
+        std::fs::write(
+            workspace.path().join("User.java"),
+            "class User { Target a; Target b; }",
+        )
+        .unwrap();
+        client.send(
+            &json!({"jsonrpc": "2.0", "id": 3, "method": "textDocument/references", "params": {
+                "textDocument": {"uri": uris[1]}, "position": position(files[1].1, "Target"),
+                "context": {"includeDeclaration": false}
+            }}),
+        );
+        if cancelled {
+            client
+                .notify(
+                    "window/workDoneProgress/cancel",
+                    json!({"token": token["params"]["token"]}),
+                )
+                .await;
+        }
+        client.answer(&token, &Value::Null);
+        // A raw request, rather than TestClient::request's client-driven retry.
+        let answer = client.response(3).await;
+        if cancelled {
+            assert!(answer.get("result").is_none(), "{answer}");
+            assert_eq!(answer["error"]["code"], -32803, "{answer}");
+        } else {
+            assert_eq!(
+                answer["result"],
+                json!([
+                    {"uri": uris[2], "range": {"start": {"line": 0, "character": 13}, "end": {"line": 0, "character": 19}}},
+                    {"uri": uris[2], "range": {"start": {"line": 0, "character": 23}, "end": {"line": 0, "character": 29}}}
+                ]),
+                "{answer}"
+            );
+        }
+    }
 }
 
 /// REQ-1299: `$/cancelRequest` for a request still waiting on the main
@@ -2707,8 +2762,7 @@ async fn static_requests_degrade_before_the_workspace_is_indexed() {
         assert_eq!(hover.get("result"), Some(&Value::Null), "{hover}");
         let mut refs = at("Open");
         refs["context"] = json!({"includeDeclaration": true});
-        let refs = client.request(4, "textDocument/references", refs).await;
-        assert_eq!(refs.get("result"), Some(&Value::Null), "{refs}");
+        client.send(&json!({"jsonrpc": "2.0", "id": 4, "method": "textDocument/references", "params": refs}));
         let header = client.request(5, "textDocument/hover", at("Open")).await;
         assert!(
             header["result"]["contents"]
@@ -2751,8 +2805,17 @@ async fn static_requests_degrade_before_the_workspace_is_indexed() {
 
         // The held-back answer starts the indexing the request didn't wait
         // for.
+        assert!(
+            client
+                .skipped
+                .iter()
+                .all(|message| message.get("method").is_some() || message["id"] != 4),
+            "references must wait for the full index"
+        );
         client.answer(&token, &Value::Null);
         client.indexed().await;
+        let refs = client.response(4).await;
+        assert_eq!(refs["result"].as_array().map(Vec::len), Some(1), "{refs}");
         let symbols = client
             .request(
                 8,
