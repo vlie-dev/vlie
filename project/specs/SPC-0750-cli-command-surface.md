@@ -1591,10 +1591,13 @@ such as `"<project dir>"` where the argument accepts a string. Invalid
 quoting or a clap usage error fails the test with the file and line.
 Help and version requests are valid invocations.
 
-The checker executes each fenced `starlark` block with the script host
-against a fresh fixture workspace containing Java and Kotlin sources.
-The fixture supplies a deterministic diagnostic for the Kotlin file. A
-script error fails the check with the file and opening-fence line.
+The client integration checker executes each fenced `starlark` block
+through `vlie eval --mode dry-run --verify no_new_errors --no-sync`
+against a fresh copy of the Java and Kotlin sources in
+`tests/fixtures/skills/workspace/`. The fixtures provide declarations,
+callers and diagnostics, including an offered import fix. The checker
+fails on a nonzero exit status, reporting the file and opening-fence
+line, and verifies that the fixture source text remains unchanged.
 
 The repository ships two skills. `vlie-cli` (`skills/vlie-cli/SKILL.md`)
 tells a terminal agent when to run `sync`, `init`, `trust`, `doctor`,
@@ -1612,12 +1615,16 @@ directory into their agent's skills directory.
 
 `vlie-mcp` (`skills/vlie-mcp/SKILL.md`) teaches an MCP agent to explore
 with `api()` level by level, name declarations with targets
-(`SPC-0220`), and batch lookup, filtering and return into one read-only
-`vlie_eval` script. Its examples find callers and retrieve file
-diagnostics. It explains how to narrow truncated results and recover
-from script errors. Its body is at most 120 lines. Users install it by
-copying the `skills/vlie-mcp` directory into their agent's skills
-directory.
+(`SPC-0220`), and batch workspace lookup, filtering, transaction staging
+and return in one `vlie_eval` script. It describes `read_only` for
+exploration, `dry_run` with `no_new_errors` for reviewing the diff and
+diagnostics delta, and `commit` with the same verification for atomic
+writes in a trusted workspace. The reference recipes show Java and
+Kotlin renames, an offered quick fix, and `tx.check` and workspace reads
+on the staged text. The skill describes recovery from conflicts,
+rollbacks, truncated results and script errors. Its body is at most 120
+lines. Users install it by copying the `skills/vlie-mcp` directory into
+their agent's skills directory.
 
 The running binary embeds its own skill documents. The global script
 function `skills()` lists names, descriptions and read calls.

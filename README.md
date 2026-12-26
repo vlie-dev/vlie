@@ -688,8 +688,11 @@ copy the `skills/vlie-cli` directory into your agent's skills directory.
 
 The [`vlie-mcp` skill](skills/vlie-mcp/SKILL.md) teaches semantic
 queries and transaction modes with `vlie_eval`, including API discovery,
-batched queries, and recovery from incomplete results or script errors.
-Copy the `skills/vlie-mcp` directory into your agent's skills directory.
+batched reads and edits, dry-run previews with diagnostic verification,
+staged-state checks, and recovery from conflicts, rollbacks or truncated
+results. Its reference recipes cover Java and Kotlin renames and quick
+fixes. Copy the `skills/vlie-mcp` directory into your agent's skills
+directory.
 
 ## MCP protocol preview
 
@@ -778,8 +781,10 @@ workspace package version in `Cargo.toml`. Use live CLI help and API
 discovery for flag, signature and type lists. Put longer examples in
 `skills/<name>/references/` and write each `vlie` invocation in a fenced
 `sh` or `console` block on one line. Fenced `starlark` examples execute
-against a small Java and Kotlin fixture workspace. Run
-`cargo test -p vlie --lib skills_check` for the focused check. Both
+through `vlie eval` in dry-run mode with diagnostic verification against
+a fresh Java and Kotlin fixture workspace. Build the engine with
+`cargo build -p vlied`, then run
+`cargo test -p vlie --test it skills_check` for the focused check. Both
 `mise run verify-fast` and `mise run verify` select the client crate
 tests and script-host ranking tests when skill files change. See the
 [Agent Skills contract][agent-skills].

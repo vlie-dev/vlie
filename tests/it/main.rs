@@ -32,6 +32,7 @@ mod refactor_cli;
 mod rename_cli;
 mod script_cli;
 mod script_surfaces;
+mod skills_check;
 mod smoke;
 mod sync_cli;
 mod trust_cli;
