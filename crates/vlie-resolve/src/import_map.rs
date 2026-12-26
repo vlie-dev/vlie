@@ -9,6 +9,7 @@
 
 use std::sync::Arc;
 
+use rowan::{TextRange, TextSize};
 use rustc_hash::FxHashMap;
 use smallvec::SmallVec;
 use smol_str::SmolStr;
@@ -131,19 +132,24 @@ const KOTLIN_IMPORT_CODES: &[DiagnosticKind] = &[
 /// it reports. Its span is read from the file's parse only when one does.
 #[derive(Copy, Clone)]
 struct ImportAt<'a, 'db> {
-    spans: &'a vlie_def::LazyImportSpans<'db>,
+    /// `None` for a hypothetical import list, which has no syntax to point at
+    /// and whose diagnostics nobody reads.
+    spans: Option<&'a vlie_def::LazyImportSpans<'db>>,
     position: usize,
 }
 
 impl ImportAt<'_, '_> {
     /// The whole import declaration.
-    fn span(self) -> rowan::TextRange {
-        self.spans.get(self.position).span
+    fn span(self) -> TextRange {
+        self.spans
+            .map_or_else(TextRange::default, |spans| spans.get(self.position).span)
     }
 
     /// Where javac reports about the class a single-type import names.
-    fn selected_at(self) -> rowan::TextSize {
-        self.spans.get(self.position).selected_at
+    fn selected_at(self) -> TextSize {
+        self.spans.map_or_else(TextSize::default, |spans| {
+            spans.get(self.position).selected_at
+        })
     }
 }
 
@@ -177,8 +183,40 @@ fn is_own_top_level_type(
     fqn.package.as_str() == package && fqn.class_path.len() == 1 && fqn.class_path[0] == name
 }
 
+/// The import map `file` would have if its import declarations were
+/// `imports`, which a rewrite of the import block compares with the current
+/// one before it changes what a name means. The map's
+/// [`FileImportMap::diagnostics`] are empty and building it counts no import
+/// checks.
+pub fn import_map_with<'db>(
+    db: &'db dyn Db,
+    file: SourceFile,
+    imports: &[ImportItem],
+) -> FileImportMap<'db> {
+    let tree = item_tree(db, file);
+    let mut map = build_import_map(db, file, tree, imports, None);
+    // They would describe declarations no source holds.
+    map.diagnostics.clear();
+    map
+}
+
 fn build_file_import_map<'db>(db: &'db dyn Db, file: SourceFile) -> FileImportMap<'db> {
     let tree = item_tree(db, file);
+    // Read from the parse only when an import reports, so a stored tree
+    // whose imports resolve leaves the file unparsed (REQ-9895).
+    let spans = vlie_def::LazyImportSpans::new(db, file);
+    build_import_map(db, file, tree, &tree.imports, Some(&spans))
+}
+
+/// The map of `imports` in `file`, whose tree is `tree`. With `spans`, it
+/// is the file's own map, which reports diagnostics and counts its checks.
+fn build_import_map<'db>(
+    db: &'db dyn Db,
+    file: SourceFile,
+    tree: &vlie_def::ItemTree,
+    imports: &[ImportItem],
+    spans: Option<&vlie_def::LazyImportSpans<'db>>,
+) -> FileImportMap<'db> {
     let language = file.language(db);
     let index = vlie_def::ScopedTypeIndex::new(db, file.file_id(db));
 
@@ -197,24 +235,21 @@ fn build_file_import_map<'db>(db: &'db dyn Db, file: SourceFile) -> FileImportMa
     } else {
         JAVA_IMPORT_CODES
     };
-    vlie_common::counters::record_stage(codes, tree.imports.len() as u64);
+    if spans.is_some() {
+        vlie_common::counters::record_stage(codes, imports.len() as u64);
+    }
     // K03006 mirrors a kotlinc warning, so configuration can turn its check
     // off, and then it inspects no import (REQ-3915).
-    let operator_renames = is_kotlin(language)
+    let operator_renames = spans.is_some()
+        && is_kotlin(language)
         && vlie_salsa::check_enabled(
             db,
             file.file_id(db),
             DiagnosticKind::KOperatorRenamedOnImport,
         );
 
-    // Read from the parse only when an import reports, so a stored tree
-    // whose imports resolve leaves the file unparsed (REQ-9895).
-    let spans = vlie_def::LazyImportSpans::new(db, file);
-    for (position, import) in tree.imports.iter().enumerate() {
-        let at = ImportAt {
-            spans: &spans,
-            position,
-        };
+    for (position, import) in imports.iter().enumerate() {
+        let at = ImportAt { spans, position };
         match import {
             ImportItem::Named { path, alias } => {
                 let key = alias

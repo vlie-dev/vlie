@@ -8,6 +8,7 @@ use std::any::type_name;
 use super::{Fixture, Trigger};
 use crate::add_override::AddOverride;
 use crate::fixes::{AddImport, FixAll, OrganizeImports, RemoveImport};
+use crate::imports::expand::{ExpandOnDemandImport, ExpandStaticImport};
 use crate::replace_text::ReplaceText;
 
 const fn quick(
@@ -264,6 +265,30 @@ class Helper
 class Other
 ",
     ),
+    Fixture {
+        provider: type_name::<ExpandOnDemandImport>,
+        name: "Main.java",
+        source: "package m;
+import p.*;
+class Main { Helper helper; }
+// ===== file: p/Helper.java =====
+package p;
+public class Helper {}
+",
+        trigger: Trigger::Cursor("p.*"),
+    },
+    Fixture {
+        provider: type_name::<ExpandStaticImport>,
+        name: "Main.java",
+        source: "package m;
+import static p.Helper.twice;
+class Main { int f() { return twice(2); } }
+// ===== file: p/Helper.java =====
+package p;
+public class Helper { public static int twice(int n) { return n * 2; } }
+",
+        trigger: Trigger::Cursor("p.Helper"),
+    },
     Fixture {
         provider: ADD_OVERRIDE,
         name: "Child.java",

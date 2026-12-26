@@ -48,8 +48,10 @@ fn options_of(settings: FormatSettings) -> FormatOptions {
         settings.indent_width,
         settings.line_width,
     )
-    .with_imports(ImportLayout::new(
-        settings.static_imports,
-        settings.alias_imports,
-    ))
+    .with_imports(
+        ImportLayout::new(settings.static_imports, settings.alias_imports).with_thresholds(
+            settings.on_demand_threshold,
+            settings.static_on_demand_threshold,
+        ),
+    )
 }

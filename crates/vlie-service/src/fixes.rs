@@ -27,17 +27,18 @@ mod registry;
 
 pub use compute::compute_fix;
 use compute::{compute_with, quick_fix_allowed, quick_owner};
+pub(crate) use import::lowered_expr_in_file;
 pub use level::LanguageLevel;
 use level::supports;
 pub use options::{Answers, OptionKind, RefactoringOption, check_identifier};
 pub use organize::organized_text;
-use organize::removable_imports;
+use organize::{missing_imports, removable_imports};
 pub use quick::{QuickFixContext, ResolvedFix, resolve_quick_fixes};
 pub use registry::{FixRegistry, Listing, code_actions};
 use registry::{SourceContext, actions_of, quick_actions};
 
 use crate::formatting::{FormatOptions, ImportLayout};
-use crate::imports::ImportBlock;
+use crate::imports::{Changes, ImportBlock, organized_edit};
 use crate::symbol::SymbolId;
 use crate::transaction::{RefactoringTransaction, TransactionError};
 
@@ -111,6 +112,30 @@ pub enum FixData {
     OrganizeImports {
         /// The unused imports' ranges, as start and end offsets.
         remove: Vec<(u32, u32)>,
+        /// The types to import, each the only candidate for a name the file
+        /// doesn't resolve.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        add: Vec<SmolStr>,
+        /// Whether the on-demand thresholds apply, which they do when no
+        /// name stays unresolved.
+        #[serde(default)]
+        thresholds: bool,
+    },
+    /// Replace the on-demand import at `start..end` with the single imports
+    /// the file uses from it.
+    ExpandOnDemandImport {
+        /// The declaration's start offset.
+        start: u32,
+        /// The declaration's end offset.
+        end: u32,
+    },
+    /// Qualify the uses of the statically imported members that the import
+    /// or use at `start..end` names.
+    ExpandStaticImport {
+        /// The first byte of the import declaration or use.
+        start: u32,
+        /// The offset past it.
+        end: u32,
     },
     /// Put `text` in place of `start..end`, importing `import` if set.
     ReplaceText {
@@ -154,7 +179,9 @@ impl FixData {
             | FixData::QualifyName { .. }
             | FixData::RemoveImport { .. }
             | FixData::ReplaceText { .. } => ActionKind::QuickFix,
-            FixData::AddOverride { .. } => ActionKind::Rewrite,
+            FixData::AddOverride { .. }
+            | FixData::ExpandOnDemandImport { .. }
+            | FixData::ExpandStaticImport { .. } => ActionKind::Rewrite,
             FixData::Refactoring { kind, .. } => *kind,
             FixData::OrganizeImports { .. } => ActionKind::OrganizeImports,
             FixData::FixAll { .. } => ActionKind::FixAll,
@@ -341,6 +368,8 @@ static PROVIDERS: &[&dyn FixProvider] = &[
     &FixAll,
     &crate::add_override::AddOverride,
     &crate::replace_text::ReplaceText,
+    &crate::imports::expand::ExpandOnDemandImport,
+    &crate::imports::expand::ExpandStaticImport,
 ];
 
 /// The ranges of the imports the unused-import diagnostics of `shown`
@@ -508,8 +537,9 @@ impl FixProvider for RemoveImport {
     }
 }
 
-/// Organize the import block and remove its unused imports (REQ-9931), in
-/// Java and Kotlin.
+/// Organize the import block, remove its unused imports (REQ-9931) and, in
+/// Java, add the unambiguous missing ones and apply the on-demand
+/// thresholds.
 struct OrganizeImports;
 
 impl FixProvider for OrganizeImports {
@@ -535,12 +565,22 @@ impl FixProvider for OrganizeImports {
     ) -> Vec<(String, FixData)> {
         let block = ImportBlock::of(db, file);
         let remove = removable_imports(shown);
+        let missing = missing_imports(db, file, &block, shown);
+        let changes = Changes {
+            remove: &indices(&block, &remove),
+            add: &missing.add,
+            thresholds: missing.complete,
+        };
         // An organized block offers nothing, because an editor runs this on
         // every save.
-        match block.organize(file.content(db), &indices(&block, &remove), layout()) {
+        match organized_edit(db, file, &block, &changes, layout()) {
             Some(_) => vec![(
                 "Organize imports".to_owned(),
-                FixData::OrganizeImports { remove },
+                FixData::OrganizeImports {
+                    remove,
+                    add: missing.add,
+                    thresholds: missing.complete,
+                },
             )],
             None => Vec::new(),
         }
@@ -554,11 +594,21 @@ impl FixProvider for OrganizeImports {
         data: &FixData,
         options: &FormatOptions,
     ) -> Option<Result<RefactoringTransaction, TransactionError>> {
-        let FixData::OrganizeImports { remove } = data else {
+        let FixData::OrganizeImports {
+            remove,
+            add,
+            thresholds,
+        } = data
+        else {
             return None;
         };
         let block = ImportBlock::of(db, file);
-        let edit = block.organize(file.content(db), &indices(&block, remove), options.imports);
+        let changes = Changes {
+            remove: &indices(&block, remove),
+            add,
+            thresholds: *thresholds,
+        };
+        let edit = organized_edit(db, file, &block, &changes, options.imports);
         Some(transaction_of(db, file, "Organize imports", edit, options))
     }
 }

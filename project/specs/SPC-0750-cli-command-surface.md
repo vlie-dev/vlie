@@ -748,20 +748,22 @@ its text. These commands do not write the transaction.
   import layout, and formats the organized text, so `--check` and
   `--diff` report the import change and the formatting change together
   and a second run changes nothing. It removes duplicate imports and the
-  imports J50001 and K50001 report unused, and orders the rest. It loads
-  the classpath and runs the analysis with every severity reported and
-  the `[lint]` table ignored, so the project's lint configuration
-  doesn't decide what organizing removes. Every selected file is
-  analyzed: one the workspace scan leaves out, such as a copy of another
-  file's text or a file under a pruned resources directory, is analyzed
-  as its twin when one holds the same text and otherwise alone. A file
-  whose lexing or whole parse reports a finding is left as it is,
-  including its imports. A file with an unresolved name, whether or not
-  `vlie check` would report it there, keeps every unused import and has
-  its imports ordered. A block with a comment between two imports is
-  left alone. A panic while analyzing a file leaves that file as it is.
-  `--organize-imports` cannot be combined with `--stdin`, which exits
-  `2` (`REQ-6221`, `REQ-9931`).
+  imports J50001 and K50001 report unused, and orders the rest. In a
+  Java file it also adds each unambiguous missing import and applies the
+  on-demand thresholds (`SPC-0370`). It loads the classpath and runs the
+  analysis with every severity reported and the `[lint]` table ignored,
+  so the project's lint configuration doesn't decide what organizing
+  removes. Every selected file is analyzed: one the workspace scan
+  leaves out, such as a copy of another file's text or a file under a
+  pruned resources directory, is analyzed as its twin when one holds the
+  same text and otherwise alone. A file whose lexing or whole parse
+  reports a finding is left as it is, including its imports. A file with
+  an unresolved name, whether or not `vlie check` would report it there,
+  keeps every unused import and has its imports ordered. A block with a
+  comment between two imports takes only added imports. A panic while
+  analyzing a file leaves that file as it is. `--organize-imports`
+  cannot be combined with `--stdin`, which exits `2` (`REQ-6221`,
+  `REQ-9931`).
 - **`--stdin`**: Reads one source from standard input and writes the
   formatted text (or, with `--diff`, the diff) to standard output. With
   `--check` and no `--diff` it writes nothing and exits `1` when the

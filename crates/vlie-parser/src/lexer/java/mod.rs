@@ -63,7 +63,9 @@ pub(crate) fn is_java_identifier_start(c: char) -> bool {
     )
 }
 
-pub(crate) fn is_java_identifier_part(c: char) -> bool {
+/// Whether `c` can follow the first character of a Java identifier, as
+/// `Character.isJavaIdentifierPart` answers (JLS 3.8).
+pub fn is_java_identifier_part(c: char) -> bool {
     if c.is_ascii() {
         return is_java_identifier_start(c)
             || c.is_ascii_digit()

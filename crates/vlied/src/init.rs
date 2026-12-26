@@ -121,6 +121,9 @@ mod tests {
             line_width: Some(d.line_width),
             static_imports: static_imports.then_some(d.static_imports),
             alias_imports: alias_imports.then_some(d.alias_imports),
+            // Unset by default, so the template can't write them as a value.
+            on_demand_threshold: d.on_demand_threshold,
+            static_on_demand_threshold: d.static_on_demand_threshold,
         }
     }
 

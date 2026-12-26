@@ -3,11 +3,68 @@
 
 //! The text a file's organize-imports action gives (`REQ-9931`).
 
-use vlie_common::Diagnostic;
+use smol_str::SmolStr;
+use vlie_common::{Diagnostic, DiagnosticKind, Language};
 use vlie_salsa::{Db, SourceFile};
 
+use super::import::import_candidates;
 use super::{ActionKind, code_actions, compute_fix, unused_imports};
 use crate::formatting::FormatOptions;
+use crate::imports::{ImportBlock, declares_top_level};
+
+/// The imports organizing adds to a file.
+pub(super) struct MissingImports {
+    /// The qualified names to import.
+    pub(super) add: Vec<SmolStr>,
+    /// Whether no name stays unresolved once they are imported.
+    pub(super) complete: bool,
+}
+
+/// The types that resolve the unresolved type names of the Java file `file`,
+/// each the only one its file can import under the name; a name with several
+/// candidates gets none, because picking one could bind the wrong type.
+pub(super) fn missing_imports(
+    db: &dyn Db,
+    file: SourceFile,
+    block: &ImportBlock,
+    shown: &[Diagnostic],
+) -> MissingImports {
+    let importable = |d: &&Diagnostic| {
+        matches!(
+            d.kind,
+            DiagnosticKind::UnresolvedTypeRef | DiagnosticKind::UnresolvedQualifierSegment
+        )
+    };
+    let mut names: Vec<&Diagnostic> = shown
+        .iter()
+        .filter(importable)
+        .filter(|_| file.language(db) == Language::Java)
+        .filter(|d| d.args.first().is_some_and(|name| !name.contains('.')))
+        .collect();
+    names.sort_by(|a, b| a.args.first().cmp(&b.args.first()));
+    names.dedup_by(|a, b| a.args.first() == b.args.first());
+    let mut add = Vec::new();
+    let mut resolved = Vec::new();
+    for diagnostic in names {
+        let Some(name) = diagnostic.args.first() else {
+            continue;
+        };
+        let candidates = import_candidates(db, file, None, diagnostic.kind, diagnostic.range, name);
+        let [candidate] = candidates.as_slice() else {
+            continue;
+        };
+        if block.conflicting(name, &candidate.fqn).is_some() || declares_top_level(db, file, name) {
+            continue;
+        }
+        add.push(candidate.fqn.clone());
+        resolved.push(name.clone());
+    }
+    let complete = shown
+        .iter()
+        .filter(|d| d.kind.is_unresolved_name())
+        .all(|d| importable(&d) && d.args.first().is_some_and(|name| resolved.contains(name)));
+    MissingImports { add, complete }
+}
 
 /// The unused imports organizing may remove. A file with an unresolved name
 /// keeps every import, because the import that would resolve the name may be

@@ -17,6 +17,7 @@
 
 use std::sync::Arc;
 
+use rustc_hash::FxHashMap;
 use smallvec::{SmallVec, smallvec};
 use smol_str::SmolStr;
 use vlie_def::{Name, PackageName};
@@ -25,7 +26,9 @@ use vlie_salsa::{Db, DeclOrigin, FileId, Language, TypeId};
 
 use crate::import_map::FileImportMap;
 use crate::receivers;
-use crate::types::{ImportTarget, Namespace, PathResolution, ResolvedName, StarImportSource};
+use crate::types::{
+    ImportTarget, Namespace, PathResolution, ResolvedName, StarImport, StarImportSource,
+};
 
 mod kotlin_scopes;
 pub use kotlin_scopes::package_class;
@@ -2795,6 +2798,77 @@ fn resolve_name_via_import_map<'db>(
         enforce_visibility,
         &index,
     ))
+}
+
+/// What the simple name `name` denotes in the Java file of `map` where no
+/// inner scope declares it: its single imports, then the types of its
+/// package, then its on-demand imports, then its module imports
+/// (JLS 6.4.1, 7.5).
+///
+/// Unlike a lookup that stops at the first on-demand import with an answer,
+/// this gives what every one of them offers, so an import block that makes a
+/// name ambiguous has another answer than one that doesn't.
+pub fn java_file_scope<'db>(
+    db: &'db dyn Db,
+    map: &FileImportMap<'db>,
+    name: &str,
+    ns: Namespace,
+) -> SmallVec<[ResolvedName<'db>; 1]> {
+    let from = map.file;
+    let from_package = shared::package_to_string(&map.package);
+    let visible =
+        |r: &ResolvedName<'db>| is_resolved_name_visible(db, r, from, &from_package, true);
+    if let Some(targets) = map.explicit.get(name) {
+        let results = shared::filter_ns(
+            targets
+                .iter()
+                .filter_map(|target| import_target_to_resolved(db, from, target))
+                .filter(|r| visible(r))
+                .collect(),
+            ns,
+        );
+        if !results.is_empty() {
+            return results;
+        }
+    }
+    let index = vlie_def::ScopedTypeIndex::new(db, from);
+    let package_types = shared::filter_ns(
+        index
+            .lookup(&from_package, name)
+            .iter()
+            .map(|t| ResolvedName::Type(*t))
+            .filter(|r| visible(r))
+            .collect(),
+        ns,
+    );
+    if !package_types.is_empty() {
+        return package_types;
+    }
+    let tier = |on_demand: Vec<StarImport<'db>>, module_on_demand: Vec<StarImport<'db>>| {
+        let only = FileImportMap {
+            explicit: FxHashMap::default(),
+            on_demand,
+            first_implicit: 0,
+            module_on_demand,
+            package: map.package.clone(),
+            language: map.language,
+            file: from,
+            diagnostics: Vec::new(),
+        };
+        resolve_name_on_demand(db, &only, from, &from_package, name, ns, true, &index)
+    };
+    let mut found: SmallVec<[ResolvedName<'db>; 1]> = SmallVec::new();
+    for star in &map.on_demand {
+        for candidate in tier(vec![star.clone()], Vec::new()) {
+            if !found.contains(&candidate) {
+                found.push(candidate);
+            }
+        }
+    }
+    if found.is_empty() {
+        return tier(Vec::new(), map.module_on_demand.clone());
+    }
+    found
 }
 
 /// The `on_demand` tiers of [`resolve_name_via_import_map`]: star imports,

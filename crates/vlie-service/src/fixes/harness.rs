@@ -402,6 +402,8 @@ fn every_provider_keeps_its_identifiers() {
             "AddImport Kotlin add-import:qualify:p.Helper",
             "AddImport KotlinScript add-import:p.Helper",
             "AddOverride Java add-override",
+            "ExpandOnDemandImport Java expand-on-demand-import",
+            "ExpandStaticImport Java expand-static-import",
             "FixAll Java fix-all",
             "FixAll Kotlin fix-all",
             "FixAll KotlinScript fix-all",

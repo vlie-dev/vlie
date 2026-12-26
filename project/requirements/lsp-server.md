@@ -2161,19 +2161,24 @@ test coverage across Java and Kotlin.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-26
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/diagnostics.rs,
   crates/vlie-service/src/fixes/tests.rs,
   crates/vlie-service/src/fixes/layout_tests.rs,
-  crates/vlie-lsp/src/actions.rs]
+  crates/vlie-lsp/src/actions.rs,
+  crates/vlie-service/src/imports/rewrite_tests.rs]
 
 The LSP server MUST offer a `source.organizeImports` code action for any
 Java, Kotlin, or Kotlin script file whose import block is not organized,
 removing imports reported as unused (including K50001 in Kotlin) unless
 the file has a name that doesn't resolve, in which case it keeps every
 unused import, removing duplicate imports, ordering the remaining
-imports, and leaving every other part of the file unchanged.
+imports, and leaving every other part of the file unchanged. In a Java
+file it MUST also import each unresolved type name that has exactly one
+importable candidate, and none for a name with several, and apply the
+on-demand thresholds of `REQ-3313` without changing what any name of the
+file means.
 
 When the import block is already organized, the server MUST NOT offer
 the `source.organizeImports` code action, because editors commonly

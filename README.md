@@ -486,8 +486,14 @@ both changes. To format a buffer from an editor or hook, pipe it through
 that path apply, and the file need not exist. `static_imports = "first"`
 (Java) and `alias_imports = "last"` (Kotlin) change where organize
 imports, add-import, completion imports, Fix all, and file moves put
-static and aliased imports. Kotlin scripts (`.kts`) support the import
-quick fix, organize imports, and Fix all using the Kotlin layout.
+static and aliased imports. In Java, organize imports also adds a
+missing import when only one type can supply the name, and with
+`on_demand_threshold` or `static_on_demand_threshold` set it collapses
+imports into `.*` and expands them without changing what a name means.
+Java code actions also replace an on-demand import with single imports
+and qualify the uses of a static import. Kotlin scripts (`.kts`) support
+the import quick fix, organize imports, and Fix all using the Kotlin
+layout.
 
 ```toml
 [format]
@@ -496,6 +502,8 @@ line_width = 100
 [format.java]
 indent_width = 2
 static_imports = "first"
+on_demand_threshold = 5
+static_on_demand_threshold = 3
 
 [format.kotlin]
 indent_width = 4

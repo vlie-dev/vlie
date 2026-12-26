@@ -25,6 +25,13 @@ use vlie_salsa::{Db, SourceFile};
 use crate::formatting::FormatOptions;
 use crate::transaction::{RefactoringTransaction, TransactionError};
 
+pub(crate) mod expand;
+mod organize;
+mod resolution;
+
+pub(crate) use organize::{Changes, organized_edit};
+pub(crate) use resolution::Decl;
+
 /// One import declaration.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Import {
@@ -368,18 +375,23 @@ impl ImportBlock {
     }
 
     /// The edit that organizes the block: drops the imports at `remove` and
-    /// the duplicates, and orders the rest, rewriting the block's lines and
-    /// nothing else (REQ-9931). `None` when the block is organized already,
-    /// or when a comment between two imports belongs to an import the block
-    /// can't name, so moving it would lose the user's text.
-    pub fn organize(
+    /// the duplicates, adds `added`, and orders the rest, rewriting the
+    /// block's lines and nothing else (REQ-9931). A block with a comment
+    /// between two imports, which belongs to an import the block can't name,
+    /// takes only the added types, in place, so moving it loses no text.
+    /// `None` when the block is organized already.
+    pub(crate) fn organize(
         &self,
         text: &str,
         remove: &[usize],
+        added: &[Decl],
         layout: ImportLayout,
     ) -> Option<(TextRange, String)> {
-        if self.commented {
-            return None;
+        // Only an import that exists can be expanded into static ones, so a
+        // block with none takes types alone.
+        if self.commented || self.imports.is_empty() {
+            let types: Vec<SmolStr> = added.iter().map(|decl| decl.path.clone()).collect();
+            return self.edit(text, &[], &types, layout);
         }
         let mut seen = FxHashSet::default();
         let entries: Option<Vec<(ImportKey<'_>, String)>> = self
@@ -392,7 +404,18 @@ impl ImportBlock {
                 Some((import.key(), statement.to_owned()))
             })
             .collect();
-        self.rewrite(text, entries?, layout)
+        let mut entries = entries?;
+        for decl in added {
+            let key = ImportKey {
+                kind: decl.group,
+                path: decl.path.as_str(),
+                alias: None,
+            };
+            if seen.insert(key) {
+                entries.push((key, layout.format_statement(self.language, key)));
+            }
+        }
+        self.rewrite(text, entries, layout)
     }
 
     /// The edit that replaces the block with `entries` in the layout's
@@ -750,5 +773,7 @@ fn splice(text: &str, mut ops: Vec<(TextRange, String)>) -> Option<(TextRange, S
     Some((TextRange::new(start, end), out))
 }
 
+#[cfg(test)]
+mod rewrite_tests;
 #[cfg(test)]
 mod tests;

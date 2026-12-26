@@ -76,6 +76,11 @@
 # indent_width = 4
 # line_width = 120
 # static_imports = "last"
+## Organize imports replaces this many imports of one package, or static
+## imports of one type, with `.*`, and expands an on-demand import that
+## supplies fewer. Unset, it does neither.
+## on_demand_threshold = 5
+## static_on_demand_threshold = 3
 
 # [format.kotlin]
 # indent_style = "space"

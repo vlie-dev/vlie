@@ -46,10 +46,10 @@ states:
 
 ## Status
 
-| Property      | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| State         | Implemented (provider registry, `ImportBlock`, six built-in providers, and LSP delivery, resolve, command fallback, and kind documentation)                                                                                                                                                                                                                                                                                                                           |
-| Owning crates | `vlie-service` (`crates/vlie-service/src/fixes.rs`, `crates/vlie-service/src/fixes/import.rs`, `crates/vlie-service/src/fixes/quick.rs`, `crates/vlie-service/src/add_override.rs`, `crates/vlie-service/src/imports.rs`, `crates/vlie-service/src/importable.rs`, `crates/vlie-service/src/callables.rs`), `vlie-lsp` (`crates/vlie-lsp/src/actions.rs`, `crates/vlie-lsp/src/resolve.rs`, `crates/vlie-lsp/src/commands.rs`, `crates/vlie-lsp/src/capabilities.rs`) |
+| Property      | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| State         | Implemented (provider registry, `ImportBlock`, eight built-in providers, and LSP delivery, resolve, command fallback, and kind documentation)                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| Owning crates | `vlie-service` (`crates/vlie-service/src/fixes.rs`, `crates/vlie-service/src/fixes/import.rs`, `crates/vlie-service/src/fixes/quick.rs`, `crates/vlie-service/src/add_override.rs`, `crates/vlie-service/src/imports.rs`, `crates/vlie-service/src/imports/organize.rs`, `crates/vlie-service/src/imports/resolution.rs`, `crates/vlie-service/src/imports/expand.rs`, `crates/vlie-service/src/importable.rs`, `crates/vlie-service/src/callables.rs`), `vlie-lsp` (`crates/vlie-lsp/src/actions.rs`, `crates/vlie-lsp/src/resolve.rs`, `crates/vlie-lsp/src/commands.rs`, `crates/vlie-lsp/src/capabilities.rs`) |
 
 ## Scope
 
@@ -104,7 +104,9 @@ pub enum FixData {
  Refactoring { action: SmolStr, kind: ActionKind, start: u32, end: u32, options: Answers },
  RemoveImport { start: u32, end: u32 },
  ReplaceText { start: u32, end: u32, text: SmolStr, import: Option<SmolStr> },
- OrganizeImports { remove: Vec<(u32, u32)> },
+ OrganizeImports { remove: Vec<(u32, u32)>, add: Vec<SmolStr>, thresholds: bool },
+ ExpandOnDemandImport { start: u32, end: u32 },
+ ExpandStaticImport { start: u32, end: u32 },
  FixAll { fixes: Vec<FixData> },
 }
 
@@ -313,19 +315,23 @@ them (`SPC-0760`), and renaming one breaks its callers.
 | `add-override`             | Add `@Override`.                        |
 | `organize-imports`         | Organize the import block.              |
 | `fix-all`                  | Apply every sole quick fix of the file. |
+| `expand-on-demand-import`  | Spell out an on-demand import.          |
+| `expand-static-import`     | Qualify a static import's uses.         |
 
 ### Built-in providers
 
-Six providers are registered in `PROVIDERS` in this order.
+Eight providers are registered in `PROVIDERS` in this order.
 
-| Provider          | Kind                     | Languages                   | Trigger                                                                                                                                    | Behavior                                                                                                                                                                                                                                                                             |
-| ----------------- | ------------------------ | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `AddImport`       | `quickfix`               | Java, Kotlin, Kotlin script | J06004 UnresolvedName, J06007 UnresolvedTypeRef, J06001 UnresolvedQualifierSegment, K06001 KUnresolvedTypeRef, K06004 KUnresolvedReference | Offers one import or qualification per candidate in qualified name order.                                                                                                                                                                                                            |
-| `RemoveImport`    | `quickfix`               | Java, Kotlin, Kotlin script | J50001 UnusedImport, K50001 KUnusedImport                                                                                                  | Offers `Remove unused import '<path>'` and deletes the whole line when nothing shares it (`REQ-8771`, `REQ-9930`).                                                                                                                                                                   |
-| `OrganizeImports` | `source.organizeImports` | Java, Kotlin, Kotlin script | Whole file                                                                                                                                 | Offers `Organize imports` when removing shown unused imports and duplicates and sorting the rest changes the block safely; a file with a shown diagnostic of an unresolved name, type, qualifier, method, field or import, in Java or Kotlin, keeps its unused imports (`REQ-9931`). |
-| `FixAll`          | `source.fixAll`          | Java, Kotlin, Kotlin script | Whole file                                                                                                                                 | Offers `Fix all` for sole quick fixes and combines them in one transaction (`REQ-9932`).                                                                                                                                                                                             |
-| `AddOverride`     | `refactor.rewrite`       | Java                        | Cursor or selection in a method header                                                                                                     | Offers `Add '@Override'` for an unannotated override (`REQ-8772`).                                                                                                                                                                                                                   |
-| `ReplaceText`     | `quickfix`               | Java                        | J54001 to J54006 (`SPC-1854`)                                                                                                              | Offers the diagnostic's own rewrite under the title it carries, replacing its range with its text and importing the type it names.                                                                                                                                                   |
+| Provider               | Kind                     | Languages                   | Trigger                                                                                                                                    | Behavior                                                                                                                                                                                                                                                                                                        |
+| ---------------------- | ------------------------ | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `AddImport`            | `quickfix`               | Java, Kotlin, Kotlin script | J06004 UnresolvedName, J06007 UnresolvedTypeRef, J06001 UnresolvedQualifierSegment, K06001 KUnresolvedTypeRef, K06004 KUnresolvedReference | Offers one import or qualification per candidate in qualified name order.                                                                                                                                                                                                                                       |
+| `RemoveImport`         | `quickfix`               | Java, Kotlin, Kotlin script | J50001 UnusedImport, K50001 KUnusedImport                                                                                                  | Offers `Remove unused import '<path>'` and deletes the whole line when nothing shares it (`REQ-8771`, `REQ-9930`).                                                                                                                                                                                              |
+| `OrganizeImports`      | `source.organizeImports` | Java, Kotlin, Kotlin script | Whole file                                                                                                                                 | Offers `Organize imports` when removing shown unused imports and duplicates, adding the missing imports, applying the on-demand thresholds and sorting changes the block; a file with a shown diagnostic of an unresolved name, type, qualifier, method, field or import keeps its unused imports (`REQ-9931`). |
+| `FixAll`               | `source.fixAll`          | Java, Kotlin, Kotlin script | Whole file                                                                                                                                 | Offers `Fix all` for sole quick fixes and combines them in one transaction (`REQ-9932`).                                                                                                                                                                                                                        |
+| `AddOverride`          | `refactor.rewrite`       | Java                        | Cursor or selection in a method header                                                                                                     | Offers `Add '@Override'` for an unannotated override (`REQ-8772`).                                                                                                                                                                                                                                              |
+| `ReplaceText`          | `quickfix`               | Java                        | J54001 to J54006 (`SPC-1854`)                                                                                                              | Offers the diagnostic's own rewrite under the title it carries, replacing its range with its text and importing the type it names.                                                                                                                                                                              |
+| `ExpandOnDemandImport` | `refactor.rewrite`       | Java                        | Cursor or selection in an on-demand import                                                                                                 | Offers `Replace '<path>' with single imports`, or `Remove unused import '<path>'` when the file uses nothing from it.                                                                                                                                                                                           |
+| `ExpandStaticImport`   | `refactor.rewrite`       | Java                        | Cursor or selection in a static import or on a use of a statically imported name                                                           | Offers `Qualify the uses of '<path or name>'`.                                                                                                                                                                                                                                                                  |
 
 For a partial file report, the LSP adapter withholds Organize Imports,
 unused-import removal quick fixes, and Fix All offers that remove
@@ -392,6 +398,75 @@ single-file transaction as a unit unless any edit overlaps an accepted
 edit. It validates the combined transaction before delivery. Source
 actions and range refactorings cannot be batch members.
 
+#### Missing imports
+
+In a Java file, `OrganizeImports` reads the shown J06007
+`UnresolvedTypeRef` and J06001 `UnresolvedQualifierSegment` diagnostics
+and adds a single-type import for each simple name with exactly one
+candidate among those `AddImport` offers. A name with several
+candidates, a name another single import binds and a name the file
+declares at top level get none. A file with no import receives its first
+ones. A block with a comment between two imports takes the added imports
+in place and is otherwise left as it is.
+
+#### On-demand thresholds
+
+`[format.java]` sets `on_demand_threshold` for type imports and
+`static_on_demand_threshold` for static imports (`SPC-0770`); both are
+unset by default, and unset they change nothing. A qualifier is the
+package or type an import reads from.
+
+- The single imports of one qualifier that the file uses collapse into
+  `<qualifier>.*` when they number at least the threshold. An import
+  that doesn't resolve blocks the collapse of its qualifier.
+- An on-demand import expands into the single imports of the names the
+  file uses from it, or goes when it supplies none, when those names and
+  the used single imports of the qualifier number fewer than the
+  threshold. An import of a package or type that doesn't exist stays.
+
+The names of the imports organize imports adds count as used in the same
+run. Otherwise a name is used when the analysis resolves an unqualified
+occurrence of it (`vlie_service::references::file_references`) or a
+documentation comment links to it (`{@link}`, `{@value}`, `@see`,
+`@throws`, `@exception` and Markdown `[reference]`), whose names are
+read with Java's identifier rules. An annotation of the package
+declaration is an occurrence like any other. The thresholds apply only
+when no shown unresolved-name diagnostic is left after the missing
+imports, and never to a block with a comment between imports.
+
+#### Keeping names' meaning
+
+A collapse or an expansion is made only when every unqualified name of
+the file, the linked documentation names included, means the same in the
+type and value namespaces under the new imports as under the old ones.
+`vlie_resolve::import_map_with` resolves the hypothetical import list
+and `vlie_resolve::java_file_scope` gives a name's file-scope meaning:
+its single imports, then the types of the file's package, then every
+on-demand import that offers it, then module imports. A collapse that
+would make a name ambiguous, or would drop an import that shadows an
+on-demand or `java.lang` type, is therefore refused and the old form
+stays.
+
+#### Expanding imports
+
+`ExpandOnDemandImport` replaces one type or static on-demand import with
+the single imports of the names the file uses from it, each at its
+sorted position. It offers nothing when the package or type doesn't
+exist or a name would change its meaning.
+
+`ExpandStaticImport` qualifies the uses of a statically imported member
+with its type's name. Offered on a static import, it covers every name
+the import supplies; offered on a use, every use of that name. Each
+spelling is resolved where the use stands. The type's simple name is
+used when it reads there as that type and no variable takes it, adding
+the type import when the name is free. Otherwise the qualified name is
+used when nothing at the use is a variable, type or type parameter named
+as its first segment. When neither spelling reaches the type from some
+use, the action is not offered. An enum constant in a `case` label of a
+switch on its enum stays bare; every other `case` expression is a use
+like any other. The static import is removed when no use needs it any
+more.
+
 #### Rewrites the analysis computed
 
 `ReplaceText` reads `Diagnostic::replacement`, which the analysis fills
@@ -456,11 +531,14 @@ completion auto-import, `AddImport`, `RemoveImport`, `OrganizeImports`,
   `edit_repathing`, and `organize`, so add-import, completion imports,
   Fix all, organize imports, and file-move rewrites order a block one
   way. Every added import is inserted at its exact sorted position
-  (`REQ-9934`) so organizing a block immediately after an add is a no-op
-  under every layout (`REQ-3313`). The `Organize imports` offer compares
-  the block with the layout of its own file, so a block organized under
-  that layout offers nothing; `code_actions` takes the layout lazily,
-  and only a source action that orders imports reads it.
+  (`REQ-9934`) so organizing a block immediately after an add changes no
+  order under any layout (`REQ-3313`). With no on-demand threshold set,
+  it is a no-op. A configured threshold is applied by organize imports
+  alone, so organizing may then collapse or expand the imports once, and
+  organizing again changes nothing. The `Organize imports` offer
+  compares the block with the layout of its own file, so a block
+  organized under that layout offers nothing; `code_actions` takes the
+  layout lazily, and only a source action that orders imports reads it.
 - For Kotlin imports with the same path, an unaliased import sorts
   before aliased imports. Insertion and organization use the same
   comparison and section rules.
@@ -486,9 +564,10 @@ completion auto-import, `AddImport`, `RemoveImport`, `OrganizeImports`,
   `vlie_analysis::unresolved_name_diagnostics`, which the analysis hides
   for a file with an incomplete classpath or outside the default build,
   and skips a file whose lexing or parse reports a finding (`SPC-0750`).
-- **Organize (`organize`)**: Rewrites from the first import declaration
-  to the last (or deletes the full lines when empty), returning `None`
-  if no change is needed or if a comment lies between two imports,
+- **Organize (`organize`)**: Takes the imports to remove and to add and
+  rewrites from the first import declaration to the last (or deletes the
+  full lines when empty), returning `None` if no change is needed. When
+  a comment lies between two imports it only inserts the added imports,
   because the block cannot attribute an intervening comment to a
   specific import declaration and moving or dropping it would lose or
   misplace user text.

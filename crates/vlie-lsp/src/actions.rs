@@ -585,7 +585,7 @@ mod tests {
         let complete = offer(&report);
         assert!(complete.iter().any(|action| matches!(
             &action.data,
-            FixData::OrganizeImports { remove } if remove.len() == 1
+            FixData::OrganizeImports { remove, .. } if remove.len() == 1
         )));
         assert!(
             complete

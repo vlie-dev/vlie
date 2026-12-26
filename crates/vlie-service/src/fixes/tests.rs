@@ -605,7 +605,11 @@ impl FixProvider for Refactoring {
     fn offer_range(&self, _: &dyn Db, _: SourceFile, _: TextRange) -> Vec<(String, FixData)> {
         vec![(
             "Extract".to_owned(),
-            FixData::OrganizeImports { remove: Vec::new() },
+            FixData::OrganizeImports {
+                remove: Vec::new(),
+                add: Vec::new(),
+                thresholds: false,
+            },
         )]
     }
 
@@ -796,7 +800,11 @@ impl FixProvider for InsertMember {
 fn a_transaction_lays_generated_text_out_with_the_options_it_is_given() {
     let text = "class A {\n}\n";
     let (db, file) = TestDb::single_java(text);
-    let data = FixData::OrganizeImports { remove: Vec::new() };
+    let data = FixData::OrganizeImports {
+        remove: Vec::new(),
+        add: Vec::new(),
+        thresholds: false,
+    };
     let laid_out = |options: &FormatOptions| {
         let tx = compute_with(&[&InsertMember], db.db(), file, &data, options).unwrap();
         crate::transaction::apply(text, &tx.file_edits[0].edits)
@@ -1219,7 +1227,11 @@ impl FixProvider for LevelBounded {
     fn offer_range(&self, _: &dyn Db, _: SourceFile, _: TextRange) -> Vec<(String, FixData)> {
         vec![(
             "Rewrite".into(),
-            FixData::OrganizeImports { remove: Vec::new() },
+            FixData::OrganizeImports {
+                remove: Vec::new(),
+                add: Vec::new(),
+                thresholds: false,
+            },
         )]
     }
 
@@ -1244,7 +1256,11 @@ fn language_level_bounds_gate_offer_and_resolve() {
         LanguageLevel::Java(JavaVersion(16)),
     );
     let registry: &[&dyn FixProvider] = &[&provider];
-    let data = FixData::OrganizeImports { remove: Vec::new() };
+    let data = FixData::OrganizeImports {
+        remove: Vec::new(),
+        add: Vec::new(),
+        thresholds: false,
+    };
     for (release, allowed) in [(14, true), (11, false), (16, true), (17, false)] {
         let versions = vlie_salsa::LanguageVersions::new(
             db.db(),
@@ -1293,7 +1309,11 @@ fn language_level_bounds_use_kotlin_language_version_including_scripts() {
         LanguageLevel::Kotlin(KotlinVersion::V1_9),
     );
     let registry: &[&dyn FixProvider] = &[&provider];
-    let data = FixData::OrganizeImports { remove: Vec::new() };
+    let data = FixData::OrganizeImports {
+        remove: Vec::new(),
+        add: Vec::new(),
+        thresholds: false,
+    };
     for (version, allowed) in [
         (KotlinVersion::V1_4, false),
         (KotlinVersion::V1_5, true),

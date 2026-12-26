@@ -569,7 +569,7 @@ fn implicit_receivers_at<'db>(
     (!receivers.is_empty()).then_some((cursor.func, receivers))
 }
 
-fn lowered_expr_in_file<'db>(
+pub(crate) fn lowered_expr_in_file<'db>(
     db: &'db dyn Db,
     file: SourceFile,
     node: &SyntaxNode,
