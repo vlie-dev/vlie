@@ -123,8 +123,10 @@ and re-runs when the handle is set or updated (`REQ-0400`).
 - **Per-file input (`crates/vlie-salsa/src/inputs.rs`)**: `SourceFile`
   (`file_id`, `content`, `content_hash`, `language`, `path`, plus
   defaulted `reparse_base: Option<Arc<ReparseBase>>`,
-  `persisted: Option<Persisted>`, and
-  `undecodable: Option<Arc<Undecodable>>`).
+  `persisted: Option<Persisted>`,
+  `undecodable: Option<Arc<Undecodable>>`, and
+  `shared: Option<SharedContent>`). `VlieDatabase::rebuild_into`
+  preserves `shared` alongside the other per-file fields.
 - **Singleton inputs tracked via `Handles`**: `Workspace`
   (`files: Arc<[FileId]>` in deterministic discovery order, and
   `copy_keepers: BTreeSet<FileId>`, the members a copy that decodes to
@@ -226,24 +228,27 @@ Each registered `FileId` has one live `SourceFile` (`REQ-1032`). In
 `crates/vlie-salsa/src/vfs_bridge.rs`, `VfsChange::Create` registers a
 fresh input or updates the registered input in place. A repeated create
 rewrites the content, hash, language, path, and undecodable record and
-clears any reparse base. `VfsChange::Modify` updates content and its
-hash on the existing input and clears any reparse base when it rewrites
-the text. It sets the language when the change supplies one and compares
-the undecodable record independently because different bytes can decode
-to the same text. Single ranged editor edits use `edit_open_document` to
-update the same input and retain an incremental reparse base (see
-`SPC-0470`).
+clears any reparse base and shared artifact handle. `VfsChange::Modify`
+updates content and its hash on the existing input and clears any
+reparse base and shared artifact handle when it rewrites the text or
+changes the language. It sets the language when the change supplies one
+and compares the undecodable record independently because different
+bytes can decode to the same text. Single ranged editor edits use
+`edit_open_document` to update the same input, clear `shared` when text
+changes, and retain an incremental reparse base (see `SPC-0470`).
 
 `VfsChange::Create` and `VfsChange::Modify` apply the change's
 durability to each field they write (`REQ-1033`). A modification with
 the same hash and undecodable record, no explicit language, and no
-increase in recorded durability leaves the Salsa revision unchanged.
+increase in recorded durability leaves the Salsa revision unchanged; a
+durability increase rewrites all fields, including `shared`, at the
+raised durability.
 
 `VfsChange::Delete` empties the content, resets its hash to
 `ContentHash::UNKNOWN`, and clears the undecodable record, reparse base,
-and persisted reader at `LOW` before removing the file from the lookup
-map (`REQ-1097`). A subsequent create registers a fresh input for that
-`FileId`.
+persisted reader, and shared artifact handle at `LOW` before removing
+the file from the lookup map (`REQ-1097`). A subsequent create registers
+a fresh input for that `FileId`.
 
 | Input or operation                            | Durability of written fields                                                                                                                   |
 | --------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |

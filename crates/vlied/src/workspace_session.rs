@@ -8,7 +8,9 @@ pub(crate) use scheduling::saturate_batch;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
+use parking_lot::Mutex;
 use salsa::Setter as _;
 pub use vlie_salsa::CallCancellation;
 
@@ -16,9 +18,100 @@ use vlie_common::Severity;
 use vlie_salsa::Db as _;
 use vlie_vfs::{ChangeKind, DiskReceiver, FileDurability, NativeWatcher, Vfs};
 
-use crate::{LoadTimings, Loaded, load};
+use crate::{LoadTimings, Loaded, load_with_sharing};
 
 pub(crate) mod editor;
+
+/// Lookup callback finding a warm sibling base snapshot in `partition` whose
+/// root differs from `root`.
+pub type SiblingLookup = dyn Fn(vlie_workspace::InternerPartition, &Path) -> Option<Arc<vlie_workspace::SiblingBase>>
+    + Send
+    + Sync;
+
+/// Publication callback recording (or clearing on `None`) a session's disk-only
+/// sibling base snapshot.
+pub type SiblingPublisher = dyn Fn(Option<Arc<vlie_workspace::SiblingBase>>) + Send + Sync;
+
+/// Daemon-provided content interner and sibling coordination hooks for one
+/// workspace session.
+#[derive(Clone)]
+pub struct SharingContext {
+    /// Daemon-wide content-addressed interner.
+    pub interner: Arc<vlie_workspace::ContentInterner>,
+    /// Tenant partition key for this session.
+    pub tenant: vlie_workspace::TenantId,
+    /// Find a warm sibling worktree in the same `(TenantId, RepoGroupId)`.
+    pub find_sibling: Arc<SiblingLookup>,
+    /// Publish or clear this session's disk-only base snapshot.
+    pub publish_sibling: Arc<SiblingPublisher>,
+}
+
+struct AsyncWatcher {
+    cancelled: Arc<AtomicBool>,
+    ready: Arc<Mutex<Option<(NativeWatcher, DiskReceiver)>>>,
+}
+
+impl AsyncWatcher {
+    fn spawn(reader: vlie_vfs::DiskReader, roots: Vec<PathBuf>) -> Self {
+        let cancelled = Arc::new(AtomicBool::new(false));
+        let ready = Arc::new(Mutex::new(None));
+        let cancel_flag = Arc::clone(&cancelled);
+        let ready_slot = Arc::clone(&ready);
+        let _ = std::thread::Builder::new()
+            .name("vlie-watch-init".to_owned())
+            .spawn(move || {
+                if cancel_flag.load(Ordering::Acquire) {
+                    return;
+                }
+                let (sender, receiver) =
+                    vlie_vfs::disk_channel(vlie_vfs::DISK_EVENT_CHANNEL_CAPACITY);
+                let Ok(mut watcher) =
+                    NativeWatcher::forwarding(sender, move |path| reader.concerns(path))
+                else {
+                    return;
+                };
+                for root in &roots {
+                    if cancel_flag.load(Ordering::Acquire) {
+                        return;
+                    }
+                    if let Err(error) = watcher.watch(root) {
+                        tracing::debug!(
+                            path = %root.display(),
+                            %error,
+                            "cannot watch workspace source root"
+                        );
+                    }
+                }
+                if !cancel_flag.load(Ordering::Acquire) {
+                    *ready_slot.lock() = Some((watcher, receiver));
+                }
+            });
+        Self { cancelled, ready }
+    }
+
+    fn drain_known(&self, vfs: &Vfs, events: &mut Vec<vlie_vfs::RawFileEvent>) {
+        let guard = self.ready.lock();
+        if let Some((_, receiver)) = guard.as_ref() {
+            for _ in 0..vlie_vfs::DISK_EVENT_CHANNEL_CAPACITY {
+                let Ok(mut event) = receiver.try_recv_event() else {
+                    break;
+                };
+                if let Some(file) = vfs.lookup(&event.path) {
+                    event.path = vfs.file_path(file).to_path_buf();
+                    event.kind = ChangeKind::Modified;
+                    events.push(event);
+                }
+            }
+        }
+    }
+}
+
+impl Drop for AsyncWatcher {
+    fn drop(&mut self) {
+        self.cancelled.store(true, Ordering::Release);
+        *self.ready.lock() = None;
+    }
+}
 
 /// The state a workspace retains across CLI checks. A standalone check uses
 /// the same state for one call.
@@ -28,9 +121,13 @@ pub struct WorkspaceSession {
     pub(crate) editor: Option<Arc<vlie_lsp::session::SessionEndpoint>>,
     pub(crate) text_source: vlie_lsp::session::TextSource,
     settings: Option<vlie_workspace::BootstrapSettings>,
-    watcher: Option<(NativeWatcher, DiskReceiver)>,
+    watcher: Option<AsyncWatcher>,
     retain_watcher: bool,
     archive_stamps: Vec<vlie_workspace::ArchiveStamp>,
+    sharing: Option<SharingContext>,
+    retention: Option<vlie_workspace::SessionRetention>,
+    repo_group: Option<vlie_workspace::RepoGroupId>,
+    delta_files: Option<usize>,
     pub(crate) cancellation: Option<Arc<CallCancellation>>,
     pub(crate) probe: Option<vlie::cli::SessionProbe>,
 }
@@ -73,9 +170,42 @@ impl WorkspaceSession {
     /// A daemon session registers source watchers. A default session uses
     /// exactly the same bootstrap and freshness logic without that resource.
     pub fn retained() -> Self {
-        Self {
-            retain_watcher: true,
-            ..Self::default()
+        let mut session = Self::default();
+        session.retain_watcher = true;
+        session
+    }
+
+    /// A daemon session wired into the daemon's content-addressed interner and
+    /// sibling worktree registry.
+    pub fn retained_with_sharing(sharing: SharingContext) -> Self {
+        let mut session = Self::default();
+        session.retain_watcher = true;
+        session.sharing = Some(sharing);
+        session
+    }
+
+    /// Discard any loaded database, watcher, and interner references while
+    /// preserving this session's daemon sharing hooks.
+    pub fn reset_retained(&mut self) {
+        self.loaded = None;
+        self.settings = None;
+        self.watcher = None;
+        self.archive_stamps.clear();
+        self.cancellation = None;
+        self.probe = None;
+        self.release_interned();
+    }
+
+    /// Release all interner references held by this session and prune dead
+    /// entries from its partition.
+    fn release_interned(&mut self) {
+        if let Some(sharing) = &self.sharing {
+            (sharing.publish_sibling)(None);
+        }
+        let partition = self.retention.take().map(|retention| retention.partition());
+        self.delta_files = None;
+        if let (Some(sharing), Some(partition)) = (&self.sharing, partition) {
+            sharing.interner.prune(partition);
         }
     }
 
@@ -86,6 +216,7 @@ impl WorkspaceSession {
             self.settings = None;
             self.watcher = None;
             self.archive_stamps.clear();
+            self.release_interned();
         }
         self.editor = editor;
     }
@@ -179,23 +310,15 @@ impl WorkspaceSession {
                 .loaded
                 .as_mut()
                 .expect("settings are recorded only after a successful load");
+            loaded.pending_persist.join();
             // The scanner verifies every known file. Watcher events that
             // arrived meanwhile also request a read of their known paths;
             // validation checks the current disk state, even for an old
             // deletion event. Discovery handles newly created paths.
             let snapshot = loaded.vfs.snapshot_for_scanner();
             let mut events = vlie_vfs::scan_known_files(&snapshot);
-            if let Some((_, receiver)) = &self.watcher {
-                for _ in 0..vlie_vfs::DISK_EVENT_CHANNEL_CAPACITY {
-                    let Ok(mut event) = receiver.try_recv_event() else {
-                        break;
-                    };
-                    if let Some(file) = loaded.vfs.lookup(&event.path) {
-                        event.path = loaded.vfs.file_path(file).to_path_buf();
-                        event.kind = ChangeKind::Modified;
-                        events.push(event);
-                    }
-                }
+            if let Some(watcher) = &self.watcher {
+                watcher.drain_known(&loaded.vfs, &mut events);
             }
             let (changes, snapshot) = if events.is_empty() {
                 (vlie_workspace::ChangeSummary::default(), snapshot)
@@ -210,6 +333,7 @@ impl WorkspaceSession {
                 );
                 (changes, loaded.vfs.snapshot_for_scanner())
             };
+            let mut disk_updated = !events.is_empty();
             if changes.needs_reconcile() || loaded.layout.discovery_changed(&snapshot) {
                 let discovery = vlie_workspace::Discovery::from_snapshot(&settings.root, &snapshot);
                 vlie_workspace::reconcile_membership(
@@ -227,6 +351,34 @@ impl WorkspaceSession {
                     .workspace()
                     .map(|workspace| workspace.files(&loaded.db).to_vec())
                     .unwrap_or_default();
+                disk_updated = true;
+            }
+            if disk_updated
+                && let Some(sharing) = &self.sharing
+                && let Some(group) = self.repo_group
+            {
+                let partition = vlie_workspace::InternerPartition::new(sharing.tenant, group);
+                let keepers = loaded
+                    .db
+                    .workspace()
+                    .map(|workspace| workspace.copy_keepers(&loaded.db).clone())
+                    .unwrap_or_default();
+                let (base, retention) = vlie_workspace::refresh_sibling_base(
+                    &mut loaded.db,
+                    &loaded.vfs,
+                    vlie_workspace::RefreshSiblingBaseArgs {
+                        root: &loaded.project_root,
+                        model_fingerprint: loaded.model_fingerprint,
+                        files_indexed: &loaded.files_indexed,
+                        copy_keepers: &keepers,
+                        generated_roots_rel: loaded.generated_roots_rel.clone(),
+                        interner: &sharing.interner,
+                        partition,
+                    },
+                );
+                self.retention = Some(retention);
+                (sharing.publish_sibling)(Some(base));
+                sharing.interner.prune(partition);
             }
             // Reload the validated extension sources and configuration. The
             // workspace only updates Salsa inputs whose values changed.
@@ -299,19 +451,31 @@ impl WorkspaceSession {
                 warm: true,
             });
         }
+        // Release any previous database and interner references before a cold load.
+        self.loaded = None;
+        self.release_interned();
         let hashes = vlie_workspace::ArchiveStamp::before_load(&settings.root);
-        let (loaded, timings) = load(root, config, jobs, min_severity, on_warning)?;
+        let (loaded, timings, shared_state) = load_with_sharing(
+            root,
+            config,
+            jobs,
+            min_severity,
+            self.sharing.as_ref(),
+            on_warning,
+        )?;
+        if let Some(shared_state) = shared_state {
+            self.repo_group = Some(shared_state.repo_group);
+            self.delta_files = shared_state.delta_files;
+            self.retention = Some(shared_state.retention);
+            if let Some(sharing) = &self.sharing {
+                (sharing.publish_sibling)(Some(shared_state.sibling_base));
+            }
+        }
         if self.retain_watcher {
-            let (sender, receiver) = vlie_vfs::disk_channel(vlie_vfs::DISK_EVENT_CHANNEL_CAPACITY);
-            let reader = loaded.vfs.disk_reader();
-            self.watcher = NativeWatcher::forwarding(sender, move |path| reader.concerns(path)).ok().map(|mut watcher| {
-                for root in &loaded.source_roots {
-                    if let Err(error) = watcher.watch(root) {
-                        tracing::debug!(path = %root.display(), %error, "cannot watch workspace source root");
-                    }
-                }
-                (watcher, receiver)
-            });
+            self.watcher = Some(AsyncWatcher::spawn(
+                loaded.vfs.disk_reader(),
+                loaded.source_roots.clone(),
+            ));
         }
         self.archive_stamps =
             vlie_workspace::ArchiveStamp::of(&loaded.db, &loaded.missing_archives, hashes);
@@ -386,9 +550,10 @@ impl WorkspaceSession {
 
     /// Lower bound of retained memo bytes.
     pub fn memo_bytes(&mut self) -> usize {
-        self.loaded
-            .as_mut()
-            .map_or(0, |loaded| vlie_salsa::memo_usage(&mut loaded.db).bytes)
+        self.loaded.as_mut().map_or(0, |loaded| {
+            loaded.pending_persist.join();
+            vlie_salsa::memo_usage(&mut loaded.db).bytes
+        })
     }
 
     /// Whether the session gave up its database and watcher, and keeps only
@@ -401,6 +566,7 @@ impl WorkspaceSession {
     /// server does, and return the freed pages.
     pub fn sweep_memos(&mut self) {
         if let Some(loaded) = &mut self.loaded {
+            loaded.pending_persist.join();
             let (vlie_common::MemoBudget::Pool { threads, scale }
             | vlie_common::MemoBudget::Restore { threads, scale }) = loaded.memo_budget
             else {
@@ -414,6 +580,17 @@ impl WorkspaceSession {
         }
     }
 
+    /// Delta size (`added + modified + deleted`) recorded when this session
+    /// attached to a warm sibling, or `None` for a cold load.
+    pub fn delta_files(&self) -> Option<usize> {
+        self.delta_files
+    }
+
+    /// Repository group identifier of this session, once loaded.
+    pub fn repo_group(&self) -> Option<vlie_workspace::RepoGroupId> {
+        self.repo_group
+    }
+
     /// Drop the database and the watcher. The session keeps its root and the
     /// identities of its project model and configuration, and the next call
     /// loads it again from disk, the workspace store and the stub cache.
@@ -421,13 +598,22 @@ impl WorkspaceSession {
         self.loaded = None;
         self.watcher = None;
         self.archive_stamps = Vec::new();
+        self.release_interned();
     }
 
     /// Evict old query memos from the retained database.
     pub fn compact(&mut self) {
         if let Some(loaded) = &mut self.loaded {
+            loaded.pending_persist.join();
             loaded.db.gc_sweep();
         }
+    }
+}
+
+impl Drop for WorkspaceSession {
+    fn drop(&mut self) {
+        self.loaded = None;
+        self.release_interned();
     }
 }
 

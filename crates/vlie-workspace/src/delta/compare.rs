@@ -11,6 +11,7 @@ use std::thread;
 use gix_index::hash::{Kind, ObjectId, hasher};
 use vlie_vfs::read_bytes;
 
+use super::UnchangedFileStats;
 use super::index::Probe;
 use super::{Side, threads};
 
@@ -23,6 +24,11 @@ pub(super) enum Change {
     Added,
     Modified,
     Deleted,
+}
+
+pub(super) enum Outcome {
+    Changed(Change),
+    Unchanged(UnchangedFileStats),
 }
 
 /// What settles whether two files of equal size hold the same bytes.
@@ -46,23 +52,35 @@ pub(super) struct Comparer<'a> {
     pub(super) reads: AtomicUsize,
 }
 
+pub(super) struct ComparedBatch<'p> {
+    pub(super) changes: Vec<(&'p PathBuf, Change)>,
+    pub(super) unchanged: Vec<(&'p PathBuf, UnchangedFileStats)>,
+}
+
 impl Comparer<'_> {
-    /// The candidates that differ, compared in parallel.
+    /// The candidates that differ, and optionally the stats of unchanged ones,
+    /// compared in parallel.
     pub(super) fn compare_all<'p>(
         &self,
         candidates: &'p [PathBuf],
-    ) -> io::Result<Vec<(&'p PathBuf, Change)>> {
+        collect_unchanged: bool,
+    ) -> io::Result<ComparedBatch<'p>> {
         let next = AtomicUsize::new(0);
         let work = || {
             let mut changes = Vec::new();
+            let mut unchanged = Vec::new();
             loop {
                 let start = next.fetch_add(BATCH, Ordering::Relaxed);
                 let Some(rest) = candidates.get(start..).filter(|rest| !rest.is_empty()) else {
-                    return Ok::<_, io::Error>(changes);
+                    return Ok::<_, io::Error>((changes, unchanged));
                 };
                 for path in &rest[..rest.len().min(BATCH)] {
-                    if let Some(change) = self.compare(path)? {
-                        changes.push((path, change));
+                    match self.compare(path)? {
+                        Some(Outcome::Changed(change)) => changes.push((path, change)),
+                        Some(Outcome::Unchanged(stats)) if collect_unchanged => {
+                            unchanged.push((path, stats));
+                        }
+                        Some(Outcome::Unchanged(_)) | None => {}
                     }
                 }
             }
@@ -70,25 +88,34 @@ impl Comparer<'_> {
         thread::scope(|scope| {
             let helpers = threads().min(candidates.len().div_ceil(BATCH));
             let workers: Vec<_> = (1..helpers).map(|_| scope.spawn(work)).collect();
-            let mut changes = work()?;
+            let (mut changes, mut unchanged) = work()?;
             for worker in workers {
-                changes.extend(
-                    worker
-                        .join()
-                        .unwrap_or_else(|panic| std::panic::resume_unwind(panic))?,
-                );
+                let (w_changes, w_unchanged) = worker
+                    .join()
+                    .unwrap_or_else(|panic| std::panic::resume_unwind(panic))?;
+                changes.extend(w_changes);
+                unchanged.extend(w_unchanged);
             }
-            Ok(changes)
+            Ok(ComparedBatch { changes, unchanged })
         })
     }
 
-    fn compare(&self, path: &Path) -> io::Result<Option<Change>> {
+    fn compare(&self, path: &Path) -> io::Result<Option<Outcome>> {
         Ok(match (self.old.probe(path)?, self.new.probe(path)?) {
             (None, None) => None,
-            (None, Some(_)) => Some(Change::Added),
-            (Some(_), None) => Some(Change::Deleted),
+            (None, Some(_)) => Some(Outcome::Changed(Change::Added)),
+            (Some(_), None) => Some(Outcome::Changed(Change::Deleted)),
             (Some(before), Some(after)) => {
-                (!self.same(path, &before, &after)).then_some(Change::Modified)
+                if self.same(path, &before, &after) {
+                    Some(Outcome::Unchanged(UnchangedFileStats {
+                        base_mtime: before.mtime,
+                        target_mtime: after.mtime,
+                        len: after.len,
+                        target_symlink: after.is_symlink,
+                    }))
+                } else {
+                    Some(Outcome::Changed(Change::Modified))
+                }
             }
         })
     }

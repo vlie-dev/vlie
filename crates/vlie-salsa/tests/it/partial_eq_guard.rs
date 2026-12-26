@@ -60,6 +60,14 @@ const REVIEWED: &[(&str, &str)] = &[
          value) and errs toward re-running when the store is read again",
     ),
     (
+        "SharedContent",
+        "holds a type-erased `Arc<dyn SharedArtifacts>` slot in the daemon \
+         interner, so structural comparison is not derivable; compares \
+         `content_hash`, `language`, and `Arc::ptr_eq`, which is sound (same \
+         allocation and key imply the same content-addressed slot) and errs \
+         toward re-running when re-interned under a new allocation",
+    ),
+    (
         "UnitIndex",
         "holds an `fst::Map`, which has no `PartialEq`; compares the sorted \
          symbols the map is built from, which is sound because the map is a \

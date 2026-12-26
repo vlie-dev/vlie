@@ -97,6 +97,7 @@ by `crates/vlie-testsuite/tests/layers.rs`.
 | `VLIE_MEMORY=1`                                        | `vlie-salsa::memo_usage`, `crates/vlied/src/main.rs`                            | Salsa memo count and inline + metadata byte floor after analysis                                                                                                                                                                       |
 | `VLIE_TIMINGS=1` / `<path>`                            | `crates/vlied/src/main.rs`, `crates/vlied/src/lib.rs`                           | Per-file wall time, line count, and body count as a concentration summary on stderr or JSON lines at `<path>`                                                                                                                          |
 | `VLIE_ALLOC_STATS=1`                                   | `vlie-common::alloc_stats`, `crates/vlied/src/main.rs`                          | Process allocation totals and per-thread attributed spans (18 `Phase` variants declared; 13 instrumented) when built with `--features alloc-stats`                                                                                     |
+| `cargo xtask bench attach`                             | `vlie-bench/src/bench/attach.rs`                                                | Warm-daemon sibling worktree attach on a generated 10,000-file pair with 10 changes (`--files`, `--changes`, `--scaling`): time to first diagnostics against the 200 ms budget and daemon RSS delta                                    |
 | `cargo xtask bench check`                              | `vlie-bench/src/bench/check.rs`                                                 | Repeated `vlie check` runs on the five-project probe set (min, spread, peak RSS, memo bytes, stub cache size, and `--jobs 1` phase breakdown)                                                                                          |
 | `cargo xtask bench daemon`                             | `vlie-bench/src/bench/daemon.rs`                                                | Cold-process and warm-daemon wall-time minima and spread for a one-file check, references, rename preview, and workspace symbol search on the five-project probe set                                                                   |
 | `cargo xtask bench delta`                              | `vlie-bench/src/bench/delta.rs`                                                 | Warm in-process worktree delta of a generated 10,000-file pair with 10 changes, against the 20 ms budget                                                                                                                               |
@@ -732,6 +733,16 @@ flowchart LR
   report whose `VLIE_PHASES=1` ` prefetch joined=` record is malformed
   or contradicts that line. Writes
   `target/bench/<revision>-<label>.json`.
+- **`bench attach`:** Generates a committed 10,000-file Java repository
+  with a `pom.xml` and a linked Git worktree with 10 modified files in a
+  temporary directory. Starts an isolated daemon, warms the base
+  worktree with a one-file `vlie check --no-sync --file`, records the
+  daemon's baseline RSS via `vlie daemon status --format json`, and runs
+  `--runs` (default 5) sibling attach trials (evicting the sibling
+  between trials) measuring time to first diagnostics on a modified
+  sibling file against the 200 ms budget alongside the daemon RSS delta,
+  `shared_entries`, and `delta_files`. Writes
+  `target/bench/<revision>-<label>.json` (default label `attach`).
 - **`bench daemon`:** Runs the full five-project probe set with
   workspace persistence disabled (`VLIE_STORE=0`), using one isolated
   daemon. It chooses the most referenced renamable declaration of a

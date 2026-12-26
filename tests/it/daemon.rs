@@ -24,6 +24,7 @@ pub(crate) mod process;
 mod trace;
 #[cfg(vlie_test_upgrade_build)]
 mod upgrade;
+mod worktrees;
 
 /// How long anything a test waits for may take on a loaded machine.
 const PATIENCE: Duration = Duration::from_secs(60);

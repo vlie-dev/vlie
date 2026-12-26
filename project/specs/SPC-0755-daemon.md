@@ -2,7 +2,7 @@
 id: SPC-0755
 artifact: spec
 status: live
-revised: 2026-12-25
+revised: 2026-12-26
 states:
   [
     REQ-0722,
@@ -24,6 +24,7 @@ states:
     REQ-0775,
     REQ-0792,
     REQ-6222,
+    REQ-6223,
     REQ-8265,
   ]
 ---
@@ -56,7 +57,12 @@ attached editors, and their connection endpoints. A command-only root
 retains its Salsa database, VFS, project model, configuration, trust
 state, and workspace store handle. The attached actor supplies the
 analysis revision for compatible finite calls on that root. The process
-shares immutable JDK and archive caches.
+shares immutable JDK and archive caches and a daemon-wide
+content-addressed interner (`vlie_workspace::ContentInterner`)
+partitioned by `(TenantId, RepoGroupId)` for sibling worktrees
+(`REQ-6223`). Repository groups are resolved on daemon-side canonical
+paths (`CanonicalRoot`), and local per-user daemons use
+`TenantId::LOCAL`.
 
 ## Which commands use the daemon
 
@@ -412,8 +418,42 @@ platform reads; one that isn't keeps its platform's bytes or code units.
 
 ### Commands
 
-`DaemonHost` owns the session map. A finite `check` or `bench query`
-whose launch matches the daemon takes a session for its canonical root.
+`DaemonHost` owns the session map, the content-addressed interner, and
+the root-removal watcher (`RootWatcher`). A finite `check` or
+`bench query` whose launch matches the daemon takes a session for its
+canonical root. When a trusted workspace has no current
+`.vlie/project.json` or its build files are stale, `vlied` first tries
+in-process build-fingerprint template reuse
+(`vlie_project::sync::try_reuse_template`); a template hit materializes
+`.vlie/project.json` without running Maven or Gradle and proceeds
+in-process, while a miss delegates to a worker sync process for that
+worktree alone (`REQ-6223`).
+
+When a worktree loads into a `(TenantId, RepoGroupId)` partition that
+already has a warm sibling, it attaches via
+`vlie_workspace::attach_sibling_workspace`: it computes the delta with
+`worktree_delta_detailed`, populates its VFS and `SourceFile` inputs
+from the interner for unchanged files (`Arc<str>`, `Arc<ItemTree>`,
+`Arc<WordFilter>`), reads and parses only files in the delta, and skips
+redundant store probes and wave sweeps for already-interned files. Each
+worktree keeps its own `VlieDatabase`, source watcher, open-buffer
+overlays, and generated-source directories; an edit in one worktree
+never revises a sibling. Each loaded session publishes a disk-only
+`SiblingBase` snapshot (excluding overlays) on its slot and refreshes it
+after disk updates.
+
+`RootWatcher` watches each active root's parent directory
+non-recursively via `NativeWatcher::watch_file` with parent reference
+counting and receiver-thread filtering (so the notify callback never
+takes locks held by registration), backed by non-blocking existence
+checks during periodic reclaim and inspection. When a worktree's root
+directory disappears (for example after `git worktree remove`), the
+daemon tears down its session and sibling snapshot via `try_lock`
+(deferring teardown to a later pass while a call still holds the session
+lock), unwatches the removed root, removes its slot when no editor is
+attached, prunes zero-reference entries from the interner partition, and
+purges free allocator pages.
+
 The call takes the root's asynchronous admission lock before taking a
 batch permit and handing work to the daemon's shared analysis scheduler.
 Calls for distinct roots have separate Salsa revisions and may run
@@ -551,8 +591,18 @@ two workspaces can't be merged while they serve: `initialize` fails with
 `workspace/didChangeWorkspaceFolders` that adds them shows a warning and
 leaves the connection with the folders it had. Standalone LSP uses the
 same actor with a private workspace and analysis pool. Daemon sessions
-share the fixed analysis workers and their library archive memos, keyed
-by content. The memory `vlie/metrics` reports is the daemon's. The actor
+share the fixed analysis workers, their library archive memos keyed by
+content, and the content-addressed interner across sibling worktrees in
+the same `(TenantId, RepoGroupId)` partition via
+`WorkspaceActor::hosted_with_sharing`. An editor workspace indexes on
+its disk job through `prepare_sibling_attach_with_progress` (reporting
+`Indexing: N/M files` progress), installs through
+`apply_prepared_attach`, publishes a disk-only `SiblingBase` (and its
+indexed file count and attach delta) in editor-owned slot fields that
+remain intact across finite checks and additional attached editors,
+refreshes that base after post-bootstrap disk updates without exposing
+open-buffer overlays, and releases its interner references on reload or
+shutdown. The memory `vlie/metrics` reports is the daemon's. The actor
 owns the database, indexing, watcher state, and usage collector. Each
 connection owns its document versions and buffers. When several editors
 hold a file, the latest changed divergent buffer is selected, preferring
@@ -636,15 +686,21 @@ also reports the unsaved editor buffers below an absolute root, each a
 path and the text of the buffer the shared workspace selects, or an
 error when they are over 7 MiB in all. A root without an attached editor
 has none. Each retained command session reports its canonical root,
-kind, whether the session lock is held or the session is hibernated, and
-its last measured file count and lower bound of retained memo bytes. A
-hibernated session has neither measure. An attached editor root reports
-kind LSP, an active state, and the workspace actor's last measured memo
-bytes. Editors sharing an actor share its memory link and receive one
-relief request per budget-pressure episode. Each canonical root appears
-once, including when a finite command uses its editor endpoint.
-Unmeasured metrics are unavailable. Inspection does not wait for an
-active session lock.
+kind, whether the session lock is held or the session is hibernated, its
+last measured file count, its lower bound of retained memo bytes, its
+canonical repository group identifier (`repo_group`), the count of
+interned entries shared across sibling sessions in that group
+(`shared_entries`), and its per-worktree attach delta size
+(`delta_files`, present when attached to a warm sibling). A hibernated
+session has no file count or memo bytes. An attached editor root reports
+kind LSP, an active state, its indexed file count when known, its
+workspace actor's last measured memo bytes, its `repo_group`,
+`shared_entries`, and `delta_files`. Editors sharing an actor share its
+memory link and receive one relief request per budget-pressure episode.
+Each canonical root appears once, including when a finite command uses
+its editor endpoint. Unmeasured metrics are unavailable. Inspection
+prunes sessions whose roots have disappeared using `try_lock` and does
+not wait for an active session lock.
 
 Eviction and GC take each root's admission lock before acquiring a
 background permit. Eviction clears the retained command state under its
@@ -808,7 +864,7 @@ refusal for the protocol is reported with both ranges. A client drops a
 connection accepted at a version outside its own range. The layouts of
 these two frames are the same at every version. The local endpoint
 requires an equal build ID; an address doesn't compare it. This build
-speaks version 4 only. `ipc_protocol_version` versions the channel
+speaks version 5 only. `ipc_protocol_version` versions the channel
 between `vlie` and `vlied`. It is independent of the editor protocol in
 the LSP `initialize` response (SPC-0260).
 

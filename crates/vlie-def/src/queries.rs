@@ -76,19 +76,125 @@ pub fn item_tree(db: &dyn Db, file: SourceFile) -> Arc<ItemTree> {
 #[salsa::tracked(returns(ref))]
 pub(crate) fn unversioned_item_tree(db: &dyn Db, file: SourceFile) -> Arc<ItemTree> {
     use vlie_common::counters::AnalysisPhase;
+    let hash = file.content_hash(db);
+    let language = file.language(db);
+    let shared = file
+        .shared(db)
+        .and_then(|shared| shared.matching(hash, language).cloned());
+    if let Some(artifacts) = &shared
+        && let Some(tree) = artifacts
+            .item_tree()
+            .and_then(|any| any.downcast::<ItemTree>().ok())
+    {
+        return adopt_shared_item_tree(tree, file.file_id(db), language, file.path(db).as_str());
+    }
     if let Some(tree) = crate::persist::stored::<crate::persist::ItemTreeIndex>(db, file) {
+        if let Some(artifacts) = &shared {
+            artifacts.set_item_tree(Arc::clone(&tree) as Arc<dyn std::any::Any + Send + Sync>);
+        }
         return tree;
     }
-    vlie_common::alloc_stats::measure_allocs(vlie_common::alloc_stats::Phase::ItemTree, || {
-        vlie_common::phase_spans::phase_span(AnalysisPhase::ItemTree, || {
-            let mut tree = compact_unit::path_free_item_tree(db, file);
-            compact_unit::name_implicit_class(&mut tree, file.path(db));
-            crate::counters::ITEM_TREES.incr();
-            crate::counters::TOP_LEVEL_ITEMS.add(tree.items.len() as u64);
-            crate::counters::IMPORTS.add(tree.imports.len() as u64);
-            Arc::new(tree)
+    let tree =
+        vlie_common::alloc_stats::measure_allocs(vlie_common::alloc_stats::Phase::ItemTree, || {
+            vlie_common::phase_spans::phase_span(AnalysisPhase::ItemTree, || {
+                let mut tree = compact_unit::path_free_item_tree(db, file);
+                compact_unit::name_implicit_class(&mut tree, file.path(db));
+                crate::counters::ITEM_TREES.incr();
+                crate::counters::TOP_LEVEL_ITEMS.add(tree.items.len() as u64);
+                crate::counters::IMPORTS.add(tree.imports.len() as u64);
+                Arc::new(tree)
+            })
+        });
+    if let Some(artifacts) = &shared {
+        artifacts.set_item_tree(Arc::clone(&tree) as Arc<dyn std::any::Any + Send + Sync>);
+    }
+    tree
+}
+
+/// Adapt a content-addressed [`ItemTree`] to this file's `file_id` and, for
+/// Java compact source files, its file stem. When both already match, returns
+/// the shared `Arc<ItemTree>` without cloning.
+fn adopt_shared_item_tree(
+    tree: Arc<ItemTree>,
+    file_id: vlie_common::FileId,
+    language: vlie_common::Language,
+    path: &str,
+) -> Arc<ItemTree> {
+    let implicit_stem = (language == vlie_common::Language::Java)
+        .then(|| {
+            let has_implicit = tree.items.iter().any(|item| {
+                matches!(
+                    item,
+                    crate::Item::Class(class) if class.modifiers.contains(crate::Modifiers::IMPLICIT)
+                )
+            });
+            has_implicit.then(|| java_file_stem(path))
         })
-    })
+        .flatten();
+    let implicit_differs = implicit_stem.is_some_and(|stem| {
+        tree.items.iter().any(|item| {
+            matches!(
+                item,
+                crate::Item::Class(class)
+                    if class.modifiers.contains(crate::Modifiers::IMPLICIT)
+                        && class.name.as_ref().map(crate::Name::as_str) != Some(stem)
+            )
+        })
+    });
+    if tree.file == file_id && !implicit_differs {
+        return tree;
+    }
+    let mut adopted = (*tree).clone();
+    adopted.file = file_id;
+    if let Some(stem) = implicit_stem
+        && implicit_differs
+    {
+        let items = std::mem::take(&mut adopted.items).into_vec();
+        let mut updated: Vec<crate::Item> = items
+            .into_iter()
+            .map(|item| match item {
+                crate::Item::Class(mut class)
+                    if class.modifiers.contains(crate::Modifiers::IMPLICIT)
+                        && class.kind == crate::ClassKind::Class =>
+                {
+                    let named = Arc::make_mut(&mut class);
+                    named.name = Some(crate::Name::new(stem));
+                    crate::Item::Class(class)
+                }
+                other => other,
+            })
+            .collect();
+        crate::collector::java::fill_implicit_permits(&mut updated);
+        adopted.items = updated.into_boxed_slice();
+    }
+    Arc::new(adopted)
+}
+
+/// Return the live in-memory shared [`ItemTree`] attached to `file`, adapted
+/// to `file`'s `FileId` and Java compact-file stem when needed, without
+/// creating `item_tree` or `unversioned_item_tree` Salsa memos for untouched
+/// sibling files.
+pub(crate) fn shared_item_tree(db: &dyn Db, file: SourceFile) -> Option<Arc<ItemTree>> {
+    let hash = file.content_hash(db);
+    let language = file.language(db);
+    let tree = file
+        .shared(db)
+        .and_then(|shared| shared.matching(hash, language).cloned())
+        .and_then(|artifacts| artifacts.item_tree())
+        .and_then(|any| any.downcast::<ItemTree>().ok())?;
+    Some(adopt_shared_item_tree(
+        tree,
+        file.file_id(db),
+        language,
+        file.path(db).as_str(),
+    ))
+}
+
+fn java_file_stem(path: &str) -> &str {
+    path.rsplit('/')
+        .next()
+        .and_then(|file| file.strip_suffix(".java"))
+        .unwrap_or("Main")
 }
 
 /// Where each import of `file` is written, index for index with its
@@ -1090,6 +1196,96 @@ mod tests {
         assert_eq!(
             m.provides[0].impls.iter().map(dot_ref).collect::<Vec<_>>(),
             ["com.example.impl.DefaultService"]
+        );
+    }
+
+    #[test]
+    fn adopt_shared_item_tree_rebases_file_id_and_matches_fresh_parse() {
+        let src = "package p;\npublic class Alpha { void run() {} }\n";
+        let hash = ContentHash::of(src);
+
+        let mut db_a = VlieDatabase::new();
+        let file_a = vlie_common::FileId::new(1);
+        let sf_a = SourceFile::new(
+            &db_a,
+            file_a,
+            Arc::from(src),
+            hash,
+            Language::Java,
+            smol_str::SmolStr::new("/a/src/p/Alpha.java"),
+        );
+        db_a.insert_file(file_a, sf_a);
+        let tree_a = item_tree(&db_a, sf_a).clone();
+
+        let mut db_b = VlieDatabase::new();
+        let file_b = vlie_common::FileId::new(7);
+        let sf_b = SourceFile::new(
+            &db_b,
+            file_b,
+            Arc::from(src),
+            hash,
+            Language::Java,
+            smol_str::SmolStr::new("/b/src/p/Alpha.java"),
+        );
+        db_b.insert_file(file_b, sf_b);
+        let fresh_b = item_tree(&db_b, sf_b).clone();
+
+        let adopted = adopt_shared_item_tree(
+            Arc::clone(&tree_a),
+            file_b,
+            Language::Java,
+            "/b/src/p/Alpha.java",
+        );
+        assert!(!Arc::ptr_eq(&tree_a, &adopted));
+        assert_eq!(adopted.file, file_b);
+        assert_eq!(*adopted, *fresh_b);
+    }
+
+    #[test]
+    fn adopt_shared_item_tree_renames_java_compact_file_implicit_class_and_matches_fresh_parse() {
+        let src = "void main() {}\n";
+        let hash = ContentHash::of(src);
+
+        let mut db_a = VlieDatabase::new();
+        let file_a = vlie_common::FileId::new(0);
+        let sf_a = SourceFile::new(
+            &db_a,
+            file_a,
+            Arc::from(src),
+            hash,
+            Language::Java,
+            smol_str::SmolStr::new("/a/Hello.java"),
+        );
+        db_a.insert_file(file_a, sf_a);
+        let tree_a = item_tree(&db_a, sf_a).clone();
+
+        let mut db_b = VlieDatabase::new();
+        let file_b = vlie_common::FileId::new(0);
+        let sf_b = SourceFile::new(
+            &db_b,
+            file_b,
+            Arc::from(src),
+            hash,
+            Language::Java,
+            smol_str::SmolStr::new("/b/Greeting.java"),
+        );
+        db_b.insert_file(file_b, sf_b);
+        let fresh_b = item_tree(&db_b, sf_b).clone();
+
+        let adopted = adopt_shared_item_tree(
+            Arc::clone(&tree_a),
+            file_b,
+            Language::Java,
+            "/b/Greeting.java",
+        );
+        assert!(!Arc::ptr_eq(&tree_a, &adopted));
+        assert_eq!(*adopted, *fresh_b);
+        let crate::Item::Class(class) = &adopted.items[0] else {
+            panic!("expected implicit compact-file class");
+        };
+        assert_eq!(
+            class.name.as_ref().map(crate::Name::as_str),
+            Some("Greeting")
         );
     }
 }

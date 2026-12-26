@@ -37,6 +37,12 @@ impl FileTypes {
     /// Collect the live declarations for persistence or a cold lookup.
     pub(crate) fn collect(db: &dyn Db, file: SourceFile) -> Self {
         let tree = item_tree(db, file);
+        Self::from_tree(tree, file.language(db), file.path(db).as_str())
+    }
+
+    /// Project declaration names directly from an [`ItemTree`] without
+    /// creating extra per-file Salsa memos when reading a shared sibling tree.
+    pub(crate) fn from_tree(tree: &crate::ItemTree, language: Language, path: &str) -> Self {
         let package = Self::package(tree);
         let classes = tree
             .items
@@ -48,9 +54,8 @@ impl FileTypes {
                 Some(SmolStr::new(class.name.as_ref()?.as_str()))
             })
             .collect();
-        let kotlin_facade = if file.language(db) == Language::Kotlin {
-            let path = file.path(db);
-            let basename = path.rsplit(['/', '\\']).next().unwrap_or(path.as_str());
+        let kotlin_facade = if language == Language::Kotlin {
+            let basename = path.rsplit(['/', '\\']).next().unwrap_or(path);
             crate::jvm_names::facade_class(tree, basename).map(|jvm| jvm.name)
         } else {
             None
@@ -71,6 +76,9 @@ fn dotted<'a>(segments: impl Iterator<Item = &'a str>) -> SmolStr {
 /// and backdate when its contribution to the workspace index stays equal.
 #[salsa::tracked(returns(ref))]
 pub(super) fn indexed_file_types(db: &dyn Db, file: SourceFile) -> FileTypes {
+    if let Some(tree) = crate::queries::shared_item_tree(db, file) {
+        return FileTypes::from_tree(&tree, file.language(db), file.path(db).as_str());
+    }
     with_archived::<TypeIndexPersist, _>(db, file, |types| FileTypes {
         package: SmolStr::new(types.package.as_str()),
         classes: types

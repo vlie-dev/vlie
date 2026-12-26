@@ -18,7 +18,10 @@ use vlie::daemon::{Call, Control, ControlReply, Outcome, SessionInfo, SessionKin
 use vlie_common::scheduler::Lane;
 use vlie_lsp::HostLink;
 use vlie_lsp::session::FoldersRefused;
-use vlied::WorkspaceSession;
+use vlie_workspace::{ContentInterner, InternerPartition, RepoGroupId, SiblingBase, TenantId};
+use vlied::{SharingContext, WorkspaceSession};
+
+use super::root_watch::RootWatcher;
 
 use super::call::outcome_status;
 use super::trace::RequestTrace;
@@ -106,6 +109,8 @@ pub(super) struct DaemonHost {
     reconnects: AtomicUsize,
     started: Instant,
     workspaces: Arc<Mutex<FxHashMap<CanonicalRoot, Arc<WorkspaceSlot>>>>,
+    interner: Arc<ContentInterner>,
+    root_watcher: Arc<RootWatcher>,
     lsp: Arc<Mutex<Vec<Weak<HostLink>>>>,
     launch: Launch,
     /// What the log had to say about the environment's filter. A session here
@@ -131,6 +136,13 @@ impl DaemonHost {
             umask: vlie::daemon::umask(),
         };
         let scheduler = vlie_lsp::priority::scheduler(vlie_analysis::Jobs::auto())?;
+        let workspaces: Arc<Mutex<FxHashMap<CanonicalRoot, Arc<WorkspaceSlot>>>> = Arc::default();
+        let interner = Arc::new(ContentInterner::new());
+        let watch_workspaces = Arc::clone(&workspaces);
+        let watch_interner = Arc::clone(&interner);
+        let root_watcher = Arc::new(RootWatcher::new(move |removed| {
+            teardown_removed_root(&watch_workspaces, &watch_interner, removed)
+        }));
         Ok(Self {
             scheduler,
             stopping: tokio::sync::watch::channel(false).0,
@@ -138,7 +150,9 @@ impl DaemonHost {
             clients: AtomicUsize::new(0),
             reconnects: AtomicUsize::new(0),
             started: Instant::now(),
-            workspaces: Arc::default(),
+            workspaces,
+            interner,
+            root_watcher,
             lsp: Arc::default(),
             launch,
             log_notice,
@@ -183,8 +197,51 @@ impl DaemonHost {
 
     /// One session per canonical root, with a lock held only for work on that root.
     pub(super) fn workspace(&self, root: CanonicalRoot) -> Arc<WorkspaceSlot> {
-        // The map contains only session handles; no workspace code runs under its lock.
-        self.workspaces.lock().entry(root).or_default().clone()
+        // Check the fast path first; if absent, compute `repo_group_id` off the
+        // map lock so disk I/O never runs while `workspaces` is locked.
+        let slot = if let Some(existing) = self.workspaces.lock().get(&root).cloned() {
+            existing
+        } else {
+            let repo_group = vlie_workspace::repo_group_id(root.path());
+            let mut workspaces = self.workspaces.lock();
+            if let Some(existing) = workspaces.get(&root) {
+                Arc::clone(existing)
+            } else {
+                let slot = WorkspaceSlot::new(
+                    root.path().to_path_buf(),
+                    repo_group,
+                    &self.workspaces,
+                    &self.interner,
+                );
+                workspaces.insert(root, Arc::clone(&slot));
+                slot
+            }
+        };
+        self.root_watcher.watch(&slot.root);
+        slot
+    }
+
+    /// Tear down any workspace session whose root directory no longer exists
+    /// on disk (for example after `git worktree remove`) and prune its
+    /// zero-reference interner entries without waiting on any active session lock.
+    pub(super) fn prune_missing_roots(&self) {
+        let missing: Vec<PathBuf> = self
+            .workspaces
+            .lock()
+            .keys()
+            .filter(|root| !root.path().exists())
+            .map(|root| root.path().to_path_buf())
+            .collect();
+        for root in missing {
+            if teardown_removed_root(&self.workspaces, &self.interner, &root) {
+                self.root_watcher.unwatch(&root);
+            }
+        }
+    }
+
+    #[cfg(test)]
+    pub(super) fn interner(&self) -> &Arc<ContentInterner> {
+        &self.interner
     }
 
     /// Record the admission of a reconnecting editor.
@@ -225,39 +282,112 @@ impl DaemonHost {
     /// for finite calls, as its workspace folders come and go.
     pub(super) fn lsp_roots(&self) -> (LspRoots, Arc<Mutex<Vec<PathBuf>>>) {
         let workspaces = self.workspaces.clone();
+        let interner = self.interner.clone();
+        let root_watcher = self.root_watcher.clone();
         let lsp = self.lsp.clone();
         let tracked = Arc::new(Mutex::new(Vec::<PathBuf>::new()));
         let tracked_cb = Arc::clone(&tracked);
         let endpoint = vlie_lsp::session::SessionEndpoint::new(move |editor, added, removed| {
-            let (slots, actor) = {
+            // Resolve `repo_group_id` for any new roots off the `workspaces`
+            // lock so disk I/O never runs while the map is locked.
+            let missing_groups: Vec<(PathBuf, RepoGroupId)> = {
+                let map = workspaces.lock();
+                added
+                    .iter()
+                    .filter(|root| !map.contains_key(&CanonicalRoot((*root).clone())))
+                    .cloned()
+                    .collect::<Vec<_>>()
+            }
+            .into_iter()
+            .map(|root| {
+                let group = vlie_workspace::repo_group_id(&root);
+                (root, group)
+            })
+            .collect();
+            let (slots, actor, pruned_groups) = {
                 // Held until every slot lists the editor and the editor has
                 // its writer, so no other attachment sees half of one.
-                let mut workspaces = workspaces.lock();
+                let mut map = workspaces.lock();
                 let slots: Vec<_> = added
                     .iter()
                     .map(|root| {
-                        workspaces
-                            .entry(CanonicalRoot(root.clone()))
-                            .or_default()
-                            .clone()
+                        let key = CanonicalRoot(root.clone());
+                        if let Some(existing) = map.get(&key) {
+                            Arc::clone(existing)
+                        } else {
+                            let repo_group = missing_groups
+                                .iter()
+                                .find(|(path, _)| path == root)
+                                .map(|(_, group)| *group)
+                                .unwrap_or_else(|| vlie_workspace::repo_group_id(root));
+                            let slot = WorkspaceSlot::new(
+                                root.clone(),
+                                repo_group,
+                                &workspaces,
+                                &interner,
+                            );
+                            map.insert(key, Arc::clone(&slot));
+                            slot
+                        }
                     })
                     .collect();
                 let actor = writer_of(editor, &slots).map_err(|()| FoldersRefused {
                     folders: added.to_vec(),
                 })?;
+                let mut pruned_groups = Vec::new();
                 for root in removed {
-                    if let Some(slot) = workspaces.get(&CanonicalRoot(root.clone())) {
-                        slot.editors
-                            .lock()
-                            .retain(|endpoint| !endpoint.ptr_eq(&Arc::downgrade(editor)));
+                    if let Some(slot) = map.get(&CanonicalRoot(root.clone())) {
+                        let empty = {
+                            let mut editors = slot.editors.lock();
+                            editors.retain(|endpoint| !endpoint.ptr_eq(&Arc::downgrade(editor)));
+                            editors.iter().all(|endpoint| endpoint.strong_count() == 0)
+                        };
+                        if empty {
+                            *slot.editor_base.lock() = None;
+                            *slot.editor_metrics.lock() = EditorMetrics::default();
+                            pruned_groups.push(slot.repo_group);
+                        }
                     }
                 }
                 let actor = actor.or_else(|| {
-                    vlie_lsp::session::WorkspaceActor::hosted(Self::track_link(&lsp))
-                        .inspect_err(|error| {
-                            tracing::warn!(%error, "could not start workspace writer");
-                        })
-                        .ok()
+                    let lookup_workspaces = Arc::clone(&workspaces);
+                    let publish_workspaces = Arc::clone(&workspaces);
+                    let sharing = vlie_lsp::session::WorkspaceSharing {
+                        interner: Arc::clone(&interner),
+                        tenant: TenantId::LOCAL,
+                        find_sibling: Arc::new(move |partition, target_root| {
+                            find_warm_sibling(&lookup_workspaces, partition, target_root)
+                        }),
+                        publish_sibling: Arc::new(move |root, published| {
+                            let key = CanonicalRoot(root.to_path_buf());
+                            let slot = publish_workspaces.lock().get(&key).cloned();
+                            if let Some(slot) = slot {
+                                match published {
+                                    Some((base, delta_files)) => {
+                                        let files = Some(base.file_count());
+                                        *slot.editor_base.lock() = Some(base);
+                                        let mut metrics = slot.editor_metrics.lock();
+                                        metrics.files = files;
+                                        if delta_files.is_some() || metrics.delta_files.is_none() {
+                                            metrics.delta_files = delta_files;
+                                        }
+                                    }
+                                    None => {
+                                        *slot.editor_base.lock() = None;
+                                        *slot.editor_metrics.lock() = EditorMetrics::default();
+                                    }
+                                }
+                            }
+                        }),
+                    };
+                    vlie_lsp::session::WorkspaceActor::hosted_with_sharing(
+                        Self::track_link(&lsp),
+                        sharing,
+                    )
+                    .inspect_err(|error| {
+                        tracing::warn!(%error, "could not start workspace writer");
+                    })
+                    .ok()
                 });
                 if let Some(actor) = &actor {
                     editor.set_actor(actor.clone());
@@ -265,14 +395,20 @@ impl DaemonHost {
                         slot.editors.lock().push(Arc::downgrade(editor));
                     }
                 }
-                (slots, actor)
+                (slots, actor, pruned_groups)
             };
+            for repo_group in pruned_groups {
+                interner.prune(InternerPartition::new(TenantId::LOCAL, repo_group));
+            }
             if actor.is_some() {
                 for slot in slots {
+                    root_watcher.watch(&slot.root);
                     // Attachment must never wait on a command that is itself
-                    // waiting for an editor turn.
+                    // waiting for an editor turn. Only release the idle command
+                    // session and command metrics; the editor actor's own base
+                    // and metrics stay intact when a second editor attaches.
                     if let Some(mut session) = slot.session.try_lock() {
-                        *session = WorkspaceSession::retained();
+                        *session = slot.fresh_session();
                         *slot.metrics.lock() = SessionMetrics::default();
                     }
                 }
@@ -292,6 +428,7 @@ impl DaemonHost {
     }
 
     fn sessions(&self) -> Vec<SessionInfo> {
+        self.prune_missing_roots();
         let slots: Vec<_> = self
             .workspaces
             .lock()
@@ -301,18 +438,25 @@ impl DaemonHost {
         let mut sessions: Vec<_> = slots
             .into_iter()
             .filter_map(|(root, slot)| {
+                let partition = InternerPartition::new(TenantId::LOCAL, slot.repo_group);
+                let group_stats = self.interner.partition_stats(partition);
+                let repo_group = Some(slot.repo_group.to_hex());
                 if let Some(editor) = slot.editor() {
                     let memory_bytes = editor
                         .attached_actor()
                         .and_then(|actor| actor.host_link())
                         .and_then(|link| link.memo_bytes());
+                    let metrics = *slot.editor_metrics.lock();
                     return Some(SessionInfo {
                         root: root.to_string_lossy().into_owned(),
                         kind: SessionKind::Lsp,
                         busy: true,
                         hibernated: false,
-                        files: None,
+                        files: metrics.files,
                         memory_bytes,
+                        repo_group,
+                        shared_entries: Some(group_stats.shared_entries),
+                        delta_files: metrics.delta_files,
                     });
                 }
                 let busy = slot.try_with(|session| slot.record(session)).is_none();
@@ -324,6 +468,9 @@ impl DaemonHost {
                     hibernated: !busy && metrics.hibernated,
                     files: metrics.files,
                     memory_bytes: metrics.memory_bytes,
+                    repo_group,
+                    shared_entries: Some(group_stats.shared_entries),
+                    delta_files: metrics.delta_files,
                 })
             })
             .collect();
@@ -424,17 +571,30 @@ impl DaemonHost {
                     if self
                         .maintenance(move || {
                             let _root = root_guard;
-                            *slot.session.lock() = WorkspaceSession::retained();
+                            *slot.command_base.lock() = None;
+                            let mut session = slot.session.lock();
+                            *session = slot.fresh_session();
                             *slot.metrics.lock() = SessionMetrics::default();
-                            let mut workspaces = host.workspaces.lock();
-                            if slot.editor().is_none()
-                                && Arc::strong_count(&slot) == 2
-                                && workspaces
-                                    .get(&root)
-                                    .is_some_and(|current| Arc::ptr_eq(current, &slot))
-                            {
-                                workspaces.remove(&root);
+                            let removed = {
+                                let mut workspaces = host.workspaces.lock();
+                                if slot.editor().is_none()
+                                    && Arc::strong_count(&slot) == 2
+                                    && workspaces
+                                        .get(&root)
+                                        .is_some_and(|current| Arc::ptr_eq(current, &slot))
+                                {
+                                    workspaces.remove(&root);
+                                    true
+                                } else {
+                                    false
+                                }
+                            };
+                            drop(session);
+                            if removed {
+                                host.root_watcher.unwatch(&slot.root);
                             }
+                            host.interner
+                                .prune(InternerPartition::new(TenantId::LOCAL, slot.repo_group));
                         })
                         .await
                         .is_err()
@@ -531,16 +691,96 @@ impl Drop for Connected<'_> {
     }
 }
 
+/// Tear down a workspace whose root disappeared from disk without blocking on
+/// an active session lock, releasing its session, sibling base snapshot, and
+/// zero-reference interner entries. Returns `true` when teardown completed (or
+/// the slot was already gone) and `false` when a running call still holds the
+/// session lock so a later pass should retry.
+fn teardown_removed_root(
+    workspaces: &Arc<Mutex<FxHashMap<CanonicalRoot, Arc<WorkspaceSlot>>>>,
+    interner: &Arc<ContentInterner>,
+    removed_root: &Path,
+) -> bool {
+    let key = CanonicalRoot(removed_root.to_path_buf());
+    let slot = workspaces.lock().get(&key).cloned();
+    let Some(slot) = slot else {
+        return true;
+    };
+    let Some(mut session) = slot.session.try_lock() else {
+        return false;
+    };
+    *slot.command_base.lock() = None;
+    *session = slot.fresh_session();
+    *slot.metrics.lock() = SessionMetrics::default();
+    drop(session);
+    let mut map = workspaces.lock();
+    let removed = if slot.editor().is_none()
+        && map
+            .get(&key)
+            .is_some_and(|current| Arc::ptr_eq(current, &slot))
+    {
+        *slot.editor_base.lock() = None;
+        *slot.editor_metrics.lock() = EditorMetrics::default();
+        map.remove(&key);
+        true
+    } else {
+        false
+    };
+    drop(map);
+    interner.prune(InternerPartition::new(TenantId::LOCAL, slot.repo_group));
+    vlie_common::memory::purge();
+    removed || slot.editor().is_some()
+}
+
+/// Find a warm sibling base snapshot in `partition` whose root differs from
+/// `target_root`, preferring the sibling with the most indexed files.
+fn find_warm_sibling(
+    workspaces: &Mutex<FxHashMap<CanonicalRoot, Arc<WorkspaceSlot>>>,
+    partition: InternerPartition,
+    target_root: &Path,
+) -> Option<Arc<SiblingBase>> {
+    if partition.tenant != TenantId::LOCAL {
+        return None;
+    }
+    let candidates: Vec<Arc<WorkspaceSlot>> = workspaces
+        .lock()
+        .iter()
+        .filter(|(root, slot)| {
+            slot.repo_group == partition.repo_group && root.path() != target_root
+        })
+        .map(|(_, slot)| Arc::clone(slot))
+        .collect();
+    candidates
+        .into_iter()
+        .filter_map(|slot| slot.active_sibling_base())
+        .filter(|base| base.root().exists())
+        .max_by_key(|base| base.file_count())
+}
+
 /// A serialized workspace, including the recovery boundary for every call.
 pub(super) struct WorkspaceSlot {
+    root: PathBuf,
+    repo_group: RepoGroupId,
+    /// Disk-only base snapshot published by the retained command session.
+    command_base: Mutex<Option<Arc<SiblingBase>>>,
+    /// Disk-only base snapshot published by the attached LSP workspace actor.
+    editor_base: Mutex<Option<Arc<SiblingBase>>>,
+    sharing: Mutex<Option<SharingContext>>,
     // Hold session before metrics. The host map and editor registry are
     // never held while waiting for a session lock or writer turn.
     session: Mutex<WorkspaceSession>,
     metrics: Mutex<SessionMetrics>,
+    editor_metrics: Mutex<EditorMetrics>,
     /// The editors that serve this root, all with one writer.
     editors: Mutex<Vec<Weak<vlie_lsp::session::SessionEndpoint>>>,
     /// Wait for the previous call on this root before taking a lane permit.
     pub(super) admission: Arc<tokio::sync::Mutex<()>>,
+}
+
+#[derive(Copy, Clone, Default)]
+struct EditorMetrics {
+    files: Option<usize>,
+    delta_files: Option<usize>,
 }
 
 #[derive(Copy, Clone)]
@@ -549,6 +789,7 @@ struct SessionMetrics {
     /// The estimate of the session's memory: the lower bound of its retained
     /// memo bytes.
     memory_bytes: Option<usize>,
+    delta_files: Option<usize>,
     loaded: bool,
     hibernated: bool,
     /// Whether the memos were swept since the last call.
@@ -563,6 +804,7 @@ impl Default for SessionMetrics {
         Self {
             files: None,
             memory_bytes: None,
+            delta_files: None,
             loaded: false,
             hibernated: false,
             swept: false,
@@ -572,18 +814,61 @@ impl Default for SessionMetrics {
     }
 }
 
-impl Default for WorkspaceSlot {
-    fn default() -> Self {
-        Self {
+impl WorkspaceSlot {
+    fn new(
+        root: PathBuf,
+        repo_group: RepoGroupId,
+        workspaces: &Arc<Mutex<FxHashMap<CanonicalRoot, Arc<WorkspaceSlot>>>>,
+        interner: &Arc<ContentInterner>,
+    ) -> Arc<Self> {
+        let slot = Arc::new(Self {
+            root,
+            repo_group,
+            command_base: Mutex::default(),
+            editor_base: Mutex::default(),
+            sharing: Mutex::default(),
             session: Mutex::new(WorkspaceSession::retained()),
             metrics: Mutex::default(),
+            editor_metrics: Mutex::default(),
             editors: Mutex::default(),
             admission: Arc::default(),
+        });
+        let workspaces_for_lookup = Arc::clone(workspaces);
+        let weak_slot = Arc::downgrade(&slot);
+        let sharing = SharingContext {
+            interner: Arc::clone(interner),
+            tenant: TenantId::LOCAL,
+            find_sibling: Arc::new(move |partition, target_root| {
+                find_warm_sibling(&workspaces_for_lookup, partition, target_root)
+            }),
+            publish_sibling: Arc::new(move |base| {
+                if let Some(slot) = weak_slot.upgrade() {
+                    *slot.command_base.lock() = base;
+                }
+            }),
+        };
+        *slot.sharing.lock() = Some(sharing.clone());
+        *slot.session.lock() = WorkspaceSession::retained_with_sharing(sharing);
+        slot
+    }
+
+    fn active_sibling_base(&self) -> Option<Arc<SiblingBase>> {
+        if self.editor().is_some()
+            && let Some(base) = self.editor_base.lock().clone()
+        {
+            return Some(base);
+        }
+        self.command_base.lock().clone()
+    }
+
+    /// Build a clean retained session wired to this slot's interner context.
+    pub(super) fn fresh_session(&self) -> WorkspaceSession {
+        match self.sharing.lock().clone() {
+            Some(sharing) => WorkspaceSession::retained_with_sharing(sharing),
+            None => WorkspaceSession::retained(),
         }
     }
-}
 
-impl WorkspaceSlot {
     fn editor(&self) -> Option<LspRoots> {
         self.editors.lock().iter().find_map(Weak::upgrade)
     }
@@ -615,12 +900,16 @@ impl WorkspaceSlot {
         if answer.is_err() || (!was_attached && self.editor().is_some()) {
             // An editor may have attached while a command held the lock.
             // Release that command revision once its admitted call ends.
-            *workspace = WorkspaceSession::retained();
+            *workspace = self.fresh_session();
         }
         let mut metrics = self.metrics.lock();
         metrics.loaded = workspace.is_loaded();
         metrics.hibernated = workspace.is_hibernated();
         metrics.files = workspace.is_loaded().then(|| workspace.file_count());
+        metrics.delta_files = workspace
+            .is_loaded()
+            .then(|| workspace.delta_files())
+            .flatten();
         if !workspace.is_loaded() {
             metrics.memory_bytes = None;
         }
@@ -669,7 +958,7 @@ impl WorkspaceSlot {
             }
         };
         if answer.is_err() || (!was_attached && self.editor().is_some()) {
-            *workspace = WorkspaceSession::retained();
+            *workspace = self.fresh_session();
         }
         if let Some(trace) = trace {
             trace.end_phase(work_status);
@@ -678,6 +967,10 @@ impl WorkspaceSlot {
         metrics.loaded = workspace.is_loaded();
         metrics.hibernated = workspace.is_hibernated();
         metrics.files = workspace.is_loaded().then(|| workspace.file_count());
+        metrics.delta_files = workspace
+            .is_loaded()
+            .then(|| workspace.delta_files())
+            .flatten();
         if !workspace.is_loaded() {
             metrics.memory_bytes = None;
         }
@@ -703,6 +996,7 @@ impl WorkspaceSlot {
         metrics.loaded = loaded;
         metrics.hibernated = session.is_hibernated();
         metrics.files = loaded.then(|| session.file_count());
+        metrics.delta_files = loaded.then(|| session.delta_files()).flatten();
         metrics.memory_bytes = memory_bytes;
         metrics.unmeasured = false;
     }
@@ -1064,5 +1358,302 @@ mod tests {
             let same = with(&[(name, &value)]);
             assert_eq!(same.serves(&same), served, "{name}={value:?}");
         }
+    }
+
+    #[test]
+    fn removing_a_worktree_tears_down_its_session_and_reclaims_unique_interner_entries() {
+        let git = |dir: &Path, args: &[&str]| {
+            let status = std::process::Command::new("git")
+                .current_dir(dir)
+                .args([
+                    "-c",
+                    "user.name=test",
+                    "-c",
+                    "user.email=test@example.com",
+                    "-c",
+                    "commit.gpgsign=false",
+                    "-c",
+                    "core.hooksPath=/dev/null",
+                ])
+                .args(args)
+                .status()
+                .unwrap();
+            assert!(status.success(), "git {args:?} failed: {status}");
+        };
+
+        let tmp = tempfile::tempdir().unwrap();
+        let base_dir = tmp.path().join("base");
+        let sibling_dir = tmp.path().join("sibling");
+        std::fs::create_dir_all(base_dir.join("src")).unwrap();
+        for i in 0..5 {
+            std::fs::write(
+                base_dir.join(format!("src/C{i}.java")),
+                format!("class C{i} {{ int v = {i}; }}\n"),
+            )
+            .unwrap();
+        }
+        git(&base_dir, &["init", "-q"]);
+        git(&base_dir, &["add", "-A"]);
+        git(&base_dir, &["commit", "-qm", "init"]);
+        git(
+            &base_dir,
+            &[
+                "worktree",
+                "add",
+                "-q",
+                "--detach",
+                sibling_dir.to_str().unwrap(),
+            ],
+        );
+        std::fs::write(
+            sibling_dir.join("src/C0.java"),
+            "class C0 { int uniqueToSibling = 42; }\n",
+        )
+        .unwrap();
+
+        let host = DaemonHost::of_this_process(None).unwrap();
+        let run_check = |dir: &Path| {
+            let slot = host.workspace(CanonicalRoot::new(dir).unwrap());
+            slot.run(&vlied::CallCancellation::default(), |workspace| {
+                workspace
+                    .check(
+                        vlied::CheckRequest {
+                            project_dir: dir,
+                            config_path: None,
+                            jobs_flag: Some(1),
+                            only: None,
+                            min_severity: None,
+                            reporting: vlied::CheckReporting {
+                                measure: vlied::Measure::default(),
+                                format: vlie::cli::OutputFormat::Text,
+                            },
+                        },
+                        |_| {},
+                    )
+                    .unwrap();
+            })
+            .unwrap()
+            .unwrap();
+        };
+
+        run_check(&base_dir);
+        run_check(&sibling_dir);
+
+        let group = vlie_workspace::repo_group_id(&base_dir);
+        let partition = InternerPartition::new(TenantId::LOCAL, group);
+        let before = host.interner().partition_stats(partition);
+        assert_eq!(before.live_entries, 6);
+        assert_eq!(before.shared_entries, 4);
+
+        let sessions = host.sessions();
+        assert_eq!(sessions.len(), 2);
+        let sibling_canonical = sibling_dir
+            .canonicalize()
+            .unwrap()
+            .to_string_lossy()
+            .into_owned();
+        let sibling_info = sessions
+            .iter()
+            .find(|s| s.root == sibling_canonical)
+            .expect("sibling listed");
+        assert_eq!(sibling_info.delta_files, Some(1));
+        assert_eq!(sibling_info.shared_entries, Some(4));
+        assert_eq!(
+            sibling_info.repo_group.as_deref(),
+            Some(group.to_hex().as_str())
+        );
+
+        // Remove the sibling worktree via `git worktree remove` and wait for
+        // the root watcher to tear down the session and prune its interner entries.
+        git(
+            &base_dir,
+            &[
+                "worktree",
+                "remove",
+                "--force",
+                sibling_dir.to_str().unwrap(),
+            ],
+        );
+        let deadline = Instant::now() + std::time::Duration::from_secs(10);
+        while Instant::now() < deadline {
+            if host.interner().slot_count(partition) == 5 {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
+        assert_eq!(host.interner().slot_count(partition), 5);
+        let after = host.interner().partition_stats(partition);
+        assert_eq!(after.live_entries, 5);
+        assert_eq!(after.shared_entries, 0);
+        let remaining = host.sessions();
+        assert_eq!(remaining.len(), 1);
+        assert_ne!(remaining[0].root, sibling_canonical);
+    }
+
+    #[test]
+    fn inspection_and_reclaim_do_not_block_on_active_session_for_removed_root() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root_dir = tmp.path().join("ephemeral");
+        std::fs::create_dir_all(root_dir.join("src")).unwrap();
+        std::fs::write(root_dir.join("src/A.java"), "class A {}\n").unwrap();
+
+        let host = DaemonHost::of_this_process(None).unwrap();
+        let slot = host.workspace(CanonicalRoot::new(&root_dir).unwrap());
+        slot.run(&vlied::CallCancellation::default(), |workspace| {
+            workspace
+                .check(
+                    vlied::CheckRequest {
+                        project_dir: &root_dir,
+                        config_path: None,
+                        jobs_flag: Some(1),
+                        only: None,
+                        min_severity: None,
+                        reporting: vlied::CheckReporting {
+                            measure: vlied::Measure::default(),
+                            format: vlie::cli::OutputFormat::Text,
+                        },
+                    },
+                    |_| {},
+                )
+                .unwrap();
+        })
+        .unwrap()
+        .unwrap();
+
+        let group = vlie_workspace::repo_group_id(&root_dir);
+        let partition = InternerPartition::new(TenantId::LOCAL, group);
+        assert_eq!(host.interner().partition_stats(partition).live_entries, 1);
+
+        // Hold the session lock across root removal so inspection and reclaim
+        // must skip teardown rather than blocking.
+        let held = slot.session.lock();
+        std::fs::remove_dir_all(&root_dir).unwrap();
+
+        let started = Instant::now();
+        let sessions = host.sessions();
+        host.reclaim(Instant::now(), None, || None);
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(2),
+            "sessions() and reclaim must not wait on an active session lock"
+        );
+        assert_eq!(sessions.len(), 1);
+        assert!(sessions[0].busy);
+
+        // Releasing the lock allows the next pass to tear down and reclaim.
+        drop(held);
+        let after = host.sessions();
+        assert!(after.is_empty());
+        assert_eq!(host.interner().slot_count(partition), 0);
+    }
+
+    #[test]
+    fn delta_attached_sibling_persists_item_trees_to_its_workspace_store() {
+        let git = |dir: &Path, args: &[&str]| {
+            let status = std::process::Command::new("git")
+                .current_dir(dir)
+                .args([
+                    "-c",
+                    "user.name=test",
+                    "-c",
+                    "user.email=test@example.com",
+                    "-c",
+                    "commit.gpgsign=false",
+                    "-c",
+                    "core.hooksPath=/dev/null",
+                ])
+                .args(args)
+                .status()
+                .unwrap();
+            assert!(status.success(), "git {args:?} failed: {status}");
+        };
+
+        let tmp = tempfile::tempdir().unwrap();
+        let base_dir = tmp.path().join("base");
+        let sibling_dir = tmp.path().join("sibling");
+        std::fs::create_dir_all(base_dir.join("src")).unwrap();
+        for i in 0..4 {
+            std::fs::write(
+                base_dir.join(format!("src/C{i}.java")),
+                format!("class C{i} {{ int v = {i}; }}\n"),
+            )
+            .unwrap();
+        }
+        git(&base_dir, &["init", "-q"]);
+        git(&base_dir, &["add", "-A"]);
+        git(&base_dir, &["commit", "-qm", "init"]);
+        git(
+            &base_dir,
+            &[
+                "worktree",
+                "add",
+                "-q",
+                "--detach",
+                sibling_dir.to_str().unwrap(),
+            ],
+        );
+        std::fs::write(
+            sibling_dir.join("src/C0.java"),
+            "class C0 { int changed = 1; }\n",
+        )
+        .unwrap();
+
+        let host = DaemonHost::of_this_process(None).unwrap();
+        for dir in [&base_dir, &sibling_dir] {
+            let slot = host.workspace(CanonicalRoot::new(dir).unwrap());
+            slot.run(&vlied::CallCancellation::default(), |workspace| {
+                workspace
+                    .check(
+                        vlied::CheckRequest {
+                            project_dir: dir,
+                            config_path: None,
+                            jobs_flag: Some(1),
+                            only: None,
+                            min_severity: None,
+                            reporting: vlied::CheckReporting {
+                                measure: vlied::Measure::default(),
+                                format: vlie::cli::OutputFormat::Text,
+                            },
+                        },
+                        |_| {},
+                    )
+                    .unwrap();
+            })
+            .unwrap()
+            .unwrap();
+        }
+
+        let sibling_canon = sibling_dir.canonicalize().unwrap();
+        let mut vfs = vlie_vfs::Vfs::new();
+        let mut db = vlie_salsa::VlieDatabase::new();
+        let report = vlie_workspace::bootstrap_workspace(&mut db, &mut vfs, &sibling_canon);
+        let store = vlied::open_store(&sibling_canon, report.model_fingerprint)
+            .expect("sibling store opens");
+        let entries: Vec<_> = report
+            .files_indexed
+            .iter()
+            .map(|&id| {
+                let sf = db.lookup_file(id).unwrap();
+                vlie_def::persist::StoreEntry {
+                    path: sf.path(&db).clone(),
+                    compilation: None,
+                    language: sf.language(&db),
+                    content_hash: sf.content_hash(&db),
+                }
+            })
+            .collect();
+        let indexes = [vlie_def::persist::erased::<vlie_def::persist::ItemTreeIndex>()];
+        let presence = vlie_def::persist::probe_paths(&store, &entries, &indexes);
+        let stored_count = report
+            .files_indexed
+            .iter()
+            .filter(|&&id| {
+                let sf = db.lookup_file(id).unwrap();
+                presence.needs_attach(&db, sf)
+            })
+            .count();
+        assert_eq!(
+            stored_count, 4,
+            "all 4 files in delta-attached sibling must be persisted to its LMDB store"
+        );
     }
 }

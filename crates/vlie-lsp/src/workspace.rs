@@ -308,6 +308,7 @@ pub(crate) fn sync_source(state: &mut ServerState, path: &Path, kind: ChangeKind
     for file in summary.added {
         state.workspace.usages.track(&state.workspace.vfs, file);
     }
+    state.refresh_published_sibling_bases();
     crate::delivery::files_changed(state);
 }
 

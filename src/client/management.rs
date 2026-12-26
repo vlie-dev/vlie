@@ -386,9 +386,19 @@ fn write_sessions(out: &mut dyn io::Write, sessions: &[daemon::SessionInfo]) -> 
         let memory = session
             .memory_bytes
             .map_or_else(|| "unavailable".into(), |n| format!("{n}"));
+        let group = session
+            .repo_group
+            .as_deref()
+            .map_or("-", |hex| &hex[..hex.len().min(8)]);
+        let shared = session
+            .shared_entries
+            .map_or_else(|| "-".into(), |n| format!("{n}"));
+        let delta = session
+            .delta_files
+            .map_or_else(|| "-".into(), |n| format!("{n}"));
         writeln!(
             out,
-            "{}\t{}\t{}\t{} files\t{} bytes",
+            "{}\t{}\t{}\t{} files\t{} bytes\tgroup {}\t{} shared\tdelta {}",
             session.root,
             kind,
             if session.hibernated {
@@ -399,7 +409,10 @@ fn write_sessions(out: &mut dyn io::Write, sessions: &[daemon::SessionInfo]) -> 
                 "idle"
             },
             files,
-            memory
+            memory,
+            group,
+            shared,
+            delta
         )?;
     }
     Ok(())

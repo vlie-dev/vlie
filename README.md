@@ -214,16 +214,17 @@ for lowering, inference, CFG construction, and dataflow.
 Use `vlie daemon start` to start it explicitly (`--foreground` keeps it
 attached, and `-v` raises the foreground daemon's default log level),
 `vlie daemon status --format json` to inspect process metrics,
-`vlie daemon list` to list retained and open editor workspaces,
-`vlie daemon trace --output trace.json [--seconds N]` to record live
-Chrome trace JSON (openable in Perfetto) without restarting the daemon,
-`vlie daemon evict <path>` to release one, `vlie daemon gc` to reclaim
-cached memory, and `vlie daemon stop` to shut down after finite calls
-finish and editor, MCP and watch sessions end. An open `vlie lsp` bridge
-reconnects after a daemon crash or stop, restores unsaved buffers and
-refreshes editor results. It exits with an error after three failed
-reconnects within a minute. Status counts admitted editor reconnects.
-Inspection never starts a daemon.
+`vlie daemon list` to list retained and open editor workspaces along
+with repository groups, shared interned entry counts, and per-worktree
+delta sizes, `vlie daemon trace --output trace.json [--seconds N]` to
+record live Chrome trace JSON (openable in Perfetto) without restarting
+the daemon, `vlie daemon evict <path>` to release one, `vlie daemon gc`
+to reclaim cached memory, and `vlie daemon stop` to shut down after
+finite calls finish and editor, MCP and watch sessions end. An open
+`vlie lsp` bridge reconnects after a daemon crash or stop, restores
+unsaved buffers and refreshes editor results. It exits with an error
+after three failed reconnects within a minute. Status counts admitted
+editor reconnects. Inspection never starts a daemon.
 
 The daemon shares a bounded analysis pool across its workspaces and
 reserves workers for interactive editor queries while batch checks and
@@ -338,14 +339,20 @@ for a week are removed. `vlie doctor` reports the discovered store
 location and size, marking the path unconfirmed when macOS system JDK
 discovery is unconfirmed.
 
-Git worktrees of one repository share synced models. When a worktree has
-no current model and its build files, `.vlie.toml`, Vlie version, JDK
-and Kotlin version match an earlier sync of a sibling, the automatic
-sync of `vlie check`, `vlie eval` and `vlie mcp` writes
-`.vlie/project.json` from that sync without running Maven or Gradle. A
-build that names its checkout in a way Vlie can't rewrite, or writes
-classes or generated sources outside it, is synced in each worktree.
-`vlie sync` always runs the build.
+Git worktrees of one repository share synced models and, inside `vlied`,
+unchanged source texts, item trees, and word filters through a
+content-addressed interner keyed by repository group. When a worktree
+attaches beside a warm sibling, `vlied` computes the worktree delta,
+reads and parses only changed files, keeps each worktree's database,
+watcher, editor overlays, and generated-source directories isolated, and
+tears down a session and reclaims its unique entries when its root is
+removed (`git worktree remove`). When a worktree has no current model
+and its build files, `.vlie.toml`, Vlie version, JDK and Kotlin version
+match an earlier sync of a sibling, the automatic sync of `vlie check`,
+`vlie eval` and `vlie mcp` writes `.vlie/project.json` from that sync
+without running Maven or Gradle. A build that names its checkout in a
+way Vlie can't rewrite, or writes classes or generated sources outside
+it, is synced in each worktree. `vlie sync` always runs the build.
 
 Maven and Gradle still perform the build and code generation.
 `vlie sync` runs the trusted build tool to capture modules, compiler

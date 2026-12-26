@@ -198,6 +198,83 @@ impl SourceLayout {
         self.order.admits(path, reader)
     }
 
+    /// Whether walking this layout's roots finds any admitted source file not
+    /// present in `known_rels` (relative to `workspace_root`).
+    pub(crate) fn has_unlisted_source(
+        &self,
+        workspace_root: &Path,
+        reader: &vlie_vfs::DiskReader,
+        known_rels: &rustc_hash::FxHashSet<&Path>,
+    ) -> bool {
+        self.order
+            .has_unlisted_source(workspace_root, reader, known_rels)
+    }
+
+    /// Number of candidate paths recorded during discovery.
+    pub(crate) fn candidate_count(&self) -> usize {
+        self.candidates.len()
+    }
+
+    /// Clone only the root claims and walk order, leaving `candidates` empty
+    /// so a sibling template holds no duplicate per-file path map.
+    pub(crate) fn clone_header(&self) -> Self {
+        Self {
+            claims: self.claims.clone(),
+            order: self.order.clone(),
+            candidates: BTreeMap::new(),
+        }
+    }
+
+    /// Rebase this layout header (`claims` and `order`) from `from` to `to`
+    /// and attach prebuilt `candidates`. Returns `None` if any root lies
+    /// outside `from`.
+    pub(crate) fn rebase_header(
+        &self,
+        from: &Path,
+        to: &Path,
+        candidates: BTreeMap<PathBuf, crate::layout::SourceFingerprint>,
+    ) -> Option<Self> {
+        let order = self.order.rebase(from, to)?;
+        let claims = self
+            .claims
+            .iter()
+            .map(|claim| {
+                let rel = claim.root.strip_prefix(from).ok()?;
+                let placement = match &claim.placement {
+                    RootPlacement::None => RootPlacement::None,
+                    RootPlacement::Module(module) => RootPlacement::Module(module.clone()),
+                    RootPlacement::Patched {
+                        javac,
+                        workspace_root,
+                    } => {
+                        let rel_ws = workspace_root.strip_prefix(from).ok()?;
+                        RootPlacement::Patched {
+                            javac: Arc::clone(javac),
+                            workspace_root: to.join(rel_ws),
+                        }
+                    }
+                };
+                Some(RootClaim {
+                    root: to.join(rel),
+                    filter: claim.filter.clone(),
+                    source_path: claim.source_path,
+                    classpath_incomplete: claim.classpath_incomplete,
+                    trusted: claim.trusted,
+                    synced_scan: claim.synced_scan,
+                    module: claim.module.clone(),
+                    compilation: claim.compilation.clone(),
+                    versions: claim.versions,
+                    placement,
+                })
+            })
+            .collect::<Option<Vec<_>>>()?;
+        Some(Self {
+            claims,
+            order,
+            candidates,
+        })
+    }
+
     pub(crate) fn position(&self, vfs: &Vfs, files: &[FileId], file: FileId) -> usize {
         self.order.position(vfs, files, file)
     }

@@ -17,7 +17,7 @@ use parking_lot::Mutex;
 use tower::Service;
 use vlie_common::scheduler::{Lane, Scheduler};
 
-use super::SessionError;
+use super::{SessionError, WorkspaceSharing};
 use crate::router::Router;
 use crate::server::{ServerState, WorkspaceData};
 
@@ -36,6 +36,7 @@ pub struct WorkspaceActor {
     turns: mpsc::Sender<Turn>,
     host: Option<Arc<crate::HostLink>>,
     scheduler: Option<Scheduler>,
+    sharing: Option<WorkspaceSharing>,
     buffers: Arc<Mutex<Option<BufferSnapshot>>>,
 }
 
@@ -45,7 +46,7 @@ impl WorkspaceActor {
     /// # Errors
     /// Returns an error if its thread cannot start.
     pub fn new() -> io::Result<Arc<Self>> {
-        Self::start(None)
+        Self::start(None, None)
     }
 
     /// Start a daemon-hosted writer with one memory link for its database.
@@ -53,7 +54,18 @@ impl WorkspaceActor {
     /// # Errors
     /// Returns an error if its thread cannot start.
     pub fn hosted(link: Arc<crate::HostLink>) -> io::Result<Arc<Self>> {
-        Self::start(Some(link))
+        Self::start(Some(link), None)
+    }
+
+    /// Start a daemon-hosted writer wired to the daemon's content interner.
+    ///
+    /// # Errors
+    /// Returns an error if its thread cannot start.
+    pub fn hosted_with_sharing(
+        link: Arc<crate::HostLink>,
+        sharing: WorkspaceSharing,
+    ) -> io::Result<Arc<Self>> {
+        Self::start(Some(link), Some(sharing))
     }
 
     /// The memory link of this workspace, if daemon-hosted.
@@ -61,8 +73,12 @@ impl WorkspaceActor {
         self.host.clone()
     }
 
-    fn start(host: Option<Arc<crate::HostLink>>) -> io::Result<Arc<Self>> {
+    fn start(
+        host: Option<Arc<crate::HostLink>>,
+        sharing: Option<WorkspaceSharing>,
+    ) -> io::Result<Arc<Self>> {
         let (turns, receiver) = mpsc::channel::<Turn>();
+        let sharing_for_thread = sharing.clone();
         std::thread::Builder::new()
             .name("vlie-workspace".into())
             .stack_size(vlie_common::depth::stack_size())
@@ -76,12 +92,28 @@ impl WorkspaceActor {
                     // Drop queued snapshots before cancelling claimed ones.
                     drop(std::mem::take(&mut workspace.snapshots));
                     workspace.db.trigger_cancellation();
+                    let partitions: Vec<_> = workspace
+                        .retentions
+                        .drain(..)
+                        .map(|retention| retention.partition())
+                        .collect();
+                    let roots = std::mem::take(&mut workspace.published_roots);
+                    drop(workspace);
+                    if let Some(sharing) = &sharing_for_thread {
+                        for entry in roots {
+                            (sharing.publish_sibling)(&entry.root, None);
+                        }
+                        for partition in partitions {
+                            sharing.interner.prune(partition);
+                        }
+                    }
                 }
             })?;
         Ok(Arc::new(Self {
             turns,
             host,
             scheduler: Scheduler::current().map(|(scheduler, _)| scheduler),
+            sharing,
             buffers: Arc::default(),
         }))
     }
@@ -116,6 +148,7 @@ impl WorkspaceActor {
         let (sender, receiver) = mpsc::sync_channel(1);
         let buffers = self.buffers.clone();
         let host = self.host.clone();
+        let sharing = self.sharing.clone();
         let runtime = tokio::runtime::Handle::try_current().ok();
         let context = vlie_common::context::current();
         let background = crate::priority::carry_background();
@@ -143,6 +176,11 @@ impl WorkspaceActor {
                     && let Some(host) = host
                 {
                     router.state_mut().join_host(host);
+                }
+                if router.state().workspace.sharing.is_none()
+                    && let Some(sharing) = sharing
+                {
+                    router.state_mut().workspace.sharing = Some(sharing);
                 }
                 router.state_mut().register_connection();
                 router.state_mut().remap_open_documents();

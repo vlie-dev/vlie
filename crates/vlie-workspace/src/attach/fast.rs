@@ -1,0 +1,422 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! Fast-path sibling attach when the target shares the base worktree's build
+//! model, source roots, and exact file set with only modified files.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use rustc_hash::{FxHashMap, FxHashSet};
+use vlie_common::{FileId, TargetVersions};
+use vlie_salsa::Db;
+use vlie_vfs::{DiskRead, DiskReader, FileLanguage, SourceEncoding, Vfs};
+
+use super::snapshot::{
+    ScanTemplate, SiblingFile, extract_root_tables, relativize_encodings, relativize_paths,
+};
+use super::{AttachReport, SiblingBase};
+use crate::bootstrap::{
+    BootstrapReport, ModuleRoots, SourceLayout, WorkspaceInputs, install_workspace_inputs,
+    intern_into_db_with_shared, map_language, resolve_modules,
+};
+use crate::delta::UnchangedFileStats;
+use crate::interner::{ContentInterner, InternedFile, InternerPartition, SessionRetention};
+
+pub(super) struct FastAttachFile {
+    pub(super) file_id: FileId,
+    pub(super) language: FileLanguage,
+    pub(super) encoding: SourceEncoding,
+    pub(super) read: DiskRead,
+    pub(super) interned: Arc<InternedFile>,
+    pub(super) known_canonical: bool,
+    pub(super) version: Option<TargetVersions>,
+    pub(super) module: Option<smol_str::SmolStr>,
+    pub(super) compilation: Option<vlie_salsa::CompilationId>,
+    pub(super) classpath_incomplete: bool,
+    pub(super) trusted: bool,
+}
+
+pub(super) struct FastAttach {
+    pub(super) model_fingerprint: u64,
+    pub(super) workspace_descriptor: Option<PathBuf>,
+    pub(super) modules: Vec<ModuleRoots>,
+    pub(super) source_roots: Vec<PathBuf>,
+    pub(super) encodings: Vec<(PathBuf, SourceEncoding)>,
+    pub(super) trusted_roots: Vec<PathBuf>,
+    pub(super) default_versions: TargetVersions,
+    pub(super) module_dependencies: BTreeMap<smol_str::SmolStr, Vec<smol_str::SmolStr>>,
+    pub(super) synced: bool,
+    pub(super) model_warning: Option<String>,
+    pub(super) base_root: PathBuf,
+    pub(super) layout_header: SourceLayout,
+    pub(super) source_root_rels: Vec<PathBuf>,
+    pub(super) encoding_rels: Vec<(PathBuf, SourceEncoding)>,
+    pub(super) generated_roots_rel: Vec<PathBuf>,
+    pub(super) copy_keepers_rel: FxHashSet<PathBuf>,
+    pub(super) relative_paths: Arc<[PathBuf]>,
+    pub(super) files: Vec<FastAttachFile>,
+}
+
+pub(super) struct FastAttachContext {
+    pub(super) workspace_root: PathBuf,
+    pub(super) delta_files: Option<usize>,
+    pub(super) interned_hits: usize,
+    pub(super) disk_reads: usize,
+    pub(super) partition: InternerPartition,
+}
+
+/// Fast path when the target has the exact same build model, source roots, and
+/// file set as `base` with only modified files: avoids full seeded discovery
+/// and intermediate path-keyed maps while verifying that no unlisted source
+/// file (such as a Git-ignored source present only in the target) exists.
+pub(super) fn try_fast_rebase_attach(
+    base: &SiblingBase,
+    target_root: &Path,
+    reader: &DiskReader,
+    modified_rels: &[PathBuf],
+    unchanged: &FxHashMap<PathBuf, UnchangedFileStats>,
+    interner: &ContentInterner,
+    partition: InternerPartition,
+) -> Option<(FastAttach, usize, usize)> {
+    let template = base.scan_template.as_ref()?;
+    if !base.copy_keepers_rel.is_empty()
+        || vlie_project::sync::capture::load_captured(target_root).is_some()
+    {
+        return None;
+    }
+    let resolved = resolve_modules(target_root);
+    if resolved.model_fingerprint != base.model_fingerprint
+        || (resolved.synced_root_count > 0) != template.synced
+    {
+        return None;
+    }
+    let (source_roots, encodings, trusted_roots) = extract_root_tables(&resolved);
+    let target_source_root_rels = relativize_paths(target_root, &source_roots)?;
+    let target_encoding_rels = relativize_encodings(target_root, &encodings)?;
+    if target_source_root_rels != template.source_root_rels
+        || target_encoding_rels != template.encoding_rels
+    {
+        return None;
+    }
+
+    let mut target_reader = reader.clone();
+    target_reader.set_source_encodings(encodings.iter().cloned());
+
+    let modified_set: FxHashSet<&Path> = modified_rels.iter().map(PathBuf::as_path).collect();
+    let mut modified_reads: FxHashMap<usize, (DiskRead, Arc<InternedFile>)> = FxHashMap::default();
+    let mut disk_reads = 0usize;
+
+    for (idx, file) in base.files.iter().enumerate() {
+        let rel = base.relative_paths[idx].as_path();
+        if !modified_set.contains(rel) {
+            continue;
+        }
+        let target_path = target_root.join(rel);
+        let read = target_reader.read(&target_path).ok()?;
+        disk_reads += 1;
+        let DiskRead::Loaded {
+            content,
+            hash,
+            mtime,
+            undecodable,
+        } = read
+        else {
+            // File grew past size limit — fall back to full discovery.
+            return None;
+        };
+        if base.hashes.contains(&hash) {
+            // Modified content matches another file's hash — fall back so
+            // copy deduplication runs with full context.
+            return None;
+        }
+        let entry = interner.intern(partition, hash, map_language(file.language), content);
+        let shared_content = entry.content();
+        modified_reads.insert(
+            idx,
+            (
+                DiskRead::Loaded {
+                    content: shared_content,
+                    hash,
+                    mtime,
+                    undecodable,
+                },
+                entry,
+            ),
+        );
+    }
+
+    let mut files = Vec::with_capacity(base.files.len());
+    let mut interned_hits = 0usize;
+
+    for (idx, file) in base.files.iter().enumerate() {
+        let (read, interned, known_canonical) =
+            if let Some((read, entry)) = modified_reads.remove(&idx) {
+                (read, entry, false)
+            } else {
+                let stats = unchanged.get(base.relative_paths[idx].as_path())?;
+                if stats.base_mtime != file.disk_mtime || stats.target_symlink {
+                    return None;
+                }
+                let read = DiskRead::Loaded {
+                    content: file.interned.content(),
+                    hash: file.hash,
+                    mtime: stats.target_mtime,
+                    undecodable: file.undecodable.clone(),
+                };
+                interned_hits += 1;
+                (read, Arc::clone(&file.interned), true)
+            };
+        files.push(FastAttachFile {
+            file_id: file.file_id,
+            language: file.language,
+            encoding: file.encoding.clone(),
+            read,
+            interned,
+            known_canonical,
+            version: file.version,
+            module: file.module.clone(),
+            compilation: file.compilation.clone(),
+            classpath_incomplete: file.classpath_incomplete,
+            trusted: file.trusted,
+        });
+    }
+
+    Some((
+        FastAttach {
+            model_fingerprint: resolved.model_fingerprint,
+            workspace_descriptor: resolved.workspace_descriptor,
+            modules: resolved.modules,
+            source_roots,
+            encodings,
+            trusted_roots,
+            default_versions: template.default_versions,
+            module_dependencies: template.module_dependencies.clone(),
+            synced: template.synced,
+            model_warning: resolved.model_warning,
+            base_root: base.root.clone(),
+            layout_header: template.layout_header.clone(),
+            source_root_rels: target_source_root_rels,
+            encoding_rels: target_encoding_rels,
+            generated_roots_rel: base.generated_roots_rel.clone(),
+            copy_keepers_rel: base.copy_keepers_rel.clone(),
+            relative_paths: Arc::clone(&base.relative_paths),
+            files,
+        },
+        interned_hits,
+        disk_reads,
+    ))
+}
+
+pub(super) fn apply_fast_attach<D: Db>(
+    db: &mut D,
+    vfs: &mut Vfs,
+    fast: FastAttach,
+    context: FastAttachContext,
+) -> AttachReport {
+    let FastAttachContext {
+        workspace_root,
+        delta_files,
+        interned_hits,
+        disk_reads,
+        partition,
+    } = context;
+    let FastAttach {
+        model_fingerprint,
+        workspace_descriptor,
+        modules,
+        source_roots,
+        encodings,
+        trusted_roots,
+        default_versions,
+        module_dependencies,
+        synced,
+        model_warning,
+        base_root,
+        layout_header,
+        source_root_rels,
+        encoding_rels,
+        generated_roots_rel,
+        copy_keepers_rel,
+        relative_paths,
+        files,
+    } = fast;
+
+    vfs.set_source_encodings(encodings);
+    vfs.set_trusted_roots(trusted_roots);
+    vfs.reserve(files.len());
+    if let Some(max_id) = files.iter().map(|f| f.file_id.index()).max() {
+        vfs.reserve_ids_up_to(max_id.saturating_add(1));
+    }
+
+    let mut file_ids = Vec::with_capacity(files.len());
+    let mut uncached_files = Vec::new();
+    let mut sibling_files = Vec::with_capacity(files.len());
+    let mut hashes = FxHashSet::with_capacity_and_hasher(files.len(), Default::default());
+    let mut retention = SessionRetention::new(partition);
+    let mut candidates = BTreeMap::new();
+    let mut overrides: BTreeMap<FileId, TargetVersions> = db
+        .language_versions()
+        .map(|lv| lv.overrides(db).clone())
+        .unwrap_or_default();
+    let mut assignments: BTreeMap<FileId, smol_str::SmolStr> = db
+        .module_assignments()
+        .map(|ma| ma.by_file(db).clone())
+        .unwrap_or_default();
+    let mut by_file: BTreeMap<FileId, vlie_salsa::CompilationId> = db
+        .file_compilations()
+        .map(|fc| fc.by_file(db).clone())
+        .unwrap_or_default();
+    let mut incomplete: BTreeSet<FileId> = db
+        .classpath_completeness()
+        .map(|cc| cc.incomplete(db).clone())
+        .unwrap_or_default();
+    let mut unbuilt: BTreeSet<FileId> = db
+        .default_build()
+        .map(|build| build.unbuilt(db).clone())
+        .unwrap_or_default();
+    let keepers: BTreeSet<FileId> = db
+        .workspace()
+        .map(|w| w.copy_keepers(db).clone())
+        .unwrap_or_default();
+    let placements = db
+        .module_placements()
+        .map(|p| p.by_file(db).clone())
+        .unwrap_or_default();
+    let on_source_path = db
+        .source_paths()
+        .map(|p| p.files(db).clone())
+        .unwrap_or_default();
+
+    for (idx, file) in files.into_iter().enumerate() {
+        vlie_common::cancellation::checkpoint();
+        let DiskRead::Loaded {
+            hash,
+            mtime,
+            ref undecodable,
+            ..
+        } = file.read
+        else {
+            continue;
+        };
+        let undecodable_clone = undecodable.clone();
+        let target_path = workspace_root.join(&relative_paths[idx]);
+        let file_id = if file.known_canonical {
+            vfs.intern_known_canonical(target_path, file.language, Some(file.file_id))
+        } else {
+            vfs.intern_file_with_id(&target_path, file.language, Some(file.file_id))
+        };
+        vfs.install(file_id, file.read);
+        if !file.interned.has_item_tree() {
+            uncached_files.push(file_id);
+        }
+        let shared = Some(file.interned.shared_content());
+        intern_into_db_with_shared(db, vfs, file_id, shared);
+        retention.retain(Arc::clone(&file.interned));
+
+        candidates.insert(
+            vfs.file_path(file_id).to_path_buf(),
+            crate::layout::SourceFingerprint::Loaded {
+                hash,
+                undecodable: undecodable_clone.clone(),
+            },
+        );
+        if let Some(version) = file.version {
+            overrides.insert(file_id, version);
+        }
+        if let Some(module) = &file.module {
+            assignments.insert(file_id, module.clone());
+        }
+        if let Some(compilation) = &file.compilation {
+            by_file.insert(file_id, compilation.clone());
+        }
+        if file.classpath_incomplete {
+            incomplete.insert(file_id);
+        } else {
+            incomplete.remove(&file_id);
+        }
+        if synced && !file.trusted {
+            unbuilt.insert(file_id);
+        } else {
+            unbuilt.remove(&file_id);
+        }
+        hashes.insert(hash);
+        sibling_files.push(SiblingFile {
+            file_id,
+            language: file.language,
+            encoding: file.encoding,
+            hash,
+            undecodable: undecodable_clone,
+            disk_mtime: mtime,
+            interned: file.interned,
+            version: file.version,
+            module: file.module,
+            compilation: file.compilation,
+            classpath_incomplete: file.classpath_incomplete,
+            trusted: file.trusted,
+        });
+        file_ids.push(file_id);
+    }
+
+    install_workspace_inputs(
+        db,
+        vfs,
+        WorkspaceInputs {
+            workspace_root: &workspace_root,
+            workspace_descriptor,
+            modules: &modules,
+            file_ids: &file_ids,
+            keepers,
+            overrides,
+            default_versions,
+            assignments,
+            module_dependencies: module_dependencies.clone(),
+            by_file,
+            incomplete,
+            unbuilt,
+            placements,
+            source_path_roots: BTreeMap::new(),
+            on_source_path,
+            captured: None,
+        },
+    );
+
+    let layout = layout_header
+        .rebase_header(&base_root, &workspace_root, candidates)
+        .unwrap_or_default();
+    let next_header = layout.clone_header();
+    let sibling_base = Arc::new(SiblingBase {
+        root: workspace_root,
+        model_fingerprint,
+        relative_paths,
+        files: sibling_files,
+        hashes,
+        copy_keepers_rel,
+        generated_roots_rel,
+        scan_template: Some(ScanTemplate {
+            source_root_rels,
+            encoding_rels,
+            default_versions,
+            module_dependencies,
+            synced,
+            layout_header: next_header,
+        }),
+    });
+
+    AttachReport {
+        bootstrap: BootstrapReport {
+            model_fingerprint,
+            source_roots,
+            files_indexed: file_ids,
+            model_warning,
+            layout,
+        },
+        sibling_base,
+        retention,
+        delta_files,
+        interned_hits,
+        disk_reads,
+        uncached_files,
+    }
+}

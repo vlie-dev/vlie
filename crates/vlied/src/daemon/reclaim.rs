@@ -36,6 +36,7 @@ impl DaemonHost {
     /// degrade more. A session whose call holds it is left alone, and so is
     /// one a call used since it was chosen.
     pub(super) fn reclaim(&self, now: Instant, budget: Option<u64>, rss: impl Fn() -> Option<u64>) {
+        self.prune_missing_roots();
         if self.degrade(
             &self.least_recently_used(),
             now,

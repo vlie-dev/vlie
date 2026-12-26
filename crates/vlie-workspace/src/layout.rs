@@ -17,7 +17,10 @@
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+
+use rustc_hash::FxHashSet;
 use vlie_common::{ContentHash, Undecodable};
+use walkdir::WalkDir;
 
 use vlie_project::sync::SourceFilter;
 use vlie_salsa::FileId;
@@ -93,6 +96,31 @@ impl SourceOrder {
         })
     }
 
+    /// Rebase every root from `from` to `to`, returning `None` if any root
+    /// lies outside `from`.
+    pub(crate) fn rebase(&self, from: &Path, to: &Path) -> Option<Self> {
+        let roots = self
+            .roots
+            .iter()
+            .map(|root| {
+                let rel_req = root.requested.strip_prefix(from).ok()?;
+                let rel_path = root.path.strip_prefix(from).ok()?;
+                Some(LayoutRoot {
+                    folder: root.folder,
+                    requested: to.join(rel_req),
+                    path: to.join(rel_path),
+                    trusted: root.trusted,
+                    java_only: root.java_only,
+                    filter: root.filter.clone(),
+                })
+            })
+            .collect::<Option<Vec<_>>>()?;
+        Some(Self {
+            roots,
+            folders: self.folders,
+        })
+    }
+
     /// Walk the same roots and compiler filters as discovery, including paths
     /// that deduplication may have omitted. No source text is read.
     pub(crate) fn candidate_paths(&self) -> BTreeSet<PathBuf> {
@@ -109,6 +137,102 @@ impl SourceOrder {
                 .map(|(path, _)| path)
         });
         vlie_vfs::scan_source_names(paths).collect()
+    }
+
+    /// Return `true` if any walked, admitted source file under these roots is
+    /// missing from `known_rels` (relative to `workspace_root`), or if a walk
+    /// encounters a symlink or non-`NotFound` I/O error that requires full
+    /// seeded discovery.
+    pub(crate) fn has_unlisted_source(
+        &self,
+        workspace_root: &Path,
+        reader: &DiskReader,
+        known_rels: &FxHashSet<&Path>,
+    ) -> bool {
+        let mut covered: Vec<(&Path, bool)> = Vec::new();
+        for root in &self.roots {
+            if !root.path.is_dir() {
+                continue;
+            }
+            let walk = WalkDir::new(&root.path)
+                .follow_links(false)
+                .into_iter()
+                .filter_entry(|entry| {
+                    vlie_common::cancellation::checkpoint();
+                    if entry.depth() > 0 && entry.file_type().is_dir() {
+                        if !root.trusted
+                            && matches!(
+                                entry.file_name().to_str(),
+                                Some(".git" | ".vlie" | ".gradle" | "node_modules")
+                            )
+                        {
+                            return false;
+                        }
+                        if covered.iter().any(|&(dir, prev_trusted)| {
+                            dir == entry.path() && (prev_trusted || !root.trusted)
+                        }) {
+                            return false;
+                        }
+                        if entry.depth() >= 3 {
+                            let mut ancestors = entry.path().components().rev().skip(1);
+                            if let (Some(parent), Some(grandparent)) =
+                                (ancestors.next(), ancestors.next())
+                                && !walked_dir(
+                                    entry.file_name(),
+                                    parent.as_os_str(),
+                                    grandparent.as_os_str(),
+                                )
+                            {
+                                return false;
+                            }
+                        }
+                    }
+                    true
+                });
+            for entry in walk {
+                let entry = match entry {
+                    Ok(entry) => entry,
+                    Err(error) => {
+                        let gone = error
+                            .io_error()
+                            .is_some_and(|io| io.kind() == std::io::ErrorKind::NotFound);
+                        if !gone {
+                            return true;
+                        }
+                        continue;
+                    }
+                };
+                let ft = entry.file_type();
+                if ft.is_symlink() {
+                    return true;
+                }
+                if !ft.is_file() {
+                    continue;
+                }
+                let path = entry.path();
+                let Some(language) = walked_language(path) else {
+                    continue;
+                };
+                if root.java_only && language != FileLanguage::Java {
+                    continue;
+                }
+                let rel_under_root = path.strip_prefix(&root.path).unwrap_or(path);
+                if !root.filter.admits(rel_under_root) || !reader.admits(path, root.trusted) {
+                    continue;
+                }
+                let Ok(rel) = path.strip_prefix(workspace_root) else {
+                    return true;
+                };
+                if !known_rels.contains(rel) {
+                    return true;
+                }
+            }
+            if !root.java_only && root.filter.includes.is_empty() && root.filter.excludes.is_empty()
+            {
+                covered.push((root.path.as_path(), root.trusted));
+            }
+        }
+        false
     }
 
     /// Record a root the scan walks next.

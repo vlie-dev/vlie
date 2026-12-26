@@ -14,6 +14,7 @@ mod log;
 mod pipes;
 mod pressure;
 mod reclaim;
+mod root_watch;
 mod script;
 mod session;
 pub(crate) mod trace;

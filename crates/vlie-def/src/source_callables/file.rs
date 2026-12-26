@@ -51,6 +51,9 @@ pub(super) enum TopLevelKind {
 /// that joins it runs again.
 #[salsa::tracked(returns(ref))]
 pub(super) fn file_top_levels(db: &dyn Db, source: SourceFile) -> Option<FileTopLevels> {
+    if let Some(tree) = crate::queries::shared_item_tree(db, source) {
+        return of_tree(&tree);
+    }
     with_archived::<ItemTreeIndex, _>(db, source, of_archive)
         .unwrap_or_else(|| of_tree(item_tree(db, source)))
 }

@@ -26,20 +26,20 @@ persistence lives in `SPC-0175`.
 
 ## Boundary
 
-| Phase | Query                                   | Cache policy                                                              | Purpose                                                                                                                 |
-| ----- | --------------------------------------- | ------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| 1a    | `diet_cst`                              | LRU `max(1024, 64 * workers) * scale` (`[analysis] diet_trees` overrides) | Declaration-only CST for `item_tree` and background `parser_diagnostics`                                                |
-| 1b    | `expanded_cst`                          | LRU `max(1024, 64 * workers) * scale` (tracks `diet_cst`)                 | Passthrough to `diet_cst`; macro-expansion hook                                                                         |
-| 1c    | `full_cst`                              | LRU `max(64, 4 * workers) * scale`                                        | Complete CST with method bodies for open files, syntax checks, and HIR                                                  |
-| 1d    | `lexer_diagnostics`                     | LRU `max(128, 8 * workers) * scale`                                       | Per-file lexer and encoding diagnostics; re-lexes independently of parse mode                                           |
-| 1e    | `parser_diagnostics`                    | LRU `max(128, 8 * workers) * scale`                                       | Parser errors from `diet_cst` (declarations only); safe for background indexing                                         |
-| 1e2   | `full_parser_diagnostics`               | LRU `max(128, 8 * workers) * scale`                                       | Errors-only projection of `full_cst`; backdates when an edit leaves the parser errors equal (`REQ-8153`)                |
-| 1f    | `syntax_check_diagnostics`              | LRU `max(128, 8 * workers) * scale`                                       | Built-in CST structural checks from `full_cst`; open or analyzed files only                                             |
-| 1g    | `syntax_diagnostics`                    | LRU `max(128, 8 * workers) * scale`                                       | Aggregated syntax-stage diagnostics from `lexer_diagnostics`, `full_parser_diagnostics`, and `syntax_check_diagnostics` |
-| 2     | `item_tree`                             | Persistent (no LRU); reads `SourceFile::persisted` on warm start          | Per-file declaration firewall (`crates/vlie-def/src/queries.rs`)                                                        |
-| 2a    | `file_package`                          | Persistent (no LRU)                                                       | Package-only projection of `item_tree`; backdates on non-package edits (`crates/vlie-def/src/queries.rs`)               |
-| 3     | `function_body`, `body_sites`           | LRU `max(128, 8 * workers) * scale`                                       | Per-body HIR lowering and its syntax sites (`crates/vlie-hir/src/lib.rs`)                                               |
-| 4     | `inference_acyclic`, `inference_cyclic` | LRU 128 for acyclic bodies, persistent for fixpoints                      | Per-body type inference (`REQ-1065`)                                                                                    |
+| Phase | Query                                   | Cache policy                                                                                             | Purpose                                                                                                                 |
+| ----- | --------------------------------------- | -------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| 1a    | `diet_cst`                              | LRU `max(1024, 64 * workers) * scale` (`[analysis] diet_trees` overrides)                                | Declaration-only CST for `item_tree` and background `parser_diagnostics`                                                |
+| 1b    | `expanded_cst`                          | LRU `max(1024, 64 * workers) * scale` (tracks `diet_cst`)                                                | Passthrough to `diet_cst`; macro-expansion hook                                                                         |
+| 1c    | `full_cst`                              | LRU `max(64, 4 * workers) * scale`                                                                       | Complete CST with method bodies for open files, syntax checks, and HIR                                                  |
+| 1d    | `lexer_diagnostics`                     | LRU `max(128, 8 * workers) * scale`                                                                      | Per-file lexer and encoding diagnostics; re-lexes independently of parse mode                                           |
+| 1e    | `parser_diagnostics`                    | LRU `max(128, 8 * workers) * scale`                                                                      | Parser errors from `diet_cst` (declarations only); safe for background indexing                                         |
+| 1e2   | `full_parser_diagnostics`               | LRU `max(128, 8 * workers) * scale`                                                                      | Errors-only projection of `full_cst`; backdates when an edit leaves the parser errors equal (`REQ-8153`)                |
+| 1f    | `syntax_check_diagnostics`              | LRU `max(128, 8 * workers) * scale`                                                                      | Built-in CST structural checks from `full_cst`; open or analyzed files only                                             |
+| 1g    | `syntax_diagnostics`                    | LRU `max(128, 8 * workers) * scale`                                                                      | Aggregated syntax-stage diagnostics from `lexer_diagnostics`, `full_parser_diagnostics`, and `syntax_check_diagnostics` |
+| 2     | `item_tree`                             | Persistent (no LRU); reads `SourceFile::shared` (`SPC-0140`), then `SourceFile::persisted` on warm start | Per-file declaration firewall (`crates/vlie-def/src/queries.rs`)                                                        |
+| 2a    | `file_package`                          | Persistent (no LRU)                                                                                      | Package-only projection of `item_tree`; backdates on non-package edits (`crates/vlie-def/src/queries.rs`)               |
+| 3     | `function_body`, `body_sites`           | LRU `max(128, 8 * workers) * scale`                                                                      | Per-body HIR lowering and its syntax sites (`crates/vlie-hir/src/lib.rs`)                                               |
+| 4     | `inference_acyclic`, `inference_cyclic` | LRU 128 for acyclic bodies, persistent for fixpoints                                                     | Per-body type inference (`REQ-1065`)                                                                                    |
 
 ## Behaviour
 
@@ -83,12 +83,14 @@ whether or not it changes the body's length:
   backdates the equal result, keeping cross-file consumers of those
   declarations cached (`REQ-1060`, `REQ-3003`).
 - `indexed_file_types` reads each file's class names and optional Kotlin
-  facade from its matching persisted index or live declarations. The
+  facade from its in-memory shared item tree (`SourceFile::shared`,
+  `SPC-0140`), its matching persisted index, or live declarations. The
   projection owns the content-hash dependency and backdates on body-only
   edits, keeping `workspace_type_index` and `source_facade_classes`
   memoized.
-- For Kotlin, `file_top_levels` reads the matching persisted item tree
-  in place or the live declarations. It projects the package and each
+- For Kotlin, `file_top_levels` reads the in-memory shared item tree
+  (`SourceFile::shared`, `SPC-0140`), the matching persisted item tree
+  in place, or the live declarations. It projects the package and each
   top-level function, property and typealias: its name, declaration
   index, visibility, and whether it is an extension. Its equal result
   backdates on body-only edits, so the module tables that join it

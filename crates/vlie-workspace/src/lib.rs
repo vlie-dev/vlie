@@ -10,17 +10,24 @@
 //! - [`apply_validated_changes`] — incremental updates from a running `ChangePipeline`,
 //!   run on every main-loop tick after the initial bootstrap.
 
+mod attach;
 mod bootstrap;
 mod changes;
 mod config;
 mod delta;
 mod extensions;
 mod freshness;
+mod interner;
 mod kmp_metadata;
 mod layout;
 mod placement;
 mod scripts;
 
+pub use attach::{
+    AttachReport, PreparedAttach, RefreshSiblingBaseArgs, SiblingBase, apply_prepared_attach,
+    attach_sibling_workspace, bootstrap_workspace_interned, prepare_sibling_attach,
+    prepare_sibling_attach_with_progress, refresh_sibling_base,
+};
 pub use bootstrap::{
     BootstrapReport, ClasspathScan, ClasspathWarning, DiscoveredWorkspace, ReadFile, SourceLayout,
     UnreadableToolchain, WorkspaceScan, apply_classpath, apply_workspace_scan, bootstrap_classpath,
@@ -31,11 +38,18 @@ pub use changes::{
     ChangeSummary, PendingChanges, apply_disk_changes, apply_validated_changes, apply_watch_changes,
 };
 pub use config::{apply_language_versions, diagnostics_config};
-pub use delta::{DeltaMethod, WorktreeDelta, worktree_delta};
+pub use delta::{
+    DeltaMethod, DetailedWorktreeDelta, UnchangedFileStats, WorktreeDelta, worktree_delta,
+    worktree_delta_detailed,
+};
 pub use extensions::{
     CollectedExtensions, ConfigNames, ExtensionConfig, ExtensionReport, ExtensionTrust,
     PROJECT_EXTENSIONS_DIR, RefusedExtension, apply_extensions, collect_extensions,
     read_extension_config, read_source_file, skipped_extensions_notice,
+};
+pub use interner::{
+    ContentInterner, InternedFile, InternerKey, InternerPartition, PartitionStats,
+    SessionRetention, TenantId,
 };
 
 pub use freshness::{ArchiveStamp, BootstrapFingerprint, BootstrapSettings};

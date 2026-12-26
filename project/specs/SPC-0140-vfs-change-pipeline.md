@@ -19,6 +19,7 @@ states:
     REQ-1095,
     REQ-1096,
     REQ-1097,
+    REQ-6223,
     REQ-8253,
     REQ-8254,
     REQ-8255,
@@ -37,10 +38,10 @@ states:
 
 ## Status
 
-| Dimension            | Current state                                                                                                                                                                                                                    |
-| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state | **Implemented** — `Vfs`, encoding decoder, exclusions, `NativeWatcher`, `Debouncer`, `ChangePipeline`, `BackgroundScanner`, `vlie check --watch`, and LSP watched-file handling are live                                         |
-| Owning crates        | `crates/vlie-vfs` (`src/{vfs,reader,validate,types,encoding,exclusion,registry,channel,debouncer,watcher,scanner,pipeline}.rs`), bridged by `vlie-salsa/src/vfs_bridge.rs` and `vlie-workspace/src/{changes,placement,delta}.rs` |
+| Dimension            | Current state                                                                                                                                                                                                                                    |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Implementation state | **Implemented** — `Vfs`, encoding decoder, exclusions, `NativeWatcher`, `Debouncer`, `ChangePipeline`, `BackgroundScanner`, `vlie check --watch`, and LSP watched-file handling are live                                                         |
+| Owning crates        | `crates/vlie-vfs` (`src/{vfs,reader,validate,types,encoding,exclusion,registry,channel,debouncer,watcher,scanner,pipeline}.rs`), bridged by `vlie-salsa/src/vfs_bridge.rs` and `vlie-workspace/src/{changes,placement,delta,interner,attach}.rs` |
 
 ## Scope
 
@@ -425,8 +426,9 @@ excluded files do not leak into Salsa as false diagnostics:
   each field they write. A modification that raises the recorded
   durability rewrites every field at that durability (`REQ-1033`,
   `SPC-0110`). `Delete` empties the content, resets its hash, and clears
-  the undecodable record, reparse base, and persisted reader before
-  removing the `FileId` from the lookup map (`REQ-1097`).
+  the undecodable record, reparse base, persisted reader, and shared
+  artifact handle before removing the `FileId` from the lookup map
+  (`REQ-1097`).
 - **Classification by membership
   (`apply_disk_changes(db, vfs, changes)`)**: Each change is classified
   by whether the file is a member of the workspace, listed in
@@ -699,6 +701,53 @@ and takes no lock.
   and equal size with different mtimes compares content.
 - **Errors**: a root or directory that cannot be read fails the call. A
   file that cannot be read for comparison counts as modified.
+
+### Sibling worktree delta attach
+
+`vlie_workspace::ContentInterner` (`vlie-workspace/src/interner.rs`)
+interns immutable source artifacts across sibling worktrees of one
+repository. The interner is partitioned by `(TenantId, RepoGroupId)` and
+keyed by `(ContentHash, Language)` to one `InternedFile` holding
+`Arc<str>` decoded text and lock-free lazy slots for `Arc<ItemTree>` and
+`Arc<WordFilter>` (`REQ-6223`). The table holds `Weak<InternedFile>`
+values; each loaded session retains one strong reference per distinct
+key in a `SessionRetention` and tracks distinct-session refcounts so
+dropping a session releases entries referenced only by it and
+`ContentInterner::prune` removes dead table slots.
+
+Each `SourceFile` carries an optional `SharedContent` handle checked
+against `(content_hash, language)` on every read.
+`unversioned_item_tree`, `file_top_levels`, `indexed_file_types`,
+`file_word_filter`, and `may_spell` read and populate matching in-memory
+shared slots before consulting the workspace store or parsing. When an
+interned `ItemTree` already matches the target `FileId` and, for Java
+compact source files, the file stem, it is returned without cloning;
+otherwise it is adopted without reparsing. `apply_vfs_changes` clears
+`SourceFile::shared` on deletions and content or language edits so an
+edit in one worktree never reads or mutates another worktree's
+artifacts.
+
+`vlie_workspace::attach_sibling_workspace` and its split off-main-loop
+pair `prepare_sibling_attach` / `apply_prepared_attach`
+(`vlie-workspace/src/attach.rs`) attach a worktree to a warm sibling's
+disk-only `SiblingBase` (which excludes open editor overlays):
+
+- `worktree_delta_detailed` computes added, modified, and deleted paths
+  together with the base and target `lstat` metadata already read for
+  unchanged paths. Target generated-source directories are scanned
+  explicitly so target-only generated files are included even when Git
+  ignores them.
+- Unchanged files whose base modification time still matches the base
+  snapshot and whose target path is not a symbolic link are seeded into
+  the target `Vfs` and `SourceFile` inputs from the interner without
+  reading them from disk, preserving their `FileId` via
+  `Vfs::reserve_ids_up_to` and `Vfs::intern_known_canonical`.
+- When the project model fingerprint, source roots, and source encodings
+  match and no file was added, deleted, or involved in copy
+  deduplication, attach rebases the base scan layout onto the target
+  root and reads only the modified files. Otherwise discovery runs with
+  the unchanged seeds so unchanged files still skip disk reads while
+  delta files are read and interned.
 
 ## Failure paths
 

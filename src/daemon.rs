@@ -209,6 +209,15 @@ pub struct SessionInfo {
     pub files: Option<usize>,
     /// Last measured memo memory in bytes.
     pub memory_bytes: Option<usize>,
+    /// Canonical repository group identifier (hex).
+    #[serde(default)]
+    pub repo_group: Option<String>,
+    /// Interned entries shared across sibling sessions in this repository group.
+    #[serde(default)]
+    pub shared_entries: Option<usize>,
+    /// Delta file count when attached to a warm sibling worktree.
+    #[serde(default)]
+    pub delta_files: Option<usize>,
 }
 
 /// Process inspection snapshot.

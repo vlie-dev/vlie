@@ -30,6 +30,9 @@ impl ArchivedWordFilter {
 
 pub(crate) fn may_spell(db: &dyn Db, file: SourceFile, names: &[smol_str::SmolStr]) -> bool {
     let mut words = names.iter().map(|name| filter_word(name));
+    if let Some(filter) = shared_word_filter(db, file) {
+        return words.any(|word| filter.may_contain(word));
+    }
     vlie_def::persist::with_archived::<WordFilterIndex, _>(db, file, |filter| {
         words.clone().any(|word| filter.may_contain(word))
     })
@@ -37,6 +40,16 @@ pub(crate) fn may_spell(db: &dyn Db, file: SourceFile, names: &[smol_str::SmolSt
         let filter = file_word_filter(db, file);
         words.any(|word| filter.may_contain(word))
     })
+}
+
+fn shared_word_filter(db: &dyn Db, file: SourceFile) -> Option<Arc<WordFilter>> {
+    let hash = file.content_hash(db);
+    let language = file.language(db);
+    file.shared(db)?
+        .matching(hash, language)?
+        .word_filter()?
+        .downcast::<WordFilter>()
+        .ok()
 }
 
 /// The word a filter holds for a Kotlin file that may destructure a value,
@@ -157,10 +170,24 @@ fn positions(word: &str, len: usize) -> impl Iterator<Item = usize> {
 /// convention ([`called_words`]).
 #[salsa::tracked(returns(clone))]
 pub fn file_word_filter(db: &dyn Db, file: SourceFile) -> Arc<WordFilter> {
-    if let Some(filter) = vlie_def::persist::stored::<WordFilterIndex>(db, file) {
+    let hash = file.content_hash(db);
+    let language = file.language(db);
+    let shared = file
+        .shared(db)
+        .and_then(|shared| shared.matching(hash, language).cloned());
+    if let Some(artifacts) = &shared
+        && let Some(filter) = artifacts
+            .word_filter()
+            .and_then(|any| any.downcast::<WordFilter>().ok())
+    {
         return filter;
     }
-    Arc::new(WordFilter::new(words(file.content(db), file.language(db))))
+    let filter = vlie_def::persist::stored::<WordFilterIndex>(db, file)
+        .unwrap_or_else(|| Arc::new(WordFilter::new(words(file.content(db), language))));
+    if let Some(artifacts) = &shared {
+        artifacts.set_word_filter(Arc::clone(&filter) as Arc<dyn std::any::Any + Send + Sync>);
+    }
+    filter
 }
 
 /// Every name `content` spells in `language`, repeats included, without its
@@ -370,6 +397,84 @@ mod tests {
         let stored = vlie_def::persist::stored::<WordFilterIndex>(&warm, a);
         assert_eq!(stored.as_deref(), Some(&*expected));
         assert_eq!(file_word_filter(&warm, a), expected);
+    }
+
+    #[test]
+    fn shared_word_filter_is_reused_across_databases_and_invalidated_on_edit() {
+        use std::any::Any;
+        use std::sync::OnceLock;
+
+        use salsa::Setter as _;
+        use vlie_common::{ContentHash, FileId};
+        use vlie_salsa::{Language, SharedArtifacts, SharedContent, SourceFile, VlieDatabase};
+
+        #[derive(Default)]
+        struct Slot {
+            word_filter: OnceLock<Arc<dyn Any + Send + Sync>>,
+        }
+        impl SharedArtifacts for Slot {
+            fn item_tree(&self) -> Option<Arc<dyn Any + Send + Sync>> {
+                None
+            }
+            fn set_item_tree(&self, _tree: Arc<dyn Any + Send + Sync>) {}
+            fn word_filter(&self) -> Option<Arc<dyn Any + Send + Sync>> {
+                self.word_filter.get().map(Arc::clone)
+            }
+            fn set_word_filter(&self, filter: Arc<dyn Any + Send + Sync>) {
+                drop(self.word_filter.set(filter));
+            }
+        }
+
+        let text: Arc<str> = Arc::from("class Alpha { void targetMethod() {} }");
+        let hash = ContentHash::of(&text);
+        let slot: Arc<dyn SharedArtifacts> = Arc::new(Slot::default());
+        let shared = SharedContent {
+            content_hash: hash,
+            language: Language::Java,
+            artifacts: Arc::clone(&slot),
+        };
+
+        let mut db_a = VlieDatabase::new();
+        let file_a = SourceFile::builder(
+            FileId::new(0),
+            Arc::clone(&text),
+            hash,
+            Language::Java,
+            smol_str::SmolStr::new("Alpha.java"),
+        )
+        .shared(Some(shared.clone()))
+        .new(&db_a);
+        db_a.insert_file(FileId::new(0), file_a);
+
+        let filter_a = file_word_filter(&db_a, file_a);
+        assert!(filter_a.may_contain("targetMethod"));
+
+        let mut db_b = VlieDatabase::new();
+        let file_b = SourceFile::builder(
+            FileId::new(1),
+            Arc::clone(&text),
+            hash,
+            Language::Java,
+            smol_str::SmolStr::new("Alpha.java"),
+        )
+        .shared(Some(shared))
+        .new(&db_b);
+        db_b.insert_file(FileId::new(1), file_b);
+
+        let filter_b = file_word_filter(&db_b, file_b);
+        assert!(Arc::ptr_eq(&filter_a, &filter_b));
+
+        // Mutating file_b invalidates the shared cache for db_b without affecting db_a.
+        let edited: Arc<str> = Arc::from("class Alpha { void renamedOnly() {} }");
+        file_b.set_content(&mut db_b).to(Arc::clone(&edited));
+        file_b
+            .set_content_hash(&mut db_b)
+            .to(ContentHash::of(&edited));
+        let filter_b2 = file_word_filter(&db_b, file_b);
+        assert!(!Arc::ptr_eq(&filter_a, &filter_b2));
+        assert!(filter_b2.may_contain("renamedOnly"));
+        assert!(!filter_b2.may_contain("targetMethod"));
+        assert!(file_word_filter(&db_a, file_a).may_contain("targetMethod"));
     }
 
     /// A file with many identifiers gets a larger filter, so its false

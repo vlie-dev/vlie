@@ -29,56 +29,57 @@ pub(crate) use layout::place_new_file;
 /// different `sourceCompatibility`/`jvmTarget` values — see
 /// `project/specs/SPC-0180-target-language-versions.md` for how per-module
 /// detection results turn into per-file [`LanguageVersions`] overrides.
-struct ModuleRoots {
+#[derive(Clone)]
+pub(crate) struct ModuleRoots {
     /// Build-tool identity of the module (`:byte-buddy-dep`, a Maven module
     /// path, or a convention-detected module directory), recorded per file as
     /// [`vlie_salsa::ModuleAssignments`] so a check that reasons about a
     /// *compilation* rather than the whole workspace has something to ask.
     /// `None` for the workspace-root catch-all, which is not a real module.
-    id: Option<smol_str::SmolStr>,
-    roots: Vec<ModuleRoot>,
+    pub(crate) id: Option<smol_str::SmolStr>,
+    pub(crate) roots: Vec<ModuleRoot>,
     /// Whether this module lacks a build-resolved classpath.
-    classpath_incomplete: bool,
-    versions: TargetVersions,
+    pub(crate) classpath_incomplete: bool,
+    pub(crate) versions: TargetVersions,
     /// The modules this one is compiled against, when the project model
     /// states every edge (ADR-0387); `None` leaves the module seeing every
     /// module's types.
-    deps: Option<Vec<smol_str::SmolStr>>,
+    pub(crate) deps: Option<Vec<smol_str::SmolStr>>,
     /// The compilations each of this module's compilations compiles against
     /// when the project model states every edge, scoped to each compilation's
     /// own classpath / dependency scopes (never mixing `test` or `archTest`
     /// edges into `main`).
-    compilation_deps: BTreeMap<smol_str::SmolStr, Vec<vlie_salsa::CompilationId>>,
+    pub(crate) compilation_deps: BTreeMap<smol_str::SmolStr, Vec<vlie_salsa::CompilationId>>,
     /// The module's compilations by name (ADR-0437).
-    compilations: BTreeMap<smol_str::SmolStr, vlie_salsa::Compilation>,
+    pub(crate) compilations: BTreeMap<smol_str::SmolStr, vlie_salsa::Compilation>,
     /// The JEP 238 dependency view selected by each compilation.
-    jar_releases: BTreeMap<smol_str::SmolStr, u16>,
+    pub(crate) jar_releases: BTreeMap<smol_str::SmolStr, u16>,
     /// Maven or Gradle compilations with no compiler home in the model.
-    unpinned: BTreeSet<smol_str::SmolStr>,
+    pub(crate) unpinned: BTreeSet<smol_str::SmolStr>,
     /// The equivalent for a build module with no compilation records.
-    unpinned_module: bool,
+    pub(crate) unpinned_module: bool,
     /// The names of the compilations that compile its tests.
-    tests: BTreeSet<smol_str::SmolStr>,
+    pub(crate) tests: BTreeSet<smol_str::SmolStr>,
     /// Where javac's module system places the module's Java sources, when
     /// the project model records a module source path or a patch.
-    java_module: Option<vlie_project::JavaModulePlacement>,
+    pub(crate) java_module: Option<vlie_project::JavaModulePlacement>,
     /// Plugin-declared JPMS module name exposed to dependent sibling modules
     /// when the module's compiled sources contain no `module-info.java`.
-    declared_java_module: Option<smol_str::SmolStr>,
+    pub(crate) declared_java_module: Option<smol_str::SmolStr>,
     /// The javac options the project model's javac arguments state for the
     /// module (ADR-0535), `None` when no model states them.
-    javac: Option<Arc<vlie_salsa::JavacOptions>>,
+    pub(crate) javac: Option<Arc<vlie_salsa::JavacOptions>>,
     /// The javac options of each compilation the project model gives
     /// arguments of its own (ADR-0615).
-    compilation_javac: BTreeMap<smol_str::SmolStr, Arc<vlie_salsa::JavacOptions>>,
+    pub(crate) compilation_javac: BTreeMap<smol_str::SmolStr, Arc<vlie_salsa::JavacOptions>>,
     /// The build file that states the module's options, where a
     /// compilation-level diagnostic of the module is shown (ADR-0545);
     /// `None` for a module no project model states.
-    descriptor: Option<PathBuf>,
+    pub(crate) descriptor: Option<PathBuf>,
     /// The module's source path, the `-sourcepath` of its javac arguments
     /// with each entry resolved against the module's directory, `None` when
     /// the arguments give none (ADR-0570).
-    source_path: Option<Vec<PathBuf>>,
+    pub(crate) source_path: Option<Vec<PathBuf>>,
 }
 
 /// The placement of a file under `root`, a source root of a module the
@@ -104,25 +105,26 @@ fn file_placement(
 }
 
 /// One source root of a module, and the compilation that compiles it.
-struct ModuleRoot {
-    path: PathBuf,
-    generated: bool,
+#[derive(Clone)]
+pub(crate) struct ModuleRoot {
+    pub(crate) path: PathBuf,
+    pub(crate) generated: bool,
     /// The compilation's name within the module, or `None` for the
     /// catch-all, whose files have no compilation.
-    compilation: Option<smol_str::SmolStr>,
+    pub(crate) compilation: Option<smol_str::SmolStr>,
     /// The Java level the compilation targets where the model names one
     /// per compilation, as a test source set compiled at a later release
     /// has, and whether it is a `--release`.
-    java: Option<(vlie_common::JavaVersion, bool)>,
+    pub(crate) java: Option<(vlie_common::JavaVersion, bool)>,
     /// Whether the compilation's own compiler arguments enable preview,
     /// where the model records them per compilation.
-    java_preview: Option<bool>,
+    pub(crate) java_preview: Option<bool>,
     /// The feature version of the toolchain JDK whose javac compiles the
     /// compilation, where the model names one (REQ-9472).
-    java_compiler: Option<vlie_common::JavaVersion>,
+    pub(crate) java_compiler: Option<vlie_common::JavaVersion>,
     /// The files under the root the build's compiler compiles, so the module
     /// doesn't claim the others (REQ-9903).
-    filter: vlie_project::sync::SourceFilter,
+    pub(crate) filter: vlie_project::sync::SourceFilter,
 }
 
 impl ModuleRoot {
@@ -226,6 +228,7 @@ pub fn bootstrap_workspace<D: Db>(
 }
 
 /// One additional compilation view of a physical source file (ADR-0437).
+#[derive(Clone)]
 pub(crate) struct FileView {
     pub(crate) path: PathBuf,
     pub(crate) compilation: vlie_salsa::CompilationId,
@@ -233,33 +236,42 @@ pub(crate) struct FileView {
     pub(crate) placement: Option<vlie_salsa::ModulePlacement>,
 }
 
+/// Pre-interned metadata carried alongside a scanned file during sibling attach.
+pub(crate) struct SeededScanEntry {
+    pub(crate) preferred_id: Option<FileId>,
+    pub(crate) interned: Arc<crate::interner::InternedFile>,
+    pub(crate) known_canonical: bool,
+}
+
 /// What scanning one workspace root read from disk: its modules and every
 /// source file they compile, read, with what each file belongs to. It holds
 /// no database and no VFS, so the language server scans on a background
 /// job and applies the scan on its main loop (ADR-0457).
 pub struct WorkspaceScan {
-    model_fingerprint: u64,
+    pub(crate) model_fingerprint: u64,
     /// The canonical workspace root the scan read.
-    workspace_root: PathBuf,
+    pub(crate) workspace_root: PathBuf,
     /// An existing build descriptor for configuration diagnostics.
-    workspace_descriptor: Option<PathBuf>,
-    modules: Vec<ModuleRoots>,
-    source_roots: Vec<PathBuf>,
+    pub(crate) workspace_descriptor: Option<PathBuf>,
+    pub(crate) modules: Vec<ModuleRoots>,
+    pub(crate) source_roots: Vec<PathBuf>,
     /// Each admitted source file in discovery order, with what reading it
     /// gave.
-    discovered: Vec<(PathBuf, FileLanguage, std::io::Result<vlie_vfs::DiskRead>)>,
+    pub(crate) discovered: Vec<(PathBuf, FileLanguage, std::io::Result<vlie_vfs::DiskRead>)>,
+    /// Optional pre-interned entries keyed by discovered file path.
+    pub(crate) seeded: FxHashMap<PathBuf, SeededScanEntry>,
     pub(crate) views: Vec<FileView>,
     pub(crate) path_versions: BTreeMap<PathBuf, TargetVersions>,
     /// The versions of a file no module overrides, compiled by the detected
     /// JDK's javac.
-    default_versions: TargetVersions,
+    pub(crate) default_versions: TargetVersions,
     pub(crate) path_modules: BTreeMap<PathBuf, smol_str::SmolStr>,
     pub(crate) path_compilations: BTreeMap<PathBuf, vlie_salsa::CompilationId>,
     /// Where the module system places each file of a module compiled with a
     /// module source path or a patch.
     pub(crate) path_placements: BTreeMap<PathBuf, vlie_salsa::ModulePlacement>,
     pub(crate) classpath_incomplete: FxHashSet<PathBuf>,
-    module_dependencies: BTreeMap<smol_str::SmolStr, Vec<smol_str::SmolStr>>,
+    pub(crate) module_dependencies: BTreeMap<smol_str::SmolStr, Vec<smol_str::SmolStr>>,
     /// Whether a synced project model claims the root's modules.
     pub(crate) synced: bool,
     /// The paths a synced module claims as sources.
@@ -267,19 +279,19 @@ pub struct WorkspaceScan {
     /// The roots those paths lie under: each synced module's source roots
     /// and every module's source path entries, which the VFS trusts for a
     /// file that arrives after bootstrap.
-    trusted_roots: Vec<PathBuf>,
+    pub(crate) trusted_roots: Vec<PathBuf>,
     /// Each source root with the encoding its module's `-encoding` names,
     /// which its Java files decode with (ADR-0546).
-    encodings: Vec<(PathBuf, vlie_vfs::SourceEncoding)>,
+    pub(crate) encodings: Vec<(PathBuf, vlie_vfs::SourceEncoding)>,
     /// Each module's source path entries, as logical paths (ADR-0570).
-    source_path_roots: BTreeMap<smol_str::SmolStr, Vec<smol_str::SmolStr>>,
+    pub(crate) source_path_roots: BTreeMap<smol_str::SmolStr, Vec<smol_str::SmolStr>>,
     /// The files on a source path that no compiled root holds.
     pub(crate) source_path_files: FxHashSet<PathBuf>,
     /// What the build's javac reported in the last sync that compiled
     /// (ADR-0592).
-    captured: Option<vlie_project::sync::capture::CapturedModel>,
+    pub(crate) captured: Option<vlie_project::sync::capture::CapturedModel>,
     /// What reading the synced model warned of.
-    model_warning: Option<String>,
+    pub(crate) model_warning: Option<String>,
     pub(crate) layout: SourceLayout,
     /// The kept files a copy that decodes alike was left out for (REQ-7029): a
     /// change to one may bring its copy back.
@@ -415,6 +427,35 @@ pub(crate) fn discover_workspace_with_snapshot(
     reader: &vlie_vfs::DiskReader,
     snapshot: Option<&vlie_vfs::ScanSnapshot>,
 ) -> DiscoveredWorkspace {
+    let known: FxHashMap<PathBuf, crate::layout::SourceFingerprint> = snapshot
+        .into_iter()
+        .flat_map(|snapshot| &snapshot.files)
+        .filter_map(|file| {
+            Some((
+                file.path.clone(),
+                crate::layout::SourceFingerprint::from_known(file)?,
+            ))
+        })
+        .collect();
+    discover_workspace_with_fingerprints(workspace_root, reader, &known, None)
+}
+
+/// Discover a workspace while reusing decoded fingerprints from unchanged
+/// sibling files whose encoding matches the target root's encoding.
+pub(crate) fn discover_workspace_with_seeds(
+    workspace_root: &Path,
+    reader: &vlie_vfs::DiskReader,
+    seeds: &FxHashMap<PathBuf, crate::attach::FileSeed>,
+) -> DiscoveredWorkspace {
+    discover_workspace_with_fingerprints(workspace_root, reader, &FxHashMap::default(), Some(seeds))
+}
+
+fn discover_workspace_with_fingerprints(
+    workspace_root: &Path,
+    reader: &vlie_vfs::DiskReader,
+    known_snapshot: &FxHashMap<PathBuf, crate::layout::SourceFingerprint>,
+    seeds: Option<&FxHashMap<PathBuf, crate::attach::FileSeed>>,
+) -> DiscoveredWorkspace {
     let span = tracing::debug_span!(
         "discover_workspace",
         stage = "workspace_bootstrap",
@@ -422,16 +463,6 @@ pub(crate) fn discover_workspace_with_snapshot(
         file_count = tracing::field::Empty,
     );
     let _entered = span.enter();
-    let known: FxHashMap<_, _> = snapshot
-        .into_iter()
-        .flat_map(|snapshot| &snapshot.files)
-        .filter_map(|file| {
-            Some((
-                file.path.as_path(),
-                crate::layout::SourceFingerprint::from_known(file)?,
-            ))
-        })
-        .collect();
     let mut resolved = resolve_modules(workspace_root);
     let modules = &resolved.modules;
     // A root several compilations share is listed once.
@@ -460,6 +491,23 @@ pub(crate) fn discover_workspace_with_snapshot(
         })
         .filter(|(path, _)| encoded.insert(path.clone()))
         .collect();
+
+    let mut dedup_reader = reader.clone();
+    dedup_reader.set_source_encodings(encodings.iter().cloned());
+    let fingerprint_of = |path: &Path| {
+        if let Some(fp) = known_snapshot.get(path) {
+            return fp.clone();
+        }
+        if let Some(seed) = seeds.and_then(|map| map.get(path))
+            && seed.encoding == dedup_reader.encoding_for(path)
+        {
+            return crate::layout::SourceFingerprint::Loaded {
+                hash: seed.hash,
+                undecodable: seed.undecodable.clone(),
+            };
+        }
+        crate::layout::SourceFingerprint::read(&dedup_reader, path)
+    };
 
     let catch_all_index = modules.len() - 1;
 
@@ -510,8 +558,6 @@ pub(crate) fn discover_workspace_with_snapshot(
     let mut by_content: FxHashMap<u64, CopyKeeper> = FxHashMap::default();
     // Deduplication reads each file as indexing will, through the VFS's
     // reader with each root's encoding (REQ-1008).
-    let mut dedup_reader = reader.clone();
-    dedup_reader.set_source_encodings(encodings.iter().cloned());
     let mut copy_keepers: FxHashSet<PathBuf> = FxHashSet::default();
     let mut candidates = BTreeMap::new();
     let mut unread: Vec<PathBuf> = Vec::new();
@@ -599,11 +645,9 @@ pub(crate) fn discover_workspace_with_snapshot(
                         path_modules.insert(path.clone(), id.clone());
                         trusted.insert(path.clone());
                         source_path_files.insert(path.clone());
-                        candidates.entry(path.clone()).or_insert_with(|| {
-                            known.get(path.as_path()).cloned().unwrap_or_else(|| {
-                                crate::layout::SourceFingerprint::read(&dedup_reader, &path)
-                            })
-                        });
+                        candidates
+                            .entry(path.clone())
+                            .or_insert_with(|| fingerprint_of(&path));
                         discovered.push((path, language));
                     }
                 }
@@ -703,11 +747,9 @@ pub(crate) fn discover_workspace_with_snapshot(
                 // compilation that only shares a test-only edge or exposes the
                 // type to dependents that cannot reach the keeper keeps its
                 // copy.
-                let fingerprint = candidates.entry(path.clone()).or_insert_with(|| {
-                    known.get(path.as_path()).cloned().unwrap_or_else(|| {
-                        crate::layout::SourceFingerprint::read(&dedup_reader, &path)
-                    })
-                });
+                let fingerprint = candidates
+                    .entry(path.clone())
+                    .or_insert_with(|| fingerprint_of(&path));
                 if let Some(keeper) = earlier_copy_owner(
                     fingerprint,
                     &path,
@@ -820,6 +862,7 @@ pub(crate) fn discover_workspace_with_snapshot(
             modules: resolved.modules,
             source_roots,
             discovered: Vec::new(),
+            seeded: FxHashMap::default(),
             views,
             path_versions,
             default_versions,
@@ -934,6 +977,24 @@ pub fn apply_workspace_scan<D: Db>(
     vfs: &mut Vfs,
     scan: WorkspaceScan,
 ) -> BootstrapReport {
+    apply_workspace_scan_with_interner(db, vfs, scan, None).0
+}
+
+/// Intern a scan's files into `vfs` and `db`, optionally sharing source texts
+/// and derived artifacts through `interner_ctx`.
+pub(crate) fn apply_workspace_scan_with_interner<D: Db>(
+    db: &mut D,
+    vfs: &mut Vfs,
+    scan: WorkspaceScan,
+    mut interner_ctx: Option<(
+        &crate::interner::ContentInterner,
+        crate::interner::InternerPartition,
+        &mut crate::interner::SessionRetention,
+    )>,
+) -> (
+    BootstrapReport,
+    FxHashMap<FileId, Arc<crate::interner::InternedFile>>,
+) {
     let span = tracing::debug_span!(
         "apply_workspace_scan",
         stage = "workspace_bootstrap",
@@ -948,6 +1009,7 @@ pub fn apply_workspace_scan<D: Db>(
         modules,
         source_roots,
         discovered,
+        mut seeded,
         views,
         path_versions,
         default_versions,
@@ -974,7 +1036,21 @@ pub fn apply_workspace_scan<D: Db>(
     // scan's files did.
     vfs.set_source_encodings(encodings);
     vfs.set_trusted_roots(trusted_roots);
+    vfs.reserve(discovered.len());
+    if let Some(max_preferred) = seeded
+        .values()
+        .filter_map(|seed| seed.preferred_id)
+        .map(FileId::index)
+        .max()
+    {
+        vfs.reserve_ids_up_to(max_preferred.saturating_add(1));
+    }
     let mut file_ids: Vec<FileId> = Vec::with_capacity(discovered.len());
+    let mut interned_by_id: FxHashMap<FileId, Arc<crate::interner::InternedFile>> =
+        FxHashMap::default();
+    let mut canonical_dirs: FxHashMap<PathBuf, PathBuf> = FxHashMap::default();
+    let mut raw_to_id: FxHashMap<PathBuf, FileId> =
+        FxHashMap::with_capacity_and_hasher(discovered.len(), Default::default());
     for (path, language, read) in discovered {
         vlie_common::cancellation::checkpoint();
         let read = match read {
@@ -991,11 +1067,64 @@ pub fn apply_workspace_scan<D: Db>(
                 continue;
             }
         };
-        let file_id = vfs.intern_file(path, language);
+        let seed_entry = seeded.remove(&path);
+        let (preferred_id, known_canonical, mut entry) = match seed_entry {
+            Some(seed) => (seed.preferred_id, seed.known_canonical, Some(seed.interned)),
+            None => (None, false, None),
+        };
+        let read = match read {
+            vlie_vfs::DiskRead::Loaded {
+                content,
+                hash,
+                mtime,
+                undecodable,
+            } => {
+                let content = if let Some((interner, partition, retention)) = interner_ctx.as_mut()
+                {
+                    let interned = entry.take().unwrap_or_else(|| {
+                        interner.intern(*partition, hash, map_language(language), content)
+                    });
+                    let shared_text = interned.content();
+                    retention.retain(Arc::clone(&interned));
+                    entry = Some(interned);
+                    shared_text
+                } else {
+                    content
+                };
+                vlie_vfs::DiskRead::Loaded {
+                    content,
+                    hash,
+                    mtime,
+                    undecodable,
+                }
+            }
+            vlie_vfs::DiskRead::TooLarge => continue,
+        };
+        let file_id = if known_canonical
+            && let (Some(parent), Some(name)) = (path.parent(), path.file_name())
+        {
+            let canonical_parent = canonical_dirs
+                .entry(parent.to_path_buf())
+                .or_insert_with(|| Vfs::canonical_path(parent));
+            vfs.intern_known_canonical(canonical_parent.join(name), language, preferred_id)
+        } else if preferred_id.is_some() {
+            vfs.intern_file_with_id(&path, language, preferred_id)
+        } else {
+            vfs.intern_file(&path, language)
+        };
+        raw_to_id.insert(path, file_id);
         vfs.install(file_id, read);
-        intern_into_db(db, vfs, file_id);
+        let shared = entry
+            .as_ref()
+            .map(crate::interner::InternedFile::shared_content);
+        intern_into_db_with_shared(db, vfs, file_id, shared);
+        if let Some(entry) = entry {
+            interned_by_id.insert(file_id, entry);
+        }
         file_ids.push(file_id);
     }
+    let resolve_id =
+        |vfs: &Vfs, path: &Path| raw_to_id.get(path).copied().or_else(|| vfs.lookup(path));
 
     // ADR-0437: one view of a shared file for each further compilation that
     // compiles it, so every query keyed by the view answers for that
@@ -1006,14 +1135,15 @@ pub fn apply_workspace_scan<D: Db>(
     let mut view_placements: Vec<(FileId, Option<vlie_salsa::ModulePlacement>)> = Vec::new();
     for file_view in views {
         vlie_common::cancellation::checkpoint();
-        let Some(file) = vfs
-            .lookup(&file_view.path)
-            .filter(|file| interned.contains(file))
+        let Some(file) = resolve_id(vfs, &file_view.path).filter(|file| interned.contains(file))
         else {
             continue;
         };
         let view = vfs.add_view(file);
-        if intern_into_db(db, vfs, view) {
+        let shared = interned_by_id
+            .get(&file)
+            .map(crate::interner::InternedFile::shared_content);
+        if intern_into_db_with_shared(db, vfs, view, shared) {
             file_ids.push(view);
             view_compilations.push((view, file_view.compilation));
             view_versions.push((view, file_view.versions));
@@ -1021,25 +1151,11 @@ pub fn apply_workspace_scan<D: Db>(
         }
     }
 
-    let existing = db
-        .workspace()
-        .map(|w| w.files(db).to_vec())
-        .unwrap_or_default();
-    // Deduplicate keeping first-seen order: when two files declare the same
-    // type, the earlier one wins, so the order must not change between runs.
-    let mut listed = FxHashSet::default();
-    let all_files: Arc<[FileId]> = existing
-        .into_iter()
-        .chain(file_ids.iter().copied())
-        .filter(|&id| listed.insert(id))
-        .collect();
     let mut keepers: BTreeSet<FileId> = db
         .workspace()
         .map(|w| w.copy_keepers(db).clone())
         .unwrap_or_default();
-    keepers.extend(copy_keepers.iter().filter_map(|path| vfs.lookup(path)));
-    let workspace = Workspace::builder(all_files).copy_keepers(keepers).new(db);
-    db.set_workspace(workspace);
+    keepers.extend(copy_keepers.iter().filter_map(|path| resolve_id(vfs, path)));
 
     let mut overrides: BTreeMap<FileId, TargetVersions> = db
         .language_versions()
@@ -1061,48 +1177,198 @@ pub fn apply_workspace_scan<D: Db>(
             }
         }
     }
-    let language_versions = LanguageVersions::new(db, overrides, default_versions);
-    db.set_language_versions(language_versions);
 
-    // Which module each file belongs to — the grouping a *compilation* is, as
-    // opposed to the whole workspace. A check that asks "is this the same
-    // compilation?" (J05001 duplicate class, K14036 sealed inheritance) can
-    // only answer it from here; before this, the input existed but production
-    // never filled it, so two Maven modules that each carry a copy of the same
-    // test utility read as one illegal double declaration.
-    // Resolve each walked path *through the VFS* rather than comparing it to
-    // `vfs.file_path`: `intern_file` stores the canonicalized path, while
-    // `path_modules` is keyed by the raw path the walk produced. Matching the
-    // two directly silently produced an empty map on every real workspace —
-    // and an empty map means every consumer sees "unknown module", which they
-    // are all required to treat as "never fires". J05001 (duplicate class) and
-    // K14036 (sealed inheritance), the checks this input exists for, were
-    // therefore inert in production.
-    // Merged into the existing map, as the version overrides above are, so a
-    // second workspace root adds its modules instead of dropping the first's.
     let mut assignments: BTreeMap<FileId, smol_str::SmolStr> = db
         .module_assignments()
         .map(|ma| ma.by_file(db).clone())
         .unwrap_or_default();
     for (path, id) in &path_modules {
-        if let Some(file_id) = vfs.lookup(path) {
+        if let Some(file_id) = resolve_id(vfs, path) {
             assignments.insert(file_id, id.clone());
         }
     }
     for (view, compilation) in &view_compilations {
         assignments.insert(*view, compilation.module.clone());
     }
+
+    let mut by_file: BTreeMap<FileId, vlie_salsa::CompilationId> = db
+        .file_compilations()
+        .map(|fc| fc.by_file(db).clone())
+        .unwrap_or_default();
+    for (path, id) in &path_compilations {
+        if let Some(file_id) = resolve_id(vfs, path) {
+            by_file.insert(file_id, id.clone());
+        }
+    }
+    by_file.extend(view_compilations);
+
+    let scanned: FxHashSet<FileId> = file_ids.iter().copied().collect();
+    let mut incomplete: BTreeSet<FileId> = db
+        .classpath_completeness()
+        .map(|cc| cc.incomplete(db).clone())
+        .unwrap_or_default();
+    incomplete.retain(|id| !scanned.contains(id));
+    for &file_id in &file_ids {
+        let canonical = vfs.file_path(file_id);
+        if classpath_incomplete.contains(canonical) {
+            incomplete.insert(file_id);
+        }
+    }
+
+    let mut unbuilt: BTreeSet<FileId> = db
+        .default_build()
+        .map(|build| build.unbuilt(db).clone())
+        .unwrap_or_default();
+    unbuilt.retain(|id| !scanned.contains(id));
+    if synced {
+        unbuilt.extend(
+            file_ids
+                .iter()
+                .copied()
+                .filter(|&id| !trusted.contains(vfs.file_path(id))),
+        );
+    }
+
+    let mut placements: BTreeMap<FileId, vlie_salsa::ModulePlacement> = db
+        .module_placements()
+        .map(|p| p.by_file(db).clone())
+        .unwrap_or_default();
+    for (path, placement) in path_placements {
+        if let Some(file_id) = resolve_id(vfs, &path) {
+            placements.insert(file_id, placement);
+        }
+    }
+    for (view, placement) in view_placements {
+        match placement {
+            Some(p) => {
+                placements.insert(view, p);
+            }
+            None => {
+                placements.remove(&view);
+            }
+        }
+    }
+
+    let mut on_source_path: BTreeSet<FileId> = db
+        .source_paths()
+        .map(|p| p.files(db).clone())
+        .unwrap_or_default();
+    on_source_path.retain(|id| !scanned.contains(id));
+    on_source_path.extend(
+        source_path_files
+            .iter()
+            .filter_map(|path| resolve_id(vfs, path))
+            .filter(|id| scanned.contains(id)),
+    );
+
+    install_workspace_inputs(
+        db,
+        vfs,
+        WorkspaceInputs {
+            workspace_root: &workspace_root,
+            workspace_descriptor,
+            modules: &modules,
+            file_ids: &file_ids,
+            keepers,
+            overrides,
+            default_versions,
+            assignments,
+            module_dependencies,
+            by_file,
+            incomplete,
+            unbuilt,
+            placements,
+            source_path_roots,
+            on_source_path,
+            captured,
+        },
+    );
+
+    span.record("file_count", file_ids.len());
+    (
+        BootstrapReport {
+            model_fingerprint,
+            source_roots,
+            files_indexed: file_ids,
+            model_warning,
+            layout,
+        },
+        interned_by_id,
+    )
+}
+
+/// Workspace-level Salsa inputs installed by both full scans and fast sibling
+/// attaches so both paths maintain one single source of truth.
+pub(crate) struct WorkspaceInputs<'a> {
+    pub(crate) workspace_root: &'a Path,
+    pub(crate) workspace_descriptor: Option<PathBuf>,
+    pub(crate) modules: &'a [ModuleRoots],
+    pub(crate) file_ids: &'a [FileId],
+    pub(crate) keepers: BTreeSet<FileId>,
+    pub(crate) overrides: BTreeMap<FileId, TargetVersions>,
+    pub(crate) default_versions: TargetVersions,
+    pub(crate) assignments: BTreeMap<FileId, smol_str::SmolStr>,
+    pub(crate) module_dependencies: BTreeMap<smol_str::SmolStr, Vec<smol_str::SmolStr>>,
+    pub(crate) by_file: BTreeMap<FileId, vlie_salsa::CompilationId>,
+    pub(crate) incomplete: BTreeSet<FileId>,
+    pub(crate) unbuilt: BTreeSet<FileId>,
+    pub(crate) placements: BTreeMap<FileId, vlie_salsa::ModulePlacement>,
+    pub(crate) source_path_roots: BTreeMap<smol_str::SmolStr, Vec<smol_str::SmolStr>>,
+    pub(crate) on_source_path: BTreeSet<FileId>,
+    pub(crate) captured: Option<vlie_project::sync::capture::CapturedModel>,
+}
+
+pub(crate) fn install_workspace_inputs<D: Db>(db: &mut D, vfs: &Vfs, inputs: WorkspaceInputs<'_>) {
+    let WorkspaceInputs {
+        workspace_root,
+        workspace_descriptor,
+        modules,
+        file_ids,
+        keepers,
+        overrides,
+        default_versions,
+        assignments,
+        module_dependencies,
+        by_file,
+        incomplete,
+        unbuilt,
+        placements,
+        source_path_roots,
+        on_source_path,
+        captured,
+    } = inputs;
+
+    let existing = db
+        .workspace()
+        .map(|w| w.files(db).to_vec())
+        .unwrap_or_default();
+    let all_files: Arc<[FileId]> = if existing.is_empty() {
+        Arc::from(file_ids)
+    } else {
+        // Deduplicate keeping first-seen order: when two files declare the same
+        // type, the earlier one wins, so the order must not change between runs.
+        let mut listed = FxHashSet::default();
+        existing
+            .into_iter()
+            .chain(file_ids.iter().copied())
+            .filter(|&id| listed.insert(id))
+            .collect()
+    };
+    let workspace = Workspace::builder(all_files).copy_keepers(keepers).new(db);
+    db.set_workspace(workspace);
+
+    let language_versions = LanguageVersions::new(db, overrides, default_versions);
+    db.set_language_versions(language_versions);
+
     let mut declared_modules: BTreeMap<smol_str::SmolStr, smol_str::SmolStr> = db
         .module_assignments()
         .map(|ma| ma.declared_modules(db).clone())
         .unwrap_or_default();
-    for module in &modules {
+    for module in modules {
         if let (Some(id), Some(name)) = (&module.id, &module.declared_java_module) {
             declared_modules.insert(id.clone(), name.clone());
         }
     }
-    // Merged as the files are: another root's modules keep their edges, and
-    // this scan's modules take the edges it states.
     let mut dependencies: BTreeMap<smol_str::SmolStr, Vec<smol_str::SmolStr>> = db
         .module_assignments()
         .map(|ma| ma.dependencies(db).clone())
@@ -1127,7 +1393,7 @@ pub fn apply_workspace_scan<D: Db>(
         .module_assignments()
         .map(|ma| ma.workspace_roots(db).clone())
         .unwrap_or_default();
-    workspace_roots.insert(vlie_common::logical_path(&workspace_root));
+    workspace_roots.insert(vlie_common::logical_path(workspace_root));
     let module_assignments = vlie_salsa::ModuleAssignments::new(db, assignments, dependencies);
     module_assignments
         .set_workspace_roots(db)
@@ -1142,27 +1408,16 @@ pub fn apply_workspace_scan<D: Db>(
     }
     db.set_module_assignments(module_assignments);
 
-    // ADR-0437: the compilation each file belongs to, merged into the
-    // existing input as the module assignments are.
-    let (mut by_file, mut compilations, mut tests, mut jar_releases) = db
+    let (mut compilations, mut tests, mut jar_releases) = db
         .file_compilations()
         .map(|fc| {
             (
-                fc.by_file(db).clone(),
                 fc.compilations(db).clone(),
                 fc.tests(db).clone(),
                 fc.jar_releases(db).clone(),
             )
         })
         .unwrap_or_default();
-    for (path, id) in &path_compilations {
-        if let Some(file_id) = vfs.lookup(path) {
-            by_file.insert(file_id, id.clone());
-        }
-    }
-    by_file.extend(view_compilations);
-    // ADR-0535: each build module's javac options, merged into the existing
-    // input as the module assignments are.
     let (
         mut options,
         mut compilation_options,
@@ -1181,9 +1436,9 @@ pub fn apply_workspace_scan<D: Db>(
             )
         })
         .unwrap_or_default();
-    let root_id = vlie_common::logical_path(&workspace_root);
+    let root_id = vlie_common::logical_path(workspace_root);
     descriptors.remove(&root_id);
-    for module in &modules {
+    for module in modules {
         if let (Some(id), Some(javac)) = (&module.id, &module.javac) {
             options.insert(id.clone(), Arc::clone(javac));
         }
@@ -1250,104 +1505,24 @@ pub fn apply_workspace_scan<D: Db>(
         .new(db);
     db.set_file_compilations(file_compilations);
 
-    // Merged into the existing inputs below as the module assignments are,
-    // with this scan's own files decided again: a re-index after a sync that
-    // newly claims a file no longer counts it catch-all only or unbuilt.
-    let scanned: FxHashSet<FileId> = file_ids.iter().copied().collect();
-    let mut incomplete: BTreeSet<FileId> = db
-        .classpath_completeness()
-        .map(|cc| cc.incomplete(db).clone())
-        .unwrap_or_default();
-    incomplete.retain(|id| !scanned.contains(id));
-    for &file_id in &file_ids {
-        let canonical = vfs.file_path(file_id);
-        if classpath_incomplete.contains(canonical) {
-            incomplete.insert(file_id);
-        }
-    }
     let classpath_completeness = ClasspathCompleteness::new(db, incomplete);
     db.set_classpath_completeness(classpath_completeness);
-    // REQ-9760: with a synced model, a file no synced module claims is
-    // outside the default build, as one a convention module or the catch-all
-    // found under a module only an inactive profile lists. Merged into the
-    // existing input, so a second root keeps the first's unbuilt files, and
-    // this scan's files are decided again, so a file a new sync claims is
-    // built.
-    let mut unbuilt: BTreeSet<FileId> = db
-        .default_build()
-        .map(|build| build.unbuilt(db).clone())
-        .unwrap_or_default();
-    unbuilt.retain(|id| !scanned.contains(id));
-    if synced {
-        unbuilt.extend(
-            file_ids
-                .iter()
-                .copied()
-                .filter(|&id| !trusted.contains(vfs.file_path(id))),
-        );
-    }
+
     let default_build = vlie_salsa::DefaultBuild::new(db, unbuilt);
     db.set_default_build(default_build);
 
-    // Where the module system places each file of a module the project
-    // model compiles with a module source path or a patch, merged into the
-    // existing input as the module assignments are.
-    let mut placements: BTreeMap<FileId, vlie_salsa::ModulePlacement> = db
-        .module_placements()
-        .map(|p| p.by_file(db).clone())
-        .unwrap_or_default();
-    for (path, placement) in path_placements {
-        if let Some(file_id) = vfs.lookup(&path) {
-            placements.insert(file_id, placement);
-        }
-    }
-    for (view, placement) in view_placements {
-        match placement {
-            Some(p) => {
-                placements.insert(view, p);
-            }
-            None => {
-                placements.remove(&view);
-            }
-        }
-    }
     let module_placements = vlie_salsa::ModulePlacements::new(db, placements);
     db.set_module_placements(module_placements);
 
-    // ADR-0570: each module's source path and the files read from it alone,
-    // merged into the existing input as the placements are, with this
-    // scan's own files decided again.
-    let (mut by_module, default_entries, mut on_source_path) = db
+    let (mut by_module, default_entries) = db
         .source_paths()
-        .map(|p| {
-            (
-                p.by_module(db).clone(),
-                p.default(db).clone(),
-                p.files(db).clone(),
-            )
-        })
+        .map(|p| (p.by_module(db).clone(), p.default(db).clone()))
         .unwrap_or_default();
     by_module.extend(source_path_roots);
-    on_source_path.retain(|id| !scanned.contains(id));
-    on_source_path.extend(
-        source_path_files
-            .iter()
-            .filter_map(|path| vfs.lookup(path))
-            .filter(|id| scanned.contains(id)),
-    );
     let source_paths = vlie_salsa::SourcePaths::new(db, by_module, default_entries, on_source_path);
     db.set_source_paths(source_paths);
 
     db.set_availability(vlie_salsa::AvailabilityLevel::FullyParsed);
-
-    span.record("file_count", file_ids.len());
-    BootstrapReport {
-        model_fingerprint,
-        source_roots,
-        files_indexed: file_ids,
-        model_warning,
-        layout,
-    }
 }
 
 /// Detect the JDK and Kotlin stdlib, and load project dependency JARs, then
@@ -1627,7 +1802,7 @@ fn parse_javac(args: &[String], module_dir: &Path) -> vlie_salsa::JavacOptions {
 
 /// The fingerprinted archives every processor path of `options` names, each
 /// once, leaving out an entry that doesn't exist.
-fn processor_archives<'a>(
+pub(crate) fn processor_archives<'a>(
     options: impl IntoIterator<Item = &'a Arc<vlie_salsa::JavacOptions>>,
 ) -> Arc<[vlie_salsa::JarEntry]> {
     let mut seen = FxHashSet::default();
@@ -1804,7 +1979,7 @@ fn detected_feature() -> Option<u32> {
 
 /// The JDK whose javac compiles a file no toolchain claims: the detected
 /// one, or the reference javac's release where none is found (REQ-9472).
-fn detected_compiler() -> vlie_common::JavaVersion {
+pub(crate) fn detected_compiler() -> vlie_common::JavaVersion {
     detected_feature()
         .and_then(|feature| u8::try_from(feature).ok())
         .map_or(vlie_common::JavaVersion::LATEST, vlie_common::JavaVersion)
@@ -1879,21 +2054,44 @@ fn jar_release(
 /// VFS already holds: a scanned file's, installed from its read, or a
 /// view's, which shares its file's. Nothing here reads the disk, so the
 /// language server applies a scan on its main loop without blocking on I/O.
-fn intern_into_db<D: Db>(db: &mut D, vfs: &mut Vfs, file_id: FileId) -> bool {
+pub(crate) fn intern_into_db_with_shared<D: Db>(
+    db: &mut D,
+    vfs: &mut Vfs,
+    file_id: FileId,
+    shared: Option<vlie_salsa::SharedContent>,
+) -> bool {
     let content = vfs.content(file_id);
     let language = map_language(vfs.language(file_id));
     let path = vlie_common::logical_path(vfs.file_path(file_id));
     // A saved file's text is held at MEDIUM, and an editor's text, which a
     // document opened while the workspace was read has, at LOW (REQ-1033).
-    let durability = if vfs.has_overlay(file_id) {
+    let has_overlay = vfs.has_overlay(file_id);
+    let durability = if has_overlay {
         salsa::Durability::LOW
     } else {
         salsa::Durability::MEDIUM
     };
+    let undecodable = vfs.undecodable(file_id);
+    let shared = (!has_overlay).then_some(shared).flatten();
+    if db.lookup_file(file_id).is_none() {
+        let hash = vfs.content_hash(file_id);
+        let hash = if hash.is_unknown() {
+            ContentHash::of(&content)
+        } else {
+            hash
+        };
+        let sf = vlie_salsa::SourceFile::builder(file_id, content, hash, language, path)
+            .undecodable(undecodable)
+            .shared(shared)
+            .durability(durability)
+            .new(db);
+        db.insert_file(file_id, sf);
+        db.set_file_durability(file_id, durability);
+        return true;
+    }
     // `apply_vfs_changes` updates the input a file already has, so an open
     // document or a folder that several roots reach keeps one `SourceFile`
     // (REQ-1032).
-    let undecodable = vfs.undecodable(file_id);
     apply_vfs_changes(
         db,
         &[
@@ -1901,6 +2099,11 @@ fn intern_into_db<D: Db>(db: &mut D, vfs: &mut Vfs, file_id: FileId) -> bool {
                 .decoded_from_disk(undecodable),
         ],
     );
+    if let (Some(shared), Some(sf)) = (shared, db.lookup_file(file_id)) {
+        sf.set_shared(db)
+            .with_durability(durability)
+            .to(Some(shared));
+    }
     true
 }
 
@@ -2840,16 +3043,16 @@ fn resolve_convention_modules(
 /// `target/`/`build/` exclusion heuristic `walk_source_files`'s caller
 /// applies to everything else. See `bootstrap_workspace`'s use of
 /// `synced_root_count`.
-struct ResolvedModules {
-    model_fingerprint: u64,
-    modules: Vec<ModuleRoots>,
-    synced_root_count: usize,
-    workspace_descriptor: Option<PathBuf>,
+pub(crate) struct ResolvedModules {
+    pub(crate) model_fingerprint: u64,
+    pub(crate) modules: Vec<ModuleRoots>,
+    pub(crate) synced_root_count: usize,
+    pub(crate) workspace_descriptor: Option<PathBuf>,
     /// What reading the synced model warned of.
-    model_warning: Option<String>,
+    pub(crate) model_warning: Option<String>,
 }
 
-fn resolve_modules(workspace_root: &Path) -> ResolvedModules {
+pub(crate) fn resolve_modules(workspace_root: &Path) -> ResolvedModules {
     let SyncedModel { config, warning } = synced_model(workspace_root);
     let unsynced = config.is_none();
     let workspace_descriptor = config.as_ref().map_or_else(

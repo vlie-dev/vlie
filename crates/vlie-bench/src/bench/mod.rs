@@ -15,6 +15,7 @@
 //! differs between two worktrees, and `flow` times each flow
 //! pass on every function body.
 
+mod attach;
 mod budgets;
 mod check;
 mod compare;
@@ -44,6 +45,9 @@ pub(crate) struct BenchArgs {
 
 #[derive(Subcommand)]
 enum BenchCommand {
+    /// Measure attaching a sibling worktree of a warm 10,000-file repository
+    /// with 10 modified files against the 200 ms budget and RSS growth.
+    Attach(attach::AttachArgs),
     /// Time whole `vlie check` runs on the probe set, with the memory split.
     Check(check::CheckArgs),
     /// Compare warm daemon and cold process latency on the five probe projects.
@@ -81,6 +85,7 @@ enum BenchCommand {
 
 pub(crate) fn run(args: BenchArgs) -> Result<()> {
     match args.command {
+        BenchCommand::Attach(args) => attach::run(args),
         BenchCommand::Check(args) => check::run(&args),
         BenchCommand::Daemon(args) => daemon::run(&args),
         BenchCommand::Delta(args) => delta::run(args),
