@@ -1304,16 +1304,16 @@ sharing one generic implementation in `src/agent_setup/agents.rs`:
   `.exe`/`.cmd`/`.bat` suffixes on Windows.
 - **Entry shapes and patching:** `McpServerSpec` renders through
   `EntryShape::{Standard, TypedLocal, TypedStdio, CommandArrayLocal, GooseExtension, ContinueServer}`
-  so each agent receives its expected schema (`command` + `args` +
-  optional `env`, typed `local`/`stdio`, combined command array with
-  `environment`, `cmd` + `args` + `enabled`
-  - `envs`, or named Continue YAML sequence entry). `patch_mcp`,
-    `unpatch_mcp`, `read_mcp_doc`, `patch_mcp_doc`, and
-    `unpatch_mcp_doc` delegate to `vlie::agent_setup::patch` through
-    `PatchStrategy::{KeySegments, YamlNamedSequence}` (supporting
-    literal-dot keys such as `amp.mcpServers`, YAML named sequences, and
-    required metadata defaults when creating a new standalone Continue
-    project file).
+  so each agent receives its expected schema (`command`, `args`, and
+  optional `env`; typed `local`/`stdio`; combined command array with
+  `environment`; `cmd`, `args`, `enabled`, and `envs`; or named Continue
+  YAML sequence entry). `patch_mcp`, `unpatch_mcp`, `read_mcp_doc`,
+  `patch_mcp_doc`, and `unpatch_mcp_doc` delegate to
+  `vlie::agent_setup::patch` through
+  `PatchStrategy::{KeySegments, YamlNamedSequence}` (supporting
+  literal-dot keys such as `amp.mcpServers`, YAML named sequences, and
+  required metadata defaults when creating a new standalone Continue
+  project file).
 - **Skills directory resolution:**
   `skills_dir(scope, env, project_root)` resolves each agent's user and
   project skills directories; the 12 agents that use the shared
