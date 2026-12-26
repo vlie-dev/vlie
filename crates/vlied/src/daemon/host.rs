@@ -748,9 +748,6 @@ fn teardown_removed_root(
         return false;
     };
     *slot.command_base.lock() = None;
-    *session = slot.fresh_session();
-    *slot.metrics.lock() = SessionMetrics::default();
-    drop(session);
     let mut map = workspaces.lock();
     let removed = if slot.editor().is_none()
         && map
@@ -765,6 +762,12 @@ fn teardown_removed_root(
         false
     };
     drop(map);
+    // Dropping the old session prunes its interner entries. Unpublish the
+    // removed slot first so inspection cannot report teardown as a busy call
+    // after its entries have been reclaimed.
+    *session = slot.fresh_session();
+    *slot.metrics.lock() = SessionMetrics::default();
+    drop(session);
     interner.prune(InternerPartition::new(TenantId::LOCAL, slot.repo_group));
     vlie_common::memory::purge();
     removed || slot.editor().is_some()
@@ -1492,6 +1495,12 @@ mod tests {
         let after = host.interner().partition_stats(partition);
         assert_eq!(after.live_entries, 5);
         assert_eq!(after.shared_entries, 0);
+        assert!(
+            !host
+                .workspaces
+                .lock()
+                .contains_key(&CanonicalRoot(PathBuf::from(&sibling_canonical)))
+        );
         let remaining = host.sessions();
         assert_eq!(remaining.len(), 1);
         assert_ne!(remaining[0].root, sibling_canonical);
@@ -1548,9 +1557,16 @@ mod tests {
 
         // Releasing the lock allows the next pass to tear down and reclaim.
         drop(held);
-        let after = host.sessions();
-        assert!(after.is_empty());
+        let deadline = Instant::now() + std::time::Duration::from_secs(10);
+        while Instant::now() < deadline {
+            host.prune_missing_roots();
+            if host.interner().slot_count(partition) == 0 {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
         assert_eq!(host.interner().slot_count(partition), 0);
+        assert!(host.sessions().is_empty());
     }
 
     #[test]

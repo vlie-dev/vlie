@@ -36,35 +36,26 @@ and Kotlin without compiling the project.
 
 ## Setup
 
-Run commands from the project root.
+Run commands from the project root, except when sharing a daemon across
+worktrees.
 
 **`vlie sync`** reads a Gradle or Maven build into `.vlie/project.json`.
-Run it when `check` or `fmt --organize-imports` needs the build's
-dependencies and source roots. Sources outside a build can be checked
-without a model.
+`check` automatically syncs a trusted build when its model is missing or
+stale. An untrusted build without a model gets an incomplete classpath;
+if its model is stale, `check` exits `2`. `--no-sync` skips automatic
+sync. Run sync if `fmt --organize-imports` needs a model. Sources
+outside a build can be checked without one.
 
-`check` syncs a trusted build when the model is missing or build files
-change. An untrusted build without a model is checked with an incomplete
-classpath; if its model is stale, `check` exits `2`. `--no-sync` skips
-automatic sync.
-
-```sh
-vlie sync
-```
-
-**Trust.** Syncing executes the project's build code; workspace
-extensions, including processors, also require trust. An untrusted
+**Trust.** Builds and workspace extensions require trust. An untrusted
 `sync` exits `2`. **Ask the user before granting trust.** After consent,
-trust and sync with:
+grant trust to each checkout without running a build:
 
 ```sh
-vlie sync --trust
+vlie trust --grant
 ```
 
-Use `vlie trust --grant [DIR]` to grant trust without a build, including
-for projects without build tools. `vlie trust` lists trusted workspaces
-and `vlie trust --revoke [DIR]` revokes trust. Skipped extensions make
-diagnostics about generated members unreliable.
+`vlie trust` lists trusted roots; `vlie trust --revoke [DIR]` revokes
+trust. Skipped extensions make generated-member diagnostics unreliable.
 
 **`vlie init`** creates a commented `.vlie.toml` configuration file. Use
 it only to change a default when no such file exists. `check` and `fmt`
@@ -73,6 +64,14 @@ work without it.
 **`vlie doctor`** reports setup and model health. Read its report even
 when it exits `0`.
 
+## Daemon and worktrees
+
+Inspect with `vlie daemon status`. From one unchanged shell directory
+and environment, use `vlie check --project "<worktree>"` for each
+sibling. Grant trust per root, then let `check` reuse matching models.
+Confirm attachment with `vlie daemon list`. See
+[Worktrees](references/worktrees.md).
+
 ## Diagnostics
 
 ```sh
@@ -80,14 +79,14 @@ vlie check --format compact --limit 20
 vlie check --fix --dry-run
 ```
 
-Bare `check` checks working-tree changes and dependents. Use `--all` for
-the whole workspace or name files or directories for a narrower check.
-Output is bounded by default. Read the omission notice, narrow the
-scope, or increase the limit. Use `--format json` to discover available
-fix IDs. `check --fix` applies safe automatic fixes; preview with
-`--dry-run`. Use `vlie fix` to preview a particular diagnostic or
-file-level action, then apply it after reviewing the diff. See
-[Fixes](references/fixes.md).
+Use `check` for Java and Kotlin compiler errors. Bare `check` checks
+working-tree changes and dependents; use `--all` for the whole project
+or name files or directories for a narrower check. Output is bounded by
+default. Read the omission notice, narrow the scope, or increase the
+limit. Use `--format json` to discover available fix IDs. `check --fix`
+applies safe automatic fixes; preview with `--dry-run`. Use `vlie fix`
+to preview a particular diagnostic or file-level action, then apply it
+after reviewing the diff. See [Fixes](references/fixes.md).
 
 ## Navigation and symbols
 
@@ -105,9 +104,8 @@ vlie refs 'geometry.Circle#perimeter()'
 vlie outline src/main/java/geometry/Circle.java
 ```
 
-Use a qualified declaration target or source position and reuse
-canonical candidate targets when a name is ambiguous. See
-[Navigation](references/navigation.md) for target syntax and examples.
+Use qualified targets or source positions; reuse canonical candidates
+when ambiguous. See [Navigation](references/navigation.md).
 
 `vlie eval` evaluates Starlark and prints JSON; `vlie run` executes a
 packaged script or `.star` file. Explore the script API with `api()`.
