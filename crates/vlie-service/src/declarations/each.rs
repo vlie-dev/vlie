@@ -16,10 +16,11 @@ use vlie_def::{
     TypeAliasItem, TypeRef,
 };
 use vlie_parser::SyntaxNode;
+use vlie_resolve::word_filter::{called_words, filter_word, spelled_name};
+use vlie_resolve::{DeclarationPart, walk_declarations};
 use xxhash_rust::xxh3::Xxh3;
 
-use super::{DEPRECATED_MARKER, DeclarationHash, DeclarationPart, walk_declarations};
-use crate::word_filter::{called_words, filter_word, spelled_name};
+use super::{DEPRECATED_MARKER, DeclarationHash, hashed};
 
 /// The name [`super::declaration_hashes`] gives what belongs to no
 /// declaration, such as an import that only bodies use. No identifier can
@@ -643,7 +644,7 @@ impl Hashing<'_> {
             DeclarationPart::Enter(node) => self.enter(node),
             DeclarationPart::Leave(node) => self.leave(node),
             DeclarationPart::Body | DeclarationPart::Token(_) => {
-                let Some(pieces) = part.hashed() else {
+                let Some(pieces) = hashed(part) else {
                     return;
                 };
                 self.after_deprecated = pieces[0] == DEPRECATED_MARKER;
@@ -720,7 +721,7 @@ impl Hashing<'_> {
         // The main walk visits the same tokens again from here.
         let previous = self.imports.previous;
         let mut add = |part: &DeclarationPart<'_>| {
-            if let Some(pieces) = part.hashed() {
+            if let Some(pieces) = hashed(part) {
                 add_pieces(&mut hash, pieces);
                 if let Some(imports) = self.imports.used_by(part) {
                     hash.update(&imports.to_le_bytes());

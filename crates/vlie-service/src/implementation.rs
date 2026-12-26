@@ -465,8 +465,11 @@ fn overrides<'db>(
     if !instance(sup) {
         return false;
     }
-    if matches!(sub.owner.origin(db), DeclOrigin::Anonymous { .. }) {
-        return anonymous_overrides(db, view, sub, sup);
+    if matches!(
+        sub.owner.origin(db),
+        DeclOrigin::Anonymous { .. } | DeclOrigin::Local { .. }
+    ) {
+        return body_class_overrides(db, view, sub, sup);
     }
     if !instance(sub) {
         return false;
@@ -491,7 +494,7 @@ fn overrides<'db>(
             })
 }
 
-/// Whether the method of an anonymous class `sub` overrides `sup`. Its
+/// Whether the method of a local or anonymous class `sub` overrides `sup`. Its
 /// parameters are read from its syntax, which names their types as written:
 /// each is resolved through its file's imports and compared by erasure, and
 /// one its file's imports don't resolve, such as a member type of the class
@@ -499,7 +502,7 @@ fn overrides<'db>(
 /// class stands for the argument the anonymous class's supertype gives it,
 /// so `compare(String, String)` in `new Comparator<String>() { .. }`
 /// overrides `compare(T, T)` and `compare(Object, Object)` doesn't.
-fn anonymous_overrides<'db>(
+fn body_class_overrides<'db>(
     db: &'db dyn Db,
     view: vlie_def::ClassViewKey<'db>,
     sub: MemberId<'db>,
@@ -511,13 +514,15 @@ fn anonymous_overrides<'db>(
     if method.visibility == Visibility::Private || method.modifiers.contains(Modifiers::STATIC) {
         return false;
     }
-    let DeclOrigin::Anonymous { file, .. } = sub.owner.origin(db) else {
+    let (DeclOrigin::Anonymous { file, .. } | DeclOrigin::Local { file, .. }) =
+        sub.owner.origin(db)
+    else {
         return false;
     };
     let imports = db
         .lookup_file(file)
         .map(|source| vlie_resolve::file_import_map(db, source));
-    let enclosing = crate::hierarchy::anonymous_target(db, sub.owner)
+    let enclosing = crate::hierarchy::body_class_target(db, sub.owner)
         .and_then(|site| {
             let tree = vlie_parser::queries::full_cst(db, db.lookup_file(file)?);
             let root = SyntaxNode::new_root(tree.green().clone());
@@ -783,8 +788,9 @@ mod tests {
                 }]
             );
             assert!(
-                !ran.iter().any(|e| e.contains("workspace_spelled_subtypes")
-                    || e.contains("anonymous_subtypes")),
+                !ran.iter().any(
+                    |e| e.contains("workspace_spelled_subtypes") || e.contains("body_subtypes")
+                ),
                 "{ran:?}"
             );
         }
@@ -809,6 +815,63 @@ mod tests {
         );
         // `size(long)` overloads `size(int)`; it doesn't override it.
         assert!(implementation(db.db(), file, at(text, "size", 0)).is_empty());
+    }
+
+    /// REQ-8608: a property of a local class's primary constructor overrides
+    /// like one in its body, with or without a body.
+    #[test]
+    fn a_local_class_header_property_implements() {
+        for text in [
+            "interface HasX { val x: Int }\nfun f() { class Local(override val x: Int) : HasX }\n",
+            "interface HasX { val x: Int }\n\
+             fun f() { class Local(override val x: Int) : HasX { fun g() = x } }\n",
+        ] {
+            let mut db = vlie_salsa::TestDb::new();
+            let file = db.add_file_lang(text, vlie_salsa::Language::Kotlin).0;
+            db.seal_workspace();
+            let found = starts(&implementation(db.db(), file, at(text, "x", 0)));
+            assert_eq!(found, [at(text, "x", 1)], "{text}");
+        }
+    }
+
+    /// REQ-9850, REQ-8608: a class declared in a method body implements the
+    /// type and its methods.
+    #[test]
+    fn implementations_include_local_classes() {
+        use vlie_salsa::Language::{Java, Kotlin};
+        for (language, text) in [
+            (
+                Java,
+                "interface Shape { void draw(); }\n\
+                 class User { void f() { class Local implements Shape { public void draw() {} } } }",
+            ),
+            (
+                Kotlin,
+                "interface Shape { fun draw() }\n\
+                 fun f() { class Local : Shape { override fun draw() {} } }\n",
+            ),
+        ] {
+            let mut db = vlie_salsa::TestDb::new();
+            let file = db.add_file_lang(text, language).0;
+            db.seal_workspace();
+            let found = starts(&implementation(db.db(), file, at(text, "Shape", 0)));
+            assert_eq!(found, [at(text, "Local", 0)], "{language:?}");
+            let found = starts(&implementation(db.db(), file, at(text, "draw", 0)));
+            assert_eq!(found, [at(text, "draw", 1)], "{language:?}");
+
+            let shape = crate::type_at(db.db(), file, at(text, "Shape", 0)).unwrap();
+            let items: Vec<_> = crate::subtypes(db.db(), shape)
+                .into_iter()
+                .filter_map(|t| crate::type_item(db.db(), t))
+                .collect();
+            assert_eq!(items.len(), 1, "{language:?}");
+            assert_eq!(items[0].name, "Local");
+            assert!(items[0].symbol.is_none());
+            // The item's selection finds the class again, and its supertypes.
+            let local =
+                crate::hierarchy::body_class_at(db.db(), file, at(text, "Local", 0)).unwrap();
+            assert_eq!(crate::supertypes(db.db(), local).last(), Some(&shape));
+        }
     }
 
     /// REQ-8608: an anonymous class implements its supertype and overrides

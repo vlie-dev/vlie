@@ -49,7 +49,7 @@ pub struct Reference {
 /// Whether `file` may spell one of `names`, by its word filter, which never
 /// omits a name the file spells (REQ-7431).
 fn may_spell(db: &dyn Db, file: SourceFile, names: &[SmolStr]) -> bool {
-    crate::word_filter::may_spell(db, file, names)
+    vlie_resolve::word_filter::may_spell(db, file, names)
 }
 
 /// The name that a declaration contributes to references and highlights.

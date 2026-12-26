@@ -224,6 +224,7 @@ graph TD
  INF --> RES
  INF --> STB
  RES --> HIR
+ RES --> STR
  HIR --> DEF
  DEF --> PAR
  DEF --> TYP
@@ -262,9 +263,9 @@ Key structural properties of the workspace graph:
 - `vlie-formatter` depends only on `vlie-parser` and `vlie-common`
   (never `vlie-salsa`) and runs per-file formatting outside Salsa
   (`SPC-0110`, `SPC-0340`).
-- Per-file symbol, word-filter, trigram, declaration-hash, subtype-edge,
-  and usage indexes live in `vlie-service` as Salsa queries backed by
-  `vlie-store` (`SPC-0270`).
+- Per-file symbol, trigram, declaration-hash and usage indexes live in
+  `vlie-service`, and the word-filter and subtype-edge indexes in
+  `vlie-resolve`, as Salsa queries backed by `vlie-store` (`SPC-0270`).
 - `vlie-script` sits above `vlie-service`, `vlie-workspace`, and
   `vlie-analysis`, and below `vlied`. It takes diagnostics for the read
   API from its caller through the `Analysis` trait. Its semantic gate
@@ -317,8 +318,8 @@ declared in `Cargo.toml`. A plain `cargo build` builds `vlie` and
 | `vlie-types`     | Interned `Type<'db>`, `TypeKind`, `Nullability`, `TypeArg`, `PrimitiveType`, `InferTy`, and Java/Kotlin mapped-type conversions                                                                                                                                                                                                         |
 | `vlie-def`       | `ItemTree`, declaration collectors, `DeclProvider`, `type_decl`, `workspace_type_index`, JVM projection, expect/actual index, runtime-neutral extension host adapter                                                                                                                                                                    |
 | `vlie-hir`       | Unified Java/Kotlin HIR (`Expr`, `Pat`, `Stmt`, `Body`, `BodySourceMap`), lowering, `FunctionLoc`, `DefId`, and local scope trees                                                                                                                                                                                                       |
-| `vlie-resolve`   | Name resolution, `file_import_map`, scope lookup, visible names, constant evaluation, sealed hierarchies, and source-path resolution                                                                                                                                                                                                    |
-| `vlie-infer`     | Bidirectional body inference (`infer_body`), constraint solver, overload selection, subtype checker, smart casts, and inference diagnostics                                                                                                                                                                                             |
+| `vlie-resolve`   | Name resolution, `file_import_map`, scope lookup, visible names, constant evaluation, sealed hierarchies, source-path resolution, and the per-file word filter and subtype edges                                                                                                                                                        |
+| `vlie-infer`     | Bidirectional body inference (`infer_body`), constraint solver, overload selection, subtype checker, smart casts, inference diagnostics, and the subtype index (`known_subtypes`)                                                                                                                                                       |
 | `vlie-cfg`       | Control-flow graph builder, worklist dataflow analyses (reachability, definite assignment, field init, exhaustiveness, liveness), flow diagnostics                                                                                                                                                                                      |
 | `vlie-analysis`  | `all_diagnostics`, multi-file parallel `driver` (`diagnostics_for`), semantic and HIR check passes, JPMS `module_graph`, suppressions, classfile checks                                                                                                                                                                                 |
 | `vlie-workspace` | Workspace bootstrap, source-root and classpath scanning, `.vlie.toml` and extension application, script discovery, Git source scopes, and VFS-to-Salsa change application                                                                                                                                                               |
@@ -461,10 +462,11 @@ reads `DiagnosticsConfig` inside configurable check queries
 5. **Service and protocol layers (`vlie-service`, `vlie-lsp`, `vlie`)**:
    `vlie-service` resolves diagnostic severity and merges compilation
    views for CLI and LSP reporting, answers IDE queries, and maintains
-   persisted per-file indexes (`word_filter`, `text_search`,
-   `workspace_symbols`, `declarations`, `subtype_edges`, `usages`).
-   `vlie-lsp` and the `vlie` CLI translate service and driver outputs
-   without holding external locks across Salsa calls (`REQ-1013`).
+   persisted per-file indexes (`text_search`, `workspace_symbols`,
+   `declarations`, `usages`, and `vlie-resolve`'s `word_filter` and
+   `subtype_edges`). `vlie-lsp` and the `vlie` CLI translate service and
+   driver outputs without holding external locks across Salsa calls
+   (`REQ-1013`).
 
 ### Availability levels
 

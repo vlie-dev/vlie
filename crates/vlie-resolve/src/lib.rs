@@ -33,23 +33,37 @@
 //!   resolve.rs    — resolve_name_in_body, resolve_path, is_visible
 //!   receivers.rs  — Kotlin implicit receiver computation + DSL marker check
 //!   convention.rs — ConventionName, the method names constructs call by convention
+//!   declaration_tokens.rs — the tokens of a file's declarations
+//!   subtype_edges.rs — the stored per-file supertype names
+//!   word_filter.rs — the stored per-file identifier Bloom filter
 //!   unresolved_type.rs — the diagnostic for a signature type that names nothing
 //! ```
+//!
+//! # Testing
+//!
+//! | Invariant | Category (REQ-9420) | Requirement | Test |
+//! | :-- | :-- | :-- | :-- |
+//! | Stored subtype edges equal the live ones, and list every declared type. | incremental recomputation | REQ-8305 | `subtype_edges::tests::stored_edges_equal_the_live_ones` |
+//! | Building a file's subtype edges runs no full parse. | incremental recomputation | REQ-1007 | `subtype_edges::tests::the_index_runs_no_full_parse` |
 
 pub mod completion;
 pub mod constant;
 mod convention;
 pub mod counters;
+mod declaration_tokens;
 pub mod import_map;
 pub(crate) mod receivers;
 pub mod resolve;
 pub mod scopes;
 pub mod sealed;
 pub mod source_path;
+pub mod subtype_edges;
 pub mod types;
 mod unresolved_type;
+pub mod word_filter;
 
 pub use convention::{ConventionName, is_component_name, operator_functions, operator_tokens};
+pub use declaration_tokens::{DeclarationPart, for_each_declaration_token, walk_declarations};
 pub use import_map::{
     FileImportMap, declaring_file_name, file_import_map, import_map_with, resolution_diagnostics,
     set_memo_capacity,

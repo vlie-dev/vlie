@@ -374,7 +374,7 @@ pub(crate) fn resolve_in<'db>(
     };
     let source = db.lookup_file(file)?;
     let imports = vlie_resolve::file_import_map(db, source);
-    let enclosing = crate::hierarchy::anonymous_target(db, owner)
+    let enclosing = crate::hierarchy::body_class_target(db, owner)
         .and_then(|target| {
             let root = vlie_parser::queries::full_cst(db, source).cst();
             vlie_parser::positioning::token_at_offset(&root, target.full_range.start())

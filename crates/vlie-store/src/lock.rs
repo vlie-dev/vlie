@@ -149,3 +149,45 @@ impl Drop for WriterLock<'_> {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Far longer than any step of a test takes on a loaded machine.
+    const LONG: Duration = Duration::from_secs(60);
+
+    /// REQ-8634: a writer that releases the lock and wants it again queues
+    /// behind the one already waiting. Two instances lock through their own
+    /// file handles, as two processes do.
+    #[test]
+    fn a_waiting_writer_goes_before_the_one_that_released() {
+        let dir = tempfile::tempdir().unwrap();
+        let (first, second) = (
+            WriteLocks::open(dir.path()).unwrap(),
+            WriteLocks::open(dir.path()).unwrap(),
+        );
+        let turnstile = open(&dir.path().join(TURNSTILE_FILE)).unwrap();
+        let order = Mutex::new(Vec::new());
+        let take = |locks: &WriteLocks, name| {
+            let held = locks.acquire(LONG);
+            assert!(held.is_ok(), "{name} never got the lock");
+            order.lock().push(name);
+        };
+        let held = first.acquire(LONG);
+        assert!(held.is_ok());
+        std::thread::scope(|scope| {
+            scope.spawn(|| take(&second, "waiting"));
+            // The second writer waits once it holds the turnstile.
+            let deadline = Instant::now() + LONG;
+            while turnstile.try_lock().is_ok() {
+                turnstile.unlock().unwrap();
+                assert!(Instant::now() < deadline, "the writer never queued");
+                std::thread::sleep(POLL);
+            }
+            drop(held);
+            take(&first, "released");
+        });
+        assert_eq!(*order.lock(), ["waiting", "released"]);
+    }
+}

@@ -1,27 +1,33 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! A type's direct subtypes in the workspace, named and anonymous.
+//! A type's direct subtypes in the workspace: named ones from item trees,
+//! and anonymous and local classes from bodies.
 
 use std::sync::Arc;
 
 use rustc_hash::FxHashMap;
 use smol_str::SmolStr;
+use vlie_def::ClassViewKey;
 use vlie_hir::Expr;
+use vlie_resolve::subtype_edges::{Subtype, file_type_edges, simple_name};
+use vlie_resolve::word_filter::may_spell;
 use vlie_salsa::{Db, DeclOrigin, FqName, SourceFile, TypeId};
 
-use super::supertypes;
-use crate::subtype_edges::{Subtype, file_type_edges, simple_name};
+use crate::direct_supertypes;
 
 /// The workspace types that name `tid` as a direct supertype, anonymous
-/// classes included (REQ-9850). The subtype edges select the files that
+/// and local classes included (REQ-9850). The subtype edges select the files that
 /// spell `tid`'s name as a supertype, which a warm start reads from the
 /// store, and only their edges are resolved. A library type and the root of
 /// a hierarchy, as `java.lang.Object` is, can also be the supertype of a class
 /// that spells none, so their named subtypes come from every file's resolved
 /// edges.
-pub fn subtypes<'db>(db: &'db dyn Db, tid: TypeId<'db>) -> Vec<TypeId<'db>> {
+pub fn workspace_subtypes<'db>(db: &'db dyn Db, tid: TypeId<'db>) -> Vec<TypeId<'db>> {
     let mut found = Vec::new();
+    if matches!(tid.origin(db), DeclOrigin::Anonymous { .. }) {
+        return found;
+    }
     if let Some(name) = tid.fqn(db).class_path.last()
         && is_spelled(db, tid)
     {
@@ -49,30 +55,19 @@ pub fn subtypes<'db>(db: &'db dyn Db, tid: TypeId<'db>) -> Vec<TypeId<'db>> {
     } else {
         found.extend(workspace_named_subtypes(db).get(&tid).into_iter().flatten());
     }
-    found.extend(anonymous_subtypes(db, tid).iter().copied());
+    found.extend(body_subtypes(db, tid).iter().copied());
     found
 }
 
-/// The anonymous classes that extend or implement `tid`, from the bodies
-/// of the files whose word filter holds its name. The stored edges leave
-/// anonymous classes out, since only a full parse finds them (REQ-1007).
+/// The anonymous and local classes that extend or implement `tid`. The
+/// stored edges leave them out, since only a full parse finds them
+/// (REQ-1007).
 #[salsa::tracked(returns(clone))]
-fn anonymous_subtypes<'db>(db: &'db dyn Db, tid: TypeId<'db>) -> Arc<[TypeId<'db>]> {
-    let Some(name) = tid.fqn(db).class_path.last().cloned() else {
-        return Arc::from([]);
-    };
-    // An object expression can name the supertype through a Kotlin
-    // typealias declared in another file, so a file that spells an alias of
-    // the name is read too.
-    let spelled = workspace_spelled_subtypes(db);
-    let names = spellings_through_aliases(&spelled, name);
+fn body_subtypes<'db>(db: &'db dyn Db, tid: TypeId<'db>) -> Arc<[TypeId<'db>]> {
     let mut found = Vec::new();
-    for &source in &spelled.sources {
-        if !crate::word_filter::may_spell(db, source, &names) {
-            continue;
-        }
+    for &source in body_subtype_files(db, tid).iter() {
         found.extend(
-            file_anonymous_edges(db, source)
+            file_body_edges(db, source)
                 .iter()
                 .filter(|(sup, _)| *sup == tid)
                 .map(|(_, sub)| *sub),
@@ -81,10 +76,33 @@ fn anonymous_subtypes<'db>(db: &'db dyn Db, tid: TypeId<'db>) -> Arc<[TypeId<'db
     found.into()
 }
 
+/// The files whose word filter holds the name of `tid`, whose bodies can
+/// declare a subtype of it. It is a query of its own, so an edit that leaves
+/// the list equal doesn't run its readers again.
+#[salsa::tracked(returns(clone))]
+fn body_subtype_files<'db>(db: &'db dyn Db, tid: TypeId<'db>) -> Arc<[SourceFile]> {
+    let Some(name) = tid.fqn(db).class_path.last().cloned() else {
+        return Arc::from([]);
+    };
+    // A body can name the supertype through a Kotlin typealias declared in
+    // another file, so a file that spells an alias of the name is read too.
+    let spelled = workspace_spelled_subtypes(db);
+    let names = spellings_through_aliases(&spelled, name);
+    spelled
+        .sources
+        .iter()
+        .copied()
+        .filter(|&source| may_spell(db, source, &names))
+        .collect()
+}
+
 /// Whether every subtype of `tid` spells it: a workspace type that isn't an
 /// implicit root.
 fn is_spelled<'db>(db: &'db dyn Db, tid: TypeId<'db>) -> bool {
-    matches!(tid.origin(db), DeclOrigin::Source(_)) && !is_implicit_root(&tid.fqn(db))
+    matches!(
+        tid.origin(db),
+        DeclOrigin::Source(_) | DeclOrigin::Local { .. }
+    ) && !is_implicit_root(&tid.fqn(db))
 }
 
 /// Whether a class that names no such supertype can still extend the class
@@ -179,15 +197,18 @@ pub fn warm_subtypes(db: &dyn Db) {
 /// The `(supertype, subtype)` edges of the named types `file` declares,
 /// nested ones included, from its item tree.
 #[salsa::tracked(returns(clone))]
-fn file_named_edges<'db>(db: &'db dyn Db, file: SourceFile) -> Arc<[(TypeId<'db>, TypeId<'db>)]> {
+pub(super) fn file_named_edges<'db>(
+    db: &'db dyn Db,
+    file: SourceFile,
+) -> Arc<[(TypeId<'db>, TypeId<'db>)]> {
     edges_of(db, file_named_types(db, file))
 }
 
 /// The named types declared by a workspace file, including nested types.
-pub(crate) fn file_named_types<'db>(db: &'db dyn Db, file: SourceFile) -> Vec<TypeId<'db>> {
+pub fn file_named_types<'db>(db: &'db dyn Db, file: SourceFile) -> Vec<TypeId<'db>> {
     let tree = vlie_def::queries::item_tree(db, file);
     let file_id = file.file_id(db);
-    let package = crate::navigation::file_package(db, file);
+    let package = file_package(db, file);
     let mut steps: Vec<_> = tree
         .items
         .iter()
@@ -217,19 +238,17 @@ pub(crate) fn file_named_types<'db>(db: &'db dyn Db, file: SourceFile) -> Vec<Ty
     types
 }
 
-/// The `(supertype, subtype)` edges of the anonymous classes in `file`'s
-/// bodies, Java field initializers included, which lowering every body
-/// finds, a Kotlin property initializer's, accessor's, `init` block's and
-/// default value's included.
+/// The `(supertype, subtype)` edges of the anonymous and local classes in
+/// `file`'s bodies: those of its functions, constructors, property values,
+/// accessors and class initializations at any depth, its Java field
+/// initializers and its annotations' element values.
 #[salsa::tracked(returns(clone))]
-fn file_anonymous_edges<'db>(
-    db: &'db dyn Db,
-    file: SourceFile,
-) -> Arc<[(TypeId<'db>, TypeId<'db>)]> {
+fn file_body_edges<'db>(db: &'db dyn Db, file: SourceFile) -> Arc<[(TypeId<'db>, TypeId<'db>)]> {
+    let mut bodies = vlie_hir::file_functions(db, file);
+    bodies.extend(vlie_hir::file_field_initializers(db, file));
+    bodies.extend(vlie_hir::file_annotation_bodies(db, file));
     let mut types = Vec::new();
-    // Every body: a method's, and a Java field's initializer, which can hold
-    // an anonymous class too.
-    for func in crate::navigation::file_bodies(db, file) {
+    for func in bodies {
         let body = vlie_hir::function_body(db, func);
         for (_, expr) in body.body.exprs.iter() {
             if let Expr::NewAnonymous {
@@ -239,14 +258,34 @@ fn file_anonymous_edges<'db>(
                 types.push(*anonymous_type_id);
             }
         }
+        types.extend(
+            (0u32..)
+                .take(body.body.local_classes.len())
+                .filter_map(|at| vlie_hir::local_class_type_id(db, &body.body, func, at)),
+        );
     }
     edges_of(db, types)
+}
+
+/// The package `file` declares, dotted.
+fn file_package(db: &dyn Db, file: SourceFile) -> SmolStr {
+    let tree = vlie_def::queries::item_tree(db, file);
+    let segments = tree.package.iter().flat_map(|package| package.segments());
+    segments
+        .map(|name| name.as_str())
+        .collect::<Vec<_>>()
+        .join(".")
+        .into()
 }
 
 fn edges_of<'db>(db: &'db dyn Db, types: Vec<TypeId<'db>>) -> Arc<[(TypeId<'db>, TypeId<'db>)]> {
     types
         .into_iter()
-        .flat_map(|sub| supertypes(db, sub).into_iter().map(move |sup| (sup, sub)))
+        .flat_map(|sub| {
+            direct_supertypes(db, ClassViewKey::POOL, sub)
+                .into_iter()
+                .map(move |sup| (sup, sub))
+        })
         .collect()
 }
 
@@ -271,8 +310,23 @@ fn workspace_named_subtypes<'db>(db: &'db dyn Db) -> Arc<FxHashMap<TypeId<'db>, 
     Arc::new(index)
 }
 
-/// [`spellings_through_aliases`] over the workspace's edges.
 #[cfg(test)]
-pub(super) fn spellings_of(db: &dyn Db, name: SmolStr) -> Vec<SmolStr> {
-    spellings_through_aliases(&workspace_spelled_subtypes(db), name)
+mod tests {
+    use vlie_salsa::{Language, TestDb};
+
+    use super::*;
+
+    /// A Kotlin typealias of a name spells it too.
+    #[test]
+    fn a_typealias_spells_its_type() {
+        let mut db = TestDb::new();
+        let text = "package p\ninterface Callback\ntypealias Handler = Callback\n";
+        db.add_file_at("src/p/Decl.kt", text, Language::Kotlin);
+        db.seal_workspace();
+        let spelled = workspace_spelled_subtypes(db.db());
+        assert_eq!(
+            spellings_through_aliases(&spelled, "Callback".into()),
+            ["Callback", "Handler"]
+        );
+    }
 }

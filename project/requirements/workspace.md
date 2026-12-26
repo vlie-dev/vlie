@@ -152,7 +152,7 @@ class into an error.
   crates/vlie-store/src/reclaim/tests.rs,
   crates/vlie-service/src/usages/tests.rs,
   crates/vlie-service/src/portable.rs,
-  crates/vlie-service/src/word_filter.rs,
+  crates/vlie-resolve/src/word_filter.rs,
   crates/vlie-lsp/src/usages/tests/contention.rs,
   crates/vlie-common/src/path.rs,
   crates/vlie-project/src/cache_identity.rs,

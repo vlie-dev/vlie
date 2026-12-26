@@ -242,7 +242,7 @@ impl Seeds {
             return;
         }
         for version in [&before, &after].into_iter().flatten() {
-            if crate::subtype_edges::is_implicit(&version.tree, path) {
+            if vlie_resolve::subtype_edges::is_implicit(&version.tree, path) {
                 self.reason
                     .get_or_insert_with(|| WholeWorkspaceReason::ImplicitFile {
                         path: change.path.clone(),

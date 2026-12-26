@@ -381,7 +381,7 @@ once per session.
 - revised: 2026-12-25
 - verification: behavioural
 - tests: [tests/it/smoke.rs, crates/vlie-def/src/persist/tests.rs,
-  crates/vlie-service/src/subtype_edges.rs,
+  crates/vlie-resolve/src/subtype_edges.rs,
   crates/vlied/tests/it/worktrees.rs]
 
 Analysis results MUST NOT depend on whether a previous session warmed a
@@ -400,7 +400,7 @@ persisted index.
   crates/vlie-service/src/declarations.rs,
   crates/vlie-service/src/dependencies/graph.rs,
   crates/vlie-stubs/src/class_references.rs,
-  crates/vlie-service/src/subtype_edges.rs, tests/it/smoke.rs]
+  crates/vlie-resolve/src/subtype_edges.rs, tests/it/smoke.rs]
 
 When a file changes, a persisted index MUST invalidate every entry that
 depends on it, including entries in other files, such as subtypes of a

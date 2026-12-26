@@ -197,7 +197,8 @@ files, and process the events accumulated during the walk.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/vlie-store/tests/processes.rs]
+- tests: [crates/vlie-store/src/lock.rs,
+  crates/vlie-store/tests/processes.rs]
 
 When an instance cannot acquire the cache lock within 2 seconds, it MUST
 run in cache-read-only mode.

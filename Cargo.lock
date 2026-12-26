@@ -4779,6 +4779,7 @@ dependencies = [
  "salsa",
  "smallvec",
  "smol_str",
+ "tempfile",
  "vlie-common",
  "vlie-def",
  "vlie-hir",
@@ -4927,9 +4928,12 @@ version = "0.0.3-pre-alpha"
 dependencies = [
  "expect-test",
  "la-arena",
+ "parking_lot 0.13.0",
+ "rkyv",
  "rowan",
  "rustc-hash 2.1.4",
  "salsa",
+ "serde",
  "smallvec",
  "smol_str",
  "tempfile",
@@ -4938,8 +4942,10 @@ dependencies = [
  "vlie-hir",
  "vlie-parser",
  "vlie-salsa",
+ "vlie-store",
  "vlie-stubs",
  "vlie-types",
+ "xxhash-rust",
  "zip",
 ]
 

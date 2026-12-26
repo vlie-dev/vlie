@@ -16,7 +16,7 @@ use vlie_def::ClassViewKey;
 use vlie_hir::DefKind;
 use vlie_salsa::{Db, DeclOrigin, SourceFile, TypeId};
 
-use crate::navigation::{def_name, def_target, symbol_at};
+use crate::navigation::{NavTarget, def_name, def_target, symbol_at};
 use crate::symbol::owner_of;
 
 /// The declaration selected in the current database revision.
@@ -397,17 +397,22 @@ fn position_offset(text: &str, line: usize, column: usize) -> Option<TextSize> {
     Some(TextSize::from(u32::try_from(start + offset).ok()?))
 }
 
-fn position_target<'db>(db: &'db dyn Db, decl: Resolved<'db>) -> Option<String> {
-    let target = def_target(db, &decl)?;
-    let file = db.lookup_file(target.file)?;
-    // The supertype name of an anonymous expression resolves to the
-    // supertype. The expression's opening keyword names the anonymous class.
-    let offset = match decl {
+/// The offset at which a position target names `decl`, declared at `target`.
+/// The supertype name of an anonymous expression resolves to the supertype,
+/// so the expression's opening keyword names the anonymous class.
+fn position_start<'db>(db: &'db dyn Db, decl: Resolved<'db>, target: &NavTarget) -> TextSize {
+    match decl {
         DefKind::Type(ty) if matches!(ty.origin(db), DeclOrigin::Anonymous { .. }) => {
             target.full_range.start()
         }
         _ => target.focus_range.start(),
-    };
+    }
+}
+
+fn position_target<'db>(db: &'db dyn Db, decl: Resolved<'db>) -> Option<String> {
+    let target = def_target(db, &decl)?;
+    let file = db.lookup_file(target.file)?;
+    let offset = position_start(db, decl, &target);
     let prefix = file.content(db).get(..usize::from(offset))?;
     let line = prefix.bytes().filter(|&b| b == b'\n').count() + 1;
     let column = prefix.rsplit('\n').next()?.chars().count() + 1;
@@ -547,20 +552,17 @@ pub fn declaration_at_position<'db>(
     offset: TextSize,
 ) -> Option<Resolved<'db>> {
     // Preserve normal references to the supertype and to members inside
-    // the expression. Only its opening keyword selects the anonymous type.
+    // the expression. Only the start of its own name selects a local class,
+    // and only its opening keyword an anonymous one.
     if let Some(symbol) = symbol_at(db, file, offset) {
         return Some(symbol);
     }
     if let Some(ty) = crate::navigation::unnamed_companion_at(db, file, offset) {
         return Some(DefKind::Type(ty));
     }
-    if let Some(ty) = crate::hierarchy::anonymous_at(db, file, offset)
-        && let Some(nav) = crate::hierarchy::anonymous_target(db, ty)
-        && nav.full_range.start() == offset
-    {
-        return Some(DefKind::Type(ty));
-    }
-    None
+    let decl = DefKind::Type(crate::hierarchy::body_class_at(db, file, offset)?);
+    let nav = def_target(db, &decl)?;
+    (position_start(db, decl, &nav) == offset).then_some(decl)
 }
 
 fn matching<'db>(db: &'db dyn Db, input: &str) -> Result<Vec<Resolved<'db>>, TargetError<'db>> {

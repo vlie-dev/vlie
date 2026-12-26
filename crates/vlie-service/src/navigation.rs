@@ -103,8 +103,9 @@ pub(crate) fn destination_in<'db>(
 }
 
 /// Recover the declaration represented by a workspace navigation result.
-/// The focus of an anonymous class names its supertype, so the complete
-/// declaration range also participates in identifying it.
+/// A local class is found at its name. The focus of an anonymous class names
+/// its supertype, so the complete declaration range also participates in
+/// identifying it.
 pub fn declaration_for_target<'db>(db: &'db dyn Db, nav: &NavTarget) -> Option<DefKind<'db>> {
     let file = db.lookup_file(nav.file)?;
     if let Some(symbol) = symbols_at(db, file, nav.focus_range.start())
@@ -113,11 +114,13 @@ pub fn declaration_for_target<'db>(db: &'db dyn Db, nav: &NavTarget) -> Option<D
     {
         return Some(symbol);
     }
-    let companion = unnamed_companion_at(db, file, nav.full_range.start());
-    companion
-        .or_else(|| crate::hierarchy::anonymous_at(db, file, nav.full_range.start()))
-        .map(DefKind::Type)
+    let body_classes = [nav.focus_range.start(), nav.full_range.start()]
         .into_iter()
+        .filter_map(|offset| crate::hierarchy::body_class_at(db, file, offset));
+    unnamed_companion_at(db, file, nav.full_range.start())
+        .into_iter()
+        .chain(body_classes)
+        .map(DefKind::Type)
         .find(|symbol| def_target(db, symbol).as_ref() == Some(nav))
 }
 
@@ -897,7 +900,7 @@ fn anonymous_member_declared_here<'db>(
         return None;
     }
     let owner = crate::hierarchy::anonymous_at(db, file, token.text_range().start())?;
-    let (_, members) = crate::hierarchy::anonymous_members(db, owner)?;
+    let (_, members) = crate::hierarchy::body_class_members(db, owner)?;
     let (index, _) = members
         .into_iter()
         .find(|(_, node)| node.text_range() == declaration.text_range())?;
@@ -1406,7 +1409,7 @@ pub(crate) fn anonymous_member_node(
     db: &dyn Db,
     member: vlie_hir::MemberId<'_>,
 ) -> Option<(FileId, SyntaxNode)> {
-    let (file, members) = crate::hierarchy::anonymous_members(db, member.owner)?;
+    let (file, members) = crate::hierarchy::body_class_members(db, member.owner)?;
     let (_, node) = members
         .into_iter()
         .find(|(index, _)| *index == member.index)?;
@@ -1488,19 +1491,22 @@ pub(crate) fn def_location(db: &dyn Db, kind: &DefKind<'_>) -> Option<vlie_def::
 /// The source declaration of `kind`, or `None` for a library declaration.
 pub(crate) fn def_target(db: &dyn Db, kind: &DefKind<'_>) -> Option<NavTarget> {
     match kind {
-        // An anonymous class has no declaration node of its own: its `new`
-        // expression declares it.
+        // A class declared in a body has no item: its declaration, or an
+        // anonymous class's `new` expression, is read from the body.
         DefKind::Type(tid)
-            if matches!(tid.origin(db), vlie_salsa::DeclOrigin::Anonymous { .. }) =>
+            if matches!(
+                tid.origin(db),
+                vlie_salsa::DeclOrigin::Anonymous { .. } | vlie_salsa::DeclOrigin::Local { .. }
+            ) =>
         {
-            crate::hierarchy::anonymous_target(db, *tid)
+            crate::hierarchy::body_class_target(db, *tid)
         }
         // Nor do its members have an item: each is the child of its class
         // body at the member's index.
         DefKind::Function(member) | DefKind::Property(member)
             if matches!(
                 member.owner.origin(db),
-                vlie_salsa::DeclOrigin::Anonymous { .. }
+                vlie_salsa::DeclOrigin::Anonymous { .. } | vlie_salsa::DeclOrigin::Local { .. }
             ) =>
         {
             let (file, node) = anonymous_member_node(db, *member)?;
