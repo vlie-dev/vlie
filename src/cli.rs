@@ -57,7 +57,7 @@ pub struct Cli {
     #[arg(long, short = 'q', global = true, conflicts_with = "verbose")]
     pub quiet: bool,
 
-    /// Info logs, build output.
+    /// Verbose output.
     #[arg(long, short = 'v', global = true)]
     pub verbose: bool,
 
@@ -447,6 +447,44 @@ pub enum Commands {
         /// removing `.vlie/transactions/<run>/`.
         #[arg(long, hide = true, requires = "apply", conflicts_with_all = ["restore", "discard"])]
         inject_stop: bool,
+    },
+    /// Refactor source.
+    #[command(
+        long_about = "Preview or apply any registered range refactoring by provider identifier or kind.",
+        override_usage = "vlie refactor [OPTIONS] [<KIND>] <RANGE>"
+    )]
+    Refactor {
+        /// List refactorings offered for the range as commands.
+        #[arg(long, conflicts_with_all = ["apply", "options"])]
+        list: bool,
+
+        /// Write the refactoring to disk instead of previewing a diff.
+        #[arg(long)]
+        apply: bool,
+
+        /// Pass a refactoring option as KEY=VALUE; repeat for multiple options.
+        #[arg(
+            long = "option",
+            value_name = "KEY=VALUE",
+            value_parser = parse_refactor_option
+        )]
+        options: Vec<(String, String)>,
+
+        /// Workspace directory (default: enclosing workspace of the target file).
+        #[arg(long, value_name = "DIR")]
+        root: Option<PathBuf>,
+
+        /// Skip automatic sync and the missing-model hint.
+        #[arg(long)]
+        no_sync: bool,
+
+        /// Refactoring kind or provider identifier (or `<RANGE>` with `--list`).
+        #[arg(value_name = "KIND|RANGE")]
+        first: String,
+
+        /// Target range `<path>:<line>:<col>[-<line>:<col>]` (omit with `--list`).
+        #[arg(value_name = "RANGE")]
+        second: Option<String>,
     },
     /// LSP server.
     Lsp {
@@ -865,6 +903,13 @@ fn parse_script_arg(value: &str) -> Result<(String, String), &'static str> {
     }
 }
 
+fn parse_refactor_option(value: &str) -> Result<(String, String), &'static str> {
+    match value.split_once('=') {
+        Some((key, value)) if !key.is_empty() => Ok((key.to_owned(), value.to_owned())),
+        _ => Err("expected KEY=VALUE"),
+    }
+}
+
 /// A parsed command line and the color decision taken for it.
 pub struct Invocation {
     /// The command line.
@@ -986,6 +1031,17 @@ fn validate(cli: &Cli) -> Result<(), &'static str> {
     {
         return Err("daemon supports only --format text or json");
     }
+    if let Some(Commands::Refactor { list, second, .. }) = &cli.command {
+        if *list {
+            if second.is_some() {
+                return Err(
+                    "expected only <RANGE> (<path>:<line>:<col>[-<line>:<col>]) with '--list'",
+                );
+            }
+        } else if second.is_none() {
+            return Err("expected <KIND> and <RANGE> (<path>:<line>:<col>[-<line>:<col>])");
+        }
+    }
     Ok(())
 }
 
@@ -1082,5 +1138,70 @@ mod tests {
             let cli = Cli::try_parse_from(argv).expect("single flag parses");
             assert!(validate(&cli).is_ok(), "{argv:?}");
         }
+    }
+
+    #[test]
+    fn refactor_parses_kind_range_list_and_options() {
+        let cli = Cli::try_parse_from([
+            "vlie",
+            "refactor",
+            "extract-local-variable",
+            "Foo.java:4:10-4:15",
+            "--apply",
+            "--option",
+            "name=sum",
+            "--option",
+            "declare_final=false",
+        ])
+        .expect("refactor parses");
+        assert!(validate(&cli).is_ok());
+        assert!(matches!(
+            cli.command,
+            Some(Commands::Refactor {
+                list: false,
+                apply: true,
+                ref options,
+                ref first,
+                ref second,
+                ..
+            }) if options.len() == 2
+                && options[0] == ("name".to_owned(), "sum".to_owned())
+                && first == "extract-local-variable"
+                && second.as_deref() == Some("Foo.java:4:10-4:15")
+        ));
+
+        let list = Cli::try_parse_from(["vlie", "refactor", "--list", "Foo.java:4:10-4:15"])
+            .expect("refactor --list parses");
+        assert!(validate(&list).is_ok());
+
+        let missing_range = Cli::try_parse_from(["vlie", "refactor", "extract-local-variable"])
+            .expect("clap accepts 1 positional before validate");
+        assert!(validate(&missing_range).is_err());
+
+        let extra_list = Cli::try_parse_from([
+            "vlie",
+            "refactor",
+            "--list",
+            "extract-local-variable",
+            "Foo.java:4:10",
+        ])
+        .expect("clap accepts 2 positionals before validate");
+        assert!(validate(&extra_list).is_err());
+
+        assert!(
+            Cli::try_parse_from(["vlie", "refactor", "--list", "--apply", "Foo.java:4:10"])
+                .is_err()
+        );
+        assert!(
+            Cli::try_parse_from([
+                "vlie",
+                "refactor",
+                "extract-local-variable",
+                "Foo.java:4:10",
+                "--option",
+                "missing-equals",
+            ])
+            .is_err()
+        );
     }
 }

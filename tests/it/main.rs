@@ -28,6 +28,7 @@ mod lsp_process;
 mod mcp_process;
 mod multiplatform;
 mod navigation_cli;
+mod refactor_cli;
 mod rename_cli;
 mod script_cli;
 mod script_surfaces;

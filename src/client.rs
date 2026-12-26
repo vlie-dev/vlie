@@ -101,6 +101,7 @@ impl Forwarding {
             | Commands::Rename { .. }
             | Commands::Init { .. }
             | Commands::Doctor { .. }
+            | Commands::Refactor { .. }
             | Commands::Version { .. }
             | Commands::Bench { .. }
             | Commands::PanicProbe { .. } => None,

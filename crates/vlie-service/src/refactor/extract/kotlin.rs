@@ -13,6 +13,11 @@ use crate::refactor::types::{Scope, Slot, TypeSyntax, type_node};
 
 use super::{Declaration, Selection, expression_site};
 
+/// Whether the name can bind a Kotlin local property.
+pub(super) fn valid_name(name: &str) -> bool {
+    name.parse::<make::Identifier>().is_ok()
+}
+
 /// Build a Kotlin local with the selected expression as its initializer.
 pub(super) fn declaration(
     db: &dyn Db,

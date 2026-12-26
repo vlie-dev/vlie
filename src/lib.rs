@@ -24,6 +24,7 @@
 //! | configuration, project-model or command-line parsing | `REQ-6225` | All 15 coding-agent adapters detect over fake `HOME` and `PATH` probes, aliases, and Windows executable suffixes | `tests/it/agent_setup_agents.rs::detection_over_fake_home_and_path` |
 //! | configuration, project-model or command-line parsing | `REQ-6225` | All 15 coding-agent adapters resolve OS and scope MCP and skills paths, deduplicating shared `.agents/skills` | `tests/it/agent_setup_agents.rs::os_and_scope_full_matrix_path_resolution_and_shared_skills_dir` |
 //! | an error path that no source file can reach | `REQ-6225` | An interrupted atomic write, competing `.bak`, or concurrent modification leaves the original file intact and never clobbers `.bak` | `agent_setup::patch::tests::interrupted_write_competing_backup_and_concurrent_conflict_keep_original_intact` |
+//! | configuration, project-model or command-line parsing | `REQ-6221` | `vlie refactor` accepts `<kind> <range>`, `--list <range>`, `--apply`, and `--option key=value` while rejecting conflicting or incomplete arguments | `cli::tests::refactor_parses_kind_range_list_and_options` |
 
 pub mod agent_setup;
 pub mod atomic_output;

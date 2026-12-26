@@ -145,6 +145,8 @@ pub trait FixProvider: Sync {
  -> Vec<RefactoringOption>;
  fn compute(&self, registry: &[&dyn FixProvider], db: &dyn Db, file: SourceFile, data: &FixData, options: &FormatOptions)
  -> Option<Result<RefactoringTransaction, TransactionError>>;
+ fn compute_with_options(&self, registry: &[&dyn FixProvider], db: &dyn Db, file: SourceFile, data: &FixData, options: &FormatOptions, refactor_options: &[(String, String)])
+ -> Option<Result<RefactoringTransaction, TransactionError>>;
 }
 
 pub type Answers = BTreeMap<SmolStr, SmolStr>;
@@ -180,7 +182,28 @@ pub fn compute_fix(
  data: &FixData,
  options: &FormatOptions,
 ) -> Result<RefactoringTransaction, TransactionError>;
+pub fn compute_fix_with_options(
+ db: &dyn Db,
+ file: SourceFile,
+ data: &FixData,
+ options: &FormatOptions,
+ refactor_options: &[(String, String)],
+) -> Result<RefactoringTransaction, TransactionError>;
 ```
+
+`ActionKind::as_str` returns the canonical LSP/CLI kind string
+(`quickfix`, `source.organizeImports`, `source.fixAll`,
+`refactor.extract`, `refactor.inline`, `refactor.rewrite`,
+`refactor.move`). `compute_fix_with_options` forwards stringly typed
+`key=value` options to the owning provider's `compute_with_options`;
+providers that accept no options return
+`TransactionError::InvalidOption` when options are passed.
+`ExtractLocal` accepts `name` and `replace_all_occurrences` for Java and
+Kotlin, plus `declare_final` and `use_var` for Java. It validates
+identifier syntax, rejects names that conflict with existing or visible
+names in scope, rejects duplicate option keys and options inapplicable
+to the file's language, and returns `TransactionError::InvalidOption`
+when `use_var=false` prevents extracting an unrepresentable Java type.
 
 Providers declare optional inclusive minimum and maximum source language
 levels. An absent bound imposes no restriction. The registry resolves

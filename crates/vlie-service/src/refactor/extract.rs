@@ -48,6 +48,15 @@ impl FixProvider for ExtractLocal {
         file: SourceFile,
         range: TextRange,
     ) -> Vec<(String, FixData)> {
+        self.offer_range_with_options(db, file, range, &[])
+    }
+    fn offer_range_with_options(
+        &self,
+        db: &dyn Db,
+        file: SourceFile,
+        range: TextRange,
+        refactor_options: &[(String, String)],
+    ) -> Vec<(String, FixData)> {
         let parse = vlie_parser::queries::full_cst(db, file);
         let root = parse.cst();
         let Some(selection) = pick(&root, file.language(db), range) else {
@@ -63,7 +72,19 @@ impl FixProvider for ExtractLocal {
         let Some(ty) = expression_type(db, file, &selection) else {
             return Vec::new();
         };
-        if declaration(db, file, &root, &selection, ty).is_none() {
+        let use_var_override = refactor_options
+            .iter()
+            .find(|(key, _)| key == "use_var")
+            .and_then(|(_, value)| match value.as_str() {
+                "true" => Some(true),
+                "false" => Some(false),
+                _ => None,
+            });
+        let probe_overrides = ExtractOverrides {
+            use_var: use_var_override.filter(|&enabled| enabled),
+            ..ExtractOverrides::default()
+        };
+        if declaration(db, file, &root, &selection, ty, &probe_overrides).is_none() {
             return Vec::new();
         }
         let range = selection.range;
@@ -95,6 +116,17 @@ impl FixProvider for ExtractLocal {
         data: &FixData,
         options: &FormatOptions,
     ) -> Option<Result<RefactoringTransaction, TransactionError>> {
+        self.compute_with_options(&[], db, file, data, options, &[])
+    }
+    fn compute_with_options(
+        &self,
+        _: &[&dyn FixProvider],
+        db: &dyn Db,
+        file: SourceFile,
+        data: &FixData,
+        options: &FormatOptions,
+        refactor_options: &[(String, String)],
+    ) -> Option<Result<RefactoringTransaction, TransactionError>> {
         let FixData::ExtractLocal {
             start,
             end,
@@ -104,16 +136,116 @@ impl FixProvider for ExtractLocal {
         else {
             return None;
         };
+        let overrides = match parse_overrides(db, file, refactor_options) {
+            Ok(overrides) => overrides,
+            Err(err) => return Some(Err(err)),
+        };
+        let all = overrides
+            .replace_all_occurrences
+            .unwrap_or(*replace_all_occurrences);
         Some(compute(
             db,
             file,
-            *start,
-            *end,
-            *expression_hash,
-            *replace_all_occurrences,
-            options,
+            ExtractRequest {
+                start: *start,
+                end: *end,
+                hash: *expression_hash,
+                all,
+                options,
+                overrides: &overrides,
+            },
         ))
     }
+}
+
+#[derive(Default)]
+struct ExtractOverrides {
+    name: Option<String>,
+    replace_all_occurrences: Option<bool>,
+    declare_final: Option<bool>,
+    use_var: Option<bool>,
+}
+
+fn parse_bool_option(key: &str, value: &str) -> Result<bool, TransactionError> {
+    match value {
+        "true" => Ok(true),
+        "false" => Ok(false),
+        _ => Err(TransactionError::InvalidOption {
+            key: SmolStr::from(key),
+            reason: format!(
+                "invalid value `{value}` for option `{key}`; expected `true` or `false`"
+            ),
+        }),
+    }
+}
+
+fn parse_overrides(
+    db: &dyn Db,
+    file: SourceFile,
+    refactor_options: &[(String, String)],
+) -> Result<ExtractOverrides, TransactionError> {
+    let language = file.language(db);
+    let mut seen = rustc_hash::FxHashSet::default();
+    let mut overrides = ExtractOverrides::default();
+    for (key, value) in refactor_options {
+        if !seen.insert(key.as_str()) {
+            return Err(TransactionError::InvalidOption {
+                key: SmolStr::from(key),
+                reason: format!("duplicate option `{key}` for `extract-local-variable`"),
+            });
+        }
+        match key.as_str() {
+            "name" => {
+                let valid = match language {
+                    Language::Java => java::valid_name(db, file, value),
+                    Language::Kotlin | Language::KotlinScript => kotlin::valid_name(value),
+                    _ => false,
+                };
+                if !valid {
+                    return Err(TransactionError::InvalidOption {
+                        key: SmolStr::from("name"),
+                        reason: format!("invalid variable name `{value}` for option `name`"),
+                    });
+                }
+                overrides.name = Some(value.clone());
+            }
+            "replace_all_occurrences" => {
+                overrides.replace_all_occurrences = Some(parse_bool_option(key, value)?);
+            }
+            "declare_final" | "use_var" => {
+                if language != Language::Java {
+                    return Err(TransactionError::InvalidOption {
+                        key: SmolStr::from(key),
+                        reason: format!(
+                            "option `{key}` is only supported for Java; \
+                             supported options for Kotlin: name, replace_all_occurrences"
+                        ),
+                    });
+                }
+                let parsed = parse_bool_option(key, value)?;
+                if key == "declare_final" {
+                    overrides.declare_final = Some(parsed);
+                } else {
+                    overrides.use_var = Some(parsed);
+                }
+            }
+            _ => {
+                let supported = if language == Language::Java {
+                    "name, replace_all_occurrences, declare_final, use_var"
+                } else {
+                    "name, replace_all_occurrences"
+                };
+                return Err(TransactionError::InvalidOption {
+                    key: SmolStr::from(key),
+                    reason: format!(
+                        "unknown option `{key}` for `extract-local-variable`; \
+                         supported options: {supported}"
+                    ),
+                });
+            }
+        }
+    }
+    Ok(overrides)
 }
 
 // Parentheses have no HIR expression of their own. Locate the exact inner
@@ -178,54 +310,13 @@ struct Declaration {
     imports: Vec<SmolStr>,
 }
 
-fn declaration(
+fn occupied_names(
     db: &dyn Db,
     file: SourceFile,
     root: &SyntaxNode,
     selection: &Selection,
-    ty: Type<'_>,
-) -> Option<Declaration> {
-    let mut call = selection.node.clone();
-    if matches!(
-        call.kind(),
-        SyntaxKind::KT_DOT_EXPR | SyntaxKind::KT_SAFE_ACCESS_EXPR
-    ) && let Some(selector) = call.last_child()
-    {
-        call = selector;
-    }
-    let base = matches!(
-        call.kind(),
-        SyntaxKind::CALL_EXPR | SyntaxKind::KT_CALL_EXPR
-    )
-    .then(|| call.first_child())
-    .flatten()
-    .and_then(|callee| {
-        callee
-            .descendants_with_tokens()
-            .filter_map(|it| it.into_token())
-            .filter(|token| token.kind() == SyntaxKind::IDENT)
-            .last()
-    })
-    .map(|token| token.text().trim_matches('`').to_owned())
-    .or_else(|| match ty.kind(db) {
-        TypeKind::Applied { base, .. } => base.fqn(db).class_path.last().map(ToString::to_string),
-        _ => None,
-    })
-    .unwrap_or_else(|| "value".to_owned());
-    let base = base
-        .strip_prefix("get")
-        .filter(|name| name.starts_with(char::is_uppercase))
-        .unwrap_or(&base);
-    let mut chars = base.chars();
-    let base = format!("{}{}", chars.next()?.to_lowercase(), chars.as_str());
-    let base = if file.language(db) == Language::Java
-        && !java::valid_name(db, file, &base)
-        && !java::valid_name(db, file, &format!("{base}2"))
-    {
-        "value".to_owned()
-    } else {
-        base
-    };
+    candidate: &str,
+) -> rustc_hash::FxHashSet<String> {
     let mut names: rustc_hash::FxHashSet<_> = root
         .descendants_with_tokens()
         .filter_map(|it| it.into_token())
@@ -241,23 +332,85 @@ fn declaration(
                 cursor.func,
                 cursor.scope,
                 vlie_resolve::Namespace::Value,
-                Some(&base),
+                Some(candidate),
             )
             .into_iter()
-            .map(|candidate| candidate.name.to_string()),
+            .map(|visible| visible.name.to_string()),
         );
     }
-    let name = std::iter::once(base.clone())
-        .chain((2..).map(|index| format!("{base}{index}")))
-        .find(|name| {
-            !names.contains(name)
-                && match file.language(db) {
-                    Language::Java => java::valid_name(db, file, name),
-                    _ => true,
-                }
-        })?;
+    names
+}
+
+fn declaration(
+    db: &dyn Db,
+    file: SourceFile,
+    root: &SyntaxNode,
+    selection: &Selection,
+    ty: Type<'_>,
+    overrides: &ExtractOverrides,
+) -> Option<Declaration> {
+    let name = if let Some(explicit) = &overrides.name {
+        explicit.clone()
+    } else {
+        let mut call = selection.node.clone();
+        if matches!(
+            call.kind(),
+            SyntaxKind::KT_DOT_EXPR | SyntaxKind::KT_SAFE_ACCESS_EXPR
+        ) && let Some(selector) = call.last_child()
+        {
+            call = selector;
+        }
+        let base = matches!(
+            call.kind(),
+            SyntaxKind::CALL_EXPR | SyntaxKind::KT_CALL_EXPR
+        )
+        .then(|| call.first_child())
+        .flatten()
+        .and_then(|callee| {
+            callee
+                .descendants_with_tokens()
+                .filter_map(|it| it.into_token())
+                .filter(|token| token.kind() == SyntaxKind::IDENT)
+                .last()
+        })
+        .map(|token| token.text().trim_matches('`').to_owned())
+        .or_else(|| match ty.kind(db) {
+            TypeKind::Applied { base, .. } => {
+                base.fqn(db).class_path.last().map(ToString::to_string)
+            }
+            _ => None,
+        })
+        .unwrap_or_else(|| "value".to_owned());
+        let base = base
+            .strip_prefix("get")
+            .filter(|name| name.starts_with(char::is_uppercase))
+            .unwrap_or(&base);
+        let mut chars = base.chars();
+        let base = format!("{}{}", chars.next()?.to_lowercase(), chars.as_str());
+        let base = if file.language(db) == Language::Java
+            && !java::valid_name(db, file, &base)
+            && !java::valid_name(db, file, &format!("{base}2"))
+        {
+            "value".to_owned()
+        } else {
+            base
+        };
+        let names = occupied_names(db, file, root, selection, &base);
+        std::iter::once(base.clone())
+            .chain((2..).map(|index| format!("{base}{index}")))
+            .find(|name| {
+                !names.contains(name)
+                    && match file.language(db) {
+                        Language::Java => java::valid_name(db, file, name),
+                        _ => true,
+                    }
+            })?
+    };
+    let defaults = db.extract_local_options();
+    let declare_final = overrides.declare_final.unwrap_or(defaults.declare_final);
+    let use_var = overrides.use_var.unwrap_or(defaults.use_var);
     match file.language(db) {
-        Language::Java => java::declaration(db, file, selection, ty, &name),
+        Language::Java => java::declaration(db, file, selection, ty, &name, declare_final, use_var),
         Language::Kotlin | Language::KotlinScript => {
             kotlin::declaration(db, file, selection, ty, &name)
         }
@@ -265,15 +418,29 @@ fn declaration(
     }
 }
 
-fn compute(
-    db: &dyn Db,
-    file: SourceFile,
+#[derive(Copy, Clone)]
+struct ExtractRequest<'a> {
     start: u32,
     end: u32,
     hash: ContentHash,
     all: bool,
-    options: &FormatOptions,
+    options: &'a FormatOptions,
+    overrides: &'a ExtractOverrides,
+}
+
+fn compute(
+    db: &dyn Db,
+    file: SourceFile,
+    request: ExtractRequest<'_>,
 ) -> Result<RefactoringTransaction, TransactionError> {
+    let ExtractRequest {
+        start,
+        end,
+        hash,
+        all,
+        options,
+        overrides,
+    } = request;
     let id = file.file_id(db);
     let stale = || TransactionError::StaleContent(id);
     let source = file.content(db);
@@ -295,7 +462,36 @@ fn compute(
         vec![selection.clone()]
     };
     let first = choices.first().ok_or_else(stale)?;
-    let declaration = declaration(db, file, &root, first, ty).ok_or_else(stale)?;
+    if let Some(explicit) = &overrides.name {
+        let trimmed = explicit.trim_matches('`');
+        if occupied_names(db, file, &root, first, trimmed).contains(trimmed) {
+            return Err(TransactionError::InvalidOption {
+                key: SmolStr::from("name"),
+                reason: format!(
+                    "variable name `{explicit}` conflicts with an existing name in scope"
+                ),
+            });
+        }
+    }
+    let Some(declaration) = declaration(db, file, &root, first, ty, overrides) else {
+        if overrides.use_var == Some(false) {
+            let with_var = ExtractOverrides {
+                use_var: Some(true),
+                name: overrides.name.clone(),
+                replace_all_occurrences: overrides.replace_all_occurrences,
+                declare_final: overrides.declare_final,
+            };
+            if declaration(db, file, &root, first, ty, &with_var).is_some() {
+                return Err(TransactionError::InvalidOption {
+                    key: SmolStr::from("use_var"),
+                    reason: "cannot extract this expression with `use_var=false` because its type \
+                     cannot be written explicitly"
+                        .to_owned(),
+                });
+            }
+        }
+        return Err(stale());
+    };
     let at = significant_range(&root, first.statement.text_range()).start();
     let prefix = &source[..usize::from(at)];
     let line = prefix.rsplit('\n').next().unwrap_or_default();
