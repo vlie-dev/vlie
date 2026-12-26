@@ -55,7 +55,8 @@ fn widening_follows_functional_interface_parameters() {
         ),
         (
             "p/Foreign.java",
-            "package p; import static p.BridgeKt.install; class Foreign { void go() { install(() -> {}); } }",
+            "package p; import static p.BridgeKt.install; \
+             class Foreign { void go() { install(() -> {}); } }",
         ),
         OTHER,
     ];
@@ -133,7 +134,8 @@ fn widening_follows_projected_setter_parameters() {
         ),
         (
             "p/Caller.java",
-            "package p; class Caller { void go(Provider p) { p.registry().setCallback(() -> {}); } }",
+            "package p; class Caller { void go(Provider p) { \
+             p.registry().setCallback(() -> {}); } }",
         ),
         (
             "p/Generated.java",
@@ -147,6 +149,47 @@ fn widening_follows_projected_setter_parameters() {
             "package p; interface Contract { void run(); }",
             "package p; interface Contract { void run(int x); }",
             &files
+        ),
+        [
+            "p/Registry.kt",
+            "p/Bridge.java",
+            "p/Caller.java",
+            "p/Generated.java"
+        ]
+    );
+}
+
+/// REQ-0734: a JVM setter whose parameter is a class type variable takes
+/// the functional interface named by its bound.
+#[test]
+fn widening_follows_generic_projected_setter_parameters() {
+    let files = [
+        (
+            "p/Registry.kt",
+            "package p\nclass Registry<T : Contract>(var callback: T)",
+        ),
+        (
+            "p/Bridge.java",
+            "package p; class Bridge<T extends Contract> { @Setter private T sink; }",
+        ),
+        (
+            "p/Caller.java",
+            "package p; class Caller { void go(Provider p) { \
+             p.registry().setCallback(() -> {}); } }",
+        ),
+        (
+            "p/Generated.java",
+            "package p; class Generated { void go(Provider p) { \
+             p.bridge().setSink(() -> {}); } }",
+        ),
+        OTHER,
+    ];
+    assert_eq!(
+        edit(
+            "p/Contract.java",
+            "package p; interface Contract { void run(); }",
+            "package p; interface Contract { void run(int x); }",
+            &files,
         ),
         [
             "p/Registry.kt",
@@ -203,7 +246,8 @@ fn widening_follows_inferred_types() {
         ),
         (
             "p/Unaffected.kt",
-            "package p\nfun readFixed() = fixed.toString() + untouched\nfun callBlock() { block() }",
+            "package p\nfun readFixed() = fixed.toString() + untouched\n\
+             fun callBlock() { block() }",
         ),
         OTHER,
     ];
@@ -220,6 +264,53 @@ fn widening_follows_inferred_types() {
             "p/Holder.kt",
             "p/User.java",
             "p/Explicit.kt"
+        ]
+    );
+}
+
+/// REQ-0734: an inferred delegated property calls the convention function
+/// through `by`, even when the override has no `operator` modifier.
+#[test]
+fn widening_follows_delegated_inferred_types() {
+    let files = [
+        (
+            "p/Parent.kt",
+            "package p\nimport kotlin.reflect.KProperty\n\
+             interface Parent<T> { operator fun getValue(r: Any?, p: KProperty<*>): T }",
+        ),
+        (
+            "p/Factory.kt",
+            "package p\nfun makeDelegate(): Delegate = Delegate()",
+        ),
+        (
+            "p/Delegated.kt",
+            "package p\nval selected by makeDelegate()\nval fixed: Any by makeDelegate()",
+        ),
+        ("p/User.kt", "package p\nfun read() = selected"),
+        (
+            "p/JavaUser.java",
+            "package p; class JavaUser { Object read() { return DelegatedKt.getSelected(); } }",
+        ),
+        ("p/Unaffected.kt", "package p\nfun readFixed() = fixed"),
+        OTHER,
+    ];
+    assert_eq!(
+        edit(
+            "p/Delegate.kt",
+            "package p\nimport kotlin.reflect.KProperty\n\
+             class Delegate : Parent<Any> { \
+             override fun getValue(r: Any?, p: KProperty<*>): Int = 1 }",
+            "package p\nimport kotlin.reflect.KProperty\n\
+             class Delegate : Parent<Any> { \
+             override fun getValue(r: Any?, p: KProperty<*>): String = \"x\" }",
+            &files,
+        ),
+        [
+            "p/Parent.kt",
+            "p/Factory.kt",
+            "p/Delegated.kt",
+            "p/User.kt",
+            "p/JavaUser.java"
         ]
     );
 }

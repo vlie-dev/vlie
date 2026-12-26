@@ -88,8 +88,9 @@ pub struct Dependents {
     pub whole_workspace_reason: Option<WholeWorkspaceReason>,
 }
 
-/// The workspace files whose diagnostics `changes` can alter through a name
-/// they spell. A change to block bodies alone has none.
+/// The workspace files whose diagnostics `changes` can alter through
+/// declaration names or subtype relationships, including anonymous subtypes.
+/// A change to block bodies alone has none.
 ///
 /// The before texts, and each after text the database doesn't hold, are
 /// parsed outside the database.

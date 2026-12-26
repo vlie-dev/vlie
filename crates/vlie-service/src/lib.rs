@@ -44,8 +44,10 @@
 //! | A changed declaration is found by every name another file can spell it by. | a pure data structure or algorithm | REQ-0734 | `dependents::tests::a_declaration_is_found_by_each_of_its_spellings` |
 //! | Name widening reaches transitive workspace subtypes. | a pure data structure or algorithm | REQ-0734 | `src/dependents/tests/widening.rs::widening_follows_subtypes` |
 //! | SAM parameter widening reaches lambda callers through JVM spellings. | a pure data structure or algorithm | REQ-0734 | `src/dependents/tests/widening.rs::widening_follows_functional_interface_parameters` |
+//! | Projected setters inherit functional-interface parameter bounds from their class. | a pure data structure or algorithm | REQ-0734 | `src/dependents/tests/widening.rs::widening_follows_generic_projected_setter_parameters` |
 //! | Projected JVM setters reach lambda callers through their parameter types. | a pure data structure or algorithm | REQ-0734 | `src/dependents/tests/widening.rs::widening_follows_projected_setter_parameters` |
 //! | Deleting a SAM reaches callers through Kotlin aliases. | a pure data structure or algorithm | REQ-0734 | `src/dependents/tests/widening.rs::widening_follows_deleted_interfaces_through_aliases` |
+//! | Delegated properties propagate inferred types through convention names. | a pure data structure or algorithm | REQ-0734 | `src/dependents/tests/widening.rs::widening_follows_delegated_inferred_types` |
 //! | Inferred Kotlin declarations propagate through the name worklist. | a pure data structure or algorithm | REQ-0734 | `src/dependents/tests/widening.rs::widening_follows_inferred_types` |
 //! | SAM parameter and inferred-type routes compose. | a pure data structure or algorithm | REQ-0734 | `src/dependents/tests/widening.rs::widening_composes_parameter_and_inferred_routes` |
 //! | Cyclic hierarchies and mutually inferred declarations reach a fixed point. | a pure data structure or algorithm | REQ-0734 | `src/dependents/tests/widening.rs::widening_terminates_on_cycles` |

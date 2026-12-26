@@ -416,7 +416,7 @@ without an extra round trip to discover available fixes.
 - revised: 2026-12-26
 - verification: behavioural
 - tests: [crates/vlie-workspace/src/git_scope/tests.rs,
-  crates/vlie-service/src/declarations/each.rs,
+  crates/vlie-service/src/declarations/each/tests.rs,
   crates/vlie-service/src/dependents.rs,
   crates/vlie-service/src/dependents/tests/widening.rs]
 - imposed: the owner's instruction of 2026-12-06

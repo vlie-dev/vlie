@@ -194,27 +194,32 @@ fn mentions_type(ty: &TypeRef, names: &FxHashSet<SmolStr>) -> bool {
     false
 }
 
-/// Only an initializer or expression body contributes to an inferred type.
+/// An initializer, delegate, or expression body can contribute to an inferred type.
 /// Scan the value itself, so a signature, another declaration in the same
 /// file, or a block-bodied function cannot create an inferred-type edge.
 fn mentions_in_value(node: &SyntaxNode, names: &FxHashSet<SmolStr>) -> bool {
     let mut values = Vec::new();
     if let Some(function) = KtFunDecl::cast(node.clone()) {
-        values.extend(function.exprs());
+        values.extend(function.exprs().map(|expr| expr.syntax().clone()));
     } else if let Some(property) = KtPropertyDecl::cast(node.clone()) {
-        values.extend(property.expr());
+        values.extend(property.expr().map(|expr| expr.syntax().clone()));
+        if let Some(delegate) = property.property_delegate() {
+            // The `by` token contributes the delegate convention names to
+            // the word filter, so the complete delegate is the value here.
+            values.push(delegate.syntax().clone());
+        }
         values.extend(
             property
-                .property_delegate()
-                .and_then(|delegate| delegate.expr()),
+                .backing_fields()
+                .filter_map(|field| field.expr())
+                .map(|expr| expr.syntax().clone()),
         );
-        values.extend(property.backing_fields().filter_map(|field| field.expr()));
         if let Some(getter) = property.getter() {
-            values.extend(getter.exprs());
+            values.extend(getter.exprs().map(|expr| expr.syntax().clone()));
         }
     }
     values.iter().any(|value| {
-        let text = value.syntax().text().to_string();
+        let text = value.text().to_string();
         words(&text, vlie_common::Language::Kotlin)
             .into_iter()
             .any(|word| names.contains(filter_word(word)))
