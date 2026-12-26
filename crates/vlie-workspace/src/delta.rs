@@ -18,8 +18,9 @@ use std::io;
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::AtomicUsize;
 use std::thread;
+use std::time::SystemTime;
 
-use rustc_hash::FxHashSet;
+use rustc_hash::{FxHashMap, FxHashSet};
 use vlie_project::{GitDirs, discover_git_dirs};
 use vlie_vfs::{ExclusionSet, FileLanguage};
 
@@ -79,6 +80,28 @@ impl Side {
     }
 }
 
+/// Metadata observed on both sides for a path the delta found unchanged.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct UnchangedFileStats {
+    /// Modification time of the base file when compared.
+    pub base_mtime: Option<SystemTime>,
+    /// Modification time of the target file when compared.
+    pub target_mtime: Option<SystemTime>,
+    /// File length in bytes (equal on both sides).
+    pub len: u64,
+    /// Whether the target path on disk is a symbolic link.
+    pub target_symlink: bool,
+}
+
+/// [`WorktreeDelta`] together with verified metadata for every unchanged file.
+#[derive(Clone, Debug)]
+pub struct DetailedWorktreeDelta {
+    /// The added, modified, and deleted relative paths.
+    pub delta: WorktreeDelta,
+    /// Root-relative unchanged paths with their observed base and target stats.
+    pub unchanged: FxHashMap<PathBuf, UnchangedFileStats>,
+}
+
 /// The delta that turns the files of the worktree at `base` into those of the
 /// worktree at `target`, two worktrees of one repository group
 /// ([`crate::RepoGroupId`]) or two copies of one tree.
@@ -93,6 +116,31 @@ impl Side {
 /// Returns the error when a root or a directory under it cannot be read, or a
 /// file's metadata cannot.
 pub fn worktree_delta(base: &Path, target: &Path, listed: &[PathBuf]) -> io::Result<WorktreeDelta> {
+    compute_delta(base, target, listed, false).map(|detailed| detailed.delta)
+}
+
+/// Like [`worktree_delta`], also returning the `lstat` metadata already
+/// observed for every unchanged file so sibling attach verifies base freshness
+/// and seeds target modification times without extra syscalls.
+///
+/// # Errors
+///
+/// Returns the error when a root or a directory under it cannot be read, or a
+/// file's metadata cannot.
+pub fn worktree_delta_detailed(
+    base: &Path,
+    target: &Path,
+    listed: &[PathBuf],
+) -> io::Result<DetailedWorktreeDelta> {
+    compute_delta(base, target, listed, true)
+}
+
+fn compute_delta(
+    base: &Path,
+    target: &Path,
+    listed: &[PathBuf],
+    collect_unchanged: bool,
+) -> io::Result<DetailedWorktreeDelta> {
     let (mut old, mut new) = both(|| Side::open(base), || Side::open(target))?;
     // What the indexes and the caller name is compared while the walk looks
     // for the files neither names.
@@ -117,16 +165,20 @@ pub fn worktree_delta(base: &Path, target: &Path, listed: &[PathBuf]) -> io::Res
         evidence,
         reads: AtomicUsize::new(0),
     };
-    let (mut changes, found) = both(
-        || comparer.compare_all(&known),
+    let (known_batch, found) = both(
+        || comparer.compare_all(&known, collect_unchanged),
         || walked_paths(&old, &new, &submodules),
     )?;
+    let mut changes = known_batch.changes;
+    let unchanged_known = known_batch.unchanged;
     let mut rest = found;
     rest.retain(|path| !contains(&known, path));
     let named = referenced_paths(&old, &new, known.iter().chain(&rest));
     rest.extend(named.into_iter().filter(|path| !contains(&known, path)));
     sort_unique(&mut rest);
-    changes.extend(comparer.compare_all(&rest)?);
+    let rest_batch = comparer.compare_all(&rest, collect_unchanged)?;
+    changes.extend(rest_batch.changes);
+    let unchanged_rest = rest_batch.unchanged;
     changes.sort_unstable_by(|a, b| a.0.cmp(b.0));
     let mut delta = WorktreeDelta {
         added: Vec::new(),
@@ -142,7 +194,24 @@ pub fn worktree_delta(base: &Path, target: &Path, listed: &[PathBuf]) -> io::Res
             Change::Deleted => delta.deleted.push(path.clone()),
         }
     }
-    Ok(delta)
+    let unchanged = if collect_unchanged {
+        let mut map = FxHashMap::with_capacity_and_hasher(
+            unchanged_known.len() + unchanged_rest.len(),
+            Default::default(),
+        );
+        for (path, stats) in unchanged_known.into_iter().chain(unchanged_rest) {
+            map.insert(path.clone(), stats);
+        }
+        map
+    } else {
+        FxHashMap::default()
+    };
+    Ok(DetailedWorktreeDelta { delta, unchanged })
+}
+
+/// Whether `relative` names a build file or build input tracked by the delta.
+pub(crate) fn is_build_delta_path(relative: &Path) -> bool {
+    ExclusionSet::names_build_config(relative) || vlie_project::is_build_input(relative)
 }
 
 /// Whether the blob ids of the two indexes can stand for the files' bytes.

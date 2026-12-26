@@ -138,6 +138,33 @@ impl Vfs {
             .unwrap_or(ContentHash::UNKNOWN)
     }
 
+    /// On-disk content of `file`, ignoring any active editor overlay.
+    pub fn disk_content(&self, file: FileId) -> Option<Arc<str>> {
+        let file = self.file_of(file);
+        match &self.entries.get(file.index() as usize)?.as_ref()?.content {
+            FileContent::Loaded(content) => Some(Arc::clone(content)),
+            FileContent::Lazy | FileContent::TooLarge | FileContent::Deleted => None,
+        }
+    }
+
+    /// Modification time recorded when `file` was last read from disk.
+    pub fn disk_mtime(&self, file: FileId) -> Option<std::time::SystemTime> {
+        let file = self.file_of(file);
+        self.entries
+            .get(file.index() as usize)
+            .and_then(|e| e.as_ref())
+            .and_then(|e| e.disk_mtime)
+    }
+
+    /// Undecodable byte record from the last disk read of `file`, ignoring overlays.
+    pub fn disk_undecodable(&self, file: FileId) -> Option<Arc<Undecodable>> {
+        let file = self.file_of(file);
+        self.entries
+            .get(file.index() as usize)
+            .and_then(|e| e.as_ref())
+            .and_then(|e| e.undecodable.clone())
+    }
+
     pub fn language(&self, file: FileId) -> FileLanguage {
         let file = self.file_of(file);
         self.entries
@@ -385,18 +412,56 @@ impl Vfs {
         self.intern_canonical(canonical, language)
     }
 
-    /// [`Self::intern_file`] for a path already in the form
-    /// [`Self::canonical_path`] gives.
-    pub(crate) fn intern_canonical(
+    /// Intern `path`, reusing `preferred` as its [`FileId`] when the path is
+    /// not yet interned and `preferred` is unoccupied.
+    pub fn intern_file_with_id(
+        &mut self,
+        path: impl AsRef<Path>,
+        language: FileLanguage,
+        preferred: Option<FileId>,
+    ) -> FileId {
+        let canonical = self.canonicalize(path.as_ref());
+        self.intern_known_canonical(canonical, language, preferred)
+    }
+
+    /// Advance the allocator past `count` so newly allocated files never steal
+    /// preferred [`FileId`]s reserved for files interned later in the same scan.
+    pub fn reserve_ids_up_to(&mut self, count: u32) {
+        self.next_id = self.next_id.max(count);
+    }
+
+    /// Pre-allocate storage for `total` interned files so large bootstraps and
+    /// sibling attaches avoid repeated hash-table and vector reallocations.
+    pub fn reserve(&mut self, total: usize) {
+        if total > self.entries.capacity() {
+            self.entries.reserve_exact(total - self.entries.len());
+        }
+        if total > self.id_to_path.capacity() {
+            self.id_to_path.reserve_exact(total - self.id_to_path.len());
+        }
+        if total > self.path_interner.len() {
+            self.path_interner.reserve(total - self.path_interner.len());
+        }
+    }
+
+    /// Intern an already-canonical path, reusing `preferred` when unoccupied.
+    pub fn intern_known_canonical(
         &mut self,
         canonical: PathBuf,
         language: FileLanguage,
+        preferred: Option<FileId>,
     ) -> FileId {
         if let Some(&id) = self.path_interner.get(&canonical) {
             return id;
         }
 
-        let id = self.alloc_id();
+        let id = match preferred {
+            Some(pref) if self.id_is_free(pref) => {
+                self.next_id = self.next_id.max(pref.index().saturating_add(1));
+                pref
+            }
+            _ => self.alloc_id(),
+        };
         let entry = VfsEntry::new(
             FileContent::Lazy,
             ContentHash::UNKNOWN,
@@ -410,6 +475,21 @@ impl Vfs {
         self.path_interner.insert(canonical, id);
 
         id
+    }
+
+    fn id_is_free(&self, id: FileId) -> bool {
+        let index = id.index() as usize;
+        !self.view_of.contains_key(&id) && self.entries.get(index).is_none_or(|slot| slot.is_none())
+    }
+
+    /// [`Self::intern_file`] for a path already in the form
+    /// [`Self::canonical_path`] gives.
+    pub(crate) fn intern_canonical(
+        &mut self,
+        canonical: PathBuf,
+        language: FileLanguage,
+    ) -> FileId {
+        self.intern_known_canonical(canonical, language, None)
     }
 
     /// Every file the VFS holds, deleted ones left out, as the background

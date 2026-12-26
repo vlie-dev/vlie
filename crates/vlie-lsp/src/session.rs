@@ -21,6 +21,35 @@ pub(crate) mod overlays;
 pub(crate) use actor::SessionRouter;
 pub use actor::WorkspaceActor;
 
+/// Lookup callback finding a warm sibling base snapshot in `partition` whose
+/// root differs from `target_root`.
+pub type SiblingLookup = dyn Fn(
+        vlie_workspace::InternerPartition,
+        &std::path::Path,
+    ) -> Option<Arc<vlie_workspace::SiblingBase>>
+    + Send
+    + Sync;
+
+/// Publication callback recording a folder's disk-only sibling base snapshot
+/// and optional delta file count (or clearing on `None`).
+pub type SiblingPublisher = dyn Fn(&std::path::Path, Option<(Arc<vlie_workspace::SiblingBase>, Option<usize>)>)
+    + Send
+    + Sync;
+
+/// Daemon-provided content interner and sibling coordination hooks shared with
+/// a hosted [`WorkspaceActor`].
+#[derive(Clone)]
+pub struct WorkspaceSharing {
+    /// Daemon-wide content-addressed interner.
+    pub interner: Arc<vlie_workspace::ContentInterner>,
+    /// Tenant partition key for this session.
+    pub tenant: vlie_workspace::TenantId,
+    /// Find a warm sibling worktree in the same `(TenantId, RepoGroupId)`.
+    pub find_sibling: Arc<SiblingLookup>,
+    /// Publish or clear a workspace folder's disk-only base snapshot.
+    pub publish_sibling: Arc<SiblingPublisher>,
+}
+
 type FolderChange = dyn Fn(&Arc<SessionEndpoint>, &[PathBuf], &[PathBuf]) -> Result<(), FoldersRefused>
     + Send
     + Sync;

@@ -146,6 +146,8 @@ pub(super) struct Probe {
     pub(super) mtime: Option<SystemTime>,
     /// The blob the file holds, when the index vouches for it.
     pub(super) blob: Option<ObjectId>,
+    /// Whether the path on disk is a symbolic link.
+    pub(super) is_symlink: bool,
 }
 
 impl Probe {
@@ -170,6 +172,7 @@ impl Probe {
                 len: link.len(),
                 mtime: link.modified(),
                 blob,
+                is_symlink: false,
             }));
         }
         if !link.is_symlink() {
@@ -180,6 +183,7 @@ impl Probe {
                 len: target.len(),
                 mtime: target.modified().ok(),
                 blob: None,
+                is_symlink: true,
             })),
             Ok(_) => Ok(None),
             Err(error) if is_absent(&error) => Ok(None),

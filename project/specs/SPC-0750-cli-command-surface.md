@@ -532,7 +532,9 @@ classpath archive. Otherwise the prefetch runs beside analysis
    (`[only in ...]`), compilation-level diagnostics (including `-Werror`
    / `J33002` and the classpath configuration advisories
    `J33061`–`J33062`) are appended, and item trees are persisted back to
-   the store.
+   the store (for large daemon sibling attaches, persistence runs on a
+   background thread joined on the next check or session teardown so the
+   first answer does not wait on LMDB writes, `SPC-0755`).
 2. **Reporting:** Writes progress, timing breakdown, and worker-count
    origin (`REQ-3209`) to stderr, and writes the formatted diagnostic
    payload to stdout, including a skipped-extension notice in JSON

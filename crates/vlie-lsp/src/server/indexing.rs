@@ -39,6 +39,50 @@ pub(super) struct Classpath {
     pub(super) classpath: vlie_workspace::ClasspathScan,
 }
 
+pub(super) enum FolderScan {
+    Plain(Box<vlie_workspace::WorkspaceScan>),
+    Interned(vlie_workspace::PreparedAttach),
+}
+
+impl FolderScan {
+    fn model_fingerprint(&self) -> u64 {
+        match self {
+            Self::Plain(scan) => scan.model_fingerprint(),
+            Self::Interned(prepared) => prepared.model_fingerprint(),
+        }
+    }
+
+    fn read_files(&self) -> Vec<vlie_def::persist::StoreEntry> {
+        let raw = match self {
+            Self::Plain(scan) => scan.read_files(),
+            Self::Interned(prepared) => prepared.read_files(),
+        };
+        raw.into_iter()
+            .map(|file| vlie_def::persist::StoreEntry {
+                path: file.path,
+                compilation: file.compilation,
+                language: file.language,
+                content_hash: file.content_hash,
+            })
+            .collect()
+    }
+
+    fn probe_entries(&self) -> Vec<vlie_def::persist::StoreEntry> {
+        let raw = match self {
+            Self::Plain(scan) => scan.read_files(),
+            Self::Interned(prepared) => prepared.uncached_read_files(),
+        };
+        raw.into_iter()
+            .map(|file| vlie_def::persist::StoreEntry {
+                path: file.path,
+                compilation: file.compilation,
+                language: file.language,
+                content_hash: file.content_hash,
+            })
+            .collect()
+    }
+}
+
 /// What an indexing job's disk scan read: the sources of every root, or of
 /// none when the session has no root or the client cancelled the scan.
 pub(super) struct Scan {
@@ -49,7 +93,7 @@ pub(super) struct Scan {
     /// The roots `scans` holds the sources of, which the classpath is then
     /// scanned for.
     pub(super) roots: Vec<PathBuf>,
-    pub(super) scans: Vec<(PathBuf, vlie_workspace::WorkspaceScan)>,
+    pub(super) scans: Vec<(PathBuf, FolderScan)>,
     pub(super) fingerprints: Vec<vlie_workspace::BootstrapFingerprint>,
     /// Each folder's workspace store and what it holds for the scanned
     /// files, opened and probed by the job, beside `scans`.
@@ -131,6 +175,7 @@ impl ServerState {
         let reader = self.workspace.vfs.disk_reader();
         let cache = self.workspace_cache_dir.clone();
         let hold = self.workspace.scan_hold.clone();
+        let sharing = self.workspace.sharing.clone();
         let progress = progress.clone();
         let failed = progress.clone();
         let started = std::time::Instant::now();
@@ -145,32 +190,72 @@ impl ServerState {
                     .iter()
                     .map(|root| vlie_workspace::BootstrapFingerprint::before(root))
                     .collect();
-                let discovered: Vec<_> = roots
-                    .iter()
-                    .map(|folder| vlie_workspace::discover_workspace(folder, &reader))
-                    .collect();
-                let mut files = FileProgress::new(
-                    progress.clone(),
-                    discovered
-                        .iter()
-                        .map(vlie_workspace::DiscoveredWorkspace::file_count)
-                        .sum(),
-                );
-                files.report();
-                let mut scans = Vec::with_capacity(roots.len());
-                for (folder, found) in roots.iter().zip(discovered) {
-                    if progress.is_cancelled() {
-                        return Scanned::Cancelled(progress);
+                let (scans, total_files) = if let Some(sharing) = &sharing {
+                    let mut scans = Vec::with_capacity(roots.len());
+                    let mut total = 0usize;
+                    for folder in &roots {
+                        if progress.is_cancelled() {
+                            return Scanned::Cancelled(progress);
+                        }
+                        let canonical = folder.canonicalize().unwrap_or_else(|_| folder.clone());
+                        let group = vlie_workspace::repo_group_id(&canonical);
+                        let partition =
+                            vlie_workspace::InternerPartition::new(sharing.tenant, group);
+                        let base = (sharing.find_sibling)(partition, &canonical);
+                        let files = std::cell::RefCell::new(None::<FileProgress>);
+                        let prepared = vlie_workspace::prepare_sibling_attach_with_progress(
+                            &canonical,
+                            &reader,
+                            base.as_deref(),
+                            &sharing.interner,
+                            partition,
+                            |folder_total| {
+                                let mut tracker = FileProgress::new(progress.clone(), folder_total);
+                                tracker.report();
+                                *files.borrow_mut() = Some(tracker);
+                            },
+                            || {
+                                if let Some(tracker) = files.borrow_mut().as_mut() {
+                                    tracker.read_one();
+                                }
+                            },
+                        );
+                        total += prepared.file_count();
+                        scans.push((folder.clone(), FolderScan::Interned(prepared)));
                     }
-                    scans.push((folder.clone(), found.read(&reader, || files.read_one())));
-                }
+                    (scans, total)
+                } else {
+                    let discovered: Vec<_> = roots
+                        .iter()
+                        .map(|folder| vlie_workspace::discover_workspace(folder, &reader))
+                        .collect();
+                    let mut files = FileProgress::new(
+                        progress.clone(),
+                        discovered
+                            .iter()
+                            .map(vlie_workspace::DiscoveredWorkspace::file_count)
+                            .sum(),
+                    );
+                    files.report();
+                    let mut scans = Vec::with_capacity(roots.len());
+                    for (folder, found) in roots.iter().zip(discovered) {
+                        if progress.is_cancelled() {
+                            return Scanned::Cancelled(progress);
+                        }
+                        scans.push((
+                            folder.clone(),
+                            FolderScan::Plain(Box::new(found.read(&reader, || files.read_one()))),
+                        ));
+                    }
+                    (scans, files.total)
+                };
                 if progress.is_cancelled() {
                     return Scanned::Cancelled(progress);
                 }
                 if let Some(hold) = &hold {
                     hold.hold();
                 }
-                report_step(&progress, files.total, "reading the index store");
+                report_step(&progress, total_files, "reading the index store");
                 let indexes = vlie_service::workspace_indexes();
                 let stores = scans
                     .iter()
@@ -181,26 +266,18 @@ impl ServerState {
                             scan.model_fingerprint(),
                             &indexes,
                         )?;
-                        let entries: Vec<_> = scan
-                            .read_files()
-                            .into_iter()
-                            .map(|file| vlie_def::persist::StoreEntry {
-                                path: file.path,
-                                compilation: file.compilation,
-                                language: file.language,
-                                content_hash: file.content_hash,
-                            })
-                            .collect();
+                        let held = scan.read_files();
                         // The scan knows every file this checkout holds, so
                         // what changed or went away since is given up here.
-                        store.hold(&entries);
+                        store.hold(&held);
+                        let entries = scan.probe_entries();
                         let presence = vlie_def::persist::probe_paths(&store, &entries, &indexes);
                         Some((store, presence))
                     })
                     .collect();
                 Scanned::Done(Scan {
                     progress,
-                    files: files.total,
+                    files: total_files,
                     started,
                     roots,
                     scans,
@@ -314,12 +391,62 @@ impl ServerState {
         self.workspace.workspace_warnings.clear();
         self.workspace.layout = vlie_workspace::SourceLayout::default();
         self.workspace.usages.clear();
+        let old_partitions: Vec<_> = self
+            .workspace
+            .retentions
+            .drain(..)
+            .map(|retention| retention.partition())
+            .collect();
+        let old_roots = std::mem::take(&mut self.workspace.published_roots);
+        if let Some(sharing) = &self.workspace.sharing {
+            for old_root in old_roots {
+                (sharing.publish_sibling)(&old_root.root, None);
+            }
+        }
         for ((folder, scan), store) in scans.into_iter().zip(stores) {
-            let report = vlie_workspace::apply_workspace_scan(
-                &mut self.workspace.db,
-                &mut self.workspace.vfs,
-                scan,
-            );
+            let report = match (scan, self.workspace.sharing.clone()) {
+                (FolderScan::Interned(prepared), Some(sharing)) => {
+                    let canonical = prepared.root.clone();
+                    let attached = vlie_workspace::apply_prepared_attach(
+                        &mut self.workspace.db,
+                        &mut self.workspace.vfs,
+                        prepared,
+                        &sharing.interner,
+                    );
+                    self.workspace.retentions.push(attached.retention);
+                    self.workspace
+                        .published_roots
+                        .push(crate::server::PublishedRoot {
+                            root: canonical.clone(),
+                            model_fingerprint: attached.bootstrap.model_fingerprint,
+                            generated_roots_rel: attached
+                                .sibling_base
+                                .generated_roots_rel()
+                                .to_vec(),
+                            delta_files: attached.delta_files,
+                        });
+                    (sharing.publish_sibling)(
+                        &canonical,
+                        Some((attached.sibling_base, attached.delta_files)),
+                    );
+                    attached.bootstrap
+                }
+                (FolderScan::Interned(prepared), None) => {
+                    let temp = vlie_workspace::ContentInterner::new();
+                    vlie_workspace::apply_prepared_attach(
+                        &mut self.workspace.db,
+                        &mut self.workspace.vfs,
+                        prepared,
+                        &temp,
+                    )
+                    .bootstrap
+                }
+                (FolderScan::Plain(scan), _) => vlie_workspace::apply_workspace_scan(
+                    &mut self.workspace.db,
+                    &mut self.workspace.vfs,
+                    *scan,
+                ),
+            };
             if let Some(warning) = report.model_warning {
                 tracing::warn!("{warning}");
                 self.workspace.workspace_warnings.push(warning);
@@ -338,6 +465,11 @@ impl ServerState {
                     .add_store(&folder, store, report.files_indexed);
             }
         }
+        if let Some(sharing) = &self.workspace.sharing {
+            for partition in old_partitions {
+                sharing.interner.prune(partition);
+            }
+        }
         self.workspace.project_configs.clear();
         self.workspace.db.set_diagnostics_configs(Vec::new());
         let root = roots.first().cloned();
@@ -347,6 +479,7 @@ impl ServerState {
         self.reapply_open_documents();
         crate::workspace::resync_after_indexing(self);
         crate::workspace::replay_buffered(self);
+        self.refresh_published_sibling_bases();
         self.workspace
             .db
             .set_availability(AvailabilityLevel::FullyParsed);
@@ -456,6 +589,64 @@ impl ServerState {
         crate::refresh::request(self, crate::refresh::Cause::Indexed);
         self.schedule_open_diagnostics();
         crate::usages::collect(self);
+    }
+
+    /// Refresh every published disk-only [`vlie_workspace::SiblingBase`] after
+    /// post-bootstrap disk changes or membership reconciliation so newly
+    /// attaching siblings see the current on-disk state without ever exposing
+    /// open editor overlays.
+    pub(crate) fn refresh_published_sibling_bases(&mut self) {
+        use vlie_salsa::Db as _;
+
+        if self.workspace.scanning_sources || self.workspace.published_roots.is_empty() {
+            return;
+        }
+        let Some(sharing) = self.workspace.sharing.clone() else {
+            return;
+        };
+        let (files_indexed, copy_keepers) = self
+            .workspace
+            .db
+            .workspace()
+            .map(|workspace| {
+                (
+                    workspace.files(&self.workspace.db).to_vec(),
+                    workspace.copy_keepers(&self.workspace.db).clone(),
+                )
+            })
+            .unwrap_or_default();
+        let old_partitions: Vec<_> = self
+            .workspace
+            .retentions
+            .drain(..)
+            .map(|retention| retention.partition())
+            .collect();
+        let mut new_retentions = Vec::with_capacity(self.workspace.published_roots.len());
+        let mut new_partitions = Vec::with_capacity(self.workspace.published_roots.len());
+        for published in &self.workspace.published_roots {
+            let group = vlie_workspace::repo_group_id(&published.root);
+            let partition = vlie_workspace::InternerPartition::new(sharing.tenant, group);
+            let (base, retention) = vlie_workspace::refresh_sibling_base(
+                &mut self.workspace.db,
+                &self.workspace.vfs,
+                vlie_workspace::RefreshSiblingBaseArgs {
+                    root: &published.root,
+                    model_fingerprint: published.model_fingerprint,
+                    files_indexed: &files_indexed,
+                    copy_keepers: &copy_keepers,
+                    generated_roots_rel: published.generated_roots_rel.clone(),
+                    interner: &sharing.interner,
+                    partition,
+                },
+            );
+            new_retentions.push(retention);
+            new_partitions.push(partition);
+            (sharing.publish_sibling)(&published.root, Some((base, published.delta_files)));
+        }
+        self.workspace.retentions = new_retentions;
+        for partition in old_partitions.into_iter().chain(new_partitions) {
+            sharing.interner.prune(partition);
+        }
     }
 
     /// Warm the installed classpath's archive indexes on the prefetch pool,

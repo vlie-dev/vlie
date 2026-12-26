@@ -62,6 +62,7 @@ impl VlieDatabase {
             .reparse_base(old.reparse_base(self))
             .persisted(old.persisted(self))
             .undecodable(old.undecodable(self))
+            .shared(old.shared(self))
             .durability(durability)
             .new(&fresh);
             fresh.insert_file(id, file);

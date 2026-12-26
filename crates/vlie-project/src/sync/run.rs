@@ -54,6 +54,26 @@ pub(super) fn acquire_sync_lock(root: &Path) -> Result<SyncLockGuard, SyncError>
     Ok(SyncLockGuard(file))
 }
 
+/// Try to take the exclusive lock on the build root `root` without blocking.
+/// Returns `Ok(None)` when another sync currently holds `.vlie/sync.lock`.
+pub(super) fn try_acquire_sync_lock(root: &Path) -> Result<Option<SyncLockGuard>, SyncError> {
+    let lock_path = root.join(SYNC_LOCK_FILE);
+    if let Some(parent) = lock_path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let file = OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .read(true)
+        .write(true)
+        .open(&lock_path)?;
+    match file.try_lock() {
+        Ok(()) => Ok(Some(SyncLockGuard(file))),
+        Err(std::fs::TryLockError::WouldBlock) => Ok(None),
+        Err(std::fs::TryLockError::Error(err)) => Err(err.into()),
+    }
+}
+
 /// What a sync was asked for, as far as it decides the model: two syncs of
 /// one root with equal requests over the same build files produce the same
 /// model.

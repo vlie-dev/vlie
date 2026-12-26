@@ -57,7 +57,9 @@ pub use refinement::ModelViolation;
 
 use flight::{BuildInFlight, InFlight};
 use inputs::BuildFiles;
-use run::{RunRecord, RunState, SyncLockGuard, SyncRequest, acquire_sync_lock};
+use run::{
+    RunRecord, RunState, SyncLockGuard, SyncRequest, acquire_sync_lock, try_acquire_sync_lock,
+};
 
 use crate::wrapper::BuildSystem;
 
@@ -353,6 +355,47 @@ pub fn ensure_model_current(
             stale,
         }),
     }
+}
+
+/// Materialize `.vlie/project.json` for `root` from a sibling worktree's
+/// build-fingerprint template without invoking any external build tool.
+///
+/// Returns `Ok(true)` when the workspace already has a current model or a
+/// matching template was materialized on disk. Returns `Ok(false)` when the
+/// workspace is untrusted, has no recognized build system, or no matching
+/// template exists (so a real build sync is required).
+///
+/// # Errors
+///
+/// Returns [`SyncError`] if locking `.vlie/sync.lock` or writing the
+/// materialized model fails.
+pub fn try_reuse_template(root: &Path, options: &SyncOptions) -> Result<bool, SyncError> {
+    if options.resync || !crate::is_workspace_trusted(root) {
+        return Ok(false);
+    }
+    if let Ok(Some(config)) = load_project_config(root)
+        && model_freshness(root, &config).changed().is_empty()
+    {
+        return Ok(true);
+    }
+    let Some(sync_lock) = try_acquire_sync_lock(root)? else {
+        return Ok(false);
+    };
+    let published = load_project_config(root)?;
+    if let Some(latest) = published.as_ref() {
+        let current = hashes::collect_build_file_hashes(root, Some(latest));
+        if matches!(
+            freshness::compare(root, latest, &current),
+            Freshness::Current | Freshness::Unknown
+        ) {
+            return Ok(true);
+        }
+    }
+    let build_system = selected_build_system(root, options.build_system, published.as_ref());
+    if build_system == BuildSystem::Unknown {
+        return Ok(false);
+    }
+    Ok(template::reuse(&sync_lock, root, options, build_system)?.is_some())
 }
 
 /// Sync the project with the build tool `options` names, else the one the

@@ -308,7 +308,10 @@ async fn a_scan_read_before_a_close_lands_with_the_disk_the_close_saw() {
         files: 2,
         started: std::time::Instant::now(),
         roots: state.roots.clone(),
-        scans: vec![(tmp.path().to_path_buf(), scan)],
+        scans: vec![(
+            tmp.path().to_path_buf(),
+            crate::server::indexing::FolderScan::Plain(Box::new(scan)),
+        )],
         stores: vec![None],
     }));
 
@@ -375,7 +378,10 @@ async fn changes_reported_while_the_scan_runs_apply_after_it_lands() {
         files: 2,
         started: std::time::Instant::now(),
         roots: state.roots.clone(),
-        scans: vec![(root, scan)],
+        scans: vec![(
+            root,
+            crate::server::indexing::FolderScan::Plain(Box::new(scan)),
+        )],
         stores: vec![None],
     }));
 

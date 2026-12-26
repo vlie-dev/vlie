@@ -48,6 +48,7 @@ pub(crate) fn refresh_for_command(
         );
     }
     if summary.is_some() {
+        state.refresh_published_sibling_bases();
         crate::delivery::files_changed(state);
     }
 }

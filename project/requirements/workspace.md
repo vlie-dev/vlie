@@ -145,17 +145,21 @@ class into an error.
 - status: approved
 - revised: 2026-12-25
 - verification: behavioural
-- tests: [tests/it/smoke.rs, crates/vlie-def/src/persist/tests.rs,
+- tests: [ tests/it/smoke.rs, crates/vlie-def/src/persist/tests.rs,
   crates/vlie-store/tests/processes.rs,
   crates/vlie-store/src/references/tests.rs,
   crates/vlie-store/src/reclaim/tests.rs,
   crates/vlie-service/src/usages/tests.rs,
   crates/vlie-service/src/portable.rs,
+  crates/vlie-service/src/word_filter.rs,
   crates/vlie-lsp/src/usages/tests/contention.rs,
   crates/vlie-common/src/path.rs,
   crates/vlie-project/src/cache_identity.rs,
-  crates/vlied/tests/it/worktrees.rs,
-  crates/vlie-project/tests/it/template.rs]
+  crates/vlie-project/tests/it/template.rs,
+  crates/vlie-workspace/src/attach.rs,
+  crates/vlie-workspace/src/interner.rs,
+  crates/vlied/src/daemon/host.rs, crates/vlied/tests/it/worktrees.rs,
+  tests/it/daemon/worktrees.rs, ]
 
 Vlie MUST share immutable stub, bytecode, and build-fingerprint caches
 across sibling Git worktrees via content-addressed storage keyed by

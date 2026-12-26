@@ -170,6 +170,9 @@ pub fn apply_vfs_changes<D: Db>(db: &mut D, changes: &[VfsChange]) {
                             .with_durability(*durability)
                             .to(None);
                     }
+                    if sf.shared(db).is_some() {
+                        sf.set_shared(db).with_durability(*durability).to(None);
+                    }
                     db.set_file_durability(*file_id, *durability);
                     continue;
                 }
@@ -213,7 +216,8 @@ pub fn apply_vfs_changes<D: Db>(db: &mut D, changes: &[VfsChange]) {
                         .with_durability(*durability)
                         .to(undecodable.clone());
                 }
-                if sf.content_hash(db) == hash && new_language.is_none() && !raised {
+                let content_changed = sf.content_hash(db) != hash || new_language.is_some();
+                if !content_changed && !raised {
                     // Salsa leaves the field's durability as it was when the
                     // text didn't change, so the record does too.
                     continue;
@@ -232,6 +236,9 @@ pub fn apply_vfs_changes<D: Db>(db: &mut D, changes: &[VfsChange]) {
                         .with_durability(*durability)
                         .to(None);
                 }
+                if content_changed && sf.shared(db).is_some() {
+                    sf.set_shared(db).with_durability(*durability).to(None);
+                }
                 if raised || new_language.is_some() {
                     let language = new_language.unwrap_or_else(|| sf.language(db));
                     sf.set_language(db)
@@ -247,6 +254,10 @@ pub fn apply_vfs_changes<D: Db>(db: &mut D, changes: &[VfsChange]) {
                     sf.set_persisted(db)
                         .with_durability(*durability)
                         .to(persisted);
+                    if !content_changed {
+                        let shared = sf.shared(db);
+                        sf.set_shared(db).with_durability(*durability).to(shared);
+                    }
                 }
             }
             VfsChange::Delete { file_id } => {
@@ -268,6 +279,9 @@ pub fn apply_vfs_changes<D: Db>(db: &mut D, changes: &[VfsChange]) {
                 }
                 if sf.persisted(db).is_some() {
                     sf.set_persisted(db).with_durability(durability).to(None);
+                }
+                if sf.shared(db).is_some() {
+                    sf.set_shared(db).with_durability(durability).to(None);
                 }
                 db.remove_file(file_id);
             }

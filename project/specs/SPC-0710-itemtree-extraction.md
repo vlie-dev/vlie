@@ -58,14 +58,16 @@ pub struct ItemTree {
 }
 ```
 
-- **Query lifecycle:** `item_tree(db, file)` first checks the workspace
-  LMDB store via `vlie_def::persist::stored::<ItemTreeIndex>(db, file)`
-  and returns a cached tree directly without parsing when the file's
-  content hash matches. The stored tree is the same for every file with
-  that text, so the class of a compact compilation unit is named after
-  the file when the tree is read. On a cache miss, it extracts from
+- **Query lifecycle:** `item_tree(db, file)` first checks the in-memory
+  daemon interner slot `SourceFile::shared` (`SPC-0140`), adopting a
+  matching tree without parsing (and zero-copy when the `FileId` and
+  Java compact-file stem already match), then checks the workspace LMDB
+  store via `vlie_def::persist::stored::<ItemTreeIndex>(db, file)`. The
+  stored tree is the same for every file with that text, so the class of
+  a compact compilation unit is named after the file when the tree is
+  read. On a cache miss, it extracts from
   `vlie_parser::queries::expanded_cst(db, file)` (which delegates to
-  `diet_cst(db, file)`).
+  `diet_cst(db, file)`) and populates `SourceFile::shared` when present.
 - **Firewall invariant and consumer boundary:** `ItemTree` holds no
   `SyntaxNode` handles, no statement-level body IR, and no source
   offset: no `TextRange` or `TextSize` appears anywhere in its type

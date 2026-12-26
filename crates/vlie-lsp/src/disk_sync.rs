@@ -126,6 +126,7 @@ fn apply(state: &mut ServerState, validated: DiskValidation) {
     if summary.needs_reconcile() {
         reconcile_later(state, summary.arrived);
     }
+    state.refresh_published_sibling_bases();
     crate::delivery::files_changed(state);
 }
 
@@ -237,6 +238,7 @@ fn discovered(
     for &file in &summary.added {
         state.workspace.usages.track(&state.workspace.vfs, file);
     }
+    state.refresh_published_sibling_bases();
     if summary.changed_membership() || !summary.rejected.is_empty() {
         crate::delivery::files_changed(state);
     }

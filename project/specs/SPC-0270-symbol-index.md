@@ -376,11 +376,12 @@ start from.
   that read it. `package_units` lists the modules that declare something
   in each package, so `source_package_members` and `package_type_alias`
   (`SPC-0600`) read the same tables and probe only the package's own
-  modules. These tables are not persisted. `file_top_levels` reads a
+  modules. These tables are not persisted. `file_top_levels` reads an
+  in-memory shared item tree (`SourceFile::shared`, `SPC-0140`) or a
   matching stored item tree in place (`SPC-0175`), so a warm workspace
-  builds the name tables without loading a tree. The receiver tables
-  load the trees of the files that declare extensions, when an extension
-  lookup first asks.
+  builds the name tables without reparsing. The receiver tables load the
+  trees of the files that declare extensions, when an extension lookup
+  first asks.
 - **Receiver key (`vlie_stubs::receiver_key`)**: The receiver type's
   class as source spells it, dotted, without type arguments and
   nullability: `kotlin.String`, `kotlin.collections.Map.Entry`,
@@ -574,22 +575,25 @@ changes.
 
 ### Word filter (`crates/vlie-service/src/word_filter.rs`)
 
-- **`file_word_filter`**: Builds a per-file Bloom filter (`WordFilter`)
-  from identifier-like tokens produced directly by the Java or Kotlin
-  lexer on a cache miss (starting with an alphabetic character, `_`, or
-  `$`, trimming backticks so Kotlin soft keywords and backticked
-  identifiers are included). A short Kotlin string-template token
-  contributes its identifier without the dollar prefix or backticks. A
-  Kotlin operator token contributes the name of every function it can
-  call by convention (`vlie_resolve::operator_functions`): `+`
-  contributes `plus` and `unaryPlus`, `+=` contributes `plusAssign` and
-  `plus`, `[` contributes `get` and `set`, and `in` contributes
-  `contains`. A Kotlin construct that calls functions without an
-  operator contributes them too: `for` contributes `iterator`, `hasNext`
-  and `next`, the word `by` contributes `getValue`, `setValue` and
-  `provideDelegate`, and `(` or `{` contributes `invoke`. A `(` or `[`
-  after `val`, `var`, `{`, `(` or `,` may open a destructuring
-  declaration, and stands for every `componentN`.
+- **`file_word_filter`**: Checks the in-memory daemon interner slot
+  `SourceFile::shared` (`SPC-0140`) and the workspace LMDB store before
+  building a per-file Bloom filter (`WordFilter`) from identifier-like
+  tokens produced directly by the Java or Kotlin lexer on a cache miss
+  (starting with an alphabetic character, `_`, or `$`, trimming
+  backticks so Kotlin soft keywords and backticked identifiers are
+  included). `may_spell` likewise checks `SourceFile::shared` before
+  probing LMDB. A short Kotlin string-template token contributes its
+  identifier without the dollar prefix or backticks. A Kotlin operator
+  token contributes the name of every function it can call by convention
+  (`vlie_resolve::operator_functions`): `+` contributes `plus` and
+  `unaryPlus`, `+=` contributes `plusAssign` and `plus`, `[` contributes
+  `get` and `set`, and `in` contributes `contains`. A Kotlin construct
+  that calls functions without an operator contributes them too: `for`
+  contributes `iterator`, `hasNext` and `next`, the word `by`
+  contributes `getValue`, `setValue` and `provideDelegate`, and `(` or
+  `{` contributes `invoke`. A `(` or `[` after `val`, `var`, `{`, `(` or
+  `,` may open a destructuring declaration, and stands for every
+  `componentN`.
 - **Sizing and probing**: Minimum `2048` bits, scaled at `10` bits per
   distinct identifier rounded up to a power of two, probed with `4`
   double-hashed bit positions derived from one 64-bit `xxh3_64` hash

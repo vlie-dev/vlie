@@ -56,8 +56,18 @@ pub(super) fn start(
     }
     // A check that may run a trusted build uses the existing worker-process
     // path, so interrupts still reach the external build's process group.
+    // First try in-process build-fingerprint template reuse so a sibling
+    // worktree with identical build files stays in the daemon and attaches via
+    // the interner without spawning a build tool.
     if may_sync && super::host::needs_worker_for_sync(root.path()) {
-        return Ok(None);
+        let reused = vlie_project::sync::try_reuse_template(
+            root.path(),
+            &vlie_project::sync::SyncOptions::new(root.path().to_path_buf()),
+        )
+        .unwrap_or(false);
+        if !reused {
+            return Ok(None);
+        }
     }
     // These measurements report process-wide values. A fresh worker gives
     // their callers the same isolated counters as a standalone invocation.
@@ -150,8 +160,9 @@ pub(super) fn start(
                             )
                         });
                         if cancellation.finish() {
-                            // A canceled Salsa handle stays canceled; discard it.
-                            *workspace = vlied::WorkspaceSession::retained();
+                            // A canceled Salsa handle stays canceled; discard it while
+                            // keeping the slot's daemon interner hooks.
+                            workspace.reset_retained();
                             super::session::interrupted()
                         } else {
                             workspace.set_cancellation(None);

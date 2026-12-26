@@ -38,7 +38,9 @@ pub mod init;
 pub mod output;
 pub mod script;
 mod workspace_session;
-pub use workspace_session::{CallCancellation, QueryError, QueryResult, WorkspaceSession};
+pub use workspace_session::{
+    CallCancellation, QueryError, QueryResult, SharingContext, WorkspaceSession,
+};
 mod watch;
 
 pub use watch::{WatchError, run_check_watch};
@@ -574,20 +576,54 @@ pub fn open_store(project_root: &Path, model_fingerprint: u64) -> Option<Arc<Che
     )
 }
 
+/// Background item-tree persistence handle that joins cleanly on drop so the
+/// sibling workspace store finishes writing before daemon exit or reload.
+#[derive(Default)]
+struct PendingPersist(Option<std::thread::JoinHandle<()>>);
+
+impl PendingPersist {
+    fn join(&mut self) {
+        if let Some(handle) = self.0.take() {
+            let _ = handle.join();
+        }
+    }
+
+    fn set(&mut self, handle: Option<std::thread::JoinHandle<()>>) {
+        self.join();
+        self.0 = handle;
+    }
+}
+
+impl Drop for PendingPersist {
+    fn drop(&mut self) {
+        self.join();
+    }
+}
+
 /// A project bootstrapped and configured, with its shared queries warm.
 struct Loaded {
     db: VlieDatabase,
     vfs: Vfs,
     project_root: PathBuf,
+    model_fingerprint: u64,
     source_roots: Vec<PathBuf>,
     layout: vlie_workspace::SourceLayout,
     missing_archives: Vec<PathBuf>,
     files_indexed: Vec<FileId>,
+    /// Root-relative generated-source directories retained for sibling-base
+    /// refreshes after post-bootstrap disk updates.
+    generated_roots_rel: Vec<PathBuf>,
+    /// True until the initial post-attach item-tree persistence has run.
+    delta_attached: bool,
     config: DiagnosticsConfig,
     jobs: vlie_analysis::Jobs,
     jobs_source: vlie_analysis::JobsSource,
     /// The workspace store the item trees came from, and go back to.
     store: Option<Arc<CheckoutStore>>,
+    /// Background item-tree persistence spawned after a large delta attach so
+    /// the first answer does not wait on LMDB writes while still warming the
+    /// sibling's store before daemon exit or the next check.
+    pending_persist: PendingPersist,
     /// Toolchain and extension warnings collected during project load.
     warnings: Vec<String>,
     skipped_extensions: Vec<PathBuf>,
@@ -683,6 +719,15 @@ struct LoadTimings {
     shared_warmup: std::time::Duration,
 }
 
+/// Sharing metadata produced by [`load_with_sharing`] when a daemon interner
+/// is active.
+pub(crate) struct LoadedSharing {
+    pub(crate) repo_group: vlie_workspace::RepoGroupId,
+    pub(crate) sibling_base: Arc<vlie_workspace::SiblingBase>,
+    pub(crate) retention: vlie_workspace::SessionRetention,
+    pub(crate) delta_files: Option<usize>,
+}
+
 /// Bootstrap a workspace and classpath at `project_dir`, load its
 /// configuration, and warm the workspace-wide queries, so analysis can start.
 fn load(
@@ -692,6 +737,27 @@ fn load(
     min_severity: Option<Severity>,
     on_warning: &mut dyn FnMut(&str),
 ) -> Result<(Loaded, LoadTimings), vlie_project::ConfigError> {
+    let (loaded, timings, _) = load_with_sharing(
+        project_dir,
+        config_path,
+        jobs_flag,
+        min_severity,
+        None,
+        on_warning,
+    )?;
+    Ok((loaded, timings))
+}
+
+/// [`load`], optionally sharing unchanged texts, item trees, and word filters
+/// with sibling worktrees in the same `(TenantId, RepoGroupId)`.
+pub(crate) fn load_with_sharing(
+    project_dir: &Path,
+    config_path: Option<&Path>,
+    jobs_flag: Option<usize>,
+    min_severity: Option<Severity>,
+    sharing: Option<&SharingContext>,
+    on_warning: &mut dyn FnMut(&str),
+) -> Result<(Loaded, LoadTimings, Option<LoadedSharing>), vlie_project::ConfigError> {
     let mut db = VlieDatabase::new();
     let mut vfs = Vfs::new();
     // Canonicalized to match how the VFS stores each indexed file's path
@@ -703,11 +769,57 @@ fn load(
         .unwrap_or_else(|_| project_dir.to_path_buf());
 
     let started = std::time::Instant::now();
-    let report = vlie_workspace::bootstrap_workspace(&mut db, &mut vfs, &project_root);
+    let (report, loaded_sharing, uncached_files) = if let Some(sharing) = sharing {
+        let repo_group = vlie_workspace::repo_group_id(&project_root);
+        let partition = vlie_workspace::InternerPartition::new(sharing.tenant, repo_group);
+        let attached = match (sharing.find_sibling)(partition, &project_root) {
+            Some(base) => vlie_workspace::attach_sibling_workspace(
+                &mut db,
+                &mut vfs,
+                &base,
+                &project_root,
+                &sharing.interner,
+                partition,
+            ),
+            None => vlie_workspace::bootstrap_workspace_interned(
+                &mut db,
+                &mut vfs,
+                &project_root,
+                &sharing.interner,
+                partition,
+            ),
+        };
+        let state = LoadedSharing {
+            repo_group,
+            sibling_base: attached.sibling_base,
+            retention: attached.retention,
+            delta_files: attached.delta_files,
+        };
+        (
+            attached.bootstrap,
+            Some(state),
+            Some(attached.uncached_files),
+        )
+    } else {
+        (
+            vlie_workspace::bootstrap_workspace(&mut db, &mut vfs, &project_root),
+            None,
+            None,
+        )
+    };
+    let delta_attached = loaded_sharing
+        .as_ref()
+        .is_some_and(|state| state.delta_files.is_some());
+    let generated_roots_rel = loaded_sharing
+        .as_ref()
+        .map(|state| state.sibling_base.generated_roots_rel().to_vec())
+        .unwrap_or_default();
     let mut warnings = Vec::new();
     record_model_warning(&report, &mut warnings, on_warning);
     // A warm store gives each unchanged file its item tree without a parse
-    // (REQ-9895); the results are the same either way (REQ-8304).
+    // (REQ-9895); the results are the same either way (REQ-8304). When a
+    // sibling already supplied in-memory item trees via the interner, probe
+    // only files whose shared entry lacks a cached item tree.
     let store = open_store(&project_root, report.model_fingerprint);
     if let Some(store) = &store {
         let indexed = sources(&db, &report.files_indexed);
@@ -718,7 +830,13 @@ fn load(
         // Before the probe, so no sibling reclaims what this run is about to
         // read, and a cancelled run has recorded its files too.
         store.hold_files(&db, &indexed);
-        vlie_def::persist::load(&mut db, store, &indexed, &declaration_indexes);
+        let uncached = match &uncached_files {
+            Some(ids) => sources(&db, ids),
+            None => indexed,
+        };
+        if !uncached.is_empty() {
+            vlie_def::persist::load(&mut db, store, &uncached, &declaration_indexes);
+        }
     }
     let workspace_bootstrap = started.elapsed();
 
@@ -804,17 +922,39 @@ fn load(
     // in a single query, while LRU eviction needs exclusive database access.
     // Prime full waves first so their syntax can be evicted. The shared
     // queries pick up the last partial wave and reuse the primed trees.
-    let (full_waves, _) = report.files_indexed.as_chunks::<{ Waves::CHECK_SIZE }>();
-    for wave in full_waves {
-        for &id in wave {
-            vlie_common::cancellation::checkpoint();
-            if let Some(file) = db.lookup_file(id) {
-                vlie_def::queries::item_tree(&db, file);
+    if delta_attached {
+        // Unchanged files already hold their ItemTrees in the daemon interner;
+        // parse only the delta files before warming shared queries.
+        if let Some(ids) = &uncached_files {
+            for &id in ids {
+                vlie_common::cancellation::checkpoint();
+                if let Some(file) = db.lookup_file(id) {
+                    vlie_def::queries::item_tree(&db, file);
+                }
             }
         }
-        sweep_wave(&mut db);
+    } else {
+        let (full_waves, _) = report.files_indexed.as_chunks::<{ Waves::CHECK_SIZE }>();
+        for wave in full_waves {
+            let mut parsed_any = false;
+            for &id in wave {
+                vlie_common::cancellation::checkpoint();
+                if let Some(file) = db.lookup_file(id) {
+                    if !has_cached_item_tree(&db, file) {
+                        parsed_any = true;
+                    }
+                    vlie_def::queries::item_tree(&db, file);
+                }
+            }
+            if parsed_any {
+                sweep_wave(&mut db);
+            }
+        }
     }
     warm_shared_queries(&mut db);
+    if delta_attached {
+        vlie_common::memory::purge();
+    }
     let shared_warmup = started.elapsed();
 
     Ok((
@@ -822,14 +962,18 @@ fn load(
             db,
             vfs,
             project_root,
+            model_fingerprint: report.model_fingerprint,
             source_roots: report.source_roots,
             layout: report.layout,
             missing_archives,
             files_indexed: report.files_indexed,
+            generated_roots_rel,
+            delta_attached,
             config,
             jobs,
             jobs_source,
             store,
+            pending_persist: PendingPersist::default(),
             warnings,
             skipped_extensions,
             starlark,
@@ -842,7 +986,16 @@ fn load(
             classpath_bootstrap,
             shared_warmup,
         },
+        loaded_sharing,
     ))
+}
+
+fn has_cached_item_tree(db: &VlieDatabase, file: vlie_salsa::SourceFile) -> bool {
+    let hash = file.content_hash(db);
+    let language = file.language(db);
+    file.shared(db)
+        .and_then(|shared| shared.matching(hash, language).cloned())
+        .is_some_and(|artifacts| artifacts.item_tree().is_some())
 }
 
 /// [`load`] for `call`, given up with [`vlie_analysis::DriverError::Cancelled`]
@@ -1153,10 +1306,12 @@ impl WorkspaceSession {
             vfs,
             project_root,
             files_indexed,
+            delta_attached,
             config,
             jobs,
             jobs_source,
             store,
+            pending_persist,
             warnings,
             skipped_extensions,
             memo_budget,
@@ -1164,8 +1319,15 @@ impl WorkspaceSession {
             prefetch,
             ..
         } = loaded;
-        let (config, jobs, jobs_source, memo_budget, diet_trees) =
-            (*config, *jobs, *jobs_source, *memo_budget, *diet_trees);
+        pending_persist.join();
+        let (was_delta_attached, config, jobs, jobs_source, memo_budget, diet_trees) = (
+            *delta_attached,
+            *config,
+            *jobs,
+            *jobs_source,
+            *memo_budget,
+            *diet_trees,
+        );
         let prefetch = prefetch.take();
 
         // Read the decode counter across the analysis phase rather than from
@@ -1193,20 +1355,15 @@ impl WorkspaceSession {
             }
             // A named file is analyzed whatever the working set, as an open file
             // is in the server (REQ-9907).
-            Some(wanted) => {
-                let wanted = wanted.canonicalize();
-                files_indexed
-                    .iter()
-                    .copied()
-                    .filter(|&id| {
-                        let path = vfs.file_path(id);
-                        match &wanted {
-                            Ok(w) => path.canonicalize().map(|p| p == *w).unwrap_or(false),
-                            Err(_) => false,
-                        }
-                    })
-                    .collect()
-            }
+            Some(wanted) => vfs
+                .lookup(wanted)
+                .map(|file| {
+                    vfs.ids_of(file)
+                        .into_iter()
+                        .filter(|id| files_indexed.contains(id))
+                        .collect()
+                })
+                .unwrap_or_default(),
         };
         let costs = store.as_ref().and_then(|store| {
             vlie_analysis::StoreCosts::new(store.shared().clone())
@@ -1252,16 +1409,49 @@ impl WorkspaceSession {
             vlie_def::persist::erased::<vlie_def::persist::TypeIndexPersist>(),
         ];
         if let Some(store) = store.as_ref() {
-            let files = sources(db, files_indexed);
-            if let Err(e) = vlie_def::persist::persist(db, store, &files, &declaration_indexes) {
-                tracing::warn!("could not persist the file indexes: {e}");
+            if was_delta_attached && files_indexed.len() > Waves::CHECK_SIZE {
+                let db_snapshot = db.clone();
+                let store_clone = Arc::clone(store);
+                let ids = files_indexed.clone();
+                let handle = std::thread::Builder::new()
+                    .name("vlie-persist".to_owned())
+                    .spawn(move || {
+                        let declaration_indexes = [
+                            vlie_def::persist::erased::<vlie_def::persist::ItemTreeIndex>(),
+                            vlie_def::persist::erased::<vlie_def::persist::TypeIndexPersist>(),
+                        ];
+                        let files = sources(&db_snapshot, &ids);
+                        if let Err(e) = vlie_def::persist::persist(
+                            &db_snapshot,
+                            &store_clone,
+                            &files,
+                            &declaration_indexes,
+                        ) {
+                            tracing::warn!("could not persist the file indexes: {e}");
+                        }
+                        store_clone.hold_files(&db_snapshot, &files);
+                        store_clone.reclaim_if_due();
+                    })
+                    .ok();
+                pending_persist.set(handle);
+            } else {
+                let files = sources(db, files_indexed);
+                if let Err(e) = vlie_def::persist::persist(db, store, &files, &declaration_indexes)
+                {
+                    tracing::warn!("could not persist the file indexes: {e}");
+                }
+                // An edit since the load changed what the files hold.
+                store.hold_files(db, &files);
+                store.reclaim_if_due();
             }
-            // An edit since the load changed what the files hold.
-            store.hold_files(db, &files);
-            store.reclaim_if_due();
         }
+        *delta_attached = false;
         // The next check reads the stubs this one parsed (REQ-3114).
         vlie_stubs::flush_stub_cache();
+        if was_delta_attached {
+            db.gc_sweep();
+            vlie_common::memory::purge();
+        }
 
         let work =
             vlie_common::counters::delta(&work_before, &vlie_analysis::counters::work_counts());

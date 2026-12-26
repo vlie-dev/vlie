@@ -51,6 +51,12 @@ pub struct SourceFile {
     #[default]
     #[returns(clone)]
     pub undecodable: Option<Arc<vlie_common::Undecodable>>,
+    /// Content-addressed in-memory artifacts shared across sibling worktrees
+    /// for files with identical `(content_hash, language)`. Queries read and
+    /// populate it only while `content_hash` and `language` still match.
+    #[default]
+    #[returns(clone)]
+    pub shared: Option<SharedContent>,
 }
 
 impl SourceFile {
@@ -63,6 +69,69 @@ impl SourceFile {
     }
 }
 
+/// Content-addressed in-memory artifact cache attached to a [`SourceFile`].
+///
+/// Values are type-erased as `Arc<dyn Any + Send + Sync>` so `vlie-salsa`
+/// remains below `vlie-def` and `vlie-service`.
+pub trait SharedArtifacts: Send + Sync {
+    /// Cached `Arc<ItemTree>`, if already extracted for this `(content_hash, language)`.
+    fn item_tree(&self) -> Option<Arc<dyn std::any::Any + Send + Sync>>;
+
+    /// Record `Arc<ItemTree>` for this `(content_hash, language)` if not already present.
+    fn set_item_tree(&self, tree: Arc<dyn std::any::Any + Send + Sync>);
+
+    /// Cached `Arc<WordFilter>`, if already built for this `(content_hash, language)`.
+    fn word_filter(&self) -> Option<Arc<dyn std::any::Any + Send + Sync>>;
+
+    /// Record `Arc<WordFilter>` for this `(content_hash, language)` if not already present.
+    fn set_word_filter(&self, filter: Arc<dyn std::any::Any + Send + Sync>);
+}
+
+/// Handle to content-addressed artifacts interned for one `(content_hash, language)`.
+///
+/// Queries read through it only while the file's `content_hash` and `language`
+/// still match the recorded key.
+#[derive(Clone)]
+pub struct SharedContent {
+    /// Content hash the shared artifacts correspond to.
+    pub content_hash: ContentHash,
+    /// Language the shared artifacts correspond to.
+    pub language: Language,
+    /// Shared artifact slots held in the daemon interner.
+    pub artifacts: Arc<dyn SharedArtifacts>,
+}
+
+impl SharedContent {
+    /// Returns the shared artifact handle when `hash` and `language` match.
+    #[inline]
+    pub fn matching(
+        &self,
+        hash: ContentHash,
+        language: Language,
+    ) -> Option<&Arc<dyn SharedArtifacts>> {
+        (!hash.is_unknown() && self.content_hash == hash && self.language == language)
+            .then_some(&self.artifacts)
+    }
+}
+
+impl std::fmt::Debug for SharedContent {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SharedContent")
+            .field("content_hash", &self.content_hash)
+            .field("language", &self.language)
+            .finish_non_exhaustive()
+    }
+}
+
+impl PartialEq for SharedContent {
+    fn eq(&self, other: &Self) -> bool {
+        self.content_hash == other.content_hash
+            && self.language == other.language
+            && Arc::ptr_eq(&self.artifacts, &other.artifacts)
+    }
+}
+
+impl Eq for SharedContent {}
 /// Lazy reader backing [`Persisted`] per-file index inputs (ADR-0452).
 ///
 /// Decodes stored values directly in place from the workspace store's memory

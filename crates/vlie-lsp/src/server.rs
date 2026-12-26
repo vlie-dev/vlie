@@ -99,6 +99,16 @@ impl UriMapper {
     }
 }
 
+/// Metadata retained for each workspace folder whose disk-only `SiblingBase`
+/// was published to the daemon host, so post-bootstrap disk updates can
+/// refresh the snapshot without losing model fingerprints or generated roots.
+pub(crate) struct PublishedRoot {
+    pub(crate) root: PathBuf,
+    pub(crate) model_fingerprint: u64,
+    pub(crate) generated_roots_rel: Vec<PathBuf>,
+    pub(crate) delta_files: Option<usize>,
+}
+
 /// Mutable analysis inputs and workspace-scoped background state. A session
 /// lends this data to a connection for one serialized handler turn.
 pub struct WorkspaceData {
@@ -106,6 +116,12 @@ pub struct WorkspaceData {
     pub(crate) vfs: Vfs,
     /// The daemon memory link for this shared workspace.
     pub(crate) host: Option<Arc<crate::HostLink>>,
+    /// Daemon content interner and sibling coordination hooks, when hosted.
+    pub(crate) sharing: Option<crate::session::WorkspaceSharing>,
+    /// Per-folder interner retentions kept alive while this workspace holds them.
+    pub(crate) retentions: Vec<vlie_workspace::SessionRetention>,
+    /// Roots for which this workspace published a disk-only sibling base.
+    pub(crate) published_roots: Vec<PublishedRoot>,
     /// The source roots indexing found under every folder.
     pub(crate) source_roots: Vec<PathBuf>,
     /// Model and classpath warnings retained for finite workspace calls.
@@ -175,6 +191,9 @@ impl Default for WorkspaceData {
             db: VlieDatabase::new(),
             vfs: Vfs::new(),
             host: None,
+            sharing: None,
+            retentions: Vec::new(),
+            published_roots: Vec::new(),
             source_roots: Vec::new(),
             workspace_warnings: Vec::new(),
             layout: vlie_workspace::SourceLayout::default(),

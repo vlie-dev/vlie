@@ -149,7 +149,8 @@ impl DiskReader {
         self.exclusion_set = exclusion_set;
     }
 
-    pub(crate) fn encoding_for(&self, path: &Path) -> SourceEncoding {
+    /// The source encoding registered for `path`, or UTF-8 when none applies.
+    pub fn encoding_for(&self, path: &Path) -> SourceEncoding {
         self.encodings.of(path)
     }
 
