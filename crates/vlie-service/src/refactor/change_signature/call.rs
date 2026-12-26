@@ -13,27 +13,27 @@ use super::declaration::Declaration;
 use super::effects::Evaluation;
 
 /// One call.
-pub(super) struct Call {
+pub(in crate::refactor) struct Call {
     /// The call, a trailing lambda included.
-    pub(super) node: SyntaxNode,
+    pub(in crate::refactor) node: SyntaxNode,
     /// What it calls.
-    pub(super) callee: SyntaxNode,
+    pub(in crate::refactor) callee: SyntaxNode,
     /// The arguments in parentheses, absent from `f { }`.
-    pub(super) list: Option<SyntaxNode>,
-    pub(super) arguments: Vec<Argument>,
+    pub(in crate::refactor) list: Option<SyntaxNode>,
+    pub(in crate::refactor) arguments: Vec<Argument>,
 }
 
 /// One argument.
-pub(super) struct Argument {
+pub(in crate::refactor) struct Argument {
     /// The expression.
-    pub(super) value: SyntaxNode,
+    pub(in crate::refactor) value: SyntaxNode,
     /// The name it gives, as `a` in Kotlin's `f(a = 1)`.
-    pub(super) name: Option<SmolStr>,
+    pub(in crate::refactor) name: Option<SmolStr>,
     /// The index of the parameter it is for. A Kotlin extension's receiver,
     /// which Java passes as an argument, is for none.
-    pub(super) parameter: Option<usize>,
+    pub(in crate::refactor) parameter: Option<usize>,
     /// Its position in the parentheses, or `None` for a trailing lambda.
-    pub(super) position: Option<usize>,
+    pub(in crate::refactor) position: Option<usize>,
 }
 
 impl Call {
@@ -199,7 +199,7 @@ pub(super) fn parameters_after_add(
     parameters
 }
 
-fn java_call(name: SyntaxNode) -> Option<Call> {
+pub(in crate::refactor) fn java_call(name: SyntaxNode) -> Option<Call> {
     let mut callee = name;
     // `this.<A>f()` holds its name directly.
     if callee.parent()?.kind() != CALL_EXPR {
@@ -233,7 +233,7 @@ fn java_call(name: SyntaxNode) -> Option<Call> {
     })
 }
 
-fn kotlin_call(name: &SyntaxNode) -> Option<Call> {
+pub(in crate::refactor) fn kotlin_call(name: &SyntaxNode) -> Option<Call> {
     let mut callee = name.clone();
     if let Some(parent) = name.parent()
         && (parent.kind() == KT_NAME_EXPR
@@ -308,7 +308,7 @@ fn kotlin_call(name: &SyntaxNode) -> Option<Call> {
 }
 
 /// The name a Kotlin argument gives, with the node that writes it.
-fn label(argument: &SyntaxNode) -> Option<(SmolStr, SyntaxNode)> {
+pub(in crate::refactor) fn label(argument: &SyntaxNode) -> Option<(SmolStr, SyntaxNode)> {
     let name = argument.first_child()?;
     let equals = argument
         .children_with_tokens()
@@ -323,7 +323,7 @@ fn label(argument: &SyntaxNode) -> Option<(SmolStr, SyntaxNode)> {
 /// Whether `node` can follow the parentheses of a call: a lambda with the
 /// labels and annotations before it.
 /// Whether `node` is a lambda, with a label or annotations or without.
-pub(super) fn is_lambda(node: &SyntaxNode) -> bool {
+pub(in crate::refactor) fn is_lambda(node: &SyntaxNode) -> bool {
     match node.kind() {
         KT_LAMBDA_EXPR => true,
         KT_LABELED_EXPR | KT_ANNOTATED_EXPR => node

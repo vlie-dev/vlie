@@ -200,7 +200,7 @@ compatible release pair. System and project discovery are disabled in
 untrusted roots.
 
 Candidates are inspected with `vlie version --json` and require the
-sibling engine. The client range is protocol 2 through 8 inclusive.
+sibling engine. The client range is protocol 2 through 9 inclusive.
 Missing, malformed or unsupported protocols are skipped, with an
 incompatibility notice identifying the candidate. A compatible different
 release is accepted. `vlie.daemon.address` (Neovim `daemon.address`),
@@ -545,7 +545,7 @@ until the user sets `semantic_tokens` or `semanticTokens.enable`.
   ships (`REQ-9965`), verified against `serverInfo.version` and
   `vlie version`.
 - The server exposes the Vlie client protocol under
-  `capabilities.experimental.vlie.protocol` (currently 8). Features are
+  `capabilities.experimental.vlie.protocol` (currently 9). Features are
   identified by the advertised `requests`, `serverRequests`,
   `notifications`, `commands`, `settings`, `initializationOptions`, and
   `uriSchemes` lists. `vlie version --json` provides the local sibling's

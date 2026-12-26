@@ -528,6 +528,19 @@ fn constructor_lists_annotations_and_interface_members() {
         "",
         "",
     );
+    let vararg = vararg_parameter(&[Modifier::Final], &text, &id("rest"));
+    round_trip(&vararg, "class C{void f(", "){}}");
+    let ctor_params = [parameter(&[], &text, &id("a")), vararg];
+    let ctor_body = block(&[]);
+    let ctor = constructor(&Constructor {
+        modifiers: &[Modifier::Public],
+        type_parameters: &[],
+        name: &id("C"),
+        parameters: &ctor_params,
+        throws: &throws,
+        body: &ctor_body,
+    });
+    round_trip(&ctor, "class C{", "}");
 }
 
 #[test]

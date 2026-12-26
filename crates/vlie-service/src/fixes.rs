@@ -11,6 +11,8 @@
 //! that overlap the range it asks about. A refactoring can declare options,
 //! whose answers its data carries to `compute_fix`.
 
+use std::collections::BTreeMap;
+
 use rowan::TextRange;
 use smol_str::{SmolStr, format_smolstr};
 use vlie_common::{Diagnostic, DiagnosticKind, Language};
@@ -215,6 +217,15 @@ pub enum FixData {
         /// The side of the neighbor.
         direction: MoveDirection,
     },
+    /// Change the signature of a Java method or constructor across its
+    /// override family and every call site.
+    ChangeSignature {
+        /// The target method or constructor.
+        target: SymbolId,
+        /// Caller-supplied option answers keyed by option name.
+        #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+        options: BTreeMap<SmolStr, SmolStr>,
+    },
     /// Apply `fixes`, each its diagnostic's only fix, as one transaction.
     FixAll {
         /// The fixes, in their diagnostics' order.
@@ -234,7 +245,8 @@ impl FixData {
             | FixData::ExpandOnDemandImport { .. }
             | FixData::ExpandStaticImport { .. }
             | FixData::RemoveParameter { .. }
-            | FixData::MoveParameter { .. } => ActionKind::Rewrite,
+            | FixData::MoveParameter { .. }
+            | FixData::ChangeSignature { .. } => ActionKind::Rewrite,
             FixData::Refactoring { kind, .. } => *kind,
             FixData::ExtractLocal { .. } => ActionKind::Extract,
             FixData::OrganizeImports { .. } => ActionKind::OrganizeImports,
@@ -466,6 +478,7 @@ static PROVIDERS: &[&dyn FixProvider] = &[
     &crate::refactor::ExtractLocal,
     &crate::refactor::RemoveParameter,
     &crate::refactor::MoveParameter,
+    &crate::refactor::ChangeSignature,
 ];
 
 /// The ranges of the imports the unused-import diagnostics of `shown`

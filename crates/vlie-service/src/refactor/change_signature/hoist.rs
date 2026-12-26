@@ -24,7 +24,7 @@ use crate::signature::Call as Resolution;
 ///
 /// The value can't stand as a statement, or evaluating it there would change
 /// what the program does.
-pub(super) fn hoist(
+pub(in crate::refactor) fn hoist(
     evaluation: &Evaluation<'_>,
     edits: &mut Edits,
     call: &Call,
@@ -73,7 +73,7 @@ pub(super) fn hoist(
 }
 
 /// The value a spread argument `*values` passes the elements of.
-pub(super) fn spread(value: &SyntaxNode) -> Option<SyntaxNode> {
+pub(in crate::refactor) fn spread(value: &SyntaxNode) -> Option<SyntaxNode> {
     (value.kind() == KT_SPREAD_EXPR)
         .then(|| value.first_child())
         .flatten()
@@ -226,7 +226,7 @@ fn mentions(ty: &TypeRef, name: &str) -> bool {
 
 /// The statement that evaluates `call` exactly once, collecting in `before`
 /// what it evaluates ahead of the call.
-fn enclosing_statement(
+pub(in crate::refactor) fn enclosing_statement(
     evaluation: &Evaluation<'_>,
     call: &SyntaxNode,
     before: &mut Effects,
@@ -366,7 +366,7 @@ fn holds_statements(evaluation: &Evaluation<'_>, node: &SyntaxNode) -> bool {
 
 /// The text a removal of a trailing lambda takes: the lambda and the space
 /// before it.
-pub(super) fn trailing_range(call: &Call) -> Option<TextRange> {
+pub(in crate::refactor) fn trailing_range(call: &Call) -> Option<TextRange> {
     let lambda = call.arguments.last().filter(|a| a.position.is_none())?;
     let before = lambda.value.first_token()?.prev_token();
     let start = std::iter::successors(before, vlie_parser::SyntaxToken::prev_token)

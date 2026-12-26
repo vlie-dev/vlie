@@ -49,10 +49,10 @@ states:
 
 ## Status
 
-| Property      | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| State         | Implemented (provider registry, `ImportBlock`, eleven built-in providers, and LSP delivery, resolve, command fallback, and kind documentation)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| Owning crates | `vlie-service` (`crates/vlie-service/src/fixes.rs`, `crates/vlie-service/src/fixes/batch.rs`, `crates/vlie-service/src/fixes/correspond.rs`, `crates/vlie-service/src/fixes/import.rs`, `crates/vlie-service/src/fixes/quick.rs`, `crates/vlie-service/src/add_override.rs`, `crates/vlie-service/src/imports.rs`, `crates/vlie-service/src/imports/organize.rs`, `crates/vlie-service/src/imports/resolution.rs`, `crates/vlie-service/src/imports/expand.rs`, `crates/vlie-service/src/importable.rs`, `crates/vlie-service/src/callables.rs`, `crates/vlie-service/src/refactor/types.rs`, `crates/vlie-service/src/refactor/extract.rs`, `crates/vlie-service/src/refactor/change_signature.rs`), `vlie-lsp` (`crates/vlie-lsp/src/actions.rs`, `crates/vlie-lsp/src/resolve.rs`, `crates/vlie-lsp/src/commands.rs`, `crates/vlie-lsp/src/capabilities.rs`) |
+| Property      | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| State         | Implemented (provider registry, `ImportBlock`, twelve built-in providers, and LSP delivery, resolve, command fallback, and kind documentation)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| Owning crates | `vlie-service` (`crates/vlie-service/src/fixes.rs`, `crates/vlie-service/src/fixes/batch.rs`, `crates/vlie-service/src/fixes/correspond.rs`, `crates/vlie-service/src/fixes/import.rs`, `crates/vlie-service/src/fixes/quick.rs`, `crates/vlie-service/src/add_override.rs`, `crates/vlie-service/src/imports.rs`, `crates/vlie-service/src/imports/organize.rs`, `crates/vlie-service/src/imports/resolution.rs`, `crates/vlie-service/src/imports/expand.rs`, `crates/vlie-service/src/importable.rs`, `crates/vlie-service/src/callables.rs`, `crates/vlie-service/src/refactor/types.rs`, `crates/vlie-service/src/refactor/extract.rs`, `crates/vlie-service/src/refactor/change_signature.rs`, `crates/vlie-service/src/refactor/signature.rs`), `vlie-lsp` (`crates/vlie-lsp/src/actions.rs`, `crates/vlie-lsp/src/resolve.rs`, `crates/vlie-lsp/src/commands.rs`, `crates/vlie-lsp/src/capabilities.rs`) |
 
 ## Scope
 
@@ -109,6 +109,7 @@ pub enum FixData {
  ExtractLocal { start: u32, end: u32, expression_hash: ContentHash, replace_all_occurrences: bool },
  RemoveParameter { function: SymbolId, index: u32, name: SmolStr },
  MoveParameter { function: SymbolId, index: u32, name: SmolStr, direction: MoveDirection },
+ ChangeSignature { target: SymbolId, options: BTreeMap<SmolStr, SmolStr> },
  RemoveImport { start: u32, end: u32 },
  ReplaceText { start: u32, end: u32, text: SmolStr, import: Option<SmolStr> },
  OrganizeImports { remove: Vec<(u32, u32)>, add: Vec<SmolStr>, thresholds: bool },
@@ -341,26 +342,27 @@ edit in full. `vlie-service` owns the identifiers. `vlie check` reports
 them (`SPC-0760`), `vlie fix` selects and previews or applies an action
 by its identifier (`SPC-0750`), and renaming one breaks its callers.
 
-| Identifier                   | Action                                             |
-| ---------------------------- | -------------------------------------------------- |
-| `add-import:<fqn>`           | Import the type or callable `<fqn>`.               |
-| `add-import:qualify:<fqn>`   | Write the name in full as `<fqn>`.                 |
-| `remove-import`              | Remove an unused import.                           |
-| `replace-text`               | Apply the diagnostic's own rewrite.                |
-| `add-override`               | Add `@Override`.                                   |
-| `remove-unused-parameter`    | Remove an unused parameter and its arguments.      |
-| `move-parameter:left`        | Swap a parameter with its left neighbor.           |
-| `move-parameter:right`       | Swap a parameter with its right neighbor.          |
-| `organize-imports`           | Organize the import block.                         |
-| `fix-all`                    | Apply every sole quick fix of the file.            |
-| `expand-on-demand-import`    | Spell out an on-demand import.                     |
-| `expand-static-import`       | Qualify a static import's uses.                    |
-| `extract-local-variable`     | Extract an expression into a local variable.       |
-| `extract-local-variable:all` | Extract and replace safe occurrences in the block. |
+| Identifier                   | Action                                                                 |
+| ---------------------------- | ---------------------------------------------------------------------- |
+| `add-import:<fqn>`           | Import the type or callable `<fqn>`.                                   |
+| `add-import:qualify:<fqn>`   | Write the name in full as `<fqn>`.                                     |
+| `remove-import`              | Remove an unused import.                                               |
+| `replace-text`               | Apply the diagnostic's own rewrite.                                    |
+| `add-override`               | Add `@Override`.                                                       |
+| `remove-unused-parameter`    | Remove an unused parameter and its arguments.                          |
+| `move-parameter:left`        | Swap a parameter with its left neighbor.                               |
+| `move-parameter:right`       | Swap a parameter with its right neighbor.                              |
+| `change-signature`           | Change a Java method or constructor signature across family and calls. |
+| `organize-imports`           | Organize the import block.                                             |
+| `fix-all`                    | Apply every sole quick fix of the file.                                |
+| `expand-on-demand-import`    | Spell out an on-demand import.                                         |
+| `expand-static-import`       | Qualify a static import's uses.                                        |
+| `extract-local-variable`     | Extract an expression into a local variable.                           |
+| `extract-local-variable:all` | Extract and replace safe occurrences in the block.                     |
 
 ### Built-in providers
 
-Eleven providers are registered in `PROVIDERS` in this order.
+Twelve providers are registered in `PROVIDERS` in this order.
 
 | Provider               | Kind                     | Languages                   | Trigger                                                                                                                                    | Behavior                                                                                                                                                                                                                                                                                                        |
 | ---------------------- | ------------------------ | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -375,6 +377,7 @@ Eleven providers are registered in `PROVIDERS` in this order.
 | `ExtractLocal`         | `refactor.extract`       | Java, Kotlin, Kotlin script | Complete expression or cursor                                                                                                              | Offers `Extract to local variable` when inference knows the expression type and moving it to a local declaration is safe.                                                                                                                                                                                       |
 | `RemoveParameter`      | `refactor.rewrite`       | Java, Kotlin, Kotlin script | Cursor or selection in a parameter of a method or function                                                                                 | Offers `Remove unused parameter '<name>'` when nothing in the function uses the parameter.                                                                                                                                                                                                                      |
 | `MoveParameter`        | `refactor.rewrite`       | Java, Kotlin, Kotlin script | Cursor or selection in a parameter of a method or function                                                                                 | Offers `Move parameter '<name>' left` and `Move parameter '<name>' right` for each neighbor.                                                                                                                                                                                                                    |
+| `ChangeSignature`      | `refactor.rewrite`       | Java                        | Cursor or selection on a Java method or constructor declaration or call                                                                    | Offers `Change signature of '<name>'` to edit name, return type, access, parameters, and `throws` across the override family and all Java and Kotlin calls.                                                                                                                                                     |
 
 For a partial file report, the LSP adapter withholds Organize Imports,
 unused-import removal quick fixes, and Fix All offers that remove
@@ -794,6 +797,165 @@ session checks in `crates/vlie-lsp/tests/it/session/quick_fixes.rs`.
 | repairs     | A defaulted Kotlin parameter is inserted without changing the existing Kotlin argument bindings. Java calls keep a matching generated overload or receive the evaluated default literal. |
 | keeps       | Named Kotlin arguments and omitted defaults keep their bindings when parameters move or are removed. Java calls use the corresponding generated overload.                                |
 | gate        | Both actions are offered at every language level and need no import.                                                                                                                     |
+
+### Java change signature (`vlie_service::refactor::signature`)
+
+`ChangeSignature` (`refactor.rewrite`, identifier `change-signature`)
+edits a Java method or constructor across its workspace override family
+and every Java and Kotlin call site in one validated transaction. It is
+offered when the cursor or selection lies on a workspace Java method or
+constructor declaration header or on a Java call (`CALL_EXPR`,
+`NEW_EXPR`, `this(...)`, or `super(...)`) to one.
+
+#### Options
+
+The provider declares seven options (`option_specs`), keyed in
+`FixData::ChangeSignature::options` (`BTreeMap<SmolStr, SmolStr>`) and
+defaulting to the current declaration
+(`ChangeSignatureOptions::from_answers` parses the option map into the
+typed option struct):
+
+| Key                        | Meaning and syntax                                                                                                                                                                                                                                                                                                                                                                                             |
+| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `name`                     | New Java method identifier (cannot change on a constructor).                                                                                                                                                                                                                                                                                                                                                   |
+| `return_type`              | New Java return type or `void` (methods only; refused on a constructor).                                                                                                                                                                                                                                                                                                                                       |
+| `access`                   | One of `public`, `protected`, `package`, or `private`.                                                                                                                                                                                                                                                                                                                                                         |
+| `parameters`               | Top-level comma-separated list (commas inside `<...>`, `(...)`, `[...]`, `{...}`, strings, and char literals do not split entries; empty means zero parameters). Entries are `#<index>` (keep), `#<index> :<name>` (rename), `#<index> <type> <name>` (retype/rename, with optional `...`), `<type> <name>` matching an existing parameter, or `<type> <name> = <default>` (add). Omitted indices are removed. |
+| `throws`                   | Top-level comma-separated list of exception types (empty removes the `throws` clause).                                                                                                                                                                                                                                                                                                                         |
+| `keep_delegating_overload` | `"true"` or `"false"` (default `"false"`). Keeps the old signature as a delegating method or constructor and leaves callers and method/callable references untouched.                                                                                                                                                                                                                                          |
+| `keep_side_effects`        | `"true"` (default: hoist side-effecting removed arguments as statements), `"false"` / `"drop"` (drop), or `"refuse"` (refuse with `EvaluationOrder`).                                                                                                                                                                                                                                                          |
+
+#### Override family, clash, and body checks
+
+- `override_family(db, view, symbol)` resolves the connected override
+  family across workspace sources: overridden methods above, workspace
+  overriders below (including anonymous classes, local classes, and
+  workspace Kotlin overriders), sibling overrides, and interface methods
+  implemented through workspace subtypes. Constructors and `private` or
+  `static` methods form a singleton family. Any member outside workspace
+  sources refuses with `Refusal::LibraryMember` (`REQ-1440`). Generated
+  declarations, syntax errors, `native`/`external`, `expect`/`actual`,
+  entry points (`main`, private serialization hooks), Kotlin default
+  values or `@JvmOverloads`, and unresolved supertypes on overridable
+  members also refuse before any edit.
+- `signature_clash(db, family, sig)` checks every member of the family
+  against `vlie_infer` parameter erasures (`erased_parameter_names` and
+  `parameter_erasure`), treating `T...` (including `int[]...`) as an
+  additional array dimension. A clash with an existing overload or
+  generic erasure in the same class, a record component accessor, or the
+  old signature under `keep_delegating_overload` refuses with
+  `Refusal::SignatureTaken`. A clash with a method in a supertype or
+  workspace subtype refuses with `Refusal::WouldOverride`. Changing the
+  functional shape of an abstract method on a functional interface
+  refuses with `Refusal::Lambda` even with `keep_delegating_overload`.
+  Illegal access changes (such as `public` or `protected` on an enum
+  constructor, `protected` or package-private on an interface, or
+  `private` on an abstract or overridden method) refuse with
+  `Refusal::InvalidAccess`.
+- Every family member's body is checked before call rewriting: removing
+  a parameter that is still referenced refuses with `Refusal::Used`;
+  adding or renaming a parameter refuses with `Refusal::InvalidOption`
+  if the name collides with an overrider's existing parameter, a local
+  or pattern variable in the body, or an unqualified field or property
+  reference in the body. Body parameter renames are recorded into each
+  file's shared edit buffer before call rewriting so recursive and
+  `super.` calls inherit the renamed identifiers without overlapping
+  edits.
+
+#### Declarations, delegating overloads, and calls
+
+- Java declarations are edited surgically: only changed access keywords,
+  return types, names, parameter lists, and `throws` clauses are
+  replaced, preserving annotations, comments, receiver parameters,
+  C-style array dimensions on untouched parameters, and surrounding
+  layout byte-for-byte (`REQ-1442`). Semantic types are resolved with
+  both class and method type parameters in scope, adapted across generic
+  subtypes and method type-parameter renamings via
+  `vlie_infer::adapt_member_type`, and printed strictly through
+  `vlie_service::refactor::types::TypeWriter` (refusing with
+  `Refusal::UnrepresentableType` if out of scope rather than pasting raw
+  text), adding required imports per file via `import_edit`. Javadoc
+  `@param` tags are removed or renamed to match parameter changes.
+  Workspace Kotlin overriders update their signatures, visibility
+  (widening `protected`/`internal`/`private` to `public` when the Java
+  base widens to `public`), parameter annotations/modifiers/`vararg`
+  toggles, and block or expression bodies in the same transaction.
+- Added-parameter default expressions are parsed, resolved, and
+  type-checked against the parameter type (`SubtypeChecker`), rendered
+  per call site with `TypeWriter` imports, and translated for Kotlin
+  callers (`new T(...)` to `T(...)`, static field and method accesses);
+  raw Java expressions that cannot be translated or resolved in another
+  package refuse with `Refusal::InvalidOption`.
+- With `keep_delegating_overload`, the delegating overload checks return
+  and parameter assignability to the new signature, strips only
+  `@Override` / `java.lang.Override` (preserving other annotations),
+  propagates newly added `throws` types, and leaves callers and
+  method/callable references untouched (while still checking Java
+  callers and method references for newly added checked exceptions). A
+  standalone method or base class emits a delegating method forwarding
+  old parameter names and rendered defaults; an interface root on Java
+  8+ emits a `default` delegating method; a constructor emits a
+  `this(...)` delegating constructor.
+- Without `keep_delegating_overload`, Java method references and Kotlin
+  callable references whose functional shape changes refuse with
+  `Refusal::MethodReference`; name-only changes update the referenced
+  name. Renaming a method also updates static Java imports and Kotlin
+  member imports (renaming in place when no other overload shares the
+  old name, or inserting an additional import alongside the existing one
+  when another overload remains).
+- Java calls (`CALL_EXPR`, `NEW_EXPR`, `this(...)`, `super(...)`, and
+  `ENUM_CONSTANT` constructor invocations) and Kotlin calls
+  (`KT_CALL_EXPR`, positional and named arguments, trailing lambdas) are
+  checked for caller access on access narrowing (`InvalidAccess`),
+  enclosing `try`/`catch` or `throws` coverage for newly added checked
+  exceptions (`UnhandledException`), overload ambiguity via
+  `conflicts::overload_for_family` (`OtherOverload`/`UnresolvedCall`),
+  and single-argument non-spread compatibility when toggling a `vararg`
+  parameter to non-vararg (`Vararg`), then rewritten innermost first in
+  one transaction while preserving argument comments on kept arguments.
+  When a zero-argument constructor gains required parameters, explicit
+  constructors of direct workspace Java subclasses receive a
+  `super(...)` call; subclasses relying on an implicit default
+  constructor or Kotlin subclasses without explicit delegation refuse
+  with `Refusal::NotACall`.
+- Removed side-effecting arguments follow `keep_side_effects`. Reordered
+  positional arguments with conflicting side effects introduce fresh
+  locals before the enclosing statement in their original evaluation
+  order (Java locals built with `make::local_variable` and typed through
+  `TypeWriter`; Kotlin locals built with `kotlin::make::property`).
+  Kotlin calls using named arguments keep their evaluation order in
+  place, update labels for renamed parameters, drop removed arguments,
+  and append named defaults for added parameters.
+
+Additional `change_signature::Refusal` variants for `ChangeSignature`:
+
+| `Refusal`             | Condition                                                                                                        |
+| --------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `LibraryMember`       | An overridden or overriding member in the family lives outside workspace sources.                                |
+| `MethodReference`     | A Java method reference or Kotlin callable reference would change its functional shape.                          |
+| `InvalidOption`       | A caller-supplied option key, identifier, type, default expression, body collision, or combination is malformed. |
+| `InvalidAccess`       | The requested access modifier is not permitted for the declaration, override family, or an existing caller.      |
+| `UnrepresentableType` | A semantic type needed for a declaration, default expression, or hoisted local cannot be written in scope.       |
+| `UnhandledException`  | A Java caller or method reference does not catch or declare a newly added checked exception.                     |
+| `NoChange`            | The requested signature is identical to the current signature.                                                   |
+
+The conditions are exercised by
+`crates/vlie-service/src/refactor/signature/tests.rs`,
+`crates/vlie-service/src/refactor/signature/tests/rewrites.rs`,
+`crates/vlie-service/src/refactor/signature/tests/edge_cases.rs`,
+`crates/vlie-service/src/refactor/signature/tests/safety.rs`, and the
+provider fixtures in
+`crates/vlie-service/src/fixes/harness/fixtures.rs`.
+
+| Condition   | Selection and expected behavior                                                                                                                                         |
+| ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| repairs     | Adding a parameter with a default updates the declaration, overriders, cross-package imports, and every Java and Kotlin call (`REQ-9802`).                              |
+| repairs     | Retyping, renaming, changing return type, widening access, and updating `throws` update the override family, body parameter references, Javadoc `@param`, and calls.    |
+| repairs     | Reordering side-effecting arguments introduces locals in original evaluation order in Java and Kotlin positional calls; named Kotlin arguments preserve order in place. |
+| repairs     | With `keep_delegating_overload`, the old signature delegates (including `default` on Java 8+ interfaces and `this(...)` on constructors) and callers stay untouched.    |
+| not-offered | Library overrides, overload and erasure clashes, illegal access, and changed method or Kotlin callable references refuse before any edit (`REQ-1440`).                  |
+| keeps       | Untouched code, comments, and leading annotations remain byte-identical (`REQ-1442`).                                                                                   |
+| gate        | Interface delegating overloads require Java 8+; private interface methods require Java 9+.                                                                              |
 
 ### Writing types (`vlie_service::refactor::types`)
 

@@ -1,0 +1,446 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! Java change signature refactoring (`refactor.rewrite`): edits name, return
+//! type, access modifier, parameters, and `throws` clause across the override
+//! family and every Java and Kotlin call site in one transaction.
+
+mod body;
+mod call_checks;
+mod call_locals;
+mod calls;
+mod clash;
+mod declaration;
+mod default_expr;
+mod delegate;
+mod family;
+mod kotlin_decl;
+mod options;
+mod resolve;
+#[cfg(test)]
+mod tests;
+
+use std::collections::BTreeMap;
+
+use rowan::TextRange;
+use rustc_hash::{FxHashMap, FxHashSet};
+use smol_str::SmolStr;
+use vlie_common::{FileId, Language, SyntaxKind::*};
+use vlie_hir::DefKind;
+use vlie_parser::SyntaxToken;
+use vlie_parser::positioning::significant_range;
+use vlie_salsa::{Db, SourceFile};
+
+pub use clash::{ParamSource, ResolvedParam, ResolvedReturn, ResolvedSignature, signature_clash};
+pub use default_expr::ResolvedDefault;
+pub use family::{FamilyMember, override_family};
+pub use options::{
+    AccessModifier, ChangeSignatureOptions, OPT_ACCESS, OPT_KEEP_DELEGATING_OVERLOAD,
+    OPT_KEEP_SIDE_EFFECTS, OPT_NAME, OPT_PARAMETERS, OPT_RETURN_TYPE, OPT_THROWS, ParameterChange,
+    SideEffectPolicy, SignatureOptionSpec,
+};
+
+use crate::fixes::{ActionKind, FixData, FixProvider};
+use crate::formatting::FormatOptions;
+use crate::navigation::{header_name, symbol_at, symbol_view};
+use crate::refactor::change_signature::{Refusal, edits::Edits};
+use crate::refactor::types::import_edit;
+use crate::symbol::SymbolId;
+use crate::transaction::{RefactoringTransaction, TransactionError};
+use body::prepare_body_edits;
+use calls::rewrite_all_calls;
+use declaration::edit_declaration_header;
+use family::{
+    member_constructor_item, member_function_item, param_node_name, value_parameter_nodes,
+};
+use options::{CurrentParam, CurrentSignature};
+use resolve::{build_old_params_meta, resolve_signature};
+
+/// Code-action provider for Java Change Signature (`refactor.rewrite`),
+/// offered on a Java method or constructor declaration or call.
+pub(crate) struct ChangeSignature;
+
+impl FixProvider for ChangeSignature {
+    fn kind(&self) -> ActionKind {
+        ActionKind::Rewrite
+    }
+
+    fn languages(&self) -> &'static [Language] {
+        &[Language::Java]
+    }
+
+    fn id(&self, _: &FixData) -> SmolStr {
+        SmolStr::new_static("change-signature")
+    }
+
+    fn offer_range(
+        &self,
+        db: &dyn Db,
+        file: SourceFile,
+        range: TextRange,
+    ) -> Vec<(String, FixData)> {
+        let Some((symbol, title_name)) = target_at(db, file, range) else {
+            return Vec::new();
+        };
+        let view = symbol_view(db, file);
+        if override_family(db, view, symbol).is_err() {
+            return Vec::new();
+        }
+        let Some(target) = SymbolId::of(db, &symbol) else {
+            return Vec::new();
+        };
+        vec![(
+            format!("Change signature of '{title_name}'"),
+            FixData::ChangeSignature {
+                target,
+                options: BTreeMap::new(),
+            },
+        )]
+    }
+
+    fn compute(
+        &self,
+        _: &[&dyn FixProvider],
+        db: &dyn Db,
+        file: SourceFile,
+        data: &FixData,
+        format: &FormatOptions,
+    ) -> Option<Result<RefactoringTransaction, TransactionError>> {
+        let FixData::ChangeSignature { target, options } = data else {
+            return None;
+        };
+        Some(compute_from_answers(db, file, target, options, format))
+    }
+}
+
+/// Shared per-file [`Edits`] and import accumulator ensuring body parameter
+/// renames, call-site rewrites (including recursive/`super.` calls), and
+/// declaration header edits compose cleanly with zero overlapping ranges.
+#[derive(Default)]
+pub(super) struct FileEditsMap {
+    order: Vec<FileId>,
+    seen: FxHashSet<FileId>,
+    edits: FxHashMap<FileId, Edits>,
+    imports: FxHashMap<FileId, Vec<SmolStr>>,
+}
+
+impl FileEditsMap {
+    fn record(&mut self, fid: FileId) {
+        if self.seen.insert(fid) {
+            self.order.push(fid);
+        }
+    }
+
+    pub(super) fn edits_for(&mut self, fid: FileId) -> &mut Edits {
+        self.record(fid);
+        self.edits.entry(fid).or_default()
+    }
+
+    pub(super) fn entry_for(&mut self, fid: FileId) -> (&mut Edits, &mut Vec<SmolStr>) {
+        self.record(fid);
+        (
+            self.edits.entry(fid).or_default(),
+            self.imports.entry(fid).or_default(),
+        )
+    }
+}
+
+/// Declares the interactive options (keys, labels, defaults) for `target`.
+pub fn option_specs(
+    db: &dyn Db,
+    file: SourceFile,
+    target: DefKind<'_>,
+) -> Vec<SignatureOptionSpec> {
+    let view = symbol_view(db, file);
+    let Ok(family) = override_family(db, view, target) else {
+        return Vec::new();
+    };
+    let Some(primary) = primary_member(&family, target) else {
+        return Vec::new();
+    };
+    let Some(current) = read_current_signature(db, primary) else {
+        return Vec::new();
+    };
+    current.option_specs()
+}
+
+/// Applies `options` to `target` (a Java method or constructor), updating its
+/// entire override family and every Java and Kotlin call site in one validated
+/// [`RefactoringTransaction`].
+///
+/// # Errors
+/// Returns [`TransactionError::Refused`] when a member is outside workspace
+/// sources, an overload/erasure/functional-interface/access clash occurs, an
+/// option or default expression is invalid, a removed parameter is still used,
+/// an added checked exception is unhandled by a caller, or a method/callable
+/// reference or side-effecting call cannot be rewritten safely.
+pub fn change_signature(
+    db: &dyn Db,
+    file: SourceFile,
+    target: DefKind<'_>,
+    options: &ChangeSignatureOptions,
+    format: &FormatOptions,
+) -> Result<RefactoringTransaction, TransactionError> {
+    let view = symbol_view(db, file);
+    let family = override_family(db, view, target)?;
+    let primary = primary_member(&family, target).ok_or(Refusal::SyntaxError)?;
+    let current = read_current_signature(db, primary).ok_or(Refusal::SyntaxError)?;
+    let resolved = resolve_signature(db, primary, &current, options)?;
+    signature_clash(db, &family, &resolved)?;
+
+    let old_meta = build_old_params_meta(db, primary, &current);
+    let mut file_edits = FileEditsMap::default();
+
+    for entry in &family {
+        let fid = entry.file.file_id(db);
+        prepare_body_edits(db, entry, &resolved, file_edits.edits_for(fid))?;
+    }
+
+    rewrite_all_calls(db, &family, &resolved, &old_meta, &mut file_edits)?;
+
+    for entry in &family {
+        let fid = entry.file.file_id(db);
+        let (edits, imports) = file_edits.entry_for(fid);
+        edit_declaration_header(db, entry, &resolved, edits, imports)?;
+    }
+
+    let mut tx = RefactoringTransaction::new(format!("Change signature of '{}'", current.name));
+    for fid in file_edits.order {
+        let source = db
+            .lookup_file(fid)
+            .ok_or(TransactionError::MissingFile(fid))?;
+        let mut edits = file_edits
+            .edits
+            .remove(&fid)
+            .map(Edits::into_edits)
+            .unwrap_or_default();
+        if let Some(mut imports) = file_edits.imports.remove(&fid) {
+            imports.sort();
+            imports.dedup();
+            if !imports.is_empty()
+                && let Some((range, text)) = import_edit(db, source, &imports, format)
+            {
+                edits.push((range, text));
+            }
+        }
+        edits.sort_by_key(|(r, _)| (r.start(), r.end()));
+        for (range, text) in edits {
+            tx.edit(db, fid, range, text)?;
+        }
+    }
+
+    tx.validate(db)
+}
+
+fn compute_from_answers(
+    db: &dyn Db,
+    file: SourceFile,
+    target: &SymbolId,
+    answers: &BTreeMap<SmolStr, SmolStr>,
+    format: &FormatOptions,
+) -> Result<RefactoringTransaction, TransactionError> {
+    let stale = || TransactionError::StaleContent(file.file_id(db));
+    let symbol = target.resolve(db).ok_or_else(stale)?;
+    if !matches!(symbol, DefKind::Function(_) | DefKind::Constructor(_)) {
+        return Err(stale());
+    }
+    let view = symbol_view(db, file);
+    let family = override_family(db, view, symbol)?;
+    let primary = primary_member(&family, symbol).ok_or_else(stale)?;
+    let current = read_current_signature(db, primary).ok_or_else(stale)?;
+    let options = ChangeSignatureOptions::from_answers(&current, answers)?;
+    change_signature(db, file, symbol, &options, format)
+}
+
+/// Locates a Java method or constructor declaration or call at `range`.
+fn target_at<'db>(
+    db: &'db dyn Db,
+    file: SourceFile,
+    range: TextRange,
+) -> Option<(DefKind<'db>, SmolStr)> {
+    let root = vlie_parser::queries::full_cst(db, file).cst();
+    let token = vlie_parser::positioning::token_at_offset(&root, range.start())
+        .next()
+        .or_else(|| {
+            range
+                .start()
+                .checked_sub(1.into())
+                .and_then(|prev| vlie_parser::positioning::token_at_offset(&root, prev).next())
+        })?;
+
+    if let Some(decl) = token
+        .parent_ancestors()
+        .find(|n| matches!(n.kind(), METHOD_DECL | CONSTRUCTOR_DECL))
+    {
+        let body_start = decl
+            .children()
+            .find(|c| c.kind() == BLOCK)
+            .map(|b| significant_range(&root, b.text_range()).start());
+        let in_header = body_start.is_none_or(|start| range.end() <= start);
+        if in_header && let Some(name_tok) = header_name(&decl) {
+            let sym = symbol_at(db, file, name_tok.text_range().start())?;
+            if matches!(sym, DefKind::Function(_) | DefKind::Constructor(_)) {
+                return Some((sym, SmolStr::new(name_tok.text())));
+            }
+        }
+    }
+
+    if let Some(sym) = call_target_at(db, file, &token) {
+        let title_name = match sym {
+            DefKind::Function(m) => member_function_item(db, m)?.name.as_str().into(),
+            DefKind::Constructor(m) => m.owner.fqn(db).class_path.last()?.clone(),
+            _ => return None,
+        };
+        return Some((sym, title_name));
+    }
+
+    None
+}
+
+fn call_target_at<'db>(
+    db: &'db dyn Db,
+    file: SourceFile,
+    token: &SyntaxToken,
+) -> Option<DefKind<'db>> {
+    if let Some(sym) = symbol_at(db, file, token.text_range().start())
+        && matches!(sym, DefKind::Function(_) | DefKind::Constructor(_))
+    {
+        return Some(sym);
+    }
+    for anc in token.parent_ancestors() {
+        match anc.kind() {
+            CALL_EXPR => {
+                let list = anc.children().find(|c| c.kind() == ARG_LIST)?;
+                let callee_tok = anc
+                    .descendants_with_tokens()
+                    .filter_map(rowan::NodeOrToken::into_token)
+                    .filter(|t| {
+                        matches!(t.kind(), IDENT | THIS_KW | SUPER_KW)
+                            && t.text_range().end() <= list.text_range().start()
+                    })
+                    .last()?;
+                let sym = symbol_at(db, file, callee_tok.text_range().start()).or_else(|| {
+                    crate::navigation::delegation_symbol_at(
+                        db,
+                        file,
+                        callee_tok.text_range().start(),
+                    )
+                })?;
+                if matches!(sym, DefKind::Function(_) | DefKind::Constructor(_)) {
+                    return Some(sym);
+                }
+            }
+            NEW_EXPR => {
+                let list = anc.children().find(|c| c.kind() == ARG_LIST)?;
+                let type_tok = anc
+                    .descendants_with_tokens()
+                    .filter_map(rowan::NodeOrToken::into_token)
+                    .filter(|t| {
+                        t.kind() == IDENT && t.text_range().end() <= list.text_range().start()
+                    })
+                    .last()?;
+                let sym = symbol_at(db, file, type_tok.text_range().start())?;
+                if matches!(sym, DefKind::Constructor(_)) {
+                    return Some(sym);
+                }
+            }
+            BLOCK | METHOD_DECL | CONSTRUCTOR_DECL => break,
+            _ => {}
+        }
+    }
+    None
+}
+
+fn primary_member<'a, 'db>(
+    family: &'a [FamilyMember<'db>],
+    target: DefKind<'db>,
+) -> Option<&'a FamilyMember<'db>> {
+    family
+        .iter()
+        .find(|m| m.symbol == target)
+        .or_else(|| family.first())
+}
+
+fn read_current_signature(db: &dyn Db, entry: &FamilyMember<'_>) -> Option<CurrentSignature> {
+    let source = entry.file.content(db);
+    let root = vlie_parser::queries::full_cst(db, entry.file).cst();
+    let node = entry.cst_node(db)?;
+    let (_, param_nodes) = value_parameter_nodes(&node)?;
+
+    let params = param_nodes
+        .iter()
+        .map(|p| {
+            let is_vararg = p
+                .children_with_tokens()
+                .filter_map(rowan::NodeOrToken::into_token)
+                .any(|t| t.kind() == ELLIPSIS);
+            let ty_node = p
+                .children()
+                .find(|c| matches!(c.kind(), CLASS_TYPE | PRIMITIVE_TYPE | ARRAY_TYPE))?;
+            let ty_range = significant_range(&root, ty_node.text_range());
+            let mut ty = source[std::ops::Range::<usize>::from(ty_range)].to_owned();
+            if let Some(dims) = p.children().find(|c| c.kind() == DIMENSIONS) {
+                ty.push_str(dims.text().to_string().trim());
+            }
+            let name = param_node_name(p)?;
+            Some(CurrentParam {
+                ty: SmolStr::new(ty),
+                name,
+                is_vararg,
+            })
+        })
+        .collect::<Option<Vec<_>>>()?;
+
+    let throws: Vec<SmolStr> = node
+        .children()
+        .find(|c| c.kind() == THROWS_LIST)
+        .into_iter()
+        .flat_map(|list| list.children())
+        .filter(|c| matches!(c.kind(), CLASS_TYPE | PRIMITIVE_TYPE | ARRAY_TYPE))
+        .map(|c| {
+            let r = significant_range(&root, c.text_range());
+            SmolStr::new(&source[std::ops::Range::<usize>::from(r)])
+        })
+        .collect();
+
+    if entry.is_constructor {
+        let item = member_constructor_item(db, entry.member)?;
+        let name = header_name(&node)?.text().into();
+        return Some(CurrentSignature {
+            is_constructor: true,
+            name,
+            return_type: None,
+            access: AccessModifier::from_visibility(item.visibility),
+            params,
+            throws,
+        });
+    }
+
+    let item = member_function_item(db, entry.member)?;
+    let return_type = if node
+        .children_with_tokens()
+        .filter_map(rowan::NodeOrToken::into_token)
+        .any(|t| t.kind() == VOID_KW)
+    {
+        Some(SmolStr::new_static("void"))
+    } else {
+        let ty_node = node
+            .children()
+            .find(|c| matches!(c.kind(), CLASS_TYPE | PRIMITIVE_TYPE | ARRAY_TYPE))?;
+        let r = significant_range(&root, ty_node.text_range());
+        let mut ty = source[std::ops::Range::<usize>::from(r)].to_owned();
+        if let Some(dims) = node.children().find(|c| c.kind() == DIMENSIONS) {
+            ty.push_str(dims.text().to_string().trim());
+        }
+        Some(SmolStr::new(ty))
+    };
+
+    Some(CurrentSignature {
+        is_constructor: false,
+        name: item.name.as_str().into(),
+        return_type,
+        access: AccessModifier::from_visibility(item.visibility),
+        params,
+        throws,
+    })
+}

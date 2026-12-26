@@ -292,16 +292,33 @@ pub(crate) fn implements_through_subtype<'db>(
     view: vlie_def::ClassViewKey<'db>,
     method: MemberId<'db>,
 ) -> bool {
-    for_each_subtype(db, method.owner, |sub| {
+    !implemented_through_subtypes(db, view, method).is_empty()
+}
+
+/// The methods of supertypes of workspace subtypes of `method`'s class that
+/// `method` implements through inheritance (`class B extends A implements I`).
+pub(crate) fn implemented_through_subtypes<'db>(
+    db: &'db dyn Db,
+    view: vlie_def::ClassViewKey<'db>,
+    method: MemberId<'db>,
+) -> Vec<DefKind<'db>> {
+    let mut found = Vec::new();
+    for sub in all_subtypes(db, method.owner) {
         let view = crate::references::declaring_view(db, sub).unwrap_or(view);
-        all_supertypes(db, view, sub)
-            .into_iter()
-            .filter(|&class| class != method.owner)
-            .any(|class| {
-                !related_members(db, view, class, DefKind::Function(method), Direction::Above)
-                    .is_empty()
-            })
-    })
+        for class in all_supertypes(db, view, sub) {
+            if class == method.owner {
+                continue;
+            }
+            for member in
+                related_members(db, view, class, DefKind::Function(method), Direction::Above)
+            {
+                if !found.contains(&member) {
+                    found.push(member);
+                }
+            }
+        }
+    }
+    found
 }
 
 /// Whether a lambda can implement `class` or a workspace subtype of it, or

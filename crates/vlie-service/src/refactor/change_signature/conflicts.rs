@@ -383,8 +383,126 @@ fn check_overload_calls<'db>(
     Ok(())
 }
 
+/// Whether `call` keeps its target within `family` when called with
+/// `arguments` arguments and `new_name` (reusing `#810`'s overload check).
+///
+/// # Errors
+/// Returns [`Refusal::UnresolvedCall`] when the call's overloads are unknown,
+/// or [`Refusal::OtherOverload`] when another overload in scope can accept
+/// `arguments` arguments.
+pub(in crate::refactor) fn overload_for_family<'db>(
+    evaluation: &Evaluation<'_>,
+    family: &[vlie_hir::DefKind<'db>],
+    call: &Call,
+    new_name: &str,
+    name_changed: bool,
+    arguments: usize,
+) -> Result<(), Refusal> {
+    let db = evaluation.db;
+    let start =
+        vlie_parser::positioning::significant_range(evaluation.root, call.node.text_range())
+            .start();
+    let access = crate::access::Access::at(db, evaluation.file, evaluation.root, start);
+    let kotlin = evaluation.file.language(db).is_kotlin();
+    let family_ids: Vec<Option<crate::symbol::SymbolId>> = family
+        .iter()
+        .map(|sym| crate::symbol::SymbolId::of(db, sym))
+        .collect();
+    let is_in_family = |member: MemberId<'_>| {
+        family.iter().any(|sym| {
+            matches!(
+                *sym,
+                vlie_hir::DefKind::Function(m) | vlie_hir::DefKind::Constructor(m) if m == member
+            )
+        }) || {
+            let fn_id = crate::symbol::SymbolId::of_in(
+                db,
+                access.view,
+                &vlie_hir::DefKind::Function(member),
+            );
+            let ctor_id = crate::symbol::SymbolId::of_in(
+                db,
+                access.view,
+                &vlie_hir::DefKind::Constructor(member),
+            );
+            (fn_id.is_some() && family_ids.contains(&fn_id))
+                || (ctor_id.is_some() && family_ids.contains(&ctor_id))
+        }
+    };
+
+    let is_constructor = family
+        .iter()
+        .any(|sym| matches!(sym, vlie_hir::DefKind::Constructor(_)));
+
+    if is_constructor {
+        let mut owners: Vec<TypeId<'_>> = Vec::new();
+        for sym in family {
+            if let vlie_hir::DefKind::Constructor(m) = *sym
+                && !owners.contains(&m.owner)
+            {
+                owners.push(m.owner);
+            }
+        }
+        for owner in owners {
+            for member in type_decl(db, access.view, owner)
+                .members(db)
+                .iter()
+                .filter(|m| matches!(m.kind, MemberDeclKind::Constructor { .. }))
+                .map(|m| MemberId::new(owner, m.member_index))
+            {
+                if !is_in_family(member) && takes(db, access.view, member, arguments, kotlin) {
+                    return Err(Refusal::OtherOverload(new_name.into()));
+                }
+            }
+        }
+        return Ok(());
+    }
+
+    if !name_changed {
+        let resolution = crate::signature::call_resolution(&access, call.node.text_range());
+        let Some(Resolution::Members(found)) = resolution else {
+            return Err(Refusal::UnresolvedCall);
+        };
+        if found
+            .overloads
+            .into_iter()
+            .filter(|&member| !is_in_family(member))
+            .any(|member| takes(db, access.view, member, arguments, kotlin))
+        {
+            return Err(Refusal::OtherOverload(new_name.into()));
+        }
+        return Ok(());
+    }
+
+    // When the method is renamed, check whether any method named `new_name` on
+    // the call's receiver hierarchy (or the family owners' hierarchies) could
+    // accept `arguments` arguments.
+    let mut owners: Vec<TypeId<'_>> = Vec::new();
+    for sym in family {
+        if let Some(owner) = crate::symbol::owner_of(sym)
+            && !owners.contains(&owner)
+        {
+            owners.push(owner);
+        }
+    }
+    for owner in owners {
+        for class in std::iter::once(owner).chain(crate::implementation::all_supertypes(
+            db,
+            access.view,
+            owner,
+        )) {
+            for member in methods(db, access.view, class, new_name) {
+                if !is_in_family(member) && takes(db, access.view, member, arguments, kotlin) {
+                    return Err(Refusal::OtherOverload(new_name.into()));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Whether `member` can be called with `arguments` arguments, by their number.
-fn takes<'db>(
+pub(in crate::refactor) fn takes<'db>(
     db: &'db dyn Db,
     view: vlie_def::ClassViewKey<'db>,
     member: MemberId<'db>,

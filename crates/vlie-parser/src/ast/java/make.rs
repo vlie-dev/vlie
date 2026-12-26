@@ -614,6 +614,19 @@ pub fn parameter(mods: &[Modifier<'_>], ty: &Type, identifier: &Identifier) -> P
     }
 }
 
+/// Builds a variable-arity formal parameter (`T... name`).
+pub fn vararg_parameter(mods: &[Modifier<'_>], ty: &Type, identifier: &Identifier) -> Param {
+    Param {
+        syntax: build(PARAM, |out| {
+            modifiers(out, mods, false);
+            out.child(ty);
+            out.token(ELLIPSIS, "...");
+            out.space();
+            out.name(NAME, identifier);
+        }),
+    }
+}
+
 /// Builds a generic type parameter with optional intersection bounds.
 ///
 /// # Errors
@@ -724,6 +737,55 @@ pub fn method(fields: &Method<'_>) -> MethodDecl {
             } else {
                 out.token(SEMICOLON, ";");
             }
+        }),
+    }
+}
+
+/// Syntactic fields of a constructor declaration.
+pub struct Constructor<'a> {
+    /// Declaration modifiers.
+    pub modifiers: &'a [Modifier<'a>],
+    /// Generic type parameters.
+    pub type_parameters: &'a [TypeParam],
+    /// Class name.
+    pub name: &'a Identifier,
+    /// Formal parameters.
+    pub parameters: &'a [Param],
+    /// Declared thrown types.
+    pub throws: &'a [Type],
+    /// Constructor body.
+    pub body: &'a Block,
+}
+
+/// Builds a constructor declaration.
+pub fn constructor(fields: &Constructor<'_>) -> ConstructorDecl {
+    ConstructorDecl {
+        syntax: build(CONSTRUCTOR_DECL, |out| {
+            modifiers(out, fields.modifiers, true);
+            if !fields.type_parameters.is_empty() {
+                out.node(TYPE_PARAM_LIST, |out| {
+                    out.token(LT, "<");
+                    out.list(fields.type_parameters, Builder::child);
+                    out.token(GT, ">");
+                });
+                out.space();
+            }
+            out.name(NAME, fields.name);
+            out.node(PARAM_LIST, |out| {
+                out.token(L_PAREN, "(");
+                out.list(fields.parameters, Builder::child);
+                out.token(R_PAREN, ")");
+            });
+            if !fields.throws.is_empty() {
+                out.space();
+                out.token(THROWS_KW, "throws");
+                out.space();
+                out.node(THROWS_LIST, |out| {
+                    out.list(fields.throws, Builder::child);
+                });
+            }
+            out.space();
+            out.child(fields.body);
         }),
     }
 }

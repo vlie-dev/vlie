@@ -11,15 +11,15 @@ use vlie_common::SyntaxKind;
 use vlie_parser::SyntaxNode;
 
 /// The items of one list.
-pub(super) struct List {
+pub(in crate::refactor) struct List {
     /// The offset past the opening parenthesis.
-    open: TextSize,
+    pub(in crate::refactor) open: TextSize,
     /// Whether a comment follows the opening parenthesis on its line.
     open_note: bool,
     items: Vec<Item>,
     /// Where an emptied list closes: the closing parenthesis, or the offset
     /// past the last item where a comment stands between them.
-    close: TextSize,
+    pub(in crate::refactor) close: TextSize,
 }
 
 /// One item, with its separator.
@@ -71,7 +71,7 @@ enum PieceKind {
 impl List {
     /// The list `node`, a parameter or an argument list, or `None` when a
     /// parenthesis is missing.
-    pub(super) fn of(node: &SyntaxNode) -> Option<Self> {
+    pub(in crate::refactor) fn of(node: &SyntaxNode) -> Option<Self> {
         let own: Vec<_> = node
             .children_with_tokens()
             .filter_map(rowan::NodeOrToken::into_token)
@@ -184,18 +184,18 @@ impl List {
     }
 
     /// The number of items.
-    pub(super) fn len(&self) -> usize {
+    pub(in crate::refactor) fn len(&self) -> usize {
         self.items.len()
     }
 
     /// The text of the item at `index`, with its comments.
-    pub(super) fn item(&self, index: usize) -> TextRange {
+    pub(in crate::refactor) fn item(&self, index: usize) -> TextRange {
         self.items[index].range
     }
 
     /// The ranges to delete so that the items `run` are gone with their
     /// separators and comments.
-    pub(super) fn removal(&self, run: &Range<usize>) -> Vec<TextRange> {
+    pub(in crate::refactor) fn removal(&self, run: &Range<usize>) -> Vec<TextRange> {
         let (first, last) = (&self.items[run.start], &self.items[run.end - 1]);
         if let Some(next) = self.items.get(run.end) {
             return vec![TextRange::new(first.range.start(), next.range.start())];
@@ -220,7 +220,7 @@ impl List {
     /// The ranges that trade their text when the items at `left` and
     /// `left + 1` trade places: the items, and the comments that end their
     /// lines where both can hold one.
-    pub(super) fn swaps(&self, left: usize) -> Vec<(TextRange, TextRange)> {
+    pub(in crate::refactor) fn swaps(&self, left: usize) -> Vec<(TextRange, TextRange)> {
         let (left, right) = (&self.items[left], &self.items[left + 1]);
         let mut swaps = vec![(left.range, right.range)];
         if (left.note.is_some() || right.note.is_some()) && left.ends_line && right.ends_line {
@@ -246,7 +246,7 @@ impl List {
 
     /// The offset past the last item, for one written after it, or past the
     /// opening parenthesis of an empty list.
-    pub(super) fn end(&self) -> TextSize {
+    pub(in crate::refactor) fn end(&self) -> TextSize {
         self.items.last().map_or(self.open, |item| item.range.end())
     }
 }

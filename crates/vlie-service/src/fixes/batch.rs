@@ -203,6 +203,7 @@ pub(super) fn compute(
             | FixData::ExtractLocal { .. }
             | FixData::RemoveParameter { .. }
             | FixData::MoveParameter { .. }
+            | FixData::ChangeSignature { .. }
             | FixData::AddOverride { .. }
             | FixData::ExpandOnDemandImport { .. }
             | FixData::ExpandStaticImport { .. }
@@ -298,7 +299,8 @@ fn compute_pass(
             | FixData::Refactoring { .. }
             | FixData::ExtractLocal { .. }
             | FixData::RemoveParameter { .. }
-            | FixData::MoveParameter { .. } => {}
+            | FixData::MoveParameter { .. }
+            | FixData::ChangeSignature { .. } => {}
         }
     }
 
