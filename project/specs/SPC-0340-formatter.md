@@ -300,6 +300,19 @@ keep formatting configuration file reads in `vlie-lsp`.
   past the expanded span only to replace punctuation that moves before a
   trailing comment (`crates/vlie-formatter/tests/range.rs`,
   `tests/fixtures/Range.*`).
+- **`splice::format_splices` (`REQ-8359`, `REQ-1442`)** prints a spliced
+  tree once and returns one edit per `SplicedRegion`. An edit for an
+  inserted or replaced region covers exactly its text: the layout inside
+  it, with each line rebased from the printed indentation onto the
+  indentation the file has there, and the separator on a side of an
+  insertion that had no whitespace. Existing whitespace beside a region
+  stays. An edit for a deletion keeps one of the two whitespace runs the
+  deletion brought together, or takes the printed separator when neither
+  breaks a line. A deletion inside an `ERROR` subtree or a Kotlin string
+  template has no edit, as has one the source map can't separate from
+  its neighbors. Inserted line breaks follow the file's line endings. A
+  region whose tokens the source map can't isolate, as inside verbatim
+  output, has no edit.
 - **`line_indentation` (`REQ-9860`, `REQ-9972`)**: Computes the
   formatter's target indentation string for the line containing `offset`
   (formatting directly for non-empty lines and using an in-memory

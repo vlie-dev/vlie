@@ -357,7 +357,9 @@ fn is_formattable_unit(child_kind: SyntaxKind, parent_kind: SyntaxKind) -> bool 
     ) && child_kind.is_kotlin_node()
 }
 
-fn is_statement_or_decl(kind: SyntaxKind) -> bool {
+/// Whether `kind` is a statement or declaration, which owns the comments
+/// attached to it.
+pub fn is_statement_or_decl(kind: SyntaxKind) -> bool {
     matches!(
         kind,
         SyntaxKind::PACKAGE_DECL

@@ -82,6 +82,8 @@ impl rowan::Language for VlieLang {
 pub type SyntaxNode = rowan::SyntaxNode<VlieLang>;
 /// Typed syntax token.
 pub type SyntaxToken = rowan::SyntaxToken<VlieLang>;
+/// Typed syntax node or token.
+pub type SyntaxElement = rowan::SyntaxElement<VlieLang>;
 
 // === AstNode Trait ===
 

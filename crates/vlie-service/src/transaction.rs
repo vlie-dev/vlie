@@ -29,7 +29,9 @@ use crate::library::{
     LibraryDocument, extracted_document_path, extracted_root, library_document_at,
 };
 
+mod splice;
 mod validation;
+pub use splice::{Layout, Splice};
 pub(crate) use validation::FileValidator;
 
 /// One replacement of the text at `range`, in the file's text as it was

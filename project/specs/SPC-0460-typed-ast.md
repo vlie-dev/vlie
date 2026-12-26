@@ -168,10 +168,11 @@ insertion.
 - `local_variable`, `expression_statement`, `return_statement`, and
   `block` construct statements. `parameter`, `type_parameter`, `method`,
   `annotation_element`, `annotation`, and `interface` construct
-  declarations and their parts. Methods accept modifiers, type
-  parameters, a result type or `void`, parameters, thrown types, and a
-  block or bodyless signature. Interfaces accept method, constant, and
-  nested type members.
+  declarations and their parts. `modifier_list` constructs the modifier
+  list of a declaration from keywords and annotations. Methods accept
+  modifiers, type parameters, a result type or `void`, parameters,
+  thrown types, and a block or bodyless signature. Interfaces accept
+  method, constant, and nested type members.
 
 The Java constructor integration tests print fragments in minimal
 enclosing contexts and reparse in full mode, requiring identical green

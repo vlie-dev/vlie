@@ -8,7 +8,7 @@ use smol_str::SmolStr;
 use vlie_common::{JavaVersion, Language, SyntaxKind};
 use vlie_def::{DeclKind, MemberItem, Modifiers, Name, TypeRef, Visibility};
 use vlie_hir::DefKind;
-use vlie_parser::ast::java::modifier_annotations;
+use vlie_parser::ast::java::{make, modifier_annotations};
 use vlie_parser::{AstNode, SyntaxNode};
 use vlie_salsa::{Db, SourceFile, WellKnownAnnotation};
 
@@ -16,7 +16,7 @@ use crate::fixes::{ActionKind, FixData, FixProvider, LanguageLevel};
 use crate::formatting::FormatOptions;
 use crate::navigation;
 use crate::symbol::SymbolId;
-use crate::transaction::{RefactoringTransaction, TransactionError};
+use crate::transaction::{RefactoringTransaction, Splice, TransactionError};
 
 pub(crate) struct AddOverride;
 
@@ -58,12 +58,12 @@ impl FixProvider for AddOverride {
         db: &dyn Db,
         file: SourceFile,
         data: &FixData,
-        _options: &FormatOptions,
+        options: &FormatOptions,
     ) -> Option<Result<RefactoringTransaction, TransactionError>> {
         let FixData::AddOverride { method } = data else {
             return None;
         };
-        Some(insert(db, file, method))
+        Some(insert(db, file, method, options))
     }
 }
 
@@ -184,10 +184,17 @@ fn insert(
     db: &dyn Db,
     file: SourceFile,
     method: &SymbolId,
+    options: &FormatOptions,
 ) -> Result<RefactoringTransaction, TransactionError> {
     let id = file.file_id(db);
     let stale = || TransactionError::StaleContent(id);
-    let node = current_method(db, file, method).ok_or_else(stale)?;
+    let declared = current_method(db, file, method).ok_or_else(stale)?;
+    // A splice edits the written tree, not the expanded one declarations are
+    // located in.
+    let parse = vlie_parser::queries::full_cst(db, file);
+    let root = SyntaxNode::new_root(parse.green().clone());
+    let span = (declared.text_range(), declared.kind());
+    let node = navigation::declaration_node_at(&root, span).ok_or_else(stale)?;
     let name = navigation::header_name(&node).ok_or_else(stale)?;
     let imports = vlie_resolve::file_import_map(db, file);
     let binding = vlie_resolve::resolve_type_ref_to_id_in_class_scope(
@@ -196,20 +203,38 @@ fn insert(
         &TypeRef::named([], Name::new("Override")),
         &navigation::enclosing_class_path(&name),
     );
-    let annotation =
-        if binding.is_some_and(|ty| !ty.fqn(db).is_annotation(WellKnownAnnotation::Override)) {
-            "@java.lang.Override"
-        } else {
-            "@Override"
-        };
-    let offset = header(&node).ok_or_else(stale)?.start();
-    let text = file.content(db);
-    let prefix = text.get(..usize::from(offset)).ok_or_else(stale)?;
-    let line = prefix.rsplit('\n').next().unwrap_or_default();
-    let indent = &line[..line.len() - line.trim_start_matches([' ', '\t']).len()];
-    let newline = if text.contains("\r\n") { "\r\n" } else { "\n" };
+    let shadowed =
+        binding.is_some_and(|ty| !ty.fqn(db).is_annotation(WellKnownAnnotation::Override));
+    let release = vlie_salsa::resolve_target_versions(db, id).java;
+    let segments: &[&str] = if shadowed {
+        &["java", "lang", "Override"]
+    } else {
+        &["Override"]
+    };
+    let segments = segments
+        .iter()
+        .map(|segment| make::Identifier::new(segment, release, make::NameContext::Ordinary))
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|_| stale())?;
+    let (first, rest) = segments.split_first().ok_or_else(stale)?;
+    let annotation = make::annotation(first, rest, None);
+    let modifiers = node
+        .children()
+        .find(|child| child.kind() == SyntaxKind::MODIFIER_LIST)
+        .ok_or_else(stale)?;
+    let first_modifier = modifiers
+        .children_with_tokens()
+        .find(|element| !element.kind().is_trivia());
+    let splice = match first_modifier {
+        Some(anchor) => Splice::InsertBefore(anchor, annotation.syntax().clone()),
+        None => {
+            let list = make::modifier_list(&[make::Modifier::Annotation(&annotation)]);
+            Splice::Replace(modifiers, list.syntax().clone())
+        }
+    };
     let mut tx = RefactoringTransaction::new("Add '@Override'");
-    tx.insert(db, id, offset, format!("{annotation}{newline}{indent}"))?;
+    // An annotation the formatter can't place is still valid where it is.
+    let _ = tx.splice(db, id, &[splice], options)?;
     tx.validate(db)
 }
 

@@ -529,3 +529,14 @@ fn constructor_lists_annotations_and_interface_members() {
         "",
     );
 }
+
+#[test]
+fn modifier_lists() {
+    let marker = annotation(&id("A"), &[], None);
+    let mods = [
+        Modifier::Annotation(&marker),
+        Modifier::Public,
+        Modifier::Static,
+    ];
+    round_trip(&modifier_list(&mods), "class C{", " void f(){}}");
+}
