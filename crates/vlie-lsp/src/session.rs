@@ -17,9 +17,12 @@ use crate::guard::Update;
 use crate::server::ServerState;
 
 mod actor;
+mod gate;
 pub(crate) mod overlays;
 pub(crate) use actor::SessionRouter;
 pub use actor::WorkspaceActor;
+pub(crate) use gate::GateTurns;
+pub use gate::{GateMark, GateWorkspace};
 
 /// Lookup callback finding a warm sibling base snapshot in `partition` whose
 /// root differs from `target_root`.
@@ -237,6 +240,10 @@ pub enum SessionError {
     OtherFolders,
     #[error("the analysis revision changed during the command")]
     RevisionChanged,
+    #[error(
+        "a script's semantic gate cancelled the command twice; run it again once the script ends"
+    )]
+    Gate,
     #[error("the workspace writer is waiting for active snapshots")]
     Busy,
     #[error("the workspace index is being refreshed")]
@@ -252,7 +259,20 @@ pub enum SessionError {
 }
 
 impl SessionError {
+    /// What ended workspace analysis that unwound with `panic`, which is
+    /// logged unless it is a cancellation.
+    fn of_unwind(panic: &(dyn std::any::Any + Send)) -> Self {
+        if crate::cancellation::is_cancellation(panic) {
+            Self::Cancelled
+        } else {
+            tracing::warn!(message = %crate::panic_message(panic), "workspace analysis panicked");
+            Self::Failed
+        }
+    }
+
     /// Whether the command should retry admission on the current revision.
+    /// A gate isn't among them, because a command starts again after one
+    /// gate alone.
     pub fn can_retry(&self) -> bool {
         matches!(self, Self::Refreshing | Self::RevisionChanged)
     }
@@ -324,8 +344,11 @@ pub struct CommandSnapshot {
     pub warnings: Vec<String>,
     /// Writer generation used to reject a changed revision between waves.
     pub revision: u64,
-    /// Temporary-input revisions are independently writable by the command.
-    pub private: bool,
+    /// How a private revision places its sources, which the command can
+    /// write. `None` for a snapshot of the editor's own database.
+    pub private: Option<vlie_workspace::SourceLayout>,
+    /// Tells whether a semantic gate cancelled `db`.
+    pub gate: GateMark,
 }
 
 /// Inputs captured by the writer for off-thread filesystem verification.
@@ -439,6 +462,10 @@ impl ServerState {
         crate::idle::command_activity(self);
         let private =
             isolation == Isolation::Private || source == TextSource::Disk || floor.is_some();
+        let layout = private.then(|| self.workspace.layout.clone());
+        // Selecting the text can change the revision, so both are read again
+        // once it stands.
+        let gate = self.workspace.gates.mark();
         let mut snapshot = self.with_workspace(source, floor, |view| {
             let db = if private {
                 view.db.rebuild_into(VlieDatabase::new())
@@ -452,20 +479,26 @@ impl ServerState {
                 single_root: view.single_root,
                 warnings: view.warnings.to_vec(),
                 revision: 0,
-                private,
+                private: layout,
+                gate,
             }
         })?;
         snapshot.revision = self.workspace.db_mutations;
+        snapshot.gate = self.workspace.gates.mark();
         Ok(snapshot)
     }
 
-    /// Reclaim a finished wave and take the next snapshot of the same revision.
-    /// The caller drops its preceding snapshot before submitting this turn.
+    /// Reclaim a finished wave and take the next snapshot of the same revision,
+    /// with the mark that says whether a gate cancelled it. The caller drops
+    /// its preceding snapshot before submitting this turn.
     ///
     /// # Errors
     /// Returns an error if another writer changed the revision or a snapshot
     /// still holds it. The caller waits off the main loop in the latter case.
-    pub fn command_wave(&mut self, revision: u64) -> Result<(VlieDatabase, u64), SessionError> {
+    pub fn command_wave(
+        &mut self,
+        revision: u64,
+    ) -> Result<(VlieDatabase, GateMark), SessionError> {
         if self.workspace.db_mutations != revision {
             return Err(SessionError::RevisionChanged);
         }
@@ -478,7 +511,7 @@ impl ServerState {
         self.workspace.db.gc_sweep();
         vlie_common::memory::purge();
         crate::idle::command_activity(self);
-        Ok((self.workspace.db.clone(), self.workspace.db_mutations))
+        Ok((self.workspace.db.clone(), self.workspace.gates.mark()))
     }
 
     /// Verify that the command and editor have the same project settings and
@@ -690,14 +723,7 @@ impl ServerState {
                 workspace.set_files(&mut self.workspace.db).to(files);
             }
         }
-        result.map_err(|panic| {
-            if crate::cancellation::is_cancellation(panic.as_ref()) {
-                SessionError::Cancelled
-            } else {
-                tracing::warn!(message = %crate::panic_message(panic.as_ref()), "workspace analysis panicked");
-                SessionError::Failed
-            }
-        })
+        result.map_err(|panic| SessionError::of_unwind(panic.as_ref()))
     }
 }
 
@@ -731,16 +757,19 @@ mod tests {
         let mut state = ServerState::for_test();
         let revision = state.workspace.db_mutations;
         let background = crate::executor::SnapshotVersion::current(&state);
-        let (snapshot, next) = state.command_wave(revision).unwrap();
-        assert_eq!(next, revision);
+        let (snapshot, _) = state.command_wave(revision).unwrap();
+        assert_eq!(state.workspace.db_mutations, revision);
         assert_eq!(
             crate::executor::SnapshotVersion::current(&state),
             background
         );
         // A live snapshot still holds the next wave up.
-        assert!(matches!(state.command_wave(next), Err(SessionError::Busy)));
+        assert!(matches!(
+            state.command_wave(revision),
+            Err(SessionError::Busy)
+        ));
         drop(snapshot);
-        assert!(state.command_wave(next).is_ok());
+        assert!(state.command_wave(revision).is_ok());
     }
 
     /// If one editor saves its text while another still differs, the command

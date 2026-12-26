@@ -574,9 +574,11 @@ the workspace file identifier and byte range when it denotes workspace
 source. Text edits require such a value issued in the evaluator and
 refuse library locations. An edit set owns its primitive transactions.
 The host merges them with provenance and validates their union as
-specified in SPC-0350. The CLI running on an owned database also checks
-the merged transaction for new error-level diagnostics in touched,
-created, and dependent files before returning it, within the attempt’s
+specified in SPC-0350. The semantic gate then checks the merged
+transaction for new error-level diagnostics in touched, created, and
+dependent files, in the write turn of the workspace the script read. It
+does so for `run` and `eval` in the CLI and for `vlie_eval` in the
+daemon, before the transaction is returned and within the attempt’s
 wall-clock deadline. The gate returns the admitted physical transaction
 whose trial revision passed, merging compilation views before preview or
 write. `vlie run` refuses an edit set that requests another pass.
@@ -846,9 +848,10 @@ A `vlie_eval` run in the daemon follows no files itself. It reads the
 analysis the daemon retains for the root, brought up to date before the
 run, or the workspace of an attached editor, whose edits restart it
 (`SPC-0755`). Both share `vlied::script::run_on` with `ScriptWorkspace`,
-so a script gives one answer on the same files (`REQ-0782`). A caller
-whose next snapshot can be missing uses `vlie_script::try_run`, which
-returns the caller's error.
+so a script gives one answer on the same files (`REQ-0782`), and the
+semantic gate of `SPC-0350` checks the edits a transform returns on each
+of them. A caller whose next snapshot can be missing uses
+`vlie_script::try_run`, which returns the caller's error.
 
 #### Discovery and trust of scripts
 

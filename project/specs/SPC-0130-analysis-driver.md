@@ -134,17 +134,17 @@ pub struct Resumed<D> {
 - `vlie check` calls `diagnostics_for_costed` when the workspace store
   is available and `diagnostics_for` otherwise; `Session::diagnostics`
   calls `diagnostics_for`. The script semantic gate calls
-  `diagnostics_for` on the baseline and trial revisions of its owned
-  workspace (SPC-0350). The LSP runs push publish, closed-file ticks and
-  the streamed workspace pull on `diagnostics_resuming` with
-  `Schedule::PriorityFirst` (the active document first, then the other
-  open documents), with snapshots its executor grants (`SPC-0260`), and
-  analyzes one document's views for a document pull or warm-up through
-  `diagnostics_for_streaming_at` (`REQ-1076`, `SPC-0262`). No LSP code
-  outside its tests calls `all_diagnostics` directly. The driver owns
-  scheduling, worker count, cancellation detection, requeueing and
-  per-unit panic isolation. Clients own snapshots, rendering and
-  delivery.
+  `diagnostics_for` on the baseline and trial revisions of the workspace
+  whose write turn it holds (SPC-0350). The LSP runs push publish,
+  closed-file ticks and the streamed workspace pull on
+  `diagnostics_resuming` with `Schedule::PriorityFirst` (the active
+  document first, then the other open documents), with snapshots its
+  executor grants (`SPC-0260`), and analyzes one document's views for a
+  document pull or warm-up through `diagnostics_for_streaming_at`
+  (`REQ-1076`, `SPC-0262`). No LSP code outside its tests calls
+  `all_diagnostics` directly. The driver owns scheduling, worker count,
+  cancellation detection, requeueing and per-unit panic isolation.
+  Clients own snapshots, rendering and delivery.
 
 ## Behaviour
 

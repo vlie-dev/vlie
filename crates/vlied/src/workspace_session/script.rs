@@ -9,17 +9,23 @@ use std::fmt;
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Instant;
 
 use vlie_analysis::DriverError;
 use vlie_lsp::session::{CommandSnapshot, Isolation, SessionEndpoint, SessionError, TextSource};
-use vlie_script::RunOutput;
+use vlie_salsa::{DiagnosticsConfig, VlieDatabase};
+use vlie_script::{Limits, RunOutput, ScriptError};
+use vlie_service::transaction::RefactoringTransaction;
 use vlie_vfs::Vfs;
+use vlie_workspace::SourceLayout;
 
 use super::WorkspaceSession;
 use super::editor::snapshot_result;
 use crate::script::live::Revision;
-use crate::script::{CheckSettings, OpenError, ScriptCall, apply_buffers, limits_of, run_on};
+use crate::script::{
+    CheckSettings, Gated, OpenError, ScriptCall, apply_buffers, limits_of, run_on, transaction_of,
+};
 use crate::{CheckError, Sources};
 
 #[cfg(test)]
@@ -64,8 +70,9 @@ impl WorkspaceSession {
     /// `on_warning`, and the state the script reads goes to `on_start` once
     /// it is ready.
     ///
-    /// The run reads one state from start to end. A cancelled run leaves the
-    /// session warm, and a cancelled load leaves it empty.
+    /// The run reads one state from start to end, and a transform's semantic
+    /// gate then takes the session's write turn. A cancelled run or gate
+    /// leaves the session warm, and a cancelled load leaves it empty.
     ///
     /// # Errors
     ///
@@ -113,10 +120,28 @@ impl WorkspaceSession {
         } else {
             RunSource::ColdSession
         });
-        let Ok(output) = run_on(&settings, limits, call, &mut || {
+        let mut started = Instant::now();
+        let Ok(mut output) = run_on(&settings, limits, call, &mut || {
+            started = Instant::now();
             Ok::<_, Infallible>(revision.clone())
         });
         drop(revision);
+        if let Some(tx) = transaction_of(&output) {
+            // The gate's first write would cancel the store's writer.
+            loaded.pending_persist.join();
+            let workspace = Gated {
+                db: &mut loaded.db,
+                vfs: &loaded.vfs,
+                layout: &loaded.layout,
+                config: loaded.config,
+            };
+            let checked = settings.gate(workspace, tx, (started, limits), || {
+                call.cancelled.load(Ordering::Acquire)
+            });
+            if let Err(error) = checked {
+                output.result = Err(error);
+            }
+        }
         // An attached editor's workspace serves the next call, and unsaved
         // text is no state of the disk.
         if self.editor.is_some() || !buffers.is_empty() {
@@ -172,6 +197,10 @@ impl WorkspaceSession {
 /// cancels. The second reads a copy of the state the edit left, so an editor
 /// in use delays a run by one attempt at most.
 ///
+/// A transform's semantic gate runs on what the script read: in a write turn
+/// of the editor's workspace, or on the copy. A change between the first
+/// attempt and its turn restarts the run as an edit during it does.
+///
 /// # Errors
 ///
 /// Returns an error for which [`OpenError::can_fallback`] holds when the
@@ -201,37 +230,135 @@ pub fn run_script_with_editor(
     let config = Arc::new(config);
     let mut isolation = Isolation::Shared;
     let mut unsaved = Vec::new();
-    let output = run_on(&settings, limits, call, &mut || {
-        let snapshot = editor_snapshot(
-            editor,
-            &settings.project_root,
-            &config,
-            (source, isolation),
-            call.cancelled,
-        )?;
-        let config = snapshot
-            .db
-            .diagnostics_config()
-            .ok_or(CheckError::Editor(SessionError::Unavailable))?;
-        let source = match isolation {
-            Isolation::Shared => {
-                for warning in &snapshot.warnings {
-                    on_warning(warning);
+    loop {
+        let mut read = None;
+        let mut output = run_on(&settings, limits, call, &mut || {
+            let snapshot = editor_snapshot(
+                editor,
+                &settings.project_root,
+                &config,
+                (source, isolation),
+                call.cancelled,
+            )?;
+            let config = snapshot
+                .db
+                .diagnostics_config()
+                .ok_or(CheckError::Editor(SessionError::Unavailable))?;
+            let source = match isolation {
+                Isolation::Shared => {
+                    for warning in &snapshot.warnings {
+                        on_warning(warning);
+                    }
+                    RunSource::Editor
                 }
-                RunSource::Editor
+                Isolation::Private => RunSource::EditorCopy,
+            };
+            isolation = Isolation::Private;
+            unsaved = snapshot.unsaved;
+            on_start(source);
+            let vfs = Arc::new(snapshot.vfs);
+            read = Some(EditorRead {
+                started: Instant::now(),
+                state: match snapshot.private {
+                    Some(layout) => EditorState::Copy(Box::new(EditorCopy {
+                        db: snapshot.db.clone(),
+                        vfs: Arc::clone(&vfs),
+                        layout,
+                        config,
+                    })),
+                    None => EditorState::Shared(snapshot.revision),
+                },
+            });
+            Ok::<_, OpenError>(Revision {
+                db: snapshot.db,
+                vfs,
+                config,
+            })
+        })?;
+        if let Some(tx) = transaction_of(&output)
+            && let Some(read) = read
+        {
+            match read.gate(editor, &settings, tx, limits, call.cancelled) {
+                Ok(Ok(_)) => {}
+                Ok(Err(error)) => output.result = Err(error),
+                // The next attempt reads a copy, which nothing changes.
+                Err(SessionError::RevisionChanged) => continue,
+                Err(error) => return Err(CheckError::Editor(error).into()),
             }
-            Isolation::Private => RunSource::EditorCopy,
-        };
-        isolation = Isolation::Private;
-        unsaved = snapshot.unsaved;
-        on_start(source);
-        Ok::<_, OpenError>(Revision {
-            db: snapshot.db,
-            vfs: Arc::new(snapshot.vfs),
-            config,
-        })
-    })?;
-    Ok(EditorRun { output, unsaved })
+        }
+        return Ok(EditorRun { output, unsaved });
+    }
+}
+
+/// What the last attempt of a run read, for the gate of its edits.
+struct EditorRead {
+    started: Instant,
+    state: EditorState,
+}
+
+enum EditorState {
+    /// The editor's own database, at this revision.
+    Shared(u64),
+    /// A copy, whose only other handle ended with the script.
+    Copy(Box<EditorCopy>),
+}
+
+struct EditorCopy {
+    db: VlieDatabase,
+    vfs: Arc<Vfs>,
+    layout: SourceLayout,
+    config: DiagnosticsConfig,
+}
+
+impl EditorRead {
+    /// Runs the semantic gate of `tx` on what the script read. The outer
+    /// error says why the editor's workspace gave no turn.
+    fn gate(
+        self,
+        editor: &SessionEndpoint,
+        settings: &CheckSettings,
+        tx: &RefactoringTransaction,
+        limits: Limits,
+        cancelled: &AtomicBool,
+    ) -> Result<Result<RefactoringTransaction, ScriptError>, SessionError> {
+        let budget = (self.started, limits);
+        match self.state {
+            EditorState::Copy(mut copy) => {
+                let workspace = Gated {
+                    db: &mut copy.db,
+                    vfs: &copy.vfs,
+                    layout: &copy.layout,
+                    config: copy.config,
+                };
+                Ok(settings.gate(workspace, tx, budget, || cancelled.load(Ordering::Acquire)))
+            }
+            EditorState::Shared(revision) => {
+                let turn = vlie_script::cancellable(cancelled, |stop| {
+                    // The turn runs on the editor's thread, so it owns its
+                    // inputs, and it ends before this call does.
+                    let (settings, tx, stopped) = (settings.clone(), tx.clone(), Arc::clone(stop));
+                    editor.call(settings.project_root.clone(), stop, move |state| {
+                        state.gate_turn(revision, |workspace| {
+                            let workspace = Gated {
+                                db: workspace.db,
+                                vfs: workspace.vfs,
+                                layout: workspace.layout,
+                                config: workspace.config,
+                            };
+                            settings.gate(workspace, &tx, budget, || stopped.is_cancelled())
+                        })
+                    })
+                });
+                match turn {
+                    Ok(Ok(Err(SessionError::Cancelled)) | Err(SessionError::Cancelled)) => {
+                        Ok(Err(ScriptError::Cancelled))
+                    }
+                    Ok(answer) => answer?,
+                    Err(error) => Ok(Err(error)),
+                }
+            }
+        }
+    }
 }
 
 /// The editor's state once it reflects what is on disk, tried again while the
@@ -245,7 +372,7 @@ fn editor_snapshot(
 ) -> Result<CommandSnapshot, OpenError> {
     loop {
         let snapshot = vlie_script::cancellable(cancelled, |stop| {
-            snapshot_result(Some(stop), || {
+            snapshot_result(Some(stop), |_| {
                 // Neither turn refreshes or copies a workspace the script
                 // can't read.
                 let refresh = editor

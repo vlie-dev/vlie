@@ -150,6 +150,9 @@ pub struct WorkspaceData {
     /// `PriorityLayer` permit can tell whether any write, which would have
     /// cancelled it had it been running, landed while it waited (REQ-1300).
     pub(crate) db_mutations: u64,
+    /// The semantic gates that took a turn. A gate leaves every input as it
+    /// was, so it counts in neither number above.
+    pub(crate) gates: crate::session::GateTurns,
     /// The background jobs' generations (ADR-0457).
     pub(crate) jobs: crate::executor::Jobs,
     /// The snapshots handed to analysis threads, which a write past 16 live
@@ -207,6 +210,7 @@ impl Default for WorkspaceData {
             usages: crate::usages::Collector::default(),
             internal_changes: 0,
             db_mutations: 0,
+            gates: crate::session::GateTurns::default(),
             jobs: crate::executor::Jobs::default(),
             snapshots: crate::guard::SnapshotGuard::default(),
             rebuilds: crate::executor::Rebuilds::default(),

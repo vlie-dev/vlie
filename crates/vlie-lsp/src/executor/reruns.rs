@@ -127,7 +127,9 @@ pub(super) enum StartKind {
 pub(crate) struct SnapshotVersion {
     internal_changes: u64,
     pub(super) reloads: u64,
-    db_mutations: u64,
+    pub(crate) db_mutations: u64,
+    /// The semantic gates before it, which changed no input.
+    pub(crate) gates: u64,
 }
 
 impl SnapshotVersion {
@@ -136,7 +138,17 @@ impl SnapshotVersion {
             internal_changes: state.workspace.internal_changes,
             reloads: state.workspace.rebuilds.reloads,
             db_mutations: state.workspace.db_mutations,
+            gates: state.workspace.gates.count(),
         }
+    }
+
+    /// Whether what was read at `self` still holds at `other`: only semantic
+    /// gates, which leave every input as it was, came between them.
+    pub(crate) fn has_inputs_of(self, other: Self) -> bool {
+        Self {
+            gates: other.gates,
+            ..self
+        } == other
     }
 
     /// Whether `reruns` lets a run of revision `started` go on at this one.
@@ -149,6 +161,10 @@ impl SnapshotVersion {
             // A pull waiting for its first snapshot has no revision to
             // cancel. An edit replaces only jobs that the edit reschedules.
             reruns != Reruns::AFTER_INTERNAL || self.db_mutations == started.db_mutations
+        } else if self.gates != started.gates && self.has_inputs_of(started) {
+            // A gate schedules no work again, and every id the run holds
+            // still names the same file.
+            reruns != Reruns::NEVER
         } else {
             reruns.edits
         }
@@ -160,7 +176,8 @@ impl SnapshotVersion {
 /// moved the reload count came from a reload, which gives every file a new
 /// id; one that moved only the internal count came from another internal
 /// change, such as new usage counts; and one that moved neither came from
-/// document edits alone.
+/// document edits alone. After a semantic gate, which changes nothing for
+/// good, every run but a [`Reruns::NEVER`] one goes on.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Reruns {
     /// Run again after document edits alone.
@@ -436,7 +453,11 @@ where
                 }
             }
         };
-        with_reruns(first, version, reruns, permit, Some(resume), fresh).await
+        match with_reruns(first, version, reruns, permit, Some(resume), fresh).await {
+            // Any other run goes on after a gate, so a later change ended it.
+            Err(Run::Cancelled) if reruns == Reruns::NEVER && resume.is_gated() => Err(Run::Gated),
+            ended => ended,
+        }
     }
 }
 

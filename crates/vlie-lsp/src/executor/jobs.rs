@@ -118,7 +118,7 @@ pub(crate) fn spawn_prepared<E, P, W>(
                 );
             }
             // A change that starts its own job of the kind cancelled it.
-            Err(Run::Cancelled | Run::Done(_)) => {}
+            Err(Run::Cancelled | Run::Gated | Run::Done(_)) => {}
         }
     });
 }
@@ -201,7 +201,7 @@ fn dispatch_disk_job<E, W, F>(
             // Work that reads no database has no revision to be cancelled by,
             // and no query to propagate a panic from; convert any unexpected
             // unwind into a terminal failure so waiting callers never hang.
-            Run::Cancelled | Run::Propagated | Run::Failed(_) => {
+            Run::Cancelled | Run::Gated | Run::Propagated | Run::Failed(_) => {
                 let message = format!("the {kind} job ended unexpectedly");
                 crate::window::log_error(&client, message.clone());
                 failed(message)

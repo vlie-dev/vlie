@@ -18,6 +18,10 @@
 //! - One an internal change cancelled, such as a project reload, answers
 //!   `ContentModified` (REQ-9817).
 //!
+//! A semantic gate cancels snapshots and then leaves every input as it was,
+//! so every request but one the client asks again runs again after it, and
+//! that one's error names the gate.
+//!
 //! A run whose queued snapshot the snapshot guard dropped goes on as one
 //! the write cancelled (REQ-8796). A reload renumbers every file, so no
 //! run goes on with work prepared before it, except an irreversible edit
@@ -161,6 +165,8 @@ where
 pub(crate) enum Run<T> {
     Done(T),
     Cancelled,
+    /// A semantic gate cancelled the run of a [`Reruns::NEVER`] request.
+    Gated,
     /// Salsa's `PropagatedPanic` while no write waited on the revision: a
     /// query the run needs panicked, on another thread or in an earlier
     /// execution of its cycle head in this revision, and every run on the
@@ -496,6 +502,11 @@ fn answer<T>(
             format_args!("{method} {PROPAGATED}"),
         )),
         Err(Run::Failed(error)) => Err(error),
+        Err(Run::Gated) => {
+            let mut error = cancelled;
+            error.message = format!("a script's semantic gate cancelled {method}");
+            Err(error)
+        }
         Err(Run::Cancelled | Run::Done(_)) => Err(cancelled),
     }
 }

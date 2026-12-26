@@ -461,9 +461,19 @@ mod tests {
             .recv_timeout(Duration::from_secs(30))
             .expect("the round after the edit holds a report");
         // The round the edit requeued takes its snapshots under the same
-        // budget the first one did.
-        wire.send_request(6, "test/live", Value::Null).await;
-        let live = wire.response(6).await["result"].clone();
+        // budget the first one did. The edit also starts a job of its own on
+        // a permit the batch left. The held batch keeps every permit it took,
+        // so what is still taken once that job ends is the batch's.
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        let live = loop {
+            wire.send_request(6, "test/live", Value::Null).await;
+            let live = wire.response(6).await["result"].clone();
+            let is_reserve_free = live["taken"].as_u64().is_some_and(|n| n + 2 <= slots);
+            if is_reserve_free || std::time::Instant::now() > deadline {
+                break live;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        };
         let count = |key: &str| live[key].as_u64().expect("a count");
         let (snapshots, taken) = (count("snapshots"), count("taken"));
         assert!(snapshots >= 1, "round two holds its snapshot: {live}");

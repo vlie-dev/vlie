@@ -270,9 +270,11 @@ Key structural properties of the workspace graph:
   `vlie-analysis`, and below `vlied`. It takes diagnostics for the read
   API from its caller through the `Analysis` trait. Its semantic gate
   uses the analysis driver and service diagnostic reporting on revisions
-  of an owned database, with temporary source staging provided by
-  `vlie-workspace` (SPC-0350). `vlied` converts the admitted physical
-  transaction into a diff or the atomic writer's owned input. The writer
+  of a database it can write, with temporary source staging provided by
+  `vlie-workspace` (SPC-0350). `vlied` runs it on the database a script
+  owns, on a retained session, and in the write turn that `vlie-lsp`
+  lends (SPC-0260). It converts the admitted physical transaction of
+  `vlie run` into a diff or the atomic writer's owned input. The writer
   lives in `vlie-workspace`. `vlie-mcp` has no direct analysis
   dependency; `vlied` connects the two.
 - `vlie-def` and `vlie-salsa` depend on `vlie-ext-abi` for the extension
@@ -327,7 +329,7 @@ declared in `Cargo.toml`. A plain `cargo build` builds `vlie` and
 | `vlie-workspace` | Workspace bootstrap, source-root and classpath scanning, `.vlie.toml` and extension application, script discovery, Git source scopes, and VFS-to-Salsa change application                                                                                                                                                               |
 | `vlie-formatter` | Salsa-free `FormatElement` IR, lossless comment attachment, language-agnostic Wadler-Lindig printer, Java/Kotlin CST frontends, range slicing, and canonical import layout                                                                                                                                                              |
 | `vlie-service`   | Protocol-agnostic diagnostic reporting, IDE features (completion, hover, signature help, navigation, references, rename, hierarchy, hints, fixes, transactions) and indexes                                                                                                                                                             |
-| `vlie-script`    | Script host: the `workspace` API over a Salsa snapshot, its stability table, run budgets, cancellation with one restart, result rendering (`SPC-0330`), and the owned-workspace semantic gate (`SPC-0350`)                                                                                                                              |
+| `vlie-script`    | Script host: the `workspace` API over a Salsa snapshot, its stability table, run budgets, cancellation with one restart, result rendering (`SPC-0330`), and the semantic gate of transforms (`SPC-0350`)                                                                                                                                |
 | `vlie-lsp`       | LSP 3.18.0 stdio server (`async-lsp` + `gen-lsp-types`), 7-layer middleware stack, typed router, capability filter, progressive feature registration                                                                                                                                                                                    |
 | `vlie-mcp`       | MCP framing, discovery, validation, cancellation, progress, logging, change notifications, and bounded results. The `EvalHost` boundary supplies evaluation, the packaged scripts, and API text. Workspace dependencies stop at `vlie-common`.                                                                                          |
 | `vlie-gold`      | Unified gold test output format, fixture headers, and JDK/Kotlin stdlib harness wiring                                                                                                                                                                                                                                                  |

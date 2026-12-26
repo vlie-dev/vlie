@@ -689,8 +689,28 @@ a private scheduler and transport runtime:
   preparation and snapshot cloning.
 - **Cancellation and reruns (`REQ-1299`, `REQ-1355`, `REQ-8309`,
   `REQ-8311`, `REQ-9816`–`REQ-9818`, `REQ-9922`)**. `SnapshotVersion`
-  records internal changes, reloads, and database writes when work
-  arrives and when each run starts.
+  records internal changes, reloads, database writes, and semantic gates
+  when work arrives and when each run starts.
+- **Semantic gate turns (`session/gate.rs`, `REQ-0643`)**.
+  `ServerState::gate_turn` lends the writable database, file table, and
+  source layout to a transform's semantic gate (`SPC-0350`) for one turn
+  of the workspace writer, if the workspace stands at the revision the
+  caller names. The gate installs its proposed texts and removes them
+  within the turn. The writer handles no other message meanwhile and
+  hands out no snapshot, so the server publishes no diagnostics computed
+  on those texts. A gate that unwinds restores its inputs too, and the
+  call fails. `GateTurns` counts gates apart from internal changes and
+  database writes, because a gate leaves every input as it was. The
+  snapshots taken between two writes share a `GateMark`, which the
+  writer hands out with each snapshot, a check's later waves included.
+  The write that cancels them settles whether it was a gate, and later
+  edits and gates don't change it. Work that a gate alone cancelled runs
+  again under every `Reruns` policy except `Reruns::NEVER`, and a job
+  waiting for its first snapshot keeps its place. The
+  `-32802 ServerCancelled` answer of a `Reruns::NEVER` request names the
+  gate as the cause when a gate cancelled its run. A request refused
+  before its first run, or refused a rerun because of another change,
+  doesn't name one.
 - Client `$/cancelRequest` drops the request future and answers
   `-32800 RequestCancelled`. A request cancelled while waiting for a
   permit uses no snapshot or analysis thread.
@@ -775,8 +795,9 @@ a private scheduler and transport runtime:
   back after an index install or a reload), a disk change (watcher
   reports, the scanner, rescans, membership changes and
   `workspace::sync_source`), an index install, a classpath install, a
-  configuration change, a reload, a usage count update, or a memo sweep.
-  The guard logs each breach at `Warning` through `window/logMessage`,
+  configuration change, a reload, a usage count update, a memo sweep, or
+  a semantic gate, whose check doesn't count as a database write. The
+  guard logs each breach at `Warning` through `window/logMessage`,
   naming the live snapshot count, the update, the background permits
   taken of the budget's total (read before the breach releases
   anything), the snapshots it released and the claimed ones the write
@@ -808,15 +829,16 @@ a private scheduler and transport runtime:
   the executor probes `db.unwind_if_revision_cancelled`. Resuming work
   that unwound after taking a newer snapshot holds none, so its source
   asks the main loop instead whether the revision moved since the last
-  snapshot it handed out: every write counts itself in `SnapshotVersion`
-  before it cancels the revision. If a write is waiting on the revision,
-  the propagated unwind was caused by cancellation of the waited-on
-  query and becomes `Run::Cancelled`; otherwise it becomes
-  `Run::Propagated`, skips all reruns (because the same revision would
-  fail again), and answers `-32603 InternalError` naming the propagation
-  rather than a retryable cancellation (`-32802`), except inside
-  `vlie_service::completion`, which answers an empty list itself
-  (`SPC-0300`), while `logging::log_panics` logs the first panic once.
+  snapshot it handed out: every write, a semantic gate's included,
+  counts itself in `SnapshotVersion` before it cancels the revision. If
+  a write is waiting on the revision, the propagated unwind was caused
+  by cancellation of the waited-on query and becomes `Run::Cancelled`;
+  otherwise it becomes `Run::Propagated`, skips all reruns (because the
+  same revision would fail again), and answers `-32603 InternalError`
+  naming the propagation rather than a retryable cancellation
+  (`-32802`), except inside `vlie_service::completion`, which answers an
+  empty list itself (`SPC-0300`), while `logging::log_panics` logs the
+  first panic once.
 - **Background jobs (`executor::spawn_job`, `spawn_resuming_job`,
   `spawn_disk_job`, `spawn_external_job`,
   `REQ-6049, REQ-6050, REQ-6060`, `REQ-3988`)**: Each job kind carries a
@@ -861,7 +883,8 @@ a private scheduler and transport runtime:
   never waits for the disk or for another writer of the store
   (`REQ-6049`). It asks for the same revision again (`Snapshots::again`)
   to encode each batch of missing values. Any change in between ends the
-  run as cancelled, and its rerun rules apply.
+  run as cancelled, and its rerun rules apply. A semantic gate in
+  between changes no input, so the run and its result stand.
 - **Turns at the stores (`usages/turns.rs`, `REQ-6049`, `REQ-9909`)**:
   Collections and the shutdown flush take turns at a session's workspace
   stores. A turn covers one record of the files held, one probe or one

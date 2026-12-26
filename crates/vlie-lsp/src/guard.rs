@@ -98,6 +98,8 @@ pub(crate) enum Update {
     UsageCounts,
     /// A memo sweep, which cancels every snapshot as a write does.
     Sweep,
+    /// The proposed texts of a semantic gate, which the gate removes again.
+    Gate,
 }
 
 impl Update {
@@ -112,6 +114,7 @@ impl Update {
             Update::Reload => "a reload",
             Update::UsageCounts => "a usage count update",
             Update::Sweep => "a memo sweep",
+            Update::Gate => "a semantic gate",
         }
     }
 }
@@ -195,12 +198,14 @@ impl ServerState {
     /// landed.
     pub(crate) fn before_db_mutation(&mut self, update: Update) {
         self.workspace.db_mutations += 1;
-        self.before_db_mutation_at(update, Instant::now());
+        self.workspace.gates.before_write();
+        self.guard_snapshots(update, Instant::now());
     }
 
-    /// [`Self::before_db_mutation`] at `now`, with the breach it recorded,
-    /// if any.
-    fn before_db_mutation_at(&mut self, update: Update, now: Instant) -> Option<Breach> {
+    /// The check of [`Self::before_db_mutation`] at `now`, with the breach it
+    /// recorded, if any. A semantic gate calls it alone, because its writes
+    /// leave the workspace at the revision it was.
+    pub(crate) fn guard_snapshots(&mut self, update: Update, now: Instant) -> Option<Breach> {
         let outstanding = self.workspace.db.outstanding_snapshots();
         if outstanding <= MAX_OUTSTANDING_SNAPSHOTS {
             return None;
@@ -554,7 +559,7 @@ pub(crate) mod tests {
             .map(|_| state.snapshot())
             .collect();
         assert_eq!(
-            state.before_db_mutation_at(Update::Document, Instant::now()),
+            state.guard_snapshots(Update::Document, Instant::now()),
             None
         );
         // The pipe keeps the order, so the marker shows nothing came first.
@@ -583,7 +588,7 @@ pub(crate) mod tests {
             })
             .collect();
         let claimed: Vec<_> = (0..14).map(|_| state.snapshot()).collect();
-        let breach = state.before_db_mutation_at(Update::Disk, Instant::now());
+        let breach = state.guard_snapshots(Update::Disk, Instant::now());
         assert_eq!(breach.map(|b| b.released), Some(3));
         let logged = wire.next().await;
         assert_eq!(
@@ -609,8 +614,7 @@ pub(crate) mod tests {
         let t0 = Instant::now();
         let mut methods = Vec::new();
         for seconds in [0, 10, 20, 30] {
-            let breach =
-                state.before_db_mutation_at(Update::Document, t0 + Duration::from_secs(seconds));
+            let breach = state.guard_snapshots(Update::Document, t0 + Duration::from_secs(seconds));
             assert!(breach.is_some(), "a breach at {seconds} s");
         }
         window::log_warning(&state.client, "end of notifications");

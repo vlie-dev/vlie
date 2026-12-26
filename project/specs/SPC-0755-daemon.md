@@ -566,21 +566,26 @@ the writer between turns and checks snapshots in waves. The writer
 sweeps between waves after outstanding snapshots finish. That sweep
 changes no input and keeps the revision, so a background usage
 collection that holds no snapshot meanwhile goes on (`SPC-0260`). A
-changed revision causes the command to retry. Disk or severity overrides
-use an independent revision and restore editor inputs before the next
-turn. A check that needs a build invocation, a watch, a CST dump, a
-process-wide instrumentation run, and commands requiring a separate
-process use worker processes. Matching `run` and `eval` calls first
-explore the script on the interactive lane. A script that needs a
-semantic workspace acquires a batch permit and loads its own workspace
-before evaluation. The host consumes a transform's validated physical
-transaction within that workspace's write turn, publishing the diff or
-applying the edits with the shared atomic writer as `vlie run` requests
-(`SPC-0750`, `SPC-0350`). A relative diff destination belongs to the
-caller's directory. Scripts that need automatic external build
-synchronization use the worker process path. A launch mismatch also uses
-a worker with the client's engine, environment, directory and umask
-(`REQ-0768`). Resource limits and scheduling priority are the daemon's.
+changed revision causes the command to retry. A script's semantic gate
+cancels the snapshots of the commands beside it without changing the
+revision (`SPC-0350`). A command starts again after one gate. A second
+gate that cancels it ends it with exit `2` and an error that names the
+gate. A gate between two waves cancels nothing, and the command goes on.
+Disk or severity overrides use an independent revision and restore
+editor inputs before the next turn. A check that needs a build
+invocation, a watch, a CST dump, a process-wide instrumentation run, and
+commands requiring a separate process use worker processes. Matching
+`run` and `eval` calls first explore the script on the interactive lane.
+A script that needs a semantic workspace acquires a batch permit and
+loads its own workspace before evaluation. The host consumes a
+transform's validated physical transaction within that workspace's write
+turn, publishing the diff or applying the edits with the shared atomic
+writer as `vlie run` requests (`SPC-0750`, `SPC-0350`). A relative diff
+destination belongs to the caller's directory. Scripts that need
+automatic external build synchronization use the worker process path. A
+launch mismatch also uses a worker with the client's engine,
+environment, directory and umask (`REQ-0768`). Resource limits and
+scheduling priority are the daemon's.
 
 A command-only session reuses valid Salsa inputs and memos until it is
 hibernated or evicted, an editor attaches, or the daemon ends. Editor
@@ -793,13 +798,19 @@ call resolves its root's slot anew and reads one of these states:
   starts again on an independent copy of the new revision, which later
   edits don't cancel. A query of the run that waited for another
   thread's query, which the edit cancelled, counts as cancelled by the
-  edit too.
+  edit too. The semantic gate of a transform's edits then takes one turn
+  of the workspace writer, or runs on the copy the script read
+  (`SPC-0350`). A change of the workspace before that turn restarts the
+  script on a copy as well, and a script that another script's gate
+  cancels restarts the same way.
 - **The retained command session**, when no editor serves the root. The
   call takes the root's admission lock, brings the session up to date
   with the disk as a check does, and holds it until the script ends, so
   sessions and commands on one root take turns and share one warm
   database (`REQ-0760`). The script reads the state the call began with,
   and the next call sees what changed on disk meanwhile (`REQ-0766`).
+  The semantic gate of a transform's edits runs on the session before
+  the call gives it up, and leaves it warm with the texts it had.
 - **A state loaded apart**, when the editor's workspace can't serve the
   call: it is still indexing, its indexing failed, its configuration or
   trust decision differs, or it has other folders, whose files the
@@ -817,12 +828,14 @@ of silence and after five seconds at most, because a build tool's own
 daemon can hold the stream open.
 
 A cancelled wait for the admission lock leaves the queue. A cancelled
-load discards the root's session, and a cancelled script leaves it warm
-(`REQ-0788`). A panic discards the session it happened in, and the call
-answers with an error; the MCP session goes on. An interrupt or a
-stopping daemon ends the session's streams, which cancels its calls. The
-daemon logs at `debug` which state a script reads when it starts, on a
-copy after an edit too, and whether a retained session was warm.
+load discards the root's session, and a cancelled script or gate leaves
+it warm (`REQ-0788`). A script cancelled while its gate waits for the
+editor's writer ends without waiting for the turn. A panic discards the
+session it happened in, and the call answers with an error; the MCP
+session goes on. An interrupt or a stopping daemon ends the session's
+streams, which cancels its calls. The daemon logs at `debug` which state
+a script reads when it starts, on a copy after an edit too, and whether
+a retained session was warm.
 
 ### Shared analysis scheduler
 
@@ -840,7 +853,9 @@ tasks. The scheduler carries the caller's context onto shared workers.
   permit. Its coordinator is its session's own thread, because a script
   can run until its deadline. A diagnostics sweep it asks for takes the
   additional batch permits that are free, as a check's driver pass does,
-  and otherwise runs on that thread.
+  and otherwise runs on that thread. Its semantic gate does the same,
+  with the workspace writer's thread as the coordinator during a turn on
+  an editor's workspace.
 - Batch work (finite checks and scripts of `run` and `eval`) acquires
   one of `J` batch permits before dispatch. A check's coordinator counts
   toward the call's jobs limit. Parallel driver passes take available

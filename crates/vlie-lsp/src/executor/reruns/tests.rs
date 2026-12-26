@@ -56,6 +56,101 @@ async fn a_job_an_edit_cancels_reruns_only_when_no_edit_redoes_it() {
     assert_eq!(runs, 2);
 }
 
+/// A semantic gate leaves every input as it was and starts no work again, so
+/// whatever it cancels goes on, except a request the client asks again. A
+/// change next to the gate decides as it does alone.
+#[test]
+fn every_run_but_a_never_rerun_one_goes_on_after_a_gate() {
+    let started = SnapshotVersion::default();
+    let gated = SnapshotVersion {
+        gates: 1,
+        ..started
+    };
+    for (reruns, after_gate, after_edit) in [
+        (Reruns::NEVER, false, false),
+        (Reruns::AFTER_EDITS, true, true),
+        (Reruns::AFTER_INTERNAL, true, false),
+        (Reruns::ALWAYS, true, true),
+        (Reruns::TO_COMPLETION, true, true),
+    ] {
+        let permits = |version: SnapshotVersion| version.permits(started, reruns, StartKind::Rerun);
+        assert_eq!(permits(gated), after_gate, "{reruns:?}");
+        let edited = SnapshotVersion {
+            db_mutations: 1,
+            ..gated
+        };
+        assert_eq!(permits(edited), after_edit, "{reruns:?}");
+        // A job that waits for its first snapshot keeps its place.
+        assert!(gated.permits(started, reruns, StartKind::Initial));
+    }
+}
+
+/// A state whose workspace a gate can take a turn on.
+fn gateable() -> ServerState {
+    use std::collections::{BTreeMap, BTreeSet};
+
+    let mut state = ServerState::for_test();
+    let config = vlie_salsa::DiagnosticsConfig::new(
+        &state.workspace.db,
+        BTreeSet::new(),
+        BTreeSet::new(),
+        BTreeMap::new(),
+        BTreeMap::new(),
+        true,
+        None,
+        None,
+    );
+    state.workspace.db.set_diagnostics_config(config);
+    state
+}
+
+/// Gives a gate a turn whose write waits until the snapshots of `state` go.
+fn gate(state: &mut ServerState) {
+    state
+        .gate_turn(state.workspace.db_mutations, |workspace| {
+            workspace.db.gc_sweep();
+        })
+        .unwrap();
+}
+
+/// A request that is never run again names the gate that cancelled its run.
+/// One that would have gone on after the gate doesn't, because what refused
+/// its rerun, here a server that is shutting down, came later.
+#[tokio::test(flavor = "multi_thread")]
+async fn only_a_run_a_gate_ended_names_the_gate() {
+    for (reruns, gated) in [(Reruns::NEVER, true), (Reruns::AFTER_EDITS, false)] {
+        let mut state = gateable();
+        let (started, wait_started) = mpsc::channel();
+        let work = reused(move |db: &VlieDatabase| {
+            started.send(()).unwrap();
+            loop {
+                db.unwind_if_revision_cancelled();
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        });
+        let run = runs::<(), _, _>(&mut state, work, reruns, None, None);
+        wait_started.recv().unwrap();
+        gate(&mut state);
+        let ended = run.await;
+        assert_eq!(matches!(ended, Err(Run::Gated)), gated, "{reruns:?}");
+        assert_eq!(matches!(ended, Err(Run::Cancelled)), !gated, "{reruns:?}");
+    }
+}
+
+/// A request refused while it waited for a permit never ran, so a gate that
+/// took its turn meanwhile isn't what cancelled it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_request_refused_before_its_first_run_names_no_gate() {
+    let mut state = gateable();
+    let pool = Arc::new(Semaphore::new(0));
+    let work = reused(|_: &VlieDatabase| panic!("the request ran"));
+    let run = runs::<(), _, _>(&mut state, work, Reruns::NEVER, Some(pool.clone()), None);
+    gate(&mut state);
+    state.internal_change();
+    pool.add_permits(1);
+    assert!(matches!(run.await, Err(Run::Cancelled)));
+}
+
 /// REQ-9865: a reload gives every file a new id, so a job prepared
 /// before it never runs again, its indexing starting its own, while a
 /// request the client can't send again runs on after it.
@@ -390,6 +485,7 @@ async fn change_during_a_run(
             internal_changes,
             reloads,
             db_mutations: 0,
+            gates: 0,
         };
         *newer.lock() = Some((db.clone(), version));
         db

@@ -4,7 +4,6 @@
 //! Semantic validation of merged transforms on an owned workspace.
 
 use std::path::Path;
-use std::sync::atomic::AtomicBool;
 
 use rowan::{TextRange, TextSize};
 use vlie_analysis::Jobs;
@@ -42,7 +41,7 @@ fn validate(
         jobs: Jobs::Serial,
         deadline: None,
     }
-    .validate_for_write(db, tx, &AtomicBool::new(false))
+    .validate_for_write(db, tx, || false)
 }
 
 fn replace(tx: &mut RefactoringTransaction, db: &VlieDatabase, file: FileId, old: &str, new: &str) {
@@ -299,7 +298,7 @@ fn semantic_gate_honors_the_effective_diagnostic_severity() {
         jobs: Jobs::Serial,
         deadline: None,
     }
-    .validate_for_write(&mut db, &tx, &AtomicBool::new(false))
+    .validate_for_write(&mut db, &tx, || false)
     .unwrap_err()
     .to_string();
     assert!(error.contains(warning.code()), "{error}");
@@ -349,7 +348,7 @@ fn semantic_gate_respects_cancellation_and_the_attempt_deadline() {
         deadline: None,
     };
     assert_eq!(
-        gate.validate_for_write(&mut db, &tx, &AtomicBool::new(true)),
+        gate.validate_for_write(&mut db, &tx, || true),
         Err(ScriptError::Cancelled)
     );
     gate.deadline = Some((
@@ -357,7 +356,7 @@ fn semantic_gate_respects_cancellation_and_the_attempt_deadline() {
         Duration::from_secs(1),
     ));
     assert!(matches!(
-        gate.validate_for_write(&mut db, &tx, &AtomicBool::new(false)),
+        gate.validate_for_write(&mut db, &tx, || false),
         Err(ScriptError::Deadline { .. })
     ));
     assert_eq!(

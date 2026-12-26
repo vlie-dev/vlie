@@ -275,11 +275,12 @@ impl WorkspaceSession {
     ) -> Result<QueryResult, QueryError> {
         let mut text_sources = Vec::new();
         if let Some(editor) = &self.editor {
+            let mut restarts = editor::Restarts::default();
             let result = loop {
-                match editor::snapshot_result(self.cancellation.as_ref(), || {
-                    self.query_editor(editor, root, operation, file, offset)
+                match editor::snapshot_result(self.cancellation.as_ref(), |reads| {
+                    self.query_editor(editor, root, operation, file, offset, reads)
                 }) {
-                    Err(QueryError::Editor(error)) if error.can_retry() => {}
+                    Err(QueryError::Editor(error)) if restarts.allow(&error) => {}
                     result => break result,
                 }
             };
