@@ -12,6 +12,193 @@ schemas, extension APIs, LSP custom requests) only with an entry under a
 
 ## [Unreleased]
 
+## [0.0.3-pre-alpha] - 2026-12-26
+
+The daemon behind your editor and the command line now limits its memory
+and can serve containers, and editor sessions survive its crashes. New
+Git worktrees start warm, and the Neovim plugin is rebuilt.
+
+### Breaking
+
+- **Checks can see unsaved text.** A `vlie check` that shares the
+  daemon's analysis with an open editor covers the editor's unsaved
+  buffers. The two share it when they start with the same environment
+  variables, or both use a daemon at an address. Pass `--disk` to check
+  the saved files. For each file with unsaved edits the output adds a
+  `text_source` line, `overlay` or `disk`, which isn't a diagnostic. In
+  SARIF it is in `properties.textSources` of the run.
+- **`vlie_eval` reads unsaved text.** The tool of `vlie mcp` now
+  analyzes the unsaved buffers of an editor that the daemon serves. Pass
+  `disk: true` for the saved files. The result then ends with a block of
+  `text_source` lines, one for each file with unsaved edits.
+- **One analysis for each folder.** The daemon refuses to open folders
+  together in one window when separate editors already have them open.
+  Close one of those editors, or open each folder in its own window.
+- **Editors prefer an installed Vlie.** In a trusted workspace, VS Code
+  and coc-vlie now start a `vlie` pinned with mise or aqua, or installed
+  on the system, before the one they bundle or download. To keep the
+  bundled one, set `vlie.server.source` to `"bundled"`. They skip a
+  `vlie` from 0.0.2 or earlier with a warning, also when
+  `vlie.server.path` names it, so update it.
+- **coc-vlie and Zed don't fall back to `PATH`.** For coc-vlie, list the
+  workspace in `vlie.server.trustedRoots` in your user settings, or set
+  `vlie.server.path`. For Zed, set `lsp.vlie.binary.path`, with
+  `lsp.vlie.binary.arguments` set to `["lsp"]`.
+- **New Neovim setup.** The plugin needs Neovim 0.11 and no longer uses
+  nvim-lspconfig. Replace `require("lspconfig").vlie.setup({})` with
+  `vim.lsp.enable('vlie')`, and set the absolute path of `vlie` with
+  `require('vlie').setup({ server = { path = '...' } })`, because the
+  plugin searches `PATH` only in trusted workspaces. `:VlieSync`,
+  `:VlieRestart`, `:VlieLog` and `:VlieInfo` are now `:Vlie sync`,
+  `:Vlie restart`, `:Vlie log` and `:Vlie info`. A sync needs a trusted
+  workspace (`:Vlie trust`).
+- **`VLIE_DAEMON_ADDR` names a daemon to use.** Any value used to run
+  commands without a daemon. Now an empty or invalid address, or one
+  that doesn't answer, is an error. To run without a daemon, set
+  `VLIE_NO_DAEMON=1`.
+- **Every command logs.** `VLIE_LOG`, or else `RUST_LOG`, now applies to
+  all commands, not only the language server and the daemon. Warnings go
+  to stderr by default, and `-v` adds informational messages. If you set
+  `RUST_LOG` for other tools, set `VLIE_LOG=warn` for Vlie.
+- **Relative `XDG_CONFIG_HOME` is ignored.** Vlie then reads its
+  configuration and trust list from `~/.config/vlie`. Use an absolute
+  path.
+
+### Added
+
+#### Daemon
+
+- `[daemon]` in `~/.config/vlie/config.toml` also takes `enabled`,
+  `max_memory_mb`, `address` and `log_level`. `VLIE_DAEMON_ENABLED`,
+  `VLIE_DAEMON_IDLE_TIMEOUT_SECS`, `VLIE_DAEMON_MAX_MEMORY_MB`,
+  `VLIE_DAEMON_ADDRESS` and `VLIE_DAEMON_LOG_LEVEL` override the file.
+  `vlie doctor` shows the settings in effect. In a project's
+  `.vlie.toml` the table is ignored with a warning.
+- The daemon keeps its memory within half of the machine's, or
+  `max_memory_mb` (`0` for no limit). It unloads workspaces that no
+  command has used for ten minutes, or sooner over the limit, and loads
+  them again on the next command. On Linux and macOS it also exits when
+  the system runs short of memory and no client is connected.
+- `vlie daemon logs` prints the daemon's log, and `-f` follows it.
+  `vlie daemon status` shows where the log is.
+- `vlie daemon trace --output trace.json` records what the running
+  daemon does until you press Ctrl+C, or for `--seconds <N>`. The file
+  opens in Perfetto and shows how long each request waited and worked.
+  It names files, workspaces and functions, but holds no source text.
+- A `vlie` in a container can use a daemon on the host or in another
+  container, also of another build. Start it with
+  `vlie daemon start --listen <ADDR>`, and give clients the same address
+  in `VLIE_DAEMON_ADDRESS` or `--daemon-addr`. Addresses start with
+  `unix://`, `npipe://` or `tcp://`. TCP needs a token, from
+  `VLIE_DAEMON_TOKEN` or `--token-file`.
+- If the workspace has another path where the daemon runs, map it and
+  your dependency caches with `--path-map <CLIENT>:<DAEMON>`, or with
+  `VLIE_PATH_MAP`, which separates its entries with semicolons. Run
+  `vlie sync --no-daemon` in the container first, because the daemon
+  runs no build for a client with mapped paths.
+- `vlie daemon start --allow-root <DIR>` serves only workspaces below a
+  directory, to local commands too. `--token-root` sets the same limit
+  for clients that use the TCP token, and `--allow-library-root` admits
+  mapped dependency caches outside the workspace.
+
+#### Git worktrees
+
+- Worktrees of one repository share their stored indexes, so a new one
+  starts with what another has indexed.
+- In the daemon, they also share the files that are the same in both.
+  Opening a worktree next to a loaded one reads only the files that
+  differ. When you remove a worktree, the daemon unloads it.
+  `vlie daemon list` shows which worktrees belong together, and how many
+  files they share and differ in.
+- A trusted worktree whose build files match a synced one gets its
+  project model without running Maven or Gradle. This applies to the
+  automatic sync of `vlie check`, `vlie run`, `vlie eval` and
+  `vlie mcp`; `vlie sync` always runs the build.
+
+#### Command line
+
+- `--log-format json` writes log records on stderr as JSON lines.
+- `VLIE_LOG=debug` shows how long the stages of startup take, and
+  `VLIE_LOG=vlie_analysis::stage=debug` the stages of each file's
+  analysis.
+- `vlie version --json` adds the editor protocol, the editor features
+  and the state of the daemon.
+
+#### Editors
+
+- Neovim: the plugin adds trust, settings, read-only library sources,
+  `:checkhealth vlie` and a statusline function. It downloads its server
+  if you set `server.download = true`.
+- VS Code, coc-vlie and Neovim can use a daemon at an address, set in
+  `vlie.daemon.address`. **Vlie: Show Version**, `:CocCommand vlie.info`
+  and `:Vlie info` show which server runs, where it came from and its
+  daemon.
+- Highlighting marks Kotlin operators, extensions and values that are
+  nullable or come from Java without nullness, and variables that are
+  reassigned. The integrations for VS Code, Neovim, coc.nvim, Zed, Emacs
+  and Sublime Text style these marks. All but VS Code and Neovim need
+  semantic highlighting turned on first; their READMEs say how.
+
+### Changed
+
+- Completion, hover and go to definition keep threads of their own while
+  checks and indexing run in the daemon. There, `--jobs` is the most
+  threads a check may use, not a fixed number.
+- `vlie mcp` goes through the daemon. `--no-daemon` turns this off.
+- `vlie daemon stop` no longer ends an open editor's session. The editor
+  starts a new daemon.
+- Workspace indexes moved to `vlie/repos` in your user cache, so the
+  first run after the upgrade indexes again.
+- The daemon's log moved to `~/.local/state/vlie` on Linux,
+  `~/Library/Logs/vlie` on macOS and `%LOCALAPPDATA%\vlie` on Windows.
+  It keeps three files of at most 10 MiB.
+
+### Fixed
+
+- **Daemon crashes.** An editor session reconnects when the daemon
+  crashes or stops, and keeps its unsaved text. It gives up after three
+  failed attempts within a minute.
+- **Typing.** Edits no longer wait while the language server updates its
+  usage index, and completion does less work when many library types
+  match.
+- **Highlighting.** Tokens that span lines and contain characters
+  outside ASCII have the right length in editors that count positions in
+  UTF-16 or UTF-32.
+- **Ctrl+C on Windows.** It ends a command that is waiting for input
+  from a pipe, such as `vlie fmt --stdin`.
+
+### Security
+
+- VS Code, coc-vlie and Neovim run a `vlie` found on `PATH` or pinned by
+  a project only in a trusted workspace.
+
+### Known issues
+
+- Kotlin analysis is incomplete. Nearly every one of the 100 or so
+  public Kotlin projects Vlie is tried on still gets errors, so don't
+  fail a build on Kotlin results yet.
+- `vlie check` can report errors in Java code that compiles. Most come
+  from projects Vlie could only partly sync, such as gRPC Java and
+  logback.
+- A command whose environment variables differ from the daemon's in any
+  way, as in another terminal, runs in a process of its own. It answers
+  correctly, but doesn't reuse the warm analysis or see an editor's
+  unsaved text. `vlie_eval` does see that text.
+- The TCP connection to a daemon isn't encrypted, so keep it on the
+  local machine or a container network. An editor session with a daemon
+  at an address doesn't reconnect.
+- With mapped paths or limited directories, the daemon refuses
+  `vlie sync`, `vlie trust`, `vlie mcp` and `vlie fmt --changed-since`,
+  and doesn't load the project's own extensions. Checks and editors
+  don't share an analysis there, so checks read the saved files.
+- The Alpine x64 and ARM64 VS Code packages have not been verified in
+  Dev Containers.
+- On Windows, the installer can't replace `vlied.exe` while the daemon
+  runs. Close your editors and run `vlie daemon stop` before you
+  upgrade.
+- Zed downloads the server without checking its checksum, and its sync
+  task needs `vlie` on `PATH` and a language server restart afterwards.
+
 ## [0.0.2-pre-alpha] - 2026-12-25
 
 Vlie now works as one tool: a shared background engine serves your
@@ -69,8 +256,8 @@ Kotlin.
   exits after ten minutes without a client. Change the time with
   `[daemon] idle_timeout_secs` in `~/.config/vlie/config.toml`. In CI,
   pass `--no-daemon` or set `VLIE_NO_DAEMON=1`.
-- `vlie daemon start`, `status`, `list`, `trace`, `evict`, `gc` and
-  `stop` manage it.
+- `vlie daemon start`, `status`, `list`, `evict`, `gc` and `stop` manage
+  it.
 
 #### Command line
 
@@ -211,6 +398,8 @@ Kotlin.
 - On Windows, the installer can't replace `vlied.exe` while the daemon
   runs. Close your editors and run `vlie daemon stop` before you
   upgrade.
+- On Windows, Ctrl+C may not end a command that reads its input from a
+  pipe, such as `vlie fmt --stdin`. End it in Task Manager.
 - Zed downloads the server without checking its checksum, and its sync
   task needs `vlie` on `PATH` and a language server restart afterwards.
 

@@ -4,8 +4,34 @@ All notable changes to the Vlie extension are listed here.
 
 ## Unreleased
 
-- Semantic highlighting declares the modifiers `smartCast`, `mutable`,
-  `extension`, `nullable` and `platformType`, with theme fallbacks.
+## 0.0.3
+
+- In a trusted workspace, the extension starts a `vlie` that the project
+  pins with mise or aqua, or one installed on your system, before the
+  bundled one. To keep the bundled one, set the new setting
+  `vlie.server.source` to `"bundled"`; `"system"` never uses it.
+- A `vlie` from 0.0.2 or earlier is skipped with a warning, also when
+  `vlie.server.path` names it. Update it, with the `vlied` beside it.
+- In a workspace you don't trust, the extension no longer searches
+  `PATH`.
+- Added `vlie.daemon.address`, to use a daemon in a container or on the
+  host. If the workspace has another path there, set `VLIE_PATH_MAP` in
+  `vlie.server.env`.
+- **Vlie: Show Version** and the language status show the version of the
+  running server, where it came from and its daemon.
+- When the daemon crashes or stops, the session reconnects and keeps
+  your unsaved text.
+- `vlie check` sees your unsaved edits when it shares the daemon's
+  analysis with the editor, as when both use a daemon at an address.
+  Pass `--disk` to check the saved files.
+- A window can't open folders together that separate editors already
+  have open through the daemon. Close one of those editors, or open each
+  folder in its own window.
+- Edits no longer wait while the server updates its usage index.
+- Semantic highlighting adds the modifiers `extension`, `nullable` and
+  `platformType`, and marks Kotlin operators and reassigned variables.
+  All Vlie modifiers have fallback theme scopes, so a theme may now
+  underline `mutable` names.
 
 ## 0.0.2
 
