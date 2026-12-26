@@ -42,6 +42,37 @@ const REPLACE_TEXT: fn() -> &'static str = type_name::<ReplaceText>;
 
 pub(super) const FIXTURES: &[Fixture] = &[
     Fixture {
+        provider: type_name::<crate::refactor::ChangeSignature>,
+        name: "Service.java",
+        source: "// ===== file: p/Service.java =====
+package p;
+public class Service {
+    public long compute(int value) { return value + 1; }
+    long own() { return compute(10); }
+}
+// ===== file: p/Tag.java =====
+package p;
+public class Tag {
+    public static Tag empty() { return new Tag(); }
+}
+// ===== file: q/FastService.java =====
+package q;
+import p.Service;
+public class FastService extends Service {
+    @Override
+    public long compute(int value) { return value * 2; }
+}
+// ===== file: use.kt =====
+package q
+import p.Service
+fun run(s: Service): Long = s.compute(5)
+",
+        trigger: Trigger::CursorWithOptions(
+            "compute(int value)",
+            &[("parameters", "#0 long count, p.Tag tag = p.Tag.empty()")],
+        ),
+    },
+    Fixture {
         provider: type_name::<crate::refactor::RemoveParameter>,
         name: "Box.java",
         source: "// ===== file: p/Box.java =====

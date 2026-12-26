@@ -365,6 +365,7 @@ impl<'view, 'db> Prepare<'view, 'db> {
             | FixData::ExtractLocal { .. }
             | FixData::RemoveParameter { .. }
             | FixData::MoveParameter { .. }
+            | FixData::ChangeSignature { .. }
             | FixData::OrganizeImports { .. }
             | FixData::ExpandOnDemandImport { .. }
             | FixData::ExpandStaticImport { .. }

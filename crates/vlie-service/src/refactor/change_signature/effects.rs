@@ -20,20 +20,20 @@ use crate::references::ReferenceKind;
 
 /// A set of effects.
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq)]
-pub(super) struct Effects(u8);
+pub(in crate::refactor) struct Effects(u8);
 
 impl Effects {
-    pub(super) const NONE: Self = Self(0);
+    pub(in crate::refactor) const NONE: Self = Self(0);
     /// Reads what running code can write.
     const SHARED_READ: Self = Self(1);
     /// Reads a local variable that only its own body writes.
     const LOCAL_READ: Self = Self(1 << 1);
     /// Can throw instead of having a value.
-    pub(super) const THROW: Self = Self(1 << 2);
+    pub(in crate::refactor) const THROW: Self = Self(1 << 2);
     /// Writes a local variable.
     const LOCAL_WRITE: Self = Self(1 << 3);
     /// Runs code that can do anything.
-    pub(super) const RUN: Self = Self(1 << 4);
+    pub(in crate::refactor) const RUN: Self = Self(1 << 4);
 
     const fn and(self, other: Self) -> Self {
         Self(self.0 | other.0)
@@ -44,12 +44,12 @@ impl Effects {
     }
 
     /// Whether leaving the evaluation out changes what the program does.
-    pub(super) fn matter(self) -> bool {
+    pub(in crate::refactor) fn matter(self) -> bool {
         self.any(Self::THROW.and(Self::LOCAL_WRITE).and(Self::RUN))
     }
 
     /// Whether the order of two evaluations can be told apart.
-    pub(super) fn order_matters(self, other: Self) -> bool {
+    pub(in crate::refactor) fn order_matters(self, other: Self) -> bool {
         let disturbs = |a: Self, b: Self| {
             a.any(Self::RUN) && b.any(Self::RUN.and(Self::THROW).and(Self::SHARED_READ))
                 || a.any(Self::LOCAL_WRITE)
@@ -71,15 +71,15 @@ impl std::ops::BitOrAssign for Effects {
 }
 
 /// Reads the effects of the expressions of one file.
-pub(super) struct Evaluation<'a> {
-    pub(super) db: &'a dyn Db,
-    pub(super) file: SourceFile,
-    pub(super) root: &'a SyntaxNode,
+pub(in crate::refactor) struct Evaluation<'a> {
+    pub(in crate::refactor) db: &'a dyn Db,
+    pub(in crate::refactor) file: SourceFile,
+    pub(in crate::refactor) root: &'a SyntaxNode,
 }
 
 impl Evaluation<'_> {
     /// The effects of evaluating the expression `node`.
-    pub(super) fn of(&self, node: &SyntaxNode) -> Effects {
+    pub(in crate::refactor) fn of(&self, node: &SyntaxNode) -> Effects {
         let mut effects = Effects::NONE;
         let mut pending = vec![node.clone()];
         while let Some(node) = pending.pop() {
@@ -98,7 +98,7 @@ impl Evaluation<'_> {
 
     /// The effects of what a call evaluates before its arguments: the value
     /// it is called on, where `callee` names one.
-    pub(super) fn of_callee(&self, callee: &SyntaxNode) -> Effects {
+    pub(in crate::refactor) fn of_callee(&self, callee: &SyntaxNode) -> Effects {
         // `x.<A>f(..)` holds `x` itself, and `x.f(..)` holds `x.f`.
         let receiver = callee.parent().is_some_and(|call| {
             call.kind() == CALL_EXPR && call.children().any(|c| c.kind() == TYPE_ARG_LIST)
@@ -575,7 +575,7 @@ impl Evaluation<'_> {
     }
 
     /// Whether the value of `node` is never null and needs no unboxing.
-    pub(super) fn is_primitive(&self, node: &SyntaxNode) -> bool {
+    pub(in crate::refactor) fn is_primitive(&self, node: &SyntaxNode) -> bool {
         self.ty(node).is_some_and(|ty| primitive(self.db, ty))
     }
 }
@@ -636,7 +636,7 @@ fn source_property(db: &dyn Db, member: MemberId<'_>) -> Option<vlie_def::Proper
     }
 }
 
-pub(super) fn strip_parens(mut node: SyntaxNode) -> SyntaxNode {
+pub(in crate::refactor) fn strip_parens(mut node: SyntaxNode) -> SyntaxNode {
     while matches!(node.kind(), PAREN_EXPR | KT_PAREN_EXPR) {
         let Some(inner) = node.first_child() else {
             break;

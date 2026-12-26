@@ -152,6 +152,18 @@ pub(crate) fn named_symbols_at<'db>(
     symbols_with(db, file, false, |root| identifier_at(root, offset))
 }
 
+/// The constructor that a `this(...)` or `super(...)` delegation keyword at
+/// `offset` resolves to, if unambiguous.
+pub(crate) fn delegation_symbol_at<'db>(
+    db: &'db dyn Db,
+    file: SourceFile,
+    offset: TextSize,
+) -> Option<DefKind<'db>> {
+    symbols_with(db, file, false, |root| delegation_at(root, offset))
+        .into_iter()
+        .next()
+}
+
 /// [`symbols_at`], or with `overloads` what go to definition leads to: a call
 /// that selects no overload names every candidate, and the `this` or `super`
 /// of a constructor delegation names its constructor.

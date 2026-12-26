@@ -15,7 +15,7 @@ struct Line<'a> {
 
 /// The bytes of `comment`, a Javadoc or KDoc comment, that the `@param` tag of
 /// `name` takes: from the tag to the next one or the end of the comment.
-pub(super) fn parameter_tag(comment: &str, name: &str) -> Option<Range<usize>> {
+pub(in crate::refactor) fn parameter_tag(comment: &str, name: &str) -> Option<Range<usize>> {
     let mut start = 0;
     let lines: Vec<Line<'_>> = comment
         .split_inclusive('\n')
