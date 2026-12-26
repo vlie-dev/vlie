@@ -829,13 +829,14 @@ The `compact` output format MUST print one diagnostic per line as
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-26
 - verification: behavioural
 - tests: [crates/vlied/src/output/tests.rs, tests/it/smoke.rs]
 
 Every output format MUST be deterministic: no timestamps, diagnostics
-sorted by `(file, line, col, code)`, and SARIF `resultId` derived from a
-hash of file, range, and code instead of a random identifier.
+sorted by `(file, line, col, code)`, and SARIF `partialFingerprints`
+derived from a hash of file, range, and code instead of a random
+identifier.
 
 ## REQ-3217
 

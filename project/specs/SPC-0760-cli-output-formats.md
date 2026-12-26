@@ -305,30 +305,30 @@ One pretty-printed SARIF 2.1.0 JSON document (`format_sarif` in
   `name`, `shortDescription.text` (reusing `name`),
   `defaultConfiguration.level`, and `helpUri`
   (`https://vlie.dev/diagnostics/<code>`).
-- `runs[0].results`: one entry per diagnostic with `ruleId`, `resultId`
-  (16 lowercase hex digits computed with `xxhash_rust::xxh3::Xxh3` over
-  length-framed `/`-normalized path bytes, little-endian 0-indexed
+- `runs[0].results`: one entry per diagnostic with `ruleId`,
+  `partialFingerprints["vlie/v1"]` (16 lowercase hex digits computed
+  with `xxhash_rust::xxh3::Xxh3` over length-framed `/`-normalized path
+  bytes, little-endian 0-indexed
   `start_line`/`start_col`/`end_line`/`end_col`, and length-framed
   `code` bytes, stable across Rust versions and operating systems,
   `REQ-3216`), `level`, `message.text`, `properties.tags`,
-  `relatedLocations` (each with 0-based `id`, `message.text`, and
-  1-indexed `physicalLocation`), and `locations[0].physicalLocation`
-  (1-indexed `startLine`, `startColumn`, `endLine`, `endColumn`).
-  Compilation-level diagnostics do not carry a `module` property in
-  SARIF results.
+  `properties.module` (on a diagnostic that names its build module,
+  `REQ-9996`; absent otherwise), `relatedLocations` (each with 0-based
+  `id`, `message.text`, and 1-indexed `physicalLocation`), and
+  `locations[0].physicalLocation` (1-indexed `startLine`, `startColumn`,
+  `endLine`, `endColumn`).
 - Severity mapping (`REQ-3228`): `error` → `"error"`, `warning` →
   `"warning"`, and both `information` and `hint` → `"note"`.
 - **Structural verification**: SARIF 2.1.0 output is validated
   structurally by parsing with `serde_json` and pinning exact object
   field sets in `crates/vlied/src/output/tests.rs` and
   `tests/it/smoke.rs` (asserting on `$schema`, `version`, deduplicated
-  `rules`, `ruleId`, `resultId`, `level`, `message`, `tags`,
-  `relatedLocations`, and 1-indexed `locations`) rather than validating
-  against a vendored SARIF JSON Schema via a `jsonschema` crate,
-  avoiding an extra workspace dependency solely for tests. The
+  `rules`, `ruleId`, `partialFingerprints`, `level`, `message`, `tags`,
+  `module`, `relatedLocations`, and 1-indexed `locations`) rather than
+  validating against a vendored SARIF JSON Schema via a `jsonschema`
+  crate, avoiding an extra workspace dependency solely for tests. The
   structural tests guard only the fields they assert, so they do not
-  cover the schema outside them, such as the non-standard `resultId`
-  property and the 0-based `relatedLocations[].id`.
+  cover the schema outside them.
 
 ### `agent` (NDJSON, schema version 1)
 
