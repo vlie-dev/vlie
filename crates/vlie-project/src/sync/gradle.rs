@@ -414,7 +414,9 @@ fn run_model(
         && release.is_none_or(|r| r >= GradleRelease::DEPENDENCY_VERIFICATION)
         && String::from_utf8_lossy(&output.stderr).contains("Dependency verification failed")
         && let Some(outer) = gradle.parent()
-        && let Ok(included) = root.canonicalize()
+        && let Ok(included) = root
+            .canonicalize()
+            .map(|p| crate::trust::strip_verbatim_prefix(&p))
         && included != outer
         && included.starts_with(outer)
         && outer.join("gradle/verification-metadata.xml").is_file()
@@ -1294,11 +1296,8 @@ fn discover_java_installations_under(home: &Path) -> Vec<PathBuf> {
 /// `build-tools-internal` has no wrapper, and the `PATH` Gradle, newer
 /// than the 9.7.1 the repository pins, failed its dependency verification.
 fn find_gradle(root: &Path, options: &SyncOptions) -> Result<PathBuf, SyncError> {
-    let project = options
-        .project_dir
-        .canonicalize()
-        .unwrap_or_else(|_| options.project_dir.clone());
-    let root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
+    let project = super::build_inputs::resolved(&options.project_dir);
+    let root = super::build_inputs::resolved(root);
     if let Some(wrapper) = wrapper_in(&root)? {
         return Ok(wrapper);
     }
@@ -3000,7 +2999,7 @@ mod tests {
     #[test]
     fn a_nested_build_runs_on_the_projects_wrapper() {
         let tmp = tempfile::TempDir::new().unwrap();
-        let outside = tmp.path().canonicalize().unwrap();
+        let outside = crate::sync::build_inputs::resolved(tmp.path());
         let project = outside.join("project");
         let nested = project.join("build-tools-internal");
         std::fs::create_dir_all(&nested).unwrap();

@@ -83,7 +83,15 @@ pub fn diagnostic_docs(code: &str) -> Uri {
 
 /// The `file:` URI of absolute `path`.
 pub fn from_path(path: &Path) -> Uri {
-    let text = path.to_string_lossy().replace('\\', "/");
+    let raw = path.to_string_lossy();
+    let stripped = if let Some(unc) = raw.strip_prefix(r"\\?\UNC\") {
+        format!("//{unc}")
+    } else if let Some(rest) = raw.strip_prefix(r"\\?\") {
+        rest.to_owned()
+    } else {
+        raw.into_owned()
+    };
+    let text = stripped.replace('\\', "/");
     let mut uri = String::from("file://");
     if !text.starts_with('/') {
         uri.push('/');
@@ -216,6 +224,36 @@ mod tests {
             "vlie-lib:/0a1b/%+F.java",
         ] {
             assert!(library_path(&Uri::from(spelled)).is_none(), "{spelled}");
+        }
+    }
+
+    #[test]
+    fn from_path_strips_windows_verbatim_prefixes() {
+        let drive_ordinary = from_path(Path::new(r"C:\Users\dev\App.java"));
+        let drive_verbatim = from_path(Path::new(r"\\?\C:\Users\dev\App.java"));
+        assert_eq!(drive_ordinary.0, "file:///C:/Users/dev/App.java");
+        assert_eq!(drive_verbatim, drive_ordinary);
+        assert!(to_client_path(&drive_verbatim).is_some());
+
+        let unc_ordinary = from_path(Path::new(r"\\server\share\App.java"));
+        let unc_verbatim = from_path(Path::new(r"\\?\UNC\server\share\App.java"));
+        assert_eq!(unc_ordinary.0, "file:////server/share/App.java");
+        assert_eq!(unc_verbatim, unc_ordinary);
+        assert_eq!(
+            to_client_path(&unc_verbatim).as_deref(),
+            Some(Path::new("//server/share/App.java"))
+        );
+
+        #[cfg(windows)]
+        {
+            assert_eq!(
+                to_path(&drive_verbatim).as_deref(),
+                Some(Path::new("C:/Users/dev/App.java"))
+            );
+            assert_eq!(
+                to_path(&unc_verbatim).as_deref(),
+                Some(Path::new(r"\\server\share\App.java"))
+            );
         }
     }
 }

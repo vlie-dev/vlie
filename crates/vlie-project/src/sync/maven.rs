@@ -99,7 +99,7 @@ fn sync_maven(root: &Path, options: &SyncOptions) -> Result<ProjectConfig, SyncE
 /// A [`SyncError`] when Maven gave no model.
 pub(super) fn extract(root: &Path, options: &SyncOptions) -> Result<Extracted, SyncError> {
     let mvn = find_maven(root)?;
-    let root = root.canonicalize()?;
+    let root = crate::trust::strip_verbatim_prefix(&root.canonicalize()?);
     let root = root.as_path();
 
     let mut project = ProjectConfig {
@@ -139,6 +139,11 @@ pub(super) fn extract(root: &Path, options: &SyncOptions) -> Result<Extracted, S
             error,
             unresolved_only: false,
         });
+    }
+    for project in &mut reactor {
+        project.dir = super::build_inputs::resolved(&project.dir);
+        project.build_dir = super::build_inputs::resolved(&project.build_dir);
+        project.paths_resolved = true;
     }
     reactor.retain(|project| project.dir.starts_with(root));
 
@@ -285,7 +290,7 @@ pub(super) fn extract(root: &Path, options: &SyncOptions) -> Result<Extracted, S
         let path = project_info
             .dir
             .strip_prefix(root)
-            .map(|p| p.to_string_lossy().into_owned())
+            .map(|p| p.to_string_lossy().replace(std::path::MAIN_SEPARATOR, "/"))
             .unwrap_or_default();
         let unresolved_dependencies = recovered
             .unresolved
@@ -703,7 +708,7 @@ impl JarPool {
 /// The Maven that runs the build at `root`: its wrapper, made executable
 /// where it isn't (REQ-1139), else the `mvn` on `PATH`.
 pub(super) fn find_maven(root: &Path) -> Result<PathBuf, SyncError> {
-    let root = root.canonicalize()?;
+    let root = crate::trust::strip_verbatim_prefix(&root.canonicalize()?);
     if let Some(wrapper) = tool::find_wrapper(&root, crate::BuildSystem::Maven)? {
         tool::ensure_executable(&wrapper)?;
         return Ok(wrapper);

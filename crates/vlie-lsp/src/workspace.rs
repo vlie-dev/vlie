@@ -68,11 +68,17 @@ pub fn options() -> WorkspaceOptions {
 
 /// The deepest workspace folder among `roots` that holds `path`.
 pub(crate) fn folder_holding(roots: &[PathBuf], path: &Path) -> Option<PathBuf> {
+    let canonical_path = Vfs::canonical_path(path);
     roots
         .iter()
-        .filter(|root| path.starts_with(root))
-        .max_by_key(|root| root.components().count())
-        .cloned()
+        .filter_map(|root| {
+            let canonical_root = Vfs::canonical_path(root);
+            canonical_path
+                .starts_with(&canonical_root)
+                .then_some((canonical_root.components().count(), root))
+        })
+        .max_by_key(|(depth, _)| *depth)
+        .map(|(_, root)| root.clone())
 }
 
 pub(crate) use crate::watch::{begin as begin_watching, replay_buffered};
@@ -692,5 +698,73 @@ mod tests {
         );
         drop(held);
         drop(runtime);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn folder_holding_matches_files_reached_through_a_workspace_alias() {
+        use std::os::unix::fs::symlink;
+
+        let real = tempfile::tempdir().unwrap();
+        let inner = real.path().join("inner");
+        let file = inner.join("src/App.java");
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(&file, "class App {}").unwrap();
+        let missing = inner.join("src/test/java/Missing.java");
+
+        let alias_parent = tempfile::tempdir().unwrap();
+        let outer_alias = alias_parent.path().join("outer-alias");
+        let inner_alias = alias_parent.path().join("inner-alias");
+        symlink(real.path(), &outer_alias).unwrap();
+        symlink(&inner, &inner_alias).unwrap();
+
+        // Single aliased root matches canonical file path and missing descendant.
+        let single = vec![outer_alias.clone()];
+        assert_eq!(folder_holding(&single, &file), Some(outer_alias.clone()));
+        assert_eq!(folder_holding(&single, &missing), Some(outer_alias));
+
+        // Overlapping real outer root + aliased deeper root must choose the deeper root
+        // for both existing and missing files under the deeper folder.
+        let overlapping = vec![real.path().canonicalize().unwrap(), inner_alias.clone()];
+        assert_eq!(
+            folder_holding(&overlapping, &file),
+            Some(inner_alias.clone()),
+            "an aliased deeper folder must win over an outer real folder"
+        );
+        assert_eq!(
+            folder_holding(&overlapping, &missing),
+            Some(inner_alias),
+            "a missing file under an aliased deeper folder must still select that folder"
+        );
+        assert_eq!(
+            folder_holding(&overlapping, &real.path().join("pom.xml")),
+            Some(real.path().canonicalize().unwrap())
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn folder_holding_matches_overlapping_verbatim_and_ordinary_windows_roots() {
+        let strip_verbatim = |path: &Path| -> PathBuf {
+            let text = path.to_string_lossy();
+            PathBuf::from(text.strip_prefix(r"\\?\").unwrap_or(&text))
+        };
+        let tmp = tempfile::tempdir().unwrap();
+        let verbatim_outer = tmp.path().canonicalize().unwrap();
+        let ordinary_outer = strip_verbatim(&verbatim_outer);
+        let verbatim_inner = verbatim_outer.join("inner");
+        let ordinary_inner = ordinary_outer.join("inner");
+        let file = ordinary_inner.join("src/App.java");
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(&file, "class App {}").unwrap();
+        let missing = verbatim_inner.join("src/test/java/Missing.java");
+
+        let roots = vec![ordinary_outer.clone(), verbatim_inner.clone()];
+        assert_eq!(folder_holding(&roots, &file), Some(verbatim_inner.clone()));
+        assert_eq!(folder_holding(&roots, &missing), Some(verbatim_inner));
+        assert_eq!(
+            folder_holding(&roots, &verbatim_outer.join("pom.xml")),
+            Some(ordinary_outer)
+        );
     }
 }

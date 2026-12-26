@@ -660,13 +660,20 @@ resolves the library to; the reader rejects a key that isn't a non-empty
 same module. The reader rejects duplicate or empty identifiers, invalid
 paths or archive indices, dangling local edges and cycles in source-set
 refinement. An archive with complete coordinates exposes its group,
-artifact and version together. Maven sync relativizes source roots
-against the workspace before writing. The reader also normalizes
-absolute roots within the workspace in existing models, including
-version 2. Paths outside the workspace and parent traversal are invalid.
-Gradle omits external roots from the module and its compilations.
-Migration treats empty legacy roots as `.` and discards dangling legacy
-compilation dependencies.
+artifact and version together. `ProjectConfig::relativize_sources` turns
+absolute workspace source roots into `/`-separated workspace-relative
+paths: it first attempts a lexical `strip_prefix` against the given
+root, then strips Windows verbatim prefixes (`\\?\`, `\\?\UNC\`) and
+attempts `strip_prefix` against the resolved root, and falls back to
+resolving the longest existing ancestor with verbatim prefixes stripped
+so absent roots such as `src/test/java` under symlinked or Windows 8.3
+short-path aliases normalize cleanly. `write_model` runs
+`relativize_sources` on a clone for validation before writing the
+caller's model, and `load_project_config` runs `relativize_sources` on
+load for both current and version 2 models. Paths outside the workspace
+and parent traversal are invalid. Gradle omits external roots from the
+module and its compilations. Migration treats empty legacy roots as `.`
+and discards dangling legacy compilation dependencies.
 
 Gradle sync inspects the Kotlin extension, source sets, target
 compilations and Kotlin tasks. The Kotlin plugin version supplies the
@@ -954,10 +961,12 @@ build's model in memory by running a bundled Groovy init script written
 to a per-invocation temporary directory (`InitScript`, cleaned up on
 drop):
 
-- **Wrapper and JVM compatibility**: Searches upward from the build root
-  to the project root for `gradlew`/`gradlew.bat` (the batch file first
-  on Windows, the shell script first elsewhere), falling back to
-  `gradle` on `PATH`. Reads the Gradle release from
+- **Wrapper and JVM compatibility**: Searches upward from the resolved
+  build root to the resolved project root (both with Windows verbatim
+  prefixes stripped) for `gradlew`/`gradlew.bat` (the batch file first
+  on Windows, the shell script first elsewhere, returning a canonical
+  path without a Windows verbatim prefix), falling back to `gradle` on
+  `PATH`. Reads the Gradle release from
   `gradle/wrapper/gradle-wrapper.properties` (`distributionUrl`), passes
   `--no-parallel`, `-Dorg.gradle.warning.mode=summary` (so a build's
   `org.gradle.warning.mode=fail` does not fail Vlie's own tasks),
@@ -980,14 +989,16 @@ drop):
 - **Dependency verification (REQ-9762)**. When Gradle 6.2 or newer (or a
   wrapper of unknown release) reports `Dependency verification failed`,
   exits unsuccessfully and writes no model, Vlie checks whether the
-  enclosing wrapper's build has `gradle/verification-metadata.xml`. If
-  so, it retries generation and model extraction once from that build.
-  The init script selects the included build by canonical directory,
-  runs its generators across all subprojects and writes only its model.
-  Gradle verifies dependencies under the enclosing build's policy. A
-  failed retry without a model preserves the original verification
-  error, including when a long preamble precedes it. A failed nested
-  build appears in `failed_builds` and leaves the outer model available.
+  enclosing wrapper's build has `gradle/verification-metadata.xml`
+  (comparing canonical included-build and wrapper directories with
+  Windows verbatim prefixes stripped). If so, it retries generation and
+  model extraction once from that build. The init script selects the
+  included build by canonical directory, runs its generators across all
+  subprojects and writes only its model. Gradle verifies dependencies
+  under the enclosing build's policy. A failed retry without a model
+  preserves the original verification error, including when a long
+  preamble precedes it. A failed nested build appears in `failed_builds`
+  and leaves the outer model available.
 - **JVM compatibility retry (REQ-8699, REQ-0996)**: Gradle always tries
   `JAVA_HOME` first and switches JVMs only after a failure (never
   preemptively from the compatibility table), so builds whose Gradle
@@ -1204,15 +1215,22 @@ drop):
 
 `maven::extract` (`crates/vlie-project/src/sync/maven.rs`) returns the
 build's model in memory. It locates `mvnw`/`mvnw.cmd` (`mvnw.cmd` first
-on Windows, `mvnw` first elsewhere) or `mvn` on `PATH` and runs in batch
-mode (`-B`, preventing Maven 3.9 from writing ANSI color codes into
-`.vlie/dependencies.txt`), passing `-o` under `--offline` (REQ-9514) and
-`-Dmaven.build.cache.enabled=false`. Maven sync never runs `mvn install`
-and writes nothing to `~/.m2` beyond downloaded dependencies; passing
-`compile` with `-Dmaven.main.skip=true` lets Maven's reactor resolve
-siblings to `target/classes` (which `reactor_member` maps to
-`module_deps`; a module needing a sibling's packaged or shaded JAR
-resolves the class directory instead):
+on Windows, `mvnw` first elsewhere, with Windows verbatim prefixes
+stripped from resolved wrapper paths) or `mvn` on `PATH` and runs in
+batch mode (`-B`, preventing Maven 3.9 from writing ANSI color codes
+into `.vlie/dependencies.txt`), passing `-o` under `--offline`
+(REQ-9514) and `-Dmaven.build.cache.enabled=false`. It canonicalizes the
+workspace root with Windows verbatim prefixes stripped and resolves the
+longest existing ancestor of each reactor module's directory and build
+directory (and of `reactor_member` entries on fallback) before filtering
+reactor membership and computing `/`-separated module paths, so Windows
+verbatim paths, 8.3 short paths, and symlinked checkouts match
+uniformly. Maven sync never runs `mvn install` and writes nothing to
+`~/.m2` beyond downloaded dependencies; passing `compile` with
+`-Dmaven.main.skip=true` lets Maven's reactor resolve siblings to
+`target/classes` (which `reactor_member` maps to `module_deps`; a module
+needing a sibling's packaged or shaded JAR resolves the class directory
+instead):
 
 - **Single-pass model run**: Runs
   `process-test-sources -Dmaven.main.skip=true` before
@@ -1471,12 +1489,14 @@ keeps the rest of its model.
 
 `nested::merge_nested_builds` (`crates/vlie-project/src/sync/nested.rs`)
 detects nested builds mechanically (avoiding per-project user
-configuration) and recursively extracts and merges them in memory
-(`build_nested_model`) after the outer build's model is extracted rather
-than leaving them to the catch-all (which produces false positives from
-missing classpaths) or excluding them from the workspace (which breaks
-cross-references and REQ-8723; REQ-9762). The nested builds are chosen
-and merged as follows:
+configuration), resolves the outer root, nested build directories,
+referenced build outputs, and absolute outer source roots via longest
+existing ancestors with Windows verbatim prefixes stripped, and
+recursively extracts and merges them in memory (`build_nested_model`)
+after the outer build's model is extracted rather than leaving them to
+the catch-all (which produces false positives from missing classpaths)
+or excluding them from the workspace (which breaks cross-references and
+REQ-8723; REQ-9762). The nested builds are chosen and merged as follows:
 
 - Includes Gradle `includeBuild` targets reported by the init script
   (handling Gradle sibling builds).

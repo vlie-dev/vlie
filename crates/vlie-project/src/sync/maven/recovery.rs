@@ -160,10 +160,10 @@ fn generate_missed_sources(
         .copied()
         .filter(|&i| !uses_reactor_plugin(&reactor[i], reactor_plugin_coords))
         .map(|i| {
-            reactor[i]
-                .dir
-                .strip_prefix(root)
-                .map_or_else(|_| ".".into(), |p| p.to_string_lossy().into_owned())
+            reactor[i].dir.strip_prefix(root).map_or_else(
+                |_| ".".into(),
+                |p| p.to_string_lossy().replace(std::path::MAIN_SEPARATOR, "/"),
+            )
         })
         .collect();
     if dirs.is_empty() {

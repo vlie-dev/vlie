@@ -557,3 +557,367 @@ fn processor_detection_respects_last_proc_flag() {
         &mut seen
     ));
 }
+
+/// Regression: when Maven reports module directories through a non-canonical
+/// alias of the workspace root (such as a symlinked checkout), `sync_maven`
+/// must retain every reactor module, match aliased reactor sibling outputs,
+/// resolve dependencies for every module, and relativize existing and absent
+/// Java and Kotlin source roots.
+#[cfg(unix)]
+#[test]
+fn maven_sync_retains_modules_and_relativizes_missing_roots_through_workspace_alias() {
+    use std::os::unix::fs::{PermissionsExt, symlink};
+
+    let dir = fake_project(true);
+    let real_root = dir.path().canonicalize().unwrap();
+    let alias_parent = tempfile::TempDir::new().unwrap();
+    let alias_root = alias_parent.path().join("short-alias");
+    symlink(&real_root, &alias_root).unwrap();
+
+    // Multi-module reactor with Java and Kotlin main roots; neither module has
+    // `src/test/java` or `src/test/kotlin` on disk.
+    std::fs::create_dir_all(real_root.join("src/main/kotlin")).unwrap();
+    std::fs::write(real_root.join("src/main/kotlin/Root.kt"), "class Root").unwrap();
+    let sub_real = real_root.join("sub");
+    std::fs::create_dir_all(sub_real.join("src/main/java")).unwrap();
+    std::fs::create_dir_all(sub_real.join("src/main/kotlin")).unwrap();
+    std::fs::write(sub_real.join("pom.xml"), "<project/>").unwrap();
+    std::fs::write(sub_real.join("src/main/java/B.java"), "class B {}").unwrap();
+    std::fs::write(sub_real.join("src/main/kotlin/Sub.kt"), "class Sub").unwrap();
+    let jar = archive(&real_root, false);
+
+    let alias_sub = alias_root.join("sub");
+    let kotlin_project = |dir: &Path, artifact: &str| {
+        let d = dir.display();
+        format!(
+            "<project><groupId>x</groupId><artifactId>{artifact}</artifactId>\
+             <version>1</version><build><directory>{d}/target</directory>\
+             <sourceDirectory>{d}/src/main/java</sourceDirectory>\
+             <testSourceDirectory>{d}/src/test/java</testSourceDirectory>\
+             <plugins>\
+             <plugin><artifactId>maven-compiler-plugin</artifactId><executions>\
+             <execution><id>default-compile</id><goals><goal>compile</goal></goals></execution>\
+             <execution><id>default-testCompile</id><goals><goal>testCompile</goal></goals></execution>\
+             </executions></plugin>\
+             <plugin><artifactId>kotlin-maven-plugin</artifactId><executions>\
+             <execution><goals><goal>compile</goal></goals>\
+             <configuration><sourceDirs><sourceDir>{d}/src/main/kotlin</sourceDir></sourceDirs></configuration></execution>\
+             <execution><goals><goal>test-compile</goal></goals>\
+             <configuration><sourceDirs><sourceDir>{d}/src/test/kotlin</sourceDir></sourceDirs></configuration></execution>\
+             </executions></plugin>\
+             </plugins></build></project>"
+        )
+    };
+    std::fs::write(
+        real_root.join("effective-pom.fixture"),
+        format!(
+            "<projects>{}{}</projects>",
+            kotlin_project(&alias_root, "root"),
+            kotlin_project(&alias_sub, "sub"),
+        ),
+    )
+    .unwrap();
+    std::fs::write(
+        real_root.join("deps.fixture"),
+        format!(
+            "\nThe following files have been resolved:\n   \
+             org.apache.commons:commons-lang3:jar:3.18.0:compile:{}\n",
+            jar.display()
+        ),
+    )
+    .unwrap();
+    // Submodule depends on the root reactor module via its aliased output path
+    // and on the external dependency jar.
+    std::fs::write(
+        real_root.join("sub-deps.fixture"),
+        format!(
+            "\nThe following files have been resolved:\n   \
+             x:root:jar:1:compile:{}/target/classes\n   \
+             org.apache.commons:commons-lang3:jar:3.18.0:compile:{}\n",
+            alias_root.display(),
+            jar.display()
+        ),
+    )
+    .unwrap();
+    let wrapper = real_root.join("mvnw");
+    std::fs::write(
+        &wrapper,
+        "#!/bin/sh\nhere=\"$(dirname \"$0\")\"\n\
+         case \"$*\" in *dependency:list*) mkdir -p .vlie sub/.vlie; \
+         cp \"$here/deps.fixture\" .vlie/dependencies.txt; \
+         cp \"$here/sub-deps.fixture\" sub/.vlie/dependencies.txt;; esac\n\
+         case \"$1\" in help:effective-pom) mkdir -p .vlie; \
+         cp \"$here/effective-pom.fixture\" .vlie/effective-pom.xml;; esac\nexit 0\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    let options = SyncOptions::new(alias_root.clone());
+    sync_maven(&alias_root, &options).unwrap();
+    let loaded = crate::sync::load_project_config(&alias_root)
+        .unwrap()
+        .expect("synced project model");
+    assert_eq!(
+        loaded.modules.len(),
+        2,
+        "aliased effective-pom paths must not drop reactor modules"
+    );
+    assert_eq!(loaded.modules[0].id, ":root");
+    assert_eq!(loaded.modules[0].path.as_deref(), Some("."));
+    assert_eq!(loaded.modules[1].id, ":sub");
+    assert_eq!(loaded.modules[1].path.as_deref(), Some("sub"));
+    let root_sources: Vec<(&str, Option<&str>)> = loaded.modules[0]
+        .source_roots
+        .iter()
+        .map(|r| (r.path.as_str(), r.language.as_deref()))
+        .collect();
+    assert_eq!(
+        root_sources,
+        [
+            ("src/main/java", Some("java")),
+            ("src/main/kotlin", Some("kotlin")),
+            ("src/test/java", Some("java")),
+        ]
+    );
+    let sub_sources: Vec<(&str, Option<&str>)> = loaded.modules[1]
+        .source_roots
+        .iter()
+        .map(|r| (r.path.as_str(), r.language.as_deref()))
+        .collect();
+    assert_eq!(
+        sub_sources,
+        [
+            ("sub/src/main/java", Some("java")),
+            ("sub/src/main/kotlin", Some("kotlin")),
+            ("sub/src/test/java", Some("java")),
+        ]
+    );
+    assert_eq!(loaded.jar_pool.len(), 1);
+    assert_eq!(Path::new(&loaded.jar_pool[0].path), jar.as_path());
+    assert_eq!(loaded.modules[0].dependency_refs.len(), 1);
+    assert_eq!(loaded.modules[1].dependency_refs.len(), 1);
+    assert!(
+        loaded.modules[1]
+            .module_deps
+            .iter()
+            .any(|d| d.id == ":root"),
+        "aliased sibling target/classes must resolve as a :root module dependency, got {:?}",
+        loaded.modules[1].module_deps
+    );
+    let sub_main = loaded.modules[1]
+        .compilations
+        .iter()
+        .find(|c| c.name == "main")
+        .expect("sub main compilation");
+    assert_eq!(
+        sub_main.classpath,
+        [
+            ClasspathItem::Compilation {
+                module: ":root".into(),
+                compilation: "main".into(),
+            },
+            ClasspathItem::Archive { index: 0 },
+        ]
+    );
+}
+
+/// Regression (Windows-native): when `sync_maven` runs on a checkout whose
+/// canonical path carries `\\?\` while Maven's effective POM and dependency
+/// lists emit ordinary non-verbatim Windows paths, both reactor modules,
+/// existing and absent Java/Kotlin roots, sibling output references, and
+/// dependency JARs must be preserved and relativized cleanly.
+#[cfg(windows)]
+#[test]
+fn windows_maven_sync_retains_modules_and_relativizes_missing_roots_with_verbatim_and_ordinary_paths()
+ {
+    let dir = tempfile::TempDir::new().unwrap();
+    let verbatim_root = dir.path().canonicalize().unwrap();
+    let ordinary_root = crate::trust::strip_verbatim_prefix(&verbatim_root);
+
+    std::fs::write(ordinary_root.join("pom.xml"), "<project/>").unwrap();
+    std::fs::create_dir_all(ordinary_root.join("src/main/java")).unwrap();
+    std::fs::create_dir_all(ordinary_root.join("src/main/kotlin")).unwrap();
+    std::fs::write(ordinary_root.join("src/main/java/A.java"), "class A {}").unwrap();
+    std::fs::write(ordinary_root.join("src/main/kotlin/A.kt"), "class AKt").unwrap();
+    let ordinary_sub = ordinary_root.join("sub");
+    std::fs::create_dir_all(ordinary_sub.join("src/main/java")).unwrap();
+    std::fs::create_dir_all(ordinary_sub.join("src/main/kotlin")).unwrap();
+    std::fs::write(ordinary_sub.join("pom.xml"), "<project/>").unwrap();
+    std::fs::write(ordinary_sub.join("src/main/java/B.java"), "class B {}").unwrap();
+    std::fs::write(ordinary_sub.join("src/main/kotlin/B.kt"), "class BKt").unwrap();
+
+    let jar = ordinary_root.join("lib.jar");
+    {
+        use std::io::Write;
+        let mut writer = zip::ZipWriter::new(std::fs::File::create(&jar).unwrap());
+        writer
+            .start_file(
+                "META-INF/MANIFEST.MF",
+                zip::write::SimpleFileOptions::default(),
+            )
+            .unwrap();
+        writer.write_all(b"Manifest-Version: 1.0\n").unwrap();
+        writer.finish().unwrap();
+    }
+
+    let project_xml = |dir: &Path, artifact: &str| {
+        let d = dir.display();
+        format!(
+            "<project><groupId>x</groupId><artifactId>{artifact}</artifactId>\
+             <version>1</version><build><directory>{d}\\target</directory>\
+             <sourceDirectory>{d}\\src\\main\\java</sourceDirectory>\
+             <testSourceDirectory>{d}\\src\\test\\java</testSourceDirectory>\
+             <plugins>\
+             <plugin><artifactId>maven-compiler-plugin</artifactId><executions>\
+             <execution><id>default-compile</id><goals><goal>compile</goal></goals></execution>\
+             <execution><id>default-testCompile</id><goals><goal>testCompile</goal></goals></execution>\
+             </executions></plugin>\
+             <plugin><artifactId>kotlin-maven-plugin</artifactId><executions>\
+             <execution><goals><goal>compile</goal></goals>\
+             <configuration><sourceDirs><sourceDir>{d}\\src\\main\\kotlin</sourceDir></sourceDirs></configuration></execution>\
+             <execution><goals><goal>test-compile</goal></goals>\
+             <configuration><sourceDirs><sourceDir>{d}\\src\\test\\kotlin</sourceDir></sourceDirs></configuration></execution>\
+             </executions></plugin>\
+             </plugins></build></project>"
+        )
+    };
+    std::fs::write(
+        ordinary_root.join("effective-pom.fixture"),
+        format!(
+            "<projects>{}{}</projects>",
+            project_xml(&ordinary_root, "root"),
+            project_xml(&ordinary_sub, "sub"),
+        ),
+    )
+    .unwrap();
+    std::fs::write(
+        ordinary_root.join("deps.fixture"),
+        format!(
+            "\r\nThe following files have been resolved:\r\n   \
+             org.apache.commons:commons-lang3:jar:3.18.0:compile:{}\r\n",
+            jar.display()
+        ),
+    )
+    .unwrap();
+    std::fs::write(
+        ordinary_root.join("sub-deps.fixture"),
+        format!(
+            "\r\nThe following files have been resolved:\r\n   \
+             x:root:jar:1:compile:{}\\target\\classes\r\n   \
+             org.apache.commons:commons-lang3:jar:3.18.0:compile:{}\r\n",
+            ordinary_root.display(),
+            jar.display()
+        ),
+    )
+    .unwrap();
+    std::fs::write(
+        ordinary_root.join("mvnw.cmd"),
+        "@echo off\r\n\
+         if not exist .vlie mkdir .vlie\r\n\
+         if not exist sub\\.vlie mkdir sub\\.vlie\r\n\
+         copy /Y \"%~dp0effective-pom.fixture\" .vlie\\effective-pom.xml >nul\r\n\
+         copy /Y \"%~dp0deps.fixture\" .vlie\\dependencies.txt >nul\r\n\
+         copy /Y \"%~dp0sub-deps.fixture\" sub\\.vlie\\dependencies.txt >nul\r\n\
+         exit /b 0\r\n",
+    )
+    .unwrap();
+
+    let options = SyncOptions::new(verbatim_root.clone());
+    sync_maven(&verbatim_root, &options).unwrap();
+    for load_root in [&verbatim_root, &ordinary_root] {
+        let loaded = crate::sync::load_project_config(load_root)
+            .unwrap()
+            .expect("synced project model");
+        assert_eq!(loaded.modules.len(), 2);
+        assert_eq!(loaded.modules[0].id, ":root");
+        assert_eq!(loaded.modules[0].path.as_deref(), Some("."));
+        assert_eq!(loaded.modules[1].id, ":sub");
+        assert_eq!(loaded.modules[1].path.as_deref(), Some("sub"));
+        let root_sources: Vec<(&str, Option<&str>)> = loaded.modules[0]
+            .source_roots
+            .iter()
+            .map(|r| (r.path.as_str(), r.language.as_deref()))
+            .collect();
+        assert_eq!(
+            root_sources,
+            [
+                ("src/main/java", Some("java")),
+                ("src/main/kotlin", Some("kotlin")),
+                ("src/test/java", Some("java")),
+            ]
+        );
+        let sub_sources: Vec<(&str, Option<&str>)> = loaded.modules[1]
+            .source_roots
+            .iter()
+            .map(|r| (r.path.as_str(), r.language.as_deref()))
+            .collect();
+        assert_eq!(
+            sub_sources,
+            [
+                ("sub/src/main/java", Some("java")),
+                ("sub/src/main/kotlin", Some("kotlin")),
+                ("sub/src/test/java", Some("java")),
+            ]
+        );
+        assert_eq!(loaded.jar_pool.len(), 1);
+        assert_eq!(loaded.modules[0].dependency_refs.len(), 1);
+        assert_eq!(loaded.modules[1].dependency_refs.len(), 1);
+        assert!(
+            loaded.modules[1]
+                .module_deps
+                .iter()
+                .any(|d| d.id == ":root")
+        );
+        let sub_main = loaded.modules[1]
+            .compilations
+            .iter()
+            .find(|c| c.name == "main")
+            .expect("sub main compilation");
+        assert_eq!(
+            sub_main.classpath,
+            [
+                ClasspathItem::Compilation {
+                    module: ":root".into(),
+                    compilation: "main".into(),
+                },
+                ClasspathItem::Archive { index: 0 },
+            ]
+        );
+    }
+}
+
+/// `reactor_member` matches a sibling output directory across canonical vs
+/// aliased/verbatim spellings for both raw and pre-resolved reactors.
+#[test]
+fn reactor_member_matches_aliased_and_verbatim_sibling_outputs() {
+    let dir = tempfile::TempDir::new().unwrap();
+    let canonical = super::super::build_inputs::resolved(dir.path());
+    let mut reactor = parse_reactor(&effective_pom(std::slice::from_ref(&canonical)));
+    assert_eq!(reactor.len(), 1);
+
+    #[cfg(unix)]
+    let alternate = {
+        let alias_parent = tempfile::TempDir::new().unwrap();
+        let alias = alias_parent.path().join("alias");
+        std::os::unix::fs::symlink(&canonical, &alias).unwrap();
+        (Some(alias_parent), alias)
+    };
+    #[cfg(windows)]
+    let alternate = (
+        None::<tempfile::TempDir>,
+        dir.path().canonicalize().unwrap(),
+    );
+
+    let entry = alternate.1.join("target/classes");
+    assert_eq!(reactor_member(&reactor, &entry), Some((0, None)));
+    reactor[0].dir = super::super::build_inputs::resolved(&reactor[0].dir);
+    reactor[0].build_dir = super::super::build_inputs::resolved(&reactor[0].build_dir);
+    reactor[0].paths_resolved = true;
+    assert_eq!(reactor_member(&reactor, &entry), Some((0, None)));
+    let test_entry = alternate.1.join("target/test-classes");
+    assert_eq!(
+        reactor_member(&reactor, &test_entry),
+        Some((0, Some("test".into())))
+    );
+    drop(alternate);
+}

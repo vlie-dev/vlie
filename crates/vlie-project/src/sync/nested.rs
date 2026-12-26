@@ -59,7 +59,7 @@ fn is_maven_reactor_root(dir: &Path) -> bool {
 }
 
 pub(super) fn nested_build_roots(root: &Path, outer: &ProjectConfig) -> Vec<PathBuf> {
-    let canonical = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
+    let canonical = super::build_inputs::resolved(root);
     let root = canonical.as_path();
     let outer_kind = outer.build_system.as_deref().unwrap_or("");
     let mut candidates: Vec<PathBuf> = outer
@@ -143,7 +143,7 @@ pub(super) fn merge_nested_builds(
     options: &SyncOptions,
     flight: &mut super::InFlight,
 ) -> Result<(), SyncError> {
-    let canonical = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
+    let canonical = super::build_inputs::resolved(root);
     let root = canonical.as_path();
     let outer_kind = outer.build_system.as_deref().unwrap_or("");
     let outer_is_maven = outer_kind == "maven";
@@ -242,8 +242,11 @@ fn referenced_unpackaged_modules(
     if scripts.is_empty() {
         return Vec::new();
     }
-    let depth = nested_dir
-        .strip_prefix(root)
+    let scripts_slash = scripts.replace('\\', "/");
+    let root_resolved = super::build_inputs::resolved(root);
+    let nested_resolved = super::build_inputs::resolved(nested_dir);
+    let depth = nested_resolved
+        .strip_prefix(&root_resolved)
         .map_or(0, |rel| rel.components().count());
     let up = "../".repeat(depth);
     let mut unpackaged = Vec::new();
@@ -261,14 +264,15 @@ fn referenced_unpackaged_modules(
             .find(|c| c.name == "main")
             .and_then(|c| c.java_output.as_deref())
             .and_then(|out| Path::new(out).parent().map(Path::to_path_buf))
-            .unwrap_or_else(|| root.join(mod_path).join("target"));
-        let Ok(build_rel) = build_dir.strip_prefix(root) else {
+            .unwrap_or_else(|| root_resolved.join(mod_path).join("target"));
+        let build_dir = super::build_inputs::resolved(&build_dir);
+        let Ok(build_rel) = build_dir.strip_prefix(&root_resolved) else {
             continue;
         };
         let build_rel = build_rel.to_string_lossy().replace('\\', "/");
         let relative = format!("{up}{build_rel}/");
         let absolute = format!("{}/", build_dir.to_string_lossy().replace('\\', "/"));
-        if !scripts.contains(&relative) && !scripts.contains(&absolute) {
+        if !scripts_slash.contains(&relative) && !scripts_slash.contains(&absolute) {
             continue;
         }
         let packaged = std::fs::read_dir(&build_dir)
@@ -339,7 +343,7 @@ mod tests {
     #[test]
     fn nested_builds_are_the_ones_the_requirements_name() {
         let tmp = tempfile::TempDir::new().unwrap();
-        let canonical = tmp.path().canonicalize().unwrap();
+        let canonical = super::super::build_inputs::resolved(tmp.path());
         let r = canonical.as_path();
         let touch = |p: &str| {
             let path = r.join(p);
@@ -363,7 +367,12 @@ mod tests {
             .push(module(":plugin", "plugin", "plugin/src/main/java"));
         let found: Vec<String> = nested_build_roots(r, &outer)
             .iter()
-            .map(|p| p.strip_prefix(r).unwrap().to_string_lossy().into_owned())
+            .map(|p| {
+                p.strip_prefix(r)
+                    .unwrap()
+                    .to_string_lossy()
+                    .replace('\\', "/")
+            })
             .collect();
         assert_eq!(found, ["plugin", "dataflow"]);
 
@@ -371,7 +380,12 @@ mod tests {
         gradle.included_builds = vec!["tools/deep".into()];
         let found: Vec<String> = nested_build_roots(r, &gradle)
             .iter()
-            .map(|p| p.strip_prefix(r).unwrap().to_string_lossy().into_owned())
+            .map(|p| {
+                p.strip_prefix(r)
+                    .unwrap()
+                    .to_string_lossy()
+                    .replace('\\', "/")
+            })
             .collect();
         assert_eq!(found, ["tools/deep", "core", "standalone"]);
     }
@@ -379,7 +393,7 @@ mod tests {
     #[test]
     fn a_sibling_maven_reactor_is_a_nested_build() {
         let tmp = tempfile::TempDir::new().unwrap();
-        let canonical = tmp.path().canonicalize().unwrap();
+        let canonical = super::super::build_inputs::resolved(tmp.path());
         let r = canonical.as_path();
         let write = |p: &str, text: &str| {
             let path = r.join(p);
@@ -407,7 +421,12 @@ mod tests {
         ));
         let found: Vec<String> = nested_build_roots(r, &outer)
             .iter()
-            .map(|p| p.strip_prefix(r).unwrap().to_string_lossy().into_owned())
+            .map(|p| {
+                p.strip_prefix(r)
+                    .unwrap()
+                    .to_string_lossy()
+                    .replace('\\', "/")
+            })
             .collect();
         assert_eq!(found, ["android", "maven4"]);
     }
@@ -415,7 +434,7 @@ mod tests {
     #[test]
     fn the_script_walk_skips_package_directories_and_finds_unpackaged_outer_jars() {
         let tmp = tempfile::TempDir::new().unwrap();
-        let root = tmp.path().canonicalize().unwrap();
+        let root = super::super::build_inputs::resolved(tmp.path());
         let nested_dir = root.join("tools/plugin");
         std::fs::create_dir_all(nested_dir.join("node_modules/pkg")).unwrap();
         std::fs::write(

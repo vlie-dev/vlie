@@ -274,7 +274,10 @@ pub(super) fn recover_copies(root: &Path, copies: &[SourceCopy], roots: &mut [So
         let Some(copy) = matches.next() else { continue };
         if matches.next().is_none()
             && !output.exists()
-            && let Ok(input) = copy.input.canonicalize()
+            && let Ok(input) = copy
+                .input
+                .canonicalize()
+                .map(|p| crate::trust::strip_verbatim_prefix(&p))
             && input.starts_with(root)
             && input.is_dir()
         {
