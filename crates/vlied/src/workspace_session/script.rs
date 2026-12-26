@@ -18,9 +18,9 @@ use vlie_vfs::Vfs;
 
 use super::WorkspaceSession;
 use super::editor::snapshot_result;
-use crate::CheckError;
 use crate::script::live::Revision;
 use crate::script::{CheckSettings, OpenError, ScriptCall, apply_buffers, limits_of, run_on};
+use crate::{CheckError, Sources};
 
 #[cfg(test)]
 mod tests;
@@ -137,7 +137,7 @@ impl WorkspaceSession {
             let prepared = catch_unwind(AssertUnwindSafe(|| {
                 stop.scoped(|| {
                     vlie_common::cancellation::checkpoint();
-                    self.prepare(root, None, None, None, on_warning)
+                    self.prepare(root, None, None, None, Sources::Project, on_warning)
                         .map(|prepared| prepared.warm)
                 })
             }));
