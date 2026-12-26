@@ -1,6 +1,6 @@
 id = "vlie"
 name = "Vlie"
-version = "0.0.2-pre-alpha"
+version = "0.0.3-pre-alpha"
 schema_version = 1
 authors = ["Vlie Development Team"]
 description = "Java and Kotlin language support through the Vlie language server."

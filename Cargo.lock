@@ -4144,7 +4144,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "vlie"
-version = "0.0.2-pre-alpha"
+version = "0.0.3-pre-alpha"
 dependencies = [
  "clap",
  "fd-lock",
@@ -4183,7 +4183,7 @@ dependencies = [
 
 [[package]]
 name = "vlie-analysis"
-version = "0.0.2-pre-alpha"
+version = "0.0.3-pre-alpha"
 dependencies = [
  "expect-test",
  "parking_lot 0.13.0",
@@ -4213,7 +4213,7 @@ dependencies = [
 
 [[package]]
 name = "vlie-bench"
-version = "0.0.2-pre-alpha"
+version = "0.0.3-pre-alpha"
 dependencies = [
  "anyhow",
  "clap",
@@ -4246,7 +4246,7 @@ dependencies = [
 
 [[package]]
 name = "vlie-cfg"
-version = "0.0.2-pre-alpha"
+version = "0.0.3-pre-alpha"
 dependencies = [
  "expect-test",
  "la-arena",
@@ -4267,7 +4267,7 @@ dependencies = [
 
 [[package]]
 name = "vlie-common"
-version = "0.0.2-pre-alpha"
+version = "0.0.3-pre-alpha"
 dependencies = [
  "libc",
  "parking_lot 0.13.0",
@@ -4287,7 +4287,7 @@ dependencies = [
 
 [[package]]
 name = "vlie-config"
-version = "0.0.2-pre-alpha"
+version = "0.0.3-pre-alpha"
 dependencies = [
  "serde",
  "tempfile",
@@ -4297,7 +4297,7 @@ dependencies = [
 
 [[package]]
 name = "vlie-corpus"
-version = "0.0.2-pre-alpha"
+version = "0.0.3-pre-alpha"
 dependencies = [
  "anyhow",
  "clap",
@@ -4324,7 +4324,7 @@ dependencies = [
 
 [[package]]
 name = "vlie-def"
-version = "0.0.2-pre-alpha"
+version = "0.0.3-pre-alpha"
 dependencies = [
  "base64",
  "md-5",
@@ -4354,7 +4354,7 @@ dependencies = [
 
 [[package]]
 name = "vlie-ext-abi"
-version = "0.0.2-pre-alpha"
+version = "0.0.3-pre-alpha"
 dependencies = [
  "smol_str",
  "thiserror",
@@ -4362,7 +4362,7 @@ dependencies = [
 
 [[package]]
 name = "vlie-formatter"
-version = "0.0.2-pre-alpha"
+version = "0.0.3-pre-alpha"
 dependencies = [
  "proptest",
  "rowan",
@@ -4376,7 +4376,7 @@ dependencies = [
 
 [[package]]
 name = "vlie-gold"
-version = "0.0.2-pre-alpha"
+version = "0.0.3-pre-alpha"
 dependencies = [
  "expect-test",
  "la-arena",
@@ -4400,7 +4400,7 @@ dependencies = [
 
 [[package]]
 name = "vlie-hir"
-version = "0.0.2-pre-alpha"
+version = "0.0.3-pre-alpha"
 dependencies = [
  "expect-test",
  "la-arena",
@@ -4419,7 +4419,7 @@ dependencies = [
 
 [[package]]
 name = "vlie-infer"
-version = "0.0.2-pre-alpha"
+version = "0.0.3-pre-alpha"
 dependencies = [
  "expect-test",
  "la-arena",
@@ -4441,7 +4441,7 @@ dependencies = [
 
 [[package]]
 name = "vlie-ipc"
-version = "0.0.2-pre-alpha"
+version = "0.0.3-pre-alpha"
 dependencies = [
  "bytes",
  "futures-util",
@@ -4461,7 +4461,7 @@ dependencies = [
 
 [[package]]
 name = "vlie-lsp"
-version = "0.0.2-pre-alpha"
+version = "0.0.3-pre-alpha"
 dependencies = [
  "async-lsp",
  "futures",
@@ -4498,7 +4498,7 @@ dependencies = [
 
 [[package]]
 name = "vlie-mcp"
-version = "0.0.2-pre-alpha"
+version = "0.0.3-pre-alpha"
 dependencies = [
  "parking_lot 0.13.0",
  "serde_json",
@@ -4507,7 +4507,7 @@ dependencies = [
 
 [[package]]
 name = "vlie-oracle"
-version = "0.0.2-pre-alpha"
+version = "0.0.3-pre-alpha"
 dependencies = [
  "anyhow",
  "clap",
@@ -4530,7 +4530,7 @@ dependencies = [
 
 [[package]]
 name = "vlie-parser"
-version = "0.0.2-pre-alpha"
+version = "0.0.3-pre-alpha"
 dependencies = [
  "expect-test",
  "parking_lot 0.13.0",
@@ -4547,7 +4547,7 @@ dependencies = [
 
 [[package]]
 name = "vlie-project"
-version = "0.0.2-pre-alpha"
+version = "0.0.3-pre-alpha"
 dependencies = [
  "blake3",
  "dirs",
@@ -4573,7 +4573,7 @@ dependencies = [
 
 [[package]]
 name = "vlie-resolve"
-version = "0.0.2-pre-alpha"
+version = "0.0.3-pre-alpha"
 dependencies = [
  "expect-test",
  "la-arena",
@@ -4595,7 +4595,7 @@ dependencies = [
 
 [[package]]
 name = "vlie-salsa"
-version = "0.0.2-pre-alpha"
+version = "0.0.3-pre-alpha"
 dependencies = [
  "dashmap",
  "parking_lot 0.13.0",
@@ -4612,7 +4612,7 @@ dependencies = [
 
 [[package]]
 name = "vlie-script"
-version = "0.0.2-pre-alpha"
+version = "0.0.3-pre-alpha"
 dependencies = [
  "allocative",
  "expect-test",
@@ -4640,7 +4640,7 @@ dependencies = [
 
 [[package]]
 name = "vlie-service"
-version = "0.0.2-pre-alpha"
+version = "0.0.3-pre-alpha"
 dependencies = [
  "fst",
  "mimalloc",
@@ -4680,7 +4680,7 @@ dependencies = [
 
 [[package]]
 name = "vlie-starlark"
-version = "0.0.2-pre-alpha"
+version = "0.0.3-pre-alpha"
 dependencies = [
  "blake3",
  "semver",
@@ -4697,7 +4697,7 @@ dependencies = [
 
 [[package]]
 name = "vlie-store"
-version = "0.0.2-pre-alpha"
+version = "0.0.3-pre-alpha"
 dependencies = [
  "cc",
  "heed",
@@ -4715,7 +4715,7 @@ dependencies = [
 
 [[package]]
 name = "vlie-stubs"
-version = "0.0.2-pre-alpha"
+version = "0.0.3-pre-alpha"
 dependencies = [
  "cafebabe",
  "fst",
@@ -4740,7 +4740,7 @@ dependencies = [
 
 [[package]]
 name = "vlie-testsuite"
-version = "0.0.2-pre-alpha"
+version = "0.0.3-pre-alpha"
 dependencies = [
  "expect-test",
  "libtest-mimic",
@@ -4766,7 +4766,7 @@ dependencies = [
 
 [[package]]
 name = "vlie-types"
-version = "0.0.2-pre-alpha"
+version = "0.0.3-pre-alpha"
 dependencies = [
  "expect-test",
  "salsa",
@@ -4777,7 +4777,7 @@ dependencies = [
 
 [[package]]
 name = "vlie-vfs"
-version = "0.0.2-pre-alpha"
+version = "0.0.3-pre-alpha"
 dependencies = [
  "encoding_rs",
  "ignore",
@@ -4795,7 +4795,7 @@ dependencies = [
 
 [[package]]
 name = "vlie-workspace"
-version = "0.0.2-pre-alpha"
+version = "0.0.3-pre-alpha"
 dependencies = [
  "filetime",
  "gix-index",
@@ -4823,7 +4823,7 @@ dependencies = [
 
 [[package]]
 name = "vlie-xtask"
-version = "0.0.2-pre-alpha"
+version = "0.0.3-pre-alpha"
 dependencies = [
  "anyhow",
  "clap",
@@ -4834,7 +4834,7 @@ dependencies = [
 
 [[package]]
 name = "vlied"
-version = "0.0.2-pre-alpha"
+version = "0.0.3-pre-alpha"
 dependencies = [
  "anstream",
  "clap",
