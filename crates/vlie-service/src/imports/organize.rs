@@ -75,7 +75,7 @@ pub(crate) fn organized_edit(
             .cloned()
             .collect();
     }
-    block.organize(file.content(db), &remove, &add, layout)
+    block.organize_adding(file.content(db), &remove, &add, layout)
 }
 
 /// Collapses and expands the imports of `decls` in place. `added` are the

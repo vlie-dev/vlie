@@ -375,12 +375,22 @@ impl ImportBlock {
     }
 
     /// The edit that organizes the block: drops the imports at `remove` and
-    /// the duplicates, adds `added`, and orders the rest, rewriting the
-    /// block's lines and nothing else (REQ-9931). A block with a comment
-    /// between two imports, which belongs to an import the block can't name,
-    /// takes only the added types, in place, so moving it loses no text.
-    /// `None` when the block is organized already.
-    pub(crate) fn organize(
+    /// the duplicates, and orders the rest, rewriting the block's lines and
+    /// nothing else (REQ-9931). `None` when the block is organized already,
+    /// or when a comment between two imports belongs to an import the block
+    /// can't name, so moving it would lose the user's text.
+    pub fn organize(
+        &self,
+        text: &str,
+        remove: &[usize],
+        layout: ImportLayout,
+    ) -> Option<(TextRange, String)> {
+        self.organize_adding(text, remove, &[], layout)
+    }
+
+    /// [`ImportBlock::organize`] that also imports `added`. A block with a
+    /// comment between two imports takes only the added types, in place.
+    pub(crate) fn organize_adding(
         &self,
         text: &str,
         remove: &[usize],

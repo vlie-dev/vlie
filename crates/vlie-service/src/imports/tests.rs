@@ -194,7 +194,7 @@ fn organize_orders_and_groups_a_java_block() {
     ));
     let after = applied(
         text,
-        block.organize(text, &[unused.unwrap()], &[], ImportLayout::default()),
+        block.organize(text, &[unused.unwrap()], ImportLayout::default()),
     );
     assert_eq!(
         after,
@@ -202,7 +202,7 @@ fn organize_orders_and_groups_a_java_block() {
     );
     let (db, file) = java(&after);
     assert_eq!(
-        ImportBlock::of(db.db(), file).organize(&after, &[], &[], ImportLayout::default()),
+        ImportBlock::of(db.db(), file).organize(&after, &[], ImportLayout::default()),
         None
     );
 }
@@ -224,14 +224,11 @@ fn organize_orders_a_kotlin_block() {
     let text = "package k\nimport c.C\nimport a.A as Z\nimport c.C\nclass K";
     let (db, file) = kotlin(text);
     let block = ImportBlock::of(db.db(), file);
-    let after = applied(
-        text,
-        block.organize(text, &[], &[], ImportLayout::default()),
-    );
+    let after = applied(text, block.organize(text, &[], ImportLayout::default()));
     assert_eq!(after, "package k\nimport a.A as Z\nimport c.C\nclass K");
     let (db, file) = kotlin(&after);
     assert_eq!(
-        ImportBlock::of(db.db(), file).organize(&after, &[], &[], ImportLayout::default()),
+        ImportBlock::of(db.db(), file).organize(&after, &[], ImportLayout::default()),
         None
     );
 }
@@ -241,7 +238,7 @@ fn a_comment_inside_the_block_stops_organize() {
     let text = "import c.C;\n// keeps A for the plugin\nimport a.A;\nclass X {}";
     let (db, file) = java(text);
     assert_eq!(
-        ImportBlock::of(db.db(), file).organize(text, &[], &[], ImportLayout::default()),
+        ImportBlock::of(db.db(), file).organize(text, &[], ImportLayout::default()),
         None
     );
 }
@@ -261,18 +258,18 @@ fn organize_follows_the_static_import_placement() {
     let text = "// Header.\npackage p;\nimport java.util.Map;\nimport static z.Z.z;\nimport java.util.List;\nimport static a.A.a;\nclass A {}";
     let (db, file) = java(text);
     let block = ImportBlock::of(db.db(), file);
-    let after = applied(text, block.organize(text, &[], &[], statics_first()));
+    let after = applied(text, block.organize(text, &[], statics_first()));
     assert_eq!(
         after,
         "// Header.\npackage p;\nimport static a.A.a;\nimport static z.Z.z;\n\nimport java.util.List;\nimport java.util.Map;\nclass A {}"
     );
     let (db, file) = java(&after);
     let block = ImportBlock::of(db.db(), file);
-    assert_eq!(block.organize(&after, &[], &[], statics_first()), None);
+    assert_eq!(block.organize(&after, &[], statics_first()), None);
     // The default placement reorders the same block.
     assert!(
         block
-            .organize(&after, &[], &[], ImportLayout::default())
+            .organize(&after, &[], ImportLayout::default())
             .is_some()
     );
 }
@@ -314,14 +311,14 @@ fn kotlin_aliases_form_a_trailing_section_when_configured() {
     let text = "package k\nimport c.C\nimport a.A as Z\nimport b.B\nclass K";
     let (db, file) = kotlin(text);
     let block = ImportBlock::of(db.db(), file);
-    let after = applied(text, block.organize(text, &[], &[], aliases_last()));
+    let after = applied(text, block.organize(text, &[], aliases_last()));
     assert_eq!(
         after,
         "package k\nimport b.B\nimport c.C\n\nimport a.A as Z\nclass K"
     );
     let (db, file) = kotlin(&after);
     let block = ImportBlock::of(db.db(), file);
-    assert_eq!(block.organize(&after, &[], &[], aliases_last()), None);
+    assert_eq!(block.organize(&after, &[], aliases_last()), None);
     let added = applied(
         &after,
         block.edit(&after, &[], &["z.Z".into()], aliases_last()),
@@ -333,7 +330,7 @@ fn kotlin_aliases_form_a_trailing_section_when_configured() {
     // The default order has no sections, so the block is reordered by path.
     assert!(
         block
-            .organize(&after, &[], &[], ImportLayout::default())
+            .organize(&after, &[], ImportLayout::default())
             .is_some()
     );
 }
@@ -345,11 +342,11 @@ fn a_comment_inside_the_block_stops_organize_under_every_layout() {
     let text = "import b.B;\n// keeps A for the plugin\nimport static a.A.a;\nclass X {}";
     let (db, file) = java(text);
     let block = ImportBlock::of(db.db(), file);
-    assert_eq!(block.organize(text, &[], &[], statics_first()), None);
+    assert_eq!(block.organize(text, &[], statics_first()), None);
     let text = "import b.B\n// keeps the alias\nimport a.A as Z\nclass X";
     let (db, file) = kotlin(text);
     let block = ImportBlock::of(db.db(), file);
-    assert_eq!(block.organize(text, &[], &[], aliases_last()), None);
+    assert_eq!(block.organize(text, &[], aliases_last()), None);
 }
 
 /// REQ-3313: an import added after one that ends its line with a comment

@@ -524,7 +524,7 @@ fn organized(language: Language, text: &str, layout: ImportLayout) -> Option<Str
     let file = db.add_file_at("src/u/U", text, language).0;
     db.seal_workspace();
     let block = crate::imports::ImportBlock::of(db.db(), file);
-    let (range, new_text) = block.organize(text, &[], &[], layout)?;
+    let (range, new_text) = block.organize(text, &[], layout)?;
     let mut out = text.to_owned();
     out.replace_range(std::ops::Range::<usize>::from(range), &new_text);
     Some(out)
