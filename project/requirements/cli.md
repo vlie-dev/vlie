@@ -677,6 +677,9 @@ decide whether to apply them without re-reading the target source files.
 - revised: 2026-12-19
 - verification: judgement
 - verifier: person
+- tests: [crates/vlied/src/lib.rs,
+  crates/vlie-service/src/diagnostics.rs,
+  crates/vlie-lsp/src/diagnostics.rs, tests/it/smoke.rs]
 
 Every `vlie` CLI subcommand MUST delegate analysis to the same shared
 analysis and service-layer entry points—hosted by `vlied` or invoked

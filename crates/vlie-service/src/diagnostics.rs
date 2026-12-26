@@ -1,7 +1,10 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Which files may receive full-CST diagnostics (REQ-1837, REQ-1838).
+//! Shared diagnostic reporting and the full-CST diagnostic scope.
+//!
+//! The CLI and LSP share severity resolution, compilation-view merging and
+//! compilation reports (REQ-3200).
 //!
 //! `syntax_diagnostics` and `syntax_check_diagnostics` parse a file in full
 //! and run every structural check over it, so they are for files someone is
@@ -10,9 +13,15 @@
 //! diagnostic request through it, so a file outside it can't reach the
 //! full-CST queries by accident.
 
-use rustc_hash::FxHashSet;
-use vlie_common::{DiagnosticReport, FileId};
-use vlie_salsa::{Db, SourceFile};
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use rustc_hash::{FxHashMap, FxHashSet};
+use smol_str::SmolStr;
+use vlie_analysis::{CompilationDiagnostic, UnitReport};
+use vlie_common::{Diagnostic, DiagnosticKind, DiagnosticReport, FileId, Severity, SourceOrigin};
+use vlie_salsa::{Db, DiagnosticsConfig, JavacOptions, SourceFile};
 
 /// Why a file receives full-CST diagnostics.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -106,6 +115,230 @@ pub fn compute_file_diagnostics(
     }
 }
 
+/// Resolve a source or compilation diagnostic against its reporting configuration.
+pub fn reported_severity(
+    db: &dyn Db,
+    config: Option<DiagnosticsConfig>,
+    kind: DiagnosticKind,
+    base: Severity,
+    origin: SourceOrigin,
+) -> Option<Severity> {
+    match config {
+        Some(config) => {
+            let severity = config.resolve_severity_in(db, kind, base, origin)?;
+            config
+                .min_severity(db)
+                .is_none_or(|floor| severity <= floor)
+                .then_some(severity)
+        }
+        None => origin.unconfigured_level(kind, base),
+    }
+}
+
+/// Resolve each finding of one view before merging across compilations.
+/// An explicit configuration overrides the file's configuration in the database;
+/// `None` selects the file's configuration, or unconfigured levels if absent.
+pub fn report_view<'a>(
+    db: &'a dyn Db,
+    report: &'a UnitReport,
+    config: Option<DiagnosticsConfig>,
+) -> impl Iterator<Item = (Diagnostic, Severity)> + 'a {
+    let file = report.unit.file_id(db);
+    let config = config.or_else(|| vlie_salsa::diagnostics_config_for_file(db, file));
+    let origin = vlie_salsa::source_origin(db, file);
+    report.diagnostics.iter().filter_map(move |diagnostic| {
+        let kind = diagnostic.kind;
+        let base = vlie_salsa::diagnostic_level(db, file, kind);
+        let severity = reported_severity(db, config, kind, base, origin)?;
+        Some((diagnostic.clone(), severity))
+    })
+}
+
+/// Reporting data carried by a frontend's source finding.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct FindingMetadata<'a> {
+    /// Analysis finding used to identify duplicates across views.
+    pub diagnostic: &'a Diagnostic,
+    /// Effective reporting severity of this view.
+    pub severity: Severity,
+    /// Whether this view's analysis was interrupted.
+    pub partial: bool,
+}
+
+/// A merged source finding, carrying the winning view's payload.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MergedFinding<T> {
+    /// Finding and any caller-supplied rendering data or fixes.
+    pub finding: T,
+    /// Compilations reporting it, empty when all views report it.
+    pub compilations: Vec<String>,
+    /// Whether any view of this physical file was interrupted.
+    pub partial: bool,
+}
+
+/// Merge reported findings by physical file, retaining the entire winning
+/// view's payload (including fixes), compilation labels and first-report order.
+/// The caller supplies the VFS identity and view membership of each file.
+pub fn merge_reported_views<T>(
+    db: &dyn Db,
+    reports: impl IntoIterator<Item = (FileId, T)>,
+    file_of: impl Fn(FileId) -> FileId,
+    views_of: impl Fn(FileId) -> Vec<FileId>,
+    metadata: impl Fn(&T) -> FindingMetadata<'_>,
+) -> Vec<MergedFinding<T>> {
+    let mut by_file = FxHashMap::<FileId, Vec<_>>::default();
+    for (position, (id, finding)) in reports.into_iter().enumerate() {
+        by_file
+            .entry(file_of(id))
+            .or_default()
+            .push((id, (position, finding)));
+    }
+    let mut merged = Vec::new();
+    for (file, reports) in by_file {
+        let ids = views_of(file);
+        let labels = vlie_analysis::views::view_labels(db, &ids);
+        let incomplete = reports
+            .iter()
+            .any(|(_, (_, finding))| metadata(finding).partial);
+        merged.extend(
+            vlie_analysis::views::merge_views(
+                &labels,
+                reports
+                    .into_iter()
+                    .map(|(id, item)| (ids.iter().position(|&view| view == id).unwrap_or(0), item)),
+                |(_, a), (_, b)| metadata(a).diagnostic == metadata(b).diagnostic,
+                |(_, existing), (_, other)| {
+                    if metadata(&other).severity < metadata(existing).severity {
+                        *existing = other;
+                    }
+                },
+            )
+            .into_iter()
+            .map(|((position, finding), compilations)| {
+                (
+                    position,
+                    MergedFinding {
+                        finding,
+                        compilations,
+                        partial: incomplete,
+                    },
+                )
+            }),
+        );
+    }
+    merged.sort_unstable_by_key(|(position, _)| *position);
+    merged.into_iter().map(|(_, finding)| finding).collect()
+}
+
+/// A reported finding of a compilation, with its optional build descriptor.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CompilationReport {
+    /// Build module owning the finding.
+    pub module: Option<SmolStr>,
+    /// Build descriptor, when one exists.
+    pub descriptor: Option<PathBuf>,
+    /// Analysis finding.
+    pub diagnostic: Diagnostic,
+    /// Effective reporting severity.
+    pub severity: Severity,
+}
+
+/// Resolve compilation findings. Callers with completed class-file analysis
+/// supply it and the source findings for `-Werror`; open-file delivery supplies
+/// neither. A text check can restrict findings to its own module. An explicit
+/// configuration overrides the compilation's database configuration; `None`
+/// selects that configuration, or unconfigured levels if absent.
+pub fn report_compilations(
+    db: &dyn Db,
+    config: Option<DiagnosticsConfig>,
+    reported: impl IntoIterator<Item = (FileId, DiagnosticKind, Severity)>,
+    class_file_diags: Option<Vec<CompilationDiagnostic>>,
+    text: Option<FileId>,
+) -> Vec<CompilationReport> {
+    let Some(options) = db.compiler_options() else {
+        return Vec::new();
+    };
+    let by_module = options.by_module(db);
+    // A file whose module states no options compiles with the default ones.
+    let module_of = |file: FileId| {
+        db.module_assignments()
+            .and_then(|a| a.module_of(db, file))
+            .filter(|m| by_module.contains_key(m))
+    };
+    let mut found: Vec<CompilationDiagnostic> = vlie_analysis::compilation_diagnostics(db).to_vec();
+    if let Some(class_file_diags) = class_file_diags {
+        found.extend(class_file_diags);
+    }
+    // javac counts `-Werror`'s warnings per run, so each compilation of a
+    // module, such as its `main` and its `test`, is judged on its own files
+    // with its own options; a file of no known compilation is judged with
+    // its module's.
+    let compilation_of = |file: FileId| {
+        db.file_compilations()
+            .and_then(|c| c.compilation_of(db, file))
+    };
+    let mut findings: BTreeMap<_, (Arc<JavacOptions>, Vec<_>)> = BTreeMap::new();
+    for (file, kind, severity) in reported {
+        let module = module_of(file);
+        let compilation = compilation_of(file);
+        findings
+            .entry((module, compilation))
+            .or_insert_with(|| (options.of_file(db, file), Vec::new()))
+            .1
+            .push((kind, severity));
+    }
+    for ((module, _), (javac, findings)) in findings {
+        if let Some(diagnostic) = vlie_analysis::werror_diagnostic(&javac, findings) {
+            let found_already = found
+                .iter()
+                .any(|c| c.module == module && c.diagnostic == diagnostic);
+            if !found_already {
+                found.push(CompilationDiagnostic { module, diagnostic });
+            }
+        }
+    }
+    if let Some(text) = text {
+        let own = db.module_assignments().and_then(|a| a.module_of(db, text));
+        // A missing platform and an incomplete classpath are faults of the
+        // analysis itself, which the text's results depend on.
+        found.retain(|c| {
+            c.module.is_none()
+                || c.module == own
+                || matches!(
+                    c.diagnostic.kind,
+                    DiagnosticKind::MissingPlatformLibrary | DiagnosticKind::IncompleteClasspath
+                )
+        });
+    }
+    let descriptors = options.descriptors(db);
+    found
+        .into_iter()
+        .filter_map(|c| {
+            let descriptor = c
+                .module
+                .as_ref()
+                .and_then(|module| descriptors.get(module).cloned());
+            let config = config.or_else(|| {
+                vlie_salsa::diagnostics_config_for_compilation(db, c.module.as_ref(), None)
+            });
+            let kind = c.diagnostic.kind;
+            let severity = reported_severity(
+                db,
+                config,
+                kind,
+                kind.default_severity(),
+                SourceOrigin::Written,
+            )?;
+            Some(CompilationReport {
+                module: c.module,
+                descriptor,
+                diagnostic: c.diagnostic,
+                severity,
+            })
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use std::cell::Cell;
@@ -121,6 +354,96 @@ mod tests {
         logs.lock().as_ref().map_or(0, |events| {
             events.iter().filter(|e| e.contains(&needle)).count()
         })
+    }
+
+    #[test]
+    fn merging_preserves_the_most_severe_views_payload() {
+        use vlie_common::{Diagnostic, DiagnosticKind, Severity};
+        let db = TestDb::new();
+        let first = FileId::new(1);
+        let second = FileId::new(2);
+        let diagnostic = Diagnostic::new(
+            DiagnosticKind::UnusedImport,
+            rowan::TextRange::up_to(1.into()),
+        );
+        let merged = merge_reported_views(
+            db.db(),
+            [
+                (
+                    first,
+                    (diagnostic.clone(), Severity::Warning, "warning fix"),
+                ),
+                (second, (diagnostic, Severity::Error, "error fix")),
+            ],
+            |_| first,
+            |_| vec![first, second],
+            |(diagnostic, severity, _)| FindingMetadata {
+                diagnostic,
+                severity: *severity,
+                partial: false,
+            },
+        );
+        assert_eq!(merged.len(), 1);
+        assert_eq!(merged[0].finding.1, Severity::Error);
+        assert_eq!(merged[0].finding.2, "error fix");
+    }
+
+    #[test]
+    fn reporting_applies_the_floor_after_the_override() {
+        use std::collections::{BTreeMap, BTreeSet};
+        use vlie_common::{DiagnosticKind, Severity, SourceOrigin};
+        let db = TestDb::new();
+        let kind = DiagnosticKind::UnusedImport;
+        let config = vlie_salsa::DiagnosticsConfig::new(
+            db.db(),
+            BTreeSet::new(),
+            BTreeSet::new(),
+            BTreeMap::from([(kind.code().to_string(), Severity::Warning)]),
+            BTreeMap::new(),
+            true,
+            None,
+            Some(Severity::Warning),
+        );
+        assert_eq!(
+            reported_severity(
+                db.db(),
+                Some(config),
+                kind,
+                kind.default_severity(),
+                SourceOrigin::Written
+            ),
+            Some(Severity::Warning)
+        );
+        assert_eq!(
+            reported_severity(
+                db.db(),
+                Some(config),
+                kind,
+                kind.default_severity(),
+                SourceOrigin::Generated
+            ),
+            None
+        );
+        let config = vlie_salsa::DiagnosticsConfig::new(
+            db.db(),
+            BTreeSet::new(),
+            BTreeSet::new(),
+            BTreeMap::new(),
+            BTreeMap::new(),
+            true,
+            None,
+            Some(Severity::Warning),
+        );
+        assert_eq!(
+            reported_severity(
+                db.db(),
+                Some(config),
+                kind,
+                kind.default_severity(),
+                SourceOrigin::Written
+            ),
+            None
+        );
     }
 
     #[test]

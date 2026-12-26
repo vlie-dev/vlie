@@ -543,7 +543,7 @@ entries, and is unavailable in a confined attachment.
   magnitude on real projects), staying result-neutral relative to
   downstream filtering by gating both at stage execution
   (`DiagnosticsConfig::runs` / `vlie_salsa::check_enabled`) and before
-  formatting (`reported_severity`).
+  formatting (`vlie_service::diagnostics::reported_severity`).
 
 #### Batch check execution (`run_check_scoped` in `crates/vlied/src/lib.rs`)
 
@@ -682,6 +682,11 @@ array and a `message` field. Exit status follows diagnostics.
   growing to a significant share of peak RSS (tens or hundreds of MB per
   worker on large projects) or if Salsa memo tables stop being shared
   across worker handles.
+
+Batch and watch checks use `vlie_service::diagnostics` to resolve
+reported severity, merge compilation views, and report compilation
+findings. LSP uses the same reporting functions for editor diagnostics
+(`SPC-0240`).
 
 #### Watch mode (`run_check_watch` in `crates/vlied/src/watch.rs`)
 

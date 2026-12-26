@@ -18,7 +18,7 @@ use vlie_vfs::{
 
 use crate::{
     FileDiagnostic, Loaded, Reporter, compilation_reports_with_class_files, in_working_set,
-    merge_views,
+    render_merged_files,
 };
 
 /// How many files one analysis wave holds, so Salsa's LRU eviction runs
@@ -198,7 +198,7 @@ impl WatchSession {
             class_files,
             None,
         );
-        let mut diagnostics = merge_views(&self.db, self.pipeline.vfs(), analyzed);
+        let mut diagnostics = render_merged_files(&self.db, self.pipeline.vfs(), analyzed);
         diagnostics.extend(compilation);
         Ok(Some(diagnostics))
     }

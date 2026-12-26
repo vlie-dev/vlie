@@ -2,7 +2,7 @@
 id: SPC-0240
 artifact: spec
 status: live
-revised: 2026-12-25
+revised: 2026-12-26
 states:
   [
     REQ-1228,
@@ -30,10 +30,10 @@ states:
 
 ## Status
 
-| Property                | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| ----------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state    | **Implemented** — per-file composition, deduplication, config and feature-level gating, source suppression, multi-compilation merging, and panic isolation are implemented                                                                                                                                                                                                                                                                                                                                              |
-| Owning crates / modules | `crates/vlie-analysis/src/lib.rs` (`all_diagnostics`), `crates/vlie-analysis/src/suppression.rs` (`suppressions`, `is_suppressed`), `crates/vlie-analysis/src/driver.rs` (`diagnostics_for`, `diagnostics_for_streaming`, `diagnostics_resuming`), `crates/vlie-salsa/src/lib.rs` (`check_enabled`), `crates/vlie-salsa/src/inputs.rs` (`DiagnosticsConfig`), `crates/vlie-lsp/src/diagnostics.rs`, `crates/vlie-lsp/src/delivery.rs`, `crates/vlie-lsp/src/registration.rs`, `crates/vlied/src/lib.rs` (`merge_views`) |
+| Property                | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state    | **Implemented** — per-file composition, deduplication, config and feature-level gating, source suppression, multi-compilation merging, and panic isolation are implemented                                                                                                                                                                                                                                                                                                                                                         |
+| Owning crates / modules | `crates/vlie-analysis/src/lib.rs` (`all_diagnostics`), `crates/vlie-analysis/src/suppression.rs` (`suppressions`, `is_suppressed`), `crates/vlie-analysis/src/driver.rs` (`diagnostics_for`, `diagnostics_for_streaming`, `diagnostics_resuming`), `crates/vlie-salsa/src/lib.rs` (`check_enabled`), `crates/vlie-salsa/src/inputs.rs` (`DiagnosticsConfig`), `crates/vlie-lsp/src/diagnostics.rs`, `crates/vlie-lsp/src/delivery.rs`, `crates/vlie-lsp/src/registration.rs`, `crates/vlie-service/src/diagnostics.rs` (reporting) |
 
 Core per-file composition (`vlie_analysis::all_diagnostics`), Java
 `javac`-aligned syntax-error mark filtering and one-Error-per-position
@@ -284,23 +284,20 @@ is a compiler error. Unmatched names have no effect (REQ-8765).
 ### Multi-compilation merging, availability gating, and consumer filtering
 
 - **Multi-compilation views**: When one file belongs to multiple
-  compilations, both `crates/vlied/src/lib.rs` (`merge_views`) and
-  `crates/vlie-lsp/src/diagnostics.rs` (`merged_views_from`) resolve
-  each view's own per-file base level (`vlie_salsa::diagnostic_level`)
-  and configured severity (`DiagnosticsConfig::resolve_severity_in`,
-  with the view's `vlie_salsa::source_origin`) before deduplicating
-  identical diagnostics across views, keeping the most severe level when
-  views disagree on a feature-gated level and appending
-  ` [only in <compilations>]` when only a subset of compilations report
-  a diagnostic.
-- **Consumer severity resolution**: `vlie check` and `vlie lsp` apply
-  `DiagnosticsConfig::resolve_severity_in(db, kind, base, origin)` after
-  `all_diagnostics` to compute display severity and drop disabled codes,
-  where `origin` is the file's `vlie_salsa::source_origin`. LSP selects
-  the diagnostic configuration from the file's containing workspace
-  folder (`SPC-0266`). A diagnostic of a whole compilation or of a class
-  file resolves as hand-written (`DiagnosticsConfig::resolve_severity`),
-  using the compilation's folder configuration.
+  compilations, `vlie_service::diagnostics` resolves each view's base
+  level (`vlie_salsa::diagnostic_level`) and configured severity with
+  `vlie_salsa::source_origin` before deduplicating identical findings.
+  The most severe view supplies the reported diagnostic and its fixes. A
+  finding reported by a subset of views carries their compilation
+  labels.
+- **Consumer severity resolution**: CLI batch, watch, and LSP use the
+  shared service reporting functions. They apply
+  `DiagnosticsConfig::resolve_severity_in` and the configured severity
+  floor, dropping disabled findings. LSP selects the configuration from
+  the containing workspace folder (`SPC-0266`). Compilation and
+  class-file findings resolve with written source origin. The service
+  includes completed class-file findings and `-Werror` from CLI
+  analysis; open-file LSP delivery uses compilation-option findings.
 - **LSP availability gating (`SPC-0262`)**: For clients supporting
   dynamic capability registration, `vlie-lsp/src/registration.rs`
   registers `textDocument/diagnostic` once

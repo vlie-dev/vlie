@@ -23,6 +23,7 @@ serde = { version = "1", features = ["derive"] }
 smol_str = { workspace = true }
 thiserror = "2"
 tracing = { workspace = true }
+vlie-analysis = { path = "../vlie-analysis" }
 vlie-cfg = { path = "../vlie-cfg" }
 vlie-common = { path = "../vlie-common" }
 vlie-def = { path = "../vlie-def" }
@@ -44,7 +45,6 @@ serde_json = { workspace = true }
 parking_lot = { workspace = true }
 mimalloc = { workspace = true }
 tempfile = "3"
-vlie-analysis = { path = "../vlie-analysis" }
 vlie-gold = { path = "../vlie-gold" }
 vlie-salsa = { path = "../vlie-salsa" }
 vlie-starlark = { path = "../vlie-starlark" }

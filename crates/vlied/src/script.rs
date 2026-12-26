@@ -26,7 +26,7 @@ use vlie_workspace::PackagedScript;
 use self::live::{LiveWorkspace, Revision};
 use crate::{
     CheckError, Loaded, Reporter, compilation_reports_with_class_files, load_ref_overlay_until,
-    load_until, merge_views, output,
+    load_until, output, render_merged_files,
 };
 
 /// Why a packaged script can't be run by its name.
@@ -443,7 +443,7 @@ impl Analysis for CheckAnalysis {
             completed.into_diagnostics(db),
             None,
         );
-        let mut found = merge_views(db, &self.vfs, found);
+        let mut found = render_merged_files(db, &self.vfs, found);
         found.extend(compilation);
         Some(output::json_objects(&found))
     }
