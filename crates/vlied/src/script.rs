@@ -5,7 +5,7 @@
 //! server's `vlie_eval` (SPC-0330).
 
 pub(crate) mod live;
-mod transaction;
+pub(crate) mod transaction;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -293,7 +293,24 @@ pub(crate) fn run_on<E>(
     let prepared = Arc::new(Mutex::new(None));
     let mut output = vlie_script::try_run(invocation, call.cancelled, &mut || {
         prepared.lock().take();
-        let Revision { db, vfs, config } = revisions()?;
+        let Revision {
+            db,
+            vfs,
+            config,
+            editor_snapshot,
+        } = revisions()?;
+        let editor_snapshot = editor_snapshot.or_else(|| {
+            if !call
+                .script
+                .evaluation()
+                .is_some_and(|(mode, _)| mode == EvalMode::Commit)
+            {
+                return None;
+            }
+            let actor = settings.editor.as_ref()?.attached_actor()?;
+            let buffers = actor.open_buffers();
+            Some(transaction::EditorSnapshot { actor, buffers })
+        });
         Ok(Snapshot {
             db,
             root: vlie_common::logical_path(&settings.project_root),
@@ -303,6 +320,7 @@ pub(crate) fn run_on<E>(
                 settings: settings.clone(),
                 formats: vlie_project::FormatConfigs::default(),
                 prepared: Arc::clone(&prepared),
+                editor_snapshot,
             }),
             scripts: Arc::clone(&scripts),
         })
@@ -317,6 +335,7 @@ pub(crate) fn run_on<E>(
             &settings.project_root,
             mode,
             call.script.allow_dirty(),
+            call.cancelled,
         )));
     }
     Ok(output)
@@ -350,6 +369,7 @@ impl ScriptWorkspace {
                 db: loaded.db,
                 vfs: Arc::new(loaded.vfs),
                 config: loaded.config,
+                editor_snapshot: None,
             },
             &loaded.project_root,
             &loaded.source_roots,
@@ -411,6 +431,13 @@ impl ScriptWorkspace {
             layout: loaded.layout,
             _prefetch: loaded.prefetch,
         })
+    }
+
+    /// Attach the editor endpoint to an independently loaded revision so
+    /// commits still route edits for its open buffers through the connection.
+    pub fn with_editor(mut self, editor: Arc<vlie_lsp::session::SessionEndpoint>) -> Self {
+        self.check.editor = Some(editor);
+        self
     }
 
     /// Runs `script` until it ends or `cancelled` is set. `ticks` replaces
@@ -572,6 +599,7 @@ struct CheckAnalysis {
     settings: CheckSettings,
     formats: vlie_project::FormatConfigs,
     prepared: Arc<Mutex<Option<transaction::Prepared>>>,
+    editor_snapshot: Option<transaction::EditorSnapshot>,
 }
 
 impl CheckAnalysis {
@@ -609,7 +637,8 @@ impl Analysis for CheckAnalysis {
     ) -> Result<(), TransactionHostError> {
         *self.prepared.lock() = Some(
             transaction::Prepared::new(db, &self.vfs, &self.settings.project_root, tx)
-                .map_err(|error| TransactionHostError::Host(Box::new(error)))?,
+                .map_err(|error| TransactionHostError::Host(Box::new(error)))?
+                .with_editor(self.editor_snapshot.clone()),
         );
         Ok(())
     }

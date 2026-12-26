@@ -27,6 +27,7 @@ pub(crate) struct Revision {
     pub(crate) vfs: Arc<Vfs>,
     /// The diagnostics configuration of `db`.
     pub(crate) config: DiagnosticsConfig,
+    pub(crate) editor_snapshot: Option<super::transaction::EditorSnapshot>,
 }
 
 /// A workspace whose source files are followed until this is dropped.
@@ -97,6 +98,7 @@ impl LiveWorkspace {
             db,
             vfs: Arc::new(vfs),
             config,
+            editor_snapshot: None,
         }));
         LiveWorkspace {
             current,

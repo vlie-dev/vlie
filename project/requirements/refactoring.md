@@ -175,14 +175,23 @@ silently overwritten.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-26
 - verification: behavioural
 - tests: [tests/it/unsaved_buffers.rs,
+  tests/it/unsaved_buffers/transactions.rs,
+  tests/it/unsaved_buffers/transactions/snapshots.rs,
   crates/vlie-workspace/tests/write.rs]
 
 Applying edits from the CLI or MCP MUST NOT overwrite a file that a
 running Vlie language server reports as having unsaved changes in an
-open editor buffer.
+open editor buffer. A daemon-hosted commit MUST apply text changes to
+version-capable attached open buffers through versioned editor requests
+before writing other files to disk, and MUST refuse unsupported or
+independent unsaved buffers. Saved buffers of unsupported clients use
+the ordinary disk path. On rejection or timeout it MUST leave disk files
+unchanged. If writing the remainder fails, it MUST restore accepted
+editor edits and disk changes, reporting incomplete restoration if
+either cannot be safely reversed.
 
 Writing disk-computed edits over a file with unsaved editor state risks
 silently losing the user's work on the next save. Vlie can detect
@@ -278,7 +287,8 @@ transform leaves its own output unchanged on repeated runs.
 - status: approved
 - revised: 2026-12-26
 - verification: behavioural
-- tests: [crates/vlie-workspace/tests/write.rs]
+- tests: [crates/vlie-workspace/tests/write.rs,
+  tests/it/unsaved_buffers/transactions.rs]
 
 Applying a script's edits from the CLI MUST NOT write to a file that has
 uncommitted changes unless the user explicitly allows it.

@@ -15,6 +15,7 @@
 //! | :-- | :-- | :-- | :-- |
 //! | Every advertised initialization option is consumed by the initialization handler. | configuration, project-model or command-line parsing | REQ-3681 | `server::tests::initialization_options_match_the_handler` |
 //! | A failed index cannot admit a finite command at full semantic availability. | an error path that no source file can reach | REQ-0722 | `session::tests::failed_index_refuses_commands_even_at_full_semantic` |
+//! | Daemon commits serialize without admitting a cancelled caller. | concurrency or cancellation | REQ-6221 | `session::actor::tests::commit_admission_serializes_and_honors_cancellation` |
 //! | A saved editor buffer cannot obscure another divergent buffer. | incremental recomputation | REQ-0767 | `session::tests::a_saved_buffer_does_not_hide_another_editors_unsaved_text` |
 //! | Disk command turns restore unsaved editor inputs even on failure. | concurrency or cancellation | REQ-0767 | `session::tests::disk_turn_restores_unsaved_inputs_after_failure` |
 //! | Canonical paths share a usage collection permit. | concurrency or cancellation | REQ-0773 | `usages::tests::collectors_share_a_permit_for_canonical_workspace_roots` |

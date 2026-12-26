@@ -64,6 +64,8 @@ pub struct Negotiated {
     pub edit_metadata: bool,
     /// Workspace edits may carry `documentChanges`.
     pub document_changes: bool,
+    /// A failed workspace edit can leave its preceding changes applied.
+    pub aborts_workspace_edit: bool,
     /// A workspace edit may carry snippet text edits.
     pub snippet_edits: bool,
     /// The client answers `vlie/inputRequest`, as
@@ -195,6 +197,12 @@ impl Negotiated {
             apply_edit: declares(&["workspace", "applyEdit"]),
             edit_metadata: declares(&["workspace", "workspaceEdit", "metadataSupport"]),
             document_changes: declares(&["workspace", "workspaceEdit", "documentChanges"]),
+            aborts_workspace_edit: at(
+                capabilities,
+                &["workspace", "workspaceEdit", "failureHandling"],
+            )
+            .and_then(Value::as_str)
+                == Some("abort"),
             snippet_edits: declares(&["workspace", "workspaceEdit", "snippetEditSupport"]),
             input_request: declares(&["experimental", "vlieInputRequest"]),
             resource_operations: at(

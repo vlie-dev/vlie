@@ -113,6 +113,7 @@ impl WorkspaceSession {
             db: loaded.db.clone(),
             vfs: Arc::new(loaded.vfs.clone()),
             config: loaded.config,
+            editor_snapshot: None,
         };
         let limits = limits_of(&loaded.starlark);
         on_start(if warm {
@@ -273,6 +274,12 @@ pub fn run_script_with_editor(
                 db: snapshot.db,
                 vfs,
                 config,
+                editor_snapshot: editor.attached_actor().map(|actor| {
+                    crate::script::transaction::EditorSnapshot {
+                        actor,
+                        buffers: snapshot.open_buffers,
+                    }
+                }),
             })
         })?;
         if let Some(tx) = transaction_of(&output, call.script)

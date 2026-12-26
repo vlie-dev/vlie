@@ -45,10 +45,10 @@ states:
 
 ## Status
 
-| Aspect         | Current state                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation | **Implemented** — `RefactoringTransaction`, syntax-only validation, `admit` (`AdmitError`, `RefusedOrigin`), `vlie_lsp::edits::to_workspace_edit`, the shared atomic disk writer (`vlie_workspace::write`), host-layer conversion and unified-diff preview (`vlied::transaction`), and `vlied::refactor` (`vlie refactor --apply`) serve rename, quick fixes, import edits, file moves, completion imports, and CLI range refactorings. The script host merges and validates its edit sets in the same transaction type and runs the semantic gate for returned transform edit sets in the workspace write turn.                                                                                               |
-| Owning crates  | `crates/vlie-service/src/transaction.rs` (transaction data model, builder, validation, `admit`, `apply`), `crates/vlie-service/src/transaction/splice.rs` (`Splice`, `splice`, `create`), `crates/vlie-lsp/src/edits.rs` (`EditContext`, `to_workspace_edit`), `crates/vlie-script/src/edits/{merge,semantic}.rs` (script edit-set union and semantic gate), `crates/vlie-workspace/src/write.rs` (atomic disk writer, git dirty query, `restore`, `discard`), `crates/vlied/src/transaction.rs` (`write_batch`, `to_write_batch`, `render_unified_diff`), `crates/vlied/src/editor_session.rs` (the unsaved-buffer query), `crates/vlied/src/refactor.rs` (`vlie refactor` preview and `--apply` disk writer) |
+| Aspect         | Current state                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation | **Implemented** — `RefactoringTransaction`, syntax-only validation, `admit` (`AdmitError`, `RefusedOrigin`), `vlie_lsp::edits::to_workspace_edit`, the shared atomic disk writer (`vlie_workspace::write`), host-layer conversion and unified-diff preview (`vlied::transaction`), and `vlied::refactor` (`vlie refactor --apply`) serve rename, quick fixes, import edits, file moves, completion imports, and CLI range refactorings. The script host merges and validates its edit sets in the same transaction type, runs the semantic gate for returned transform edit sets in the workspace write turn, and coordinates split editor/disk staging commits (`vlied::script::transaction`, `vlie_lsp::session`).                                                                                                                                 |
+| Owning crates  | `crates/vlie-service/src/transaction.rs` (transaction data model, builder, validation, `admit`, `apply`), `crates/vlie-service/src/transaction/splice.rs` (`Splice`, `splice`, `create`), `crates/vlie-lsp/src/edits.rs` (`EditContext`, `to_workspace_edit`), `crates/vlie-script/src/edits/{merge,semantic}.rs` (script edit-set union and semantic gate), `crates/vlie-workspace/src/write.rs` (atomic disk writer, git dirty query, `restore`, `discard`), `crates/vlied/src/transaction.rs` (`write_batch`, `to_write_batch`, `render_unified_diff`), `crates/vlied/src/editor_session.rs` (the unsaved-buffer query), `crates/vlied/src/refactor.rs` (`vlie refactor` preview and `--apply` disk writer), `crates/vlied/src/script/transaction/editor.rs` (split commits), `crates/vlie-lsp/src/session/commit.rs` (versioned editor requests) |
 
 ## Scope
 
@@ -59,11 +59,13 @@ completion auto-imports) and script edit set, its syntax-only validation
 contract, the `admit` check a writer on disk passes, its conversion to
 LSP `WorkspaceEdit`, the shared atomic disk writer
 (`vlie_workspace::write`) with backup/restore recovery, and the
-host-layer conversion and unified-diff preview (`vlied::transaction`).
-Semantic conflict checks belong to each refactoring producer (such as
-rename in `SPC-0360`). The script host validates the semantics of merged
-edits in the workspace's write turn. Transform file-selection
-preconditions belong to the script host (`SPC-0330`).
+host-layer conversion and unified-diff preview (`vlied::transaction`),
+and split editor/disk commits (`vlied::script::transaction`,
+`vlie_lsp::session`). Semantic conflict checks belong to each
+refactoring producer (such as rename in `SPC-0360`). The script host
+validates the semantics of merged edits in the workspace's write turn.
+Transform file-selection preconditions belong to the script host
+(`SPC-0330`).
 
 The CLI consumer `vlie rename` renders the validated transaction as a
 unified diff by default. With `--apply`, it validates and admits the
@@ -529,6 +531,54 @@ see an editor that doesn't run `vlie lsp`, a server started with
 `--no-daemon` or with the daemon disabled, or a daemon of another build
 or runtime directory. For those, the expected hash is the safeguard.
 `restore` and `discard` don't ask.
+
+#### Commits with an attached editor
+
+The host prepares the edit batch, diff, and connection-owned open-buffer
+versions on the evaluation's snapshot, and releases the snapshot before
+sending editor requests. Commit coordination is serialized per workspace
+actor outside its writer turn. A daemon-hosted `commit` partitions text
+replacements by the connections that hold their files open. Each
+connection's part is one `workspace/applyEdit`, using `documentChanges`
+with the pinned `OptionalVersionedTextDocumentIdentifier.version` and
+the client's position encoding. All open buffers count, including saved
+ones. If several connections hold a file, their text must match the
+snapshot. The host checks for changed, closed, or newly opened buffers
+before sending edits. A client must declare both `workspace.applyEdit`
+and versioned document changes. An unsupported client with unsaved text,
+resource operations on open paths, and unsaved buffers in independent
+sessions refuse the transaction before editor requests are sent. A saved
+buffer of an unsupported client stays on the ordinary disk path. The
+workspace trust and Git dirty-file policies apply to both parts. The
+host runs the atomic writer's preflight on the disk part before sending
+editor requests, including unfinished runs, path and target checks,
+expected hashes, encoding, and Git cleanliness. It reports the writer's
+normal refusal or conflict. The writer repeats its preflight under its
+lock after editor acceptance to catch intervening disk changes.
+
+The host sends the editor requests first, one per connection. A
+rejection or a five-second timeout returns `conflict`, names the
+session, and writes no source files to disk. Accepted earlier requests
+are reversed; when an aborting client reports a failed change index, its
+preceding applied edits are reversed too. An unanswered request, a
+transport failure, or a rejection without the applied prefix from an
+aborting client names the session and warns that edits may still land or
+remain. After all connections accept, the host submits only the
+remaining files to `write_batch`. The original disk files of editor
+replacements are not written, and the editor keeps the applied edits in
+its buffers until saved. The disk writer still queries unsaved buffers
+and refuses paths newly opened in the attached workspace.
+
+If the disk writer fails after an editor accepts, the writer restores
+any disk changes and the host sends inverse versioned edits in reverse
+connection order. It waits up to five seconds per connection for the
+applied text and newer versions to arrive through `didChange`, and uses
+those versions on the inverse request. A successful restoration returns
+`rolled_back`. An inverse edit that cannot be confirmed or is rejected,
+or an incomplete disk restoration, returns `restore_incomplete` with
+recovery information; some edits may remain. Later user edits are
+guarded by the same version and text checks. A disk cleanup failure
+after successful writes retains `committed`.
 
 Dirty status is queried through `vlie_workspace::write::git_dirty_files`
 (and `git_dirty_files_with_trust_dir`), which checks

@@ -5,10 +5,13 @@
 //! snapshot before previewing or writing the owned batch.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 
 use rustc_hash::FxHashSet;
 use vlie_common::evaluation::EvalMode;
 use vlie_common::filesystem::{canonical_target, require_under};
+use vlie_lsp::session::{OpenBuffer, WorkspaceActor};
 use vlie_salsa::VlieDatabase;
 use vlie_script::TransactionReport;
 use vlie_service::transaction::RefactoringTransaction;
@@ -41,9 +44,19 @@ pub(super) fn path(root: &Path, candidate: &Path) -> Result<PathBuf, PrepareErro
     Ok(target)
 }
 
+mod editor;
+
+/// Owned connection records from the analysis revision.
+#[derive(Clone)]
+pub(crate) struct EditorSnapshot {
+    pub(crate) actor: Arc<WorkspaceActor>,
+    pub(crate) buffers: Vec<OpenBuffer>,
+}
+
 pub(super) struct Prepared {
     batch: WriteBatch,
     report: TransactionReport,
+    editor: Option<EditorSnapshot>,
 }
 
 impl Prepared {
@@ -86,7 +99,16 @@ impl Prepared {
             diff: crate::transaction::render_unified_diff(db, tx, Some(root))?,
             error: None,
         };
-        Ok(Self { batch, report })
+        Ok(Self {
+            batch,
+            report,
+            editor: None,
+        })
+    }
+
+    pub(super) fn with_editor(mut self, editor: Option<EditorSnapshot>) -> Self {
+        self.editor = editor;
+        self
     }
 
     pub(super) fn finish(
@@ -94,6 +116,7 @@ impl Prepared {
         root: &Path,
         mode: EvalMode,
         allow_dirty: bool,
+        cancelled: &AtomicBool,
     ) -> TransactionReport {
         if mode == EvalMode::Commit {
             if !vlie_project::is_workspace_trusted(root) {
@@ -107,8 +130,12 @@ impl Prepared {
                 allow_dirty,
                 ..WriteOptions::default()
             };
-            let result = crate::transaction::write_batch(root, &self.batch, &options);
-            self.record_write(result);
+            if let Some(editor) = self.editor.take() {
+                self.commit_editor(root, &options, &editor, cancelled);
+            } else {
+                let result = crate::transaction::write_batch(root, &self.batch, &options);
+                self.record_write(result);
+            }
         }
         self.report
     }
@@ -195,6 +222,7 @@ mod tests {
     fn transaction_reports_successful_rollback_distinctly() {
         let mut prepared = Prepared {
             batch: WriteBatch::default(),
+            editor: None,
             report: TransactionReport {
                 status: "dry_run",
                 files_changed: 2,

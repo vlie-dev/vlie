@@ -188,7 +188,7 @@ pub struct WorkspaceData {
     pub(crate) started: bool,
     pub(crate) fingerprints: Vec<vlie_workspace::BootstrapFingerprint>,
     pub(crate) overlays: crate::session::overlays::Overlays,
-    clients: FxHashMap<u64, WorkspaceClient>,
+    pub(crate) clients: FxHashMap<u64, WorkspaceClient>,
     leader: Option<u64>,
     roots: Vec<PathBuf>,
 }
@@ -232,8 +232,8 @@ impl Default for WorkspaceData {
     }
 }
 
-struct WorkspaceClient {
-    client: Client,
+pub(crate) struct WorkspaceClient {
+    pub(crate) client: Client,
     roots: Vec<PathBuf>,
     /// The editor, as [`ServerState::editor_name`] names it.
     editor: Arc<str>,

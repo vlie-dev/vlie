@@ -364,6 +364,12 @@ diagnostics included (`REQ-0767`). The output bound never omits or cuts
 that block: it omits other items first, and a bound too small for the
 block makes the result an error.
 
+Daemon-hosted CLI commits from `vlie run` and `vlie eval` report each
+file whose editor text differs from disk on stderr as
+`<relative-path>: text_source=overlay`, even if the script reports no
+diagnostics for that file. This includes the independently loaded
+workspace fallback with editor buffers (REQ-0767, SPC-0750).
+
 The MCP evaluation also carries the bounded `ok`, `result`, `tx`,
 `truncated`, and `stats` fields in `structuredContent`. The same
 evaluation object is the CLI JSON result for `vlie eval` and `vlie run`.

@@ -58,6 +58,7 @@ impl WorkspaceSession {
             mut db,
             vfs,
             unsaved,
+            open_buffers: _,
             single_root,
             mut warnings,
             revision,
