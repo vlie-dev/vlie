@@ -238,3 +238,37 @@ fn a_write_is_refused_while_any_editor_of_a_workspace_holds_an_unsaved_buffer() 
 
     assert_written_after_disconnect(&world, second, &path);
 }
+
+#[test]
+fn a_transform_apply_refuses_an_unsaved_source_even_with_allow_dirty() {
+    let world = workspace();
+    let path = world.root().join("src/A.java");
+    let mut editor = world.editor();
+    open(&mut editor, &path, EDITED);
+
+    let scripts = tempfile::tempdir().unwrap();
+    let script = scripts.path().join("rename.star");
+    fs::write(
+        &script,
+        "ctx.edits.rename(ctx.find('A').items[0], 'B')\nctx.edits",
+    )
+    .unwrap();
+    let refused = world
+        .vlie()
+        .args([
+            "run",
+            script.to_str().unwrap(),
+            "--apply",
+            "--allow-dirty",
+            "--no-sync",
+            "--root",
+        ])
+        .arg(world.root())
+        .output()
+        .unwrap();
+    let message = String::from_utf8_lossy(&refused.stderr);
+    assert_eq!(refused.status.code(), Some(2), "{message}");
+    assert!(message.contains("unsaved editor changes"), "{message}");
+    assert_eq!(fs::read_to_string(&path).unwrap(), SAVED);
+    assert!(!world.root().join("src/B.java").exists());
+}

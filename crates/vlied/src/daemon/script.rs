@@ -29,18 +29,24 @@ pub(super) fn start(call: &Call, host: &DaemonHost) -> io::Result<Option<Running
         return Ok(None);
     };
     let (request, _) = super::request_of(&cli);
-    let (source, arguments, target) = match cli.command {
+    let (source, arguments, target, mut transform) = match cli.command {
         Some(Commands::Run {
             script,
             args,
             workspace,
-        }) => (Source::Run(script), args, workspace),
-        Some(Commands::Eval { code, workspace }) => (Source::Eval(code), Vec::new(), workspace),
+            transform,
+        }) => (Source::Run(script), args, workspace, Some(transform)),
+        Some(Commands::Eval { code, workspace }) => {
+            (Source::Eval(code), Vec::new(), workspace, None)
+        }
         _ => return Ok(None),
     };
     let directory = PathBuf::from(&call.directory);
     if !directory.is_absolute() {
         return Ok(None);
+    }
+    if let Some(path) = transform.as_mut().and_then(|options| options.diff.as_mut()) {
+        *path = directory.join(&*path);
     }
     let root = directory.join(target.root);
     if !root.is_dir() {
@@ -91,16 +97,21 @@ pub(super) fn start(call: &Call, host: &DaemonHost) -> io::Result<Option<Running
                         Source::Run(name) => script_cli::prepare_run(&name, &root, &directory),
                         Source::Eval(code) => script_cli::prepare_eval(&code, &root),
                     }?;
-                    if let Some(code) = script_cli::explore(&root, &script, &arguments, &cancelled)
-                    {
+                    if let Some(code) = script_cli::explore(
+                        &root,
+                        &script,
+                        &arguments,
+                        &cancelled,
+                        transform.as_ref(),
+                    ) {
                         return Err(code);
                     }
-                    Ok((script, arguments))
+                    Ok((script, arguments, transform))
                 }
             })
             .await;
         let outcome = match explored {
-            Ok(Ok(Ok((script, arguments)))) => {
+            Ok(Ok(Ok((script, arguments, transform)))) => {
                 tracing::debug!(target: vlie_lsp::logging::DAEMON_TARGET, "semantic script waiting for batch admission");
                 let permit = tokio::select! {
                     permit = scheduler.batch().acquire_owned() => permit.ok(),
@@ -128,6 +139,7 @@ pub(super) fn start(call: &Call, host: &DaemonHost) -> io::Result<Option<Running
                                     config: config.as_deref(),
                                     quiet,
                                     format,
+                                    transform: transform.as_ref(),
                                 },
                                 &script_cancelled,
                             );

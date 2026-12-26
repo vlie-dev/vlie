@@ -15,11 +15,12 @@ use rustc_hash::FxHashSet;
 use vlie_common::scheduler::{Lane, Scheduler};
 use vlie_common::{ContentHash, FileId};
 use vlie_project::config::MAX_SCRIPT_TICKS;
-use vlie_salsa::{Db as _, VlieDatabase};
+use vlie_salsa::{Db, VlieDatabase};
 use vlie_script::{
     Analysis, Arguments, Attached, Fixes, Invocation, Limits, PackagedScriptInfo, PackagedScripts,
     RunOutput, Script, ScriptError, SemanticGate, Snapshot,
 };
+use vlie_service::transaction::RefactoringTransaction;
 use vlie_vfs::{ChangeKind, FileDurability, FileLanguage, ValidatedChange, Vfs};
 use vlie_workspace::PackagedScript;
 
@@ -318,6 +319,18 @@ impl ScriptWorkspace {
             attached,
             cancelled,
         };
+        self.run_with_transaction(call, |_, _, _, _| Ok(()))
+    }
+
+    /// Run a script and consume its validated physical transaction on the
+    /// same revision. The callback also receives whether another pass was
+    /// requested, and its refusal becomes the script result.
+    pub fn run_with_transaction(
+        &self,
+        call: ScriptCall<'_>,
+        mut finish: impl FnMut(&dyn Db, &Vfs, &RefactoringTransaction, bool) -> Result<(), ScriptError>,
+    ) -> RunOutput {
+        let cancelled = call.cancelled;
         // The evaluator reads snapshots. Only after it has released those
         // handles can the owner test the merged transaction in a write turn.
         let mut attempts = 0;
@@ -344,19 +357,19 @@ impl ScriptWorkspace {
                     };
                 }
             };
-            let Some(tx) = output
-                .result
-                .as_ref()
-                .ok()
-                .and_then(|result| result.transaction.as_deref())
-            else {
+            let Some((tx, next_pass)) = output.result.as_ref().ok().and_then(|result| {
+                result
+                    .transaction
+                    .as_deref()
+                    .map(|tx| (tx, result.next_pass))
+            }) else {
                 return output;
             };
             let Some(expected) = expected else {
                 return output;
             };
             if let Some(checked) = self.live.on_revision(&expected, |revision| {
-                SemanticGate {
+                let tx = SemanticGate {
                     root: &self.check.project_root,
                     vfs: &revision.vfs,
                     layout: &self.layout,
@@ -364,7 +377,8 @@ impl ScriptWorkspace {
                     jobs: self.check.jobs,
                     deadline: Some((started, self.limits.deadline)),
                 }
-                .validate(&mut revision.db, tx, cancelled)
+                .validate_for_write(&mut revision.db, tx, cancelled)?;
+                finish(&revision.db, &revision.vfs, &tx, next_pass)
             }) {
                 if let Err(error) = checked {
                     output.result = Err(error);

@@ -567,6 +567,9 @@ vlie eval "api()"
 vlie eval "[c.declaration.target for c in workspace.find('p.Shape#area').items[0].callers().items]"
 vlie run deprecated-callers --arg "files=src/main/**"
 vlie run path/to/script.star
+vlie run replace-deprecated-call --arg 'target=p.Clock#oldNow' --arg replacement=now
+vlie run replace-deprecated-call --arg 'target=p.Clock#oldNow' --arg replacement=now --diff preview.patch
+vlie run replace-deprecated-call --arg 'target=p.Clock#oldNow' --arg replacement=now --apply
 ```
 
 `deprecated-callers` is bundled and lists the callers of every method
@@ -585,14 +588,22 @@ describes the manifest and every call. The transform host accepts
 `main(ctx, args)` returning `ctx.edits`, with experimental primitives
 for semantic renames, package moves, imports, and edits to host-issued
 source locations. It returns a validated transaction to the embedding
-caller, which can stage successive passes. The CLI refuses transforms
-that introduce an error-level diagnostic in a touched, created, or
-dependent file when it owns the workspace database. `api("edits")` lists
-the calls. A run stops at a work, memory, or time budget, which the
-`[starlark]` table of `.vlie.toml` sets; the same table configures
-`rule_dirs` (default `[".vlie/rules"]`) for repository `*.star`
-rule-file discovery (repository rules do not yet run during `vlie check`
-or `vlie lsp`).
+caller, which can stage successive passes. `vlie run` previews a unified
+diff without editing source files. Use `--diff <FILE>` for the complete
+preview when it exceeds the 60,000-character stdout limit. Use `--apply`
+to write the transaction atomically after origin and semantic checks.
+`--allow-dirty` permits edits to uncommitted files or workspaces without
+Git. The writer also refuses unsaved editor buffers. The CLI refuses new
+error-level diagnostics in touched, created, or dependent files. The
+bundled `replace-deprecated-call` transform replaces resolved calls to
+the selected deprecated method in Java and Kotlin. The
+[example sources](tests/fixtures/transforms/replace-deprecated-call/)
+show the target and replacement used above. Both arguments are required.
+`api("edits")` lists the calls. A run stops at a work, memory, or time
+budget, which the `[starlark]` table of `.vlie.toml` sets; the same
+table configures `rule_dirs` (default `[".vlie/rules"]`) for repository
+`*.star` rule-file discovery (repository rules do not yet run during
+`vlie check` or `vlie lsp`).
 
 The engine also provides the WebAssembly Component Model runtime for
 binary extension packs. It admits pinned components through the

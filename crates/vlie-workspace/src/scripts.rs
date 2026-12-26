@@ -193,10 +193,16 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         write(root.path(), "one", "count", ENTRY);
         let untrusted = collect_scripts(root.path(), ExtensionTrust::Untrusted);
-        assert_eq!(names(&untrusted), ["deprecated-callers"]);
+        assert_eq!(
+            names(&untrusted),
+            ["deprecated-callers", "replace-deprecated-call"]
+        );
         assert_eq!(untrusted.skipped.len(), 1);
         let trusted = collect_scripts(root.path(), ExtensionTrust::Trusted);
-        assert_eq!(names(&trusted), ["count", "deprecated-callers"]);
+        assert_eq!(
+            names(&trusted),
+            ["count", "deprecated-callers", "replace-deprecated-call"]
+        );
         assert_eq!(trusted.skipped, Vec::<PathBuf>::new());
         // The plugin collector leaves the script alone.
         let plugins = crate::collect_extensions(root.path(), ExtensionTrust::Trusted);
@@ -264,7 +270,12 @@ applies_to = ["p.Clock.now"]
         assert!(scripts.refused.is_empty());
         assert_eq!(
             names(&scripts),
-            ["count", "deprecated-callers", "transform-count"]
+            [
+                "count",
+                "deprecated-callers",
+                "replace-deprecated-call",
+                "transform-count"
+            ]
         );
         assert_eq!(scripts.scripts["count"].entry.as_ref(), ENTRY);
         assert!(scripts.scripts["count"].manifest.applies_to.is_none());
@@ -292,10 +303,16 @@ applies_to = ["p.Clock.now"]
             .join("one/main.star");
         std::fs::remove_file(entry).unwrap();
         let listed = list_scripts(root.path(), ExtensionTrust::Trusted);
-        assert_eq!(names(&listed), ["count", "deprecated-callers"]);
+        assert_eq!(
+            names(&listed),
+            ["count", "deprecated-callers", "replace-deprecated-call"]
+        );
         assert_eq!(listed.refused, Vec::new());
         let untrusted = list_scripts(root.path(), ExtensionTrust::Untrusted);
-        assert_eq!(names(&untrusted), ["deprecated-callers"]);
+        assert_eq!(
+            names(&untrusted),
+            ["deprecated-callers", "replace-deprecated-call"]
+        );
     }
 
     /// REQ-0796: a name calls one script, so a project script that takes a
@@ -308,7 +325,10 @@ applies_to = ["p.Clock.now"]
         write(root.path(), "c", "deprecated-callers", ENTRY);
         write(root.path(), "d", "broken", "def main(args:\n");
         let found = collect_scripts(root.path(), ExtensionTrust::Trusted);
-        assert_eq!(names(&found), ["deprecated-callers"]);
+        assert_eq!(
+            names(&found),
+            ["deprecated-callers", "replace-deprecated-call"]
+        );
         assert_eq!(
             found.scripts["deprecated-callers"].origin,
             ExtensionOrigin::Bundled

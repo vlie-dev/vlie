@@ -6,11 +6,16 @@
 
 use std::path::Path;
 use std::sync::Arc;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 
-use vlie::cli::ScriptWorkspace as Target;
+use vlie::cli::{ScriptWorkspace as Target, TransformOptions};
+use vlie_salsa::Db;
 use vlie_script::{Arguments, Attached, RunOutput, Script, ScriptError};
-use vlied::script::{ScriptLookupError, ScriptWorkspace};
+use vlie_service::transaction::RefactoringTransaction;
+use vlie_vfs::Vfs;
+use vlie_workspace::write::{WriteError, WriteOptions};
+use vlied::script::{ScriptCall, ScriptLookupError, ScriptWorkspace};
+use vlied::transaction::write_batch;
 
 use crate::project_cli::{ensure_model_current, report_failure, report_sync_failure, resolve_dir};
 use crate::streams::{emit, report};
@@ -28,6 +33,7 @@ pub(crate) struct Options<'a> {
     pub(crate) config: Option<&'a Path>,
     pub(crate) quiet: bool,
     pub(crate) format: vlie::cli::OutputFormat,
+    pub(crate) transform: Option<&'a TransformOptions>,
 }
 
 /// Runs the script `name` names, a packaged one or a file.
@@ -130,7 +136,7 @@ fn evaluate(
     options: Options<'_>,
 ) -> i32 {
     let never = Arc::new(AtomicBool::new(false));
-    if let Some(code) = explore(root, script, args, &never) {
+    if let Some(code) = explore(root, script, args, &never, options.transform) {
         return code;
     }
     evaluate_workspace(root, no_sync, base, script, args, options, &never)
@@ -143,6 +149,7 @@ pub(crate) fn explore(
     script: &Script,
     args: &[(String, String)],
     cancelled: &AtomicBool,
+    transform: Option<&TransformOptions>,
 ) -> Option<i32> {
     vlied::script::explore(
         root,
@@ -152,7 +159,14 @@ pub(crate) fn explore(
         Attached::Nothing,
         cancelled,
     )
-    .map(report_output)
+    .filter(|output| {
+        transform.is_none()
+            || !output
+                .result
+                .as_ref()
+                .is_ok_and(|result| result.transaction.is_some())
+    })
+    .map(|output| report_output(output, None, transform))
 }
 
 /// Evaluate a workspace-dependent script after admission to analysis.
@@ -184,32 +198,162 @@ pub(crate) fn evaluate_workspace(
         Ok(workspace) => workspace,
         Err(e) => return report_failure(crate::project_cli::format_error_chain(&e)),
     };
-    let output = workspace.run(
-        script,
-        Arguments::Text(args),
-        None,
-        Attached::Nothing,
-        cancelled,
+    let mut rendered = None;
+    let output = workspace.run_with_transaction(
+        ScriptCall {
+            script,
+            arguments: Arguments::Text(args),
+            ticks: None,
+            attached: Attached::Nothing,
+            cancelled,
+        },
+        |db, vfs, tx, next_pass| {
+            if let Some(transform) = options.transform {
+                if cancelled.load(Ordering::Acquire) {
+                    return Err(ScriptError::Cancelled);
+                }
+                if next_pass {
+                    return Err(ScriptError::Raised(
+                        "this transform requests another pass; CLI transforms require a single transaction".into(),
+                    ));
+                }
+                rendered = Some(finish_transform(root, db, vfs, tx, transform)?);
+            }
+            Ok(())
+        },
     );
-    report_output(output)
+    report_output(output, rendered, options.transform)
+}
+
+/// Consume the exact physical transaction checked by the semantic gate.
+fn finish_transform(
+    root: &Path,
+    db: &dyn Db,
+    vfs: &Vfs,
+    tx: &RefactoringTransaction,
+    options: &TransformOptions,
+) -> Result<String, ScriptError> {
+    let root = Vfs::canonical_path(root);
+    let raised = |error: &dyn std::error::Error| {
+        ScriptError::Raised(crate::project_cli::format_error_chain(error))
+    };
+    if options.apply {
+        let batch = vlied::transaction::to_write_batch_with_reader(db, tx, &vfs.disk_reader())
+            .map_err(|error| raised(&error))?;
+        let write_options = WriteOptions {
+            allow_dirty: options.allow_dirty,
+            ..WriteOptions::default()
+        };
+        write_batch(&root, &batch, &write_options).map_err(|error| writer_error(&error))?;
+        return Ok(String::new());
+    }
+    let diff = vlied::transaction::render_unified_diff(db, tx, Some(&root))
+        .map_err(|error| raised(&error))?;
+    if let Some(path) = &options.diff {
+        vlie_common::filesystem::check_workspace(path).map_err(|error| raised(&error))?;
+        let destination = Vfs::canonical_path(path);
+        if vfs.lookup(&destination).is_some()
+            || tx
+                .creates
+                .iter()
+                .any(|(path, _)| destination == Path::new(path))
+        {
+            return Err(ScriptError::Raised(format!(
+                "diff destination {} is a source file",
+                path.display()
+            )));
+        }
+        vlie::atomic_output::write(path, diff.as_bytes()).map_err(|error| {
+            ScriptError::Raised(format!("can't write diff {}: {error}", path.display()))
+        })?;
+        return Ok(String::new());
+    }
+    let chars = diff.chars().count();
+    if chars > vlie_script::MAX_RESULT_CHARS {
+        return Err(ScriptError::Raised(format!(
+            "diff is {chars} characters, over the {}-character bound; use --diff FILE",
+            vlie_script::MAX_RESULT_CHARS
+        )));
+    }
+    Ok(diff)
+}
+
+/// Present the writer's refusal using CLI flag spelling and its complete cause chain.
+fn writer_error(error: &WriteError) -> ScriptError {
+    let message = crate::project_cli::format_error_chain(error);
+    let message = match error {
+        WriteError::DirtyFiles { .. }
+        | WriteError::NotVersionControlled { .. }
+        | WriteError::UntrustedWorkspace { .. } => message
+            .rsplit_once("pass allow_dirty")
+            .map(|(before, after)| format!("{before}pass --allow-dirty{after}"))
+            .unwrap_or(message),
+        _ => message,
+    };
+    ScriptError::Raised(message)
 }
 
 /// Writes a run's log and result, and returns the exit status.
-fn report_output(output: RunOutput) -> i32 {
+fn report_output(
+    output: RunOutput,
+    rendered: Option<String>,
+    transform: Option<&TransformOptions>,
+) -> i32 {
     for line in output.log.lines() {
         report(format_args!("{line}"));
     }
-    match output.result {
-        Ok(result) => match emit(format_args!("{}\n", result.text)) {
-            Ok(()) => 0,
-            Err(code) => code,
-        },
-        Err(e) => {
+    match (output.result, rendered) {
+        (Ok(_), Some(diff)) => emit(format_args!("{diff}")).err().unwrap_or(0),
+        (Ok(_), None)
+            if transform.is_some_and(|options| options.apply || options.diff.is_some()) =>
+        {
+            report_failure("the script returned no edit set")
+        }
+        (Ok(result), None) => emit(format_args!("{}\n", result.text)).err().unwrap_or(0),
+        (Err(e), _) => {
             let code = report_failure(&e);
             match e {
                 ScriptError::Target { .. } => TARGET_MISS,
                 _ => code,
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn writer_refusals_name_the_cli_override_and_preserve_sources() {
+        for error in [
+            WriteError::DirtyFiles {
+                paths: vec!["pass allow_dirty/A.java".into()],
+            },
+            WriteError::NotVersionControlled {
+                workspace_root: ".".into(),
+            },
+            WriteError::UntrustedWorkspace {
+                workspace_root: ".".into(),
+            },
+        ] {
+            let message = writer_error(&error).to_string();
+            assert!(message.contains("--allow-dirty"), "{message}");
+            if matches!(error, WriteError::DirtyFiles { .. }) {
+                assert!(message.contains("pass allow_dirty/A.java"), "{message}");
+            }
+        }
+        let error = WriteError::UnsavedQuery {
+            source: std::io::Error::other("the daemon did not answer in time"),
+        };
+        let message = writer_error(&error).to_string();
+        assert!(
+            message.contains("cannot check for unsaved editor changes"),
+            "{message}"
+        );
+        assert!(
+            message.contains("the daemon did not answer in time"),
+            "{message}"
+        );
     }
 }

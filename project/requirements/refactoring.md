@@ -78,8 +78,10 @@ edits.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-26
 - verification: behavioural
+- tests: [tests/it/script_cli/transform.rs,
+  crates/vlied/tests/it/script.rs]
 - imposed: the owner's instruction of 2026-12-06
 
 A user MUST be able to preview a Starlark script's edits as a per-file
@@ -304,8 +306,10 @@ schemas.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-26
 - verification: behavioural
+- tests: [tests/it/script_cli/transform.rs,
+  crates/vlied/tests/it/script.rs]
 
 A script run from the CLI MUST NOT modify any file on disk unless the
 invocation explicitly requests applying its edits.

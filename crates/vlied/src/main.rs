@@ -923,11 +923,13 @@ fn run_command(
             script,
             args,
             workspace,
+            transform,
         }) => {
             let options = script_cli::Options {
                 config: config.as_deref(),
                 quiet,
                 format,
+                transform: Some(&transform),
             };
             script_cli::run(&script, &args, workspace, options)
         }
@@ -936,6 +938,7 @@ fn run_command(
                 config: config.as_deref(),
                 quiet,
                 format,
+                transform: None,
             };
             script_cli::eval(&code, workspace, options)
         }

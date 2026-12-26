@@ -10,6 +10,8 @@ use std::process::{Command, Output, Stdio};
 
 use serde_json::{Value, json};
 
+mod transform;
+
 const TRUST: &str = "vlie sync --trust";
 
 /// A command whose trusted-workspace list is the one below `config`.
@@ -450,7 +452,11 @@ fn a_workspace_script_runs_only_once_the_workspace_is_trusted() {
     let replies = mcp(vlie(config.path()), root.path(), &calls);
     assert_eq!(
         listed(&replies[0]),
-        ["vlie://api", "vlie://scripts/deprecated-callers"]
+        [
+            "vlie://api",
+            "vlie://scripts/deprecated-callers",
+            "vlie://scripts/replace-deprecated-call"
+        ]
     );
     assert_eq!(replies[1]["error"]["code"], -32602);
     assert_eq!(replies[2]["error"]["code"], -32010);
@@ -476,7 +482,8 @@ fn a_workspace_script_runs_only_once_the_workspace_is_trusted() {
         [
             "vlie://api",
             "vlie://scripts/count-files",
-            "vlie://scripts/deprecated-callers"
+            "vlie://scripts/deprecated-callers",
+            "vlie://scripts/replace-deprecated-call"
         ]
     );
     let schema = replies[1]["result"]["contents"][0]["text"]
@@ -563,7 +570,13 @@ fn api_answers_in_an_untrusted_workspace_that_was_never_synced() {
     assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
     let answer: Value = serde_json::from_slice(&output.stdout).unwrap();
     assert!(answer[0].as_array().unwrap().contains(&json!("workspace")));
-    assert_eq!(answer[1], json!(["scripts.deprecated-callers"]));
+    assert_eq!(
+        answer[1],
+        json!([
+            "scripts.deprecated-callers",
+            "scripts.replace-deprecated-call"
+        ])
+    );
     let replies = mcp(
         vlie(config.path()),
         root.path(),

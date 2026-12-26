@@ -430,8 +430,9 @@ not at all (`REQ-1448`).
 A script is an extension kind that a caller runs on demand. It reads the
 workspace and returns one value (`REQ-0778` to `REQ-0781`). The host is
 `crates/vlie-script`; it shares the sandbox, the manifest, and the
-declaration data model with plugins (`REQ-0780`). A script has no way to
-change a file.
+declaration data model with plugins (`REQ-0780`). The evaluator never
+writes files. `vlie run --apply` applies a returned edit set after host
+validation.
 
 #### Declaring a script
 
@@ -539,7 +540,17 @@ that value gives the embedding caller a validated
 `RefactoringTransaction` and a request for another pass, if set.
 Returning any other value produces the ordinary JSON result and discards
 the staged edits. A packaged script with no transform preconditions
-cannot return the edit set. The host never writes workspace files.
+cannot return the edit set. The evaluator never writes workspace files.
+`vlie run` consumes the admitted and semantically validated physical
+transaction to preview a unified diff by default or apply it atomically
+with `--apply` (`SPC-0750`, `REQ-0644`, `REQ-0667`). The `--diff <FILE>`
+option publishes the full preview, and `--allow-dirty` passes the
+dirty-file override to the shared writer. `replace-deprecated-call` is a
+bundled transform that finds a selected deprecated method or function
+and replaces its resolved Java and Kotlin call sites with the supplied
+replacement name. Both `target` and `replacement` are required
+arguments. The target argument resolves to a declaration. It refuses
+truncated caller or site lists.
 
 The experimental edit calls are declared with the rest of the script
 API. Each returns `None` and reads the same snapshot as the other host
@@ -566,7 +577,9 @@ The host merges them with provenance and validates their union as
 specified in SPC-0350. The CLI running on an owned database also checks
 the merged transaction for new error-level diagnostics in touched,
 created, and dependent files before returning it, within the attempt’s
-wall-clock deadline.
+wall-clock deadline. The gate returns the admitted physical transaction
+whose trial revision passed, merging compilation views before preview or
+write. `vlie run` refuses an edit set that requests another pass.
 
 The embedding application runs dependent passes with `run_passes`,
 providing a private workspace that stages each previous transaction

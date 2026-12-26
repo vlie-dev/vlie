@@ -185,8 +185,12 @@ pub(crate) fn translate_cli(cli: &mut Cli, session: &SessionPaths) -> io::Result
         Some(Commands::Run {
             script,
             workspace: target,
+            transform,
             ..
         }) => {
+            if let Some(path) = &mut transform.diff {
+                workspace(path)?;
+            }
             if target.base.is_some() {
                 return Err(io::Error::new(
                     io::ErrorKind::PermissionDenied,

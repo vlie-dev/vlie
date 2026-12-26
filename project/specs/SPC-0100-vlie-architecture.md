@@ -270,7 +270,9 @@ Key structural properties of the workspace graph:
   API from its caller through the `Analysis` trait. Its semantic gate
   uses the analysis driver and service diagnostic reporting on revisions
   of an owned database, with temporary source staging provided by
-  `vlie-workspace` (SPC-0350). `vlie-mcp` has no direct analysis
+  `vlie-workspace` (SPC-0350). `vlied` converts the admitted physical
+  transaction into a diff or the atomic writer's owned input. The writer
+  lives in `vlie-workspace`. `vlie-mcp` has no direct analysis
   dependency; `vlied` connects the two.
 - `vlie-def` and `vlie-salsa` depend on `vlie-ext-abi` for the extension
   host contract and structural identities. `vlie-service` uses the

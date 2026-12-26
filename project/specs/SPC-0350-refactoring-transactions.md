@@ -90,7 +90,8 @@ flowchart LR
  Tx --> Val["RefactoringTransaction::validate(db)"]
  Val -->|"Ok(validated)"| Lsp["vlie_lsp::edits::to_workspace_edit(db, tx, cx)"]
  Val -->|"Ok(validated)"| Host["Script host transaction"]
- Host -->|"Owned CLI workspace"| Gate["SemanticGate::validate"]
+ Host -->|"Owned CLI workspace"| Gate["SemanticGate::validate_for_write"]
+ Gate -->|"Admitted physical transaction"| Preview["CLI diff or atomic writer"]
  Gate -->|"New error"| Err
  Val -->|"Err(TransactionError)"| Err["Refuse whole edit (no partial edits)"]
  Lsp --> Client["LSP client applies WorkspaceEdit & sends didChange"]
@@ -118,12 +119,12 @@ dependent pass uses the staged output of the preceding pass (SPC-0330).
 ### Script semantic gate
 
 In a process that owns its database, the script host's
-`SemanticGate::validate` refuses a merged transaction that introduces an
-error-level diagnostic in an edited, created, or dependent source file
-(`REQ-0643`, `REQ-0652`). The CLI finishes evaluation and releases the
-snapshot before taking an exclusive write turn on that same revision. A
-disk change between evaluation and the write turn retries the run on the
-current revision.
+`SemanticGate::validate_for_write` refuses a merged transaction that
+introduces an error-level diagnostic in an edited, created, or dependent
+source file (`REQ-0643`, `REQ-0652`). The CLI finishes evaluation and
+releases the snapshot before taking an exclusive write turn on that same
+revision. A disk change between evaluation and the write turn retries
+the run on the current revision.
 
 The gate validates the transaction and its origins again, normalizes
 compilation views to their physical files, and computes each resulting
@@ -566,7 +567,10 @@ per-file `SourceEncoding` from `DiskReader`.
 unified-diff preview without writing to disk (`REQ-8755`), reusing
 `crate::fmt::write_unified_diff` and `similar` for text hunks alongside
 rename, `/dev/null` create, and `/dev/null` delete headers (including
-for empty created or deleted files).
+for empty created or deleted files). `vlie run` passes the physical
+transaction returned by the semantic gate to these host functions, then
+calls the writer only on an explicit `--apply` invocation. The gate
+admits the physical transaction before staging any trial text.
 
 ## Failure paths
 
