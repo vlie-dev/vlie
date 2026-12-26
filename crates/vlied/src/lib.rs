@@ -39,6 +39,7 @@ use vlie_salsa::{DiagnosticsConfig, VlieDatabase};
 use vlie_vfs::Vfs;
 
 pub mod agent;
+pub mod check_fix;
 pub mod cst_dump;
 pub mod editor_session;
 pub mod fix;

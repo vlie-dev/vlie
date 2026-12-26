@@ -38,7 +38,7 @@ pub(super) fn attach(
         Some(Commands::Lsp {
             settings_schema: false,
         }) if method.is_lsp() => Path::new("."),
-        Some(Commands::Check { project, .. }) if method == Method::Command => project,
+        Some(Commands::Check(check)) if method == Method::Command => &check.project,
         Some(Commands::Bench {
             scenario: BenchScenario::Query { project_dir, .. },
         }) if method == Method::Command => project_dir,
@@ -117,19 +117,20 @@ pub(crate) fn translate_cli(cli: &mut Cli, session: &SessionPaths) -> io::Result
         workspace(config)?;
     }
     match &mut cli.command {
-        Some(Commands::Check {
-            project,
-            paths,
-            changed_since,
-            staged,
-            file,
-            output,
-            no_sync,
-            base,
-            overlay,
-            session_probe,
-            ..
-        }) => {
+        Some(Commands::Check(check)) => {
+            let vlie::cli::CheckArgs {
+                project,
+                paths,
+                changed_since,
+                staged,
+                file,
+                output,
+                no_sync,
+                base,
+                overlay,
+                session_probe,
+                ..
+            } = check.as_mut();
             if base.is_some() {
                 return Err(io::Error::new(
                     io::ErrorKind::PermissionDenied,

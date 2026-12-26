@@ -109,25 +109,3 @@ fn separated(content: &str, range: TextRange, text: String) -> String {
     }
     text
 }
-
-/// `fix` without its import, which goes to `imports` so a batch of fixes
-/// inserts it once.
-pub(crate) fn take_import(fix: &FixData, imports: &mut Vec<SmolStr>) -> FixData {
-    match fix {
-        FixData::ReplaceText {
-            start,
-            end,
-            text,
-            import,
-        } => {
-            imports.extend(import.iter().cloned());
-            FixData::ReplaceText {
-                start: *start,
-                end: *end,
-                text: text.clone(),
-                import: None,
-            }
-        }
-        other => other.clone(),
-    }
-}

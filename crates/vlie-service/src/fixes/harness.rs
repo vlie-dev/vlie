@@ -15,11 +15,10 @@ use vlie_gold::GoldWriter;
 use vlie_parser::ParseMode;
 use vlie_salsa::AvailabilityLevel;
 
-use self::correspond::{Change, Finding, introduced, moved, stands_at, written};
+use super::correspond::{Change, Finding, introduced, moved, stands_at, written};
 use super::*;
 use crate::transaction::apply;
 
-mod correspond;
 mod fixtures;
 
 /// What makes a provider offer its actions on a fixture.

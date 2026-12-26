@@ -445,13 +445,10 @@ fn start(
             (
                 matches!(
                     cli.command,
-                    Some(
-                        vlie::cli::Commands::Check { watch: true, .. }
-                            | vlie::cli::Commands::Mcp { .. }
-                    )
-                ),
+                    Some(vlie::cli::Commands::Check(ref check)) if check.watch
+                ) || matches!(cli.command, Some(vlie::cli::Commands::Mcp { .. })),
                 cli.verbose || cli.log_format == vlie::cli::LogFormat::Json,
-                matches!(cli.command, Some(vlie::cli::Commands::Check { .. })),
+                matches!(cli.command, Some(vlie::cli::Commands::Check(_))),
             )
         });
     let open_ended = method.is_lsp() || open_ended_command;
@@ -545,7 +542,7 @@ fn record_call_workspace(call: &Call, cli: Option<&vlie::cli::Cli>, trace: &Requ
     use vlie::cli::{BenchScenario, Commands};
     let base = PathBuf::from(&call.directory);
     let target = cli.and_then(|cli| match cli.command.as_ref()? {
-        Commands::Check { project, .. } => Some(base.join(project)),
+        Commands::Check(check) => Some(base.join(&check.project)),
         Commands::Sync { project_dir, .. } => Some(base.join(project_dir)),
         Commands::Bench {
             scenario: BenchScenario::Query { project_dir, .. },

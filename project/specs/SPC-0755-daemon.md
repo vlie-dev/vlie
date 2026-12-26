@@ -564,6 +564,10 @@ filesystem and bootstrap inputs off the writer, then admits a snapshot
 only if the revision still matches. If indexing failed, the endpoint
 closed, or the configuration or trust decision differs, the command uses
 a disk session and reports disk provenance for divergent editor buffers.
+`vlie check --fix` always analyzes and modifies saved disk files on a
+disk session, reports `text_source=disk` provenance for unsaved editor
+buffers under the workspace root, and restores any in-memory overlays
+and content hashes on `--dry-run`, error, cancellation, or unwind.
 Navigation fallback loads are temporary and do not retain a duplicate
 workspace while the editor is attached. A stale bootstrap is reloaded
 before a shared revision becomes available. The analysis worker releases

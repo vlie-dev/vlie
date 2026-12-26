@@ -166,119 +166,7 @@ pub enum Commands {
         project: PathBuf,
     },
     /// Check sources.
-    Check {
-        /// Project root (default: current directory).
-        #[arg(long, default_value = ".", value_name = "DIR")]
-        project: PathBuf,
-
-        /// Files or directories to check (all files under each path).
-        #[arg(
-            value_name = "PATHS",
-            conflicts_with_all = ["all", "changed_since", "staged", "file", "stdin"]
-        )]
-        paths: Vec<PathBuf>,
-
-        /// Check the whole workspace.
-        #[arg(
-            long,
-            conflicts_with_all = ["changed_since", "staged", "file", "stdin"]
-        )]
-        all: bool,
-
-        /// Check only files changed between `git merge-base HEAD <REF>` and HEAD.
-        #[arg(
-            long,
-            value_name = "REF",
-            conflicts_with_all = ["staged", "file", "stdin", "base", "watch"]
-        )]
-        changed_since: Option<String>,
-
-        /// Check staged files and their dependents.
-        #[arg(
-            long,
-            conflicts_with_all = ["file", "stdin", "base", "watch"]
-        )]
-        staged: bool,
-
-        /// Watch for file changes and re-run diagnostics on each change.
-        #[arg(long, short)]
-        watch: bool,
-
-        /// Write formatted diagnostics to a file instead of stdout.
-        #[arg(long, short = 'o', value_name = "FILE")]
-        output: Option<PathBuf>,
-
-        /// Skip automatic sync and the missing-model hint.
-        #[arg(long)]
-        no_sync: bool,
-
-        /// Analysis worker threads; 0 auto-detects. Overrides VLIE_JOBS and
-        /// `[analysis] jobs` in .vlie.toml.
-        #[arg(long, short = 'j')]
-        jobs: Option<usize>,
-
-        /// Analyse only this file. The workspace is still indexed in full, so
-        /// the file's dependency cone resolves — this is what an editor does
-        /// when a project is loaded and one file is opened.
-        #[arg(long)]
-        file: Option<PathBuf>,
-
-        /// Check proposed source text from PATH=FILE (FILE may be - for stdin).
-        #[arg(long, value_name = "PATH=FILE", value_parser = parse_overlay,
-            conflicts_with_all = ["watch", "stdin", "dump_cst", "base"])]
-        overlay: Vec<(PathBuf, PathBuf)>,
-
-        /// Check the source text on stdin, reported as `<stdin>`, in the
-        /// workspace around the current directory, or alone outside one.
-        #[arg(
-            long,
-            requires = "language",
-            conflicts_with_all = ["watch", "file", "output", "dump_cst"]
-        )]
-        stdin: bool,
-
-        /// Language of the `--stdin` text.
-        #[arg(long, value_name = "LANG", value_enum, requires = "stdin")]
-        language: Option<SourceLanguage>,
-
-        /// Analyze saved files even when an editor has an unsaved buffer.
-        #[arg(long, conflicts_with_all = ["watch", "dump_cst"])]
-        disk: bool,
-
-        /// Analyze a Git ref through a read-only overlay without a worktree.
-        #[arg(
-            long,
-            value_name = "REF",
-            conflicts_with_all = ["watch", "dump_cst", "disk"]
-        )]
-        base: Option<String>,
-
-        /// Report only diagnostics at least this severe.
-        #[arg(long, value_enum)]
-        min_severity: Option<SeverityFloor>,
-
-        /// Print at most N diagnostics, the most severe first to be kept; 0
-        /// prints all. Defaults to 50, and to all for sarif, github and gitlab.
-        #[arg(long, value_name = "N")]
-        limit: Option<usize>,
-
-        /// Exit 1 when a reported diagnostic is at least this severe.
-        /// Not valid with `--watch`, which never exits on a threshold.
-        #[arg(long, value_enum, default_value = "error", conflicts_with = "watch")]
-        fail_on: SeverityFloor,
-
-        /// Print the CST of `--file` as JSON and exit, running no analysis.
-        #[arg(
-            long,
-            requires = "file",
-            conflicts_with_all = ["watch", "min_severity", "limit", "fail_on", "output"]
-        )]
-        dump_cst: bool,
-
-        /// Exercise a retained check's failure and interrupt boundaries.
-        #[arg(long, value_enum, hide = true, conflicts_with_all = ["watch", "dump_cst"])]
-        session_probe: Option<SessionProbe>,
-    },
+    Check(Box<CheckArgs>),
     /// Rename.
     #[command(long_about = "Preview or apply a semantic rename.")]
     Rename {
@@ -627,6 +515,144 @@ pub struct TargetArgs {
     pub workspace: ScriptWorkspace,
 }
 
+/// Arguments of `check`.
+#[derive(clap::Args)]
+pub struct CheckArgs {
+    /// Project root (default: current directory).
+    #[arg(long, default_value = ".", value_name = "DIR")]
+    pub project: PathBuf,
+
+    /// Files or directories to check (all files under each path).
+    #[arg(
+        value_name = "PATHS",
+        conflicts_with_all = ["all", "changed_since", "staged", "file", "stdin"]
+    )]
+    pub paths: Vec<PathBuf>,
+
+    /// Check the whole workspace.
+    #[arg(
+        long,
+        conflicts_with_all = ["changed_since", "staged", "file", "stdin"]
+    )]
+    pub all: bool,
+
+    /// Check only files changed between `git merge-base HEAD <REF>` and HEAD.
+    #[arg(
+        long,
+        value_name = "REF",
+        conflicts_with_all = ["staged", "file", "stdin", "base", "watch"]
+    )]
+    pub changed_since: Option<String>,
+
+    /// Check staged files and their dependents.
+    #[arg(
+        long,
+        conflicts_with_all = ["file", "stdin", "base", "watch"]
+    )]
+    pub staged: bool,
+
+    /// Watch for file changes and re-run diagnostics on each change.
+    #[arg(long, short)]
+    pub watch: bool,
+
+    /// Write formatted diagnostics to a file instead of stdout.
+    #[arg(long, short = 'o', value_name = "FILE")]
+    pub output: Option<PathBuf>,
+
+    /// Skip automatic sync and the missing-model hint.
+    #[arg(long)]
+    pub no_sync: bool,
+
+    /// Analysis worker threads; 0 auto-detects. Overrides VLIE_JOBS and
+    /// `[analysis] jobs` in .vlie.toml.
+    #[arg(long, short = 'j')]
+    pub jobs: Option<usize>,
+
+    /// Analyse only this file. The workspace is still indexed in full, so
+    /// the file's dependency cone resolves — this is what an editor does
+    /// when a project is loaded and one file is opened.
+    #[arg(long)]
+    pub file: Option<PathBuf>,
+
+    /// Check proposed source text from PATH=FILE (FILE may be - for stdin).
+    #[arg(long, value_name = "PATH=FILE", value_parser = parse_overlay,
+        conflicts_with_all = ["watch", "stdin", "dump_cst", "base"])]
+    pub overlay: Vec<(PathBuf, PathBuf)>,
+
+    /// Check the source text on stdin, reported as `<stdin>`, in the
+    /// workspace around the current directory, or alone outside one.
+    #[arg(
+        long,
+        requires = "language",
+        conflicts_with_all = ["watch", "file", "output", "dump_cst"]
+    )]
+    pub stdin: bool,
+
+    /// Language of the `--stdin` text.
+    #[arg(long, value_name = "LANG", value_enum, requires = "stdin")]
+    pub language: Option<SourceLanguage>,
+
+    /// Analyze saved files even when an editor has an unsaved buffer.
+    #[arg(long, conflicts_with_all = ["watch", "dump_cst"])]
+    pub disk: bool,
+
+    /// Analyze a Git ref through a read-only overlay without a worktree.
+    #[arg(
+        long,
+        value_name = "REF",
+        conflicts_with_all = ["watch", "dump_cst", "disk"]
+    )]
+    pub base: Option<String>,
+
+    /// Report only diagnostics at least this severe.
+    #[arg(long, value_enum)]
+    pub min_severity: Option<SeverityFloor>,
+
+    /// Print at most N diagnostics, the most severe first to be kept; 0
+    /// prints all. Defaults to 50, and to all for sarif, github and gitlab.
+    #[arg(long, value_name = "N")]
+    pub limit: Option<usize>,
+
+    /// Exit 1 when a reported diagnostic is at least this severe.
+    /// Not valid with `--watch`, which never exits on a threshold.
+    #[arg(long, value_enum, default_value = "error", conflicts_with = "watch")]
+    pub fail_on: SeverityFloor,
+
+    /// Print the CST of `--file` as JSON and exit, running no analysis.
+    #[arg(
+        long,
+        requires = "file",
+        conflicts_with_all = ["watch", "min_severity", "limit", "fail_on", "output"]
+    )]
+    pub dump_cst: bool,
+
+    /// Apply safe quick fixes to a fixpoint and rewrite changed files.
+    #[arg(long, conflicts_with_all = ["watch", "stdin", "dump_cst", "base", "overlay"])]
+    pub fix: bool,
+
+    /// Preview `--fix` edits as a unified diff without writing files, and
+    /// exit 1 when any fix would apply.
+    #[arg(long, requires = "fix")]
+    pub dry_run: bool,
+
+    /// Fix only files matching at least one glob (repeatable, workspace-relative).
+    #[arg(long = "include", value_name = "GLOB", requires = "fix")]
+    pub include: Vec<String>,
+
+    /// Skip fixing files matching any glob (repeatable, workspace-relative).
+    #[arg(long = "exclude", value_name = "GLOB", requires = "fix")]
+    pub exclude: Vec<String>,
+
+    /// Allow `--fix` to write to files with uncommitted changes or outside
+    /// version control.
+    #[arg(long, requires = "fix")]
+    pub allow_dirty: bool,
+
+    /// Exercise a retained check's failure and interrupt boundaries.
+    #[arg(long, value_enum, hide = true, conflicts_with_all = ["watch", "dump_cst"])]
+    pub session_probe: Option<SessionProbe>,
+}
+
 /// Arguments of `symbols`.
 #[derive(clap::Args)]
 pub struct SymbolsArgs {
@@ -963,15 +989,16 @@ pub fn terminal_input_error<S: AsRef<OsStr>>(
     cli: &Cli,
     stdin_terminal: bool,
 ) -> Option<UsageError> {
-    if let Some(Commands::Check { stdin, overlay, .. }) = &cli.command {
-        let count = overlay
+    if let Some(Commands::Check(check)) = &cli.command {
+        let count = check
+            .overlay
             .iter()
             .filter(|(_, file)| file == Path::new("-"))
             .count();
         if count > 1 {
             return Some(usage_error(args, "--overlay may read stdin only once"));
         }
-        if stdin_terminal && *stdin {
+        if stdin_terminal && check.stdin {
             return Some(usage_error(
                 args,
                 "--stdin needs source text piped or redirected to stdin",

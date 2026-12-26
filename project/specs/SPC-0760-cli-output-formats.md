@@ -114,14 +114,19 @@ dispatched by `vlied::output::render` (`crates/vlied/src/output.rs`) on
   passed, leaving stdout empty, and plain unless `--color always` is
   given) and sends every status, progress, warning, timing,
   worker-count, and summary line (`No issues found.` /
-  `N diagnostic(s) found.`) to stderr. Passing `--quiet` / `-q`
-  suppresses non-error progress, timing, worker-count, and summary lines
-  on stderr while preserving errors on stderr and diagnostic output on
-  stdout or `--output`. Every output format renders diagnostics, and
-  JSON also renders the skipped-extension notice, with the selected
-  format’s payload alone going to stdout (or `--output`). Redirecting
-  stdout to a file under the default `text` format omits the summary
-  line, which callers read from stderr.
+  `N diagnostic(s) found.`, or under `vlie check --fix`,
+  `Fixed F diagnostic(s), R remaining.` and under `--fix --dry-run`,
+  `Would fix F diagnostic(s), R remaining.`) to stderr. Under
+  `vlie check --fix`, stdout (or `--output`) carries the remaining
+  diagnostics in the selected format; under `--fix --dry-run`, stdout
+  (or `--output`) carries the unified diff of proposed edits. Passing
+  `--quiet` / `-q` suppresses non-error progress, timing, worker-count,
+  and summary lines on stderr while preserving errors on stderr and
+  diagnostic output on stdout or `--output`. Every output format renders
+  diagnostics, and JSON also renders the skipped-extension notice, with
+  the selected format’s payload alone going to stdout (or `--output`).
+  Redirecting stdout to a file under the default `text` format omits the
+  summary line, which callers read from stderr.
 - **Report publication (`REQ-9501`, `REQ-3227`, `REQ-0768`)**:
   `--output` writes the complete rendered report to a temporary file in
   the destination directory, then atomically renames it over the

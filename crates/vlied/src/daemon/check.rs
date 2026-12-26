@@ -35,20 +35,16 @@ pub(super) fn start(
     };
     let (request, _) = super::request_of(&cli);
     let (project_dir, may_sync) = match cli.command {
-        Some(Commands::Check {
-            project,
-            watch: false,
-            dump_cst: false,
-            stdin: false,
-            no_sync,
-            base,
-            overlay,
-            ..
-        }) if !overlay
-            .iter()
-            .any(|(_, file)| file == std::path::Path::new("-")) =>
+        Some(Commands::Check(check))
+            if !check.watch
+                && !check.dump_cst
+                && !check.stdin
+                && !check
+                    .overlay
+                    .iter()
+                    .any(|(_, file)| file == std::path::Path::new("-")) =>
         {
-            (project, !no_sync && base.is_none())
+            (check.project, !check.no_sync && check.base.is_none())
         }
         Some(Commands::Bench {
             scenario: vlie::cli::BenchScenario::Query { project_dir, .. },
@@ -150,7 +146,7 @@ pub(super) fn start(
                     Ok(invocation) => invocation,
                     Err(code) => return Outcome::Exited(code),
                 };
-                let is_check = matches!(invocation.cli.command, Some(Commands::Check { .. }));
+                let is_check = matches!(invocation.cli.command, Some(Commands::Check(_)));
                 let answer =
                     workspace.run_traced(&cancellation, Some(&trace), is_check, |workspace| {
                         if cancellation.is_cancelled() {

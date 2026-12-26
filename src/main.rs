@@ -114,7 +114,7 @@ fn run(args: &[OsString]) -> i32 {
             );
         }
         Some(command) => {
-            let watch = matches!(command, Commands::Check { watch: true, .. });
+            let watch = matches!(command, Commands::Check(check) if check.watch);
             return engine::run(command_line, watch);
         }
     }
