@@ -2,7 +2,7 @@
 id: SPC-0785
 artifact: spec
 status: live
-revised: 2026-12-25
+revised: 2026-12-26
 states:
   [
     REQ-0800,
@@ -52,7 +52,7 @@ column states what the surface offers today.
 | Subcommands, flags, exit codes   | Same obligation as `.vlie.toml` keys.                                                                                                                                         | `REQ-0802`             | `SPC-0750`                         | Defined in `SPC-0750`.                                                                                                                                                                               |
 | JSON, SARIF, agent schemas       | Same obligation as the command surface.                                                                                                                                       | `REQ-0803`, `REQ-8860` | `SPC-0760`                         | Field-key snapshot tests guard the keys.                                                                                                                                                             |
 | Starlark API                     | The API stays SemVer-versioned and an extension names the version it needs. A change that adds a new major version keeps the previous major version loading.                  | `REQ-0804`             | `SPC-0330`                         | The manifest `extension.api` range must match either API 2.0.0 or 1.5.0. The script API has its own version, 0.1.0, and marks each call stable or experimental.                                      |
-| WebAssembly extension binding    | The `vlie:ext` WIT package stays SemVer-versioned. A release accepts a pack of its major version whose minor version is not newer than its own.                               | `REQ-1432`             | `SPC-0333`                         | `vlie:ext@2.0.0` in `wit/vlie-ext.wit`. No host loads a pack.                                                                                                                                        |
+| WebAssembly extension binding    | The `vlie:ext` WIT package stays SemVer-versioned. A release accepts a pack of its major version whose minor version is not newer than its own.                               | `REQ-1432`             | `SPC-0333`                         | `vlie:ext@2.0.0` in `wit/vlie-ext.wit`. The Wasmtime host admits compatible pinned binary components and executes the import-only world.                                                             |
 | LSP custom requests and commands | Every observable custom surface change raises the Vlie client protocol; replacements overlap for one protocol version.                                                        | `REQ-0805`             | `SPC-0260`, `SPC-0268`, `SPC-0880` | The server advertises protocol 4 and feature lists under `experimental.vlie`; `tools/check-editor-protocol.py` checks wire declarations, argument mappings, and payload encoders and decoders in CI. |
 
 ### Release classification

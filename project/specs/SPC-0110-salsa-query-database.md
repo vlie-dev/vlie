@@ -2,7 +2,7 @@
 id: SPC-0110
 artifact: spec
 status: live
-revised: 2026-12-25
+revised: 2026-12-26
 states:
   [
     REQ-0400,
@@ -282,8 +282,8 @@ the supplied host and writes it through Salsa before replacing the host
 when identities or options change. The write cancels and waits for
 snapshots, which each hold their own reference to the matching immutable
 host. A database rebuilt from inputs retains that host; a new database
-starts with an empty host. The workspace installs the Starlark host
-during extension discovery (`SPC-0330`).
+starts with an empty host. The workspace installs the composite Starlark
+and Wasmtime host during extension discovery (`SPC-0330`, `SPC-0333`).
 
 ### Stored values and equality
 

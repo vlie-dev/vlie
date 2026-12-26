@@ -1236,6 +1236,7 @@ memory, or analysis cost for that library's pack.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-wasm/src/tests.rs]
 
 A WebAssembly pack MUST give the same diagnostics, fixes and synthetic
 members on every run with the same inputs, a stopped call included.
@@ -1249,6 +1250,8 @@ on two runs gives a stale or a wrong answer after the next edit.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-wasm/src/tests.rs,
+  crates/vlie-workspace/tests/wasm_extensions.rs]
 
 When a WebAssembly pack's call exceeds its step budget or its memory
 cap, or traps, Vlie MUST stop the call with a warning diagnostic naming
@@ -1264,6 +1267,8 @@ stages and extensions.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-wasm/src/tests.rs,
+  crates/vlie-workspace/tests/wasm_extensions.rs]
 
 Vlie MUST refuse to load a WebAssembly pack that imports anything
 outside the extension interface and report which import it refused.
@@ -2102,7 +2107,8 @@ remediation, which produces a `TextEdit`.
 - revised: 2026-12-23
 - verification: behavioural
 - tests: [crates/vlie-starlark/src/tests.rs,
-  crates/vlie-workspace/src/extensions.rs]
+  crates/vlie-workspace/src/extensions.rs,
+  crates/vlie-wasm/src/tests.rs]
 
 Code that an extension kind runs MUST read only the declaration and
 semantic views the host passes it and the configuration files the host
@@ -2126,7 +2132,8 @@ itself pass in.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/vlie-starlark/src/tests.rs]
+- tests: [crates/vlie-starlark/src/tests.rs,
+  crates/vlie-wasm/src/tests.rs]
 
 Extension code MUST NOT read or change any state that outlives one call:
 not a value an earlier call, another file, another workspace, or another
@@ -2143,7 +2150,8 @@ workspace read another's.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/vlie-starlark/src/tests.rs]
+- tests: [crates/vlie-starlark/src/tests.rs,
+  crates/vlie-wasm/src/tests.rs]
 
 Extension code MUST NOT load a second source file, module, or component
 at run time, so the code the host admitted is the only code that runs.
@@ -2155,7 +2163,7 @@ at run time, so the code the host admitted is the only code that runs.
 - revised: 2026-12-23
 - verification: behavioural
 - tests: [crates/vlie-starlark/src/tests.rs, tests/it/script_cli.rs,
-  crates/vlie-script/tests/it/limits.rs]
+  crates/vlie-script/tests/it/limits.rs, crates/vlie-wasm/src/tests.rs]
 
 Every extension call MUST run under limits on statements or fuel
 (including loop iterations inside expressions), heap or linear memory,
@@ -2172,7 +2180,8 @@ extension cannot starve the analysis of other files.
 - tests: [crates/vlie-analysis/src/semantic/java/extensions.rs,
   crates/vlie-workspace/tests/extensions.rs,
   crates/vlie-workspace/src/extensions.rs,
-  crates/vlie-starlark/src/tests.rs]
+  crates/vlie-starlark/src/tests.rs, crates/vlie-wasm/src/tests.rs,
+  crates/vlie-workspace/tests/wasm_extensions.rs]
 
 When extension code breaks a rule in REQ-8810 to REQ-8813, the host MUST
 fail that call, discard its whole output, and report the failure to the
@@ -2187,7 +2196,9 @@ continue unchanged.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [crates/vlie-starlark/src/tests.rs]
+- tests: [crates/vlie-starlark/src/tests.rs,
+  crates/vlie-wasm/src/tests.rs, crates/vlie-wasm/src/imports.rs,
+  crates/vlie-ext-abi/tests/it/wit.rs]
 
 Every name, parameter, and member the host exposes to extension code
 MUST be documented, and none MUST grant trust, start a build or sync, or
@@ -2199,6 +2210,7 @@ reach a resource outside the call's inputs.
 - status: approved
 - revised: 2026-12-23
 - verification: static
+- tests: [crates/vlie-wasm/src/tests.rs]
 
 An extension artifact that the host executes from a package, a download,
 or a cache MUST match its pinned SHA-256 digest before it runs, and a
@@ -2213,6 +2225,8 @@ privileges and defeats the sandbox before it starts.
 - status: approved
 - revised: 2026-12-23
 - verification: static
+- tests: [crates/vlie-wasm/src/tests.rs,
+  crates/vlie-workspace/tests/wasm_extensions.rs]
 
 A single `vlied` serving several workspaces MUST keep each workspace's
 sources, configuration, extension inputs, and extension outputs apart,

@@ -15,6 +15,7 @@ mod bootstrap;
 mod changes;
 mod config;
 mod delta;
+mod extension_hosts;
 mod extensions;
 mod freshness;
 mod interner;
@@ -43,10 +44,11 @@ pub use delta::{
     DeltaMethod, DetailedWorktreeDelta, UnchangedFileStats, WorktreeDelta, worktree_delta,
     worktree_delta_detailed,
 };
+pub use extension_hosts::ExtensionHosts;
 pub use extensions::{
     CollectedExtensions, ConfigNames, ExtensionConfig, ExtensionReport, ExtensionTrust,
-    PROJECT_EXTENSIONS_DIR, RefusedExtension, apply_extensions, collect_extensions,
-    read_extension_config, read_source_file, skipped_extensions_notice,
+    PROJECT_EXTENSIONS_DIR, RefusedExtension, apply_collected_extensions, apply_extensions,
+    collect_extensions, read_extension_config, read_source_file, skipped_extensions_notice,
 };
 pub use interner::{
     ContentInterner, InternedFile, InternerKey, InternerPartition, PartitionStats,

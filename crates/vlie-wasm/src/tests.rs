@@ -1,0 +1,463 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+use std::cell::Cell;
+use std::panic::{AssertUnwindSafe, resume_unwind};
+
+use super::*;
+
+const REPEAT: &str = include_str!("../tests/fixtures/repeat.wat");
+const LOOP: &str = include_str!("../tests/fixtures/loop.wat");
+const GROW: &str = include_str!("../tests/fixtures/grow.wat");
+const CANCEL: &str = include_str!("../tests/fixtures/cancel.wat");
+const TRAP: &str = "(component (core module $m (func $start unreachable) (start $start))
+                    (core instance (instantiate $m)))";
+
+fn descriptor(id: &str, bytes: &[u8]) -> ExtensionInfo {
+    ExtensionInfo {
+        id: id.into(),
+        content_hash: Sha256::digest(bytes).into(),
+        referenced_names: Vec::new(),
+        processor: None,
+        annotations: Vec::new(),
+        local_types: Vec::new(),
+        helpers: Vec::new(),
+        stripped_elements: Vec::new(),
+        sneaky_throws_annotations: Vec::new(),
+        config_files: Vec::new(),
+        config_import: None,
+    }
+}
+
+fn load(host: &mut WasmHost, id: &str, wat: &str) -> Result<(), LoadError> {
+    let bytes = wat::parse_str(wat).unwrap();
+    host.load(PackSource {
+        info: descriptor(id, &bytes),
+        version: Version::new(2, 0, 0),
+        bytes: &bytes,
+    })
+}
+
+#[test]
+fn engine_settings_are_deterministic() {
+    let engine = engine().unwrap();
+    assert!(engine.get_consume_fuel());
+    assert!(!engine.get_memory_init_cow());
+    assert!(!engine.get_epoch_interruption());
+    assert_eq!(engine.get_cranelift_nan_canonicalization(), Some(true));
+    assert!(engine.get_relaxed_simd_deterministic());
+    assert!(!engine.get_wasm_features().contains(WasmFeatures::THREADS));
+    assert!(!engine.get_shared_memory());
+    assert!(
+        !engine
+            .get_wasm_features()
+            .intersects(WasmFeatures::SHARED_EVERYTHING_THREADS | WasmFeatures::CM_ASYNC)
+    );
+    assert_eq!(engine.get_wasm_backtrace_max_frames(), 0);
+    assert!(!engine.get_concurrency_support());
+    assert_eq!(engine.get_max_wasm_stack(), STACK_BYTES);
+}
+
+#[test]
+fn every_call_starts_with_fresh_state_and_repeatable_fuel() {
+    let mut host = WasmHost::default();
+    load(&mut host, "counter", REPEAT).unwrap();
+    let run = || {
+        host.run("counter", "count", &|| false, |store, instance| {
+            assert_eq!(store.hostcall_fuel(), HOSTCALL_BYTES);
+            assert_eq!(store.max_component_handles(), COMPONENT_HANDLES);
+            let count = instance.get_typed_func::<(u32,), (u32,)>(&mut *store, "count")?;
+            let (output,) = count.call(&mut *store, (17,))?;
+            Ok(output)
+        })
+    };
+    let first = run();
+    let second = run();
+    assert_eq!(first.result, Ok(17));
+    assert_eq!(first.result, second.result);
+    assert!(first.fuel > 0);
+    assert_eq!(first.fuel, second.fuel);
+}
+
+#[test]
+fn capability_imports_and_runtime_loading_are_refused_at_admission() {
+    let mut host = WasmHost::default();
+    for (name, function) in [
+        ("wasi:clocks/wall-clock@0.2.0", "now"),
+        ("wasi:random/random@0.2.0", "get-random-bytes"),
+        ("wasi:filesystem/types@0.2.0", "read-via-stream"),
+        ("wasi:sockets/tcp@0.2.0", "connect"),
+        ("wasi:cli/environment@0.2.0", "get-environment"),
+        ("wasi:cli/exit@0.2.0", "exit"),
+        ("vlie:ext/load-component@2.0.0", "load"),
+        ("vlie:ext/semantic@2.1.0", "resolve"),
+    ] {
+        let wat =
+            format!("(component (import \"{name}\" (instance (export \"{function}\" (func)))))");
+        let error = load(&mut host, "refused", &wat).unwrap_err().to_string();
+        assert!(error.contains("refused"));
+        assert!(error.contains(name), "{error}");
+    }
+    let invalid = "(component (import \"vlie:ext/semantic@2.0.0\" (instance
+                   (export \"load\" (func)))))";
+    assert!(
+        load(&mut host, "refused", invalid)
+            .unwrap_err()
+            .to_string()
+            .contains("load")
+    );
+    assert!(host.extensions().is_empty());
+    load(&mut host, "allowed", CANCEL).unwrap();
+    let patch = CANCEL.replace("@2.0.0", "@2.0.9");
+    load(&mut host, "compatible-patch", &patch).unwrap();
+    assert!(
+        host.run("allowed", "members", &|| false, |_, _| Ok(()))
+            .result
+            .is_ok()
+    );
+}
+
+#[test]
+fn exhausted_calls_are_repeatable_and_other_packs_continue() {
+    let mut host = WasmHost::default();
+    load(&mut host, "loop", LOOP).unwrap();
+    load(&mut host, "grow", GROW).unwrap();
+    load(&mut host, "trap", TRAP).unwrap();
+    load(&mut host, "ok", "(component)").unwrap();
+    let run = |id| host.run(id, "members", &|| false, |_, _| Ok(()));
+    for (id, reason) in [
+        ("loop", "fuel exhausted"),
+        ("grow", "linear memory"),
+        ("trap", "unreachable"),
+    ] {
+        let first = run(id);
+        let second = run(id);
+        assert_eq!(first.result, second.result);
+        assert_eq!(first.fuel, second.fuel);
+        let message = first.result.unwrap_err().to_string();
+        assert!(
+            message.contains(id) && message.contains("members") && message.contains(reason),
+            "{message}"
+        );
+        assert!(run("ok").result.is_ok());
+    }
+}
+
+#[test]
+fn cancellation_from_an_import_unwinds_after_guest_execution() {
+    let mut host = WasmHost::default();
+    load(&mut host, "cancelling", CANCEL).unwrap();
+    let probes = Cell::new(0);
+    let probe = || {
+        probes.set(probes.get() + 1);
+        if probes.get() == 2 {
+            resume_unwind(Box::new(salsa::Cancelled::Local));
+        }
+        false
+    };
+    // The failed invocation's store is dropped and only an owned cancellation
+    // payload is read after the unwind. The test-local probe counter is a Cell.
+    let cancelled = salsa::Cancelled::catch(AssertUnwindSafe(|| {
+        host.run("cancelling", "members", &probe, |_, _| Ok(()))
+    }));
+    assert!(matches!(cancelled, Err(salsa::Cancelled::Local)));
+    assert_eq!(probes.get(), 2);
+    probes.set(0);
+    let normal = || {
+        probes.set(probes.get() + 1);
+        false
+    };
+    assert!(
+        host.run("cancelling", "members", &normal, |_, _| Ok(()))
+            .result
+            .is_ok()
+    );
+    // Initial and final probes plus both guest imports.
+    assert_eq!(probes.get(), 4);
+}
+
+#[test]
+fn tampered_and_oversized_components_are_refused_before_compilation() {
+    let mut host = WasmHost::default();
+    let bytes = wat::parse_str("(component)").unwrap();
+    let mut info = descriptor("tampered", &bytes);
+    info.content_hash[0] ^= 1;
+    let version = Version::new(2, 0, 0);
+    assert!(matches!(
+        host.load(PackSource {
+            info,
+            version,
+            bytes: &bytes
+        }),
+        Err(LoadError::Digest(_))
+    ));
+    let bytes = vec![0; SOURCE_BYTES + 1];
+    assert!(matches!(
+        host.load(PackSource {
+            info: descriptor("oversized", &bytes),
+            version: Version::new(2, 0, 0),
+            bytes: &bytes
+        }),
+        Err(LoadError::Size(_))
+    ));
+    assert!(host.extensions().is_empty());
+}
+
+#[test]
+fn shared_memory_is_refused() {
+    let mut host = WasmHost::default();
+    assert!(
+        load(
+            &mut host,
+            "shared",
+            "(component (core module (memory 1 1 shared)))"
+        )
+        .is_err()
+    );
+}
+
+#[test]
+fn memory_is_charged_across_all_core_instances() {
+    let mut host = WasmHost::default();
+    let wat = "(component
+        (core module $m (memory 129))
+        (core instance (instantiate $m))
+        (core instance (instantiate $m)))";
+    load(&mut host, "multiple-memories", wat).unwrap();
+    let error = host
+        .run("multiple-memories", "members", &|| false, |_, _| Ok(()))
+        .result
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("linear memory exceeded"), "{error}");
+}
+
+#[test]
+fn cancellation_probe_returning_true_stops_the_guest() {
+    let mut host = WasmHost::default();
+    load(&mut host, "cancelling", CANCEL).unwrap();
+    let probes = Cell::new(0);
+    let probe = || {
+        probes.set(probes.get() + 1);
+        probes.get() == 2
+    };
+    assert_eq!(
+        host.run("cancelling", "members", &probe, |_, _| Ok(()))
+            .result,
+        Err(CallError::Cancelled)
+    );
+    assert_eq!(probes.get(), 2);
+}
+
+#[test]
+fn excessively_nested_binary_code_is_refused_before_compilation() {
+    let mut host = WasmHost::default();
+    let depth = crate::limits::EXPRESSION_DEPTH + 1;
+    let wat = format!(
+        "(component (core module (func {} {})))",
+        "block ".repeat(depth),
+        "end ".repeat(depth)
+    );
+    let error = load(&mut host, "deep", &wat).unwrap_err().to_string();
+    assert!(error.contains("expression nesting"), "{error}");
+    let wat = format!("{}{}", "(component ".repeat(65), ")".repeat(65));
+    let error = load(&mut host, "containers", &wat).unwrap_err().to_string();
+    assert!(error.contains("component nesting"), "{error}");
+}
+
+#[test]
+fn recursive_calls_and_table_allocations_are_bounded() {
+    let mut host = WasmHost::default();
+    let recursion = "(component (core module $m (func $recurse call $recurse)
+        (start $recurse)) (core instance (instantiate $m)))";
+    load(&mut host, "recursion", recursion).unwrap();
+    let table = format!(
+        "(component (core module $m (table {} funcref))
+        (core instance (instantiate $m)))",
+        crate::limits::TABLE_ELEMENTS + 1
+    );
+    load(&mut host, "table", &table).unwrap();
+    for (id, reason) in [
+        ("recursion", "call stack exhausted"),
+        ("table", "table elements exceeded"),
+    ] {
+        let error = host
+            .run(id, "members", &|| false, |_, _| Ok(()))
+            .result
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains(reason), "{error}");
+    }
+}
+
+#[test]
+fn host_import_lifting_is_bounded() {
+    let mut host = WasmHost::default();
+    load(
+        &mut host,
+        "large-import",
+        include_str!("../tests/fixtures/large-import.wat"),
+    )
+    .unwrap();
+    let run = || host.run("large-import", "members", &|| false, |_, _| Ok(()));
+    let first = run();
+    let second = run();
+    assert_eq!(first.result, second.result);
+    assert_eq!(first.fuel, second.fuel);
+    let message = first.result.unwrap_err().to_string();
+    assert!(message.contains("hostcall fuel exhausted"), "{message}");
+}
+
+#[test]
+fn data_initialization_has_a_portable_exact_fuel_count() {
+    let mut host = WasmHost::default();
+    load(
+        &mut host,
+        "data",
+        include_str!("../tests/fixtures/data-init.wat"),
+    )
+    .unwrap();
+    for _ in 0..2 {
+        let run = host.run("data", "members", &|| false, |_, _| Ok(()));
+        assert_eq!(run.result, Ok(()));
+        // Wasmtime 52 charges the 16 data bytes plus two units of initialization.
+        assert_eq!(run.fuel, 18);
+    }
+}
+
+#[test]
+fn expanded_instantiations_are_bounded_before_compilation() {
+    let mut host = WasmHost::default();
+    // A small group is inexpensive individually. Count its expansion each time
+    // it is instantiated, including the component it aliases from its parent.
+    let fixture = |groups| {
+        format!(
+            "(component (component $leaf) (component $group {} ) {})",
+            "(instance (instantiate $leaf))".repeat(11),
+            "(instance (instantiate $group))".repeat(groups)
+        )
+    };
+    let message = load(&mut host, "over-limit", &fixture(12))
+        .unwrap_err()
+        .to_string();
+    assert!(message.contains("expanded instance count"), "{message}");
+    assert!(
+        host.engine.is_none(),
+        "refuse before creating the compilation engine"
+    );
+    load(&mut host, "within-limit", &fixture(4)).unwrap();
+    assert!(
+        host.run("within-limit", "members", &|| false, |_, _| Ok(()))
+            .result
+            .is_ok()
+    );
+}
+
+fn assert_entity_limit(name: &str, fixture: impl Fn(usize) -> String) {
+    let mut host = WasmHost::default();
+    let limit = crate::limits::ENTITIES;
+    load(&mut host, "within", &fixture(limit)).unwrap();
+    assert!(
+        host.run("within", "members", &|| false, |_, _| Ok(()))
+            .result
+            .is_ok()
+    );
+    load(&mut host, name, &fixture(limit + 1)).unwrap();
+    let result = host
+        .run(name, "members", &|| false, |_, _| Ok(()))
+        .result
+        .unwrap_err()
+        .to_string();
+    assert!(
+        result.contains(&format!("{name} count too high")),
+        "{result}"
+    );
+}
+
+#[test]
+fn core_instance_count_is_bounded() {
+    assert_entity_limit("instance", |count| {
+        format!(
+            "(component (core module $m) {})",
+            "(core instance (instantiate $m))".repeat(count)
+        )
+    });
+}
+
+#[test]
+fn memory_count_is_bounded() {
+    assert_entity_limit("memory", |count| {
+        format!(
+            "(component (core module $m {}) (core instance (instantiate $m)))",
+            "(memory 0)".repeat(count)
+        )
+    });
+}
+
+#[test]
+fn table_count_is_bounded() {
+    assert_entity_limit("table", |count| {
+        format!(
+            "(component (core module $m {}) (core instance (instantiate $m)))",
+            "(table 0 funcref)".repeat(count)
+        )
+    });
+}
+
+#[test]
+fn total_host_import_input_is_bounded() {
+    let mut host = WasmHost::default();
+    let fixture = include_str!("../tests/fixtures/large-import.wat");
+    // Each crossing is below its individual lift limit. The bounded sequence
+    // exceeds the aggregate allowance without a long-running guest loop.
+    let calls = "i32.const 0 i32.const 524288 i32.const 1100000 call $resolve ".repeat(17);
+    let wat = fixture.replace(
+        "i32.const 0 i32.const 1048577 i32.const 1100000 call $resolve",
+        &calls,
+    );
+    load(&mut host, "aggregate", &wat).unwrap();
+    let result = host
+        .run("aggregate", "members", &|| false, |_, _| Ok(()))
+        .result
+        .unwrap_err()
+        .to_string();
+    assert!(
+        result.contains("host import input budget exceeded"),
+        "{result}"
+    );
+}
+
+#[test]
+fn admitted_component_values_travel_through_arguments_and_aliases() {
+    let mut host = WasmHost::default();
+    let wat = "(component
+        (component $leaf)
+        (instance $bundle (export \"leaf\" (component $leaf)))
+        (alias export $bundle \"leaf\" (component $aliased))
+        (component $runner
+          (type $c (component))
+          (import \"leaf\" (component $external (type $c)))
+          (instance (instantiate $external)))
+        (instance (instantiate $runner (with \"leaf\" (component $aliased)))))";
+    load(&mut host, "composition", wat).unwrap();
+    assert!(
+        host.run("composition", "members", &|| false, |_, _| Ok(()))
+            .result
+            .is_ok()
+    );
+}
+
+#[test]
+fn repeated_component_input_is_bounded_before_compilation() {
+    let mut host = WasmHost::default();
+    let fixture = format!(
+        "(component (component $unit (core module (data \"{}\"))) {})",
+        "x".repeat(SOURCE_BYTES / 4),
+        "(instance (instantiate $unit))".repeat(32)
+    );
+    let result = load(&mut host, "large-expansion", &fixture)
+        .unwrap_err()
+        .to_string();
+    assert!(result.contains("expanded component input"), "{result}");
+    assert!(host.engine.is_none());
+}

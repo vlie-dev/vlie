@@ -2,7 +2,7 @@
 id: SPC-0770
 artifact: spec
 status: live
-revised: 2026-12-25
+revised: 2026-12-26
 states:
   [
     REQ-3300,
@@ -134,8 +134,8 @@ Configuration loading follows a strict two-layer split (`REQ-3310`):
   `min_severity` into a `DiagnosticsConfig` Salsa input.
 - `apply_extensions` merges bundled and trusted `.vlie/extensions/`
   plugins with `[extensions].enable` and `[extensions].disable` into an
-  installed Starlark host and structural `ActiveExtensions` input
-  (`REQ-1446`, `REQ-1457`).
+  installed composite extension host and structural `ActiveExtensions`
+  input (`REQ-1446`, `REQ-1457`).
 
 `vlie-project` stays Salsa-free and independent of the root `vlie`
 binary crate so `.vlie.toml` parsing remains unit-testable in isolation

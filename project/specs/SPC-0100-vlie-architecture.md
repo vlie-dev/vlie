@@ -2,7 +2,7 @@
 id: SPC-0100
 artifact: spec
 status: live
-revised: 2026-12-25
+revised: 2026-12-26
 states:
   [
     REQ-9460,
@@ -46,7 +46,7 @@ states:
 | Dimension            | Current state                                                                                                                                                                                           |
 | -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Implementation state | **Implemented** — core analysis engine, LMDB persistent store, document-IR formatter, service layer, CLI (`check`, `fmt`, `sync`, `doctor`, `lsp`, `version`), LSP 3.18.0 server, and MCP stdio adapter |
-| Owning crates        | Workspace root `vlie` (`src/`) and 31 member crates: `crates/vlied` and the `crates/vlie-*` crates                                                                                                      |
+| Owning crates        | Workspace root `vlie` (`src/`) and 32 member crates: `crates/vlied` and the `crates/vlie-*` crates                                                                                                      |
 
 ## Scope
 
@@ -171,6 +171,7 @@ graph TD
  PRJ["Project model & sync: vlie-project"]
  STR["LMDB store: vlie-store"]
  STA["Starlark engine: vlie-starlark"]
+ WASM["WebAssembly engine: vlie-wasm"]
  EXT["Extension data model and host contract: vlie-ext-abi"]
  CMN["Common: vlie-common"]
 
@@ -211,6 +212,8 @@ graph TD
  WSP --> VFS
  WSP --> STB
  WSP --> STA
+ WSP --> WASM
+ WSP --> EXT
  WSP --> SAL
  ANA --> CFG
  ANA --> STR
@@ -226,6 +229,7 @@ graph TD
  DEF --> EXT
  DEF --> PRJ
  STA --> EXT
+ WASM --> EXT
  PAR --> SAL
  TYP --> SAL
  STB --> SAL
@@ -251,7 +255,7 @@ Key structural properties of the workspace graph:
   adapter.
 - `vlie-ext-abi` has no workspace crate dependencies, and its dependency
   tree holds no `starlark`, `salsa`, or `rowan`. `vlie-starlark` depends
-  on `vlie-ext-abi` alone among workspace crates.
+  on `vlie-ext-abi` alone among workspace crates, as does `vlie-wasm`.
 - `vlie-formatter` depends only on `vlie-parser` and `vlie-common`
   (never `vlie-salsa`) and runs per-file formatting outside Salsa
   (`SPC-0110`, `SPC-0340`).
@@ -265,10 +269,10 @@ Key structural properties of the workspace graph:
 - `vlie-def` and `vlie-salsa` depend on `vlie-ext-abi` for the extension
   host contract and structural identities. `vlie-service` uses the
   structural descriptors and qualified-name candidates for usage index
-  invalidation (`SPC-0270`). The production Starlark runtime is linked
-  through `vlie-workspace`, which installs the host on the database; the
-  dependency trees of `vlie-def` and `vlie-infer` contain neither
-  Starlark nor Wasmtime.
+  invalidation (`SPC-0270`). The Starlark and Wasmtime runtimes are
+  linked through `vlie-workspace`, which installs their composite host
+  on the database. The dependency trees of `vlie-def` and `vlie-infer`
+  contain neither Starlark nor Wasmtime.
 - `vlie-def` depends on `vlie-project` for workspace store identity
   (`SPC-0175`).
 
@@ -284,7 +288,7 @@ Per-file query stage spans and completion events use the shared debug
 target `vlie_analysis::stage` (`SPC-0830`), with the driver carrying
 tracing context to its workers (`SPC-0130`).
 
-The workspace comprises the root `vlie` crate plus 31 member crates
+The workspace comprises the root `vlie` crate plus 32 member crates
 declared in `Cargo.toml`. A plain `cargo build` builds `vlie` and
 `vlied` together (`default-members`):
 
@@ -298,6 +302,7 @@ declared in `Cargo.toml`. A plain `cargo build` builds `vlie` and
 | `vlie-store`     | Workspace and shared library LMDB environments (`heed`), each with ten versioned tables of checksummed values (`rkyv` archives, and raw little-endian integers in `body_cost`) and a metadata table (`SPC-0175`)                                                                                                                        |
 | `vlie-ext-abi`   | Versioned extension data model and host contract: declaration view, member outputs, facts, plugin output and failure, `FilePrecondition`, `ExtensionHost`, `ActiveExtensions`, `API_VERSION` with its compatibility rule, and `SCRIPT_API_VERSION` (`SPC-0330`), checked against `wit/vlie-ext.wit` (`SPC-0333`); depends on no runtime |
 | `vlie-starlark`  | `StarlarkHost` implementation of `ExtensionHost`, sandboxed Starlark runtime, deterministic tick/heap budget (`SPC-0330`), extension manifests, script argument declarations, and conversion between Starlark values and `vlie-ext-abi` types; depends on neither Salsa nor `vlie-def`                                                  |
+| `vlie-wasm`      | Wasmtime component admission, reviewed WIT imports, deterministic per-call stores and cancellation trampoline (SPC-0333), with a dependency on `vlie-ext-abi` alone among workspace crates                                                                                                                                              |
 | `vlie-salsa`     | `VlieDatabase`, `Db` trait, installed `ExtensionHost`, structural `ActiveExtensions` input, Salsa inputs (`Handles`, `SourceFile`, `Workspace`, `DiagnosticsConfig`, `CompilerOptions`, etc.), interned IDs, `Cancellation` for every handle of one task, `AvailabilityLevel`, `TestDb`                                                 |
 | `vlie-vfs`       | Canonical file interning, editor overlays, encoding decode, native watcher, background scanner, and dual-channel `ChangePipeline`                                                                                                                                                                                                       |
 | `vlie-project`   | Convention detection, Gradle and Maven `vlie sync` (`.vlie/project.json`), `.vlie.toml` configuration loading, and cache/JDK resolvers; workspace trust and sync freshness.                                                                                                                                                             |
@@ -543,7 +548,7 @@ local benchmarks measure performance on other workspaces (`SPC-0830`).
 
 ### Workspace lints and Rust hygiene
 
-Every workspace crate (the root `vlie` package and all 31 member crates
+Every workspace crate (the root `vlie` package and all 32 member crates
 under `crates/`) inherits `[lints] workspace = true` from root
 `Cargo.toml`, with `[workspace.lints.clippy]` and root `clippy.toml`
 enforcing Vlie's Rust hygiene rules at compile time (`REQ-6213`,

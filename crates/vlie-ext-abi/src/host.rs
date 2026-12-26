@@ -13,7 +13,8 @@ use crate::{ClassDecl, LocalKind, PluginOutput};
 pub struct ExtensionInfo {
     /// Manifest id, unique within a host.
     pub id: SmolStr,
-    /// Hash of the manifest and executable content.
+    /// Hash of the executable content and any manifest text the runtime hashes.
+    /// A WebAssembly pack uses the pinned SHA-256 digest of its binary.
     pub content_hash: [u8; 32],
     /// Qualified names the extension may reference, sorted and deduplicated.
     /// The declaration dependency graph treats their type prefixes as implicit dependencies.
