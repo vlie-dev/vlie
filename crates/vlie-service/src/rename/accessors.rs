@@ -27,10 +27,10 @@ pub(super) fn field_accessors<'db>(
     }
     let tree = vlie_def::queries::item_tree(db, source);
     let fqn = field.owner.fqn(db);
-    let Some(loc) = vlie_def::locate_class_path(&tree, &fqn.class_path) else {
+    let Some(loc) = vlie_def::locate_class_path(tree, &fqn.class_path) else {
         return Vec::new();
     };
-    let Some(class) = vlie_def::navigate_class_item(&tree, &loc) else {
+    let Some(class) = vlie_def::navigate_class_item(tree, &loc) else {
         return Vec::new();
     };
     accessors_in_members(db, field, &class.members, new_name, |index| {
