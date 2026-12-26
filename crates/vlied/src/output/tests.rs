@@ -298,12 +298,14 @@ fn sarif_schema_keys_are_pinned() {
             "level",
             "locations",
             "message",
+            "partialFingerprints",
             "properties",
             "relatedLocations",
-            "resultId",
             "ruleId",
         ]
     );
+    assert_eq!(sorted_keys(&result["partialFingerprints"]), ["vlie/v1"]);
+    assert_eq!(sorted_keys(&result["properties"]), ["tags"]);
     assert_eq!(sorted_keys(&result["locations"][0]), ["physicalLocation"]);
     assert_eq!(
         sorted_keys(&result["locations"][0]["physicalLocation"]),
@@ -395,11 +397,25 @@ fn sarif_rule_entry_for_j14006_reports_record_instance_field_name() {
     assert_eq!(rules[0]["shortDescription"]["text"], "RecordInstanceField");
 }
 
-/// REQ-3216: SARIF `resultId` is computed with xxHash3 over canonical
+/// REQ-3228, REQ-9996: a compilation-level SARIF result names its module, and
+/// no result carries the non-standard `resultId`.
+#[test]
+fn sarif_compilation_result_names_its_module() {
+    let d = compilation_diag("pom.xml", ":app", DiagnosticKind::WarningsWithWerror);
+    let sarif: serde_json::Value =
+        serde_json::from_str(&format_sarif(std::slice::from_ref(&d), "0.0.1-test"))
+            .expect("valid SARIF");
+    let result = &sarif["runs"][0]["results"][0];
+    assert_eq!(result["properties"]["module"], ":app");
+    assert!(result.get("resultId").is_none(), "{result}");
+    assert!(result["partialFingerprints"]["vlie/v1"].is_string());
+}
+
+/// REQ-3216: the SARIF `partialFingerprints["vlie/v1"]` value is computed with xxHash3 over canonical
 /// `/`-normalized path bytes, little-endian bounds, and code bytes so it stays
 /// identical across Rust releases and operating systems.
 #[test]
-fn sarif_result_id_is_version_and_os_stable() {
+fn sarif_fingerprint_is_version_and_os_stable() {
     let d_unix = diag(
         "src/Foo.java",
         "class Foo {\n  bad\n}\n",
@@ -423,7 +439,7 @@ fn sarif_result_id_is_version_and_os_stable() {
         std::slice::from_ref(&d_unix),
         "0.0.1-test",
     ))
-    .unwrap()["runs"][0]["results"][0]["resultId"]
+    .unwrap()["runs"][0]["results"][0]["partialFingerprints"]["vlie/v1"]
         .as_str()
         .unwrap()
         .to_owned();
@@ -431,7 +447,7 @@ fn sarif_result_id_is_version_and_os_stable() {
         std::slice::from_ref(&d_windows),
         "0.0.1-test",
     ))
-    .unwrap()["runs"][0]["results"][0]["resultId"]
+    .unwrap()["runs"][0]["results"][0]["partialFingerprints"]["vlie/v1"]
         .as_str()
         .unwrap()
         .to_owned();
@@ -439,7 +455,7 @@ fn sarif_result_id_is_version_and_os_stable() {
         std::slice::from_ref(&d_other),
         "0.0.1-test",
     ))
-    .unwrap()["runs"][0]["results"][0]["resultId"]
+    .unwrap()["runs"][0]["results"][0]["partialFingerprints"]["vlie/v1"]
         .as_str()
         .unwrap()
         .to_owned();
@@ -453,7 +469,7 @@ fn sarif_result_id_is_version_and_os_stable() {
     );
     assert_eq!(
         id_unix, id_windows,
-        "Windows and Unix paths must hash to the same resultId"
+        "Windows and Unix paths must hash to the same fingerprint"
     );
     assert_ne!(id_unix, id_other);
 

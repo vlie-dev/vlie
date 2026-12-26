@@ -481,7 +481,7 @@ pub fn path_to_json_string(path: &Path) -> String {
 /// over length-framed `/` normalized path bytes, little-endian 0-indexed
 /// line/UTF-16-column bounds, and length-framed diagnostic code bytes,
 /// formatted as 16 lowercase hex digits.
-fn sarif_result_id(d: &Located<'_>) -> String {
+fn sarif_fingerprint(d: &Located<'_>) -> String {
     let mut hasher = xxhash_rust::xxh3::Xxh3::new();
     let path = path_to_json_string(&d.path);
     hasher.update(&(path.len() as u64).to_le_bytes());
@@ -524,12 +524,16 @@ pub fn format_sarif(diagnostics: &[FileDiagnostic], tool_version: &str) -> Strin
     let results_json: Vec<serde_json::Value> = located
         .iter()
         .map(|d| {
+            let mut properties = serde_json::json!({ "tags": d.tags });
+            if let Some(module) = &d.module {
+                properties["module"] = serde_json::json!(module);
+            }
             serde_json::json!({
                 "ruleId": d.code,
-                "resultId": sarif_result_id(d),
+                "partialFingerprints": { "vlie/v1": sarif_fingerprint(d) },
                 "level": severity_sarif_level(d.severity),
                 "message": { "text": d.message },
-                "properties": { "tags": d.tags },
+                "properties": properties,
                 "relatedLocations": d.related.iter().enumerate().map(|(id, r)| serde_json::json!({
                     "id": id,
                     "message": { "text": r.message },

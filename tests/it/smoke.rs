@@ -870,7 +870,15 @@ fn check_format_sarif_emits_a_valid_sarif_log() {
     let value: serde_json::Value =
         serde_json::from_slice(&output.stdout).expect("stdout must be a single valid JSON doc");
     assert_eq!(value["version"], "2.1.0");
-    assert!(!value["runs"][0]["results"].as_array().unwrap().is_empty());
+    let results = value["runs"][0]["results"].as_array().unwrap();
+    assert!(!results.is_empty());
+    for result in results {
+        assert!(result.get("resultId").is_none(), "{result}");
+        let fingerprint = result["partialFingerprints"]["vlie/v1"]
+            .as_str()
+            .expect("every result carries a fingerprint");
+        assert_eq!(fingerprint.len(), 16, "{fingerprint}");
+    }
 }
 
 /// REQ-3230, issue #532: `--format agent` is a valid value, and the format
