@@ -149,6 +149,55 @@ impl Declared<'_> {
         matches!(self.item, DeclaredItem::Type(_) | DeclaredItem::Alias(_))
     }
 
+    /// Whether this declaration is a type alias.
+    pub(crate) fn is_alias(&self) -> bool {
+        matches!(self.item, DeclaredItem::Alias(_))
+    }
+
+    /// The declared type(s) of a workspace member or record component, for
+    /// widening from a changed type header to members typed with it.
+    pub(crate) fn declared_types(&self) -> Vec<&TypeRef> {
+        match self.item {
+            DeclaredItem::Function(function) => function.return_type.iter().collect(),
+            DeclaredItem::Property(property) => property
+                .type_ref
+                .iter()
+                .chain(
+                    property
+                        .accessors
+                        .iter()
+                        .filter_map(|accessor| accessor.return_type.as_ref()),
+                )
+                .chain(
+                    property
+                        .explicit_field
+                        .iter()
+                        .filter_map(|field| field.type_ref.as_ref()),
+                )
+                .collect(),
+            DeclaredItem::Field(field) => vec![&field.type_ref],
+            DeclaredItem::Type(class) => class
+                .record_components
+                .iter()
+                .map(|component| &component.type_ref)
+                .collect(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// The type parameters in scope for [`Self::declared_types`].
+    pub(crate) fn type_params(&self) -> Vec<&vlie_def::TypeParam> {
+        let mut params: Vec<&vlie_def::TypeParam> = match self.item {
+            DeclaredItem::Function(function) => function.type_params.iter().collect(),
+            DeclaredItem::Property(property) => property.type_params.iter().collect(),
+            DeclaredItem::Type(class) => return class.type_params.iter().collect(),
+            DeclaredItem::Field(_) => Vec::new(),
+            _ => return Vec::new(),
+        };
+        params.extend(self.owner.iter().flat_map(|class| class.type_params.iter()));
+        params
+    }
+
     /// The supertypes a class names, or the type a type alias names. These
     /// remain available when semantic resolution cannot find the base.
     pub(crate) fn supertype_refs(&self) -> Vec<&TypeRef> {
@@ -367,6 +416,13 @@ fn generated_accessors(name: &str) -> impl Iterator<Item = SmolStr> {
         })
 }
 
+/// The per-declaration hashes of a file together with the header hash of each
+/// type or type alias, index for index with [`declared`].
+pub(crate) struct HashedDeclarations {
+    pub(crate) hashes: Arc<[(Name, DeclarationHash)]>,
+    pub(crate) headers: Vec<Option<DeclarationHash>>,
+}
+
 /// The hash of each declaration of `tree`, the item tree of the diet or full
 /// tree under `root`, index for index with [`declared`], and last the one of
 /// [`FILE_SCOPE`].
@@ -375,6 +431,16 @@ pub(crate) fn hash_each(
     tree: &ItemTree,
     language: Language,
 ) -> Arc<[(Name, DeclarationHash)]> {
+    hash_each_with_headers(root, tree, language).hashes
+}
+
+/// Like [`hash_each`], and alongside it the header hash of each type or type
+/// alias in [`declared`] (`None` for non-types), index for index.
+pub(crate) fn hash_each_with_headers(
+    root: &SyntaxNode,
+    tree: &ItemTree,
+    language: Language,
+) -> HashedDeclarations {
     let declared = declared(tree);
     let nodes = DeclarationNodeTable::new(root, language);
     // The variables of one Java field declaration share its node.
@@ -393,16 +459,22 @@ pub(crate) fn hash_each(
         rest: Xxh3::new(),
         after_deprecated: false,
         hashes: vec![DeclarationHash(0); declared.len()],
+        headers: vec![None; declared.len()],
     };
     walk_declarations(root, |_| false, |part| hashing.add(&part));
     let rest = DeclarationHash(hashing.rest.digest());
     let hashes = hashing.hashes;
-    declared
+    let headers = hashing.headers;
+    let each = declared
         .into_iter()
         .zip(hashes)
         .map(|(declaration, hash)| (declaration.name, hash))
         .chain([(Name::new(FILE_SCOPE), rest)])
-        .collect()
+        .collect();
+    HashedDeclarations {
+        hashes: each,
+        headers,
+    }
 }
 
 /// The hash of what decides the meaning of every declaration of a file: its
@@ -509,6 +581,7 @@ struct Hashing<'t> {
     /// before the next declaration.
     after_deprecated: bool,
     hashes: Vec<DeclarationHash>,
+    headers: Vec<Option<DeclarationHash>>,
 }
 
 impl Hashing<'_> {
@@ -555,7 +628,13 @@ impl Hashing<'_> {
             .iter()
             .any(|&index| matches!(self.declared[index].item, DeclaredItem::Type(_)));
         let context = if is_type {
-            self.header(node, hash.clone())
+            let header = self.header(node, hash.clone());
+            for &index in &declares {
+                if matches!(self.declared[index].item, DeclaredItem::Type(_)) {
+                    self.headers[index] = Some(DeclarationHash(header));
+                }
+            }
+            header
         } else {
             around
         };
@@ -574,6 +653,9 @@ impl Hashing<'_> {
             let hash = DeclarationHash(open.hash.digest());
             for index in open.declares {
                 self.hashes[index] = hash;
+                if matches!(self.declared[index].item, DeclaredItem::Alias(_)) {
+                    self.headers[index] = Some(hash);
+                }
             }
         }
     }

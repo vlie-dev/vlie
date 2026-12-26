@@ -349,3 +349,158 @@ fn widening_terminates_on_cycles() {
         ["p/First.kt", "p/Second.kt", "p/User.kt"]
     );
 }
+
+/// REQ-0734: sealed-sibling widening follows import aliases, type aliases,
+/// and nested sealed supertypes, and handles Java sealed interfaces.
+#[test]
+fn widening_follows_sealed_siblings_through_aliases_and_nested_sealed() {
+    // Type alias + import alias to a sealed interface.
+    let files = [
+        ("p/S.kt", "package p\nsealed interface S"),
+        ("p/Alias.kt", "package p\ntypealias BaseS = S"),
+        ("p/A.kt", "package p\nclass A : S"),
+        (
+            "p/Use.kt",
+            "package p\nfun f(x: X) = when (x.s()) { is A -> 1 }",
+        ),
+        OTHER,
+    ];
+    let (paths, reason) = search(
+        &[(
+            "q/C.kt",
+            None,
+            Some("package q\nimport p.BaseS as LocalS\nclass C : LocalS"),
+        )],
+        &files,
+    );
+    assert_eq!(reason, None);
+    assert_eq!(paths, ["p/A.kt", "p/Use.kt"]);
+
+    // Nested sealed supertype: adding a subtype of sealed M reaches siblings of S.
+    let files = [
+        ("p/S.kt", "package p\nsealed interface S"),
+        ("p/M.kt", "package p\nsealed interface M : S"),
+        ("p/B.kt", "package p\nclass B : S"),
+        (
+            "p/Use.kt",
+            "package p\nfun f(x: X) = when (x.s()) { is B -> 1 }",
+        ),
+        OTHER,
+    ];
+    let (paths, reason) = search(&[("p/C.kt", None, Some("package p\nclass C : M"))], &files);
+    assert_eq!(reason, None);
+    assert_eq!(paths, ["p/M.kt", "p/B.kt", "p/Use.kt"]);
+
+    // Java sealed interface with subtypes in separate files.
+    let files = [
+        ("p/S.java", "package p; sealed interface S permits A, B {}"),
+        ("p/A.java", "package p; final class A implements S {}"),
+        ("p/B.java", "package p; final class B implements S {}"),
+        (
+            "p/Use.java",
+            "package p; class Use { int f(X x) { return switch (x.s()) { case A a -> 1; case B b -> 2; }; } }",
+        ),
+        OTHER,
+    ];
+    let (paths, reason) = search(
+        &[(
+            "p/C.java",
+            None,
+            Some("package p; final class C implements S {}"),
+        )],
+        &files,
+    );
+    assert_eq!(reason, None);
+    assert_eq!(paths, ["p/S.java", "p/A.java", "p/B.java", "p/Use.java"]);
+
+    // Cyclic sealed hierarchy terminates.
+    let files = [
+        ("p/S1.kt", "package p\nsealed interface S1 : S2"),
+        ("p/S2.kt", "package p\nsealed interface S2 : S1"),
+        OTHER,
+    ];
+    let (paths, reason) = search(&[("p/C.kt", None, Some("package p\nclass C : S1"))], &files);
+    assert_eq!(reason, None);
+    assert_eq!(paths, ["p/S1.kt", "p/S2.kt"]);
+}
+
+/// REQ-0734: a type header change widens through fields, generated getters,
+/// Java records, Kotlin properties, bounded generic return types, transitive
+/// subtypes, type aliases, and inferred Kotlin callers.
+#[test]
+fn widening_follows_member_declared_types_across_forms() {
+    let files = [
+        ("p/SubRows.java", "package p; class SubRows extends Rows {}"),
+        ("p/Alias.kt", "package p\ntypealias AliasRows = Rows"),
+        (
+            "p/Members.java",
+            "package p; class Members<T extends Rows> { \
+             Rows field; \
+             @Getter private Rows boxed; \
+             SubRows subRows() { return null; } \
+             T genericRows() { return null; } \
+             int unrelated() { return 0; } \
+             }",
+        ),
+        ("p/Rec.java", "package p; record Rec(Rows recRows) {}"),
+        (
+            "p/KtMembers.kt",
+            "package p\n\
+             class KtMembers { val ktRows: AliasRows = TODO() }\n\
+             fun makeRows(): Rows = Rows()\n\
+             val inferredRows = makeRows()",
+        ),
+        (
+            "p/FieldUser.java",
+            "package p; class FieldUser { void f(Members m) { X x = m.field; } }",
+        ),
+        (
+            "p/GetterUser.java",
+            "package p; class GetterUser { void f(Members m) { X x = m.getBoxed(); } }",
+        ),
+        (
+            "p/SubUser.java",
+            "package p; class SubUser { void f(Members m) { X x = m.subRows(); } }",
+        ),
+        (
+            "p/GenericUser.java",
+            "package p; class GenericUser { void f(Members m) { X x = m.genericRows(); } }",
+        ),
+        (
+            "p/UnrelatedUser.java",
+            "package p; class UnrelatedUser { void f(Members m) { int n = m.unrelated(); } }",
+        ),
+        (
+            "p/RecUser.java",
+            "package p; class RecUser { void f(Rec r) { X x = r.recRows(); } }",
+        ),
+        (
+            "p/KtPropUser.java",
+            "package p; class KtPropUser { void f(KtMembers k) { X x = k.getKtRows(); } }",
+        ),
+        ("p/InferredUser.kt", "package p\nfun read() = inferredRows"),
+        OTHER,
+    ];
+    assert_eq!(
+        edit(
+            "p/Rows.java",
+            "package p; class Rows implements X {}",
+            "package p; class Rows {}",
+            &files,
+        ),
+        [
+            "p/SubRows.java",
+            "p/Alias.kt",
+            "p/Members.java",
+            "p/Rec.java",
+            "p/KtMembers.kt",
+            "p/FieldUser.java",
+            "p/GetterUser.java",
+            "p/SubUser.java",
+            "p/GenericUser.java",
+            "p/RecUser.java",
+            "p/KtPropUser.java",
+            "p/InferredUser.kt",
+        ]
+    );
+}
