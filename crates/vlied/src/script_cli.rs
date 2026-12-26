@@ -39,6 +39,7 @@ pub(crate) struct Options<'a> {
     pub(crate) format: OutputFormat,
     pub(crate) evaluation: EvaluationOptions,
     pub(crate) transform: Option<&'a TransformOptions>,
+    pub(crate) editor: Option<&'a Arc<vlie_lsp::session::SessionEndpoint>>,
 }
 
 /// Runs the script `name` names, a packaged one or a file.
@@ -246,15 +247,71 @@ pub(crate) fn evaluate_workspace(
     ) {
         return report_sync_failure(&e);
     }
+    if base.is_none()
+        && options.config.is_none()
+        && script
+            .evaluation()
+            .is_some_and(|(mode, _)| mode == EvalMode::Commit)
+        && let Some(editor) = options.editor
+    {
+        let call = vlied::script::ScriptCall {
+            script,
+            arguments: Arguments::Text(args),
+            ticks: None,
+            attached: Attached::Nothing,
+            cancelled,
+        };
+        match vlied::run_script_with_editor(
+            editor,
+            root,
+            vlie_lsp::session::TextSource::Overlay,
+            call,
+            &mut warn,
+            &mut |_| {},
+        ) {
+            Ok(run) => {
+                report_overlay_sources(root, run.unsaved.iter().map(|path| path.as_path()));
+                return report_output(run.output, None, options);
+            }
+            Err(error) if error.can_fallback() => {}
+            Err(error) => return report_failure(crate::project_cli::format_error_chain(&error)),
+        }
+    }
+    let buffers = if script
+        .evaluation()
+        .is_some_and(|(mode, _)| mode == EvalMode::Commit)
+    {
+        options.editor.map_or_else(Vec::new, |editor| {
+            editor
+                .unsaved_buffers()
+                .into_iter()
+                .filter(|(path, _)| path.starts_with(vlie_vfs::Vfs::canonical_path(root)))
+                .collect()
+        })
+    } else {
+        Vec::new()
+    };
+    report_overlay_sources(root, buffers.iter().map(|(path, _)| path.as_path()));
     let workspace = match base {
         Some(reference) => {
             ScriptWorkspace::open_base(root, options.config, reference, cancelled, warn)
         }
-        None => ScriptWorkspace::open(root, options.config, &[], cancelled, warn),
+        None => ScriptWorkspace::open(root, options.config, &buffers, cancelled, warn),
     };
     let workspace = match workspace {
         Ok(workspace) => workspace,
         Err(e) => return report_failure(crate::project_cli::format_error_chain(&e)),
+    };
+    let workspace = match options.editor {
+        Some(editor)
+            if base.is_none()
+                && script
+                    .evaluation()
+                    .is_some_and(|(mode, _)| mode == EvalMode::Commit) =>
+        {
+            workspace.with_editor(Arc::clone(editor))
+        }
+        _ => workspace,
     };
     let mut rendered = None;
     let output = workspace.run_with_transaction(
@@ -350,6 +407,16 @@ fn writer_error(error: &WriteError) -> ScriptError {
         _ => message,
     };
     ScriptError::Raised(message)
+}
+
+/// Report the divergent files read from editor buffers.
+fn report_overlay_sources<'a>(root: &Path, paths: impl IntoIterator<Item = &'a Path>) {
+    let root = vlie_vfs::Vfs::canonical_path(root);
+    for path in paths {
+        if let Ok(relative) = path.strip_prefix(&root) {
+            report(format_args!("{}: text_source=overlay", relative.display()));
+        }
+    }
 }
 
 /// Writes a run's log and result, and returns the exit status.

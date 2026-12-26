@@ -275,7 +275,8 @@ Key structural properties of the workspace graph:
   `vlie-workspace` (SPC-0350). `vlied` runs it on the database a script
   owns, on a retained session, and in the write turn that `vlie-lsp`
   lends (SPC-0260). It converts the admitted physical transaction of
-  `vlie run` into a diff or the atomic writer's owned input. The writer
+  `vlie run` into a diff or the atomic writer's owned input and owns
+  split editor/disk commit coordination (SPC-0350). The disk writer
   lives in `vlie-workspace`. `vlie-mcp` has no direct analysis
   dependency; `vlied` connects the two.
 - `vlie-def` and `vlie-salsa` depend on `vlie-ext-abi` for the extension

@@ -23,6 +23,8 @@ states:
     REQ-0773,
     REQ-0775,
     REQ-0792,
+    REQ-0650,
+    REQ-6221,
     REQ-6222,
     REQ-6223,
     REQ-8265,
@@ -587,11 +589,13 @@ editor inputs before the next turn. A check that needs a build
 invocation, a watch, a CST dump, a process-wide instrumentation run, and
 commands requiring a separate process use worker processes. Matching
 `run` and `eval` calls first explore the script on the interactive lane.
-A script that needs a semantic workspace acquires a batch permit and
-loads its own workspace before evaluation. The host consumes a
-transform's validated physical transaction within that workspace's write
-turn, publishing the diff or applying the edits with the shared atomic
-writer as `vlie run` requests (`SPC-0750`, `SPC-0350`). A relative diff
+A script that needs a semantic workspace acquires a batch permit. A
+`commit` uses a compatible attached editor workspace when available,
+otherwise it loads its own workspace with the attached buffers. Other
+modes load their own workspace. The host consumes a returned transform's
+validated physical transaction within that workspace's write turn,
+publishing the diff or applying the edits with the shared atomic writer
+as `vlie run` requests (`SPC-0750`, `SPC-0350`). A relative diff
 destination belongs to the caller's directory. Scripts that need
 automatic external build synchronization use the worker process path. A
 launch mismatch also uses a worker with the client's engine,
@@ -722,7 +726,19 @@ watcher state, and usage collector. Each connection owns its document
 versions and buffers. When several editors hold a file, the latest
 changed divergent buffer is selected, preferring divergent text over
 text matching disk. Closing one connection releases its buffers and
-retains the remaining editors' buffers.
+retains the remaining editors' buffers. The actor publishes the open
+buffer versions, texts, protocol coordinates, and owning connection's
+client alongside a finite command snapshot. Those owned records let a
+commit send requests outside the workspace turn, so the editor can
+publish `didChange` while the command awaits an answer. Daemon-hosted
+`run`, `eval`, and `vlie_eval` commits send one versioned
+`workspace/applyEdit` to each affected version-capable attached
+connection after preflighting the disk part. The atomic disk writer
+writes remaining files after the editor requests succeed. A rejection or
+bounded timeout names the session and prevents disk writes. A later
+writer failure reverses accepted editor edits using the versions
+published after application. The complete split-commit and refusal
+contract is in SPC-0350.
 
 A writer on disk asks which of its files hold unsaved editor changes
 with the `UnsavedOverlays` control request (`REQ-0650`, `SPC-0350`). The

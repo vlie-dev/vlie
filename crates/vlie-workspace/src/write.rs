@@ -32,6 +32,7 @@ use vlie_vfs::SourceEncoding;
 
 pub use git::{GitDirtyStatus, git_dirty_files, git_dirty_files_with_trust_dir};
 pub use manifest::TRANSACTIONS_DIR;
+pub use preflight::check_dirty_paths;
 
 use apply::{ApplyState, execute_write, rollback, stage_backups_and_manifest};
 use manifest::{acquire_lock, generate_run_id, init_run_dir, list_runs, run_dir};
@@ -155,6 +156,20 @@ pub struct WriteBatch {
 }
 
 impl WriteBatch {
+    /// Every file the transaction touches, including both endpoints of a move.
+    pub fn touched_paths(&self) -> impl Iterator<Item = &Path> {
+        self.replacements
+            .iter()
+            .map(|r| r.path.as_path())
+            .chain(self.creates.iter().map(|c| c.path.as_path()))
+            .chain(self.deletes.iter().map(|d| d.path.as_path()))
+            .chain(
+                self.moves
+                    .iter()
+                    .flat_map(|m| [m.from.as_path(), m.to.as_path()]),
+            )
+    }
+
     /// Whether the batch makes no filesystem changes.
     pub fn is_empty(&self) -> bool {
         self.replacements.is_empty()
@@ -434,6 +449,27 @@ impl FaultHook for StopBeforeCleanup {
     fn before_cleanup_run_dir(&mut self, _run_dir: &Path) -> io::Result<()> {
         Err(io::Error::other("injected stop before run cleanup"))
     }
+}
+
+/// Check the disk part of a prospective transaction without modifying source
+/// files. The eventual writer repeats these checks under its exclusive lock.
+/// # Errors
+/// Returns the filesystem and Git preflight refusals of [`write_batch`].
+/// The caller checks unsaved buffers using its own editor coordination.
+pub fn preflight_batch(
+    workspace_root: &Path,
+    batch: &WriteBatch,
+    options: &WriteOptions,
+) -> Result<(), WriteError> {
+    if batch.is_empty() {
+        return Ok(());
+    }
+    let _lock = acquire_lock(workspace_root).map_err(|source| WriteError::Io {
+        path: workspace_root.join(TRANSACTIONS_DIR),
+        source,
+    })?;
+    check_unfinished_runs(workspace_root)?;
+    preflight_checks(workspace_root, batch, options).map(drop)
 }
 
 /// Apply `batch` to disk atomically under `workspace_root`.

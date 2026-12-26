@@ -17,6 +17,8 @@ use vlie_workspace::write::{
 };
 use vlied::editor_session::unsaved_buffers;
 
+mod transactions;
+
 const SAVED: &str = "class A {}\n";
 const EDITED: &str = "class A { int unsaved; }\n";
 const WRITTEN: &str = "class A { int written; }\n";
@@ -48,10 +50,15 @@ fn replacement(path: &Path) -> WriteBatch {
 
 /// Open `path` with `text`, and wait until the server has taken it.
 fn open(editor: &mut LspClient, path: &Path, text: &str) {
+    let language = if path.extension().is_some_and(|extension| extension == "kt") {
+        "kotlin"
+    } else {
+        "java"
+    };
     editor.send(&json!({
         "jsonrpc": "2.0", "method": "textDocument/didOpen",
         "params": {"textDocument": {
-            "uri": file_uri(path), "languageId": "java", "version": 1, "text": text
+            "uri": file_uri(path), "languageId": language, "version": 1, "text": text
         }}
     }));
     // A request behind the notification is answered after it was handled.

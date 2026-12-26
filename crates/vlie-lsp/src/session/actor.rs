@@ -9,8 +9,10 @@ use std::io;
 use std::ops::ControlFlow;
 use std::panic::{AssertUnwindSafe, resume_unwind};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
 use std::task::{Context, Poll};
+use std::time::Duration;
 
 use async_lsp::{AnyEvent, AnyNotification, AnyRequest, ErrorCode, LspService, ResponseError};
 use parking_lot::Mutex;
@@ -33,6 +35,7 @@ struct BufferSnapshot {
     texts: Vec<(u64, PathBuf, Arc<str>)>,
     /// How to name each attached connection to a user.
     sessions: FxHashMap<u64, String>,
+    open: Vec<super::OpenBuffer>,
 }
 
 impl BufferSnapshot {
@@ -54,6 +57,7 @@ pub struct WorkspaceActor {
     scheduler: Option<Scheduler>,
     sharing: Option<WorkspaceSharing>,
     buffers: Arc<Mutex<Option<BufferSnapshot>>>,
+    commits: Mutex<()>,
 }
 
 impl WorkspaceActor {
@@ -131,6 +135,7 @@ impl WorkspaceActor {
             scheduler: Scheduler::current().map(|(scheduler, _)| scheduler),
             sharing,
             buffers: Arc::default(),
+            commits: Mutex::default(),
         }))
     }
 
@@ -170,6 +175,25 @@ impl WorkspaceActor {
                     .unwrap_or_else(|| "a language server session".to_owned()),
             })
             .collect()
+    }
+
+    /// The latest published connection-owned buffer versions and text.
+    pub fn open_buffers(&self) -> Vec<super::OpenBuffer> {
+        self.buffers
+            .lock()
+            .as_ref()
+            .map_or_else(Vec::new, |snapshot| snapshot.open.clone())
+    }
+
+    /// Serialize split commits without occupying the workspace writer turn.
+    /// A caller cancelled before admission receives no guard.
+    pub fn admit_commit(&self, cancelled: &AtomicBool) -> Option<parking_lot::MutexGuard<'_, ()>> {
+        while !cancelled.load(Ordering::Acquire) {
+            if let Some(guard) = self.commits.try_lock_for(Duration::from_millis(10)) {
+                return (!cancelled.load(Ordering::Acquire)).then_some(guard);
+            }
+        }
+        None
     }
 
     fn turn<R: Send + 'static>(
@@ -236,6 +260,7 @@ impl WorkspaceActor {
                         reader: workspace.vfs.disk_reader(),
                         texts: workspace.overlays.snapshot(),
                         sessions: workspace.session_names(),
+                        open: workspace.commit_buffers(),
                     });
                 }
                 drop(sender.send(result));
@@ -335,5 +360,23 @@ impl Drop for SessionRouter {
                 router.state_mut().disconnect_connection();
             });
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn commit_admission_serializes_and_honors_cancellation() {
+        let actor = WorkspaceActor::new().unwrap();
+        let cancelled = AtomicBool::new(false);
+        let admitted = actor.admit_commit(&cancelled).unwrap();
+        assert!(actor.commits.try_lock().is_none());
+        cancelled.store(true, Ordering::Release);
+        assert!(actor.admit_commit(&cancelled).is_none());
+        drop(admitted);
+        cancelled.store(false, Ordering::Release);
+        assert!(actor.admit_commit(&cancelled).is_some());
     }
 }

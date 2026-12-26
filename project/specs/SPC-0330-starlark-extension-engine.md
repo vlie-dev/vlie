@@ -104,8 +104,9 @@ manifest validation, and live configuration watching operate across
 API `0.1.0`) run from `vlie run`, `vlie eval`, and MCP's `vlie_eval`.
 The transform host returns a validated transaction when a script returns
 its edit set. A `vlie_eval` run reads the unsaved buffers of an attached
-editor in place of the saved files (`SPC-0750`), while `run` and `eval`
-read the saved files.
+editor in place of the saved files (`SPC-0750`). Daemon-hosted `run` and
+`eval` commits also read attached editor buffers; other CLI evaluation
+modes read saved files.
 
 ## Scope
 
@@ -636,8 +637,10 @@ sets use the semantic gate described above. Origin admission and path
 confinement apply to both staging modes. The embedding host prepares an
 owned write batch and unified diff on that snapshot before releasing it.
 Only an explicit `commit` in a trusted workspace hands the batch to the
-atomic disk writer (SPC-0350), which refuses files with unsaved editor
-changes (REQ-0650). `dry_run` returns the diff without writing source
+host transaction writer (SPC-0350). The daemon routes attached open
+buffer replacements to version-capable attached editors and the rest to
+the atomic disk writer, which refuses unsupported or independent unsaved
+buffers (REQ-0650). `dry_run` returns the diff without writing source
 files. A conflict with the snapshot ends a staging evaluation; read-only
 queries retain their normal retry behavior.
 

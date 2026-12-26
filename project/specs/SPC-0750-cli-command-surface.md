@@ -911,9 +911,16 @@ stdout. A staging script's plain result includes the value, transaction
 status, and unified diff. JSON format returns the evaluation object
 specified below. What the script prints, warnings and errors go to
 stderr (`REQ-0790`). A commit requires workspace trust and, unless
-explicitly allowed, clean source files. A commit refuses unsaved editor
-changes even with `--allow-dirty` (REQ-0650). A Git ref overlay accepts
-read-only mode.
+explicitly allowed, clean source files. A daemon-hosted commit reads
+attached editor buffers and applies their text edits through versioned
+`workspace/applyEdit` before writing other files (SPC-0350, REQ-0650). A
+client without versioned edit support retains the disk writer's refusal
+of unsaved buffers; saved buffers use the ordinary disk path.
+Independent unsaved buffers also refuse the commit even with
+`--allow-dirty`. Commits report each divergent editor file under the
+root on stderr as `<path>: text_source=overlay`, including an
+independently loaded workspace using editor text (SPC-0760, REQ-0767).
+Dry runs read saved files. A Git ref overlay accepts read-only mode.
 
 For a returned transform edit set in its default `read-only` mode, `run`
 previews a unified diff per file relative to the workspace root where
@@ -1352,15 +1359,18 @@ relative to the workspace root). `stats.diff_bytes` counts the complete
 UTF-8 diff. The status is `read_only`, `dry_run`, `committed`,
 `conflict`, `rolled_back`, `refused`, or `restore_incomplete`. A failed
 transaction has `ok: false` and an error in the transaction object when
-space allows. An incomplete restoration preserves the writer's recovery
-copies. A cleanup failure after committing retains status `committed`
-and reports the recovery information. The byte limit shortens the diff
-on a UTF-8 boundary and sets `truncated`. An oversized value is omitted
-and reported as an error, with its size in `stats.result_bytes` and the
-byte limit in `stats.max_output_bytes` when space permits. A default
+space allows. An incomplete disk restoration preserves the writer's
+recovery copies. An incomplete editor restoration names the session. A
+cleanup failure after committing retains status `committed` and reports
+the recovery information. The byte limit shortens the diff on a UTF-8
+boundary and sets `truncated`. An oversized value is omitted and
+reported as an error, with its size in `stats.result_bytes` and the byte
+limit in `stats.max_output_bytes` when space permits. A default
 read-only call refuses every staging primitive. Dry runs and
-unsuccessful validation perform no source writes. Commits write only the
-validated, admitted batch through the atomic writer (REQ-6221, REQ-0747,
+unsuccessful validation perform no source writes. A commit applies the
+validated, admitted edits to version-capable attached editors through
+`workspace/applyEdit`; those files stay unsaved in their buffers. The
+atomic writer writes the remaining batch (SPC-0350, REQ-6221, REQ-0747,
 REQ-0754).
 
 `resources/list` yields `vlie://api`, plain text that holds what `api()`

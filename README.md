@@ -643,12 +643,16 @@ show the target and replacement used above. Both arguments are required.
 Inline and packaged evaluations can also stage edits on `tx`. The
 default read-only mode refuses `tx` calls. Preview them with
 `--mode dry-run`, or write them atomically with `--mode commit` in a
-trusted workspace. Commit refuses files with unsaved editor changes, and
-refuses uncommitted files unless `--allow-dirty` is explicit.
-`--verify parse_ok` (the default) checks syntax; `--verify none` keeps
-the structural checks. Use JSON format for the transaction status and
-bounded unified diff. The transform flags `--apply` and `--diff` are
-separate from staging modes.
+trusted workspace. When an editor is attached to the daemon, commit
+applies text edits to its open buffers through versioned
+`workspace/applyEdit` and writes the remaining files to disk. It refuses
+unsupported or independent unsaved buffers. Saved buffers of unsupported
+clients use the disk writer. CLI commits report divergent editor text on
+stderr as `text_source=overlay`. Commit refuses uncommitted files unless
+`--allow-dirty` is explicit. `--verify parse_ok` (the default) checks
+syntax; `--verify none` keeps the structural checks. Use JSON format for
+the transaction status and bounded unified diff. The transform flags
+`--apply` and `--diff` are separate from staging modes.
 
 ```sh
 vlie eval --mode dry-run --format json "tx.rename_symbol('p.Shape#area', 'surface')"
