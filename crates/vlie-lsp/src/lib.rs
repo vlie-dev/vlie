@@ -194,7 +194,7 @@ pub async fn serve_with(
     let scheduler = priority::scheduler(vlie_analysis::Jobs::pool(
         jobs.threads().min(vlie_analysis::Jobs::auto().threads()),
     ))?;
-    serve_scheduled(input, output, &scheduler, configure, None).await
+    serve_scheduled(input, output, &scheduler, |state, _| configure(state), None).await
 }
 
 /// [`serve`], with `priority` configuring the background request pool and
@@ -203,7 +203,7 @@ async fn serve_with_priority(
     input: impl AsyncBufRead + Unpin,
     output: impl AsyncWrite + Unpin,
     priority: PriorityLayer,
-    extend: impl FnOnce(&mut Router<ServerState>),
+    extend: impl FnOnce(&mut Router<ServerState>, &Arc<session::WorkspaceActor>),
     trust_config_dir: Option<std::path::PathBuf>,
 ) -> Result<i32, ServerError> {
     logging::log_panics();
@@ -224,7 +224,7 @@ async fn serve_with_priority(
             .service({
                 let mut router = router_with_trust_config_dir(client, trust_config_dir);
                 router.state_mut().background = Some(priority.budget());
-                extend(&mut router);
+                extend(&mut router, &private);
                 session::SessionRouter::new(router, private)
             })
     });
@@ -246,14 +246,14 @@ pub async fn serve_with_trust_config_dir(
     let scheduler = priority::scheduler(vlie_analysis::Jobs::pool(
         jobs.threads().min(vlie_analysis::Jobs::auto().threads()),
     ))?;
-    serve_scheduled(input, output, &scheduler, |_| {}, trust_config_dir).await
+    serve_scheduled(input, output, &scheduler, |_, _| {}, trust_config_dir).await
 }
 
 async fn serve_scheduled(
     input: impl AsyncBufRead + Unpin,
     output: impl AsyncWrite + Unpin,
     scheduler: &vlie_common::scheduler::Scheduler,
-    configure: impl FnOnce(&mut ServerState),
+    configure: impl FnOnce(&mut ServerState, &Arc<session::WorkspaceActor>),
     trust_config_dir: Option<std::path::PathBuf>,
 ) -> Result<i32, ServerError> {
     scheduler
@@ -263,7 +263,7 @@ async fn serve_scheduled(
                 input,
                 output,
                 PriorityLayer::shared(scheduler),
-                |router| configure(router.state_mut()),
+                |router, writer| configure(router.state_mut(), writer),
                 trust_config_dir,
             )),
         )
@@ -276,6 +276,19 @@ async fn serve_scheduled(
 ///
 /// Returns `Err` when the runtime can't start or the transport fails.
 pub fn serve_stdio() -> Result<i32, ServerError> {
+    serve_stdio_observed(|_| {})
+}
+
+/// [`serve_stdio`] for a process that answers for the session's buffers:
+/// `on_writer` receives the session's workspace writer before the first
+/// message is read.
+///
+/// # Errors
+///
+/// Returns `Err` when the runtime can't start or the transport fails.
+pub fn serve_stdio_observed(
+    on_writer: impl FnOnce(&std::sync::Arc<session::WorkspaceActor>),
+) -> Result<i32, ServerError> {
     run_session(session_runtime().build()?, async {
         #[cfg(unix)]
         let (input, output) = (
@@ -287,7 +300,18 @@ pub fn serve_stdio() -> Result<i32, ServerError> {
             tokio::io::stdin().compat(),
             tokio::io::stdout().compat_write(),
         );
-        serve(futures::io::BufReader::new(input), output).await
+        let (jobs, _) = vlie_analysis::resolve_jobs(None, None);
+        let scheduler = priority::scheduler(vlie_analysis::Jobs::pool(
+            jobs.threads().min(vlie_analysis::Jobs::auto().threads()),
+        ))?;
+        serve_scheduled(
+            futures::io::BufReader::new(input),
+            output,
+            &scheduler,
+            |_, writer| on_writer(writer),
+            None,
+        )
+        .await
     })
 }
 
@@ -315,7 +339,13 @@ pub fn serve_scoped(
     let served = runtime.block_on(async {
         let input = futures::io::BufReader::new(input.compat());
         tokio::select! {
-            served = serve_scheduled(input, output.compat_write(), scheduler, configure, None) => served.map(Some),
+            served = serve_scheduled(
+                input,
+                output.compat_write(),
+                scheduler,
+                |state, _| configure(state),
+                None,
+            ) => served.map(Some),
             () = stopped => Ok(None),
         }
     });

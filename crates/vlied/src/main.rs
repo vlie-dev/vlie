@@ -985,7 +985,11 @@ fn run_command(
             if std::env::var_os("VLIE_PHASES").is_some() {
                 vlie_common::phase_spans::enable();
             }
-            match vlie_lsp::serve_stdio() {
+            let served = match handoff.daemon_process {
+                Some(daemon) => vlied::editor_session::serve_worker(daemon),
+                None => vlie_lsp::serve_stdio(),
+            };
+            match served {
                 Ok(code) => code,
                 Err(e) => {
                     report(format_args!("Error: {e}"));

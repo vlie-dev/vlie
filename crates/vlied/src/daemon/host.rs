@@ -122,6 +122,8 @@ pub(super) struct DaemonHost {
     interner: Arc<ContentInterner>,
     root_watcher: Arc<RootWatcher>,
     lsp: Arc<Mutex<Vec<Weak<HostLink>>>>,
+    /// The sessions that answer for unsaved editor buffers.
+    pub(super) editors: super::editors::Editors,
     launch: Launch,
     /// What the log had to say about the environment's filter. A session here
     /// has the same environment, and its client is to hear of it too.
@@ -164,6 +166,7 @@ impl DaemonHost {
             interner,
             root_watcher,
             lsp: Arc::default(),
+            editors: Default::default(),
             launch,
             log_notice,
             log: None,
@@ -435,6 +438,7 @@ impl DaemonHost {
             }
             Ok(())
         });
+        self.editors.serve(&endpoint);
         (endpoint, tracked)
     }
 
@@ -563,6 +567,13 @@ impl DaemonHost {
                 }
                 ControlReply::EditorBuffers(buffers)
             }),
+            Control::UnsavedOverlays { paths } => match self.editors.unsaved(paths).await {
+                Ok(found) => ControlReply::UnsavedOverlays(found),
+                Err(error) => ControlReply::Error(error),
+            },
+            Control::EditorSession { .. } => ControlReply::Error(
+                "an editor session must be registered on an active connection".into(),
+            ),
             Control::Evict(path) => {
                 let path = PathBuf::from(path);
                 if !path.is_absolute() {

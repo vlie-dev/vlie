@@ -231,6 +231,8 @@ impl Default for WorkspaceData {
 struct WorkspaceClient {
     client: Client,
     roots: Vec<PathBuf>,
+    /// The editor, as [`ServerState::editor_name`] names it.
+    editor: Arc<str>,
 }
 
 struct PeerChanged {
@@ -243,6 +245,8 @@ struct RehomeWorkspace;
 pub struct ServerState {
     pub(crate) workspace: WorkspaceData,
     pub(crate) connection_id: u64,
+    /// The editor at the other end, for messages that name this session.
+    editor_name: Arc<str>,
     pub(crate) connection_roots: Option<Vec<PathBuf>>,
     pub(crate) client: Client,
     /// The workspace folders, in the order the client gave them.
@@ -344,6 +348,7 @@ impl ServerState {
         ServerState {
             workspace: WorkspaceData::default(),
             connection_id: NEXT_CONNECTION.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+            editor_name: Arc::from("an editor"),
             connection_roots: None,
             fixes: Default::default(),
             _log: log,
@@ -531,6 +536,7 @@ impl ServerState {
     ) -> Result<InitializeResult, async_lsp::ResponseError> {
         let capabilities = serde_json::to_value(&params.capabilities).unwrap_or_default();
         self.client.filter().set_client(capabilities);
+        self.editor_name = membership::editor_name(params);
         self.encoding = Encoding::negotiate(
             params
                 .capabilities

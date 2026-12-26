@@ -17,8 +17,28 @@ use super::manifest::{generate_run_id, init_run_dir};
 use super::preflight::preflight_checks;
 use super::{
     FaultHook, FileCreate, FileDelete, FileMove, FileReplacement, NoFault, WriteBatch, WriteError,
-    WriteOptions, discard, list_unfinished_runs, restore, write_batch, write_batch_with_hook,
+    WriteOptions, WriteOutcome, discard, list_unfinished_runs, restore, write_batch,
+    write_batch_with_hook,
 };
+
+/// [`write_batch`] with no editor holding any file.
+fn unchecked_write(
+    root: &Path,
+    batch: &WriteBatch,
+    options: &WriteOptions,
+) -> Result<WriteOutcome, WriteError> {
+    write_batch(root, batch, options, |_| Ok(Vec::new()))
+}
+
+/// [`write_batch_with_hook`] with no editor holding any file.
+fn unchecked_write_with_hook<H: FaultHook>(
+    root: &Path,
+    batch: &WriteBatch,
+    options: &WriteOptions,
+    hook: &mut H,
+) -> Result<WriteOutcome, WriteError> {
+    write_batch_with_hook(root, batch, options, |_| Ok(Vec::new()), hook)
+}
 
 fn write_file(path: &Path, text: &str) {
     if let Some(parent) = path.parent() {
@@ -150,7 +170,7 @@ fn failure_after_first_rename_rolls_back_all_files() {
         fail_rename_at: Some(1),
         ..ScriptedFault::none()
     };
-    let err = write_batch_with_hook(root, &batch, &opts, &mut hook).unwrap_err();
+    let err = unchecked_write_with_hook(root, &batch, &opts, &mut hook).unwrap_err();
     assert!(matches!(err, WriteError::Io { .. }), "{err}");
     assert_eq!(read_text(&a), "class A {}");
     assert_eq!(read_text(&b), "class B {}");
@@ -184,7 +204,7 @@ fn failure_after_opening_temp_file_cleans_up_partial_temp() {
         fail_after_open_temp: Some(0),
         ..ScriptedFault::none()
     };
-    let err = write_batch_with_hook(root, &batch, &opts, &mut hook).unwrap_err();
+    let err = unchecked_write_with_hook(root, &batch, &opts, &mut hook).unwrap_err();
     assert!(matches!(err, WriteError::Io { .. }), "{err}");
     assert_eq!(read_text(&a), "class A {}");
     assert!(!sibling_temp_path(&a).unwrap().exists());
@@ -212,7 +232,7 @@ fn failure_after_opening_create_cleans_up_partial_file() {
         fail_after_open_create: Some(0),
         ..ScriptedFault::none()
     };
-    let err = write_batch_with_hook(root, &batch, &opts, &mut hook).unwrap_err();
+    let err = unchecked_write_with_hook(root, &batch, &opts, &mut hook).unwrap_err();
     assert!(matches!(err, WriteError::Io { .. }), "{err}");
     assert!(!created.exists());
     assert!(!root.join("src/newpkg").exists());
@@ -255,7 +275,7 @@ fn mixed_operation_failure_at_delete_rolls_back_everything() {
         fail_delete_at: Some(0),
         ..ScriptedFault::none()
     };
-    let err = write_batch_with_hook(root, &batch, &opts, &mut hook).unwrap_err();
+    let err = unchecked_write_with_hook(root, &batch, &opts, &mut hook).unwrap_err();
     assert!(matches!(err, WriteError::Io { .. }), "{err}");
     assert_eq!(read_text(&a), "class A {}");
     assert_eq!(read_text(&moved_src), "class Old");
@@ -295,7 +315,7 @@ fn incomplete_rollback_keeps_copies_and_names_restore_command() {
         fail_rollback_on: Some(a.clone()),
         ..ScriptedFault::none()
     };
-    let err = write_batch_with_hook(root, &batch, &opts, &mut hook).unwrap_err();
+    let err = unchecked_write_with_hook(root, &batch, &opts, &mut hook).unwrap_err();
     let msg = err.to_string();
     let WriteError::RestoreIncomplete { run_id, path, .. } = err else {
         panic!("expected RestoreIncomplete, got {err:?}");
@@ -311,7 +331,7 @@ fn incomplete_rollback_keeps_copies_and_names_restore_command() {
     assert_eq!(read_text(&a), "class A { int x; }");
     assert_eq!(list_unfinished_runs(root).unwrap(), vec![run_id.clone()]);
 
-    let refused = write_batch(root, &batch, &opts).unwrap_err();
+    let refused = unchecked_write(root, &batch, &opts).unwrap_err();
     assert!(matches!(refused, WriteError::UnfinishedRun { .. }));
     let refused_msg = refused.to_string();
     assert!(refused_msg.contains("restore"), "{refused_msg}");
@@ -354,7 +374,7 @@ fn cleanup_and_flush_failures_preserve_recovery_state() {
         fail_rollback_temp_remove: true,
         ..ScriptedFault::none()
     };
-    let err = write_batch_with_hook(root, &batch, &opts, &mut hook).unwrap_err();
+    let err = unchecked_write_with_hook(root, &batch, &opts, &mut hook).unwrap_err();
     let WriteError::RestoreIncomplete { run_id, .. } = err else {
         panic!("expected RestoreIncomplete, got {err:?}");
     };
@@ -367,7 +387,7 @@ fn cleanup_and_flush_failures_preserve_recovery_state() {
         fail_cleanup_run_dir: true,
         ..ScriptedFault::none()
     };
-    let err2 = write_batch_with_hook(root, &batch, &opts, &mut hook2).unwrap_err();
+    let err2 = unchecked_write_with_hook(root, &batch, &opts, &mut hook2).unwrap_err();
     let WriteError::CleanupFailed {
         run_id: run_id2, ..
     } = err2
@@ -554,7 +574,7 @@ fn durability_flushes_backups_before_mutation_and_ancestor_dirs_on_commit() {
         ..WriteOptions::default()
     };
     let mut trace = TraceHook::default();
-    write_batch_with_hook(root, &batch, &opts, &mut trace).unwrap();
+    unchecked_write_with_hook(root, &batch, &opts, &mut trace).unwrap();
 
     let first_mutation = trace
         .events
@@ -648,7 +668,7 @@ fn concurrent_writers_are_serialized_by_workspace_lock() {
             entered: Some(entered_tx),
             release: Some(release_rx),
         };
-        write_batch_with_hook(&root1, &batch, &opts, &mut hook)
+        unchecked_write_with_hook(&root1, &batch, &opts, &mut hook)
     });
 
     // Wait until writer 1 holds the lock and is mid-write.
@@ -672,7 +692,7 @@ fn concurrent_writers_are_serialized_by_workspace_lock() {
             allow_dirty: true,
             ..WriteOptions::default()
         };
-        write_batch(&root2, &batch, &opts)
+        unchecked_write(&root2, &batch, &opts)
     });
 
     // Release writer 1.

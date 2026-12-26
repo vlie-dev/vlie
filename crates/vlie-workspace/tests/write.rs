@@ -13,9 +13,18 @@ use vlie_project::trust_workspace_in;
 use vlie_vfs::{ExclusionSet, SourceEncoding};
 use vlie_workspace::write::{
     FileCreate, FileDelete, FileMove, FileReplacement, GitDirtyStatus, TRANSACTIONS_DIR,
-    WriteBatch, WriteError, WriteOptions, discard, git_dirty_files_with_trust_dir,
-    list_unfinished_runs, restore, write_batch,
+    UnsavedBuffer, WriteBatch, WriteError, WriteOptions, WriteOutcome, discard,
+    git_dirty_files_with_trust_dir, list_unfinished_runs, restore,
 };
+
+/// [`vlie_workspace::write::write_batch`] with no editor holding any file.
+fn write_batch(
+    root: &Path,
+    batch: &WriteBatch,
+    options: &WriteOptions,
+) -> Result<WriteOutcome, WriteError> {
+    vlie_workspace::write::write_batch(root, batch, options, |_| Ok(Vec::new()))
+}
 
 fn write_file(path: &Path, text: &str) {
     if let Some(parent) = path.parent() {
@@ -566,4 +575,78 @@ fn restore_and_discard_reject_missing_or_traversal_run_ids() {
         Err(WriteError::Io { .. })
     ));
     assert!(!PathBuf::from(root).join("escape").exists());
+}
+
+#[test]
+fn refuses_a_batch_that_touches_a_file_an_editor_has_unsaved() {
+    let dir = tempfile::tempdir().expect("a directory");
+    let root = dir.path();
+    let edited = root.join("Edited.java");
+    let deleted = root.join("Deleted.java");
+    let moved = root.join("Moved.java");
+    for path in [&edited, &deleted, &moved] {
+        write_file(path, "old");
+    }
+    let hash = ContentHash::of("old");
+    let created = root.join("Created.java");
+    let destination = root.join("Destination.java");
+    let batch = WriteBatch {
+        replacements: vec![FileReplacement::new(&edited, hash, "new")],
+        creates: vec![FileCreate::new(&created, "created")],
+        deletes: vec![FileDelete::new(&deleted, hash)],
+        moves: vec![FileMove::new(&moved, &destination, hash)],
+    };
+    let options = WriteOptions {
+        allow_dirty: true,
+        ..WriteOptions::default()
+    };
+
+    let mut asked = Vec::new();
+    let refused = vlie_workspace::write::write_batch(root, &batch, &options, |paths| {
+        asked = paths.to_vec();
+        Ok(vec![UnsavedBuffer {
+            path: destination.clone(),
+            session: "the editor".to_owned(),
+        }])
+    })
+    .expect_err("an unsaved buffer refuses the batch");
+
+    let touched = [&edited, &created, &deleted, &moved, &destination].map(Clone::clone);
+    assert_eq!(asked, touched);
+    let message = refused.to_string();
+    assert!(
+        message.contains("Destination.java is modified in the editor"),
+        "{message}"
+    );
+    for path in [&edited, &deleted, &moved] {
+        assert_eq!(fs::read_to_string(path).expect("kept"), "old");
+    }
+    assert!(!created.exists() && !destination.exists());
+    assert!(list_unfinished_runs(root).expect("runs").is_empty());
+}
+
+#[test]
+fn refuses_a_batch_when_unsaved_buffers_cannot_be_queried() {
+    let dir = tempfile::tempdir().expect("a directory");
+    let path = dir.path().join("A.java");
+    write_file(&path, "old");
+    let batch = WriteBatch {
+        replacements: vec![FileReplacement::new(&path, ContentHash::of("old"), "new")],
+        ..WriteBatch::default()
+    };
+    let options = WriteOptions {
+        allow_dirty: true,
+        ..WriteOptions::default()
+    };
+
+    let refused = vlie_workspace::write::write_batch(dir.path(), &batch, &options, |_| {
+        Err(std::io::Error::other("no answer"))
+    })
+    .expect_err("an unanswered query refuses the batch");
+
+    assert!(
+        matches!(refused, WriteError::UnsavedQuery { .. }),
+        "{refused}"
+    );
+    assert_eq!(fs::read_to_string(&path).expect("kept"), "old");
 }

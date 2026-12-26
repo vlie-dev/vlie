@@ -4,11 +4,14 @@
 //! How one connection belongs to the workspace it shares: the folders it
 //! brings and takes away, and what the other connections hear of it.
 
-use rustc_hash::FxHashSet;
+use std::sync::Arc;
+
+use gen_lsp_types::InitializeParams;
+use rustc_hash::{FxHashMap, FxHashSet};
 use vlie_salsa::AvailabilityLevel;
 use vlie_vfs::Vfs;
 
-use super::{PeerChanged, RehomeWorkspace, ServerState, WorkspaceClient};
+use super::{PeerChanged, RehomeWorkspace, ServerState, WorkspaceClient, WorkspaceData};
 use crate::{delivery, uri};
 
 impl ServerState {
@@ -23,6 +26,7 @@ impl ServerState {
             WorkspaceClient {
                 client: self.client.clone(),
                 roots: local.clone(),
+                editor: self.editor_name.clone(),
             },
         );
         if self.workspace.leader.is_none() {
@@ -128,5 +132,79 @@ impl ServerState {
         let canonical: Vec<_> = local.iter().map(|root| Vfs::canonical_path(root)).collect();
         crate::logging::report_workspaces(&canonical);
         Ok(())
+    }
+}
+
+impl WorkspaceData {
+    /// How to name each attached connection to a user: its editor and the
+    /// folders it has open.
+    pub(crate) fn session_names(&self) -> FxHashMap<u64, String> {
+        self.clients
+            .iter()
+            .map(|(&id, client)| {
+                let mut name = format!("the language server session of {}", client.editor);
+                for (i, root) in client.roots.iter().enumerate() {
+                    name.push_str(if i == 0 { " on " } else { ", " });
+                    name.push_str(&root.to_string_lossy());
+                }
+                (id, name)
+            })
+            .collect()
+    }
+}
+
+/// The editor's own name and process, from `initialize`. The name reaches
+/// terminals and logs, so it keeps no control characters.
+pub(super) fn editor_name(params: &InitializeParams) -> Arc<str> {
+    let value = serde_json::to_value(params).unwrap_or_default();
+    let name: String = value["clientInfo"]["name"]
+        .as_str()
+        .unwrap_or_default()
+        .chars()
+        .filter(|c| !c.is_control())
+        .collect();
+    let name = if name.is_empty() {
+        "an editor"
+    } else {
+        name.as_str()
+    };
+    match value["processId"].as_u64() {
+        Some(process) => format!("{name} (process {process})").into(),
+        None => name.into(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::editor_name;
+
+    fn name_of(params: serde_json::Value) -> String {
+        editor_name(&serde_json::from_value(params).unwrap()).to_string()
+    }
+
+    /// `SPC-0755`: the description a refused write shows for a session.
+    #[test]
+    fn a_session_is_named_by_its_editor_and_process() {
+        for (params, name) in [
+            (
+                json!({"processId": 42, "clientInfo": {"name": "Neovim"}}),
+                "Neovim (process 42)",
+            ),
+            (
+                json!({"processId": null, "clientInfo": {"name": "Neo\u{1b}vim\n"}}),
+                "Neovim",
+            ),
+            (
+                json!({"processId": 7, "clientInfo": {"name": "\r\n"}}),
+                "an editor (process 7)",
+            ),
+            (json!({"processId": null}), "an editor"),
+        ] {
+            let mut params = params;
+            params["capabilities"] = json!({});
+            assert_eq!(name_of(params.clone()), name, "{params}");
+        }
     }
 }

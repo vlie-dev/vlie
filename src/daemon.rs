@@ -147,6 +147,25 @@ impl Method {
     }
 }
 
+/// One query of a registered [`Control::EditorSession`].
+#[derive(Debug, Serialize, Deserialize)]
+pub struct OverlayQuery {
+    /// Tells the answer to this query from a late one to an earlier query.
+    pub number: u64,
+    /// The absolute paths asked about.
+    pub paths: Vec<OsString>,
+}
+
+/// A registered session's answer to an [`OverlayQuery`].
+#[derive(Debug, Serialize, Deserialize)]
+pub struct OverlayAnswer {
+    /// The query's number.
+    pub number: u64,
+    /// Each file asked about that the session holds with unsaved changes,
+    /// with the session's description.
+    pub held: Vec<(OsString, String)>,
+}
+
 /// The method name for daemon administration requests.
 pub const CONTROL_METHOD: &str = "daemon";
 
@@ -171,6 +190,20 @@ pub enum Control {
         process: u32,
         /// The absolute workspace root.
         root: OsString,
+    },
+    /// Report which of these files an editor session holds with unsaved
+    /// changes, whatever workspace the session has open.
+    UnsavedOverlays {
+        /// Absolute file paths.
+        paths: Vec<OsString>,
+    },
+    /// Register a language server that runs in a worker of this daemon,
+    /// which holds its own buffers. The daemon answers with an empty progress
+    /// message, then sends one for each query, and the registration lasts as
+    /// long as the connection.
+    EditorSession {
+        /// The parent daemon process.
+        process: u32,
     },
     /// Drop the session for an absolute root.
     Evict(OsString),
@@ -268,6 +301,9 @@ pub enum ControlReply {
     BufferPaths(Vec<OsString>),
     /// Unsaved buffers, each a path and its text.
     EditorBuffers(Vec<(OsString, String)>),
+    /// The files asked about that hold unsaved changes, each with a
+    /// description of the session that holds them.
+    UnsavedOverlays(Vec<(OsString, String)>),
     /// Successful operation.
     Done,
     /// Whether the daemon listens at the address asked about.

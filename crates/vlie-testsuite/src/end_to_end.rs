@@ -110,6 +110,13 @@ impl EndToEnd {
         McpClient::start(self.vlie(), &self.root)
     }
 
+    /// The directory that holds this workspace's daemon, which
+    /// `VLIE_DAEMON_DIR` names.
+    #[must_use]
+    pub fn daemon_directory(&self) -> &Path {
+        self.runtime.path()
+    }
+
     /// Runs `vlie` with `args` and the workspace root as its last argument.
     ///
     /// # Panics
