@@ -5,6 +5,10 @@
 //! data (SPC-0332), which a script's host hands on without an inference
 //! value or a database lifetime in it.
 
+mod text;
+
+pub use text::type_text;
+
 use rowan::{TextRange, TextSize};
 use vlie_def::ClassViewKey;
 use vlie_ext_abi as api;
@@ -12,7 +16,7 @@ use vlie_hir::{DefKind, MemberId};
 use vlie_salsa::{Db, DeclOrigin, SourceFile, TypeId};
 use vlie_types::{Nullability, Type, TypeArg, TypeKind};
 
-use crate::navigation::{symbol_at, symbol_view, type_decl};
+use crate::navigation::{def_target, symbol_at, symbol_view, type_decl, unnamed_companion_at};
 
 /// The deepest type converted. A deeper part is `Other`, so an inferred type
 /// that nests without end can't exhaust the stack.
@@ -66,7 +70,22 @@ pub fn type_at_offset(db: &dyn Db, file: SourceFile, offset: TextSize) -> Option
     if !crate::semantic(db) {
         return None;
     }
+    // An unnamed companion's keywords stand for its name, and no expression
+    // around them has its type.
+    if let Some(companion) = unnamed_companion_at(db, file, offset) {
+        return declaration_type(db, &DefKind::Type(companion));
+    }
     let range = TextRange::empty(offset);
+    // A declaration's own name is no expression, so the smallest one around
+    // it, such as the enclosing block, has another type.
+    if let Some(symbol) = symbol_at(db, file, offset)
+        && def_target(db, &symbol).is_some_and(|target| {
+            target.file == file.file_id(db) && target.focus_range.contains_inclusive(offset)
+        })
+        && let Some(ty) = declaration_type(db, &symbol)
+    {
+        return Some(ty);
+    }
     match crate::expression_types::expression_type(db, file, range) {
         Some(ty) => Some(convert(db, ty, is_kotlin(db, file), 0)),
         None => declaration_type(db, &symbol_at(db, file, offset)?),
@@ -177,6 +196,15 @@ fn convert(db: &dyn Db, ty: Type<'_>, kotlin: bool, depth: u32) -> api::Type {
                 .collect(),
             nullable,
         },
+        // Kotlin reads `int[]` as `IntArray`, not `Array<Int>`.
+        TypeKind::Array(element)
+            if kotlin && matches!(element.kind(db), TypeKind::Primitive(_)) =>
+        {
+            match element.kind(db) {
+                TypeKind::Primitive(p) => named(p.kotlin_array_class_name(), nullable),
+                _ => api::Type::Other,
+            }
+        }
         TypeKind::Array(element) => api::Type::Array {
             element: Box::new(inner(*element)),
             nullable,

@@ -83,6 +83,7 @@ pub fn file_symbols(db: &dyn Db, file: SourceFile) -> Arc<FileSymbols>;
 pub fn unit_index<'db>(db: &'db dyn Db, unit: SymbolUnit<'db>) -> Arc<UnitIndex>;
 
 pub fn workspace_symbols(db: &dyn Db, query: &str, scope: &SearchScope) -> Vec<FoundSymbol>;
+pub fn all_symbol_matches(db: &dyn Db, query: &str, scope: &SearchScope, kind: Option<SymbolKind>) -> Vec<FoundSymbol>;
 
 // crates/vlie-stubs/src/queries.rs
 #[salsa::tracked(returns(clone))]
@@ -300,6 +301,9 @@ pub struct SymbolId {
   declarations must match the subsequence and take no typo match. A
   max-heap holds the best 256 matches across all sources, with the worst
   retained match at the root. Only the final results are cloned.
+  `all_symbol_matches`, which the command line uses (SPC-0750), ranks
+  the same way with no bound and no memo, and filters by kind before
+  ranking.
 - **Repeated searches**. After checking availability,
   `workspace_symbols` interns the case-sensitive query and its scope.
   The `ranked_symbols` Salsa query keeps a base of 32 result vectors,

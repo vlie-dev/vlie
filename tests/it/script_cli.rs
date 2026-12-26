@@ -69,9 +69,11 @@ fn deprecated_workspace() -> tempfile::TempDir {
 
 /// A class file of `name`, with no member: an annotation type below
 /// `interface`, or a class when there is none.
-fn class_file(name: &str, interface: Option<&str>) -> Vec<u8> {
+fn class_file(name: &str, interface: Option<&str>, methods: &[(&str, &str)]) -> Vec<u8> {
     let names = [name, "java/lang/Object", interface.unwrap_or(name)];
-    let mut class = b"\xca\xfe\xba\xbe\x00\x00\x00\x34\x00\x07".to_vec();
+    let mut class = b"\xca\xfe\xba\xbe\x00\x00\x00\x34".to_vec();
+    // The pool holds two entries for each class and two for each method.
+    class.extend((7 + 2 * methods.len() as u16).to_be_bytes());
     for (utf8, name) in (1u16..).step_by(2).zip(names) {
         // A CONSTANT_Utf8 entry and the CONSTANT_Class entry that names it.
         class.push(1);
@@ -80,23 +82,58 @@ fn class_file(name: &str, interface: Option<&str>) -> Vec<u8> {
         class.push(7);
         class.extend(utf8.to_be_bytes());
     }
+    for text in methods
+        .iter()
+        .flat_map(|&(name, descriptor)| [name, descriptor])
+    {
+        class.push(1);
+        class.extend((text.len() as u16).to_be_bytes());
+        class.extend(text.as_bytes());
+    }
     let access: u16 = if interface.is_some() { 0x2601 } else { 0x0021 };
     let superclass: u16 = if name == "java/lang/Object" { 0 } else { 4 };
-    let (this, no_members) = (2u16, [0u16; 3]);
+    let this = 2u16;
     let interfaces: &[u16] = if interface.is_some() { &[1, 6] } else { &[0] };
-    for part in [&[access, this, superclass], interfaces, &no_members[..]].concat() {
+    // No fields; `public native` methods, which need no code; no attributes.
+    let members = (7u16..)
+        .step_by(2)
+        .take(methods.len())
+        .flat_map(|name| [0x0101, name, name + 1, 0]);
+    let parts = [
+        &[access, this, superclass],
+        interfaces,
+        &[0, methods.len() as u16],
+    ]
+    .concat();
+    for part in parts.into_iter().chain(members).chain([0]) {
         class.extend(part.to_be_bytes());
     }
     class
 }
 
 pub(crate) fn write_jar(path: &Path, classes: &[(&str, Option<&str>)]) {
+    write_jar_with(path, classes, &[]);
+}
+
+/// [`write_jar`] with `methods`, each a name and a descriptor, in every class
+/// but `java/lang/Object`.
+pub(crate) fn write_jar_with(
+    path: &Path,
+    classes: &[(&str, Option<&str>)],
+    methods: &[(&str, &str)],
+) {
     fs::create_dir_all(path.parent().unwrap()).unwrap();
     let mut jar = zip::ZipWriter::new(fs::File::create(path).unwrap());
     let options = zip::write::SimpleFileOptions::default();
     for &(name, interface) in classes {
         jar.start_file(format!("{name}.class"), options).unwrap();
-        jar.write_all(&class_file(name, interface)).unwrap();
+        let methods = if name == "java/lang/Object" {
+            &[]
+        } else {
+            methods
+        };
+        jar.write_all(&class_file(name, interface, methods))
+            .unwrap();
     }
     jar.finish().unwrap();
 }

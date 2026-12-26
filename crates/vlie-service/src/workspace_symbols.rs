@@ -446,19 +446,22 @@ struct Ranked<'a> {
     candidate: Candidate<'a>,
 }
 
-/// The best [`LIMIT`] candidates seen so far: a max-heap by rank, so its
+/// The best `bound` candidates seen so far: a max-heap by rank, so its
 /// top is the worst kept, which a better candidate replaces.
 struct Best<'a> {
     heap: BinaryHeap<Ranked<'a>>,
     /// How many were seen, the kept ones included.
     offered: usize,
+    /// The most it keeps.
+    bound: usize,
 }
 
 impl<'a> Best<'a> {
-    fn new() -> Self {
+    fn new(bound: usize) -> Self {
         Best {
-            heap: BinaryHeap::with_capacity(LIMIT),
+            heap: BinaryHeap::with_capacity(bound.min(LIMIT)),
             offered: 0,
+            bound,
         }
     }
 
@@ -471,7 +474,7 @@ impl<'a> Best<'a> {
             name: SmolStr::new(rank.2),
             candidate: rank.3,
         };
-        if self.heap.len() < LIMIT {
+        if self.heap.len() < self.bound {
             self.heap.push(into_ranked());
         } else if let Some(mut worst) = self.heap.peek_mut()
             && rank
@@ -558,8 +561,33 @@ pub(crate) fn set_memo_capacity(db: &mut dyn Db, cap: usize) {
 /// are unchanged. Availability is a request gate outside the memo.
 #[salsa::tracked(lru = 32, returns(clone))]
 fn ranked_symbols<'db>(db: &'db dyn Db, search: SymbolSearch<'db>) -> SymbolMatches {
-    let query = search.query(db).as_str();
-    let scope = search.scope(db);
+    rank(db, search.query(db), search.scope(db), None, LIMIT)
+}
+
+/// Every declaration in `scope` that matches `query` and, with `kind`, is
+/// of that kind, best first as [`workspace_symbols`] ranks them. For a
+/// caller that applies its own limit and reports what it leaves out, so no
+/// bound applies here and nothing is memoized.
+pub fn all_symbol_matches(
+    db: &dyn Db,
+    query: &str,
+    scope: &SearchScope,
+    kind: Option<SymbolKind>,
+) -> Vec<FoundSymbol> {
+    if db.availability() < vlie_salsa::AvailabilityLevel::FullyParsed {
+        return Vec::new();
+    }
+    rank(db, query, scope, kind, usize::MAX).symbols
+}
+
+/// The best `bound` matches and how many there were.
+fn rank(
+    db: &dyn Db,
+    query: &str,
+    scope: &SearchScope,
+    kind: Option<SymbolKind>,
+    bound: usize,
+) -> SymbolMatches {
     let lowered = query.to_lowercase();
     let in_scope = scope.files(db);
     let units: Vec<SymbolUnit<'_>> = symbol_units(db)
@@ -592,7 +620,7 @@ fn ranked_symbols<'db>(db: &'db dyn Db, search: SymbolSearch<'db>) -> SymbolMatc
         .contains(&lowered.chars().count())
         .then(|| Levenshtein::new(&lowered, 2).ok())
         .flatten();
-    let mut best = Best::new();
+    let mut best = Best::new(bound);
     for (unit, index) in indexes.iter().enumerate() {
         let mut runs: Vec<u64> = Vec::new();
         collect(&index.map, subsequence.clone(), &mut runs);
@@ -630,12 +658,18 @@ fn ranked_symbols<'db>(db: &'db dyn Db, search: SymbolSearch<'db>) -> SymbolMatc
                 };
                 let archived =
                     vlie_def::persist::with_archived::<OutlineIndex, _>(db, source, |outline| {
-                        if let Some(s) = outline.0.get().get(slot) {
+                        if let Some(s) = outline.0.get().get(slot)
+                            && kind.is_none_or(|kind| {
+                                rkyv::deserialize::<SymbolKind, rkyv::rancor::Error>(&s.kind)
+                                    .is_ok_and(|found| found == kind)
+                            })
+                        {
                             rank(s.name.as_str(), TextRange::from(&s.range).start());
                         }
                     });
                 if archived.is_none()
                     && let Some(s) = file_symbols(db, source).get(slot)
+                    && kind.is_none_or(|kind| s.kind == kind)
                 {
                     rank(s.name.as_str(), s.range.start());
                 }
@@ -647,7 +681,7 @@ fn ranked_symbols<'db>(db: &'db dyn Db, search: SymbolSearch<'db>) -> SymbolMatc
     let mut seen: FxHashSet<&LibrarySymbolEntry> = FxHashSet::default();
     for archive in &archives {
         for entry in archive.search(subsequence.clone()) {
-            if seen.insert(entry) {
+            if kind.is_none_or(|kind| SymbolKind::from(entry.kind) == kind) && seen.insert(entry) {
                 best.offer(
                     &entry.name,
                     score(&entry.name, query, &lowered),

@@ -8,8 +8,8 @@ mod doctor;
 mod invocation;
 mod logging;
 mod mcp;
-mod navigation_cli;
 mod project_cli;
+mod query_cli;
 mod script_cli;
 mod streams;
 mod timings;
@@ -393,7 +393,6 @@ fn run_command(
     let quiet = cli.quiet;
     let verbose = cli.verbose;
 
-    use vlie::cli::NavigationOperation as Nav;
     match cli.command {
         // `vlie` answers a line without a command itself.
         None => invocation::refuse(),
@@ -858,63 +857,25 @@ fn run_command(
             };
             script_cli::eval(&code, workspace, options)
         }
-        Some(Commands::Def(query)) => navigation_cli::run(
-            Nav::Definition,
-            query,
-            config.as_deref(),
-            quiet,
-            format,
-            workspace,
-            handoff.daemon_process,
-        ),
-        Some(Commands::TypeDef(query)) => navigation_cli::run(
-            Nav::TypeDefinition,
-            query,
-            config.as_deref(),
-            quiet,
-            format,
-            workspace,
-            handoff.daemon_process,
-        ),
-        Some(Commands::Impls(query)) => navigation_cli::run(
-            Nav::Implementations,
-            query,
-            config.as_deref(),
-            quiet,
-            format,
-            workspace,
-            handoff.daemon_process,
-        ),
-        Some(Commands::Refs(query)) => navigation_cli::run(
-            Nav::References,
-            query,
-            config.as_deref(),
-            quiet,
-            format,
-            workspace,
-            handoff.daemon_process,
-        ),
-        Some(Commands::Hierarchy {
-            query,
-            call,
-            incoming,
-            ..
-        }) => {
-            let operation = match (call, incoming) {
-                (true, true) => Nav::IncomingCalls,
-                (true, false) => Nav::OutgoingCalls,
-                (false, true) => Nav::Subtypes,
-                (false, false) => Nav::Supertypes,
-            };
-            navigation_cli::run(
-                operation,
-                query,
-                config.as_deref(),
+        Some(
+            command @ (Commands::Def(_)
+            | Commands::TypeDef(_)
+            | Commands::Impls(_)
+            | Commands::Refs(_)
+            | Commands::Hierarchy { .. }
+            | Commands::Symbols(_)
+            | Commands::Outline(_)
+            | Commands::Hover(_)
+            | Commands::TypeAt(_)),
+        ) => {
+            let context = query_cli::Context {
+                config: config.as_deref(),
                 quiet,
                 format,
                 workspace,
-                handoff.daemon_process,
-            )
+                daemon_process: handoff.daemon_process,
+            };
+            query_cli::dispatch(command, context)
         }
         Some(Commands::Fmt {
             paths,

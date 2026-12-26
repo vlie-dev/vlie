@@ -177,7 +177,7 @@ pub fn content_indexes() -> [&'static dyn vlie_def::persist::StoredIndex; 7] {
     ]
 }
 
-pub use api_types::{declaration_type, type_at_offset};
+pub use api_types::{declaration_type, type_at_offset, type_text};
 pub use declaration_parts::{Part, PartKind, declaration_part, part_at};
 pub use declarations::{
     DeclarationHash, declaration_hashes, file_declaration_hash, workspace_declaration_fingerprint,
@@ -190,8 +190,8 @@ pub use semantic_tokens::{
 };
 pub use signature::{Signature, SignatureHelp, signature_help};
 pub use workspace_symbols::{
-    FileSymbol, FileSymbols, FoundSymbol, LibrarySymbol, SymbolMatches, file_symbols,
-    symbol_matches, workspace_symbols,
+    FileSymbol, FileSymbols, FoundSymbol, LibrarySymbol, SymbolMatches, all_symbol_matches,
+    file_symbols, symbol_matches, workspace_symbols,
 };
 
 pub use completion::{
@@ -205,7 +205,7 @@ pub use hierarchy::{
     Call, HierarchyItem, anonymous_at, callable_item, callables_at, declaration, incoming_calls,
     outgoing_calls, subtypes, supertypes, type_at, type_item,
 };
-pub use hover::{HoverResult, LinkUri, doc_to_markdown, hover, hover_linked};
+pub use hover::{HoverResult, LinkUri, doc_to_markdown, hover, hover_linked, symbol_hover};
 pub use implementation::{
     implementation, implementations, overridden, overriders, type_definition,
 };

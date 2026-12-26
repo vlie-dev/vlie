@@ -84,6 +84,10 @@ impl Forwarding {
             | Commands::Impls(_)
             | Commands::Refs(_)
             | Commands::Hierarchy { .. }
+            | Commands::Symbols(_)
+            | Commands::Outline(_)
+            | Commands::Hover(_)
+            | Commands::TypeAt(_)
             | Commands::Sync { .. }
             | Commands::Trust { .. } => forwarding(Method::Command, false, false),
             Commands::Lsp {
@@ -411,6 +415,10 @@ mod tests {
             (&["vlie", "impls", "A"], false),
             (&["vlie", "refs", "A"], false),
             (&["vlie", "hierarchy", "A", "--type"], false),
+            (&["vlie", "symbols", "A"], false),
+            (&["vlie", "outline", "A.java"], false),
+            (&["vlie", "hover", "A"], false),
+            (&["vlie", "type-at", "A"], false),
             (&["vlie", "sync"], false),
             (&["vlie", "trust"], false),
             (&["vlie", "lsp"], true),

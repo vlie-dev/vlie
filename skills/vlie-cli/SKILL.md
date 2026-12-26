@@ -76,8 +76,6 @@ exits `0` even when a section reports a problem, so read the report.
 
 ## Diagnostics
 
-Use check to find compiler errors in a Java or Kotlin project.
-
 ```sh
 vlie check --format compact
 ```
@@ -109,10 +107,12 @@ before subsequent errors, then run `check` again.
 
 ## Questions about the code
 
-Use `vlie def`, `type-def`, `impls`, `refs` and `hierarchy` with a
-target like `p.Shape#area` or a workspace-relative source position.
-Reuse canonical targets in output to refine queries, including ambiguous
-ones.
+Use `vlie def`, `type-def`, `impls`, `refs`, `hierarchy`, `hover` and
+`type-at` with a target like `p.Shape#area` or a workspace-relative
+source position. `vlie symbols <name>` finds declarations
+(`--scope deps` adds libraries), and `vlie outline <file>` lists a
+file's. Reuse canonical targets in output to refine queries, including
+ambiguous ones.
 
 `vlie eval` evaluates Starlark over the workspace and prints the value
 as JSON: declarations, references, callers, types and diagnostics.

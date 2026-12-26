@@ -64,7 +64,10 @@ The terminal commands `def`, `type-def`, `impls` and `hierarchy` expose
 the same declaration, implementation and hierarchy services through the
 target grammar (SPC-0220) and CLI location format (SPC-0750). Anonymous
 implementations preserve the construction expression's declaration
-identity even when their displayed location focuses on the supertype.
+identity even when their displayed location focuses on the supertype. A
+Kotlin companion object declared without a name has its `object` keyword
+as its declared name, and a position target on that keyword or on
+`companion` selects it.
 
 ### LSP surface and availability
 
