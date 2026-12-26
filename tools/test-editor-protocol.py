@@ -30,6 +30,11 @@ class ProtocolGuard(unittest.TestCase):
             (guard.LSP + "protocol/initialization.rs", 'key: "jobs"', 'key: "threads"'),
             (guard.LSP + "actions.rs", 'ActionKind::QuickFix => "quickfix"', 'ActionKind::QuickFix => "quickFix"'),
             (guard.LSP + "actions.rs", '"arguments": [kind_name(kind)]', '"arguments": ["other"]'),
+            (guard.LSP + "lenses.rs", '"vlie.showReferences"', '"vlie.showUsages"'),
+            (guard.LSP + "lenses.rs", '"arguments": [uri.0.as_str(), lens["range"]["start"].clone(), locations]',
+             '"arguments": [uri.0.as_str(), locations]'),
+            (guard.LSP + "lenses.rs", 'serde_json::to_value(location).ok()', 'Some(Value::Null)'),
+            (guard.LSP + "lenses.rs", 'let locations: Vec<Value>', 'let locations: Vec<String>'),
             (guard.SERVICE + "add_override.rs", 'ActionKind::Rewrite', 'ActionKind::QuickFix'),
             (guard.LSP + "server.rs", 'self.client_trust = options.trust', 'self.client_trust = vlie_project::TrustPolicy::UserList'),
             (guard.LSP + "resolve.rs", 'found.version == VERSION', 'found.version <= VERSION'),
@@ -68,6 +73,21 @@ class ProtocolGuard(unittest.TestCase):
         server = guard.LSP + "server.rs"
         changed[server] = changed[server].replace("position_encoding: Some(self.encoding.kind())", "position_encoding: None", 1)
         guard.check(self.base, changed)
+
+    def test_lens_target_iteration_does_not_require_a_bump(self):
+        # A shared target memo changes how locations are obtained, while
+        # the command and its serialized locations are the same.
+        changed = dict(self.base)
+        path = guard.LSP + "lenses.rs"
+        shared = """lens_targets_shared(db, symbol, kind)
+        .iter()
+        .filter_map(|&(file, range)|"""
+        owned = """lens_targets(db, symbol, kind)
+        .into_iter()
+        .filter_map(|(file, range)|"""
+        self.assertIn(shared, changed[path])
+        changed[path] = changed[path].replace(shared, owned, 1)
+        guard.check(changed, self.base)
 
     def test_documentation_change_does_not_require_a_bump(self):
         changed = dict(self.base)

@@ -31,7 +31,10 @@ RANGES = {
     LSP + "actions.rs": [("fn kind_name", "fn wanted"),
                          ("pub const APPLY_ACTION", "struct ActionEdit"),
                          ("Delivery::Command => {", "Delivery::Eager => {")],
-    LSP + "lenses.rs": [("pub const SHOW_REFERENCES", "fn resolves_commands")],
+    # Target enumeration is an internal query. Guard the command name,
+    # serialized location conversion, count and argument mapping.
+    LSP + "lenses.rs": [("pub const SHOW_REFERENCES", "let locations: Vec<Value> ="),
+                        ("match cx.range(", "fn resolves_commands")],
     LSP + "recency.rs": [("pub const ACCEPTED", "pub struct Recency")],
     LSP + "resolve.rs": [("const VERSION", "#[cfg(test)]")],
     SERVICE + "symbol.rs": [("pub struct SymbolId", "impl SymbolId")],
