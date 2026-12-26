@@ -101,6 +101,15 @@ jobs:
         with:
           version: 2026.12.5
           install: false
+      # A workflow that doesn't parse fails only where it runs, and the nightly
+      # and release workflows don't run on a pull request.
+      - name: Install the workflow lint
+        if: ${{ !cancelled() }}
+        id: workflow-lint
+        run: mise install actionlint shellcheck
+      - name: Lint workflows
+        if: ${{ !cancelled() && steps.workflow-lint.outcome == 'success' }}
+        run: mise run lint-workflows
       - name: Install the Markdown tools
         if: ${{ !cancelled() }}
         id: markdown-tools

@@ -1,0 +1,7 @@
+# `actionlint` settings. `mise run lint-workflows` checks every workflow.
+paths:
+  # An editor job that isn't written yet is a placeholder that `if: false`
+  # skips (SPC-0880).
+  .github/workflows/editor-*.yml:
+    ignore:
+      - '^constant expression "false" in condition\.'

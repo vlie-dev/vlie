@@ -41,18 +41,18 @@ concurrent builds across worktrees. Run `mise run worktree-seed` before
 the first build in a new parallel worktree when you have a compatible
 local build tree to copy.
 
-Pull requests get formatting, codegen, Markdown, SPDX header, and
-contribution checks. A pull request that changes an editor package also
-runs the VS Code and thin-client checks, and the Vim or Zed checks if it
-changes theirs. Merge Queue runs the gate on the synthetic merge commit,
-including applicable dependency, grammar, and editor checks. It skips
-the Rust jobs for a change that no Rust test reads. The required check
-is **CI**, and all of its jobs run on Linux. `ci.yml` selects what a
-change can affect and calls one workflow per area: `policies.yml`,
-`build-and-test.yml`, `grammars.yml`, and `editors.yml`. CodeQL code
-scanning is off: its analyses held the runners the merge queue needs.
-Use `workflow_dispatch` of `ci.yml` for a full main verification run
-before tagging.
+Pull requests get formatting, codegen, workflow lint, Markdown, SPDX
+header, and contribution checks. A pull request that changes an editor
+package also runs the VS Code and thin-client checks, and the Vim or Zed
+checks if it changes theirs. Merge Queue runs the gate on the synthetic
+merge commit, including applicable dependency, grammar, and editor
+checks. It skips the Rust jobs for a change that no Rust test reads. The
+required check is **CI**, and all of its jobs run on Linux. `ci.yml`
+selects what a change can affect and calls one workflow per area:
+`policies.yml`, `build-and-test.yml`, `grammars.yml`, and `editors.yml`.
+CodeQL code scanning is off: its analyses held the runners the merge
+queue needs. Use `workflow_dispatch` of `ci.yml` for a full main
+verification run before tagging.
 
 `nightly.yml` is the only scheduled workflow. When `main` has moved, it
 runs the full CI and everything the merge queue doesn't: the editors on

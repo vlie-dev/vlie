@@ -608,9 +608,9 @@ crates.io. Vlie publishes none, so these rules don't apply here:
 
 The gate table in `AGENTS.md` lists the verbs, and they run in two
 places. Before each commit, run `mise run gate`, which checks
-formatting, Clippy, rustdoc, the build, Markdown lint and prettier and
-the generated files, and then the tests of the crates or gold themes the
-change touches. A change to analysis also runs
+formatting, Clippy, rustdoc, the build, workflow lint, Markdown lint and
+prettier and the generated files, and then the tests of the crates or
+gold themes the change touches. A change to analysis also runs
 `cargo nextest run -p vlie-testsuite`, whose counts, coverage and
 requirement tests cross crates. A failing local check blocks the commit:
 fix the change and run the check again, because a failure that lands
