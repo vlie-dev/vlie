@@ -60,6 +60,7 @@ pub use collector::{
     java_type_params, java_type_ref, java_variable_arity, kotlin_merge_where_constraints,
     kotlin_type_arg_list, kotlin_type_params, kotlin_type_ref,
 };
+pub use compact_unit::item_tree_of_text;
 pub use decl_provider::{
     CompanionFact, DeclKind, DeclProvider, ErrorDecl, ItemLoc, KotlinBuiltinDecl, MemberDecl,
     MemberDeclKind, MembersNamed, SourceLocation, SourceTypeDecl, SupertypeTypeArg, TypeDecl,

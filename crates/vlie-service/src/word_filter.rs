@@ -61,7 +61,7 @@ const DESTRUCTURES: &str = "component#";
 
 /// The word that stands for `name` in a filter. A file that spells a
 /// `componentN` holds [`DESTRUCTURES`] too, so one probe covers both.
-fn filter_word(name: &str) -> &str {
+pub(crate) fn filter_word(name: &str) -> &str {
     if vlie_resolve::is_component_name(name) {
         DESTRUCTURES
     } else {
@@ -71,7 +71,7 @@ fn filter_word(name: &str) -> &str {
 
 /// The names of the functions that the Kotlin token `text` of `kind`, after
 /// the significant token `previous`, can call without spelling them.
-fn called_words(
+pub(crate) fn called_words(
     previous: SyntaxKind,
     kind: SyntaxKind,
     text: &str,

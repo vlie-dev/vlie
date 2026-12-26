@@ -415,7 +415,9 @@ without an extra round trip to discover available fixes.
 - status: approved
 - revised: 2026-12-26
 - verification: behavioural
-- tests: [crates/vlie-workspace/src/git_scope/tests.rs]
+- tests: [crates/vlie-workspace/src/git_scope/tests.rs,
+  crates/vlie-service/src/declarations/each.rs,
+  crates/vlie-service/src/dependents.rs]
 - imposed: the owner's instruction of 2026-12-06
 
 When `vlie check` is invoked with no path arguments and no scope option,

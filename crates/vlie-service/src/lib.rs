@@ -33,6 +33,12 @@
 //! | A component's fingerprint changes with exactly the nodes it reaches, in one pass with no sort. | a pure data structure or algorithm | REQ-8305 | `dependencies::graph::tests::a_fingerprint_follows_exactly_what_a_node_reaches` |
 //! | Extension content and activation changes invalidate usage fingerprints. | incremental recomputation | REQ-8305 | `declarations::tests::an_extension_changes_the_fingerprint` |
 //! | Types named by extensions or their configuration invalidate all dependent usage fingerprints. | incremental recomputation | REQ-8305 | `declarations::tests::extension_named_declarations_are_implicit_dependencies` |
+//! | The per-declaration hashes change exactly when the file's hash does, and name what changed. | a pure data structure or algorithm | REQ-0734 | `declarations::each::tests::an_edit_changes_the_hashes_of_what_it_declares` |
+//! | An import counts for the declarations that spell the name it binds. | a pure data structure or algorithm | REQ-0734 | `declarations::each::tests::an_import_counts_for_the_declarations_that_use_it` |
+//! | A body edit keeps a file's per-declaration hashes and a signature edit replaces them. | incremental recomputation | REQ-0734 | `declarations::each::tests::an_edit_in_one_database_hashes_the_new_text` |
+//! | A caller depends on a changed signature, and no file on a changed block body. | incremental recomputation | REQ-0734 | `dependents::tests::a_caller_depends_on_a_signature_and_not_on_a_body` |
+//! | A changed declaration is found by every name another file can spell it by. | a pure data structure or algorithm | REQ-0734 | `dependents::tests::a_declaration_is_found_by_each_of_its_spellings` |
+//! | A changed declaration that syntax reaches without a word asks for the whole workspace. | a pure data structure or algorithm | REQ-0734 | `dependents::tests::a_declaration_reached_by_syntax_takes_the_whole_workspace` |
 //! | A deep supertype chain uses no stack, and a coverage question about it ends early. | a pure data structure or algorithm | REQ-9889 | `dependencies::graph::tests::a_deep_chain_uses_no_stack_and_no_unbounded_walk` |
 //! | Stored subtype edges equal the live ones, and list every declared type. | incremental recomputation | REQ-8305 | `subtype_edges::tests::stored_edges_equal_the_live_ones` |
 //! | Building a file's subtype edges runs no full parse. | incremental recomputation | REQ-1007 | `subtype_edges::tests::the_index_runs_no_full_parse` |
@@ -58,6 +64,7 @@ mod cursor_scope;
 mod declaration_parts;
 pub mod declarations;
 mod dependencies;
+pub mod dependents;
 pub mod diagnostics;
 pub mod document;
 mod expression_types;
@@ -155,7 +162,10 @@ pub fn content_indexes() -> [&'static dyn vlie_def::persist::StoredIndex; 7] {
 
 pub use api_types::{declaration_type, type_at_offset};
 pub use declaration_parts::{Part, PartKind, declaration_part, part_at};
-pub use declarations::{DeclarationHash, file_declaration_hash, workspace_declaration_fingerprint};
+pub use declarations::{
+    DeclarationHash, declaration_hashes, file_declaration_hash, workspace_declaration_fingerprint,
+};
+pub use dependents::{ChangedFile, Dependents, WholeWorkspaceReason, dependent_files};
 pub use rename::{RenameError, prepare_rename, rename};
 pub use scope::SearchScope;
 pub use semantic_tokens::{

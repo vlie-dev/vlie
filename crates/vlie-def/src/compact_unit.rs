@@ -9,12 +9,24 @@
 
 use std::sync::Arc;
 
-use vlie_common::{Language, SyntaxKind};
+use vlie_common::{FileId, Language, SyntaxKind};
 use vlie_parser::SyntaxNode;
 use vlie_parser::queries::expanded_cst;
 use vlie_salsa::{Db, SourceFile};
 
 use crate::{ClassKind, Item, ItemTree, Modifiers, Name, extract_item_tree};
+
+/// The item tree of a text parsed outside any database into `root`, as
+/// [`crate::queries::item_tree`] gives it for a file at `path` holding the
+/// text at the latest language level. Its [`ItemTree::file`] names no file.
+pub fn item_tree_of_text(path: &str, root: &SyntaxNode, language: Language) -> ItemTree {
+    let mut tree = extract_item_tree(FileId::new(0), root, language);
+    if language == Language::Java {
+        mark_implicit_class(&mut tree, root);
+        name_implicit_class(&mut tree, path);
+    }
+    tree
+}
 
 /// The item tree of `file` as its text alone gives it: the class a compact
 /// compilation unit declares implicitly is marked and has no name, since that
