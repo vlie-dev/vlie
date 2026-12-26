@@ -279,3 +279,34 @@ fn a_transform_apply_refuses_an_unsaved_source_even_with_allow_dirty() {
     assert_eq!(fs::read_to_string(&path).unwrap(), SAVED);
     assert!(!world.root().join("src/B.java").exists());
 }
+
+#[test]
+fn a_refactor_apply_refuses_an_unsaved_source_even_with_allow_dirty() {
+    let source = "class Calc { int compute() { return 12 + 30; } }\n";
+    let world = EndToEnd::new(crate::vlie_bin(), &[("src/Calc.java", source)]);
+    let path = world.root().join("src/Calc.java");
+    let mut editor = world.editor();
+    open(&mut editor, &path, &format!("{source}// unsaved\n"));
+    let start = source.find("12 + 30").expect("the expression") + 1;
+    let target = format!("{}:1:{start}-1:{}", path.display(), start + 7);
+
+    let refused = world
+        .vlie()
+        .args([
+            "refactor",
+            "extract-local-variable",
+            &target,
+            "--apply",
+            "--allow-dirty",
+            "--no-sync",
+            "--root",
+        ])
+        .arg(world.root())
+        .output()
+        .unwrap();
+
+    let message = String::from_utf8_lossy(&refused.stderr);
+    assert_eq!(refused.status.code(), Some(2), "{message}");
+    assert!(message.contains("unsaved editor changes"), "{message}");
+    assert_eq!(fs::read_to_string(&path).unwrap(), source);
+}

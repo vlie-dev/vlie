@@ -347,12 +347,16 @@ pub enum Commands {
     )]
     Refactor {
         /// List refactorings offered for the range as commands.
-        #[arg(long, conflicts_with_all = ["apply", "options"])]
+        #[arg(long, conflicts_with_all = ["apply", "allow_dirty", "options"])]
         list: bool,
 
         /// Write the refactoring to disk instead of previewing a diff.
         #[arg(long)]
         apply: bool,
+
+        /// Permit writes to dirty files or a workspace without git.
+        #[arg(long, requires = "apply")]
+        allow_dirty: bool,
 
         /// Pass a refactoring option as KEY=VALUE; repeat for multiple options.
         #[arg(
@@ -1266,6 +1270,32 @@ mod tests {
             Cli::try_parse_from(["vlie", "refactor", "--list", "--apply", "Foo.java:4:10"])
                 .is_err()
         );
+        let dirty = Cli::try_parse_from([
+            "vlie",
+            "refactor",
+            "extract-local-variable",
+            "Foo.java:4:10",
+            "--apply",
+            "--allow-dirty",
+        ])
+        .expect("refactor --apply --allow-dirty parses");
+        assert!(matches!(
+            dirty.command,
+            Some(Commands::Refactor {
+                apply: true,
+                allow_dirty: true,
+                ..
+            })
+        ));
+        for rejected in [
+            ["extract-local-variable", "Foo.java:4:10"],
+            ["--list", "Foo.java:4:10"],
+        ] {
+            let args = ["vlie", "refactor", "--allow-dirty"]
+                .into_iter()
+                .chain(rejected);
+            assert!(Cli::try_parse_from(args).is_err(), "{rejected:?}");
+        }
         assert!(
             Cli::try_parse_from([
                 "vlie",

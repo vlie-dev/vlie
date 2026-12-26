@@ -4,7 +4,9 @@
 //! End-to-end CLI smoke tests for `vlie refactor` (`SPC-0750`, `REQ-6221`).
 
 use std::path::Path;
+use std::process::Command;
 
+use crate::script_cli::{run, stderr, write};
 use crate::vlie_command;
 
 fn range_arg(path: &Path, text: &str, needle: &str) -> String {
@@ -69,7 +71,13 @@ fn extract_local_variable_previews_and_applies_on_java_and_kotlin() {
         // Apply by provider id writes the edit to disk.
         let apply = vlie_command()
             .current_dir(dir.path())
-            .args(["refactor", "extract-local-variable", &target, "--apply"])
+            .args([
+                "refactor",
+                "extract-local-variable",
+                &target,
+                "--apply",
+                "--allow-dirty",
+            ])
             .output()
             .expect("run vlie refactor --apply");
         assert_eq!(
@@ -87,6 +95,85 @@ fn extract_local_variable_previews_and_applies_on_java_and_kotlin() {
 }
 
 #[test]
+fn apply_refuses_uncommitted_changes_unless_allow_dirty() {
+    let root = tempfile::tempdir().expect("tempdir");
+    let root = root.path();
+    let config = tempfile::tempdir().expect("tempdir");
+    let java = "class Calc {\n    int compute() {\n        return 12 + 30;\n    }\n}\n";
+    let kotlin = "fun compute(): Int {\n    return 12 + 30\n}\n";
+    write(root, "src/Calc.java", java);
+    write(root, "src/Calc.kt", kotlin);
+    let run = |args: &[&str]| run(config.path(), root, args);
+    let git = |args: &[&str]| {
+        let output = Command::new("git")
+            .current_dir(root)
+            .args(args)
+            .output()
+            .expect("git runs");
+        assert!(output.status.success(), "{}", stderr(&output));
+    };
+    let apply = |target: &str, extra: &[&str]| {
+        let mut args = vec!["refactor", "extract-local-variable", target];
+        args.extend(["--apply", "--no-sync"]);
+        args.extend(extra);
+        run(&args)
+    };
+    let refused = |target: &str, path: &str, text: &str, reason: &str| {
+        let output = apply(target, &[]);
+        assert_eq!(output.status.code(), Some(2), "{}", stderr(&output));
+        assert!(stderr(&output).contains(reason), "{}", stderr(&output));
+        let kept = std::fs::read_to_string(root.join(path)).expect("kept");
+        assert_eq!(kept, text, "{path} was written");
+    };
+    let java_target = range_arg(&root.join("src/Calc.java"), java, "12 + 30");
+    let kotlin_target = range_arg(&root.join("src/Calc.kt"), kotlin, "12 + 30");
+
+    refused(
+        &java_target,
+        "src/Calc.java",
+        java,
+        "not under version control",
+    );
+    git(&["init"]);
+    git(&["add", "src"]);
+    git(&[
+        "-c",
+        "user.name=Test",
+        "-c",
+        "user.email=test@example.com",
+        "-c",
+        "commit.gpgsign=false",
+        "commit",
+        "-m",
+        "initial",
+    ]);
+    refused(&java_target, "src/Calc.java", java, "is not trusted");
+    let trust = run(&["trust", "--grant"]);
+    assert!(trust.status.success(), "{}", stderr(&trust));
+
+    for (target, path, source) in [
+        (&java_target, "src/Calc.java", java),
+        (&kotlin_target, "src/Calc.kt", kotlin),
+    ] {
+        let changed = format!("{source}// local edit\n");
+        write(root, path, &changed);
+        refused(target, path, &changed, "refusing to write dirty file(s)");
+        let applied = apply(target, &["--allow-dirty"]);
+        assert!(applied.status.success(), "{}", stderr(&applied));
+        let updated = std::fs::read_to_string(root.join(path)).expect("written");
+        assert_ne!(updated, changed);
+        assert!(updated.ends_with("// local edit\n"), "{updated}");
+    }
+
+    // A committed file is written without the flag.
+    write(root, "src/Calc.java", java);
+    let applied = apply(&java_target, &[]);
+    assert!(applied.status.success(), "{}", stderr(&applied));
+    let updated = std::fs::read_to_string(root.join("src/Calc.java")).expect("written");
+    assert!(updated.contains("int value = 12 + 30;"), "{updated}");
+}
+
+#[test]
 fn refactor_passes_provider_options_and_rejects_invalid_ones() {
     let dir = tempfile::tempdir().expect("tempdir");
     let file = dir.path().join("Calc.java");
@@ -101,6 +188,7 @@ fn refactor_passes_provider_options_and_rejects_invalid_ones() {
             "extract-local-variable",
             &target,
             "--apply",
+            "--allow-dirty",
             "--option",
             "name=total",
             "--option",
@@ -267,7 +355,13 @@ fn apply_preserves_utf8_bom_and_iso_8859_1_encoding() {
 
     let apply_bom = vlie_command()
         .current_dir(bom_dir.path())
-        .args(["refactor", "extract-local-variable", &bom_target, "--apply"])
+        .args([
+            "refactor",
+            "extract-local-variable",
+            &bom_target,
+            "--apply",
+            "--allow-dirty",
+        ])
         .output()
         .expect("run vlie refactor --apply on BOM file");
     assert_eq!(
@@ -310,6 +404,7 @@ fn apply_preserves_utf8_bom_and_iso_8859_1_encoding() {
             "extract-local-variable",
             &latin_target,
             "--apply",
+            "--allow-dirty",
         ])
         .output()
         .expect("run vlie refactor --apply on ISO-8859-1 file");
@@ -345,7 +440,13 @@ fn apply_refuses_symlink_operand_without_modifying_target() {
 
     let output = vlie_command()
         .current_dir(dir.path())
-        .args(["refactor", "extract-local-variable", &range, "--apply"])
+        .args([
+            "refactor",
+            "extract-local-variable",
+            &range,
+            "--apply",
+            "--allow-dirty",
+        ])
         .output()
         .expect("run vlie refactor --apply on symlink");
     assert_eq!(output.status.code(), Some(2));

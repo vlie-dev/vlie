@@ -6,32 +6,28 @@
 //! Resolves `<path>:<line>:<col>[-<line>:<col>]`, queries the registered
 //! [`vlie_service::fixes::FixProvider`] refactoring providers via
 //! [`vlie_service::fixes::code_actions_with_options`], previews a unified diff
-//! by default, or validates, admits, and writes the edits to disk with
-//! `--apply`.
+//! by default, or validates, admits, and writes the edits to disk through
+//! [`crate::transaction::write_batch`] with `--apply`.
 
 use std::fmt::Write as _;
-use std::io::Write as _;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use rowan::{TextRange, TextSize};
-use vlie_common::ContentHash;
 use vlie_project::FormatConfigs;
-use vlie_salsa::{Db, SourceFile};
+use vlie_salsa::Db;
 use vlie_service::fixes::{CodeAction, code_actions_with_options, compute_fix_with_options};
 use vlie_service::transaction::{
     AdmitError, RefactoringTransaction, TransactionError, admit, apply,
 };
-use vlie_vfs::Vfs;
+use vlie_vfs::{DiskReader, Vfs};
+use vlie_workspace::write::{WriteError, WriteOptions};
 
 use crate::fmt::{options_for, write_unified_diff};
+use crate::transaction::{ConvertError, to_write_batch_with_reader, write_batch};
 
 /// Exit code when a range offers no matching refactoring or multiple
 /// refactorings match the requested kind (`REQ-0729`).
 pub const NO_MATCH_EXIT: i32 = 3;
-
-/// Monotonic suffix for unique `create_new` temporary files.
-static TEMP_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 /// Input for one `vlie refactor` invocation.
 pub struct RefactorRequest<'a> {
@@ -43,6 +39,9 @@ pub struct RefactorRequest<'a> {
     pub range: &'a str,
     /// Write the validated and admitted edits to disk instead of previewing.
     pub apply: bool,
+    /// Let `apply` write files with uncommitted changes, or a workspace that
+    /// Git can't check.
+    pub allow_dirty: bool,
     /// Caller-supplied `key=value` options validated by the owning provider.
     pub options: &'a [(String, String)],
     /// Optional explicit workspace root (`--root`).
@@ -97,9 +96,15 @@ pub enum RefactorError {
         #[source]
         source: std::io::Error,
     },
-    /// A disk write precondition failed (stale content or symlink).
+    /// The target operand is a symbolic link.
     #[error("{0}")]
     WriteRefused(String),
+    /// The transaction no longer matches the loaded files.
+    #[error(transparent)]
+    Convert(#[from] ConvertError),
+    /// The shared writer refused the edits, or failed while writing them.
+    #[error(transparent)]
+    Write(#[from] WriteError),
 }
 
 /// A 1-based line and Unicode scalar column position.
@@ -320,7 +325,17 @@ pub fn run_refactor(
 
     if request.apply {
         admit(&loaded.db, &tx)?;
-        apply_transaction_to_disk(&loaded.db, &loaded.vfs, &tx)?;
+        let options = WriteOptions {
+            allow_dirty: request.allow_dirty,
+            ..WriteOptions::default()
+        };
+        write_to_disk(
+            &loaded.db,
+            &loaded.vfs.disk_reader(),
+            &project_root,
+            &tx,
+            &options,
+        )?;
         return Ok(RefactorOutcome {
             stdout: String::new(),
             stderr: String::new(),
@@ -564,64 +579,6 @@ fn render_preview(
     Ok(out)
 }
 
-struct StagedWrite {
-    path: PathBuf,
-    original_bytes: Vec<u8>,
-    new_bytes: Vec<u8>,
-    permissions: std::fs::Permissions,
-}
-
-struct StagedDelete {
-    path: PathBuf,
-    original_bytes: Vec<u8>,
-    permissions: std::fs::Permissions,
-}
-
-struct StagedMove {
-    from: PathBuf,
-    to: PathBuf,
-}
-
-enum RollbackOp {
-    RestoreFile {
-        path: PathBuf,
-        original_bytes: Vec<u8>,
-        permissions: std::fs::Permissions,
-    },
-    RemoveCreated(PathBuf),
-    UndoMove {
-        from: PathBuf,
-        to: PathBuf,
-    },
-}
-
-#[derive(Default)]
-struct RollbackJournal {
-    ops: Vec<RollbackOp>,
-}
-
-impl RollbackJournal {
-    fn rollback(self) {
-        for op in self.ops.into_iter().rev() {
-            match op {
-                RollbackOp::RestoreFile {
-                    path,
-                    original_bytes,
-                    permissions,
-                } => {
-                    let _ = write_atomic_bytes(&path, &original_bytes, &permissions);
-                }
-                RollbackOp::RemoveCreated(path) => {
-                    let _ = std::fs::remove_file(&path);
-                }
-                RollbackOp::UndoMove { from, to } => {
-                    let _ = std::fs::rename(&to, &from);
-                }
-            }
-        }
-    }
-}
-
 fn refuse_symlink(path: &Path) -> Result<(), RefactorError> {
     let metadata = std::fs::symlink_metadata(path).map_err(|source| RefactorError::Io {
         path: path.display().to_string(),
@@ -636,217 +593,16 @@ fn refuse_symlink(path: &Path) -> Result<(), RefactorError> {
     Ok(())
 }
 
-fn apply_transaction_to_disk(
+/// Write `tx` as `vlie rename --apply` does.
+fn write_to_disk(
     db: &dyn Db,
-    vfs: &Vfs,
+    reader: &DiskReader,
+    project_root: &Path,
     tx: &RefactoringTransaction,
+    options: &WriteOptions,
 ) -> Result<(), RefactorError> {
-    let mut staged_writes = Vec::with_capacity(tx.file_edits.len());
-    for file_edit in &tx.file_edits {
-        if file_edit.edits.is_empty() {
-            continue;
-        }
-        let source: SourceFile = db
-            .lookup_file(file_edit.file)
-            .ok_or(TransactionError::MissingFile(file_edit.file))?;
-        let path = PathBuf::from(source.path(db).as_str());
-        let io_err = |source| RefactorError::Io {
-            path: path.display().to_string(),
-            source,
-        };
-        vlie_common::filesystem::check_workspace(&path).map_err(io_err)?;
-        refuse_symlink(&path)?;
-        let metadata = std::fs::metadata(&path).map_err(io_err)?;
-        let original_bytes = std::fs::read(&path).map_err(io_err)?;
-        let editable = vfs.read_for_edit(&path).map_err(io_err)?;
-        if ContentHash::of(&editable.text) != file_edit.content_hash {
-            return Err(RefactorError::WriteRefused(format!(
-                "{} changed on disk since the refactoring was computed",
-                path.display()
-            )));
-        }
-        let new_text = apply(&editable.text, &file_edit.edits);
-        let new_bytes = editable.encode(&new_text).map_err(io_err)?;
-        staged_writes.push(StagedWrite {
-            path,
-            original_bytes,
-            new_bytes,
-            permissions: metadata.permissions(),
-        });
-    }
-
-    for (path_str, _) in &tx.creates {
-        let path = Path::new(path_str);
-        vlie_common::filesystem::check_workspace(path).map_err(|source| RefactorError::Io {
-            path: path_str.clone(),
-            source,
-        })?;
-        if path.exists() {
-            return Err(RefactorError::WriteRefused(format!(
-                "{path_str} already exists"
-            )));
-        }
-    }
-
-    let mut staged_deletes = Vec::with_capacity(tx.deletes.len());
-    for &file_id in &tx.deletes {
-        let source = db
-            .lookup_file(file_id)
-            .ok_or(TransactionError::MissingFile(file_id))?;
-        let path = PathBuf::from(source.path(db).as_str());
-        let io_err = |source| RefactorError::Io {
-            path: path.display().to_string(),
-            source,
-        };
-        vlie_common::filesystem::check_workspace(&path).map_err(io_err)?;
-        refuse_symlink(&path)?;
-        let metadata = std::fs::metadata(&path).map_err(io_err)?;
-        let original_bytes = std::fs::read(&path).map_err(io_err)?;
-        staged_deletes.push(StagedDelete {
-            path,
-            original_bytes,
-            permissions: metadata.permissions(),
-        });
-    }
-
-    let mut staged_moves = Vec::with_capacity(tx.moves.len());
-    for (file_id, new_name) in &tx.moves {
-        let source = db
-            .lookup_file(*file_id)
-            .ok_or(TransactionError::MissingFile(*file_id))?;
-        let from = PathBuf::from(source.path(db).as_str());
-        let to = from.with_file_name(new_name);
-        let io_err = |source| RefactorError::Io {
-            path: from.display().to_string(),
-            source,
-        };
-        vlie_common::filesystem::check_workspace(&from).map_err(io_err)?;
-        vlie_common::filesystem::check_workspace(&to).map_err(io_err)?;
-        refuse_symlink(&from)?;
-        if to.exists() {
-            return Err(RefactorError::WriteRefused(format!(
-                "{} already exists",
-                to.display()
-            )));
-        }
-        staged_moves.push(StagedMove { from, to });
-    }
-
-    let mut journal = RollbackJournal::default();
-    if let Err(err) = execute_staged(
-        staged_writes,
-        &tx.creates,
-        staged_deletes,
-        staged_moves,
-        &mut journal,
-    ) {
-        journal.rollback();
-        return Err(err);
-    }
-    Ok(())
-}
-
-fn execute_staged(
-    writes: Vec<StagedWrite>,
-    creates: &[(String, String)],
-    deletes: Vec<StagedDelete>,
-    moves: Vec<StagedMove>,
-    journal: &mut RollbackJournal,
-) -> Result<(), RefactorError> {
-    for item in writes {
-        write_atomic_bytes(&item.path, &item.new_bytes, &item.permissions)?;
-        journal.ops.push(RollbackOp::RestoreFile {
-            path: item.path,
-            original_bytes: item.original_bytes,
-            permissions: item.permissions,
-        });
-    }
-
-    for (path_str, text) in creates {
-        let path = PathBuf::from(path_str);
-        let io_err = |source| RefactorError::Io {
-            path: path_str.clone(),
-            source,
-        };
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent).map_err(io_err)?;
-        }
-        let mut file = std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&path)
-            .map_err(io_err)?;
-        file.write_all(text.as_bytes()).map_err(io_err)?;
-        file.sync_all().map_err(io_err)?;
-        journal.ops.push(RollbackOp::RemoveCreated(path));
-    }
-
-    for item in deletes {
-        std::fs::remove_file(&item.path).map_err(|source| RefactorError::Io {
-            path: item.path.display().to_string(),
-            source,
-        })?;
-        journal.ops.push(RollbackOp::RestoreFile {
-            path: item.path,
-            original_bytes: item.original_bytes,
-            permissions: item.permissions,
-        });
-    }
-
-    for item in moves {
-        std::fs::rename(&item.from, &item.to).map_err(|source| RefactorError::Io {
-            path: item.from.display().to_string(),
-            source,
-        })?;
-        journal.ops.push(RollbackOp::UndoMove {
-            from: item.from,
-            to: item.to,
-        });
-    }
-
-    Ok(())
-}
-
-fn write_atomic_bytes(
-    path: &Path,
-    bytes: &[u8],
-    permissions: &std::fs::Permissions,
-) -> Result<(), RefactorError> {
-    let io_err = |source| RefactorError::Io {
-        path: path.display().to_string(),
-        source,
-    };
-    let file_name = path
-        .file_name()
-        .and_then(|n| n.to_str())
-        .unwrap_or("source");
-    let pid = std::process::id();
-    let (tmp_path, mut tmp) = loop {
-        let seq = TEMP_COUNTER.fetch_add(1, Ordering::Relaxed);
-        let candidate = path.with_file_name(format!(".{file_name}.{pid}.{seq}.vlie-tmp"));
-        match std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&candidate)
-        {
-            Ok(file) => break (candidate, file),
-            Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => continue,
-            Err(err) => return Err(io_err(err)),
-        }
-    };
-    if let Err(err) = tmp
-        .write_all(bytes)
-        .and_then(|()| tmp.sync_all())
-        .and_then(|()| std::fs::set_permissions(&tmp_path, permissions.clone()))
-    {
-        let _ = std::fs::remove_file(&tmp_path);
-        return Err(io_err(err));
-    }
-    drop(tmp);
-    if let Err(err) = std::fs::rename(&tmp_path, path) {
-        let _ = std::fs::remove_file(&tmp_path);
-        return Err(io_err(err));
-    }
+    let batch = to_write_batch_with_reader(db, tx, reader)?;
+    write_batch(project_root, &batch, options)?;
     Ok(())
 }
 
@@ -854,8 +610,8 @@ fn write_atomic_bytes(
 mod tests {
     use super::*;
     use std::sync::Arc;
-    use vlie_common::Language;
-    use vlie_salsa::VlieDatabase;
+    use vlie_common::{ContentHash, Language};
+    use vlie_salsa::{SourceFile, VlieDatabase};
     use vlie_vfs::FileLanguage;
 
     fn add_disk_file(
@@ -956,6 +712,7 @@ mod tests {
             kind: None,
             range: "my dir/Calc.java:3:16-3:23",
             apply: false,
+            allow_dirty: false,
             options: &[],
             root: Some(&root),
             config_path: Some(&cfg),
@@ -988,6 +745,10 @@ mod tests {
 
     #[test]
     fn apply_refuses_stale_disk_and_admit_rejects_generated_files() {
+        let dirty = WriteOptions {
+            allow_dirty: true,
+            ..WriteOptions::default()
+        };
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("A.java");
         let text = "class A {}\n";
@@ -999,9 +760,12 @@ mod tests {
         tx.edit(&db, id, TextRange::new(0.into(), 5.into()), "final class")
             .unwrap();
         std::fs::write(&path, "class A { int x; }\n").unwrap();
-        let err = apply_transaction_to_disk(&db, &vfs, &tx);
+        let err = write_to_disk(&db, &vfs.disk_reader(), dir.path(), &tx, &dirty);
         assert!(
-            matches!(err, Err(RefactorError::WriteRefused(_))),
+            matches!(
+                err,
+                Err(RefactorError::Write(WriteError::HashMismatch { .. }))
+            ),
             "{err:?}"
         );
 
@@ -1024,73 +788,54 @@ mod tests {
 
     #[test]
     fn apply_handles_create_delete_move_and_rolls_back_on_failure() {
+        let dirty = WriteOptions {
+            allow_dirty: true,
+            ..WriteOptions::default()
+        };
         let dir = tempfile::tempdir().unwrap();
-        let a_path = dir.path().join("A.java");
-        let b_path = dir.path().join("B.java");
-        let c_path = dir.path().join("C.java");
-        let d_path = dir.path().join("D.java");
-        std::fs::write(&a_path, "class A {}\n").unwrap();
-        std::fs::write(&b_path, "class B {}\n").unwrap();
-        std::fs::write(&c_path, "class C {}\n").unwrap();
-
+        let root = Vfs::canonical_path(dir.path());
         let mut db = VlieDatabase::new();
         let mut vfs = Vfs::new();
-        let a_id = add_disk_file(&mut db, &mut vfs, &a_path, "class A {}\n");
-        let b_id = add_disk_file(&mut db, &mut vfs, &b_path, "class B {}\n");
-        let c_id = add_disk_file(&mut db, &mut vfs, &c_path, "class C {}\n");
+        let [a, b, c, e] = ["A", "B", "C", "E"].map(|name| {
+            let path = root.join(format!("{name}.java"));
+            let text = format!("class {name} {{}}\n");
+            std::fs::write(&path, &text).unwrap();
+            add_disk_file(&mut db, &mut vfs, &path, &text)
+        });
+        let read = |name: &str| std::fs::read_to_string(root.join(name)).ok();
+        let created = root.join("D.java").to_string_lossy().into_owned();
 
         let mut tx = RefactoringTransaction::new("multi");
-        tx.edit(
-            &db,
-            a_id,
-            TextRange::new(0.into(), 5.into()),
-            "public class",
-        )
-        .unwrap();
-        tx.creates.push((
-            d_path.to_string_lossy().into_owned(),
-            "class D {}\n".to_owned(),
-        ));
-        tx.deletes.push(b_id);
-        tx.moves.push((c_id, "C2.java".to_owned()));
+        tx.edit(&db, a, TextRange::new(0.into(), 5.into()), "public class")
+            .unwrap();
+        tx.creates.push((created, "class D {}\n".to_owned()));
+        tx.deletes.push(b);
+        tx.moves.push((c, "C2.java".to_owned()));
 
-        apply_transaction_to_disk(&db, &vfs, &tx).unwrap();
-        assert_eq!(
-            std::fs::read_to_string(&a_path).unwrap(),
-            "public class A {}\n"
+        // The second move fails under a parent that is a file, after the edit,
+        // the create and the first move have been made.
+        let mut failing = tx.clone();
+        failing.moves.push((e, "D.java/E.java".to_owned()));
+        let err = write_to_disk(&db, &vfs.disk_reader(), &root, &failing, &dirty);
+        assert!(
+            matches!(
+                err,
+                Err(RefactorError::Write(WriteError::RolledBack { .. }))
+            ),
+            "{err:?}"
         );
-        assert_eq!(std::fs::read_to_string(&d_path).unwrap(), "class D {}\n");
-        assert!(!b_path.exists());
-        assert!(!c_path.exists());
-        assert_eq!(
-            std::fs::read_to_string(dir.path().join("C2.java")).unwrap(),
-            "class C {}\n"
-        );
+        for name in ["A", "B", "C", "E"] {
+            let original = format!("class {name} {{}}\n");
+            assert_eq!(read(&format!("{name}.java")), Some(original));
+        }
+        assert_eq!(read("C2.java"), None);
+        assert_eq!(read("D.java"), None);
 
-        // Rollback when a later step fails: create fails because target already exists
-        // in `execute_staged` when a duplicate create path is passed.
-        let mut journal = RollbackJournal::default();
-        let orig_a = std::fs::read(&a_path).unwrap();
-        let perms = std::fs::metadata(&a_path).unwrap().permissions();
-        let dup_target = dir.path().join("New.java").to_string_lossy().into_owned();
-        let res = execute_staged(
-            vec![StagedWrite {
-                path: a_path.clone(),
-                original_bytes: orig_a.clone(),
-                new_bytes: b"class A { int changed; }\n".to_vec(),
-                permissions: perms,
-            }],
-            &[
-                (dup_target.clone(), "class New {}\n".to_owned()),
-                (dup_target.clone(), "class New {}\n".to_owned()),
-            ],
-            Vec::new(),
-            Vec::new(),
-            &mut journal,
-        );
-        assert!(res.is_err());
-        journal.rollback();
-        assert_eq!(std::fs::read(&a_path).unwrap(), orig_a);
-        assert!(!Path::new(&dup_target).exists());
+        write_to_disk(&db, &vfs.disk_reader(), &root, &tx, &dirty).unwrap();
+        assert_eq!(read("A.java").as_deref(), Some("public class A {}\n"));
+        assert_eq!(read("B.java"), None);
+        assert_eq!(read("C.java"), None);
+        assert_eq!(read("C2.java").as_deref(), Some("class C {}\n"));
+        assert_eq!(read("D.java").as_deref(), Some("class D {}\n"));
     }
 }
