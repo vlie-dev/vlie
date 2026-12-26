@@ -31,6 +31,7 @@ mod script_surfaces;
 mod smoke;
 mod sync_cli;
 mod trust_cli;
+mod unsaved_buffers;
 #[cfg(windows)]
 mod windows_engine;
 

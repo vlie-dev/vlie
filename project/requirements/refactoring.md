@@ -169,6 +169,8 @@ silently overwritten.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [tests/it/unsaved_buffers.rs,
+  crates/vlie-workspace/tests/write.rs]
 
 Applying edits from the CLI or MCP MUST NOT overwrite a file that a
 running Vlie language server reports as having unsaved changes in an

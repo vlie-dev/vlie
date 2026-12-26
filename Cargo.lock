@@ -4519,6 +4519,8 @@ dependencies = [
  "vlie-script",
  "vlie-store",
  "vlie-testsuite",
+ "vlie-workspace",
+ "vlied",
  "waitpid-any",
  "windows-sys 0.61.2",
  "xxhash-rust",

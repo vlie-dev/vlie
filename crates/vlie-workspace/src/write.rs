@@ -6,11 +6,12 @@
 //! Takes owned triples of path, expected hash, and new text, plus files to
 //! create, delete, and move (each carrying its [`SourceEncoding`]). Enforces
 //! pre-flight refusals (hash mismatch on every existing touched file,
-//! uncommitted changes, symlinks, occupied create/move targets, unfinished
-//! runs), serializes concurrent writers/recovery under a workspace lock,
-//! durably backs up touched files under `.vlie/transactions/<run>/`, writes
-//! exclusive sibling temporaries, renames atomically, rolls back on any
-//! failure, and provides [`restore`] and [`discard`] recovery entry points.
+//! uncommitted changes, unsaved editor buffers, symlinks, occupied
+//! create/move targets, unfinished runs), serializes concurrent writers/recovery
+//! under a workspace lock, durably backs up touched files under
+//! `.vlie/transactions/<run>/`, writes exclusive sibling temporaries, renames
+//! atomically, rolls back on any failure, and provides [`restore`] and
+//! [`discard`] recovery entry points.
 
 mod apply;
 mod fs_ops;
@@ -34,7 +35,7 @@ pub use manifest::TRANSACTIONS_DIR;
 
 use apply::{ApplyState, execute_write, rollback, stage_backups_and_manifest};
 use manifest::{acquire_lock, generate_run_id, init_run_dir, list_runs, run_dir};
-use preflight::{check_unfinished_runs, preflight_checks};
+use preflight::{check_unfinished_runs, check_unsaved_buffers, preflight_checks};
 use recovery::{discard_unlocked, restore_unlocked};
 
 /// A replacement of an existing file's text, guarded by its expected hash.
@@ -174,6 +175,16 @@ pub struct WriteOptions {
     pub trust_config_dir: Option<PathBuf>,
 }
 
+/// A touched file that an editor session holds with unsaved changes
+/// (`REQ-0650`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct UnsavedBuffer {
+    /// The file, as the query was asked about it.
+    pub path: PathBuf,
+    /// A description of the session that holds the buffer, for the user.
+    pub session: String,
+}
+
 /// Summary of a completed atomic write.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct WriteOutcome {
@@ -263,6 +274,22 @@ pub enum WriteError {
         /// The untrusted workspace root.
         workspace_root: PathBuf,
     },
+    /// Editor sessions hold unsaved changes to touched files (`REQ-0650`).
+    #[error(
+        "refusing to write over unsaved editor changes: {}; save or close the file in the editor",
+        format_buffers(.buffers)
+    )]
+    UnsavedBuffers {
+        /// Each touched file with unsaved changes, and the session holding it.
+        buffers: Vec<UnsavedBuffer>,
+    },
+    /// The open-buffer query failed, so unsaved changes can't be ruled out.
+    #[error("cannot check for unsaved editor changes")]
+    UnsavedQuery {
+        /// Why the query failed.
+        #[source]
+        source: io::Error,
+    },
     /// A create target, move destination, or sibling temporary already exists
     /// on disk (`REQ-0677`).
     #[error("cannot write {}: target already exists", .path.display())]
@@ -328,6 +355,22 @@ fn format_runs(runs: &[String]) -> String {
     runs.join(", ")
 }
 
+fn format_buffers(buffers: &[UnsavedBuffer]) -> String {
+    let mut out = String::new();
+    for (i, buffer) in buffers.iter().enumerate() {
+        let separator = if i > 0 { "; " } else { "" };
+        let _ = fmt::Write::write_fmt(
+            &mut out,
+            format_args!(
+                "{separator}{} is modified in {}",
+                buffer.path.display(),
+                buffer.session
+            ),
+        );
+    }
+    out
+}
+
 fn format_paths(paths: &[PathBuf]) -> String {
     let mut out = String::new();
     for (i, path) in paths.iter().enumerate() {
@@ -387,7 +430,10 @@ impl FaultHook for NoFault {}
 /// symbolic link, any create target or move destination already exists
 /// (`REQ-0677`), any existing touched file's on-disk hash differs from its
 /// `expected_hash` (`REQ-0649`), or any touched file has uncommitted changes
-/// when `options.allow_dirty` is false (`REQ-0656`).
+/// when `options.allow_dirty` is false (`REQ-0656`), or `unsaved_buffers`
+/// reports a touched file (`REQ-0650`). That query runs once, after every
+/// other check, with the path of each replaced, created, deleted and moved
+/// file and each move destination. An error from it refuses the batch.
 ///
 /// # Errors
 ///
@@ -397,8 +443,15 @@ pub fn write_batch(
     workspace_root: &Path,
     batch: &WriteBatch,
     options: &WriteOptions,
+    unsaved_buffers: impl FnOnce(&[PathBuf]) -> io::Result<Vec<UnsavedBuffer>>,
 ) -> Result<WriteOutcome, WriteError> {
-    write_batch_with_hook(workspace_root, batch, options, &mut NoFault)
+    write_batch_with_hook(
+        workspace_root,
+        batch,
+        options,
+        unsaved_buffers,
+        &mut NoFault,
+    )
 }
 
 /// List unfinished transaction run IDs under
@@ -454,6 +507,7 @@ pub(crate) fn write_batch_with_hook<H: FaultHook>(
     workspace_root: &Path,
     batch: &WriteBatch,
     options: &WriteOptions,
+    unsaved_buffers: impl FnOnce(&[PathBuf]) -> io::Result<Vec<UnsavedBuffer>>,
     hook: &mut H,
 ) -> Result<WriteOutcome, WriteError> {
     if batch.is_empty() {
@@ -468,6 +522,7 @@ pub(crate) fn write_batch_with_hook<H: FaultHook>(
     // Pre-flight refusals: check everything before mutating the filesystem.
     check_unfinished_runs(workspace_root)?;
     let prepared = preflight_checks(workspace_root, batch, options)?;
+    check_unsaved_buffers(batch, unsaved_buffers)?;
 
     // Step 1: durably back up touched files and flush manifest + backup tree.
     let run_id = generate_run_id();

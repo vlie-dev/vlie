@@ -64,7 +64,7 @@ impl Wire {
                     futures::io::BufReader::new(server_read.compat()),
                     server_write.compat_write(),
                     priority,
-                    move |router| {
+                    move |router, _| {
                         router.request::<UsageCollectionRunning, _>(|state, _| {
                             std::future::ready(Ok(state.workspace.usages.is_running()))
                         });

@@ -13,9 +13,30 @@ use vlie_common::{ContentHash, FileId};
 use vlie_salsa::Db;
 use vlie_service::transaction::{RefactoringTransaction, apply};
 use vlie_vfs::{DiskReader, SourceEncoding};
-use vlie_workspace::write::{FileCreate, FileDelete, FileMove, FileReplacement, WriteBatch};
+use vlie_workspace::write::{
+    self, FileCreate, FileDelete, FileMove, FileReplacement, WriteBatch, WriteError, WriteOptions,
+    WriteOutcome,
+};
 
+use crate::editor_session::unsaved_buffers;
 use crate::fmt::{write_unified_diff, write_unified_diff_headers};
+
+/// Apply `batch` to disk under `workspace_root`, as
+/// [`vlie_workspace::write::write_batch`] does, refusing a file an editor
+/// session of this user's daemon holds with unsaved changes (`REQ-0650`).
+///
+/// # Errors
+/// Returns [`WriteError`] on any refusal of the writer, and when a running
+/// daemon can't be asked.
+pub fn write_batch(
+    workspace_root: &Path,
+    batch: &WriteBatch,
+    options: &WriteOptions,
+) -> Result<WriteOutcome, WriteError> {
+    write::write_batch(workspace_root, batch, options, |paths| {
+        unsaved_buffers(&vlie::daemon::endpoint()?, paths)
+    })
+}
 
 /// Why a [`RefactoringTransaction`] could not be converted for writing or
 /// previewing.
@@ -251,9 +272,18 @@ mod tests {
     use vlie_common::Language;
     use vlie_salsa::TestDb;
     use vlie_vfs::Vfs;
-    use vlie_workspace::write::{WriteError, WriteOptions, write_batch};
+    use vlie_workspace::write::{WriteError, WriteOptions};
 
     use super::*;
+
+    /// The writer with no editor holding any file, apart from any daemon.
+    fn write_unwatched(
+        root: &Path,
+        batch: &WriteBatch,
+        options: &WriteOptions,
+    ) -> Result<WriteOutcome, WriteError> {
+        write::write_batch(root, batch, options, |_| Ok(Vec::new()))
+    }
 
     fn range(text: &str, needle: &str) -> TextRange {
         let start = text.find(needle).unwrap();
@@ -374,11 +404,11 @@ mod tests {
             ..WriteOptions::default()
         };
         assert!(matches!(
-            write_batch(root, &mv_batch, &opts),
+            write_unwatched(root, &mv_batch, &opts),
             Err(WriteError::HashMismatch { ref path, .. }) if path == &mv_path
         ));
         assert!(matches!(
-            write_batch(root, &del_batch, &opts),
+            write_unwatched(root, &del_batch, &opts),
             Err(WriteError::HashMismatch { ref path, .. }) if path == &del_path
         ));
     }
@@ -412,7 +442,7 @@ mod tests {
             allow_dirty: true,
             ..WriteOptions::default()
         };
-        write_batch(root, &batch, &opts).unwrap();
+        write_unwatched(root, &batch, &opts).unwrap();
         assert_eq!(
             std::fs::read(&file).unwrap(),
             b"class Bistro { /* caf\xe9 */ }"

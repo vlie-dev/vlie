@@ -213,6 +213,8 @@ async fn run(
             | Control::Gc
             | Control::BufferPaths { .. }
             | Control::EditorBuffers { .. }
+            | Control::UnsavedOverlays { .. }
+            | Control::EditorSession { .. }
             | Control::Serves { .. }
             | Control::Trace { .. } => {}
         }
@@ -386,9 +388,9 @@ fn render(response: ControlReply, format: OutputFormat) -> io::Result<()> {
             writeln!(out, "{}", serde_json::to_string(&sessions)?)
         }
         ControlReply::List(sessions) => write_sessions(&mut out, &sessions),
-        ControlReply::BufferPaths(_) | ControlReply::EditorBuffers(_) => {
-            Err(io::Error::other("unexpected editor buffers"))
-        }
+        ControlReply::BufferPaths(_)
+        | ControlReply::EditorBuffers(_)
+        | ControlReply::UnsavedOverlays(_) => Err(io::Error::other("unexpected editor buffers")),
         ControlReply::Done | ControlReply::Serves(_) => Ok(()),
         ControlReply::Error(error) => Err(io::Error::other(error)),
     }

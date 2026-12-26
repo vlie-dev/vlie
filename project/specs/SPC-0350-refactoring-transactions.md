@@ -45,10 +45,10 @@ states:
 
 ## Status
 
-| Aspect         | Current state                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation | **Implemented** — `RefactoringTransaction`, syntax-only validation, `admit` (`AdmitError`, `RefusedOrigin`), `vlie_lsp::edits::to_workspace_edit`, the shared atomic disk writer (`vlie_workspace::write`), and host-layer conversion and unified-diff preview (`vlied::transaction`). The script host merges and validates its edit sets in the same transaction type.                                                                                                                                       |
-| Owning crates  | `crates/vlie-service/src/transaction.rs` (transaction data model, builder, validation, `admit`, `apply`), `crates/vlie-service/src/transaction/splice.rs` (`Splice`, `splice`, `create`), `crates/vlie-lsp/src/edits.rs` (`EditContext`, `to_workspace_edit`), `crates/vlie-script/src/edits/merge.rs` (script edit-set union), `crates/vlie-workspace/src/write.rs` (atomic disk writer, git dirty query, `restore`, `discard`), `crates/vlied/src/transaction.rs` (`to_write_batch`, `render_unified_diff`) |
+| Aspect         | Current state                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation | **Implemented** — `RefactoringTransaction`, syntax-only validation, `admit` (`AdmitError`, `RefusedOrigin`), `vlie_lsp::edits::to_workspace_edit`, the shared atomic disk writer (`vlie_workspace::write`), and host-layer conversion and unified-diff preview (`vlied::transaction`). The script host merges and validates its edit sets in the same transaction type.                                                                                                                                                                                                                       |
+| Owning crates  | `crates/vlie-service/src/transaction.rs` (transaction data model, builder, validation, `admit`, `apply`), `crates/vlie-service/src/transaction/splice.rs` (`Splice`, `splice`, `create`), `crates/vlie-lsp/src/edits.rs` (`EditContext`, `to_workspace_edit`), `crates/vlie-script/src/edits/merge.rs` (script edit-set union), `crates/vlie-workspace/src/write.rs` (atomic disk writer, git dirty query, `restore`, `discard`), `crates/vlied/src/transaction.rs` (`write_batch`, `to_write_batch`, `render_unified_diff`), `crates/vlied/src/editor_session.rs` (the unsaved-buffer query) |
 
 ## Scope
 
@@ -380,8 +380,9 @@ within a workspace using an exclusive OS lock at
 
 #### Pre-flight refusals
 
-Before modifying any file, `write_batch(workspace_root, batch, options)`
-refuses the entire batch (changing nothing on disk) when:
+Before modifying any file,
+`write_batch(workspace_root, batch, options, unsaved_buffers)` refuses
+the entire batch (changing nothing on disk) when:
 
 - an unfinished transaction run exists under `.vlie/transactions/`
   (`WriteError::UnfinishedRun`, naming `restore` and `discard`);
@@ -397,7 +398,33 @@ refuses the entire batch (changing nothing on disk) when:
   `SourceEncoding` (`WriteError::HashMismatch`, `REQ-0649`), or cannot
   losslessly round-trip through its `SourceEncoding`;
 - `options.allow_dirty` is false and any touched file has uncommitted
-  changes (`REQ-0656`).
+  changes (`REQ-0656`);
+- an editor session holds any touched file with unsaved changes
+  (`WriteError::UnsavedBuffers`, naming each file and session,
+  `REQ-0650`), or that can't be ruled out (`WriteError::UnsavedQuery`).
+  `allow_dirty` doesn't lift this refusal.
+
+#### Unsaved editor buffers
+
+`write_batch` takes the open-buffer query as a callback, so
+`vlie-workspace` depends on no daemon. It calls it once, after every
+other pre-flight check, with every replaced, created, deleted, and moved
+path and every move destination, and gets back an `UnsavedBuffer`
+(`path`, `session`) for each buffer in the way.
+
+`vlied::transaction::write_batch` is the host's writer: it answers the
+callback from the daemon of this user and build (`SPC-0755`). A buffer
+is unsaved when its text differs from the file on disk, which includes a
+buffer of a file that doesn't exist yet. Every connection's buffer
+counts, whatever folders its session has open. With no daemon serving
+the endpoint, the check passes. A daemon that serves it and can't be
+asked, or has a session that doesn't answer, refuses the write.
+
+The query sees the language server sessions of that daemon. It doesn't
+see an editor that doesn't run `vlie lsp`, a server started with
+`--no-daemon` or with the daemon disabled, or a daemon of another build
+or runtime directory. For those, the expected hash is the safeguard.
+`restore` and `discard` don't ask.
 
 Dirty status is queried through `vlie_workspace::write::git_dirty_files`
 (and `git_dirty_files_with_trust_dir`), which checks
@@ -491,6 +518,8 @@ for empty created or deleted files).
 | Client lacks `"create"` or `"delete"` resource op                     | `to_workspace_edit` returns `REQUEST_FAILED` and sends no partial edit (`REQ-6047`, `REQ-6048`)                            |
 | Existing touched file does not match `expected_hash`                  | `WriteError::HashMismatch { path, expected, actual }`; nothing written (`REQ-0649`)                                        |
 | Touched file is dirty, workspace has no VCS, or workspace untrusted   | `WriteError::DirtyFiles` / `NotVersionControlled` / `UntrustedWorkspace`; nothing written (`REQ-0656`)                     |
+| An editor session holds a touched file with unsaved changes           | `WriteError::UnsavedBuffers { buffers }`; names each file and session, nothing written (`REQ-0650`)                        |
+| The daemon can't say whether a buffer is unsaved                      | `WriteError::UnsavedQuery { source }`; nothing written                                                                     |
 | Touched path is a symbolic link                                       | `WriteError::Symlink { path, target }`; names target, nothing written                                                      |
 | Create target, move destination, or sibling temp already exists       | `WriteError::TargetExists { path }`; nothing written (`REQ-0677`)                                                          |
 | Incompatible or duplicate operations in one batch                     | `WriteError::InvalidBatch { path, reason }`; nothing written                                                               |

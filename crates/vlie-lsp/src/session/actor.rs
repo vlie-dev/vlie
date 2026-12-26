@@ -8,14 +8,16 @@ use std::collections::BTreeMap;
 use std::io;
 use std::ops::ControlFlow;
 use std::panic::{AssertUnwindSafe, resume_unwind};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, mpsc};
 use std::task::{Context, Poll};
 
 use async_lsp::{AnyEvent, AnyNotification, AnyRequest, ErrorCode, LspService, ResponseError};
 use parking_lot::Mutex;
+use rustc_hash::FxHashMap;
 use tower::Service;
 use vlie_common::scheduler::{Lane, Scheduler};
+use vlie_workspace::write::UnsavedBuffer;
 
 use super::{SessionError, WorkspaceSharing};
 use crate::router::Router;
@@ -28,7 +30,21 @@ type Turn = Box<dyn FnOnce(&mut Option<WorkspaceData>) + Send>;
 #[derive(Clone)]
 struct BufferSnapshot {
     reader: vlie_vfs::DiskReader,
-    texts: Vec<(PathBuf, Arc<str>)>,
+    texts: Vec<(u64, PathBuf, Arc<str>)>,
+    /// How to name each attached connection to a user.
+    sessions: FxHashMap<u64, String>,
+}
+
+impl BufferSnapshot {
+    /// Whether `text` differs from the file on disk, or can't be compared.
+    fn differs(&self, path: &Path, text: &str) -> bool {
+        match self.reader.read(path) {
+            Ok(vlie_vfs::DiskRead::Loaded {
+                hash, undecodable, ..
+            }) => hash != vlie_common::ContentHash::of(text) || undecodable.is_some(),
+            _ => true,
+        }
+    }
 }
 
 /// Owns the sole writable workspace data and receives serialized turns.
@@ -126,18 +142,34 @@ impl WorkspaceActor {
         };
         // The snapshot holds the latest change last, so it replaces the others.
         let mut chosen = BTreeMap::new();
-        for (path, text) in snapshot.texts {
-            let differs = match snapshot.reader.read(&path) {
-                Ok(vlie_vfs::DiskRead::Loaded {
-                    hash, undecodable, ..
-                }) => hash != vlie_common::ContentHash::of(&text) || undecodable.is_some(),
-                _ => true,
-            };
-            if differs {
-                chosen.insert(path, text);
+        for (_, path, text) in &snapshot.texts {
+            if snapshot.differs(path, text) {
+                chosen.insert(path.clone(), text.clone());
             }
         }
         chosen.into_iter().collect()
+    }
+
+    /// Every connection's buffer that differs from disk, each with the
+    /// session that holds it: what a writer on disk must not write under
+    /// (`REQ-0650`).
+    pub fn unsaved_overlays(&self) -> Vec<UnsavedBuffer> {
+        let Some(snapshot) = self.buffers.lock().clone() else {
+            return Vec::new();
+        };
+        snapshot
+            .texts
+            .iter()
+            .filter(|(_, path, text)| snapshot.differs(path, text))
+            .map(|(owner, path, _)| UnsavedBuffer {
+                path: path.clone(),
+                session: snapshot
+                    .sessions
+                    .get(owner)
+                    .cloned()
+                    .unwrap_or_else(|| "a language server session".to_owned()),
+            })
+            .collect()
     }
 
     fn turn<R: Send + 'static>(
@@ -200,10 +232,10 @@ impl WorkspaceActor {
                     None => std::mem::take(&mut router.state_mut().workspace),
                 });
                 if let Some(workspace) = workspace.as_mut() {
-                    let texts = workspace.overlays.snapshot();
                     *buffers.lock() = Some(BufferSnapshot {
                         reader: workspace.vfs.disk_reader(),
-                        texts,
+                        texts: workspace.overlays.snapshot(),
+                        sessions: workspace.session_names(),
                     });
                 }
                 drop(sender.send(result));

@@ -7,6 +7,7 @@
 //! all existing touched files (`REQ-0649`), and dirty-file checks (`REQ-0656`).
 
 use std::fs;
+use std::io;
 use std::path::{Path, PathBuf};
 
 use rustc_hash::FxHashSet;
@@ -16,7 +17,7 @@ use super::fs_ops::{
 };
 use super::git::{GitDirtyStatus, git_dirty_files_with_trust_dir, normalize_for_dirty_check};
 use super::manifest::list_runs;
-use super::{WriteBatch, WriteError, WriteOptions};
+use super::{UnsavedBuffer, WriteBatch, WriteError, WriteOptions};
 
 /// Verified, pre-encoded payloads produced by [`preflight_checks`] before any
 /// disk mutation begins.
@@ -141,8 +142,9 @@ pub(crate) fn preflight_checks(
     })
 }
 
-fn check_confinement_and_symlinks(batch: &WriteBatch) -> Result<(), WriteError> {
-    let all_paths = batch
+/// Every path the batch writes, removes or moves to.
+fn touched_paths(batch: &WriteBatch) -> impl Iterator<Item = &Path> {
+    batch
         .replacements
         .iter()
         .map(|r| r.path.as_path())
@@ -153,9 +155,24 @@ fn check_confinement_and_symlinks(batch: &WriteBatch) -> Result<(), WriteError> 
                 .moves
                 .iter()
                 .flat_map(|m| [m.from.as_path(), m.to.as_path()]),
-        );
+        )
+}
 
-    for path in all_paths {
+/// Refuse if an editor holds unsaved changes to a touched file (`REQ-0650`).
+pub(crate) fn check_unsaved_buffers(
+    batch: &WriteBatch,
+    query: impl FnOnce(&[PathBuf]) -> io::Result<Vec<UnsavedBuffer>>,
+) -> Result<(), WriteError> {
+    let paths: Vec<PathBuf> = touched_paths(batch).map(Path::to_path_buf).collect();
+    let buffers = query(&paths).map_err(|source| WriteError::UnsavedQuery { source })?;
+    if !buffers.is_empty() {
+        return Err(WriteError::UnsavedBuffers { buffers });
+    }
+    Ok(())
+}
+
+fn check_confinement_and_symlinks(batch: &WriteBatch) -> Result<(), WriteError> {
+    for path in touched_paths(batch) {
         vlie_common::filesystem::check_workspace(path).map_err(|source| WriteError::Io {
             path: path.to_path_buf(),
             source,
@@ -278,19 +295,7 @@ fn check_dirty(
         GitDirtyStatus::TrustedRepo { dirty, .. } => {
             let mut dirty_touched = Vec::new();
             let mut seen = FxHashSet::default();
-            let candidates = batch
-                .replacements
-                .iter()
-                .map(|r| r.path.as_path())
-                .chain(batch.creates.iter().map(|c| c.path.as_path()))
-                .chain(batch.deletes.iter().map(|d| d.path.as_path()))
-                .chain(
-                    batch
-                        .moves
-                        .iter()
-                        .flat_map(|m| [m.from.as_path(), m.to.as_path()]),
-                );
-            for path in candidates {
+            for path in touched_paths(batch) {
                 let normalized = normalize_for_dirty_check(path);
                 if (dirty.contains(&normalized) || dirty.contains(path))
                     && seen.insert(path.to_path_buf())

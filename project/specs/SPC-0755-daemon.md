@@ -699,6 +699,29 @@ changed divergent buffer is selected, preferring divergent text over
 text matching disk. Closing one connection releases its buffers and
 retains the remaining editors' buffers.
 
+A writer on disk asks which of its files hold unsaved editor changes
+with the `UnsavedOverlays` control request (`REQ-0650`, `SPC-0350`). The
+request names absolute paths and no workspace, and any local client of
+the daemon may send it. The reply lists each of those paths that a
+connection's buffer holds with text that differs from disk, with a
+description of the session: the editor's `clientInfo` name, its process
+ID, and its folders. The daemon asks every session it serves, with or
+without folders. A connection's buffers go when it closes, so a lost
+language server leaves nothing behind.
+
+A language server that runs in a worker holds its own buffers. Before it
+reads the editor's first message, it opens a connection to its daemon
+and sends `EditorSession`. The daemon acknowledges with an empty
+progress message, then asks over that connection, one progress message
+for each query and one for each answer, numbered. The registration ends
+with the connection. A worker that doesn't answer within ten seconds
+fails the query with an error, as does a query or an answer that can't
+be sent or read. After a protocol error on the connection, every query
+fails until the worker is gone. Only a disconnect counts as a session
+that left. A stopping daemon takes no new registration and drops the
+ones it has ten seconds later, after it has ended its workers. A worker
+that can't register logs a warning and serves its editor unregistered.
+
 A finite check uses selected overlays by default. With `--disk`, the
 writer prepares a private revision containing saved text for diverging
 buffers, including all compilation views, and restores the editor inputs
@@ -1023,7 +1046,7 @@ refusal for the protocol is reported with both ranges. A client drops a
 connection accepted at a version outside its own range. The layouts of
 these two frames are the same at every version. The local endpoint
 requires an equal build ID; an address doesn't compare it. This build
-speaks version 6 only. `ipc_protocol_version` versions the channel
+speaks version 7 only. `ipc_protocol_version` versions the channel
 between `vlie` and `vlied`. It is independent of the editor protocol in
 the LSP `initialize` response (SPC-0260).
 

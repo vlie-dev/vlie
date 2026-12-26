@@ -7,6 +7,7 @@
 
 mod call;
 mod check;
+mod editors;
 mod host;
 mod launch;
 mod listen;

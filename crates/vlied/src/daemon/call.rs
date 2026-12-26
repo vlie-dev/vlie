@@ -335,6 +335,18 @@ async fn answer_control(
                 Err(error) => ControlReply::Error(error.to_string()),
             }
         }
+        Ok(Control::EditorSession { process }) if process != std::process::id() => {
+            ControlReply::Error("worker belongs to another daemon".into())
+        }
+        Ok(Control::EditorSession { .. }) if *host.stopping.borrow() => {
+            ControlReply::Error("the daemon is stopping".into())
+        }
+        Ok(Control::EditorSession { .. }) => {
+            trace.exclude_from_trace();
+            let stopping = host.stopping.subscribe();
+            host.editors.register(id, sender, receiver, stopping).await;
+            ControlReply::Done
+        }
         Ok(request) => {
             trace.begin_phase("work", Some("control"), None);
             let reply = host.control(request).await;
