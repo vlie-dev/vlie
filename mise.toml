@@ -29,6 +29,11 @@ sublime = "editors/sublime"
 # The manifest fuzz job pins its additional nightly in build-and-test.yml.
 [settings]
 idiomatic_version_file_enable_tools = ["rust"]
+# Maven's binaries download from the Google-hosted mirror of Maven Central.
+# mise's default host, archive.apache.org, throttles the shared addresses of CI
+# runners until the install times out, and Central itself rate-limits them. The
+# mirror serves the same archive and its `.sha512`.
+url_replacements = { 'regex:^https://archive\.apache\.org/dist/maven/maven-3/([^/]+)/binaries/' = "https://maven-central.storage-download.googleapis.com/maven2/org/apache/maven/apache-maven/$1/" }
 
 # CI installs these gate and workflow tools at the versions pinned here.
 # Move a pin in its own commit. The VS Code extension's stages job

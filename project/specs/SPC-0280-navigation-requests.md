@@ -234,12 +234,13 @@ one symbol and read `symbol_at`, its first:
   compilation before testing the override. A non-static, non-private
   subtype method overrides a non-static, non-private supertype method of
   the same name when parameter counts and erasures match; for a
-  supertype class type variable, `substituted_erasure` substitutes the
-  subtype's `parameterized_supertypes` argument, matching any type when
-  left open. Anonymous methods resolve parameter erasures through
-  imports and the enclosing class path and substitute supertype
-  arguments. Static and private members return an empty override
-  relation before any subtype or supertype traversal.
+  supertype class type variable or an array of one,
+  `substituted_erasure` substitutes the subtype's
+  `parameterized_supertypes` argument, matching any type when left open.
+  Anonymous methods resolve parameter erasures through imports and the
+  enclosing class path and substitute supertype arguments. Static and
+  private members return an empty override relation before any subtype
+  or supertype traversal.
 - For Kotlin properties: returns overriding properties with the same
   name and extension receiver type, if any, including properties of
   Kotlin object expressions. Non-extension properties share an override

@@ -241,9 +241,26 @@ pub(crate) fn param_type_refs<'db>(
     }
 }
 
+/// The type `ty` is an array of, or `ty` itself, with the number of array
+/// dimensions around it.
+pub(crate) fn array_element(ty: &TypeRef) -> (&TypeRef, usize) {
+    let mut element = ty;
+    let mut dimensions = 0;
+    loop {
+        element = match element {
+            TypeRef::Annotated { inner, .. } | TypeRef::DefinitelyNonNull(inner) => inner,
+            TypeRef::Array { element, .. } => {
+                dimensions += 1;
+                element
+            }
+            _ => return (element, dimensions),
+        };
+    }
+}
+
 /// The erased descriptor of each parameter of member `index` of `owner`,
-/// `None` for a parameter whose type is a type variable, which an override
-/// may give any type.
+/// `None` for a parameter whose type is a type variable or an array of one,
+/// which an override may give any type.
 pub(crate) fn param_erasures<'db>(
     db: &'db dyn Db,
     view: vlie_def::ClassViewKey<'db>,
@@ -253,8 +270,11 @@ pub(crate) fn param_erasures<'db>(
     param_type_refs(db, view, owner, index)
         .iter()
         .map(|ty| {
-            let variable = matches!(ty.unannotated(), TypeRef::Named { .. })
-                && resolve_in(db, owner, ty).is_none();
+            let variable = match array_element(ty).0 {
+                TypeRef::TypeVariable { .. } => true,
+                named @ TypeRef::Named { .. } => resolve_in(db, owner, named).is_none(),
+                _ => false,
+            };
             (!variable).then(|| {
                 let mut out = String::new();
                 descriptor(db, owner, ty, &mut out);
@@ -262,6 +282,71 @@ pub(crate) fn param_erasures<'db>(
             })
         })
         .collect()
+}
+
+/// The parameters of member `index` of `owner` as the JVM tells two methods
+/// apart (JLS 8.4.2): each with its erasure, a type variable's being its
+/// leftmost bound or `Object`, or `None` where it doesn't resolve.
+pub(crate) fn erased_parameters<'db>(
+    db: &'db dyn Db,
+    view: vlie_def::ClassViewKey<'db>,
+    owner: TypeId<'db>,
+    index: u32,
+) -> Vec<(Option<String>, TypeRef)> {
+    param_erasures(db, view, owner, index)
+        .into_iter()
+        .zip(param_type_refs(db, view, owner, index))
+        .map(|(erasure, ty)| {
+            let erasure = erasure.or_else(|| {
+                let (TypeRef::Named { name, .. }, dimensions) = array_element(&ty) else {
+                    return None;
+                };
+                let bound = type_variable_erasure(db, owner, index, name.as_str())?;
+                Some("[".repeat(dimensions) + &bound)
+            });
+            (erasure, ty)
+        })
+        .collect()
+}
+
+/// Whether two parameter lists erase alike. A parameter whose erasure
+/// doesn't resolve is compared as written, and two that neither resolves nor
+/// spells count as alike, so an unsure edit is refused.
+pub(crate) fn same_erasure(
+    mine: &[(Option<String>, TypeRef)],
+    theirs: &[(Option<String>, TypeRef)],
+) -> bool {
+    mine.len() == theirs.len()
+        && mine
+            .iter()
+            .zip(theirs)
+            .all(|((a, a_ref), (b, b_ref))| match (a, b) {
+                (Some(a), Some(b)) => a == b,
+                _ => match (written_erasure(a_ref), written_erasure(b_ref)) {
+                    (Some(a), Some(b)) => a == b,
+                    _ => true,
+                },
+            })
+}
+
+/// The erasure of `ty` as the source spells it, without type arguments, for
+/// a parameter whose type doesn't resolve; `None` for a form it can't spell.
+fn written_erasure(ty: &TypeRef) -> Option<String> {
+    match ty.unannotated() {
+        TypeRef::Named {
+            qualifier, name, ..
+        } => Some(
+            qualifier
+                .iter()
+                .chain(std::iter::once(name))
+                .map(|segment| segment.as_str())
+                .collect::<Vec<_>>()
+                .join("."),
+        ),
+        TypeRef::Array { element, .. } => written_erasure(element).map(|e| e + "[]"),
+        TypeRef::Primitive(primitive) => Some(format!("{primitive:?}")),
+        _ => None,
+    }
 }
 
 /// The erased descriptor of the type variable `name` that a parameter of

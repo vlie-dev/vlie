@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 export const minProtocol = 2;
-export const maxProtocol = 7;
+export const maxProtocol = 8;
 
 export const featureLists = [
   "requests",

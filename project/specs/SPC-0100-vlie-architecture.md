@@ -662,7 +662,9 @@ Gradle, Maven, `cargo-nextest`, `cargo-deny`, `cargo-about` (`0.8.4`),
 `cargo-fuzz` (`0.13.1`), `markdownlint-cli2`, and `prettier`. CI sets up
 a pinned mise release with `jdx/mise-action` and `install: false`, then
 installs each job's tools from the shared configuration so local and CI
-runs use the same versions.
+runs use the same versions. A `url_replacements` setting in `mise.toml`
+sends the Maven binary and checksum downloads to the Google-hosted
+mirror of Maven Central in place of `archive.apache.org`.
 
 The JDK pin (`temurin-25.0.5+8.0.LTS`) matches the `javac` version
 recorded in `tests/oracle/reference.toml` (`25.0.5`) so

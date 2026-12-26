@@ -63,11 +63,20 @@ pub fn class_parameter_annotation_nodes(
         .collect()
 }
 
+/// Whether the Java `PARAM` node `param` is a receiver parameter, `A this` or
+/// `Outer Outer.this`, which no call passes an argument for (JLS 8.4).
+pub fn is_receiver_parameter(param: &SyntaxNode) -> bool {
+    param
+        .children_with_tokens()
+        .any(|child| child.kind() == SyntaxKind::THIS_KW)
+}
+
 /// The parameter nodes of the declaration `decl`, in source order: a Java
 /// method's or constructor's `PARAM` nodes or a record's
 /// `RECORD_COMPONENT` nodes, and a Kotlin function's or constructor's
 /// `KT_PARAM` nodes or a primary constructor's `KT_CLASS_PARAM` nodes.
-/// Empty for a declaration with no parameter list.
+/// Empty for a declaration with no parameter list. A Java receiver parameter
+/// isn't a formal parameter, so it isn't one of them.
 pub fn parameter_nodes(decl: &SyntaxNode, language: Language) -> Vec<SyntaxNode> {
     match language {
         Language::Java => {
@@ -83,7 +92,12 @@ pub fn parameter_nodes(decl: &SyntaxNode, language: Language) -> Vec<SyntaxNode>
                     .collect();
             }
             ParamList::cast(list)
-                .map(|list| list.params().map(|p| p.syntax().clone()).collect())
+                .map(|list| {
+                    list.params()
+                        .map(|p| p.syntax().clone())
+                        .filter(|p| !is_receiver_parameter(p))
+                        .collect()
+                })
                 .unwrap_or_default()
         }
         Language::Kotlin | Language::KotlinScript => {
@@ -214,7 +228,7 @@ mod tests {
 
     #[test]
     fn java_declarations_find_their_annotations_parameters_and_defaults() {
-        let java = "@A(1) class C { @B @D(x = 2) void m(@E int p, int q) {} }\n\
+        let java = "@A(1) class C { @B @D(x = 2) void m(C this, @E int p, int q) {} }\n\
                     record R(@F int x, int y) {}\n\
                     @interface Ann { int v() default 3; String w(); }";
         let root = root(java, Language::Java, ParseMode::Diet);

@@ -201,6 +201,8 @@ pub(super) fn compute(
             FixData::OrganizeImports { .. }
             | FixData::FixAll { .. }
             | FixData::ExtractLocal { .. }
+            | FixData::RemoveParameter { .. }
+            | FixData::MoveParameter { .. }
             | FixData::AddOverride { .. }
             | FixData::ExpandOnDemandImport { .. }
             | FixData::ExpandStaticImport { .. }
@@ -294,7 +296,9 @@ fn compute_pass(
             | FixData::ExpandOnDemandImport { .. }
             | FixData::ExpandStaticImport { .. }
             | FixData::Refactoring { .. }
-            | FixData::ExtractLocal { .. } => {}
+            | FixData::ExtractLocal { .. }
+            | FixData::RemoveParameter { .. }
+            | FixData::MoveParameter { .. } => {}
         }
     }
 

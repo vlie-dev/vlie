@@ -28,7 +28,7 @@ run = "node scripts/check-textmate.mjs"
 [tasks."check:derive"]
 description = "The committed TextMate grammars match what their upstream commits derive"
 depends = ["install"]
-run = "node scripts/derive-textmate.mjs --check"
+run = ["node --test scripts/fetch.test.mjs", "node scripts/derive-textmate.mjs --check"]
 
 [tasks."check:scopes"]
 description = "The scope assertions under textmate/tests hold"

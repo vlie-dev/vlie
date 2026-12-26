@@ -311,7 +311,10 @@ pub(crate) fn lower_field_init<'db>(
         ctx.push_scope(ScopeKind::Block);
         let mut inner: Vec<StmtId<'db>> = Vec::new();
         if let Some(params) = child_node(ctor, SyntaxKind::PARAM_LIST).and_then(ParamList::cast) {
-            for p in params.params() {
+            for p in params
+                .params()
+                .filter(|p| !vlie_def::decl_syntax::is_receiver_parameter(p.syntax()))
+            {
                 let pat = lower_param(ctx, p.syntax());
                 let value = ctx.absent_expr(p.syntax());
                 inner.push(ctx.alloc_stmt(

@@ -385,7 +385,10 @@ pub(crate) fn current_fix(
     let needs_complete = needs_complete_report(fix);
     if matches!(
         fix,
-        FixData::AddOverride { .. } | FixData::ExtractLocal { .. }
+        FixData::AddOverride { .. }
+            | FixData::ExtractLocal { .. }
+            | FixData::RemoveParameter { .. }
+            | FixData::MoveParameter { .. }
     ) || (data.is_current(file.content(db)) && !needs_complete)
     {
         return Some(fix.clone());

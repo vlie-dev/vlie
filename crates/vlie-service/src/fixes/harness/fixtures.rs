@@ -42,6 +42,94 @@ const REPLACE_TEXT: fn() -> &'static str = type_name::<ReplaceText>;
 
 pub(super) const FIXTURES: &[Fixture] = &[
     Fixture {
+        provider: type_name::<crate::refactor::RemoveParameter>,
+        name: "Box.java",
+        source: "// ===== file: p/Box.java =====
+package p;
+public class Box {
+    public static int size(int first, int middle, long last) { return first; }
+    int own() { return size(1, 2, 3L); }
+}
+// ===== file: use.kt =====
+package q
+import p.Box
+fun next(): Int = 1
+fun use(): Int {
+    val size = Box.size(1, next(), 3L)
+    return size + Box.size(4, 5, 6L)
+}
+",
+        trigger: Trigger::Cursor("int middle"),
+    },
+    Fixture {
+        provider: type_name::<crate::refactor::RemoveParameter>,
+        name: "lib.kt",
+        source: "// ===== file: p/lib.kt =====
+package p
+fun size(first: Int, middle: Int, last: String): Int = first + last.length
+fun own(): Int = size(1, 2, \"a\") + size(last = \"b\", middle = 2, first = 1)
+// ===== file: User.java =====
+package q;
+class User {
+    int next() { return 1; }
+    int use() { return p.LibKt.size(1, next(), \"a\"); }
+}
+",
+        trigger: Trigger::Cursor("middle: "),
+    },
+    Fixture {
+        provider: type_name::<crate::refactor::RemoveParameter>,
+        name: "Box.kts",
+        source: "class Box { fun size(middle: Int, last: String): Int = last.length }
+val size = Box().size(2, \"a\")
+",
+        trigger: Trigger::Cursor("middle: "),
+    },
+    Fixture {
+        provider: type_name::<crate::refactor::MoveParameter>,
+        name: "Box.java",
+        source: "// ===== file: p/Box.java =====
+package p;
+public class Box {
+    public static int size(int first, int middle, long last) { return first; }
+    int own() { return size(1, 2, 3L); }
+}
+// ===== file: use.kt =====
+package q
+import p.Box
+fun next(): Int = 1
+fun use(): Int {
+    val size = Box.size(1, next(), 3L)
+    return size + Box.size(4, 5, 6L)
+}
+",
+        trigger: Trigger::Cursor("int middle"),
+    },
+    Fixture {
+        provider: type_name::<crate::refactor::MoveParameter>,
+        name: "lib.kt",
+        source: "// ===== file: p/lib.kt =====
+package p
+fun size(first: Int, middle: Int, last: String): Int = first + last.length
+fun own(): Int = size(1, 2, \"a\") + size(last = \"b\", middle = 2, first = 1)
+// ===== file: User.java =====
+package q;
+class User {
+    int next() { return 1; }
+    int use() { return p.LibKt.size(1, next(), \"a\"); }
+}
+",
+        trigger: Trigger::Cursor("middle: "),
+    },
+    Fixture {
+        provider: type_name::<crate::refactor::MoveParameter>,
+        name: "Box.kts",
+        source: "class Box { fun size(middle: Int, last: String): Int = last.length }
+val size = Box().size(2, \"a\")
+",
+        trigger: Trigger::Cursor("middle: "),
+    },
+    Fixture {
         provider: type_name::<crate::refactor::ExtractLocal>,
         name: "Extract.java",
         source: "class Extract { int f() { int x = 12; return 12 + 30; } }",
