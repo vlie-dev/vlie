@@ -154,11 +154,16 @@ workspace = true
 clap = { version = "4", features = ["derive"] }
 # The advisory file lock that lets one client at a time start a daemon.
 fd-lock = "4"
+jsonc-parser = { version = "0.34", features = ["cst", "serde_json"] }
+oneyaml = { version = "1.4", features = ["serde_json"] }
 postcard = { version = "1.2", default-features = false, features = ["alloc"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { workspace = true, features = ["raw_value"] }
+similar = "3"
 tempfile = "3"
+thiserror = "2"
 tokio = { version = "1.54", features = ["macros", "net", "process", "rt", "signal", "sync", "time"] }
+toml_edit = "0.25"
 # The same process monitor the engine uses through async-lsp.
 waitpid-any = "0.3"
 vlie-config = { path = "crates/vlie-config" }

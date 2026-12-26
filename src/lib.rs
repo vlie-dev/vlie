@@ -18,7 +18,10 @@
 //! | a pure data structure or algorithm | `REQ-0768` | Atomic replacement retains the existing report access mode | `atomic_output::tests::replacement_preserves_existing_access_mode` |
 //! | an error path that no source file can reach | `REQ-3227` | Failed publication cleans up the temporary file | `atomic_output::tests::publication_failure_leaves_no_temporary_file` |
 //! | an error path that no source file can reach | `REQ-3227` | Report publication preserves a special file at the destination | `atomic_output::tests::publication_does_not_replace_a_socket` |
+//! | configuration, project-model or command-line parsing | `REQ-6225` | Format-preserving patching keeps comments and unrelated entries across JSON, JSONC, TOML, and YAML, is idempotent, and round-trips on remove | `tests/it/agent_setup_patch.rs::golden_patch_upsert_idempotency_and_remove_roundtrip_for_every_format` |
+//! | an error path that no source file can reach | `REQ-6225` | An interrupted atomic write, competing `.bak`, or concurrent modification leaves the original file intact and never clobbers `.bak` | `agent_setup::patch::tests::interrupted_write_competing_backup_and_concurrent_conflict_keep_original_intact` |
 
+pub mod agent_setup;
 pub mod atomic_output;
 pub mod cli;
 pub mod daemon;

@@ -2006,6 +2006,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "jsonc-parser"
+version = "0.34.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "37d02357f104f0cb7ef2b2d8c18b814af0350311618e8741ffb201d834fcc3f7"
+dependencies = [
+ "serde_json",
+]
+
+[[package]]
 name = "kqueue"
 version = "1.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2460,6 +2469,33 @@ name = "once_cell_polyfill"
 version = "1.70.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "384b8ab6d37215f3c5301a95a4accb5d64aa607f1fcb26a11b5303878451b4fe"
+
+[[package]]
+name = "oneyaml"
+version = "1.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "012eedfd7bdf5cab8d0a1d74045de91f85ce95f896e1c01d8823c00f5996a4ff"
+dependencies = [
+ "oneyaml-core",
+ "oneyaml-syntax",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "oneyaml-core"
+version = "1.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0e2e181b3c919971064d609bc7a35e2e684219c73e272a811a6dda04af23a219"
+
+[[package]]
+name = "oneyaml-syntax"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "872a60f6bb202c0c5316a0085bab7c07980857e2e2b171b709a89c2e90e677f4"
+dependencies = [
+ "oneyaml-core",
+]
 
 [[package]]
 name = "option-ext"
@@ -3856,6 +3892,7 @@ dependencies = [
  "indexmap",
  "toml_datetime",
  "toml_parser",
+ "toml_writer",
  "winnow",
 ]
 
@@ -4155,7 +4192,9 @@ dependencies = [
  "clap",
  "fd-lock",
  "heed",
+ "jsonc-parser",
  "libc",
+ "oneyaml",
  "parking_lot 0.13.0",
  "postcard",
  "pulldown-cmark",
@@ -4166,10 +4205,13 @@ dependencies = [
  "serde_json",
  "shlex",
  "signal-hook",
+ "similar",
  "syn 2.0.119",
  "tempfile",
+ "thiserror",
  "tokio",
  "toml",
+ "toml_edit",
  "tracing",
  "tracing-subscriber",
  "vlie-common",
