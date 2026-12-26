@@ -403,6 +403,12 @@ places no files and emits no `J25046`).
 | `J33054` | SourceTargetConflict                 | Error   | —         | without `--release`, `-target` is below a source level of 8 or newer; `Arguments.validate` stops there so later option and level checks do not fire                                                                                                                           | `compiler.err.source.target.conflict`                                | REQ-6954           |
 | `J33055` | PathElementNotFound                  | Warning | `path`    | an element of `--module-path`, `--patch-module`, `-classpath`, `-processorpath`, `-sourcepath`, or the boot class path does not exist (under `-Xlint:path` / `-Xlint:all`); bootstrap stats each element and archive manifest `Class-Path` entry into `missing_path_elements` | `compiler.warn.path.element.not.found`                               | REQ-6960, REQ-6966 |
 
+In a confined daemon attachment (`SPC-0755`), the project model loader
+translates and validates compiler path options before classpath
+scanning. Manifest `Class-Path` traversal reports and skips entries
+outside the workspace and mapped library grants. The remaining admitted
+entries participate in the path-element diagnostics.
+
 | Code     | Condition                                        | Fixture                                                                 | javac 25              |
 | -------- | ------------------------------------------------ | ----------------------------------------------------------------------- | --------------------- |
 | `J33010` | module-source-path-with-a-misplaced-star         | `IllegalArgumentForOption.java`                                         | reports the key       |

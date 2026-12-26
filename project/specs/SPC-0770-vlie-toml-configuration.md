@@ -95,6 +95,10 @@ without the table or observing its removal clears the notice.
 
 ## Boundary
 
+In a confined daemon worker, `.vlie.toml` discovery and formatter
+configuration lookup stop at the attached workspace root. File reads
+resolve symlinks against the daemon-side workspace scope (`SPC-0755`).
+
 This specification governs the owning workspace crate(s) listed in
 `## Status`. Callers interact exclusively through the public traits,
 Salsa queries, and data structures documented in `## Behaviour`;

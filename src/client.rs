@@ -118,11 +118,12 @@ pub(crate) fn address(flag: Option<&str>) -> Option<String> {
 pub(crate) fn run_at(
     address: &str,
     token_file: Option<&Path>,
+    path_map: &[String],
     args: &[OsString],
     forwarding: Forwarding,
     terminal: TerminalState,
 ) -> i32 {
-    match at_address(address, token_file, args, forwarding, terminal) {
+    match at_address(address, token_file, path_map, args, forwarding, terminal) {
         Ok(code) => code,
         Err(message) => {
             report(&message);
@@ -134,6 +135,7 @@ pub(crate) fn run_at(
 fn at_address(
     address: &str,
     token_file: Option<&Path>,
+    path_map: &[String],
     args: &[OsString],
     forwarding: Forwarding,
     terminal: TerminalState,
@@ -144,7 +146,7 @@ fn at_address(
     let unreachable = |e: String| format!("vlie: cannot connect to the daemon at {address}: {e}");
     let token = vlie::daemon::token(token_file).map_err(|e| unreachable(e.to_string()))?;
     let directory = std::env::current_dir().map_err(|e| unreachable(e.to_string()))?;
-    let call = call_at(args, directory.into_os_string(), terminal);
+    let call = call_at(args, path_map, directory.into_os_string(), terminal);
     let runtime = runtime().map_err(|e| unreachable(e.to_string()))?;
     let end = runtime.block_on(async {
         let channel = vlie_ipc::connect_at(&address, vlie::BUILD_ID, token.as_ref()).await?;
@@ -174,12 +176,18 @@ fn at_address(
 
 /// The call a daemon at an address gets: nothing of this process but what
 /// means the same there.
-fn call_at(args: &[OsString], directory: OsString, terminal: TerminalState) -> Call {
+fn call_at(
+    args: &[OsString],
+    path_map: &[String],
+    directory: OsString,
+    terminal: TerminalState,
+) -> Call {
     Call {
         request_id: RequestId::generate(),
         client_pid: std::process::id(),
         engine: OsString::new(),
         args: args.to_vec(),
+        path_map: path_map.to_vec(),
         directory,
         environment: Vec::new(),
         umask: None,
@@ -196,6 +204,7 @@ fn call_at(args: &[OsString], directory: OsString, terminal: TerminalState) -> C
 /// caller runs it without one. `quiet` keeps the reason to itself.
 pub(crate) fn run(
     args: &[OsString],
+    path_map: &[String],
     forwarding: Forwarding,
     terminal: TerminalState,
     quiet: bool,
@@ -215,6 +224,7 @@ pub(crate) fn run(
         client_pid: std::process::id(),
         engine: engine.clone().into_os_string(),
         args: args.to_vec(),
+        path_map: path_map.to_vec(),
         directory: std::env::current_dir().ok()?.into_os_string(),
         environment: std::env::vars_os()
             .filter(|(name, _)| name != vlie::daemon::TOKEN_VAR)
@@ -244,6 +254,12 @@ pub(crate) fn run(
             Some(forwarding.failed())
         }
         Ok(End::Unstarted(reason)) | Err(Unavailable(reason)) => {
+            if !path_map.is_empty() {
+                report(&format!(
+                    "vlie: the mapped daemon command could not start: {reason}"
+                ));
+                return Some(forwarding.failed());
+            }
             if !quiet {
                 report(&format!(
                     "vlie: running without the daemon, which is unavailable: {reason}"
@@ -410,7 +426,7 @@ mod tests {
                 stdout_tty,
                 no_color,
             };
-            let call = call_at(&["check".into()], "/project".into(), state);
+            let call = call_at(&["check".into()], &[], "/project".into(), state);
             assert_eq!(call.stdout_terminal, terminal, "{stdout_tty} {no_color}");
             assert!(call.environment.is_empty() && call.engine.is_empty());
             assert_eq!(call.umask, None);

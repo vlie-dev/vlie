@@ -17,6 +17,13 @@ use gen_lsp_types::Uri;
 /// The absolute path `uri` names, or `None` for any URI that isn't a valid
 /// `file:` URI of an absolute path.
 pub fn to_path(uri: &Uri) -> Option<PathBuf> {
+    let path = to_client_path(uri)?;
+    path.is_absolute().then_some(path)
+}
+
+/// Decode an absolute client file URI before the daemon applies its path map. A POSIX path is
+/// rooted but not host-absolute on Windows, so callers must translate it before filesystem use.
+pub fn to_client_path(uri: &Uri) -> Option<PathBuf> {
     let rest = uri.0.strip_prefix("file://")?;
     // `file:///a/b` has an empty authority; `file://localhost/a/b` names the
     // local host. Any other authority is a remote file.
@@ -33,7 +40,7 @@ pub fn to_path(uri: &Uri) -> Option<PathBuf> {
         _ => decoded,
     };
     let path = PathBuf::from(decoded);
-    path.is_absolute().then_some(path)
+    path.has_root().then_some(path)
 }
 
 /// The scheme of a library class's read-only document (ADR-0448).
@@ -129,13 +136,21 @@ mod tests {
         let path = Path::new("/work/my project/A b.java");
         let uri = from_path(path);
         assert_eq!(uri.0, "file:///work/my%20project/A%20b.java");
+        assert_eq!(to_client_path(&uri).as_deref(), Some(path));
+        #[cfg(unix)]
         assert_eq!(to_path(&uri).as_deref(), Some(path));
+        #[cfg(windows)]
+        {
+            assert!(to_path(&uri).is_none());
+            let host = Path::new("C:/work/my project/A b.java");
+            assert_eq!(to_path(&from_path(host)).as_deref(), Some(host));
+        }
     }
 
     #[test]
     fn only_local_absolute_file_uris_name_files() {
         assert_eq!(
-            to_path(&Uri::from("file://localhost/a/B.kt")).as_deref(),
+            to_client_path(&Uri::from("file://localhost/a/B.kt")).as_deref(),
             Some(Path::new("/a/B.kt"))
         );
         assert!(to_path(&Uri::from("untitled:Untitled-1")).is_none());

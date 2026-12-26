@@ -152,18 +152,22 @@ user's background daemon, which it starts when none runs, as
 [SPC-0755](SPC-0755-daemon.md) defines. It handles explicit `daemon`
 lifecycle commands itself. With `--daemon-addr` or an address in the
 effective daemon configuration (`SPC-0770`), it sends the forwarded
-commands to the daemon at that address and starts none (`SPC-0755`).
-Every other command, and any of those the daemon serves with
-`--no-daemon` or the effective daemon configuration disabling local
-forwarding, it runs as `vlied --oneshot`, the handoff, and its own
-arguments unchanged, in the same working directory, with the same
-environment and standard streams, and it exits with the engine's exit
-code. Such a command connects to no daemon and starts none, so it is one
-self-contained run (`REQ-0762`). With no divergent editor text, output
-and exit code agree with the standalone command (`REQ-0722`). An
-attached editor may change the result through its unsaved text, which
-the report identifies (`REQ-0767`). The rest of this section describes
-the run without a daemon.
+commands to the daemon at that address and starts none (`SPC-0755`). A
+client with a path map requires a reachable daemon. Explicit
+`--path-map` flags require a forwarded command and conflict with
+`--no-daemon` and effective configuration that disables daemon
+forwarding. A policy refusal ends the command with an error. Every other
+command, and any of those the daemon serves with `--no-daemon` or the
+effective daemon configuration disabling local forwarding, it runs as
+`vlied --oneshot`, the handoff, and its own arguments unchanged, in the
+same working directory, with the same environment and standard streams,
+and it exits with the engine's exit code. Such a command connects to no
+daemon and starts none, so it is one self-contained run (`REQ-0762`).
+With no divergent editor text, output and exit code agree with the
+standalone command (`REQ-0722`). An attached editor may change the
+result through its unsaved text, which the report identifies
+(`REQ-0767`). The rest of this section describes the run without a
+daemon.
 
 - **Finding the engine.** The engine is the file `vlied` (`vlied.exe` on
   Windows) beside the client's own executable, `std::env::current_exe()`
@@ -184,18 +188,19 @@ the run without a daemon.
   `HEAD`, the branch it names or the packed refs change.
   `vlied --foreground` serves the daemon attached to the terminal, with
   logs on stderr. It accepts the optional client build identity handoff,
-  `--verbose` to raise its default log level, `--listen` and
-  `--token-file` (`SPC-0755`), exits `0` after a clean stop (including
-  an interrupt), `1` on serving failure, or `2` for invalid arguments or
-  a mismatched build. `vlied --build-id` prints the engine's. Before
-  each command it runs here or sends to the local daemon, and so not one
-  for an address, `vlie` runs `vlied --build-id` with standard input
-  closed, and goes on only when the answer equals its own. A running
-  daemon also proves its own build in the handshake. The client then
-  states its own identity to the engine it starts
-  (`--client-build-id=<id>`), and that engine refuses another one before
-  it runs anything, so a file replaced between the two starts doesn't
-  run the command.
+  `--verbose` to raise its default log level, `--log-format json` for
+  structured stderr records, `--listen`, `--token-file`, `--allow-root`,
+  `--token-root` and `--allow-library-root` (`SPC-0755`), exits `0`
+  after a clean stop (including an interrupt), `1` on serving failure,
+  or `2` for invalid arguments or a mismatched build. `vlied --build-id`
+  prints the engine's. Before each command it runs here or sends to the
+  local daemon, and so not one for an address, `vlie` runs
+  `vlied --build-id` with standard input closed, and goes on only when
+  the answer equals its own. A running daemon also proves its own build
+  in the handshake. The client then states its own identity to the
+  engine it starts (`--client-build-id=<id>`), and that engine refuses
+  another one before it runs anything, so a file replaced between the
+  two starts doesn't run the command.
 - **Broken installation.** A missing engine, one that can't run or
   reports no build, and one of another build each print
   `vlie: broken installation: <reason>` on stderr, naming the engine's
@@ -235,7 +240,7 @@ editor protocol version and feature lists as a JSON object and exits
 arguments or daemon starts with invalid handoff arguments and
 `--oneshot` without a command (including an invocation containing only
 global flags), prints
-`usage: vlied --oneshot <command> ... | vlied --background [--listen <addr> [--token-file <path>]] | vlied --foreground [--verbose] [--log-format json] [--listen <addr> [--token-file <path>]] | vlied --build-id | vlied --editor-protocol`
+`usage: vlied --oneshot <command> ... | vlied --background [--listen <addr> [--token-file <path>]] [--allow-root <dir>] [--token-root <dir>] [--allow-library-root <dir>] | vlied --foreground [--verbose] [--log-format json] [--listen <addr> [--token-file <path>]] [--allow-root <dir>] [--token-root <dir>] [--allow-library-root <dir>] | vlied --build-id | vlied --editor-protocol`
 on stderr and exits `2`.
 
 The engine installs `mimalloc` wrapped in a lightweight atomic
@@ -301,9 +306,12 @@ Invoking `vlie` with no subcommand prints the same version line as
 
 - `start [--foreground] [--listen <ADDR>]` starts a daemon if absent.
   Foreground mode stays attached and logs to stderr with timestamps and
-  targets. It honors the global `--verbose` flag. `--listen` also serves
-  an address, with the token of `--token-file` or `VLIE_DAEMON_TOKEN`
-  (SPC-0755).
+  targets. It honors the global `--verbose` and `--log-format` flags.
+  `--listen` also serves an address, with the token of `--token-file` or
+  `VLIE_DAEMON_TOKEN` (SPC-0755). Repeat `--allow-root <DIR>` to
+  restrict workspace admission, `--token-root <DIR>` to scope the TCP
+  bearer token, and `--allow-library-root <DIR>` to admit mapped library
+  directories outside the attached workspace.
 - `status` reports process and workspace metrics, and `list` lists
   retained workspace sessions. Status includes the number of admitted
   editor reconnects since daemon startup.
@@ -343,6 +351,7 @@ Global options on `Cli` are accepted before or after any subcommand
 | `--quiet`               | `-q`  | off     | Suppress non-error progress, timing, worker-count, and summary lines on stderr in `check` and `sync` while keeping errors on stderr, and the `Created .vlie.toml` line of `init` on stdout. Conflicts with `-v`.                                                                                                                                                                                                                                                 |
 | `--no-daemon`           |       | off     | Run the command without the background daemon, and start none (`REQ-0762`, `SPC-0755`).                                                                                                                                                                                                                                                                                                                                                                          |
 | `--daemon-addr`         |       | unset   | Send the forwarded commands to the daemon at `unix://`, `npipe://` or `tcp://` address `<ADDR>`, and start none. Overrides the address variables; conflicts with `--no-daemon` (`SPC-0755`).                                                                                                                                                                                                                                                                     |
+| `--path-map`            |       | unset   | Repeatable `CLIENT_ROOT:DAEMON_ROOT` path mapping for a daemon attachment. Replaces `VLIE_PATH_MAP`; requires forwarding and conflicts with `--no-daemon` or effective configuration that disables forwarding (`SPC-0755`).                                                                                                                                                                                                                                      |
 | `--token-file`          |       | unset   | File with the bearer token of a TCP daemon, in place of `VLIE_DAEMON_TOKEN` (`SPC-0755`).                                                                                                                                                                                                                                                                                                                                                                        |
 | `--verbose`             | `-v`  | off     | Raise the default log level to at least `info` and show build-system output in `vlie sync`. Conflicts with `-q`.                                                                                                                                                                                                                                                                                                                                                 |
 | `--help`                | `-h`  | —       | Print help and exit `0`.                                                                                                                                                                                                                                                                                                                                                                                                                                         |
@@ -376,6 +385,7 @@ accepts, global ones included.
 | `VLIE_NO_DAEMON`                | `check`, `run`, `eval`, `fmt`, `sync`, `trust`, `lsp`, `mcp`                              | Any value but the empty string or `0` acts as `--no-daemon`.                                                                                                                                                                                                                                                                                                                                                              |
 | `VLIE_DAEMON_ADDRESS`           | `check`, `run`, `eval`, `fmt`, `sync`, `trust`, `lsp`, `mcp`, `daemon`                    | The daemon's address, as `--daemon-addr`. Once set to any Unicode value, even an empty one, no local daemon is used or started, and the command doesn't run without the one named. Explicit `daemon` administration exits `2`.                                                                                                                                                                                            |
 | `VLIE_DAEMON_ADDR`              | as `VLIE_DAEMON_ADDRESS`                                                                  | An alias of `VLIE_DAEMON_ADDRESS`, read when that one isn't set.                                                                                                                                                                                                                                                                                                                                                          |
+| `VLIE_PATH_MAP`                 | daemon-forwarded commands                                                                 | Semicolon-separated `CLIENT_ROOT:DAEMON_ROOT` mappings; explicit `--path-map` flags take precedence (`SPC-0755`).                                                                                                                                                                                                                                                                                                         |
 | `VLIE_DAEMON_TOKEN`             | a TCP client and listener                                                                 | The bearer token of a `tcp://` address, unless `--token-file` is given (`SPC-0755`).                                                                                                                                                                                                                                                                                                                                      |
 | `VLIE_DAEMON_DIR`               | `check`, `run`, `eval`, `fmt`, `sync`, `trust`, `lsp`, `mcp`                              | The absolute path of an existing directory. Its callers share a daemon of their own, which keeps its files in `vlie` there (`SPC-0755`).                                                                                                                                                                                                                                                                                  |
 | `VLIE_DAEMON_IDLE_SECS`         | the daemon                                                                                | Seconds the daemon stays without a client, read when it starts. Overrides `[daemon] idle_timeout_secs` when VLIE_DAEMON_IDLE_TIMEOUT_SECS is absent; the default is 600 (`SPC-0755`).                                                                                                                                                                                                                                     |

@@ -180,6 +180,7 @@ impl Vfs {
 
     /// Read a file for an edit that will preserve the file's disk encoding.
     pub fn read_for_edit(&self, path: &Path) -> std::io::Result<crate::EditableSource> {
+        vlie_common::filesystem::check_workspace(path)?;
         let encoding = self.reader.encoding_for(&Self::canonical_path(path));
         crate::EditableSource::decode(encoding, &std::fs::read(path)?)
     }

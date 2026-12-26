@@ -46,8 +46,33 @@ pub(crate) fn manage(
             match command {
                 DaemonCommand::Start {
                     foreground,
-                    listen: Some(listen),
-                } => listen_at(&listen, foreground, token_file, verbose, log_format),
+                    listen,
+                    allow_roots,
+                    token_roots,
+                    library_roots,
+                } if listen.is_some()
+                    || !allow_roots.is_empty()
+                    || !token_roots.is_empty()
+                    || !library_roots.is_empty() =>
+                {
+                    let mut args = Vec::new();
+                    if let Some(address) = listen {
+                        args.extend(["--listen".into(), address.into()]);
+                    }
+                    if let Some(file) = token_file {
+                        args.extend(["--token-file".into(), file.as_os_str().to_owned()]);
+                    }
+                    for (flag, roots) in [
+                        ("--allow-root", allow_roots),
+                        ("--token-root", token_roots),
+                        ("--allow-library-root", library_roots),
+                    ] {
+                        for root in roots {
+                            args.extend([flag.into(), root.into_os_string()]);
+                        }
+                    }
+                    listen_at(foreground, &args, verbose, log_format)
+                }
                 command => runtime.block_on(run(command, format, verbose, log_format)),
             }
         });
@@ -63,13 +88,11 @@ pub(crate) fn manage(
     }
 }
 
-/// Starts a daemon that also listens at `listen`. The engine takes the startup
-/// lock itself, finds a daemon that already serves the address, and reports
-/// why it can't start one.
+/// Starts a daemon with explicit listener or root grants. The engine takes
+/// the startup lock itself and checks any daemon already serving the build.
 fn listen_at(
-    listen: &str,
     foreground: bool,
-    token_file: Option<&Path>,
+    args: &[std::ffi::OsString],
     verbose: bool,
     log_format: LogFormat,
 ) -> Result<i32, String> {
@@ -87,10 +110,7 @@ fn listen_at(
     if foreground && log_format == LogFormat::Json {
         command.args(["--log-format", "json"]);
     }
-    command.arg("--listen").arg(listen);
-    if let Some(token_file) = token_file {
-        command.arg("--token-file").arg(token_file);
-    }
+    command.args(args);
     let status = command.status().map_err(|e| e.to_string())?;
     Ok(status.code().unwrap_or(2))
 }
@@ -193,7 +213,7 @@ async fn run(
             | Control::Gc
             | Control::BufferPaths { .. }
             | Control::EditorBuffers { .. }
-            | Control::Serves(_)
+            | Control::Serves { .. }
             | Control::Trace { .. } => {}
         }
         return Ok(0);

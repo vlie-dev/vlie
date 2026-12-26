@@ -88,9 +88,11 @@ fn only_the_invocation_forms_run() {
             String::from_utf8_lossy(&output.stderr),
             concat!(
                 "usage: vlied --oneshot <command> ... | ",
-                "vlied --background [--listen <addr> [--token-file <path>]] | ",
+                "vlied --background [--listen <addr> [--token-file <path>]] ",
+                "[--allow-root <dir>] [--token-root <dir>] [--allow-library-root <dir>] | ",
                 "vlied --foreground [--verbose] [--log-format json] ",
-                "[--listen <addr> [--token-file <path>]] | ",
+                "[--listen <addr> [--token-file <path>]] ",
+                "[--allow-root <dir>] [--token-root <dir>] [--allow-library-root <dir>] | ",
                 "vlied --build-id | vlied --editor-protocol\n"
             ),
             "{args:?}"
@@ -187,6 +189,9 @@ fn a_malformed_daemon_start_is_refused() {
         &[&identity, "check"],
         &["--stdout-terminal=true"],
         &["--umask=nonsense"],
+        &["--allow-root"],
+        &["--token-root"],
+        &["--allow-library-root"],
     ] {
         for form in ["--background", "--foreground", "--serve"] {
             let output = Command::new(vlied_path())

@@ -11,6 +11,8 @@ mod host;
 mod launch;
 mod listen;
 mod log;
+mod path_stream;
+mod paths;
 mod pipes;
 mod pressure;
 mod reclaim;
@@ -68,8 +70,9 @@ pub(crate) fn record_stop(reason: &str, workspaces: &str) {
         "stopped, as {reason}"
     );
 }
-pub(crate) use self::listen::Listen;
+pub(crate) use self::listen::{Listen, RootPolicy};
 use self::listen::{Listeners, Origin};
+pub(crate) use self::paths::translate_cli;
 
 /// How long an idle daemon waits to see a connection that has already been
 /// made. The runtime reports one within a turn or two of its loop.
@@ -127,7 +130,10 @@ fn serve_until_idle(
     let budget = reclaim::budget(config.max_memory_mb, vlie_common::memory::physical_memory());
     let mut host = DaemonHost::of_this_process(log_notice)?;
     host.log = log_path;
-    host.listens_at = listen.map(|listen| listen.address().to_string());
+    host.listens_at = listen.and_then(Listen::address).map(ToString::to_string);
+    if let Some(listen) = listen {
+        host.roots = listen.roots.clone();
+    }
     let host = Arc::new(host);
     let runtime = tokio::runtime::Builder::new_multi_thread()
         .worker_threads(TRANSPORT_THREADS)
@@ -173,8 +179,8 @@ fn serve_until_idle(
         );
         pressure::watch(host.pressed.clone());
         tokio::spawn(reclaim::run(Arc::clone(&host), budget, RECLAIM));
-        if let Some(listen) = listen {
-            tracing::info!(target: DAEMON_TARGET, "listening at {}", listen.address());
+        if let Some(address) = listen.and_then(Listen::address) {
+            tracing::info!(target: DAEMON_TARGET, "listening at {address}");
         }
         let reason = accept_calls(&endpoint, listeners, idle, &host, signal).await;
         record_stop(reason, &host.held_workspaces());
@@ -189,7 +195,7 @@ fn serve_until_idle(
 /// serves it too.
 async fn bind(endpoint: &Endpoint, listen: Option<&Listen>) -> std::io::Result<Listeners> {
     let address = match listen {
-        Some(listen) => Some(listen.bind().await?),
+        Some(listen) => listen.bind().await?,
         None => None,
     };
     Ok(Listeners {

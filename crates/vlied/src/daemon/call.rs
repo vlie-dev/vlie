@@ -5,6 +5,7 @@
 //! whatever runs it.
 
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Duration;
 
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
@@ -16,9 +17,11 @@ use vlie::daemon::{
 };
 use vlie_ipc::{Channel, Message, Receiver, Sender, StreamKind};
 use vlie_lsp::logging::DAEMON_TARGET;
+use vlie_project::path_map::SessionPaths;
 
 use super::host::DaemonHost;
 use super::listen::Origin;
+use super::path_stream::{Direction, DisplayStream, LspStream};
 use super::pipes::{Input, Output};
 use super::session::Session;
 use super::trace::RequestTrace;
@@ -190,9 +193,9 @@ pub(super) async fn answer(
         Ok(call) => {
             let call_id = call.request_id.clone();
             match start(parsed_method, call, origin, host, &trace) {
-                Ok((running, open_ended, check_command)) => {
-                    is_check = check_command;
-                    running.body.log_start(
+                Ok(started) => {
+                    is_check = started.is_check;
+                    started.running.body.log_start(
                         if parsed_method.is_lsp() {
                             Method::Lsp.name()
                         } else {
@@ -208,11 +211,11 @@ pub(super) async fn answer(
                             "language server reconnected"
                         );
                     }
-                    let worker_pid = match &running.body {
+                    let worker_pid = match &started.running.body {
                         Body::Worker(worker) => worker.process(),
                         Body::Session(_) => None,
                     };
-                    let is_worker = matches!(running.body, Body::Worker(_));
+                    let is_worker = matches!(started.running.body, Body::Worker(_));
                     if let Some(pid) = worker_pid {
                         trace.set_worker_pid(pid);
                     }
@@ -221,15 +224,15 @@ pub(super) async fn answer(
                     if let Ok(credit) = input_credit(INPUT_WINDOW) {
                         drop(messages.send(credit).await);
                     }
-                    let stop = open_ended.then(|| host.stopping.subscribe());
+                    let stop = started.open_ended.then(|| host.stopping.subscribe());
                     if is_worker {
                         trace.begin_phase("work", Some("worker"), worker_pid);
                         let (outcome, cancelled) =
-                            conduct(running, receiver, id, &messages, stop, parsed_method).await;
+                            conduct(started, receiver, id, &messages, stop).await;
                         trace.end_phase(outcome_status(&outcome, cancelled, is_check));
                         (outcome, cancelled)
                     } else {
-                        conduct(running, receiver, id, &messages, stop, parsed_method).await
+                        conduct(started, receiver, id, &messages, stop).await
                     }
                 }
                 Err(reason) => {
@@ -239,7 +242,13 @@ pub(super) async fn answer(
                         "a {} call didn't start: {reason}",
                         parsed_method.name()
                     );
-                    (Outcome::Unstarted(reason.to_string()), false)
+                    (
+                        match reason {
+                            StartError::Policy(error) => Outcome::Refused(error.to_string()),
+                            reason => Outcome::Unstarted(reason.to_string()),
+                        },
+                        false,
+                    )
                 }
             }
         }
@@ -256,7 +265,7 @@ pub(super) async fn answer(
     let (exit_code, signal) = match &outcome {
         Outcome::Exited(code) => (Some(*code), None),
         Outcome::Signaled(signal) => (None, Some(*signal)),
-        Outcome::Unstarted(_) | Outcome::ReconnectLsp => (None, None),
+        Outcome::Unstarted(_) | Outcome::Refused(_) | Outcome::ReconnectLsp => (None, None),
     };
     if let Some(request_id) = &request_id {
         tracing::debug!(
@@ -368,7 +377,7 @@ pub(super) fn outcome_status(outcome: &Outcome, cancelled: bool, is_check: bool)
             "cancelled"
         }
         Outcome::Signaled(_) => "failed",
-        Outcome::Unstarted(_) | Outcome::ReconnectLsp => "unstarted",
+        Outcome::Unstarted(_) | Outcome::Refused(_) | Outcome::ReconnectLsp => "unstarted",
     }
 }
 
@@ -379,8 +388,19 @@ enum StartError {
     UnknownMethod,
     #[error(transparent)]
     Io(#[from] std::io::Error),
+    #[error(transparent)]
+    Policy(std::io::Error),
     #[error("{0}")]
     Elsewhere(String),
+}
+
+struct Started {
+    running: Running,
+    open_ended: bool,
+    method: Method,
+    paths: Option<Arc<SessionPaths>>,
+    raw_stdout: bool,
+    is_check: bool,
 }
 
 fn start(
@@ -389,8 +409,14 @@ fn start(
     origin: Origin,
     host: &DaemonHost,
     trace: &RequestTrace,
-) -> Result<(Running, bool, bool), StartError> {
-    let call = match origin {
+) -> Result<Started, StartError> {
+    let mut call = call;
+    let paths =
+        super::paths::attach(&call, method, origin, &host.roots).map_err(StartError::Policy)?;
+    if let Some(paths) = &paths {
+        call.directory = paths.root().as_os_str().to_owned();
+    }
+    let mut call = match origin {
         Origin::Local => call,
         Origin::Address => host.localize(call).map_err(StartError::Elsewhere)?,
     };
@@ -415,6 +441,34 @@ fn start(
             )
         });
     let open_ended = method.is_lsp() || open_ended_command;
+    if let Some(paths) = paths {
+        super::paths::prepare_worker(&mut call, &paths)?;
+        let raw_stdout = {
+            use clap::Parser as _;
+            let args =
+                std::iter::once(std::ffi::OsString::from("vlie")).chain(call.args.iter().cloned());
+            vlie::cli::Cli::try_parse_from(args).is_ok_and(|cli| {
+                matches!(
+                    cli.command,
+                    Some(vlie::cli::Commands::Fmt { stdin: true, .. })
+                )
+            })
+        };
+        if method.is_lsp() {
+            call.one_stream = false;
+        }
+        trace.set_session_kind("worker");
+        trace.set_workspace_raw(paths.root().to_path_buf());
+        let running = Worker::start(&call, host.log.as_deref())?;
+        return Ok(Started {
+            running,
+            open_ended,
+            method,
+            paths: Some(Arc::new(paths)),
+            raw_stdout,
+            is_check,
+        });
+    }
     let running = match method {
         Method::Lsp | Method::LspReconnect if !isolated_logging && host.matches(&call) => {
             trace.set_session_kind("lsp");
@@ -453,7 +507,14 @@ fn start(
             Worker::start(&call, host.log.as_deref())?
         }
     };
-    Ok((running, open_ended, is_check))
+    Ok(Started {
+        running,
+        open_ended,
+        method,
+        paths: None,
+        raw_stdout: false,
+        is_check,
+    })
 }
 
 fn record_call_workspace(call: &Call, cli: Option<&vlie::cli::Cli>, trace: &RequestTrace) {
@@ -480,31 +541,70 @@ fn record_call_workspace(call: &Call, cli: Option<&vlie::cli::Cli>, trace: &Requ
 
 /// Carries `running`'s streams until it ends.
 async fn conduct(
-    running: Running,
+    started: Started,
     mut client: Receiver,
     id: u64,
     messages: &mpsc::Sender<Message>,
     mut stop: Option<watch::Receiver<bool>>,
-    method: Method,
 ) -> (Outcome, bool) {
+    let Started {
+        running,
+        method,
+        paths,
+        raw_stdout,
+        ..
+    } = started;
     let Running {
         mut body,
         input,
         outputs,
     } = running;
+    let lsp_paths = method.is_lsp().then(|| paths.clone()).flatten();
     let (chunks, queue) = mpsc::channel(INPUT_WINDOW);
     let mut chunks = Some(chunks);
-    let feeder = tokio::spawn(feed(input, queue, messages.clone()));
+    let mut feeder = tokio::spawn(feed(
+        input,
+        queue,
+        messages.clone(),
+        lsp_paths
+            .as_ref()
+            .map(|paths| LspStream::new(paths.clone(), Direction::Incoming)),
+    ));
+    let mut feeding = true;
     let (ended, has_ended) = watch::channel(false);
     let mut pumps = JoinSet::new();
     for (kind, output) in outputs {
-        pumps.spawn(pump(output, kind, id, messages.clone(), has_ended.clone()));
+        let translator = if kind == StreamKind::Stdout {
+            lsp_paths
+                .as_ref()
+                .map(|paths| LspStream::new(paths.clone(), Direction::Outgoing))
+        } else {
+            None
+        };
+        let translator = translator.map(OutputTranslation::Lsp).or_else(|| {
+            if kind == StreamKind::Stdout && raw_stdout {
+                return None;
+            }
+            paths
+                .as_ref()
+                .filter(|paths| !paths.map().is_empty())
+                .map(|paths| OutputTranslation::Display(DisplayStream::new(paths.clone())))
+        });
+        pumps.spawn(pump(
+            output,
+            kind,
+            id,
+            messages.clone(),
+            has_ended.clone(),
+            translator,
+        ));
     }
 
     let mut connected = true;
     let mut cancelled = false;
     let mut kill_at = None;
     let mut draining = false;
+    let mut failed = false;
     let outcome = loop {
         tokio::select! {
             message = client.receive(), if connected => {
@@ -539,6 +639,23 @@ async fn conduct(
                 body.interrupt();
                 kill_at = Some(Instant::now() + END_PATIENCE);
             }
+            result = &mut feeder, if feeding => {
+                feeding = false;
+                if let Ok(Err(error)) = result {
+                    report_stream_error(id, messages, &error).await;
+                    failed = true;
+                    body.terminate();
+                    kill_at = Some(Instant::now() + END_PATIENCE);
+                }
+            }
+            result = pumps.join_next(), if !pumps.is_empty() => {
+                if let Some(Ok(Err(error))) = result {
+                    report_stream_error(id, messages, &error).await;
+                    failed = true;
+                    body.terminate();
+                    kill_at = Some(Instant::now() + END_PATIENCE);
+                }
+            }
             outcome = body.wait() => break outcome,
             () = until(kill_at), if kill_at.is_some() => {
                 kill_at = None;
@@ -548,8 +665,15 @@ async fn conduct(
     };
     feeder.abort();
     ended.send_replace(true);
-    while pumps.join_next().await.is_some() {}
-    let outcome = if draining && method.is_lsp() {
+    while let Some(result) = pumps.join_next().await {
+        if let Ok(Err(error)) = result {
+            report_stream_error(id, messages, &error).await;
+            failed = true;
+        }
+    }
+    let outcome = if failed {
+        Outcome::Exited(if method.is_lsp() { 1 } else { 2 })
+    } else if draining && method.is_lsp() {
         Outcome::ReconnectLsp
     } else {
         outcome
@@ -575,15 +699,57 @@ async fn feed(
     mut input: Input,
     mut queue: mpsc::Receiver<Vec<u8>>,
     messages: mpsc::Sender<Message>,
-) {
+    mut translator: Option<LspStream>,
+) -> std::io::Result<()> {
     let mut open = true;
     while let Some(bytes) = queue.recv().await {
         // A call may close its input early, and the client doesn't learn of
         // it, as a writer into its pipe would only on the next write.
-        open = open && input.write_all(&bytes).await.is_ok() && input.flush().await.is_ok();
-        let Ok(credit) = input_credit(1) else { return };
+        if open {
+            let frames = match &mut translator {
+                Some(translator) => translator.push(&bytes)?,
+                None => vec![bytes],
+            };
+            for frame in frames {
+                open = input.write_all(&frame).await.is_ok() && input.flush().await.is_ok();
+                if !open {
+                    break;
+                }
+            }
+        }
+        let Ok(credit) = input_credit(1) else {
+            return Ok(());
+        };
         if messages.send(credit).await.is_err() {
-            return;
+            return Ok(());
+        }
+    }
+    if let Some(translator) = translator {
+        translator.finish()?;
+    }
+    Ok(())
+}
+
+enum OutputTranslation {
+    Lsp(LspStream),
+    Display(DisplayStream),
+}
+
+impl OutputTranslation {
+    fn push(&mut self, bytes: &[u8]) -> std::io::Result<Vec<Vec<u8>>> {
+        match self {
+            Self::Lsp(stream) => stream.push(bytes),
+            Self::Display(stream) => stream.push(bytes),
+        }
+    }
+
+    fn finish(self) -> std::io::Result<Vec<u8>> {
+        match self {
+            Self::Lsp(stream) => {
+                stream.finish()?;
+                Ok(Vec::new())
+            }
+            Self::Display(stream) => stream.finish(),
         }
     }
 }
@@ -596,24 +762,67 @@ async fn pump(
     id: u64,
     messages: mpsc::Sender<Message>,
     ended: watch::Receiver<bool>,
-) {
+    mut translator: Option<OutputTranslation>,
+) -> std::io::Result<()> {
     let mut buffer = vec![0; CHUNK];
     loop {
         let read = tokio::select! {
             read = output.read(&mut buffer) => read,
-            () = silence(ended.clone()) => return,
+            () = silence(ended.clone()) => break,
         };
         // The end of the stream or an unreadable one: either way, no more.
-        let Ok(read @ 1..) = read else { return };
-        let bytes = buffer[..read].to_vec();
-        if messages
-            .send(Message::Stream { id, kind, bytes })
-            .await
-            .is_err()
-        {
-            return;
+        let Ok(read @ 1..) = read else {
+            break;
+        };
+        let frames = match &mut translator {
+            Some(translator) => translator.push(&buffer[..read])?,
+            None => vec![buffer[..read].to_vec()],
+        };
+        for frame in frames {
+            for chunk in frame.chunks(CHUNK) {
+                if messages
+                    .send(Message::Stream {
+                        id,
+                        kind,
+                        bytes: chunk.to_vec(),
+                    })
+                    .await
+                    .is_err()
+                {
+                    return Ok(());
+                }
+            }
         }
     }
+    if let Some(translator) = translator {
+        let remaining = translator.finish()?;
+        for chunk in remaining.chunks(CHUNK) {
+            if messages
+                .send(Message::Stream {
+                    id,
+                    kind,
+                    bytes: chunk.to_vec(),
+                })
+                .await
+                .is_err()
+            {
+                break;
+            }
+        }
+    }
+    Ok(())
+}
+
+async fn report_stream_error(id: u64, messages: &mpsc::Sender<Message>, error: &std::io::Error) {
+    drop(
+        messages
+            .send(Message::Stream {
+                id,
+                kind: StreamKind::Stderr,
+                bytes: format!("vlie: {error}\n").into_bytes(),
+            })
+            .await,
+    );
 }
 
 async fn silence(mut ended: watch::Receiver<bool>) {

@@ -32,6 +32,11 @@ states:
 
 ## Scope
 
+Confined daemon attachments treat workspace-provided scripts and
+extensions as untrusted and refuse changes to the daemon trust list
+(`SPC-0755`). The worker checks a script file against the scope before
+reading it.
+
 This specification states what extension code may reach, who might abuse
 it, how each limit is enforced, and which test checks it. The engine and
 the script host are in `SPC-0330`; the bundled Lombok plugin is in

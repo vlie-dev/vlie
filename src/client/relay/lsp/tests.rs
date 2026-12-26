@@ -199,6 +199,7 @@ fn test_call() -> Call {
         client_pid: std::process::id(),
         engine: "vlied".into(),
         args: vec!["lsp".into()],
+        path_map: Vec::new(),
         directory: ".".into(),
         environment: vec![],
         umask: None,

@@ -60,10 +60,12 @@ fn type_item(
     cx: &mut Converter<'_>,
     db: &VlieDatabase,
     item: &HierarchyItem,
-) -> Result<TypeHierarchyItem, ResponseError> {
-    let place = cx.place(&item.target)?;
+) -> Result<Option<TypeHierarchyItem>, ResponseError> {
+    let Some(place) = cx.place(&item.target)? else {
+        return Ok(None);
+    };
     let data = item_data(db, item, &place.uri);
-    Ok(TypeHierarchyItem {
+    Ok(Some(TypeHierarchyItem {
         name: item.name.to_string(),
         kind: symbol_kind(item.kind),
         tags: None,
@@ -72,17 +74,19 @@ fn type_item(
         range: place.full,
         selection_range: place.selection,
         data,
-    })
+    }))
 }
 
 fn call_item(
     cx: &mut Converter<'_>,
     db: &VlieDatabase,
     item: &HierarchyItem,
-) -> Result<CallHierarchyItem, ResponseError> {
-    let place = cx.place(&item.target)?;
+) -> Result<Option<CallHierarchyItem>, ResponseError> {
+    let Some(place) = cx.place(&item.target)? else {
+        return Ok(None);
+    };
     let data = item_data(db, item, &place.uri);
-    Ok(CallHierarchyItem {
+    Ok(Some(CallHierarchyItem {
         name: item.name.to_string(),
         kind: symbol_kind(item.kind),
         tags: None,
@@ -91,7 +95,7 @@ fn call_item(
         range: place.full,
         selection_range: place.selection,
         data,
-    })
+    }))
 }
 
 /// The symbol an item's payload names, or `None` for an anonymous class's
@@ -112,7 +116,7 @@ fn type_items(
     neighbours
         .into_iter()
         .filter_map(|t| vlie_service::type_item(db, t))
-        .map(|item| type_item(cx, db, &item))
+        .filter_map(|item| type_item(cx, db, &item).transpose())
         .collect()
 }
 
@@ -123,23 +127,22 @@ fn incoming(
     db: &VlieDatabase,
     calls: Vec<vlie_service::Call>,
 ) -> Result<Vec<CallHierarchyIncomingCall>, ResponseError> {
-    calls
-        .into_iter()
-        .map(|call| {
-            let from_ranges = match &call.item.target {
-                Destination::Workspace(caller) => {
-                    let (_, text) = cx.file(caller.file)?;
-                    call.from_ranges.iter().map(|r| text.range(*r)).collect()
-                }
-                // A library declaration makes no call the workspace sees.
-                Destination::Library(_) => Vec::new(),
-            };
-            Ok(CallHierarchyIncomingCall {
-                from: call_item(cx, db, &call.item)?,
-                from_ranges,
-            })
-        })
-        .collect()
+    let mut incoming = Vec::new();
+    for call in calls {
+        let Some(from) = call_item(cx, db, &call.item)? else {
+            continue;
+        };
+        let from_ranges = match &call.item.target {
+            Destination::Workspace(caller) => {
+                let (_, text) = cx.file(caller.file)?;
+                call.from_ranges.iter().map(|r| text.range(*r)).collect()
+            }
+            // A library declaration makes no call the workspace sees.
+            Destination::Library(_) => Vec::new(),
+        };
+        incoming.push(CallHierarchyIncomingCall { from, from_ranges });
+    }
+    Ok(incoming)
 }
 
 /// Answer a request on an item's symbol from a snapshot, through `work`, or
@@ -190,7 +193,7 @@ pub fn register(router: &mut Router<ServerState>) {
                 let mut cx = Converter::new(db, &uris, text.encoding);
                 let locations = found
                     .iter()
-                    .map(|t| cx.location(t))
+                    .filter_map(|t| cx.location(t).transpose())
                     .collect::<Result<Vec<_>, _>>()?;
                 Ok(
                     (!locations.is_empty()).then_some(DeclarationResponse::Declaration(
@@ -224,7 +227,7 @@ pub fn register(router: &mut Router<ServerState>) {
                     return Ok(None);
                 };
                 let mut cx = Converter::new(db, &uris, text.encoding);
-                Ok(Some(vec![type_item(&mut cx, db, &item)?]))
+                Ok(type_item(&mut cx, db, &item)?.map(|item| vec![item]))
             },
         );
         async move { prepared.await? }
@@ -273,7 +276,7 @@ pub fn register(router: &mut Router<ServerState>) {
                     .filter_map(|symbol| {
                         vlie_service::hierarchy::callable_item_in(db, view, symbol)
                     })
-                    .map(|item| call_item(&mut cx, db, &item))
+                    .filter_map(|item| call_item(&mut cx, db, &item).transpose())
                     .collect::<Result<Vec<_>, _>>()?;
                 Ok((!items.is_empty()).then_some(items))
             },
@@ -330,18 +333,16 @@ pub fn register(router: &mut Router<ServerState>) {
                     return Ok(Some(Vec::new()));
                 };
                 let calls = vlie_service::outgoing_calls(db, &symbol);
-                calls
-                    .into_iter()
-                    .map(|call| {
-                        let (_, text) = cx.file(caller.file)?;
-                        let from_ranges = call.from_ranges.iter().map(|r| text.range(*r)).collect();
-                        Ok(CallHierarchyOutgoingCall {
-                            to: call_item(&mut cx, db, &call.item)?,
-                            from_ranges,
-                        })
-                    })
-                    .collect::<Result<Vec<_>, _>>()
-                    .map(Some)
+                let mut outgoing = Vec::new();
+                for call in calls {
+                    let Some(to) = call_item(&mut cx, db, &call.item)? else {
+                        continue;
+                    };
+                    let (_, text) = cx.file(caller.file)?;
+                    let from_ranges = call.from_ranges.iter().map(|r| text.range(*r)).collect();
+                    outgoing.push(CallHierarchyOutgoingCall { to, from_ranges });
+                }
+                Ok(Some(outgoing))
             },
         ))
     });

@@ -101,6 +101,9 @@ pub const DIRECTORY_VAR: &str = "VLIE_DAEMON_DIR";
 /// Holds the bearer token of a `tcp://` address.
 pub const TOKEN_VAR: &str = "VLIE_DAEMON_TOKEN";
 
+/// Holds semicolon-separated client-to-daemon path mappings.
+pub const PATH_MAP_VAR: &str = "VLIE_PATH_MAP";
+
 /// The ID of the one request on a connection.
 pub const CALL_ID: u64 = 1;
 
@@ -176,7 +179,19 @@ pub enum Control {
     /// Reclaim cached memory.
     Gc,
     /// Say whether this daemon listens at an address besides its endpoint.
-    Serves(String),
+    Serves {
+        /// The additional address, if any.
+        address: Option<String>,
+        /// Daemon-wide workspace roots.
+        #[serde(with = "os_text::list")]
+        allow_roots: Vec<OsString>,
+        /// Workspace roots authorized by the configured token.
+        #[serde(with = "os_text::list")]
+        token_roots: Vec<OsString>,
+        /// Authorized mapped library roots.
+        #[serde(with = "os_text::list")]
+        library_roots: Vec<OsString>,
+    },
     /// Record Chrome trace JSON to an absolute output path until cancelled.
     Trace {
         /// Absolute path to write the Chrome trace JSON file.
@@ -275,6 +290,8 @@ pub struct Call {
     /// The command line after the program name.
     #[serde(with = "os_text::list")]
     pub args: Vec<OsString>,
+    /// Directory mappings declared by the client when it attaches.
+    pub path_map: Vec<String>,
     /// The client's working directory.
     #[serde(with = "os_text::one")]
     pub directory: OsString,
@@ -305,6 +322,8 @@ pub enum Outcome {
     Unstarted(String),
     /// The daemon is draining an open language server session.
     ReconnectLsp,
+    /// A policy refused the requested attachment. The client must not retry it as standalone.
+    Refused(String),
 }
 
 /// Encodes a request or response payload.
@@ -579,6 +598,7 @@ mod tests {
             engine: odd(),
             args: vec!["check".into(), odd()],
             directory: odd(),
+            path_map: vec!["/workspace:/host/workspace".into()],
             environment: vec![(odd(), odd())],
             umask: Some(0o027),
             stdout_terminal: true,

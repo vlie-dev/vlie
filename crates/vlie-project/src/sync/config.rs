@@ -449,7 +449,7 @@ impl ProjectConfig {
         candidates
             .iter()
             .map(|name| root.join(name))
-            .find(|path| path.is_file())
+            .find(|path| vlie_common::filesystem::check_workspace(path).is_ok() && path.is_file())
     }
 
     /// The existing descriptor for a build root, honoring its known build system.
@@ -465,7 +465,9 @@ impl ProjectConfig {
                     ["settings.gradle.kts", "settings.gradle"]
                         .into_iter()
                         .map(|name| root.join(name))
-                        .find(|path| path.is_file())
+                        .find(|path| {
+                            vlie_common::filesystem::check_workspace(path).is_ok() && path.is_file()
+                        })
                 })
                 .flatten()
         })

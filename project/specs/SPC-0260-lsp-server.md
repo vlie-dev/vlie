@@ -115,24 +115,36 @@ underlying protocol-agnostic service API (`SPC-0220`).
 
 ## Boundary
 
+For a confined daemon attachment the session transport translates file
+URIs in both directions before the typed LSP handlers see requests or
+clients see responses (`SPC-0755`). It also translates URI keys in
+workspace edits and legacy `initialize.rootPath`, and validates
+workspace folder roots against the attachment's canonical root. The
+worker treats the workspace as untrusted for build-tool and extension
+execution even when the client supplies a trusted initialization option.
+Its native watching and analysis use daemon-side paths. An unauthorized
+path or a model-loading failure terminates the confined LSP session with
+exit code 1.
+
 - **LSP 3.18.0 over stdio (`REQ-9810`, `REQ-9811`, `REQ-9812`)**:
   `vlie lsp` runs `vlie_lsp::serve_stdio` over stdin/stdout JSON-RPC. In
-  the background daemon, `vlie_lsp::serve_scoped` serves each session
-  over the streams of its client and exposes the initialized workspace
-  roots for daemon attachment and inspection while the session lives
-  (`SPC-0755`). The editor endpoint receives finite workspace turns
-  through the `SnapshotWanted` event after indexing and membership
-  discovery. Attached editors submit their turns to one workspace actor
-  for their canonical root, and standalone LSP uses a private actor. A
-  hosted actor publishes its workspace roots and last measured memo
-  bytes through one `HostLink`, and takes the daemon's requests for
-  memory on its writer when work can safely be flushed (`SPC-0755`). The
-  command verifies disk freshness off the writer and takes a snapshot of
-  the selected text. Disk selections temporarily replace divergent
-  inputs on the main loop, including all compilation views, and restore
-  them before another message can run. `vlie-lsp` pairs `gen-lsp-types`
-  (LSP 3.18.0 metaModel) with `async-lsp`'s transport/main loop and
-  untyped Tower layers through a Vlie-owned typed `Router<ServerState>`
+  the background daemon, `vlie_lsp::serve_scoped` serves each compatible
+  unconfined session over the streams of its client and exposes the
+  initialized workspace roots for daemon attachment and inspection while
+  the session lives (`SPC-0755`). The editor endpoint receives finite
+  workspace turns through the `SnapshotWanted` event after indexing and
+  membership discovery. Attached editors submit their turns to one
+  workspace actor for their canonical root. Standalone and confined
+  worker LSP use private actors. A hosted actor publishes its workspace
+  roots and last measured memo bytes through one `HostLink`, and takes
+  the daemon's requests for memory on its writer when work can safely be
+  flushed (`SPC-0755`). The command verifies disk freshness off the
+  writer and takes a snapshot of the selected text. Disk selections
+  temporarily replace divergent inputs on the main loop, including all
+  compilation views, and restore them before another message can run.
+  `vlie-lsp` pairs `gen-lsp-types` (LSP 3.18.0 metaModel) with
+  `async-lsp`'s transport/main loop and untyped Tower layers through a
+  Vlie-owned typed `Router<ServerState>`
   (`crates/vlie-lsp/src/router.rs`) and zero-sized `bridge::Client`
   adapter (`crates/vlie-lsp/src/bridge.rs`). This keeps `lsp-types` 0.95
   confined to the transport boundary without maintaining a fork of
@@ -382,7 +394,7 @@ At `initialize`, the server negotiates position encoding
 `textDocumentContent` (`vlie-lib`, when supported), `experimental.vlie`
 (SPC-0880, REQ-3681).
 
-The `experimental.vlie` object declares `protocol: 3`, `requests` and
+The `experimental.vlie` object declares `protocol: 4`, `requests` and
 `notifications` by method name, `commands` from the execute-command
 registry, `settings` as fully qualified dotted keys from the settings
 registry, `initializationOptions` as `jobs`, `telemetry`, and `trusted`,
@@ -980,7 +992,8 @@ The server advertises
 - `vlie/textSearch` accepts a regular expression `pattern`, an optional
   `scope` (`workspace`, `workspaceAndDeps`, or a `sourceRoot` URI
   object), and `limit` (default 1,000, maximum 10,000). It returns
-  locations.
+  locations. Protocol 4 omits dependency locations for confined clients
+  that lack library document support (SPC-0280).
 
 | Method            | Parameters                           | Result                                                                                |
 | ----------------- | ------------------------------------ | ------------------------------------------------------------------------------------- |

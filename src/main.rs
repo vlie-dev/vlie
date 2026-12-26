@@ -36,19 +36,47 @@ fn run(args: &[OsString]) -> i32 {
         Err(code) => return code,
     };
     let command_line = args.get(1..).unwrap_or_default();
-    if let Some(forwarding) = Forwarding::of(&cli) {
+    let forwarding = Forwarding::of(&cli);
+    if forwarding.is_none() && !cli.path_map.is_empty() {
+        return vlie::cli::usage_error(args, "--path-map requires a daemon-forwarded command")
+            .report();
+    }
+    if let Some(forwarding) = forwarding {
+        let path_map = if cli.path_map.is_empty() {
+            match std::env::var(vlie::daemon::PATH_MAP_VAR) {
+                Ok(value) if !value.is_empty() => value.split(';').map(str::to_owned).collect(),
+                Ok(_) | Err(std::env::VarError::NotPresent) => Vec::new(),
+                Err(std::env::VarError::NotUnicode(_)) => {
+                    return vlie::cli::usage_error(args, "VLIE_PATH_MAP must be Unicode").report();
+                }
+            }
+        } else {
+            cli.path_map
+        };
         if let Some(address) = &client::address(cli.daemon_addr.as_deref()) {
             let token_file = cli.token_file.as_deref();
-            return client::run_at(address, token_file, command_line, forwarding, terminal);
+            return client::run_at(
+                address,
+                token_file,
+                &path_map,
+                command_line,
+                forwarding,
+                terminal,
+            );
         }
         if let Some(code) = client::run(
             command_line,
+            &path_map,
             forwarding,
             terminal,
             cli.quiet,
             cli.log_format,
         ) {
             return code;
+        }
+        if !path_map.is_empty() {
+            return vlie::cli::usage_error(args, "a mapped command requires a reachable daemon")
+                .report();
         }
     }
     if matches!(cli.command, None | Some(Commands::Version { .. })) {

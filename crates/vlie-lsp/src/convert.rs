@@ -10,8 +10,8 @@
 //! URI and line index for the request, so a result naming one file many
 //! times reads its text once. A declaration always converts with its whole
 //! extent as the full range and its name as the selection, and a file the
-//! converter can't name is an error the request reports, never a result
-//! dropped in silence.
+//! converter can't name is an error the request reports. A confined
+//! client unable to fetch library content has no library locations.
 
 use async_lsp::{ErrorCode, ResponseError};
 use gen_lsp_types::{Location, LocationLink, Range, Uri};
@@ -76,7 +76,13 @@ impl<'a> Converter<'a> {
     }
 
     /// The URI and text of the library document `document`.
-    fn document(&mut self, document: &LibraryDocument) -> Result<&(Uri, Text), ResponseError> {
+    fn document(
+        &mut self,
+        document: &LibraryDocument,
+    ) -> Result<Option<&(Uri, Text)>, ResponseError> {
+        if !self.uris.library_locations_available() {
+            return Ok(None);
+        }
         let key = document.path();
         if !self.documents.contains_key(&key) {
             let uri = self
@@ -88,7 +94,7 @@ impl<'a> Converter<'a> {
                 (uri, Text::new(document.text.clone(), self.encoding)),
             );
         }
-        Ok(&self.documents[&key])
+        Ok(Some(&self.documents[&key]))
     }
 
     /// The range `range` of `file`, as a location.
@@ -110,12 +116,11 @@ impl<'a> Converter<'a> {
         &mut self,
         document: &LibraryDocument,
         range: TextRange,
-    ) -> Result<Location, ResponseError> {
-        let (uri, text) = self.document(document)?;
-        Ok(Location {
+    ) -> Result<Option<Location>, ResponseError> {
+        Ok(self.document(document)?.map(|(uri, text)| Location {
             uri: uri.clone(),
             range: text.range(range),
-        })
+        }))
     }
 
     /// The declaration `target` in the workspace.
@@ -129,16 +134,18 @@ impl<'a> Converter<'a> {
     }
 
     /// The declaration `destination`, in the workspace or a library.
-    pub(crate) fn place(&mut self, destination: &Destination) -> Result<Place, ResponseError> {
+    pub(crate) fn place(
+        &mut self,
+        destination: &Destination,
+    ) -> Result<Option<Place>, ResponseError> {
         match destination {
-            Destination::Workspace(target) => self.target(target),
+            Destination::Workspace(target) => self.target(target).map(Some),
             Destination::Library(location) => {
-                let (uri, text) = self.document(&location.document)?;
-                Ok(Place {
+                Ok(self.document(&location.document)?.map(|(uri, text)| Place {
                     uri: uri.clone(),
                     full: text.range(location.full_range),
                     selection: text.range(location.focus_range),
-                })
+                }))
             }
         }
     }
@@ -147,12 +154,11 @@ impl<'a> Converter<'a> {
     pub(crate) fn location(
         &mut self,
         destination: &Destination,
-    ) -> Result<Location, ResponseError> {
-        let place = self.place(destination)?;
-        Ok(Location {
+    ) -> Result<Option<Location>, ResponseError> {
+        Ok(self.place(destination)?.map(|place| Location {
             uri: place.uri,
             range: place.selection,
-        })
+        }))
     }
 
     /// The declaration `destination` as a link from the name at `origin`.
@@ -160,14 +166,13 @@ impl<'a> Converter<'a> {
         &mut self,
         destination: &Destination,
         origin: Range,
-    ) -> Result<LocationLink, ResponseError> {
-        let place = self.place(destination)?;
-        Ok(LocationLink {
+    ) -> Result<Option<LocationLink>, ResponseError> {
+        Ok(self.place(destination)?.map(|place| LocationLink {
             origin_selection_range: Some(origin),
             target_uri: place.uri,
             target_range: place.full,
             target_selection_range: place.selection,
-        })
+        }))
     }
 }
 

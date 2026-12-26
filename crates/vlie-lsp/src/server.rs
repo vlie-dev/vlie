@@ -69,6 +69,10 @@ pub struct UriMapper {
 }
 
 impl UriMapper {
+    pub(crate) fn library_locations_available(&self) -> bool {
+        self.library.locations_available()
+    }
+
     /// The client's URI for the library document `document`, or `None`
     /// when it has none.
     pub fn library_uri(
@@ -389,6 +393,9 @@ impl ServerState {
     /// `initializationOptions.trusted` overrides the per-user trust list;
     /// omitting it falls back to [`vlie_project::is_workspace_trusted`].
     pub(crate) fn is_folder_trusted(&self, root: &Path) -> bool {
+        if vlie_common::filesystem::is_confined() {
+            return false;
+        }
         match self.client_trust {
             vlie_project::TrustPolicy::ClientTrusted => true,
             vlie_project::TrustPolicy::ClientUntrusted => false,

@@ -59,7 +59,8 @@ live in their respective child specifications.
 
 Child specification areas:
 
-- **Daemon transport**: Per-user local endpoints and wire protocol
+- **Daemon transport**: Per-user local endpoints, wire protocol, client
+  path mapping and workspace root authorization
   ([SPC-0755](SPC-0755-daemon.md)).
 
 - **Core infrastructure**: Salsa query database (`SPC-0110`),

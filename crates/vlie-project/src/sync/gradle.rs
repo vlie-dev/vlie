@@ -464,6 +464,7 @@ fn run_model(
             std::fs::remove_file(output_path).ok();
             return Err(violation.into());
         }
+        Some(Err(ModelError::Path(error))) => return Err(error.into()),
         Some(Err(ModelError::Json(parse_error))) => {
             std::fs::remove_file(output_path).ok();
             if output.status.success() {

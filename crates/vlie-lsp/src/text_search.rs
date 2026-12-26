@@ -102,8 +102,10 @@ fn search(
     }
     for found in &found.library_matches {
         // A document the classpath no longer holds is left out.
-        if let Some(document) = vlie_service::library::library_document_at(db, &found.document) {
-            locations.push(cx.library_range(&document, found.range)?);
+        if let Some(document) = vlie_service::library::library_document_at(db, &found.document)
+            && let Some(location) = cx.library_range(&document, found.range)?
+        {
+            locations.push(location);
         }
     }
     Ok(locations)

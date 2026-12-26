@@ -259,6 +259,7 @@ pub fn read_bytes(path: &Path) -> std::io::Result<Vec<u8>> {
 
 /// The metadata of `path`, which must name a regular file.
 fn regular_file(path: &Path) -> std::io::Result<std::fs::Metadata> {
+    vlie_common::filesystem::check_read(path)?;
     let metadata = std::fs::metadata(path)?;
     if metadata.is_file() {
         Ok(metadata)
