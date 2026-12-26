@@ -36,6 +36,7 @@ enum Binding {
 pub(crate) struct TopLevel {
     args: Vec<Binding>,
     has_main: bool,
+    context_main: bool,
 }
 
 impl TopLevel {
@@ -72,6 +73,14 @@ impl TopLevel {
                 }
                 Statement::Def(function) => {
                     found.bind(&function.name.node.ident, Binding::Other);
+                    if function.name.node.ident == MAIN {
+                        found.context_main = function.params.len() == 2
+                            && function
+                                .params
+                                .first()
+                                .and_then(|param| param.node.ident())
+                                .is_some_and(|name| name.node.ident == "ctx");
+                    }
                 }
                 Statement::Load(load) => {
                     for name in &load.args {
@@ -112,6 +121,11 @@ impl TopLevel {
     /// Whether the top level binds `main` in some branch.
     pub(crate) fn has_main(&self) -> bool {
         self.has_main
+    }
+
+    /// Whether `main` receives the transform context and arguments.
+    pub(crate) fn context_main(&self) -> bool {
+        self.context_main
     }
 
     /// Whether the top level binds `ARGS` in any form.

@@ -12,10 +12,11 @@ use smol_str::SmolStr;
 use starlark::PrintHandler;
 use starlark::environment::{Globals, GlobalsBuilder, LibraryExtension, Module};
 use starlark::eval::Evaluator;
-use starlark::values::Value;
+use starlark::values::{Value, ValueLike};
 use vlie_common::FileId;
 use vlie_ext_abi::FilePrecondition;
 use vlie_salsa::VlieDatabase;
+use vlie_service::transaction::RefactoringTransaction;
 use vlie_starlark::args::{ArgSchema, ArgValues};
 use vlie_starlark::{Budget, PluginFailure, Stability, sandbox};
 
@@ -98,6 +99,10 @@ pub struct RunResult {
     /// With [`Attached::Diagnostics`], each diagnostic the value holds as
     /// `vlie check --format json` prints it, its fixes included.
     pub diagnostics: Vec<serde_json::Value>,
+    /// A returned edit set, validated on the run's snapshot.
+    pub transaction: Option<Box<RefactoringTransaction>>,
+    /// Whether the transform requests another pass on its staged output.
+    pub next_pass: bool,
 }
 
 /// What a run gives apart from its result's text.
@@ -197,6 +202,54 @@ pub fn try_run<E>(
         log: String::new(),
         result: Err(ScriptError::ChangedTwice),
     })
+}
+
+/// Execute a transform until it returns an edit set without requesting another
+/// pass. `snapshots` stages the preceding pass's transaction in a private
+/// workspace and returns a snapshot of its result. On the first request and
+/// on a retry of the same pass, it receives `None`; staging happens once.
+/// The embedding application owns this private workspace and discards it on
+/// error. No files are written by the host. Each pass has its own evaluator,
+/// limits, locations, and transaction.
+///
+/// # Errors
+/// Returns the first script, staging, or pass-limit error. A pass that asks
+/// for another pass must return a nonempty transaction.
+///
+/// # Panics
+/// Re-raises a query panic as [`run`] does.
+pub fn run_passes(
+    invocation: Invocation<'_>,
+    cancelled: &AtomicBool,
+    max_passes: usize,
+    snapshots: &mut dyn FnMut(Option<&RefactoringTransaction>) -> Result<Snapshot, ScriptError>,
+) -> Result<Vec<RunOutput>, ScriptError> {
+    let mut outputs: Vec<RunOutput> = Vec::new();
+    for _ in 0..max_passes {
+        let mut previous = outputs
+            .last()
+            .and_then(|output| output.result.as_ref().ok())
+            .and_then(|result| result.transaction.as_deref());
+        let output = try_run(invocation, cancelled, &mut || snapshots(previous.take()))?;
+        let result = output.result.as_ref().map_err(Clone::clone)?;
+        let tx = result
+            .transaction
+            .as_ref()
+            .ok_or_else(|| ScriptError::Raised("a transform must return ctx.edits".to_owned()))?;
+        let next = result.next_pass;
+        if next && tx.is_empty() {
+            return Err(ScriptError::Raised(
+                "another pass requires a nonempty edit set".to_owned(),
+            ));
+        }
+        outputs.push(output);
+        if !next {
+            return Ok(outputs);
+        }
+    }
+    Err(ScriptError::Raised(format!(
+        "the transform exceeded its {max_passes}-pass limit"
+    )))
 }
 
 /// Runs a script that explores the API or embedded skills without a workspace
@@ -424,12 +477,16 @@ fn evaluate<'v>(
     module.set("workspace", workspace);
     // The short name `api` takes too.
     module.set("ws", workspace);
+    module.set("ctx", workspace);
 
     let args = arguments::alloc(run, heap, &schema, &values)?;
     let last = eval
         .eval_module(ast, &globals)
         .map_err(|e| raised(&eval, run, budget, &e))?;
     let value: Value<'v> = match module.get(MAIN) {
+        Some(main) if top_level.context_main() => eval
+            .eval_function(main, &[workspace, args], &[])
+            .map_err(|e| raised(&eval, run, budget, &e))?,
         Some(main) => eval
             .eval_function(main, &[args], &[])
             .map_err(|e| raised(&eval, run, budget, &e))?,
@@ -443,7 +500,27 @@ fn evaluate<'v>(
     // The evaluator counts neither the host's charges nor what rendering
     // reads, so the whole run is measured once more at its end (REQ-0784).
     run.settle(eval.get_total_tick_count());
-    let rendered = render(run, heap, value);
+    let (transaction, next_pass) = if value.downcast_ref::<crate::edits::EditsValue>().is_some() {
+        if script.schema.is_some() && script.preconditions.is_none() {
+            return Err(ScriptError::Raised(
+                "only a packaged transform may return ctx.edits".to_owned(),
+            ));
+        }
+        let (transaction, next_pass) =
+            crate::edits::finish(run).map_err(|e| ScriptError::Raised(e.to_string()))?;
+        (Some(Box::new(transaction)), next_pass)
+    } else {
+        (None, false)
+    };
+    let rendered = render(
+        run,
+        heap,
+        if transaction.is_some() {
+            Value::new_none()
+        } else {
+            value
+        },
+    );
     let result = rendered.and_then(|rendered| {
         let diagnostics = match invocation.attached {
             Attached::Nothing => Vec::new(),
@@ -453,6 +530,8 @@ fn evaluate<'v>(
         Ok(RunResult {
             text: rendered.text,
             diagnostics,
+            transaction,
+            next_pass,
         })
     });
     if let Some(over) = sandbox::budget_failure(&eval, budget) {

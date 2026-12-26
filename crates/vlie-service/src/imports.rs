@@ -143,6 +143,29 @@ impl ImportBlock {
         ImportBlock::read(&root, file.content(db), file.language(db))
     }
 
+    /// Read imports from staged source text, with the same parser as a workspace file.
+    pub fn from_text(path: &str, text: &str, language: Language) -> ImportBlock {
+        let parse = vlie_parser::parse_text(path, text, language, vlie_parser::ParseMode::Full);
+        let root = SyntaxNode::new_root(parse.green().clone());
+        Self::read(&root, text, language)
+    }
+
+    /// Whether `path` is the exact dotted or wildcard path of one type import.
+    pub fn valid_path(path: &str, language: Language) -> bool {
+        let text = if language == Language::Java {
+            format!("import {path};")
+        } else {
+            format!("import {path}\n")
+        };
+        let parse = vlie_parser::parse_text("", &text, language, vlie_parser::ParseMode::Full);
+        if !parse.errors.is_empty() {
+            return false;
+        }
+        let root = SyntaxNode::new_root(parse.green().clone());
+        matches!(Self::read(&root, &text, language).imports.as_slice(), [import]
+            if import.group == ImportGroup::Type && import.alias.is_none() && import.path == path)
+    }
+
     fn read(root: &SyntaxNode, text: &str, language: Language) -> ImportBlock {
         let mut imports = Vec::new();
         let mut package_end = None;

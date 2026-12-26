@@ -24,6 +24,15 @@ pub enum Fixes {
 /// application computes because they need its configuration and its worker
 /// pool. A script reads the same objects those surfaces print (REQ-0782).
 pub trait Analysis: Send + Sync {
+    /// Formatting options of a file whose import block the script edits.
+    fn format_options(
+        &self,
+        _: &VlieDatabase,
+        _: FileId,
+    ) -> vlie_service::formatting::FormatOptions {
+        vlie_service::formatting::FormatOptions::default()
+    }
+
     /// The files of `files` a check of the whole workspace reports on.
     fn checked(&self, _: &VlieDatabase, files: Vec<FileId>) -> Vec<FileId> {
         files

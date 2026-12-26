@@ -1,0 +1,476 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! Edit primitives evaluated against one immutable workspace snapshot.
+
+use std::sync::Arc;
+
+use allocative::Allocative;
+use rowan::{TextRange, TextSize};
+use smol_str::SmolStr;
+use starlark::any::ProvidesStaticType;
+use starlark::environment::{Methods, MethodsBuilder, MethodsStatic};
+use starlark::eval::Evaluator;
+use starlark::values::none::NoneType;
+use starlark::values::{NoSerialize, StarlarkValue, starlark_value};
+use starlark::{starlark_module, starlark_simple_value};
+use vlie_common::FileId;
+use vlie_salsa::{SourceFile, VlieDatabase};
+use vlie_service::Destination;
+use vlie_service::file_moves::{FileMove, moved_files};
+use vlie_service::imports::ImportBlock;
+use vlie_service::transaction::RefactoringTransaction;
+use vlie_starlark::Stability;
+
+use crate::api::{Me, Method, Param, Pass, Type};
+use crate::declaration::DeclarationValue;
+use crate::file::FileValue;
+use crate::place::LocationValue;
+use crate::run::{Run, refuse};
+
+mod merge;
+
+/// One primitive's complete answer and the name used in overlap errors.
+#[derive(Debug)]
+struct Primitive {
+    name: String,
+    transaction: RefactoringTransaction,
+}
+
+/// Staged operations belong to the run, including through repeated reads of
+/// `ctx.edits`. Returning any other value discards them all.
+#[derive(Debug, Default)]
+pub(crate) struct EditSet {
+    primitives: Vec<Primitive>,
+    next_pass: bool,
+}
+
+#[derive(Debug, ProvidesStaticType, NoSerialize, Allocative)]
+pub(crate) struct EditsValue {
+    #[allocative(skip)]
+    pub(crate) run: Arc<Run>,
+}
+starlark_simple_value!(EditsValue);
+
+impl std::fmt::Display for EditsValue {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("<edits>")
+    }
+}
+
+#[starlark_value(type = "edits")]
+impl<'v> StarlarkValue<'v> for EditsValue {
+    fn get_methods() -> Option<&'static Methods> {
+        static METHODS: MethodsStatic = MethodsStatic::new("edits", edit_methods);
+        Some(METHODS.methods())
+    }
+}
+
+/// Build the same rename for a preview and for a transform.
+pub(crate) fn rename_declaration(
+    db: &VlieDatabase,
+    declaration: &DeclarationValue,
+    new_name: &str,
+) -> Result<RefactoringTransaction, String> {
+    let symbol = declaration
+        .key
+        .symbol(db)
+        .ok_or("the declaration is gone")?;
+    let Some(Destination::Workspace(target)) = vlie_service::destination(db, None, &symbol) else {
+        return Err("a library declaration can't be renamed".to_owned());
+    };
+    let file = db.lookup_file(target.file).ok_or("the file is gone")?;
+    vlie_service::rename(db, file, target.focus_range.start(), new_name).map_err(|e| e.to_string())
+}
+
+impl EditsValue {
+    fn stage(
+        &self,
+        name: String,
+        query: impl FnOnce(&VlieDatabase) -> Result<RefactoringTransaction, String>,
+    ) -> starlark::Result<NoneType> {
+        let transaction = self
+            .run
+            .read(query)?
+            .map_err(|reason| refuse(format!("{name}: {reason}")))?;
+        let cost = transaction
+            .file_edits
+            .iter()
+            .flat_map(|file| &file.edits)
+            .map(|edit| 1 + edit.new_text.len() as u64)
+            .sum::<u64>();
+        self.run.charge_items(cost);
+        self.run
+            .edits
+            .lock()
+            .primitives
+            .push(Primitive { name, transaction });
+        Ok(NoneType)
+    }
+
+    fn import(&self, file: &FileValue, name: &str, add: bool) -> starlark::Result<NoneType> {
+        let operation = if add { "add_import" } else { "remove_import" };
+        self.stage(format!("{operation}({})", file.path), |db| {
+            let source = source(db, file.file)?;
+            if !ImportBlock::valid_path(name, source.language(db)) {
+                return Err(format!("invalid import name `{name}`"));
+            }
+            let block = ImportBlock::of(db, source);
+            let remove: Vec<_> = if add {
+                Vec::new()
+            } else {
+                block
+                    .imports()
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(i, import)| (import.path == name).then_some(i))
+                    .collect()
+            };
+            let additions = if add {
+                vec![SmolStr::new(name)]
+            } else {
+                Vec::new()
+            };
+            let mut tx = RefactoringTransaction::new(operation);
+            let layout = self.run.analysis().format_options(db, file.file).imports;
+            if let Some((range, text)) = block.edit(source.content(db), &remove, &additions, layout)
+            {
+                tx.edit(db, file.file, range, text)
+                    .map_err(|e| e.to_string())?;
+            }
+            Ok(tx)
+        })
+    }
+
+    fn text(
+        &self,
+        operation: TextOperation,
+        location: &LocationValue,
+        text: &str,
+    ) -> starlark::Result<NoneType> {
+        let place = &location.0;
+        let name = operation.name();
+        self.stage(format!("{name}({}:{})", place.path, place.line), |db| {
+            let (id, location) = place
+                .source()
+                .ok_or("location must be in written workspace source")?;
+            let file = source(db, id)?;
+            let source = file.content(db);
+            let located = source
+                .get(std::ops::Range::<usize>::from(location))
+                .ok_or("location is outside the file")?;
+            // Syntax locations can include trivia from the preceding or
+            // following line. Insert beside their text, preserving that
+            // whitespace and using the line of the text as the anchor.
+            let trimmed = located.trim();
+            let range = match operation {
+                TextOperation::Replace | TextOperation::Delete => location,
+                TextOperation::Before if !trimmed.is_empty() => {
+                    let leading = located.len() - located.trim_start().len();
+                    TextRange::empty(location.start() + TextSize::of(&located[..leading]))
+                }
+                TextOperation::After if !trimmed.is_empty() => {
+                    TextRange::empty(location.start() + TextSize::of(located.trim_end()))
+                }
+                TextOperation::Before => TextRange::empty(location.start()),
+                TextOperation::After => TextRange::empty(location.end()),
+            };
+            let original = source
+                .get(std::ops::Range::<usize>::from(range))
+                .ok_or("location is outside the file")?;
+            let text = match operation {
+                TextOperation::Before | TextOperation::After => indent(source, range.start(), text),
+                _ => text.to_owned(),
+            };
+            let mut tx = RefactoringTransaction::new(name);
+            if original != text {
+                tx.edit(db, id, range, text).map_err(|e| e.to_string())?;
+            }
+            Ok(tx)
+        })
+    }
+}
+
+fn source(db: &VlieDatabase, file: FileId) -> Result<SourceFile, String> {
+    db.lookup_file(file)
+        .ok_or_else(|| "the file is gone".to_owned())
+}
+
+#[derive(Copy, Clone)]
+enum TextOperation {
+    Replace,
+    Before,
+    After,
+    Delete,
+}
+
+impl TextOperation {
+    fn name(self) -> &'static str {
+        match self {
+            Self::Replace => "replace",
+            Self::Before => "insert_before",
+            Self::After => "insert_after",
+            Self::Delete => "delete",
+        }
+    }
+}
+
+/// Indent inserted lines to the anchor's line, accounting for whitespace
+/// already present on either side of the anchor.
+fn indent(source: &str, offset: TextSize, inserted: &str) -> String {
+    if inserted.is_empty() {
+        return String::new();
+    }
+    let at = usize::from(offset);
+    let line_start = source[..at].rfind('\n').map_or(0, |newline| newline + 1);
+    let line = &source[line_start..];
+    let indentation = &line[..line.len() - line.trim_start_matches([' ', '\t']).len()];
+    let consumed = (at - line_start).min(indentation.len());
+    let mut result = String::new();
+    let mut lines = inserted.split('\n').peekable();
+    if let Some(first) = lines.next() {
+        if !first.is_empty() {
+            result.push_str(&indentation[consumed..]);
+        }
+        result.push_str(first);
+    }
+    while let Some(line) = lines.next() {
+        result.push('\n');
+        if !line.is_empty() {
+            result.push_str(indentation);
+            result.push_str(line);
+        } else if lines.peek().is_none() {
+            // The original suffix retains the indentation after this anchor.
+            result.push_str(&indentation[..consumed]);
+        }
+    }
+    result
+}
+
+#[starlark_module]
+pub(crate) fn edit_methods(builder: &mut MethodsBuilder) {
+    /// Rename a resolved declaration and all of its uses.
+    fn rename<'v>(
+        this: Me<'v, EditsValue>,
+        #[starlark(require = pos)] declaration: &DeclarationValue,
+        #[starlark(require = pos)] new_name: &str,
+        eval: &mut Evaluator<'v, '_, '_>,
+    ) -> starlark::Result<NoneType> {
+        this.run.enter("edits.rename", eval)?;
+        let label = match this.run.read(|db| declaration.key.target(&this.run, db))? {
+            Some(target) => target,
+            None => declaration.described()?.name.clone(),
+        };
+        this.stage(format!("rename({label})"), |db| {
+            rename_declaration(db, declaration, new_name)
+        })
+    }
+
+    /// Change a file's package and update references to its declarations.
+    fn move_package<'v>(
+        this: Me<'v, EditsValue>,
+        #[starlark(require = pos)] file: &FileValue,
+        #[starlark(require = pos)] package: &str,
+        eval: &mut Evaluator<'v, '_, '_>,
+    ) -> starlark::Result<NoneType> {
+        this.run.enter("edits.move_package", eval)?;
+        this.stage(format!("move_package({})", file.path), |db| {
+            let file = source(db, file.file)?;
+            moved_files(
+                db,
+                &[FileMove {
+                    file,
+                    package: Some(package.into()),
+                    stem: None,
+                }],
+                &|id| this.run.analysis().format_options(db, id).imports,
+            )
+            .map_err(|e| e.to_string())
+        })
+    }
+
+    /// Add an import in the file's import layout.
+    fn add_import<'v>(
+        this: Me<'v, EditsValue>,
+        #[starlark(require = pos)] file: &FileValue,
+        #[starlark(require = pos)] name: &str,
+        eval: &mut Evaluator<'v, '_, '_>,
+    ) -> starlark::Result<NoneType> {
+        this.run.enter("edits.add_import", eval)?;
+        this.import(file, name, true)
+    }
+
+    /// Remove an import by its dotted path.
+    fn remove_import<'v>(
+        this: Me<'v, EditsValue>,
+        #[starlark(require = pos)] file: &FileValue,
+        #[starlark(require = pos)] name: &str,
+        eval: &mut Evaluator<'v, '_, '_>,
+    ) -> starlark::Result<NoneType> {
+        this.run.enter("edits.remove_import", eval)?;
+        this.import(file, name, false)
+    }
+
+    /// Replace the text of a host location.
+    fn replace<'v>(
+        this: Me<'v, EditsValue>,
+        #[starlark(require = pos)] location: &LocationValue,
+        #[starlark(require = pos)] text: &str,
+        eval: &mut Evaluator<'v, '_, '_>,
+    ) -> starlark::Result<NoneType> {
+        this.run.enter("edits.replace", eval)?;
+        this.text(TextOperation::Replace, location, text)
+    }
+
+    /// Insert text before a host location.
+    fn insert_before<'v>(
+        this: Me<'v, EditsValue>,
+        #[starlark(require = pos)] location: &LocationValue,
+        #[starlark(require = pos)] text: &str,
+        eval: &mut Evaluator<'v, '_, '_>,
+    ) -> starlark::Result<NoneType> {
+        this.run.enter("edits.insert_before", eval)?;
+        this.text(TextOperation::Before, location, text)
+    }
+
+    /// Insert text after a host location.
+    fn insert_after<'v>(
+        this: Me<'v, EditsValue>,
+        #[starlark(require = pos)] location: &LocationValue,
+        #[starlark(require = pos)] text: &str,
+        eval: &mut Evaluator<'v, '_, '_>,
+    ) -> starlark::Result<NoneType> {
+        this.run.enter("edits.insert_after", eval)?;
+        this.text(TextOperation::After, location, text)
+    }
+
+    /// Delete the text of a host location.
+    fn delete<'v>(
+        this: Me<'v, EditsValue>,
+        #[starlark(require = pos)] location: &LocationValue,
+        eval: &mut Evaluator<'v, '_, '_>,
+    ) -> starlark::Result<NoneType> {
+        this.run.enter("edits.delete", eval)?;
+        this.text(TextOperation::Delete, location, "")
+    }
+
+    /// Request another pass on this pass's output.
+    fn next_pass<'v>(
+        this: Me<'v, EditsValue>,
+        eval: &mut Evaluator<'v, '_, '_>,
+    ) -> starlark::Result<NoneType> {
+        this.run.enter("edits.next_pass", eval)?;
+        this.run.edits.lock().next_pass = true;
+        Ok(NoneType)
+    }
+}
+
+/// Merge the returned set and validate it before exposing any of it.
+pub(crate) fn finish(run: &Run) -> starlark::Result<(RefactoringTransaction, bool)> {
+    let set = std::mem::take(&mut *run.edits.lock());
+    let tx = run
+        .read(|db| merge::merge(run, db, set.primitives))?
+        .map_err(refuse)?;
+    Ok((tx, set.next_pass))
+}
+
+const fn param(name: &'static str, ty: &'static str, doc: &'static str) -> Param {
+    Param {
+        name,
+        ty,
+        doc,
+        default: None,
+        passed: Pass::Positional,
+    }
+}
+
+const FILE: Param = param("file", "file", "A source file.");
+const NAME: Param = param("name", "str", "The dotted import path.");
+const LOCATION: Param = param("location", "Location", "A host-issued source location.");
+const TEXT: Param = param("text", "str", "The source text.");
+
+const fn method(
+    name: &'static str,
+    params: &'static [Param],
+    doc: &'static str,
+    example: &'static str,
+) -> Method {
+    Method {
+        name,
+        params,
+        returns: "None",
+        doc,
+        errors: &["the primitive is refused"],
+        limits: "100 ticks, plus one per edit and replacement byte.",
+        stability: Stability::Experimental,
+        example,
+    }
+}
+
+/// The transform edit API, discovered through `api("edits")`.
+pub(crate) const EDITS: Type = Type {
+    name: "edits",
+    doc: "Staged transform edits.",
+    example: "ctx.edits",
+    base: None,
+    fields: &[],
+    methods: &[
+        method(
+            "rename",
+            &[
+                param("declaration", "Declaration", "The declaration to rename."),
+                param("new_name", "str", "Its new name."),
+            ],
+            "Rename a declaration and its uses.",
+            "ctx.edits.rename(ctx.find('p.Shape#area').items[0], 'surface')",
+        ),
+        method(
+            "move_package",
+            &[FILE, param("package", "str", "The new package.")],
+            "Change a file's package.",
+            "ctx.edits.move_package(ctx.file('src/p/Shape.java'), 'newpkg')",
+        ),
+        method(
+            "add_import",
+            &[FILE, NAME],
+            "Add an import.",
+            "ctx.edits.add_import(ctx.file('src/p/Shape.java'), 'java.util.Map')",
+        ),
+        method(
+            "remove_import",
+            &[FILE, NAME],
+            "Remove an import.",
+            "ctx.edits.remove_import(ctx.file('src/p/Shape.java'), 'java.util.List')",
+        ),
+        method(
+            "replace",
+            &[LOCATION, TEXT],
+            "Replace source text.",
+            "ctx.edits.replace(ctx.find('p.Shape').items[0].location, 'Form')",
+        ),
+        method(
+            "insert_before",
+            &[LOCATION, TEXT],
+            "Insert before a location.",
+            "ctx.edits.insert_before(ctx.find('p.Shape').items[0].location, '/* note */ ')",
+        ),
+        method(
+            "insert_after",
+            &[LOCATION, TEXT],
+            "Insert after a location.",
+            "ctx.edits.insert_after(ctx.find('p.Shape').items[0].location, ' /* note */')",
+        ),
+        method(
+            "delete",
+            &[LOCATION],
+            "Delete source text.",
+            "ctx.edits.delete(ctx.find('p.Shape').items[0].location)",
+        ),
+        method(
+            "next_pass",
+            &[],
+            "Request another pass on the staged output.",
+            "ctx.edits.next_pass()",
+        ),
+    ],
+};

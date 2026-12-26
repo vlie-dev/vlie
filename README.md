@@ -532,11 +532,16 @@ glob matches or the file may mention the qualified name's last segment.
 List both spellings when a Java accessor and Kotlin property use
 different names, such as `getNow` and `now`. The
 [extension specification](project/specs/SPC-0330-starlark-extension-engine.md#scripts)
-describes the manifest and every call. A run stops at a work, memory, or
-time budget, which the `[starlark]` table of `.vlie.toml` sets; the same
-table configures `rule_dirs` (default `[".vlie/rules"]`) for repository
-`*.star` rule-file discovery (repository rules do not yet run during
-`vlie check` or `vlie lsp`).
+describes the manifest and every call. The transform host accepts
+`main(ctx, args)` returning `ctx.edits`, with experimental primitives
+for semantic renames, package moves, imports, and edits to host-issued
+source locations. It returns a validated transaction to the embedding
+caller, which can stage successive passes. `api("edits")` lists the
+calls. A run stops at a work, memory, or time budget, which the
+`[starlark]` table of `.vlie.toml` sets; the same table configures
+`rule_dirs` (default `[".vlie/rules"]`) for repository `*.star`
+rule-file discovery (repository rules do not yet run during `vlie check`
+or `vlie lsp`).
 
 The engine also provides the WebAssembly Component Model runtime for
 binary extension packs. It admits pinned components through the

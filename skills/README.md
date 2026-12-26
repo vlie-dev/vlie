@@ -116,9 +116,10 @@ Ask the agent:
 > script API.
 
 The connection works when the agent shows a `vlie_eval` tool call and
-lists these areas: `workspace`, `file`, `Declaration`, `Node`,
-`Diagnostic`, `global`, `arg` and `scripts`. An answer without the tool
-call doesn't show a connection.
+lists these areas: `workspace`, `edits`, `file`, `Declaration`, `Node`,
+`Diagnostic`, `global`, `arg` and `scripts`. The `edits` area describes
+the transform edit primitives. An answer without the tool call doesn't
+show a connection.
 
 ## When it doesn't work
 

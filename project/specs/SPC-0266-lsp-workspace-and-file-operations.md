@@ -2,7 +2,7 @@
 id: SPC-0266
 artifact: spec
 status: live
-revised: 2026-12-25
+revised: 2026-12-26
 states:
   [
     REQ-6951,
@@ -322,9 +322,11 @@ files and `didCreate`, `didRename`, `didDelete`, `willRename`, and
   paths and the edit context against the server state when it starts,
   reruns after any change, a reload included, and waits while the
   workspace indexes, running only once a usable workspace index is
-  installed and failing explicitly if indexing is cancelled or fails.
-  Type and package renames run in `workspace/willRenameFiles` rather
-  than `workspace/didRenameFiles` plus `workspace/applyEdit` because
+  installed and failing explicitly if indexing is cancelled or fails. A
+  package move refuses a top-level class name already declared in the
+  destination package in the file's compilation view. Type and package
+  renames run in `workspace/willRenameFiles` rather than
+  `workspace/didRenameFiles` plus `workspace/applyEdit` because
   post-move edits land as a separate undo step and race the user's next
   edit.
 - Renaming a `.java` or `.kt` file whose top-level type matches the old

@@ -728,7 +728,9 @@ sync included, except for a script that only explores the API with
 `api`, which needs no workspace (`SPC-0330`). The result goes to stdout
 as one line of JSON. What the script prints, warnings and errors go to
 stderr (`REQ-0790`), so a run without a result leaves stdout empty. The
-global `--format` doesn't change the result.
+global `--format` doesn't change the result. A returned transform edit
+set has a validated transaction in the host result and JSON `null` as
+its text. These commands do not write the transaction.
 
 ### `vlie fmt [OPTIONS] [PATHS]...`
 
@@ -1282,8 +1284,9 @@ names the project with `--root`), Zed (`.zed/settings.json`) and
 OpenCode (`opencode.json`), each agent's skills directory, a first
 question with its expected answer, and `vlie doctor` and `vlie check`
 for troubleshooting. A test starts the server from every `json` block on
-the page with `initialize` and `tools/list`, and the skill checker
-validates the page's `vlie` invocations.
+the page with `initialize` and `tools/list`, calls `api()` through
+`vlie_eval`, and checks that every area in its answer appears on the
+page. The skill checker validates the page's `vlie` invocations.
 
 ### Agent configuration patcher
 

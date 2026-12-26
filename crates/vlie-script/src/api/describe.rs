@@ -89,9 +89,8 @@ pub(crate) fn overview() -> Doc {
         (
             "about",
             Doc::text(format!(
-                "Vlie script API {SCRIPT_API_VERSION}. api(name) explains any name, as \
-                 api(\"ws.find\") or api(\"MethodDecl\"); api(value) its type; \
-                 api(search = \"word\") finds one."
+                "Vlie script API {SCRIPT_API_VERSION}. api(name) explains a call or type. \
+                 api(value) names its type. api(search = \"word\") searches."
             )),
         ),
         ("areas", Doc::map(areas)),

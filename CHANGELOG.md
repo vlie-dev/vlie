@@ -20,6 +20,9 @@ schemas, extension APIs, LSP custom requests) only with an entry under a
   whole list must pass `--limit 0`. SARIF, `github` and `gitlab` output
   is not limited by default, and the exit code still counts every
   diagnostic.
+- **Script locations have their own value type.** `type(location)`
+  returns `"Location"`. Locations retain their coordinate fields and
+  JSON form. Transform text edits accept locations issued by the host.
 
 ## [0.0.3-pre-alpha] - 2026-12-26
 

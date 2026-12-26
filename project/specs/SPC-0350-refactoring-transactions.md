@@ -45,21 +45,21 @@ states:
 
 ## Status
 
-| Aspect         | Current state                                                                                                                                                                                                                                                 |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation | **Implemented** — `RefactoringTransaction`, syntax-only validation, the origin check `admit` (`AdmitError`, `RefusedOrigin`), and `vlie_lsp::edits::to_workspace_edit` serve rename, quick fixes, import edits, file moves, and completion imports.           |
-| Owning crates  | `crates/vlie-service/src/transaction.rs` (transaction data model, builder, validation, `admit`, `apply`), `crates/vlie-service/src/transaction/splice.rs` (`Splice`, `splice`, `create`), `crates/vlie-lsp/src/edits.rs` (`EditContext`, `to_workspace_edit`) |
+| Aspect         | Current state                                                                                                                                                                                                                                                                                                                        |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Implementation | **Implemented** — `RefactoringTransaction`, syntax-only validation, the origin check `admit` (`AdmitError`, `RefusedOrigin`), and `vlie_lsp::edits::to_workspace_edit` serve rename, quick fixes, import edits, file moves, and completion imports. The script host merges and validates its edit sets in the same transaction type. |
+| Owning crates  | `crates/vlie-service/src/transaction.rs` (transaction data model, builder, validation, `admit`, `apply`), `crates/vlie-service/src/transaction/splice.rs` (`Splice`, `splice`, `create`), `crates/vlie-lsp/src/edits.rs` (`EditContext`, `to_workspace_edit`), `crates/vlie-script/src/edits/merge.rs` (script edit-set union)       |
 
 ## Scope
 
 This specification defines `RefactoringTransaction`: the single,
 protocol-agnostic atomic edit unit returned by every code-modifying
 service operation (rename, quick fixes, source actions, file moves, and
-completion auto-imports), its syntax-only validation contract, the
-`admit` check a writer on disk passes, and its conversion to LSP
-`WorkspaceEdit`. Semantic conflict checks belong to each refactoring
-producer (such as rename in `SPC-0360`). Transform file-selection
-preconditions belong to the script host (`SPC-0330`).
+completion auto-imports) and script edit set, its syntax-only validation
+contract, the `admit` check a writer on disk passes, and its conversion
+to LSP `WorkspaceEdit`. Semantic conflict checks belong to each
+refactoring producer (such as rename in `SPC-0360`). Transform
+file-selection preconditions belong to the script host (`SPC-0330`).
 
 ## Boundary
 
@@ -76,11 +76,32 @@ by `crates/vlie-testsuite/tests/layers.rs`.
 ```mermaid
 flowchart LR
  Prod["Producer (rename, fixes, imports, file_moves, completion)"] --> Tx["RefactoringTransaction (FileId + ContentHash, Salsa-free)"]
+ Script["Script edit set"] --> Tx
  Tx --> Val["RefactoringTransaction::validate(db)"]
  Val -->|"Ok(validated)"| Lsp["vlie_lsp::edits::to_workspace_edit(db, tx, cx)"]
+ Val -->|"Ok(validated)"| Host["Script host transaction"]
  Val -->|"Err(TransactionError)"| Err["Refuse whole edit (no partial edits)"]
  Lsp --> Client["LSP client applies WorkspaceEdit & sends didChange"]
 ```
+
+### Script edit-set merge
+
+The Starlark host (`vlie-script`) stages the transaction of each
+primitive against one snapshot and retains its producing call's name.
+Contained edits of one primitive are absorbed by the enclosing edit.
+Edits from separate calls are unioned per file. Any overlap, including
+identical ranges or insertions at the same offset, refuses the entire
+set with both call names and the file and line. Competing moves of one
+file are also refused. Insertions at either boundary of a replacement
+are allowed.
+
+Disjoint edits in an existing import block are consolidated into a
+single replacement and ordered with `ImportBlock::organize` using the
+file's format settings, preserving the service's comment handling. The
+host validates the resulting transaction with
+`RefactoringTransaction::validate` and checks file origins with `admit`.
+Each primitive's semantic checks consult the original snapshot. A
+dependent pass uses the staged output of the preceding pass (SPC-0330).
 
 ### Core types and builder API (`crates/vlie-service/src/transaction.rs`)
 

@@ -12,9 +12,16 @@ A script declares its arguments as
 `ARGS = {"name": arg.string(doc = "...")}`, one statement at the top
 level, and reads them as `args.name` in `main`.
 
+A transform can define `main(ctx, args)` and return `ctx.edits`. Its
+staged changes form a validated transaction on the host's snapshot.
+`ctx` also names the workspace in inline text. `api("edits")` lists the
+edit primitives.
+
 ## `workspace`
 
 The workspace: files, declarations, diagnostics; `ws` too.
+
+- `edits: edits`: The staged edit set of this run.
 
 ### `workspace.files`
 
@@ -109,6 +116,152 @@ and one per item returned.
 
 ```python
 workspace.diagnostics(["src/**"])
+```
+
+## `edits`
+
+Staged transform edits.
+
+### `edits.rename`
+
+`rename(declaration: Declaration, new_name: str, /) -> None`
+(experimental)
+
+Rename a declaration and its uses.
+
+- `declaration`: The declaration to rename.
+- `new_name`: Its new name.
+- Fails when the primitive is refused.
+
+Limits: 100 ticks, plus one per edit and replacement byte.
+
+```python
+ctx.edits.rename(ctx.find('p.Shape#area').items[0], 'surface')
+```
+
+### `edits.move_package`
+
+`move_package(file: file, package: str, /) -> None` (experimental)
+
+Change a file's package.
+
+- `file`: A source file.
+- `package`: The new package.
+- Fails when the primitive is refused.
+
+Limits: 100 ticks, plus one per edit and replacement byte.
+
+```python
+ctx.edits.move_package(ctx.file('src/p/Shape.java'), 'newpkg')
+```
+
+### `edits.add_import`
+
+`add_import(file: file, name: str, /) -> None` (experimental)
+
+Add an import.
+
+- `file`: A source file.
+- `name`: The dotted import path.
+- Fails when the primitive is refused.
+
+Limits: 100 ticks, plus one per edit and replacement byte.
+
+```python
+ctx.edits.add_import(ctx.file('src/p/Shape.java'), 'java.util.Map')
+```
+
+### `edits.remove_import`
+
+`remove_import(file: file, name: str, /) -> None` (experimental)
+
+Remove an import.
+
+- `file`: A source file.
+- `name`: The dotted import path.
+- Fails when the primitive is refused.
+
+Limits: 100 ticks, plus one per edit and replacement byte.
+
+```python
+ctx.edits.remove_import(ctx.file('src/p/Shape.java'), 'java.util.List')
+```
+
+### `edits.replace`
+
+`replace(location: Location, text: str, /) -> None` (experimental)
+
+Replace source text.
+
+- `location`: A host-issued source location.
+- `text`: The source text.
+- Fails when the primitive is refused.
+
+Limits: 100 ticks, plus one per edit and replacement byte.
+
+```python
+ctx.edits.replace(ctx.find('p.Shape').items[0].location, 'Form')
+```
+
+### `edits.insert_before`
+
+`insert_before(location: Location, text: str, /) -> None` (experimental)
+
+Insert before a location.
+
+- `location`: A host-issued source location.
+- `text`: The source text.
+- Fails when the primitive is refused.
+
+Limits: 100 ticks, plus one per edit and replacement byte.
+
+```python
+ctx.edits.insert_before(ctx.find('p.Shape').items[0].location, '/* note */ ')
+```
+
+### `edits.insert_after`
+
+`insert_after(location: Location, text: str, /) -> None` (experimental)
+
+Insert after a location.
+
+- `location`: A host-issued source location.
+- `text`: The source text.
+- Fails when the primitive is refused.
+
+Limits: 100 ticks, plus one per edit and replacement byte.
+
+```python
+ctx.edits.insert_after(ctx.find('p.Shape').items[0].location, ' /* note */')
+```
+
+### `edits.delete`
+
+`delete(location: Location, /) -> None` (experimental)
+
+Delete source text.
+
+- `location`: A host-issued source location.
+- Fails when the primitive is refused.
+
+Limits: 100 ticks, plus one per edit and replacement byte.
+
+```python
+ctx.edits.delete(ctx.find('p.Shape').items[0].location)
+```
+
+### `edits.next_pass`
+
+`next_pass() -> None` (experimental)
+
+Request another pass on the staged output.
+
+- Fails when the primitive is refused.
+
+Limits: 100 ticks, plus one per edit and replacement byte.
+
+```python
+ctx.edits.next_pass()
 ```
 
 ## `file`
@@ -763,7 +916,7 @@ A type as written; `kind` says which other fields it has.
 
 ## `Location`
 
-A range in characters, lines and columns from 1.
+A host-issued 1-based character range.
 
 - `path: str`: The workspace path, or `vlie-lib:///...` in a library.
 - `line: int`: The first line.

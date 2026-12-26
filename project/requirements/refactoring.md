@@ -10,8 +10,9 @@ revised: 2026-12-19
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-26
 - verification: behavioural
+- tests: [crates/vlie-script/tests/it/edits.rs]
 - imposed: the owner's instruction of 2026-12-06
 
 A user MUST be able to write a Starlark script that transforms Java and
@@ -42,8 +43,9 @@ syntax-validity gates before anything is applied.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-26
 - verification: behavioural
+- tests: [crates/vlie-script/tests/it/edits.rs]
 
 A rename or package move performed by a Starlark script MUST pass the
 same naming-conflict and shadowing checks as an interactive editor
@@ -86,8 +88,9 @@ every planned change file by file without mutating the workspace.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-26
 - verification: behavioural
+- tests: [crates/vlie-script/tests/it/edits.rs]
 
 The import block left by a Starlark script's edits MUST match the
 imports and per-language ordering that Vlie's own import-organization
@@ -116,8 +119,9 @@ hand.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-26
 - verification: behavioural
+- tests: [crates/vlie-script/tests/it/edits.rs]
 
 A rename or move performed by a Starlark script MUST update the
 declaration's references across both Java and Kotlin through the JVM
