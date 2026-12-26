@@ -159,8 +159,13 @@ define how the cancelled work goes on.
 A gate analyzes on its own thread and on the batch workers that are free
 (SPC-0755).
 
-Staging evaluations use the selected `verify` option described in
-SPC-0330.
+A staging evaluation (`dry_run` or `commit`) checks its edits with the
+selected `verify` option described in SPC-0330. A packaged transform's
+returned edit set passes this gate as well. Its diff and write batch are
+made from the admitted transaction inside the turn, and `commit` calls
+the writer after the turn, which refuses a target that changed on disk.
+A change of the workspace before the turn ends it with a conflict in
+place of the retries above.
 
 The gate validates the transaction and its origins again, normalizes
 compilation views to their physical files, and computes each resulting

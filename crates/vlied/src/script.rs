@@ -4,6 +4,7 @@
 //! Scripts over a loaded workspace, for `vlie run`, `vlie eval` and the MCP
 //! server's `vlie_eval` (SPC-0330).
 
+pub(crate) mod gate;
 pub(crate) mod live;
 mod transaction;
 
@@ -15,20 +16,20 @@ use std::time::Instant;
 use parking_lot::Mutex;
 use rustc_hash::FxHashSet;
 use serde_json::{Value, json};
-use vlie_common::evaluation::EvalMode;
 use vlie_common::scheduler::{Lane, Scheduler};
 use vlie_common::{ContentHash, FileId};
 use vlie_project::config::MAX_SCRIPT_TICKS;
 use vlie_salsa::{Db, VlieDatabase};
 use vlie_script::{
     Analysis, Arguments, Attached, Fixes, Invocation, Limits, OverlayDiagnostics, OverlayError,
-    PackagedScriptInfo, PackagedScripts, RunOutput, Script, ScriptError, SemanticGate, Snapshot,
+    PackagedScriptInfo, PackagedScripts, RunOutput, Script, ScriptError, Snapshot,
     TransactionHostError,
 };
 use vlie_service::transaction::RefactoringTransaction;
 use vlie_vfs::{ChangeKind, FileDurability, FileLanguage, ValidatedChange, Vfs};
 use vlie_workspace::PackagedScript;
 
+use self::gate::{Gated, conclude, staging_mode, transaction_of};
 use self::live::{LiveWorkspace, Revision};
 use crate::{
     CheckError, Loaded, Reporter, compilation_reports_with_class_files, load_ref_overlay_until,
@@ -203,60 +204,6 @@ pub(crate) struct CheckSettings {
     pub(crate) is_base: bool,
     pub(crate) editor: Option<Arc<vlie_lsp::session::SessionEndpoint>>,
     pub(crate) unsaved_paths: Arc<[PathBuf]>,
-}
-
-/// The writable workspace a transform's semantic gate runs on, at the
-/// revision the script read.
-pub(crate) struct Gated<'a> {
-    pub(crate) db: &'a mut VlieDatabase,
-    pub(crate) vfs: &'a Vfs,
-    pub(crate) layout: &'a vlie_workspace::SourceLayout,
-    pub(crate) config: vlie_salsa::DiagnosticsConfig,
-}
-
-impl CheckSettings {
-    /// Admits the edits `tx` of a script that started at `started` and gives
-    /// their physical transaction, or refuses them when they add an error to
-    /// `workspace` (REQ-0643). The workspace is as it was afterwards.
-    pub(crate) fn gate(
-        &self,
-        workspace: Gated<'_>,
-        tx: &RefactoringTransaction,
-        (started, limits): (Instant, Limits),
-        cancelled: impl Fn() -> bool + Send + Sync,
-    ) -> Result<RefactoringTransaction, ScriptError> {
-        let Gated {
-            db,
-            vfs,
-            layout,
-            config,
-        } = workspace;
-        SemanticGate {
-            root: &self.project_root,
-            vfs,
-            layout,
-            config: Some(config),
-            jobs: self.jobs,
-            deadline: Some((started, limits.deadline)),
-        }
-        .validate_for_write(db, tx, cancelled)
-    }
-}
-
-/// A returned transform edit set, which its semantic gate has yet to admit.
-/// Staging modes use their selected verification and `run_on` has already
-/// finalized their transaction report.
-pub(crate) fn transaction_of<'a>(
-    output: &'a RunOutput,
-    script: &Script,
-) -> Option<&'a RefactoringTransaction> {
-    if script
-        .evaluation()
-        .is_some_and(|(mode, _)| mode != EvalMode::ReadOnly)
-    {
-        return None;
-    }
-    output.result.as_ref().ok()?.transaction.as_deref()
 }
 
 /// One call of a script over a workspace.
@@ -434,8 +381,11 @@ impl ScriptWorkspace {
     }
 
     /// Run a script and consume its validated returned transform transaction on
-    /// the same revision. Staging evaluations finalize their own report. The callback also receives whether another pass was
+    /// the same revision. The callback also receives whether another pass was
     /// requested, and its refusal becomes the script result.
+    ///
+    /// A staging evaluation reports its own transaction and never calls
+    /// `finish`. A transform's passes the same semantic gate first.
     pub fn run_with_transaction(
         &self,
         call: ScriptCall<'_>,
@@ -475,7 +425,8 @@ impl ScriptWorkspace {
             let Some(expected) = expected else {
                 return output;
             };
-            if let Some(checked) = self.live.on_revision(&expected, |revision| {
+            let staging = staging_mode(call.script).is_some();
+            let checked = self.live.on_revision(&expected, |revision| {
                 let workspace = Gated {
                     db: &mut revision.db,
                     vfs: &revision.vfs,
@@ -483,16 +434,28 @@ impl ScriptWorkspace {
                     config: revision.config,
                 };
                 let budget = (started, self.limits);
-                let tx = self
-                    .check
-                    .gate(workspace, tx, budget, || cancelled.load(Ordering::Acquire))?;
-                finish(&revision.db, &revision.vfs, &tx, next_pass)
-            }) {
-                if let Err(error) = checked {
-                    output.result = Err(error);
+                let stop = || cancelled.load(Ordering::Acquire);
+                let admitted = self.check.gate(workspace, tx, staging, budget, stop)?;
+                if admitted.prepared.is_none() {
+                    finish(&revision.db, &revision.vfs, &admitted.tx, next_pass)?;
                 }
-                return output;
+                Ok(admitted.prepared)
+            });
+            match checked {
+                Some(Ok(Some(prepared))) => conclude(
+                    &mut output,
+                    call.script,
+                    &self.check.project_root,
+                    prepared,
+                    cancelled,
+                ),
+                Some(Ok(None)) => {}
+                Some(Err(error)) => output.result = Err(error),
+                // A staging run never moves on to another revision.
+                None if staging => output.result = Err(ScriptError::Conflict),
+                None => continue,
             }
+            return output;
         }
         RunOutput {
             log: String::new(),

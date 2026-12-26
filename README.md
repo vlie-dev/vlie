@@ -692,12 +692,15 @@ pass `--root <DIR>`. The hidden command serves MCP revisions
 `2026-07-28` and `2025-11-25`. The tool `vlie_eval` evaluates Starlark
 text or runs a packaged script, the resource `vlie://api` says how to
 explore the script API with `api()`, and `vlie://scripts/<name>` gives a
-packaged script's arguments. The background `vlied` serves the session
-on the analysis it keeps for the workspace, so a new agent session
-doesn't load it again. When an editor attached to the daemon holds a
-file of the workspace unsaved, `vlie_eval` reads the editor's text and
-says so; pass `disk: true` for the saved files. To check proposed edits
-in memory without writing to disk, call
+packaged script's arguments. A transform runs by its name under the
+call's `mode`: `dry_run` returns the diff `vlie run` previews, `commit`
+applies it as `vlie run --apply` does, and the default `read_only`
+refuses it. The background `vlied` serves the session on the analysis it
+keeps for the workspace, so a new agent session doesn't load it again.
+When an editor attached to the daemon holds a file of the workspace
+unsaved, `vlie_eval` reads the editor's text and says so; pass
+`disk: true` for the saved files. To check proposed edits in memory
+without writing to disk, call
 `workspace.diagnostics(overlays = [{"path": "src/A.java", "text": "..."}])`.
 
 ## Editor integrations

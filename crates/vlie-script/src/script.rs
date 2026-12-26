@@ -27,7 +27,7 @@ use crate::diagnostic;
 use crate::error::ScriptError;
 use crate::limits::{Limits, MAX_LOG_BYTES};
 use crate::render::render;
-use crate::run::{Host, Run, Stop};
+use crate::run::{Host, READ_ONLY_REFUSAL, Run, Stop};
 use crate::snapshot::{Analysis, Fixes, PackagedScripts, Snapshot};
 use crate::top_level::{ARGS, MAIN, TopLevel};
 use crate::watch::watched;
@@ -65,6 +65,12 @@ impl Script {
             evaluation: None,
             allow_dirty: false,
         }
+    }
+
+    /// Whether the manifest declares a transform, which always gives the
+    /// file preconditions an ordinary script can't have.
+    fn is_transform(&self) -> bool {
+        self.preconditions.is_some()
     }
 
     /// Restricts the packaged script's file candidates to these preconditions.
@@ -135,6 +141,11 @@ pub struct RunResult {
     pub transaction: Option<Box<RefactoringTransaction>>,
     /// Whether the transform requests another pass on its staged output.
     pub next_pass: bool,
+    /// Whether a transform's staging run returned `ctx.edits`, whose
+    /// [`Self::transaction`] the host still has to admit and pass through
+    /// [`crate::SemanticGate`] before it previews or writes it. A host that
+    /// does so clears this and sets [`Self::transaction_report`].
+    pub gate_pending: bool,
     /// Outcome of previewing or writing the transaction.
     pub transaction_report: Option<Box<TransactionReport>>,
 }
@@ -541,6 +552,12 @@ fn evaluate<'v>(
     let top_level = TopLevel::of(&ast);
     let (schema, values) =
         checked_arguments(script, invocation.arguments, &top_level, budget, run)?;
+    let mode = script.evaluation.map(|(mode, _)| mode);
+    // A transform exists to edit, so none of it runs without a mode that
+    // says what happens to its edits.
+    if script.is_transform() && mode == Some(EvalMode::ReadOnly) {
+        return Err(ScriptError::Raised(READ_ONLY_REFUSAL.to_owned()));
+    }
 
     let globals = globals();
     let host = Host(Arc::clone(run));
@@ -586,11 +603,19 @@ fn evaluate<'v>(
     // reads, so the whole run is measured once more at its end (REQ-0784).
     run.settle(eval.get_total_tick_count());
     let returned_edits = value.downcast_ref::<crate::edits::EditsValue>().is_some();
-    let staging = script
-        .evaluation
-        .is_some_and(|(mode, _)| mode != EvalMode::ReadOnly);
+    let staging = mode.is_some_and(|mode| mode != EvalMode::ReadOnly);
+    if staging && script.is_transform() && !returned_edits {
+        return Err(ScriptError::Raised(
+            "the script returned no edit set".to_owned(),
+        ));
+    }
+    // An edit set with nothing in it is refused like any other.
+    if returned_edits && mode == Some(EvalMode::ReadOnly) {
+        return Err(ScriptError::Raised(READ_ONLY_REFUSAL.to_owned()));
+    }
     let (transaction, next_pass) = if staging || returned_edits {
-        if returned_edits && !staging && script.schema.is_some() && script.preconditions.is_none() {
+        // Only a packaged script declares a schema.
+        if returned_edits && script.schema.is_some() && !script.is_transform() {
             return Err(ScriptError::Raised(
                 "only a packaged transform may return ctx.edits".to_owned(),
             ));
@@ -621,7 +646,12 @@ fn evaluate<'v>(
                 "another transform pass requires the transform runner".to_owned(),
             ));
         }
-        if staging && let Some(tx) = transaction.as_deref() {
+        let gate_pending = staging && script.is_transform();
+        // The gate may change the transaction, so it prepares what it admits.
+        if staging
+            && !gate_pending
+            && let Some(tx) = transaction.as_deref()
+        {
             run.read(|db| run.analysis().prepare_transaction(db, tx))
                 .map_err(|e| ScriptError::Raised(e.to_string()))?
                 .map_err(|e| ScriptError::Raised(e.to_string()))?;
@@ -632,6 +662,7 @@ fn evaluate<'v>(
             overlay_text_sources: run.take_overlay_text_sources(),
             transaction,
             next_pass,
+            gate_pending,
             transaction_report: None,
         })
     });

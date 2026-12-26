@@ -33,6 +33,9 @@ use crate::limits::{CALL_TICKS, Limits};
 use crate::snapshot::{Analysis, PackagedScripts, Snapshot};
 use crate::workspace::Selection;
 
+/// The refusal of anything that stages an edit in a `read_only` run.
+pub(crate) const READ_ONLY_REFUSAL: &str = "transaction calls are forbidden in read_only mode";
+
 /// Why a run must end before its script does.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Stop {
@@ -222,7 +225,7 @@ impl Run {
                     .evaluation
                     .is_some_and(|(mode, _)| mode == EvalMode::ReadOnly)
         {
-            return Err(refuse("transaction calls are forbidden in read_only mode"));
+            return Err(refuse(READ_ONLY_REFUSAL));
         }
         self.ticked
             .store(eval.get_total_tick_count(), Ordering::Relaxed);

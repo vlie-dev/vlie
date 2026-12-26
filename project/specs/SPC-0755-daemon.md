@@ -812,7 +812,9 @@ call resolves its root's slot anew and reads one of these states:
   edit set then takes one turn of the workspace writer, or runs on the
   copy the script read (`SPC-0350`). A change of the workspace before
   that turn restarts the script on a copy as well, and a script that
-  another script's gate cancels restarts the same way.
+  another script's gate cancels restarts the same way. A transform's
+  staging run doesn't restart: a change before its turn ends it with
+  `conflict`.
 - **The retained command session**, when no editor serves the root. The
   call takes the root's admission lock, brings the session up to date
   with the disk as a check does, and holds it until the script ends, so

@@ -1296,7 +1296,7 @@ discovery. It evaluates inline text and packaged scripts (`REQ-0779`):
 | Input              | Type    | Behavior                                                                                                                                                 |
 | ------------------ | ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `script`           | string  | Starlark text. A call gives either `script` or `name`.                                                                                                   |
-| `name`             | string  | A packaged script.                                                                                                                                       |
+| `name`             | string  | A packaged script or transform.                                                                                                                          |
 | `args`             | object  | The script's arguments by name, checked against its declaration before it runs (`REQ-0789`).                                                             |
 | `no_sync`          | boolean | Answer from the last synced model; `false` by default (`REQ-0678`).                                                                                      |
 | `disk`             | boolean | Analyze saved files where an editor has an unsaved buffer; `false` by default (`REQ-0767`).                                                              |
@@ -1306,6 +1306,19 @@ discovery. It evaluates inline text and packaged scripts (`REQ-0779`):
 | `allow_dirty`      | boolean | Permit a commit to modify uncommitted files; defaults to `false`.                                                                                        |
 | `max_output_bytes` | integer | 256–262,144, defaults to 262,144; bounds the serialized result including its diff.                                                                       |
 | `max_steps`        | integer | The run's tick budget, in place of `[starlark].script_ticks` and up to that key's maximum.                                                               |
+
+A call invokes a transform by `name`, with no write argument of its own:
+`mode` applies to the edits it returns as to staged `tx` edits
+(`SPC-0330`). `read_only` refuses the transform whatever it would
+return. The other modes refuse one that doesn't return `ctx.edits`, as
+`vlie run --apply` does. `dry_run` passes its edits through origin
+admission and the semantic gate (`SPC-0350`) and returns the diff
+`vlie run` previews, bounded by `max_output_bytes`. `commit` passes the
+same checks and writes through the atomic writer as `vlie run --apply`
+does (`REQ-0667`, `REQ-0747`). A refusal by admission or the gate has
+status `refused`, and a target that changed since the script's snapshot,
+or a create or rename destination that appeared since, has status
+`conflict`. Neither writes.
 
 Calls use the selected workspace and their own arguments, with fresh
 evaluation state. In the daemon (`SPC-0755`) a call reads the unsaved
