@@ -14,7 +14,12 @@
 //! | a pure data structure or algorithm | `REQ-0762` | A call keeps paths and variables that aren't Unicode | `daemon::tests::a_call_keeps_bytes_that_are_not_unicode` |
 //! | a pure data structure or algorithm | `REQ-0775` | Request identifiers accept only bounded ASCII tokens | `daemon::tests::request_id_validates_ascii_tokens_and_length` |
 //! | concurrency or cancellation | `REQ-0761` | One process at a time holds the startup lock | `daemon::tests::the_startup_lock_admits_one_holder` |
+//! | concurrency or cancellation | `REQ-9501` | Atomic replacement leaves the previous report intact | `atomic_output::tests::replacement_keeps_the_previous_file_intact` |
+//! | a pure data structure or algorithm | `REQ-0768` | Atomic replacement retains the existing report access mode | `atomic_output::tests::replacement_preserves_existing_access_mode` |
+//! | an error path that no source file can reach | `REQ-3227` | Failed publication cleans up the temporary file | `atomic_output::tests::publication_failure_leaves_no_temporary_file` |
+//! | an error path that no source file can reach | `REQ-3227` | Report publication preserves a special file at the destination | `atomic_output::tests::publication_does_not_replace_a_socket` |
 
+pub mod atomic_output;
 pub mod cli;
 pub mod daemon;
 pub mod handoff;

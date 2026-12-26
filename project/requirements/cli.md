@@ -961,15 +961,16 @@ exit codes of file-based mode.
 
 - class: functional
 - status: approved
-- revised: 2026-12-24
+- revised: 2026-12-26
 - verification: behavioural
 - tests: [crates/vlied/src/main.rs, tests/it/smoke.rs,
-  tests/it/exit_codes.rs, crates/vlied/src/lib.rs]
+  tests/it/exit_codes.rs, crates/vlied/src/lib.rs, src/atomic_output.rs]
 
 `vlie check` MUST exit with `2` on a configuration error, invalid
 arguments, a missing file, or an internal failure (including analysis
-canceled before every file was checked), so a caller can tell a run that
-failed from a run that found diagnostics.
+canceled before every file was checked), or a failure to publish an
+output report, so a caller can tell a run that failed from a run that
+found diagnostics.
 
 ## REQ-3228
 
@@ -1365,12 +1366,16 @@ before analysis.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-26
 - verification: behavioural
-- tests: [crates/vlied/src/output/tests.rs, tests/it/smoke.rs]
+- tests: [crates/vlied/src/output/tests.rs, tests/it/smoke.rs,
+  src/atomic_output.rs, tests/it/check_limit.rs]
 
 `vlie check` MUST write only the selected output format's payload to
-stdout.
+stdout. With `--output`, it MUST atomically replace the destination with
+its complete rendered payload and leave stdout empty. Every watch batch
+of a document format written to stdout MUST be one compact JSON document
+terminated by a newline.
 
 ## REQ-9952
 

@@ -157,6 +157,7 @@ fd-lock = "4"
 postcard = { version = "1.2", default-features = false, features = ["alloc"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { workspace = true, features = ["raw_value"] }
+tempfile = "3"
 tokio = { version = "1.54", features = ["macros", "net", "process", "rt", "signal", "sync", "time"] }
 # The same process monitor the engine uses through async-lsp.
 waitpid-any = "0.3"
@@ -194,7 +195,6 @@ pulldown-cmark = { version = "0.13", default-features = false }
 quote = "1"
 shlex = "2"
 syn = { version = "2", features = ["full"] }
-tempfile = "3"
 toml = "1"
 xxhash-rust = { workspace = true }
 yaml-rust2 = { version = "0.13", default-features = false }

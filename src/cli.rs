@@ -463,7 +463,7 @@ pub enum OutputFormat {
     /// Line-delimited JSON with 0-indexed LSP ranges (`REQ-3212`, `REQ-3213`).
     #[value(help = None)]
     Json,
-    /// Pretty-printed SARIF 2.1.0 document (`REQ-3228`).
+    /// SARIF 2.1.0 document, one compact JSON line per watch batch on stdout (`REQ-3228`).
     #[value(help = None)]
     Sarif,
     /// Structured JSON format with CST/scope context (`REQ-3230`).
@@ -472,7 +472,7 @@ pub enum OutputFormat {
     /// GitHub Actions workflow commands (`REQ-8857`).
     #[value(help = None)]
     Github,
-    /// GitLab Code Quality JSON report (`REQ-8857`).
+    /// GitLab Code Quality JSON array, one compact line per watch batch on stdout (`REQ-8857`).
     #[value(help = None)]
     Gitlab,
 }

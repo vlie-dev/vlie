@@ -8,18 +8,20 @@
 //!
 //! Schemas follow `project/specs/SPC-0760-cli-output-formats.md`.
 
+mod gitlab;
 pub mod limit;
 pub mod path_translation;
 
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
-use rustc_hash::{FxHashMap, FxHashSet};
 use vlie::cli::OutputFormat;
 use vlie_common::{DiagnosticTag, Severity};
 use vlie_parser::LineIndex;
 
-use crate::FileDiagnostic;
+use crate::{FileDiagnostic, WatchOptions};
+
+pub use self::gitlab::format as format_gitlab;
 
 /// A diagnostic with its file-relative position resolved to 0-indexed line
 /// and UTF-16 column offsets, and its severity/code/message pre-extracted —
@@ -316,28 +318,58 @@ fn source_record(path: &Path, source: vlie_lsp::session::TextSource) -> serde_js
     })
 }
 
-fn gitlab_provenance_item(path: &Path, source: vlie_lsp::session::TextSource) -> serde_json::Value {
-    let path_str = path_to_json_string(path);
-    let source_name = source.name();
-    let mut hasher = xxhash_rust::xxh3::Xxh3::new();
-    hasher.update(&(path_str.len() as u64).to_le_bytes());
-    hasher.update(path_str.as_bytes());
-    hasher.update(b"text_source\0");
-    hasher.update(source_name.as_bytes());
-    let fingerprint = format!("{:016x}", hasher.digest());
-    serde_json::json!({
-        "description": format!("text_source={source_name}"),
-        "check_name": "text_source",
-        "fingerprint": fingerprint,
-        "severity": "info",
-        "location": {
-            "path": path_str,
-            "lines": {
-                "begin": 1,
-            },
-        },
-        "text_source": source_name,
-    })
+/// Publish a diagnostic report to `--output`, after checking the worker's
+/// filesystem scope and translating paths to the client's spelling.
+///
+/// # Errors
+/// Returns an error if path validation, translation, or atomic publication fails.
+pub fn write_report(path: &Path, rendered: &str) -> std::io::Result<()> {
+    vlie_common::filesystem::check_workspace(path)?;
+    // Atomic replacement also writes to the parent directory. Validate it
+    // separately, including when the destination is a symbolic link.
+    let parent = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or_else(|| Path::new("."));
+    vlie_common::filesystem::check_workspace(parent)?;
+    let rendered = path_translation::in_worker(rendered)?;
+    vlie::atomic_output::write(path, rendered.as_bytes())
+}
+
+fn check_document(
+    format: OutputFormat,
+    diagnostics: &[FileDiagnostic],
+    tool_version: &str,
+    text_sources: &[(PathBuf, vlie_lsp::session::TextSource)],
+) -> Option<serde_json::Value> {
+    match format {
+        OutputFormat::Sarif => Some(sarif_document(diagnostics, tool_version, text_sources)),
+        OutputFormat::Gitlab => Some(gitlab::document(diagnostics, text_sources)),
+        _ => None,
+    }
+}
+
+/// Render a watch report, framing a document on stdout as one JSON line.
+pub(crate) fn render_watch_check(
+    options: &WatchOptions<'_>,
+    diagnostics: &[FileDiagnostic],
+    skipped: &[PathBuf],
+    text_sources: &[(PathBuf, vlie_lsp::session::TextSource)],
+) -> String {
+    if options.output_path.is_none()
+        && let Some(document) =
+            check_document(options.format, diagnostics, crate::version(), text_sources)
+    {
+        return format!("{document}\n");
+    }
+    render_check(
+        options.format,
+        diagnostics,
+        options.color,
+        crate::version(),
+        skipped,
+        text_sources,
+    )
 }
 
 /// Render a check with the text provenance of unsaved editor buffers.
@@ -349,6 +381,13 @@ pub fn render_check(
     skipped: &[PathBuf],
     text_sources: &[(PathBuf, vlie_lsp::session::TextSource)],
 ) -> String {
+    if let Some(document) = check_document(format, diagnostics, tool_version, text_sources) {
+        let mut rendered = serde_json::to_string_pretty(&document).unwrap_or_default();
+        if format == OutputFormat::Gitlab && !text_sources.is_empty() {
+            rendered.push('\n');
+        }
+        return rendered;
+    }
     if text_sources.is_empty() {
         return render_with_skipped_extensions(format, diagnostics, color, tool_version, skipped);
     }
@@ -378,33 +417,7 @@ pub fn render_check(
         }
         return output;
     }
-    if format == OutputFormat::Sarif {
-        if let Ok(mut log) = serde_json::from_str::<serde_json::Value>(&rendered) {
-            let records: Vec<_> = sources
-                .iter()
-                .map(|(path, source)| source_record(path, *source))
-                .collect();
-            log["runs"][0]["properties"]["textSources"] = serde_json::json!(records);
-            return format!("{log}\n");
-        }
-    } else if format == OutputFormat::Gitlab {
-        if let Ok(mut items) = serde_json::from_str::<Vec<serde_json::Value>>(&rendered) {
-            for item in &mut items {
-                if let Some((_, source)) = sources
-                    .iter()
-                    .find(|(path, _)| item["location"]["path"] == path_to_json_string(path))
-                {
-                    item["text_source"] = serde_json::json!(source.name());
-                }
-            }
-            for (path, source) in sources {
-                items.push(gitlab_provenance_item(&path, source));
-            }
-            if let Ok(pretty) = serde_json::to_string_pretty(&items) {
-                return format!("{pretty}\n");
-            }
-        }
-    } else if format == OutputFormat::Github {
+    if format == OutputFormat::Github {
         for (path, source) in sources {
             let escaped = escape_github_property(&path_to_json_string(&path));
             let _ = writeln!(rendered, "{escaped}: text_source={}", source.name());
@@ -616,78 +629,18 @@ pub fn format_github(diagnostics: &[FileDiagnostic]) -> String {
     out
 }
 
-fn severity_gitlab(severity: Severity) -> &'static str {
-    match severity {
-        Severity::Error => "major",
-        Severity::Warning => "minor",
-        Severity::Information | Severity::Hint => "info",
-    }
-}
-
-fn gitlab_disambiguated_fingerprint(base: &str, description: &str, ordinal: u32) -> String {
-    let mut hasher = xxhash_rust::xxh3::Xxh3::new();
-    hasher.update(&(base.len() as u64).to_le_bytes());
-    hasher.update(base.as_bytes());
-    hasher.update(&(description.len() as u64).to_le_bytes());
-    hasher.update(description.as_bytes());
-    hasher.update(&ordinal.to_le_bytes());
-    format!("{:016x}", hasher.digest())
-}
-
-/// Renders diagnostics as a deterministic GitLab Code Quality JSON array
-/// (`REQ-8857`).
-pub fn format_gitlab(diagnostics: &[FileDiagnostic]) -> String {
-    let mut seen_base: FxHashMap<String, u32> = FxHashMap::default();
-    let mut used: FxHashSet<String> = FxHashSet::default();
-    let items: Vec<serde_json::Value> = locate_all(diagnostics)
-        .iter()
-        .map(|d| {
-            let description = match &d.module {
-                Some(module) => format!("{} [module {module}]", d.message),
-                None => d.message.clone(),
-            };
-            let begin = if d.module.is_some() {
-                1
-            } else {
-                d.start_line + 1
-            };
-            let base = diagnostic_fingerprint(d);
-            let count = seen_base.entry(base.clone()).or_insert(0);
-            let fingerprint = if *count == 0 && used.insert(base.clone()) {
-                *count = 1;
-                base
-            } else {
-                let mut ordinal = (*count).max(1);
-                let fp = loop {
-                    let candidate = gitlab_disambiguated_fingerprint(&base, &description, ordinal);
-                    ordinal += 1;
-                    if used.insert(candidate.clone()) {
-                        break candidate;
-                    }
-                };
-                *count = ordinal;
-                fp
-            };
-            serde_json::json!({
-                "description": description,
-                "check_name": d.code,
-                "fingerprint": fingerprint,
-                "severity": severity_gitlab(d.severity),
-                "location": {
-                    "path": path_to_json_string(&d.path),
-                    "lines": {
-                        "begin": begin,
-                    },
-                },
-            })
-        })
-        .collect();
-    serde_json::to_string_pretty(&items).unwrap_or_default()
-}
-
 /// Renders diagnostics as a single SARIF 2.1.0 log, deduplicating rules by
 /// code into `runs[0].tool.driver.rules` (`REQ-3228`).
 pub fn format_sarif(diagnostics: &[FileDiagnostic], tool_version: &str) -> String {
+    serde_json::to_string_pretty(&sarif_document(diagnostics, tool_version, &[]))
+        .unwrap_or_default()
+}
+
+fn sarif_document(
+    diagnostics: &[FileDiagnostic],
+    tool_version: &str,
+    text_sources: &[(PathBuf, vlie_lsp::session::TextSource)],
+) -> serde_json::Value {
     let located = locate_all(diagnostics);
 
     let mut rules: Vec<(&'static str, &'static str, Severity)> = Vec::new();
@@ -752,7 +705,7 @@ pub fn format_sarif(diagnostics: &[FileDiagnostic], tool_version: &str) -> Strin
         })
         .collect();
 
-    let doc = serde_json::json!({
+    let mut doc = serde_json::json!({
         "$schema": "https://json.schemastore.org/sarif-2.1.0.json",
         "version": "2.1.0",
         "runs": [{
@@ -767,7 +720,17 @@ pub fn format_sarif(diagnostics: &[FileDiagnostic], tool_version: &str) -> Strin
         }]
     });
 
-    serde_json::to_string_pretty(&doc).unwrap_or_default()
+    if !text_sources.is_empty() {
+        let mut sources = text_sources.to_vec();
+        sources.sort_by(|a, b| a.0.cmp(&b.0));
+        sources.dedup();
+        let records: Vec<_> = sources
+            .iter()
+            .map(|(path, source)| source_record(path, *source))
+            .collect();
+        doc["runs"][0]["properties"]["textSources"] = serde_json::json!(records);
+    }
+    doc
 }
 
 #[cfg(test)]

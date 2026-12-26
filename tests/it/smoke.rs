@@ -867,6 +867,7 @@ fn check_format_sarif_emits_a_valid_sarif_log() {
         .expect("failed to run vlie binary");
 
     assert_eq!(output.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&output.stdout).lines().count() > 1);
     let value: serde_json::Value =
         serde_json::from_slice(&output.stdout).expect("stdout must be a single valid JSON doc");
     assert_eq!(value["version"], "2.1.0");
@@ -1597,6 +1598,9 @@ fn check_output_flag_writes_file_and_exits_2_on_unwritable_path() {
     let tmp = configured_java_project();
     std::fs::write(tmp.path().join("Bad.java"), "class Bad {").unwrap();
     let report_path = tmp.path().join("report.compact");
+    std::fs::write(&report_path, "previous report").unwrap();
+    let previous = tmp.path().join("previous.compact");
+    std::fs::hard_link(&report_path, &previous).unwrap();
 
     let output = crate::vlie_command()
         .args([
@@ -1616,6 +1620,11 @@ fn check_output_flag_writes_file_and_exits_2_on_unwritable_path() {
         "stdout must be empty when --output is used"
     );
     let written = std::fs::read_to_string(&report_path).expect("report file must exist");
+    assert_eq!(
+        std::fs::read_to_string(&previous).unwrap(),
+        "previous report",
+        "replacement leaves the previous report intact"
+    );
     assert!(
         written.starts_with("Bad.java:1:") && !written.contains('\x1b'),
         "unexpected report contents: {written}"
@@ -1673,12 +1682,12 @@ fn check_watch_exits_2_when_output_path_is_unwritable() {
     );
 }
 
-/// A running `vlie check --watch --format json`, killed on drop, with the
-/// diagnostics it prints delivered one JSON value per line.
+/// A running `vlie check --watch`, killed on drop, with its stdout
+/// delivered as one parsed JSON value per line.
 pub(crate) struct Watch {
     child: std::process::Child,
-    diagnostics: std::sync::mpsc::Receiver<serde_json::Value>,
-    /// Every line of stderr after the ones `start` consumed.
+    diagnostics: std::sync::mpsc::Receiver<serde_json::Result<serde_json::Value>>,
+    /// Every line of stderr after the ones `start_format` consumed.
     stderr: std::sync::mpsc::Receiver<String>,
 }
 
@@ -1693,7 +1702,11 @@ impl Watch {
     /// Starts the watch over `root` and returns once it announces readiness,
     /// which follows the initial report; fails if that takes over 60 seconds.
     pub(crate) fn start(root: &std::path::Path, args: &[&str]) -> Self {
-        let watch = Self::spawn(root, &[&["--format", "json"], args].concat());
+        Self::start_format(root, "json", args)
+    }
+
+    fn start_format(root: &std::path::Path, format: &str, args: &[&str]) -> Self {
+        let watch = Self::spawn(root, &[&["--format", format], args].concat());
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
         while !watch
             .stderr_line(deadline.saturating_duration_since(std::time::Instant::now()))
@@ -1730,8 +1743,8 @@ impl Watch {
         let (tx, diagnostics) = mpsc::channel();
         std::thread::spawn(move || {
             for line in BufReader::new(stdout).lines().map_while(Result::ok) {
-                if let Ok(value) = serde_json::from_str(&line) {
-                    let _ = tx.send(value);
+                if tx.send(serde_json::from_str(&line)).is_err() {
+                    break;
                 }
             }
         });
@@ -1754,6 +1767,7 @@ impl Watch {
             self.diagnostics
                 .recv_timeout(std::time::Duration::from_millis(500))
                 .ok()
+                .map(|line| line.expect("each stdout line is a complete JSON value"))
         })
         .collect()
     }
@@ -1763,7 +1777,100 @@ impl Watch {
         self.diagnostics
             .recv_timeout(std::time::Duration::from_secs(20))
             .ok()
+            .map(|line| line.expect("each stdout line is a complete JSON value"))
     }
+}
+
+/// REQ-9501: the initial SARIF report and each subsequent watch batch are
+/// independent JSON lines, including a batch with no diagnostics.
+#[test]
+fn check_watch_sarif_batches_are_json_lines() {
+    let tmp = configured_java_project();
+    let source = tmp.path().join("Bad.java");
+    std::fs::write(&source, "class Bad {\n").unwrap();
+    let watch = Watch::start_format(tmp.path(), "sarif", &["--min-severity", "error"]);
+    let initial = watch.next().expect("initial SARIF document");
+    assert_eq!(initial["version"], "2.1.0");
+    assert!(!initial["runs"][0]["results"].as_array().unwrap().is_empty());
+    assert!(watch.drain().is_empty(), "one document per batch");
+
+    std::fs::write(&source, "class Bad {}\n").unwrap();
+    let batch = watch.next().expect("SARIF document after edit");
+    assert_eq!(batch["version"], "2.1.0");
+    assert_eq!(batch["runs"][0]["results"], serde_json::json!([]));
+    assert!(watch.drain().is_empty(), "one document per batch");
+}
+
+/// REQ-9501: each GitLab watch batch is a complete JSON array on one line,
+/// including an empty array after the last diagnostic is repaired.
+#[test]
+fn check_watch_gitlab_batches_are_json_lines() {
+    let tmp = configured_java_project();
+    let source = tmp.path().join("Bad.java");
+    std::fs::write(&source, "class Bad {\n").unwrap();
+    let watch = Watch::start_format(tmp.path(), "gitlab", &["--min-severity", "error"]);
+    let initial = watch.next().expect("initial GitLab array");
+    let items = initial.as_array().unwrap();
+    assert!(!items.is_empty());
+    assert_eq!(items[0]["location"]["path"], "Bad.java");
+    assert_eq!(items[0]["severity"], "major");
+    assert!(watch.drain().is_empty(), "one array per batch");
+
+    std::fs::write(&source, "class Bad {}\n").unwrap();
+    let batch = watch.next().expect("GitLab array after edit");
+    assert_eq!(batch, serde_json::json!([]));
+    assert!(watch.drain().is_empty(), "one array per batch");
+}
+
+/// REQ-9501: SARIF file output stays pretty and replaces the previous batch.
+#[test]
+fn check_watch_sarif_file_replaces_the_pretty_document() {
+    use std::time::{Duration, Instant};
+
+    let tmp = configured_java_project();
+    let source = tmp.path().join("Bad.java");
+    let report = tmp.path().join("report.sarif");
+    std::fs::write(&source, "class Bad {\n").unwrap();
+    let watch = Watch::start_format(
+        tmp.path(),
+        "sarif",
+        &[
+            "--min-severity",
+            "error",
+            "--output",
+            report.to_str().unwrap(),
+        ],
+    );
+    let previous = tmp.path().join("previous.sarif");
+    std::fs::hard_link(&report, &previous).unwrap();
+    let initial = std::fs::read_to_string(&report).unwrap();
+    let log: serde_json::Value = serde_json::from_str(&initial).unwrap();
+    assert!(initial.lines().count() > 1);
+    assert_eq!(log["version"], "2.1.0");
+    assert!(!log["runs"][0]["results"].as_array().unwrap().is_empty());
+
+    std::fs::write(&source, "class Bad {}\n").unwrap();
+    let deadline = Instant::now() + Duration::from_secs(20);
+    loop {
+        let current = std::fs::read_to_string(&report).unwrap();
+        let log: serde_json::Value = serde_json::from_str(&current).unwrap();
+        assert!(current.lines().count() > 1);
+        assert_eq!(log["version"], "2.1.0");
+        if log["runs"][0]["results"] == serde_json::json!([]) {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "watch did not replace SARIF report"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    assert_eq!(
+        std::fs::read_to_string(&previous).unwrap(),
+        initial,
+        "replacement leaves the previous batch intact"
+    );
+    assert!(watch.drain().is_empty(), "--output leaves stdout empty");
 }
 
 /// The initial report of `vlie check --watch <args>` over `root`.

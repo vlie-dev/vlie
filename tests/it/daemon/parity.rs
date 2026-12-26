@@ -366,18 +366,32 @@ fn a_call_writes_files_under_its_clients_umask() {
     use std::os::unix::fs::PermissionsExt as _;
 
     let (home, project) = (Home::new(), project());
-    super::assert_checked(&super::check(home.vlie(), project.path()));
-    let script = "umask 077; exec \"$0\" check --quiet --output report.txt";
-    let status = home
-        .configured("sh")
-        .args(["-c", script, &crate::vlie_bin()])
-        .current_dir(project.path())
-        .status()
-        .unwrap();
-    assert_eq!(status.code(), Some(1));
-    let report = project.path().join("report.txt").metadata().unwrap();
-    assert_eq!(report.permissions().mode() & 0o777, 0o600);
-    assert_eq!(home.answered(), 2, "{}", home.log());
+    let script = "umask \"$1\"; exec \"$0\" check --quiet --output \"$2\"";
+    // The first call starts the daemon under 077. The call under 022
+    // therefore exercises the worker handoff with a different umask.
+    for (mask, path, mode) in [
+        ("077", "private.txt", 0o600),
+        ("022", "report.txt", 0o644),
+        // Replacing an existing report keeps its access permissions, even
+        // when the next call has a different umask.
+        ("077", "report.txt", 0o644),
+        ("022", "private.txt", 0o600),
+    ] {
+        let status = home
+            .configured("sh")
+            .args(["-c", script, &crate::vlie_bin(), mask, path])
+            .current_dir(project.path())
+            .status()
+            .unwrap();
+        assert_eq!(status.code(), Some(1), "umask {mask}: {path}");
+        let report = project.path().join(path).metadata().unwrap();
+        assert_eq!(
+            report.permissions().mode() & 0o777,
+            mode,
+            "umask {mask}: {path}"
+        );
+    }
+    assert_eq!(home.answered(), 4, "{}", home.log());
 }
 
 /// REQ-0722: the matching launch path answers in the daemon's process,

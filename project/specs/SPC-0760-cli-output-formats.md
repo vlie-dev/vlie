@@ -12,6 +12,7 @@ states:
     REQ-3217,
     REQ-3218,
     REQ-3219,
+    REQ-3227,
     REQ-3228,
     REQ-3230,
     REQ-8857,
@@ -32,6 +33,7 @@ states:
     REQ-0733,
     REQ-0735,
     REQ-0736,
+    REQ-0768,
   ]
 ---
 
@@ -39,10 +41,10 @@ states:
 
 ## Status
 
-| Field          | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| State          | **Live** — `text`, `compact`, `json`, `sarif`, `agent`, `github`, and `gitlab` are implemented and wired to `--format` / `-f`.                                                                                                                                                                                                                                                                                                                                                         |
-| Owning modules | Root `vlie` package: `src/cli.rs` (`OutputFormat`). `crates/vlied`: `crates/vlied/src/output/limit.rs` (`result_limit`, `cut`, `Omitted`), `crates/vlied/src/output.rs` (`render`, `format_text`, `format_compact`, `format_json`, `format_sarif`, `format_github`, `format_gitlab`), `crates/vlied/src/agent.rs` (`format_agent`), `crates/vlied/src/lib.rs` (`FileDiagnostic`, `merge_views`, `relativize`, `compilation_reports_with_class_files`), and `crates/vlied/src/main.rs`. |
+| Field          | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| State          | **Live** — `text`, `compact`, `json`, `sarif`, `agent`, `github`, and `gitlab` are implemented and wired to `--format` / `-f`.                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| Owning modules | Root `vlie` package: `src/cli.rs` (`OutputFormat`), `src/atomic_output.rs` (atomic file replacement). `crates/vlied`: `crates/vlied/src/output/limit.rs` (`result_limit`, `cut`, `Omitted`), `crates/vlied/src/output.rs` (`render`, `format_text`, `format_compact`, `format_json`, `format_sarif`, `format_github`), `crates/vlied/src/output/gitlab.rs` (GitLab Code Quality), `crates/vlied/src/agent.rs` (`format_agent`), `crates/vlied/src/lib.rs` (`FileDiagnostic`, `merge_views`, `relativize`, `compilation_reports_with_class_files`), and `crates/vlied/src/main.rs`. |
 
 ## Scope
 
@@ -96,10 +98,10 @@ dispatched by `vlied::output::render` (`crates/vlied/src/output.rs`) on
 | `text`    | Plain text / ANSI (TTY)             | 1-indexed (UTF-16 columns)  | Default human-readable terminal output            |
 | `compact` | Plain text (1 line / diag, no ANSI) | 1-indexed (UTF-16 columns)  | Line-oriented editors and scripts (`REQ-3214`)    |
 | `json`    | NDJSON (1 object / line)            | 0-indexed (UTF-16 columns)  | Stable machine-readable stream (`REQ-3212`)       |
-| `sarif`   | Pretty-printed SARIF 2.1.0          | 1-indexed (UTF-16 columns)  | Code-scanning tools (`REQ-3228`)                  |
+| `sarif`   | SARIF 2.1.0 (pretty or NDJSON)      | 1-indexed (UTF-16 columns)  | Code-scanning tools (`REQ-3228`)                  |
 | `agent`   | NDJSON (schema v1)                  | 0-indexed UTF-16 + byte CST | LLM agents needing CST/scope context (`REQ-3230`) |
 | `github`  | GitHub Actions workflow commands    | 1-indexed (UTF-16 columns)  | Native GitHub Actions annotations (`REQ-8857`)    |
-| `gitlab`  | Pretty-printed JSON array           | 1-indexed lines             | GitLab Code Quality reports (`REQ-8857`)          |
+| `gitlab`  | JSON array (pretty or NDJSON)       | 1-indexed lines             | GitLab Code Quality reports (`REQ-8857`)          |
 
 ### Cross-format invariants
 
@@ -119,6 +121,19 @@ dispatched by `vlied::output::render` (`crates/vlied/src/output.rs`) on
   format’s payload alone going to stdout (or `--output`). Redirecting
   stdout to a file under the default `text` format omits the summary
   line, which callers read from stderr.
+- **Report publication (`REQ-9501`, `REQ-3227`, `REQ-0768`)**:
+  `--output` writes the complete rendered report to a temporary file in
+  the destination directory, then atomically renames it over the
+  requested file. Each watch batch replaces the report in the same way
+  after applying its result limit. Readers opening the report see either
+  the previous complete payload or the new one. On Unix, a new report
+  uses ordinary file creation with the call's effective umask.
+  Replacement of an existing regular report retains its read, write, and
+  execute permission bits. Special files such as devices or sockets
+  cannot be report destinations. Failure to publish exits `2` with
+  `Error:` on stderr. On stdout, each watch batch of a document format
+  (SARIF or GitLab) is one compact JSON document terminated by a
+  newline. Line-oriented formats retain their framing.
 - **Text provenance (`REQ-0767`)**: A daemon check with attached editor
   buffers labels divergent files with `text_source` set to `overlay` or
   `disk`. JSON and agent NDJSON add the field to diagnostics for those
@@ -334,8 +349,11 @@ A watch includes this line in its initial report.
 
 ### `sarif` (SARIF 2.1.0)
 
-One pretty-printed SARIF 2.1.0 JSON document (`format_sarif` in
-`crates/vlied/src/output.rs`, `REQ-3228`):
+One SARIF 2.1.0 JSON document (`format_sarif` in
+`crates/vlied/src/output.rs`, `REQ-3228`). The single-pass check and
+`--output` use pretty-printed JSON. A watch on stdout emits one compact
+JSON line for every report, including empty reports. The document has
+the following structure.
 
 - Top-level fields: `$schema`
   (`https://json.schemastore.org/sarif-2.1.0.json`), `version`
@@ -444,9 +462,10 @@ One workflow command per diagnostic in `locate_all` order
 
 ### `gitlab` (GitLab Code Quality)
 
-One pretty-printed deterministic JSON array (`format_gitlab` in
-`crates/vlied/src/output.rs`, `REQ-8857`), emitting `[]` when there are
-no diagnostics:
+One deterministic JSON array (`output::format_gitlab`, implemented in
+`crates/vlied/src/output/gitlab.rs`, `REQ-8857`), emitting `[]` when
+there are no diagnostics or provenance records. The single-pass check
+and `--output` use pretty-printed JSON:
 
 ```json
 [
@@ -480,7 +499,8 @@ no diagnostics:
   `information` and `hint` → `"info"`.
 - `location`: `{ path, lines: { begin } }` with `/` path separators and
   1-indexed `begin` (`1` for compilation-level diagnostics).
-- In `--watch` mode, each batch emits one JSON array document.
+- In `--watch` mode on stdout, each batch emits one compact JSON array
+  followed by a newline, including `[]` for an empty batch.
 
 ## Failure paths
 
