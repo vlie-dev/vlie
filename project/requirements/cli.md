@@ -981,9 +981,9 @@ severity `error` to level `error`, `warning` to `warning`, and both
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-26
 - verification: behavioural
-- tests: [crates/vlied/src/output/tests.rs, crates/vlied/src/agent.rs,
+- tests: [crates/vlied/src/output/tests.rs, crates/vlied/src/agent/tests.rs,
   tests/it/smoke.rs]
 
 `vlie check --format agent` MUST write the `agent` output format, one
