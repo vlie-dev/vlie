@@ -404,7 +404,7 @@ fn an_interrupt_ends_running_and_queued_daemon_checks() {
     for expected in ["Cold run", "Warm run"] {
         let output = home
             .vlie()
-            .args(["check", "--no-sync"])
+            .args(["check", "--all", "--no-sync", "--project"])
             .arg(root.path())
             .output()
             .unwrap();

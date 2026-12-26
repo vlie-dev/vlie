@@ -637,7 +637,7 @@ fn workspace_checks_stay_warm_and_see_disk_edits() {
             .map(|project| {
                 scope.spawn(|| {
                     home.vlie()
-                        .args(["check", "--no-sync"])
+                        .args(["check", "--all", "--no-sync", "--project"])
                         .arg(project.path())
                         .output()
                         .unwrap()
