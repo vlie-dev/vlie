@@ -1,0 +1,10 @@
+{
+  "mcpServers": {
+    "github": {
+      "type": "local",
+      "command": "npx",
+      "args": ["-y", "@github/mcp-server"],
+      "tools": ["*"]
+    }
+  }
+}

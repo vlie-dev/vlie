@@ -1,0 +1,12 @@
+# Goose configuration
+provider: default # active provider
+extensions:
+  # Existing extension kept verbatim
+  filesystem:
+    name: filesystem
+    type: stdio
+    enabled: true
+    cmd: npx
+    args:
+      - -y
+      - fs-mcp

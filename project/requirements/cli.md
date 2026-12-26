@@ -1026,7 +1026,8 @@ changes under `--check` and `--diff`.
 - status: approved
 - revised: 2026-12-26
 - verification: behavioural
-- tests: [src/agent_setup/patch.rs, tests/it/agent_setup_patch.rs]
+- tests: [src/agent_setup/patch.rs, src/agent_setup/agents.rs,
+  tests/it/agent_setup_patch.rs, tests/it/agent_setup_agents.rs]
 
 Vlie MUST provide `vlie agent setup`, `update`, `status`, and
 `uninstall` commands that detect, configure, and update Vlie MCP wiring

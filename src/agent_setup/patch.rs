@@ -161,6 +161,20 @@ pub enum PatchOp<'a> {
         /// Dotted key path to remove.
         key_path: &'a str,
     },
+    /// Insert or update the entry at literal key `segments` (supporting keys
+    /// that contain `.`, such as `"amp.mcpServers"`).
+    UpsertSegments {
+        /// Ordered path of literal object or table keys.
+        segments: &'a [&'a str],
+        /// Entry value to write.
+        entry: &'a Value,
+    },
+    /// Remove the entry at literal key `segments`, leaving existing parent
+    /// containers intact.
+    RemoveSegments {
+        /// Ordered path of literal object or table keys.
+        segments: &'a [&'a str],
+    },
 }
 
 /// Result of applying a patch to a file on disk.
@@ -190,10 +204,39 @@ pub struct FilePatchResult {
 /// or datetime).
 pub fn read(format: Format, doc: &str, key_path: &str) -> Result<Option<Value>, PatchError> {
     let segments = split_key_path(key_path)?;
+    read_with_label(format, doc, key_path, &segments)
+}
+
+/// Reads the entry at literal key `segments` from `doc`.
+///
+/// Unlike [`read`], each element of `segments` is matched verbatim, allowing
+/// keys that contain `.` (such as `"amp.mcpServers"`).
+///
+/// # Errors
+///
+/// Returns [`PatchError::InvalidKeyPath`] if `segments` is empty or contains an
+/// empty segment, or any parse, type, duplicate-key, or value error from
+/// [`read`].
+pub fn read_segments(
+    format: Format,
+    doc: &str,
+    segments: &[&str],
+) -> Result<Option<Value>, PatchError> {
+    validate_segments(segments)?;
+    let label = segments.join(".");
+    read_with_label(format, doc, &label, segments)
+}
+
+fn read_with_label(
+    format: Format,
+    doc: &str,
+    label: &str,
+    segments: &[&str],
+) -> Result<Option<Value>, PatchError> {
     match format {
-        Format::Json | Format::Jsonc => json::read(format, doc, key_path, &segments),
-        Format::Toml => toml::read(doc, key_path, &segments),
-        Format::Yaml => yaml::read(doc, key_path, &segments),
+        Format::Json | Format::Jsonc => json::read(format, doc, label, segments),
+        Format::Toml => toml::read(doc, label, segments),
+        Format::Yaml => yaml::read(doc, label, segments),
     }
 }
 
@@ -218,26 +261,58 @@ pub fn upsert(
     entry: &Value,
 ) -> Result<PatchResult, PatchError> {
     let segments = split_key_path(key_path)?;
+    upsert_with_label(format, doc, key_path, &segments, entry)
+}
+
+/// Sets the entry at literal key `segments` in `doc`, creating any missing
+/// parent objects or tables while keeping comments and unrelated entries
+/// intact.
+///
+/// Unlike [`upsert`], each element of `segments` is treated as a literal key
+/// name, allowing keys that contain `.` (such as `"amp.mcpServers"`).
+///
+/// # Errors
+///
+/// Returns [`PatchError::InvalidKeyPath`] if `segments` is empty or contains an
+/// empty segment, or any error documented by [`upsert`].
+pub fn upsert_segments(
+    format: Format,
+    doc: &str,
+    segments: &[&str],
+    entry: &Value,
+) -> Result<PatchResult, PatchError> {
+    validate_segments(segments)?;
+    let label = segments.join(".");
+    upsert_with_label(format, doc, &label, segments, entry)
+}
+
+fn upsert_with_label(
+    format: Format,
+    doc: &str,
+    label: &str,
+    segments: &[&str],
+    entry: &Value,
+) -> Result<PatchResult, PatchError> {
     let content = match format {
         Format::Json | Format::Jsonc => {
-            if let Some(existing) = json::read(format, doc, key_path, &segments)?
+            if let Some(existing) = json::read(format, doc, label, segments)?
                 && &existing == entry
             {
                 return Ok(unchanged(doc));
             }
-            json::upsert(format, doc, key_path, &segments, entry)?
+            json::upsert(format, doc, label, segments, entry)?
         }
-        Format::Toml => toml::upsert(doc, key_path, &segments, entry)?,
+        Format::Toml => toml::upsert(doc, label, segments, entry)?,
         Format::Yaml => {
-            if let Some(existing) = yaml::read(doc, key_path, &segments)?
+            if let Some(existing) = yaml::read(doc, label, segments)?
                 && &existing == entry
             {
                 return Ok(unchanged(doc));
             }
-            yaml::upsert(doc, key_path, &segments, entry)?
+            yaml::upsert(doc, label, segments, entry)?
         }
     };
-    Ok(finish_patch(key_path, doc, content))
+    Ok(finish_patch(label, doc, content))
 }
 
 /// Removes only the entry at a dotted `key_path` in `doc`, leaving empty
@@ -255,12 +330,41 @@ pub fn upsert(
 /// `key_path`.
 pub fn remove(format: Format, doc: &str, key_path: &str) -> Result<PatchResult, PatchError> {
     let segments = split_key_path(key_path)?;
+    remove_with_label(format, doc, key_path, &segments)
+}
+
+/// Removes only the entry at literal key `segments` in `doc`, leaving empty
+/// parent objects or tables the way the user had them.
+///
+/// Unlike [`remove`], each element of `segments` is matched verbatim, allowing
+/// keys that contain `.` (such as `"amp.mcpServers"`).
+///
+/// # Errors
+///
+/// Returns [`PatchError::InvalidKeyPath`] if `segments` is empty or contains an
+/// empty segment, or any error documented by [`remove`].
+pub fn remove_segments(
+    format: Format,
+    doc: &str,
+    segments: &[&str],
+) -> Result<PatchResult, PatchError> {
+    validate_segments(segments)?;
+    let label = segments.join(".");
+    remove_with_label(format, doc, &label, segments)
+}
+
+fn remove_with_label(
+    format: Format,
+    doc: &str,
+    label: &str,
+    segments: &[&str],
+) -> Result<PatchResult, PatchError> {
     let content = match format {
-        Format::Json | Format::Jsonc => json::remove(format, doc, key_path, &segments)?,
-        Format::Toml => toml::remove(doc, key_path, &segments)?,
-        Format::Yaml => yaml::remove(doc, key_path, &segments)?,
+        Format::Json | Format::Jsonc => json::remove(format, doc, label, segments)?,
+        Format::Toml => toml::remove(doc, label, segments)?,
+        Format::Yaml => yaml::remove(doc, label, segments)?,
     };
-    Ok(finish_patch(key_path, doc, content))
+    Ok(finish_patch(label, doc, content))
 }
 
 /// Computes a unified diff with three lines of context comparing `before` and
@@ -334,6 +438,10 @@ fn apply_op(format: Format, doc: &str, op: PatchOp<'_>) -> Result<PatchResult, P
     match op {
         PatchOp::Upsert { key_path, entry } => upsert(format, doc, key_path, entry),
         PatchOp::Remove { key_path } => remove(format, doc, key_path),
+        PatchOp::UpsertSegments { segments, entry } => {
+            upsert_segments(format, doc, segments, entry)
+        }
+        PatchOp::RemoveSegments { segments } => remove_segments(format, doc, segments),
     }
 }
 
@@ -366,12 +474,17 @@ fn split_key_path(key_path: &str) -> Result<Vec<&str>, PatchError> {
         });
     }
     let segments: Vec<&str> = key_path.split('.').collect();
-    if segments.iter().any(|segment| segment.is_empty()) {
+    validate_segments(&segments)?;
+    Ok(segments)
+}
+
+fn validate_segments(segments: &[&str]) -> Result<(), PatchError> {
+    if segments.is_empty() || segments.iter().any(|segment| segment.is_empty()) {
         return Err(PatchError::InvalidKeyPath {
-            path: key_path.to_owned(),
+            path: segments.join("."),
         });
     }
-    Ok(segments)
+    Ok(())
 }
 
 #[cfg(test)]

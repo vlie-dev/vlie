@@ -1,0 +1,7 @@
+# Codex CLI configuration
+model = "o3"
+
+# Existing server kept verbatim
+[mcp_servers.filesystem]
+command = "npx"
+args = ["-y", "fs-mcp"]

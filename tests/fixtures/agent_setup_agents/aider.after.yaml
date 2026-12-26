@@ -1,0 +1,13 @@
+# Aider configuration
+auto-commits: true
+mcp-servers:
+  # Existing server kept verbatim
+  filesystem:
+    command: npx
+    args:
+      - -y
+      - fs-mcp
+  vlie:
+    args:
+      - mcp
+    command: vlie

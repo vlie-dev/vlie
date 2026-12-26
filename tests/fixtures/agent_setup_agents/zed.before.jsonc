@@ -1,0 +1,12 @@
+// User Zed settings (comments must survive patching)
+{
+  /* UI preferences */
+  "theme": "One Dark",
+  "context_servers": {
+    // Existing MCP server
+    "filesystem": {
+      "command": "npx",
+      "args": ["-y", "fs-mcp"]
+    }
+  }
+}

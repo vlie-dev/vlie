@@ -1,0 +1,13 @@
+{
+  "theme": "dark",
+  "mcp": {
+    "filesystem": {
+      "type": "local",
+      "command": ["npx", "-y", "fs-mcp"]
+    },
+    "vlie": {
+      "command": ["vlie", "mcp"],
+      "type": "local"
+    }
+  }
+}

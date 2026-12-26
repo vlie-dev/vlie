@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "qmd": {
+      "command": "qmd",
+      "args": ["mcp"]
+    },
+    "vlie": {
+      "args": ["mcp"],
+      "command": "vlie"
+    }
+  }
+}
