@@ -502,6 +502,37 @@ fn hold(vlie: Command, case: &str) -> Child {
     held
 }
 
+/// REQ-8851, REQ-3225: the client hands its standard input to a `check
+/// --stdin` run by the daemon, and the next check of the workspace doesn't
+/// see that text.
+#[test]
+fn a_stdin_check_runs_through_the_daemon() {
+    use std::io::Write as _;
+
+    let home = Home::new();
+    let project = project();
+    std::fs::write(project.path().join(".vlie.toml"), "").unwrap();
+    let mut child = home
+        .vlie()
+        .current_dir(project.path())
+        .args(["check", "--stdin", "--language", "java", "--quiet"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child.stdin.take().unwrap().write_all(b"class C {").unwrap();
+    let output = child.wait_with_output().unwrap();
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(stdout.contains("<stdin>"), "{stdout}");
+    assert!(!stdout.contains("B.java"), "{stdout}");
+    let output = check(home.vlie(), project.path());
+    assert_checked(&output);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(!stdout.contains("<stdin>"), "{stdout}");
+}
+
 /// REQ-0760 and REQ-0766: independent roots stay warm and disk edits are
 /// visible on the next call, even when the requests arrive together.
 #[test]

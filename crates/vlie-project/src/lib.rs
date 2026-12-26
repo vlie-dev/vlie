@@ -42,7 +42,9 @@ pub use config::{
     load_from, parse,
 };
 pub use convention::{SourceLanguage, SourceRootEntry, SourceRootKind};
-pub use detector::{ConventionModel, ConventionModule, JavaVersion, detect_project};
+pub use detector::{
+    ConventionModel, ConventionModule, JavaVersion, detect_project, enclosing_workspace,
+};
 pub use format::{
     FormatConfigError, FormatConfigs, FormatOverrides, FormatSection, FormatSettings,
     editorconfig_overrides, normalize_path,

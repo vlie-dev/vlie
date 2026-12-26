@@ -61,14 +61,28 @@ fn a_hibernated_session_loads_again_on_its_next_call() {
     assert!(!session.is_hibernated());
     assert!(
         !session
-            .prepare(dir.path(), None, None, None, &mut |_| {})
+            .prepare(
+                dir.path(),
+                None,
+                None,
+                None,
+                crate::Sources::Project,
+                &mut |_| {}
+            )
             .unwrap()
             .warm
     );
     session.sweep_memos();
     assert!(
         session
-            .prepare(dir.path(), None, None, None, &mut |_| {})
+            .prepare(
+                dir.path(),
+                None,
+                None,
+                None,
+                crate::Sources::Project,
+                &mut |_| {}
+            )
             .unwrap()
             .warm
     );
@@ -76,7 +90,14 @@ fn a_hibernated_session_loads_again_on_its_next_call() {
     assert!(session.is_hibernated() && !session.is_loaded());
     std::fs::write(dir.path().join("B.java"), "class B {}").unwrap();
     let prepared = session
-        .prepare(dir.path(), None, None, None, &mut |_| {})
+        .prepare(
+            dir.path(),
+            None,
+            None,
+            None,
+            crate::Sources::Project,
+            &mut |_| {},
+        )
         .unwrap();
     assert!(!prepared.warm);
     assert_eq!(prepared.loaded.files_indexed.len(), 2);
@@ -106,7 +127,14 @@ fn processor_and_captured_class_arrivals_and_edits_invalidate_bootstrap() {
     let mut session = WorkspaceSession::default();
     let warm = |session: &mut WorkspaceSession| {
         session
-            .prepare(root, None, Some(1), None, &mut |_| {})
+            .prepare(
+                root,
+                None,
+                Some(1),
+                None,
+                crate::Sources::Project,
+                &mut |_| {},
+            )
             .unwrap()
             .warm
     };
@@ -157,14 +185,28 @@ fn retargeted_source_root_rebuilds_the_session() {
     std::fs::write(root.join(".vlie/project.json"), model.to_string()).unwrap();
     let mut session = WorkspaceSession::default();
     let prepared = session
-        .prepare(root, None, Some(1), None, &mut |_| {})
+        .prepare(
+            root,
+            None,
+            Some(1),
+            None,
+            crate::Sources::Project,
+            &mut |_| {},
+        )
         .unwrap();
     assert!(!prepared.warm);
     assert!(prepared.loaded.vfs.lookup(&first.join("A.java")).is_some());
     std::fs::remove_file(&link).unwrap();
     std::os::unix::fs::symlink(&second, &link).unwrap();
     let prepared = session
-        .prepare(root, None, Some(1), None, &mut |_| {})
+        .prepare(
+            root,
+            None,
+            Some(1),
+            None,
+            crate::Sources::Project,
+            &mut |_| {},
+        )
         .unwrap();
     assert!(!prepared.warm);
     assert!(prepared.loaded.vfs.lookup(&first.join("A.java")).is_none());
@@ -185,7 +227,14 @@ fn omitted_copy_changes_reconcile_without_a_watcher() {
     let mut session = WorkspaceSession::default();
     let prepare = |session: &mut WorkspaceSession| {
         let prepared = session
-            .prepare(root, None, Some(1), None, &mut |_| {})
+            .prepare(
+                root,
+                None,
+                Some(1),
+                None,
+                crate::Sources::Project,
+                &mut |_| {},
+            )
             .unwrap();
         (prepared.warm, prepared.loaded.files_indexed.len())
     };
@@ -219,7 +268,7 @@ fn warm_workspace_detects_disk_changes_without_watcher() {
                     project_dir: root,
                     config_path: None,
                     jobs_flag: Some(1),
-                    only: None,
+                    scope: crate::CheckScope::WorkingSet,
                     min_severity: None,
                     reporting: crate::CheckReporting {
                         measure: crate::Measure::default(),
@@ -302,7 +351,7 @@ fn warm_workspace_reloads_changed_extension_source_and_manifest() {
                     project_dir: root,
                     config_path: None,
                     jobs_flag: Some(1),
-                    only: None,
+                    scope: crate::CheckScope::WorkingSet,
                     min_severity: None,
                     reporting: crate::CheckReporting {
                         measure: crate::Measure::default(),
@@ -405,7 +454,7 @@ fn a_hibernated_session_loads_the_changed_configuration_and_model() {
                     project_dir: root,
                     config_path: None,
                     jobs_flag: Some(1),
-                    only: None,
+                    scope: crate::CheckScope::WorkingSet,
                     min_severity: None,
                     reporting: crate::CheckReporting {
                         measure: crate::Measure::default(),
@@ -440,4 +489,111 @@ fn a_hibernated_session_loads_the_changed_configuration_and_model() {
     let (warm, found) = check(&mut session);
     assert!(!warm);
     assert!(!found.contains("B.kt"), "{found}");
+}
+
+fn text_of(root: &Path, surroundings: crate::Surroundings) -> crate::TextInput {
+    crate::TextInput {
+        path: root.join(crate::STDIN_NAME),
+        language: vlie_vfs::FileLanguage::Java,
+        content: "class Snippet {".into(),
+        surroundings,
+    }
+}
+
+fn check(
+    session: &mut WorkspaceSession,
+    root: &Path,
+    scope: crate::CheckScope<'_>,
+) -> crate::CheckOutcome {
+    session
+        .check(
+            crate::CheckRequest {
+                project_dir: root,
+                config_path: None,
+                jobs_flag: Some(1),
+                scope,
+                min_severity: None,
+                reporting: crate::CheckReporting {
+                    measure: crate::Measure::default(),
+                    format: vlie::cli::OutputFormat::Text,
+                },
+            },
+            |_| {},
+        )
+        .expect("the check runs")
+}
+
+fn names_stdin(outcome: &crate::CheckOutcome) -> bool {
+    outcome
+        .diagnostics
+        .iter()
+        .any(|d| d.path == Path::new(crate::STDIN_NAME))
+}
+
+/// A text check leaves the session's warm analysis as it was, whether it
+/// returns or unwinds, and no later check sees the text.
+#[test]
+fn a_text_check_keeps_the_warm_session() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    std::fs::write(root.join("A.java"), "class A {}").unwrap();
+    let mut session = WorkspaceSession::retained();
+    let text = text_of(root, crate::Surroundings::Workspace);
+    check(&mut session, root, crate::CheckScope::WorkingSet);
+    let checks_warm_without_the_text = |session: &mut WorkspaceSession| {
+        let outcome = check(session, root, crate::CheckScope::WorkingSet);
+        assert!(outcome.timings.warm);
+        assert_eq!(outcome.files_indexed, 1);
+        assert!(!names_stdin(&outcome));
+    };
+
+    assert!(names_stdin(&check(
+        &mut session,
+        root,
+        crate::CheckScope::Text(&text)
+    )));
+    checks_warm_without_the_text(&mut session);
+
+    session.set_probe(Some(vlie::cli::SessionProbe::Panic));
+    let unwound = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        check(&mut session, root, crate::CheckScope::Text(&text));
+    }));
+    assert!(unwound.is_err());
+    checks_warm_without_the_text(&mut session);
+}
+
+/// A session wired to the daemon's sharing hooks reads and publishes no
+/// source for a text that is checked alone.
+#[test]
+fn a_lone_text_on_a_shared_session_reads_no_source() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    std::fs::write(root.join("A.java"), "class A {").unwrap();
+    let published = Arc::new(AtomicBool::new(false));
+    let publishes = Arc::clone(&published);
+    let mut session = WorkspaceSession::retained_with_sharing(SharingContext {
+        interner: Arc::default(),
+        tenant: vlie_workspace::TenantId::LOCAL,
+        find_sibling: Arc::new(|_, _| None),
+        publish_sibling: Arc::new(move |base| {
+            publishes.fetch_or(base.is_some(), Ordering::Relaxed);
+        }),
+    });
+    let text = text_of(root, crate::Surroundings::Alone);
+    let outcome = check(&mut session, root, crate::CheckScope::Text(&text));
+    assert_eq!(outcome.files_indexed, 0);
+    assert!(names_stdin(&outcome));
+
+    let prepared = session
+        .prepare(
+            root,
+            None,
+            Some(1),
+            None,
+            crate::Sources::Unread,
+            &mut |_| {},
+        )
+        .unwrap();
+    assert!(prepared.loaded.files_indexed.is_empty());
+    assert!(!published.load(Ordering::Relaxed));
 }

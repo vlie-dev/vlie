@@ -39,12 +39,14 @@ pub(super) fn start(
             project_dir,
             watch: false,
             dump_cst: false,
+            stdin: false,
             no_sync,
             ..
         }) => (project_dir, !no_sync),
         Some(Commands::Bench {
             scenario: vlie::cli::BenchScenario::Query { project_dir, .. },
         }) => (project_dir, false),
+        // A `--stdin` check, like `fmt --stdin`, reads its input in a worker.
         _ => return Ok(None),
     };
     let directory = PathBuf::from(&call.directory);

@@ -341,22 +341,7 @@ pub fn place_arrivals<D: Db>(db: &mut D, vfs: &mut Vfs, arrived: &[FileId]) -> V
         return placed;
     }
 
-    // The first member of each directory, in the workspace's order.
-    let mut by_directory: FxHashMap<&Path, FileId> = FxHashMap::default();
-    for &id in current.iter().filter(|&&id| vfs.file_of(id) == id) {
-        if let Some(directory) = vfs.file_path(id).parent() {
-            by_directory.entry(directory).or_insert(id);
-        }
-    }
-    let neighbors: Vec<Option<FileId>> = placed
-        .iter()
-        .map(|&file| {
-            vfs.file_path(file)
-                .ancestors()
-                .skip(1)
-                .find_map(|directory| by_directory.get(directory).copied())
-        })
-        .collect();
+    let neighbors = nearest_members(vfs, &current, &placed);
 
     let mut inputs = Inputs::read(db);
     let mut creations = Vec::with_capacity(placed.len());
@@ -371,6 +356,79 @@ pub fn place_arrivals<D: Db>(db: &mut D, vfs: &mut Vfs, arrived: &[FileId]) -> V
     inputs.write(db);
     workspace.set_files(db).to(files);
     placed
+}
+
+/// For each file of `arriving`, the first member of its nearest directory
+/// that holds one, in the workspace's order.
+fn nearest_members(vfs: &Vfs, members: &[FileId], arriving: &[FileId]) -> Vec<Option<FileId>> {
+    let mut by_directory: FxHashMap<&Path, FileId> = FxHashMap::default();
+    for &id in members.iter().filter(|&&id| vfs.file_of(id) == id) {
+        if let Some(directory) = vfs.file_path(id).parent() {
+            by_directory.entry(directory).or_insert(id);
+        }
+    }
+    arriving
+        .iter()
+        .map(|&file| {
+            vfs.file_path(file)
+                .ancestors()
+                .skip(1)
+                .find_map(|directory| by_directory.get(directory).copied())
+        })
+        .collect()
+}
+
+/// Add `content`, a source text no file holds, to the workspace as the member
+/// at `path`, and return its id.
+///
+/// Among the members the default build compiles, it compiles with the module,
+/// compilation, language versions and placement of the nearest one above
+/// `path`, or else of the first one of `language`. The default build compiles
+/// it, so its errors count.
+///
+/// Returns `None` when `db` holds no workspace.
+pub fn add_text_file<D: Db>(
+    db: &mut D,
+    vfs: &mut Vfs,
+    path: &Path,
+    language: FileLanguage,
+    content: Arc<str>,
+) -> Option<FileId> {
+    let workspace = db.workspace()?;
+    let members = workspace.files(db).clone();
+    let file = vfs.intern_file(path, language);
+    vfs.set_overlay(file, content);
+
+    let mut inputs = Inputs::read(db);
+    // A file outside the default build has no module, classpath or level to
+    // give.
+    let built: Vec<FileId> = members
+        .iter()
+        .copied()
+        .filter(|&id| id != file && !inputs.unbuilt.contains(&id))
+        .collect();
+    let neighbor = nearest_members(vfs, &built, &[file])
+        .pop()
+        .flatten()
+        .or_else(|| {
+            built
+                .iter()
+                .copied()
+                .find(|&id| vfs.file_of(id) == id && vfs.language(id) == language)
+        });
+    if let Some(neighbor) = neighbor {
+        inputs.copy(neighbor, file);
+    }
+    Inputs::flag(&mut inputs.unbuilt, file, false);
+    Inputs::flag(&mut inputs.on_source_path, file, false);
+    let creation = create(vfs, file);
+    vlie_salsa::apply_vfs_changes(db, &[creation]);
+    inputs.write(db);
+    if !members.contains(&file) {
+        let files: Arc<[FileId]> = members.iter().copied().chain([file]).collect();
+        workspace.set_files(db).to(files);
+    }
+    Some(file)
 }
 
 /// Bring the workspace's membership into line with `discovery`, as a fresh
@@ -688,3 +746,6 @@ fn create(vfs: &mut Vfs, id: FileId) -> VfsChange {
     )
     .decoded_from_disk(vfs.undecodable(id))
 }
+
+#[cfg(test)]
+mod tests;

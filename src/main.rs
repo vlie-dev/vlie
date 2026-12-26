@@ -11,7 +11,7 @@ mod client;
 mod engine;
 
 use std::ffi::OsString;
-use std::io::Write as _;
+use std::io::{IsTerminal as _, Write as _};
 
 use vlie::cli::{Commands, LogFormat, OutputFormat};
 use vlie::terminal::TerminalState;
@@ -35,6 +35,10 @@ fn run(args: &[OsString]) -> i32 {
         Ok(invocation) => invocation.cli,
         Err(code) => return code,
     };
+    let stdin_terminal = std::io::stdin().is_terminal();
+    if let Some(error) = vlie::cli::terminal_input_error(args, &cli, stdin_terminal) {
+        return error.report();
+    }
     let command_line = args.get(1..).unwrap_or_default();
     let forwarding = Forwarding::of(&cli);
     if forwarding.is_none() && !cli.path_map.is_empty() {

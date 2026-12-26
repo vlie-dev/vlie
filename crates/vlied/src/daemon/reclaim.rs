@@ -204,7 +204,7 @@ mod tests {
                         project_dir: dir,
                         config_path: None,
                         jobs_flag: Some(1),
-                        only: None,
+                        scope: vlied::CheckScope::WorkingSet,
                         min_severity: None,
                         reporting: vlied::CheckReporting {
                             measure: vlied::Measure::default(),

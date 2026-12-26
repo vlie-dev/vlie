@@ -450,9 +450,52 @@ pub(crate) fn discover_workspace_with_seeds(
     discover_workspace_with_fingerprints(workspace_root, reader, &FxHashMap::default(), Some(seeds))
 }
 
+/// Bootstrap `workspace_root` with no source file of its own, for text that is
+/// checked outside any workspace. The classpath is bootstrapped as usual.
+pub fn bootstrap_without_sources<D: Db>(
+    db: &mut D,
+    vfs: &mut Vfs,
+    workspace_root: &Path,
+) -> BootstrapReport {
+    let mut resolved = resolve_modules(workspace_root);
+    // The last module is the walk of the root itself; without its root it
+    // reads nothing, and no other module is kept.
+    resolved.modules.drain(..resolved.modules.len() - 1);
+    resolved.synced_root_count = 0;
+    for module in &mut resolved.modules {
+        module.roots.clear();
+    }
+    let discovered = discover_modules(
+        workspace_root,
+        &vfs.disk_reader(),
+        resolved,
+        &FxHashMap::default(),
+        None,
+    );
+    let scan = discovered.read(&vfs.disk_reader(), || {});
+    apply_workspace_scan(db, vfs, scan)
+}
+
 fn discover_workspace_with_fingerprints(
     workspace_root: &Path,
     reader: &vlie_vfs::DiskReader,
+    known_snapshot: &FxHashMap<PathBuf, crate::layout::SourceFingerprint>,
+    seeds: Option<&FxHashMap<PathBuf, crate::attach::FileSeed>>,
+) -> DiscoveredWorkspace {
+    discover_modules(
+        workspace_root,
+        reader,
+        resolve_modules(workspace_root),
+        known_snapshot,
+        seeds,
+    )
+}
+
+/// Walk the source roots of `resolved`'s modules under `workspace_root`.
+fn discover_modules(
+    workspace_root: &Path,
+    reader: &vlie_vfs::DiskReader,
+    mut resolved: ResolvedModules,
     known_snapshot: &FxHashMap<PathBuf, crate::layout::SourceFingerprint>,
     seeds: Option<&FxHashMap<PathBuf, crate::attach::FileSeed>>,
 ) -> DiscoveredWorkspace {
@@ -463,7 +506,6 @@ fn discover_workspace_with_fingerprints(
         file_count = tracing::field::Empty,
     );
     let _entered = span.enter();
-    let mut resolved = resolve_modules(workspace_root);
     let modules = &resolved.modules;
     // A root several compilations share is listed once.
     let mut walked = FxHashSet::default();

@@ -20,7 +20,9 @@ use std::path::PathBuf;
 use std::process::exit;
 
 use vlie::BUILD_ID;
-use vlie::cli::{BenchScenario, BuildSystem, CaptureArg, Commands, OutputFormat, SeverityFloor};
+use vlie::cli::{
+    BenchScenario, BuildSystem, CaptureArg, Commands, OutputFormat, SeverityFloor, SourceLanguage,
+};
 use vlie::handoff::Handoff;
 use vlie::terminal::{ColorChoice, TerminalState};
 
@@ -301,6 +303,48 @@ fn run_init(options: vlied::init::InitOptions, quiet: bool) -> i32 {
     }
 }
 
+/// Reads the source text of `check --stdin`, run in `directory` with
+/// `project_dir` as named on the command line, and returns it with the root it
+/// is checked in.
+fn read_stdin_input(
+    language: Option<SourceLanguage>,
+    directory: &std::path::Path,
+    project_dir: &std::path::Path,
+) -> std::io::Result<(PathBuf, vlied::TextInput)> {
+    let language = match language {
+        Some(SourceLanguage::Java) => vlie_vfs::FileLanguage::Java,
+        Some(SourceLanguage::Kotlin) => vlie_vfs::FileLanguage::Kotlin,
+        None => return Err(std::io::Error::other("--stdin needs --language")),
+    };
+    let content = vlied::read_source(std::io::stdin().lock())?;
+    // A named project directory is the workspace. The default is the one the
+    // current directory lies in, if any.
+    let found = if project_dir.as_os_str() == "." {
+        vlie_project::enclosing_workspace(directory)
+    } else {
+        Some(directory.join(project_dir))
+    };
+    let surroundings = if found.is_some() {
+        vlied::Surroundings::Workspace
+    } else {
+        vlied::Surroundings::Alone
+    };
+    let root = found.unwrap_or_else(|| directory.to_path_buf());
+    // The text takes the module of the directory it is checked in.
+    let at = if directory.starts_with(&root) {
+        directory
+    } else {
+        &root
+    };
+    let input = vlied::TextInput {
+        path: at.join(vlied::STDIN_NAME),
+        language,
+        content,
+        surroundings,
+    };
+    Ok((root, input))
+}
+
 /// The terminal the command's output ends up on: the client's for a daemon's
 /// worker, which itself writes to a pipe.
 fn terminal_state(handoff: &Handoff) -> TerminalState {
@@ -450,6 +494,8 @@ fn run_command(
             no_sync,
             jobs,
             file,
+            stdin,
+            language,
             min_severity,
             limit,
             disk,
@@ -486,16 +532,21 @@ fn run_command(
             let mut oneshot = vlied::WorkspaceSession::default();
             let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
             let (session, directory) = workspace.unwrap_or((&mut oneshot, &cwd));
-            let project_display = if project_dir.as_os_str() == "." {
-                directory.to_path_buf()
-            } else {
-                project_dir.clone()
+            let text = match stdin
+                .then(|| read_stdin_input(language, directory, &project_dir))
+                .transpose()
+            {
+                Ok(text) => text,
+                Err(e) => return project_cli::report_failure(format_args!("<stdin>: {e}")),
             };
-            let project_dir = if project_dir.as_os_str() == "." {
-                directory.to_path_buf()
+            let (project_dir, project_display) = if let Some((root, _)) = &text {
+                (root.clone(), root.clone())
+            } else if project_dir.as_os_str() == "." {
+                (directory.to_path_buf(), directory.to_path_buf())
             } else {
-                directory.join(project_dir)
+                (directory.join(&project_dir), project_dir)
             };
+            let text = text.map(|(_, input)| input);
             let config = config.map(|path| directory.join(path));
             let file = file.map(|path| directory.join(path));
             let output = output.map(|path| directory.join(path));
@@ -556,7 +607,11 @@ fn run_command(
                     project_dir: &project_dir,
                     config_path: config.as_deref(),
                     jobs_flag: jobs,
-                    only: file.as_deref(),
+                    scope: match (&text, file.as_deref()) {
+                        (Some(text), _) => vlied::CheckScope::Text(text),
+                        (None, Some(file)) => vlied::CheckScope::File(file),
+                        (None, None) => vlied::CheckScope::WorkingSet,
+                    },
                     min_severity: min_severity.map(severity),
                     reporting: vlied::CheckReporting { measure, format },
                 },
@@ -578,6 +633,13 @@ fn run_command(
                 sync_outcome.stale_build_files(),
                 min_severity.map(severity),
             ));
+            // A report about the text's workspace or compilation, such as a
+            // stale model, is one about the text (REQ-3225).
+            if text.is_some() {
+                for diagnostic in &mut outcome.diagnostics {
+                    diagnostic.path = PathBuf::from(vlied::STDIN_NAME);
+                }
+            }
             if !quiet {
                 report(format_args!(
                     "Indexed {} file(s) under {}",

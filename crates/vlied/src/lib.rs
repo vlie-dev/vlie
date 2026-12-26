@@ -36,8 +36,10 @@ pub mod cst_dump;
 pub mod fmt;
 pub mod init;
 pub mod output;
+mod scope;
 pub mod script;
 mod workspace_session;
+pub use scope::{CheckScope, STDIN_NAME, Surroundings, TextInput, read_source};
 pub use workspace_session::{
     CallCancellation, QueryError, QueryResult, SharingContext, WorkspaceSession,
 };
@@ -746,10 +748,20 @@ fn load(
         config_path,
         jobs_flag,
         min_severity,
+        Sources::Project,
         None,
         on_warning,
     )?;
     Ok((loaded, timings))
+}
+
+/// Which source files a load reads.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub(crate) enum Sources {
+    /// Every source file of the project.
+    Project,
+    /// None: only the classpath and configuration are loaded.
+    Unread,
 }
 
 /// [`load`], optionally sharing unchanged texts, item trees, and word filters
@@ -759,6 +771,7 @@ pub(crate) fn load_with_sharing(
     config_path: Option<&Path>,
     jobs_flag: Option<usize>,
     min_severity: Option<Severity>,
+    sources_read: Sources,
     sharing: Option<&SharingContext>,
     on_warning: &mut dyn FnMut(&str),
 ) -> Result<(Loaded, LoadTimings, Option<LoadedSharing>), vlie_project::ConfigError> {
@@ -773,6 +786,8 @@ pub(crate) fn load_with_sharing(
         .unwrap_or_else(|_| project_dir.to_path_buf());
 
     let started = std::time::Instant::now();
+    // A load that reads no source has none to share with or take from a sibling.
+    let sharing = sharing.filter(|_| sources_read == Sources::Project);
     let (report, loaded_sharing, uncached_files) = if let Some(sharing) = sharing {
         let repo_group = vlie_workspace::repo_group_id(&project_root);
         let partition = vlie_workspace::InternerPartition::new(sharing.tenant, repo_group);
@@ -805,11 +820,11 @@ pub(crate) fn load_with_sharing(
             Some(attached.uncached_files),
         )
     } else {
-        (
-            vlie_workspace::bootstrap_workspace(&mut db, &mut vfs, &project_root),
-            None,
-            None,
-        )
+        let bootstrap = match sources_read {
+            Sources::Project => vlie_workspace::bootstrap_workspace,
+            Sources::Unread => vlie_workspace::bootstrap_without_sources,
+        };
+        (bootstrap(&mut db, &mut vfs, &project_root), None, None)
     };
     let delta_attached = loaded_sharing
         .as_ref()
@@ -824,7 +839,10 @@ pub(crate) fn load_with_sharing(
     // (REQ-9895); the results are the same either way (REQ-8304). When a
     // sibling already supplied in-memory item trees via the interner, probe
     // only files whose shared entry lacks a cached item tree.
-    let store = open_store(&project_root, report.model_fingerprint);
+    let store = match sources_read {
+        Sources::Project => open_store(&project_root, report.model_fingerprint),
+        Sources::Unread => None,
+    };
     if let Some(store) = &store {
         let indexed = sources(&db, &report.files_indexed);
         let declaration_indexes = [
@@ -1148,7 +1166,7 @@ pub fn run_check_scoped(
         project_dir,
         config_path,
         jobs_flag,
-        only,
+        only.map_or(CheckScope::WorkingSet, CheckScope::File),
         min_severity,
         CheckReporting {
             measure,
@@ -1176,8 +1194,8 @@ pub struct CheckRequest<'a> {
     pub config_path: Option<&'a Path>,
     /// Explicit worker count, when supplied.
     pub jobs_flag: Option<usize>,
-    /// File to check, or the whole working set.
-    pub only: Option<&'a Path>,
+    /// The files to analyze.
+    pub scope: CheckScope<'a>,
     /// Least severe diagnostic to report.
     pub min_severity: Option<Severity>,
     /// Measurements and output format requested by the caller.
@@ -1192,7 +1210,7 @@ pub fn run_check_for_output(
     project_dir: &Path,
     config_path: Option<&Path>,
     jobs_flag: Option<usize>,
-    only: Option<&Path>,
+    scope: CheckScope<'_>,
     min_severity: Option<vlie_common::Severity>,
     reporting: CheckReporting,
     on_warning: impl FnMut(&str),
@@ -1202,7 +1220,7 @@ pub fn run_check_for_output(
             project_dir,
             config_path,
             jobs_flag,
-            only,
+            scope,
             min_severity,
             reporting,
         },
@@ -1216,6 +1234,23 @@ impl WorkspaceSession {
     /// # Errors
     /// Returns a configuration or analysis error as [`run_check_for_output`] does.
     pub fn check(
+        &mut self,
+        request: CheckRequest<'_>,
+        on_warning: impl FnMut(&str),
+    ) -> Result<CheckOutcome, CheckError> {
+        if !matches!(request.scope, CheckScope::Text(_)) {
+            return self.check_scope(request, on_warning);
+        }
+        // A database that holds the text is used for this check alone: a
+        // session of its own leaves this one's warm analysis as it was, also
+        // when the check unwinds.
+        let mut session = Self::default();
+        session.cancellation.clone_from(&self.cancellation);
+        session.probe = self.probe.take();
+        session.check_scope(request, on_warning)
+    }
+
+    fn check_scope(
         &mut self,
         request: CheckRequest<'_>,
         mut on_warning: impl FnMut(&str),
@@ -1258,10 +1293,14 @@ impl WorkspaceSession {
             project_dir,
             config_path,
             jobs_flag,
-            only,
+            scope,
             min_severity,
             reporting,
         } = request;
+        let sources_read = match scope {
+            CheckScope::Text(text) if text.surroundings == Surroundings::Alone => Sources::Unread,
+            _ => Sources::Project,
+        };
         let CheckReporting { measure, format } = reporting;
         let work_before = vlie_analysis::counters::work_counts();
         let checks_before = check_snapshot();
@@ -1276,6 +1315,7 @@ impl WorkspaceSession {
             config_path,
             jobs_flag,
             min_severity,
+            sources_read,
             &mut on_warning,
         )?;
         match probe {
@@ -1341,8 +1381,8 @@ impl WorkspaceSession {
         let started = std::time::Instant::now();
         // Scoping happens here rather than at indexing: the whole workspace must be
         // interned for the opened file's imports to resolve at all.
-        let analyzed: Vec<FileId> = match only {
-            None => {
+        let analyzed: Vec<FileId> = match scope {
+            CheckScope::WorkingSet => {
                 let mut set = in_working_set(db, project_dir, files_indexed);
                 // REQ-9760 strips every default-Error diagnostic on unbuilt
                 // catch-all files. Under `--min-severity error` with no rule
@@ -1359,7 +1399,7 @@ impl WorkspaceSession {
             }
             // A named file is analyzed whatever the working set, as an open file
             // is in the server (REQ-9907).
-            Some(wanted) => vfs
+            CheckScope::File(wanted) => vfs
                 .lookup(wanted)
                 .map(|file| {
                     vfs.ids_of(file)
@@ -1368,6 +1408,16 @@ impl WorkspaceSession {
                         .collect()
                 })
                 .unwrap_or_default(),
+            // Added after the load, so the workspace store never records it.
+            CheckScope::Text(text) => vlie_workspace::add_text_file(
+                db,
+                vfs,
+                &text.path,
+                text.language,
+                Arc::clone(&text.content),
+            )
+            .into_iter()
+            .collect(),
         };
         let costs = store.as_ref().and_then(|store| {
             vlie_analysis::StoreCosts::new(store.shared().clone())
@@ -1381,7 +1431,11 @@ impl WorkspaceSession {
         // single file, would only block on archives analysis never asks for.
         // Sizing the sources and the wait are outside the analysis time.
         let stats = source_stats(db, &analyzed);
-        let policy = PrefetchPolicy::decide(only.is_some(), stats.bytes as u64, stats.jar_bytes);
+        let policy = PrefetchPolicy::decide(
+            !matches!(scope, CheckScope::WorkingSet),
+            stats.bytes as u64,
+            stats.jar_bytes,
+        );
         let waves = Waves {
             fixes: format == OutputFormat::Json,
             size: Waves::CHECK_SIZE,
@@ -1391,6 +1445,10 @@ impl WorkspaceSession {
             memo_budget,
             diet_trees,
             ceiling: RebuildCeiling::CHECK,
+            text: match scope {
+                CheckScope::Text(_) => analyzed.first().copied(),
+                CheckScope::WorkingSet | CheckScope::File(_) => None,
+            },
         };
         let (analyzed_run, waited) = analyze_beside_prefetch(prefetch, policy, || {
             let started = std::time::Instant::now();
@@ -1775,8 +1833,9 @@ fn emit_watch_output(
 /// below it.
 #[must_use]
 pub fn relativize(path: &Path, project_root: &Path) -> PathBuf {
-    if path == Path::new("<stdin>") {
-        return path.to_path_buf();
+    // Text read from stdin is named alone, whatever directory it is checked in.
+    if path.file_name().is_some_and(|name| name == STDIN_NAME) {
+        return PathBuf::from(STDIN_NAME);
     }
     path.strip_prefix(project_root)
         .map(Path::to_path_buf)
@@ -1872,6 +1931,27 @@ impl Reporter<'_> {
             for ((_, diagnostic), fixes) in shown.iter_mut().zip(fixes) {
                 diagnostic.fixes = fixes;
             }
+            if path == Path::new(STDIN_NAME) {
+                let document = vlie_lsp::uri::from_path(self.vfs.file_path(file_id)).0;
+                for (_, diagnostic) in shown {
+                    name_stdin_edits(&mut diagnostic.fixes, &document);
+                }
+            }
+        }
+    }
+}
+
+/// Keys each quick fix's edits of the text read from stdin, converted for
+/// `document`, the URI of the path it was checked at, by [`STDIN_NAME`]
+/// (`REQ-3225`).
+fn name_stdin_edits(fixes: &mut [serde_json::Value], document: &str) {
+    for fix in fixes {
+        if let Some(changes) = fix
+            .pointer_mut("/edit/changes")
+            .and_then(serde_json::Value::as_object_mut)
+            && let Some(edits) = changes.remove(document)
+        {
+            changes.insert(STDIN_NAME.to_owned(), edits);
         }
     }
 }
@@ -2001,6 +2081,9 @@ struct Waves<'a> {
     diet_trees: Option<usize>,
     /// When to rebuild.
     ceiling: RebuildCeiling,
+    /// The file of a checked source text, which limits the compilation
+    /// diagnostics to its module's and the workspace-wide ones.
+    text: Option<FileId>,
 }
 
 impl Waves<'_> {
@@ -2193,6 +2276,7 @@ fn collect_with_waves<E: From<vlie_analysis::DriverError>>(
         diagnostics.iter().map(|(file, d)| (*file, d)),
         config,
         class_file_diags,
+        waves.text,
     );
     let mut diagnostics = merge_views(db, vfs, diagnostics);
     diagnostics.extend(compilation);
@@ -2349,7 +2433,7 @@ fn compilation_reports<'a>(
         }
         completed.into_diagnostics(db)
     };
-    compilation_reports_with_class_files(db, project_root, reported, config, class_file_diags)
+    compilation_reports_with_class_files(db, project_root, reported, config, class_file_diags, None)
 }
 
 fn compilation_reports_with_class_files<'a>(
@@ -2358,6 +2442,7 @@ fn compilation_reports_with_class_files<'a>(
     reported: impl IntoIterator<Item = (FileId, &'a FileDiagnostic)>,
     config: DiagnosticsConfig,
     class_file_diags: Vec<vlie_analysis::CompilationDiagnostic>,
+    text: Option<FileId>,
 ) -> Vec<FileDiagnostic> {
     let Some(options) = db.compiler_options() else {
         return Vec::new();
@@ -2399,6 +2484,19 @@ fn compilation_reports_with_class_files<'a>(
                 found.push(vlie_analysis::CompilationDiagnostic { module, diagnostic });
             }
         }
+    }
+    if let Some(text) = text {
+        let own = db.module_assignments().and_then(|a| a.module_of(db, text));
+        // A missing platform and an incomplete classpath are faults of the
+        // analysis itself, which the text's results depend on.
+        found.retain(|c| {
+            c.module.is_none()
+                || c.module == own
+                || matches!(
+                    c.diagnostic.kind,
+                    DiagnosticKind::MissingPlatformLibrary | DiagnosticKind::IncompleteClasspath
+                )
+        });
     }
     let descriptors = options.descriptors(db);
     found
@@ -2494,6 +2592,7 @@ mod tests {
             [],
             loaded.config,
             Vec::new(),
+            None,
         );
         let missing: Vec<_> = reports
             .iter()
@@ -2667,6 +2766,7 @@ mod tests {
                 memo_budget,
                 diet_trees,
                 ceiling,
+                text: None,
             };
             let before = item_trees();
             let (diagnostics, timings) = collect_with_timings_sweeping(
@@ -2793,6 +2893,7 @@ mod tests {
                 memo_budget,
                 diet_trees,
                 ceiling,
+                text: None,
             };
             let (diagnostics, timings) = collect_with_timings_sweeping(
                 &mut db,
@@ -3667,6 +3768,7 @@ public class MyBundle {
             memo_budget,
             diet_trees,
             ceiling: RebuildCeiling::CHECK,
+            text: None,
         };
         *logs.lock() = Some(Vec::new());
         let (findings, timings) = collect_with_timings_sweeping(
@@ -3716,6 +3818,7 @@ public class MyBundle {
             memo_budget,
             diet_trees,
             ceiling: RebuildCeiling::CHECK,
+            text: None,
         };
         let result = collect_with_timings_sweeping(
             &mut db,

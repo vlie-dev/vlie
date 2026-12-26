@@ -425,7 +425,8 @@ files without dependent expansion.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/it/smoke.rs, tests/it/trust_cli.rs, src/terminal.rs]
+- tests: [tests/it/smoke.rs, tests/it/trust_cli.rs, src/terminal.rs,
+  src/cli.rs]
 - imposed: the owner's instruction of 2026-12-06
 
 When its standard input or output is not a terminal, a command MUST NOT
@@ -941,7 +942,7 @@ default threshold.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlied/src/main.rs, tests/it/smoke.rs]
+- tests: [tests/it/check_cli.rs]
 
 In stdin mode (`--stdin --language <lang>`), `vlie check` MUST report
 `"<stdin>"` as the `file` field of every diagnostic.
@@ -952,7 +953,7 @@ In stdin mode (`--stdin --language <lang>`), `vlie check` MUST report
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlied/src/main.rs, tests/it/smoke.rs]
+- tests: [tests/it/check_cli.rs]
 
 In stdin mode (`--stdin --language <lang>`), `vlie check` MUST use the
 exit codes of file-based mode.
@@ -1077,7 +1078,7 @@ binary can report.
 - revised: 2026-12-23
 - verification: behavioural
 - tests: [crates/vlied/src/main.rs, crates/vlied/src/fmt.rs,
-  tests/it/smoke.rs]
+  tests/it/smoke.rs, tests/it/check_cli.rs]
 
 Every CLI command SHOULD accept source on stdin with
 `--stdin --language <lang>` and write results to stdout, so agents need

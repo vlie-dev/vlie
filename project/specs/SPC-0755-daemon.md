@@ -448,15 +448,16 @@ that isn't keeps its platform's bytes or code units.
   lines keep their order. A confined LSP session retains separate
   streams for message framing. A client that stops reading stops the
   call, as a full pipe does.
-- **Input.** The client reads its standard input only for `fmt --stdin`,
-  `mcp`, and `lsp`, so input that belongs to a surrounding script stays
-  there. For any other command it sends the end of the stream at once.
-  The client reads nothing until the call has started. The daemon says
-  so with a progress message that grants the client eight input chunks,
-  and grants one more for each chunk the call took. A call that never
-  started therefore leaves the client's input whole for the run without
-  the daemon, and the daemon always reads the connection, so an
-  interrupt or a lost client reaches it while the call reads nothing.
+- **Input.** The client reads its standard input only for
+  `check --stdin`, `fmt --stdin`, `mcp`, and `lsp`, so input that
+  belongs to a surrounding script stays there. For any other command it
+  sends the end of the stream at once. The client reads nothing until
+  the call has started. The daemon says so with a progress message that
+  grants the client eight input chunks, and grants one more for each
+  chunk the call took. A call that never started therefore leaves the
+  client's input whole for the run without the daemon, and the daemon
+  always reads the connection, so an interrupt or a lost client reaches
+  it while the call reads nothing.
 - **End.** The response (`vlie::daemon::Outcome`) is the call's exit
   code, the signal that ended it, the reason it never started, a root
   policy refusal, or a request to reconnect an editor during a daemon

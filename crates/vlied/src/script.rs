@@ -348,6 +348,7 @@ impl Analysis for CheckAnalysis {
             found.iter().map(|(file, d)| (*file, d)),
             *config,
             completed.into_diagnostics(db),
+            None,
         );
         let mut found = merge_views(db, &self.vfs, found);
         found.extend(compilation);

@@ -18,7 +18,7 @@ use vlie_common::Severity;
 use vlie_salsa::Db as _;
 use vlie_vfs::{ChangeKind, DiskReceiver, FileDurability, NativeWatcher, Vfs};
 
-use crate::{LoadTimings, Loaded, load_with_sharing};
+use crate::{LoadTimings, Loaded, Sources, load_with_sharing};
 
 pub(crate) mod editor;
 
@@ -275,7 +275,7 @@ impl WorkspaceSession {
             }
         }
         let Prepared { loaded, warm, .. } =
-            self.prepare(root, None, None, None, &mut |warning| {
+            self.prepare(root, None, None, None, Sources::Project, &mut |warning| {
                 tracing::warn!("{warning}");
             })?;
         let count = query_count(&loaded.db, &loaded.vfs, operation, file, offset)?;
@@ -292,6 +292,7 @@ impl WorkspaceSession {
         config: Option<&Path>,
         jobs: Option<usize>,
         min_severity: Option<Severity>,
+        sources: Sources,
         on_warning: &mut dyn FnMut(&str),
     ) -> Result<Prepared<'_>, vlie_project::ConfigError> {
         let started = std::time::Instant::now();
@@ -460,6 +461,7 @@ impl WorkspaceSession {
             config,
             jobs,
             min_severity,
+            sources,
             self.sharing.as_ref(),
             on_warning,
         )?;
