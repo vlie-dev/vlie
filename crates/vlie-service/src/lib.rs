@@ -53,8 +53,6 @@
 //! | Cyclic hierarchies and mutually inferred declarations reach a fixed point. | a pure data structure or algorithm | REQ-0734 | `src/dependents/tests/widening.rs::widening_terminates_on_cycles` |
 //! | A changed declaration that syntax reaches without a word asks for the whole workspace. | a pure data structure or algorithm | REQ-0734 | `dependents::tests::a_declaration_reached_by_syntax_takes_the_whole_workspace` |
 //! | A deep supertype chain uses no stack, and a coverage question about it ends early. | a pure data structure or algorithm | REQ-9889 | `dependencies::graph::tests::a_deep_chain_uses_no_stack_and_no_unbounded_walk` |
-//! | Stored subtype edges equal the live ones, and list every declared type. | incremental recomputation | REQ-8305 | `subtype_edges::tests::stored_edges_equal_the_live_ones` |
-//! | Building a file's subtype edges runs no full parse. | incremental recomputation | REQ-1007 | `subtype_edges::tests::the_index_runs_no_full_parse` |
 //! | A restart resolves again only the usage lists a change can reach, and answers as a cold start. | incremental recomputation | REQ-8305 | `tests/usage_freshness.rs::every_change_answers_as_a_cold_start` |
 //! | An overload a class file declares over workspace types follows their hierarchy. | incremental recomputation | REQ-8305 | `tests/usage_freshness.rs::an_overload_over_types_only_a_library_names_follows_them` |
 //! | A module-only reassignment makes the lists it changes stale. | incremental recomputation | REQ-8305 | `tests/usage_freshness.rs::moving_a_file_to_another_module_reaches_its_users` |
@@ -108,13 +106,11 @@ pub mod semantic_tokens;
 pub mod signature;
 pub mod spelling;
 pub mod structure;
-pub mod subtype_edges;
 pub mod symbol;
 pub mod target;
 pub mod text_search;
 pub mod transaction;
 pub mod usages;
-pub mod word_filter;
 pub mod workspace_symbols;
 
 /// Whether `db` is at `FullSemantic`, where expression inference, the
@@ -169,11 +165,11 @@ pub fn content_indexes() -> [&'static dyn vlie_def::persist::StoredIndex; 7] {
     [
         vlie_def::persist::erased::<vlie_def::persist::ItemTreeIndex>(),
         vlie_def::persist::erased::<vlie_def::persist::TypeIndexPersist>(),
-        vlie_def::persist::erased::<word_filter::WordFilterIndex>(),
+        vlie_def::persist::erased::<vlie_resolve::word_filter::WordFilterIndex>(),
         vlie_def::persist::erased::<text_search::TrigramIndex>(),
         vlie_def::persist::erased::<workspace_symbols::OutlineIndex>(),
         vlie_def::persist::erased::<declarations::DeclarationHashIndex>(),
-        vlie_def::persist::erased::<subtype_edges::SubtypeEdgesIndex>(),
+        vlie_def::persist::erased::<vlie_resolve::subtype_edges::SubtypeEdgesIndex>(),
     ]
 }
 
@@ -202,8 +198,8 @@ pub use formatting::{
     FormatOptions, IndentStyle, TextEdit as FormatTextEdit, format, format_range,
 };
 pub use hierarchy::{
-    Call, HierarchyItem, anonymous_at, callable_item, callables_at, declaration, incoming_calls,
-    outgoing_calls, subtypes, supertypes, type_at, type_item,
+    Call, HierarchyItem, anonymous_at, body_class_at, callable_item, callables_at, declaration,
+    incoming_calls, outgoing_calls, subtypes, supertypes, type_at, type_item,
 };
 pub use hover::{HoverResult, LinkUri, doc_to_markdown, hover, hover_linked, symbol_hover};
 pub use implementation::{
@@ -223,7 +219,7 @@ pub use text_search::{TextMatch, TextSearch, TextSearchError, text_search};
 /// The symbol a name declares or names, which the request families start
 /// from.
 pub use vlie_hir::DefKind;
-pub use word_filter::{WordFilter, file_word_filter, may_spell};
+pub use vlie_resolve::word_filter::{WordFilter, file_word_filter, may_spell};
 
 pub use structure::{
     FoldKind, FoldingRange, LinkTarget, Symbol, SymbolKind, document_links, document_symbols,

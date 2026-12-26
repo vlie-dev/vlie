@@ -8,6 +8,8 @@
 //! | Checked-exception diagnostics preserve handler, rethrow, resource, and lambda scopes in traversal order. | pure data structure or algorithm | REQ-2903 | `walk::tests::checked_exception_walk_preserves_scoped_diagnostics` |
 //! | Inference reports a checked throw deeper than the recursion budget on a default-size stack. | property over generated input | REQ-9889 | `walk::tests::checked_exception_walk_reports_deep_throw_on_default_stack` |
 //! | A `try` body deeper than the recursion budget yields its thrown set on a default-size stack. | property over generated input | REQ-2202 | `walk::tests::checked_exception_thrown_set_reaches_deep_call_on_default_stack` |
+//! | A type is closed only when no subtype can exist beyond the listed ones. | pure data structure or algorithm | REQ-9204 | `subtypes::tests::final_sealed_and_private_java_types_are_closed` |
+//! | A method body edit does not run `known_subtypes` again. | incremental recomputation | REQ-9204 | `subtypes::tests::editing_a_method_body_runs_the_query_no_more` |
 
 mod abstract_members;
 mod castability;
@@ -25,6 +27,7 @@ mod override_return;
 mod platform_reading;
 mod refinements;
 mod subtype_checker;
+mod subtypes;
 mod supertypes;
 mod table;
 mod type_printer;
@@ -51,6 +54,9 @@ pub use member_parameters::{
 };
 pub use override_return::ReturnSubstitution;
 pub use subtype_checker::{SubtypeChecker, is_functional_interface, undeclared_jvm_interfaces};
+pub use subtypes::{
+    KnownSubtypes, file_named_types, known_subtypes, warm_subtypes, workspace_subtypes,
+};
 pub use supertypes::{
     InferredSupertypes, direct_supertypes, is_raw_class_type, parameterized_supertypes,
 };

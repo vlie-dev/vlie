@@ -7,7 +7,7 @@
 
 use rowan::{TextRange, TextSize};
 use smol_str::SmolStr;
-use vlie_def::{ClassViewKey, DeclKind, MemberDeclKind};
+use vlie_def::{ClassKind, ClassViewKey, DeclKind, MemberDeclKind};
 use vlie_hir::{DefKind, Expr};
 use vlie_parser::SyntaxNode;
 use vlie_salsa::{Db, DeclOrigin, FqName, SourceFile, TypeId};
@@ -19,10 +19,7 @@ use crate::navigation::{
 use crate::references::{ReferenceKind, file_references, find_references_in};
 use crate::structure::SymbolKind;
 
-mod subtype_search;
-
-pub(crate) use subtype_search::file_named_types;
-pub use subtype_search::{subtypes, warm_subtypes};
+pub use vlie_infer::{warm_subtypes, workspace_subtypes as subtypes};
 
 /// The declaration of the name at `offset`: the `expect` declaration for a
 /// Kotlin `actual`, and the definition otherwise (REQ-9834).
@@ -80,13 +77,13 @@ pub struct HierarchyItem {
     /// document (ADR-0448).
     pub target: Destination,
     /// Its identity, which a later request resolves it from (ADR-0455), or
-    /// `None` for an anonymous class, which has no name to resolve and
-    /// which only its `new` expression's position names.
+    /// `None` for a local or anonymous class, which only the position of
+    /// its selection names ([`body_class_at`]).
     pub symbol: Option<crate::symbol::SymbolId>,
 }
 
-/// The type the name at `offset` declares or names, or the anonymous class
-/// whose `new` expression holds `offset` when no name does.
+/// The type the name at `offset` declares or names, or the local or
+/// anonymous class [`body_class_at`] finds there when no name does.
 pub fn type_at<'db>(db: &'db dyn Db, file: SourceFile, offset: TextSize) -> Option<TypeId<'db>> {
     if db.availability() < vlie_salsa::AvailabilityLevel::FullyParsed {
         return None;
@@ -94,8 +91,31 @@ pub fn type_at<'db>(db: &'db dyn Db, file: SourceFile, offset: TextSize) -> Opti
     match symbol_at(db, file, offset) {
         Some(DefKind::Type(tid)) => Some(tid),
         Some(DefKind::TypeAlias(loc)) => crate::navigation::alias_class(db, file, loc),
-        _ => anonymous_at(db, file, offset),
+        _ => body_class_at(db, file, offset),
     }
+}
+
+/// The class without a symbol at `offset`: the local class whose own name is
+/// there, or else the anonymous class whose `new` expression holds it.
+pub fn body_class_at<'db>(
+    db: &'db dyn Db,
+    file: SourceFile,
+    offset: TextSize,
+) -> Option<TypeId<'db>> {
+    let named = |tid: &TypeId<'db>| {
+        body_class_target(db, *tid).is_some_and(|t| t.focus_range.contains_inclusive(offset))
+    };
+    for func in crate::navigation::file_bodies(db, file) {
+        let body = vlie_hir::function_body(db, func);
+        let local = (0u32..)
+            .take(body.body.local_classes.len())
+            .filter_map(|at| vlie_hir::local_class_type_id(db, &body.body, func, at))
+            .find(named);
+        if local.is_some() {
+            return local;
+        }
+    }
+    anonymous_at(db, file, offset)
 }
 
 /// The anonymous class whose `new` expression most closely holds `offset`.
@@ -126,8 +146,24 @@ pub fn anonymous_at<'db>(
 /// The hierarchy entry of type `tid`, in the workspace or a library.
 pub fn type_item(db: &dyn Db, tid: TypeId<'_>) -> Option<HierarchyItem> {
     let fqn = tid.fqn(db);
+    if let DeclOrigin::Local { .. } = tid.origin(db) {
+        let kind = match vlie_hir::local_class_item(db, tid)?.kind {
+            ClassKind::Interface => SymbolKind::Interface,
+            ClassKind::Enum => SymbolKind::Enum,
+            ClassKind::Record => SymbolKind::Record,
+            ClassKind::Object => SymbolKind::Object,
+            _ => SymbolKind::Class,
+        };
+        return Some(HierarchyItem {
+            name: fqn.class_path.last()?.clone(),
+            kind,
+            detail: SmolStr::default(),
+            target: Destination::Workspace(body_class_target(db, tid)?),
+            symbol: None,
+        });
+    }
     if let DeclOrigin::Anonymous { .. } = tid.origin(db) {
-        let target = anonymous_target(db, tid)?;
+        let target = body_class_target(db, tid)?;
         // The type the `new` expression names, as the source spells it.
         let base = db
             .lookup_file(target.file)
@@ -184,56 +220,80 @@ fn dotted(fqn: &FqName) -> SmolStr {
     out.into()
 }
 
-/// The members of the anonymous class `tid` with their positions in its
-/// class body, which is the index name resolution gives such a member
+/// The file and node that declare `tid`, a class declared inside a body: a
+/// local class's declaration, or an anonymous class's `new` expression.
+fn body_class_node(db: &dyn Db, tid: TypeId<'_>) -> Option<(vlie_common::FileId, SyntaxNode)> {
+    let (func, index) = vlie_hir::declaring_body(db, tid)?;
+    let body = vlie_hir::function_body(db, func);
+    let index = index as usize;
+    let site = match tid.origin(db) {
+        DeclOrigin::Local { .. } => body.body.local_classes.get(index)?.declaration_site.clone(),
+        DeclOrigin::Anonymous { .. } => body
+            .body
+            .anonymous_classes
+            .get(index)?
+            .declaration_site
+            .clone()?,
+        _ => return None,
+    };
+    let file = func.file(db);
+    let source = db.lookup_file(file)?;
+    let root = SyntaxNode::new_root(vlie_parser::queries::full_cst(db, source).green().clone());
+    Some((file, site.to_node(&root)?))
+}
+
+/// The members of the local or anonymous class `tid` with their positions in
+/// its class body, which is the index name resolution gives such a member
 /// (`vlie_hir::local_or_anon_member_method`), and the file that holds it.
-pub(crate) fn anonymous_members(
+pub(crate) fn body_class_members(
     db: &dyn Db,
     tid: TypeId<'_>,
 ) -> Option<(vlie_common::FileId, Vec<(u32, SyntaxNode)>)> {
-    let DeclOrigin::Anonymous { file, .. } = tid.origin(db) else {
-        return None;
-    };
-    let (func, anon_index) = vlie_hir::declaring_body(db, tid)?;
-    let body = vlie_hir::function_body(db, func);
-    let site = body
-        .body
-        .anonymous_classes
-        .get(anon_index as usize)?
-        .declaration_site
-        .clone()?;
+    let (file, declaration) = body_class_node(db, tid)?;
     let source = db.lookup_file(file)?;
-    let root = SyntaxNode::new_root(vlie_parser::queries::full_cst(db, source).green().clone());
-    let class_body = site.to_node(&root)?.children().find(|n| {
+    let body_nodes = declaration.children().find(|n| {
         matches!(
             n.kind(),
             vlie_common::SyntaxKind::CLASS_BODY | vlie_common::SyntaxKind::KT_CLASS_BODY
         )
-    })?;
+    });
+    // A Kotlin `val` or `var` of the primary constructor is a property
+    // declared in the header, and its class may have no body.
+    let header = declaration
+        .children()
+        .filter(|n| n.kind() == vlie_common::SyntaxKind::KT_PRIMARY_CONSTRUCTOR)
+        .flat_map(|n| n.descendants())
+        .filter(|n| n.kind() == vlie_common::SyntaxKind::KT_CLASS_PARAM);
     // The HIR collector counts members (including multiple field variables),
     // not syntax children. Match declared methods and properties in order.
-    let mut nodes = class_body.children().collect::<Vec<_>>();
+    let mut nodes = header
+        .chain(body_nodes.iter().flat_map(SyntaxNode::children))
+        .collect::<Vec<_>>();
     let members = vlie_hir::local_or_anon_members(db, tid)?;
     let members = members
         .iter()
         .enumerate()
         .filter_map(|(i, member)| {
-            let (name, kind) = match member {
+            let (name, kinds): (_, &[_]) = match member {
                 vlie_def::MemberItem::Method(m) => (
                     m.name.as_str(),
                     if source.language(db) == vlie_common::Language::Java {
-                        vlie_common::SyntaxKind::METHOD_DECL
+                        &[vlie_common::SyntaxKind::METHOD_DECL]
                     } else {
-                        vlie_common::SyntaxKind::KT_FUN_DECL
+                        &[vlie_common::SyntaxKind::KT_FUN_DECL]
                     },
                 ),
-                vlie_def::MemberItem::Property(p) => {
-                    (p.name.as_str(), vlie_common::SyntaxKind::KT_PROPERTY_DECL)
-                }
+                vlie_def::MemberItem::Property(p) => (
+                    p.name.as_str(),
+                    &[
+                        vlie_common::SyntaxKind::KT_PROPERTY_DECL,
+                        vlie_common::SyntaxKind::KT_CLASS_PARAM,
+                    ],
+                ),
                 _ => return None,
             };
             let at = nodes.iter().position(|node| {
-                node.kind() == kind
+                kinds.contains(&node.kind())
                     && crate::navigation::header_name(node)
                         .is_some_and(|token| crate::navigation::names(&token, name))
             })?;
@@ -243,37 +303,28 @@ pub(crate) fn anonymous_members(
     Some((file, members))
 }
 
-/// An anonymous class's `new` expression, focused on the type it extends.
-pub(crate) fn anonymous_target(db: &dyn Db, tid: TypeId<'_>) -> Option<NavTarget> {
-    let DeclOrigin::Anonymous { file, .. } = tid.origin(db) else {
-        return None;
+/// The declaration of the local or anonymous class `tid`, focused on a local
+/// class's name and on the type an anonymous class extends.
+pub(crate) fn body_class_target(db: &dyn Db, tid: TypeId<'_>) -> Option<NavTarget> {
+    let (file, node) = body_class_node(db, tid)?;
+    let focus = if matches!(tid.origin(db), DeclOrigin::Local { .. }) {
+        header_name(&node)?.text_range()
+    } else {
+        // A Java `new` names its type as a child; a Kotlin object expression
+        // lists it in its supertype list, whose first entry the focus names.
+        let named = node
+            .children()
+            .find(|n| crate::navigation::is_name_reference(n.kind()))
+            .or_else(|| {
+                node.children()
+                    .find(|n| n.kind() == vlie_common::SyntaxKind::KT_SUPER_TYPE_LIST)?
+                    .descendants()
+                    .find(|n| crate::navigation::is_name_reference(n.kind()))
+            });
+        named
+            .and_then(|n| crate::navigation::name_segments(&n).pop())
+            .map_or(node.text_range(), |t| t.text_range())
     };
-    let (func, anon_index) = vlie_hir::declaring_body(db, tid)?;
-    let body = vlie_hir::function_body(db, func);
-    let site = body
-        .body
-        .anonymous_classes
-        .get(anon_index as usize)?
-        .declaration_site
-        .clone()?;
-    let source = db.lookup_file(file)?;
-    let parse = vlie_parser::queries::full_cst(db, source);
-    let root = SyntaxNode::new_root(parse.green().clone());
-    let node = site.to_node(&root)?;
-    // A Java `new` names its type as a child; a Kotlin object expression
-    // lists it in its supertype list, whose first entry the focus names.
-    let named = node
-        .children()
-        .find(|n| crate::navigation::is_name_reference(n.kind()))
-        .or_else(|| {
-            node.children()
-                .find(|n| n.kind() == vlie_common::SyntaxKind::KT_SUPER_TYPE_LIST)?
-                .descendants()
-                .find(|n| crate::navigation::is_name_reference(n.kind()))
-        });
-    let focus = named
-        .and_then(|n| crate::navigation::name_segments(&n).pop())
-        .map_or(node.text_range(), |t| t.text_range());
     Some(NavTarget {
         file,
         full_range: crate::structure::declaration_range(&node),
@@ -583,10 +634,6 @@ mod tests {
                 "<anonymous Callback>",
                 "<anonymous Handler>"
             ]
-        );
-        assert_eq!(
-            subtype_search::spellings_of(db.db(), "Callback".into()),
-            ["Callback", "Handler"]
         );
     }
 

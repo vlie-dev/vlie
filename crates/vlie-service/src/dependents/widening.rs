@@ -10,10 +10,10 @@ use vlie_common::FileId;
 use vlie_def::{DeclarationNodeTable, ImportItem, ItemTree, TypeRef};
 use vlie_parser::ast::kotlin::{HasExpr, HasExprs, KtFunDecl, KtPropertyDecl};
 use vlie_parser::{AstNode, SyntaxNode};
+use vlie_resolve::word_filter::{filter_word, words};
 use vlie_salsa::{Db, DeclOrigin, SourceFile};
 
 use crate::declarations::each::{Declared, declared};
-use crate::word_filter::{filter_word, words};
 
 use super::{Seeds, facade_name};
 
@@ -131,7 +131,7 @@ pub(super) fn widen(
             }
             let tree = vlie_def::queries::item_tree(db, file);
             let aliases = import_aliases(tree);
-            for tid in crate::hierarchy::file_named_types(db, file) {
+            for tid in vlie_infer::file_named_types(db, file) {
                 let fqn = tid.fqn(db);
                 let Some(name) = fqn.class_path.last() else {
                     continue;
@@ -147,8 +147,9 @@ pub(super) fn widen(
                 let expand_sealed = sealed_class.is_some() && visited_sealed.insert(tid);
                 if expand_names || expand_headers || expand_sealed {
                     for subtype in crate::hierarchy::subtypes(db, tid) {
-                        if let DeclOrigin::Source(id) | DeclOrigin::Anonymous { file: id, .. } =
-                            subtype.origin(db)
+                        if let DeclOrigin::Source(id)
+                        | DeclOrigin::Anonymous { file: id, .. }
+                        | DeclOrigin::Local { file: id, .. } = subtype.origin(db)
                         {
                             subtype_files.insert(id);
                         }

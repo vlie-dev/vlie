@@ -23,9 +23,14 @@ rustc-hash = { workspace = true }
 smol_str = { workspace = true }
 smallvec = "1"
 salsa = "0.28"
+rkyv.workspace = true
+serde = { version = "1", features = ["derive"] }
+vlie-store = { path = "../vlie-store" }
+xxhash-rust = { workspace = true }
 
 [dev-dependencies]
 expect-test = "1"
 vlie-stubs = { path = "../vlie-stubs" }
 zip = { workspace = true }
 tempfile = "3"
+parking_lot = { workspace = true }

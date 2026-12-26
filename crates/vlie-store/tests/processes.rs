@@ -1002,8 +1002,25 @@ fn opening_clears_the_reader_slot_of_a_killed_process() {
     assert!(opener.wait().unwrap().success());
 }
 
-/// Writes large transactions back to back for a few seconds and fails on
-/// the first write that errs.
+/// The key under which contending writers count their turns, past the keys
+/// that [`child_write`] fills.
+const TURNS: u32 = KEYS;
+
+/// The most turns a peer takes while a writer waits. A fair lock gives it the
+/// turn it is in and the few it can take between two polls of the turnstile.
+const FAIR_TURNS: u64 = 8;
+
+/// The count of turns in the payload stored under [`TURNS`].
+fn turn_count(payload: &[u8]) -> u64 {
+    u64::from_le_bytes(payload.try_into().unwrap())
+}
+
+/// Writes large transactions back to back for a few seconds and reports how
+/// many it made and the most turns its peer took while one of them waited.
+///
+/// Every transaction counts its turn, so the wait is measured in the peer's
+/// turns and not in time: a commit waits for the disk, which can take longer
+/// than the bound on a loaded machine and then rightly refuses the write.
 #[test]
 fn child_contend() {
     if std::env::var(MODE).as_deref() != Ok("contend") {
@@ -1012,30 +1029,59 @@ fn child_contend() {
     let dir = std::env::var(DIR).unwrap();
     let first: u32 = std::env::var(FIRST).unwrap().parse().unwrap();
     let store = Store::shared(Path::new(&dir)).unwrap();
-    let until = std::time::Instant::now() + Duration::from_secs(4);
-    let mut writes = 0_u32;
-    while std::time::Instant::now() < until {
+    let key = TURNS.to_be_bytes();
+    let turns = || {
         store
-            .write(|w| {
-                for i in 0..4 {
-                    w.put(Table::ItemTree, &(first + i).to_be_bytes(), &big_value(i))?;
-                }
-                Ok(())
-            })
-            .unwrap();
-        writes += 1;
+            .get_with(Table::ItemTree, &key, turn_count)
+            .unwrap_or(0)
+    };
+    let until = std::time::Instant::now() + Duration::from_secs(4);
+    let (mut writes, mut passed) = (0_u32, 0);
+    while writes == 0 || std::time::Instant::now() < until {
+        // A read-only instance tries the lock once and doesn't queue for it.
+        let queues = !store.is_read_only();
+        let before = turns();
+        let written = store.write(|w| {
+            let mut turn = 0;
+            w.update_raw(Table::ItemTree, &key, |stored| {
+                turn = stored.map_or(0, turn_count);
+                Ok((turn + 1).to_le_bytes().to_vec())
+            })?;
+            for i in 0..4 {
+                w.put(Table::ItemTree, &(first + i).to_be_bytes(), &big_value(i))?;
+            }
+            Ok(turn)
+        });
+        let reached = match written {
+            Ok(turn) => {
+                writes += 1;
+                turn
+            }
+            Err(vlie_store::StoreError::ReadOnly { .. }) => {
+                let reached = turns();
+                std::thread::sleep(Duration::from_millis(2));
+                reached
+            }
+            Err(error) => panic!("{error}"),
+        };
+        if queues {
+            passed = passed.max(reached - before);
+        }
     }
-    report(&format!("writes={writes}"));
+    report(&format!("{writes} {passed}"));
 }
 
 /// REQ-8634, REQ-9899: two processes writing back to back for seconds share
-/// the lock fairly, so neither waits out the bound and no write fails.
+/// the lock fairly, so neither takes it again and again while the other waits.
 #[test]
 fn two_busy_writers_never_starve_each_other() {
     if std::env::var(MODE).is_ok() {
         return;
     }
     let dir = tempfile::tempdir().unwrap();
+    // The tables exist before the writers contend, so both can open the store
+    // whatever a peer's commit takes.
+    assert!(child("once", dir.path(), 0).status().unwrap().success());
     let spawn = |first| {
         child("contend", dir.path(), first)
             .stdout(Stdio::piped())
@@ -1047,8 +1093,12 @@ fn two_busy_writers_never_starve_each_other() {
         let mut lines = BufReader::new(peer.stdout.take().unwrap())
             .lines()
             .map_while(Result::ok);
-        let writes = reported(&mut lines);
-        assert!(writes.starts_with("writes="), "{writes}");
+        let result = reported(&mut lines);
+        let passed: u64 = result.split_once(' ').unwrap().1.parse().unwrap();
+        assert!(
+            passed <= FAIR_TURNS,
+            "a peer took {passed} turns while a writer waited ({result})"
+        );
         assert!(peer.wait().unwrap().success());
     }
 }

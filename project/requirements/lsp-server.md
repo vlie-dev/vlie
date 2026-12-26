@@ -1161,13 +1161,15 @@ library and JDK types included.
 
 - class: functional
 - status: approved
-- revised: 2026-11-14
+- revised: 2026-12-26
 - verification: behavioural
 - tests: [crates/vlie-service/src/hierarchy.rs,
-  crates/vlie-lsp/tests/it/session.rs]
+  crates/vlie-lsp/tests/it/session.rs,
+  crates/vlie-service/src/implementation.rs,
+  crates/vlie-infer/src/subtypes/tests.rs]
 
 `typeHierarchy/subtypes` MUST list every direct subtype of the item
-declared in the workspace, anonymous classes and Kotlin object
+declared in the workspace, local and anonymous classes and Kotlin object
 expressions included.
 
 ## REQ-9851

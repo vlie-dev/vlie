@@ -17,9 +17,10 @@ use smol_str::{SmolStr, format_smolstr};
 use vlie_common::SyntaxKind;
 use vlie_def::persist::PerFileIndex;
 use vlie_def::{ClassItem, ImportItem, Item, ItemTree, MemberItem, TypeRef};
-use vlie_resolve::ConventionName;
 use vlie_salsa::{Db, SourceFile};
 use vlie_store::Table;
+
+use crate::ConventionName;
 
 /// A name as the edges store and compare it: 32 bits of its hash. Two names
 /// that share a key only link a file to one declaration too many.
@@ -52,7 +53,7 @@ impl NameKey {
     }
 
     /// The key's bits, for a fingerprint.
-    pub(crate) fn bits(self) -> u32 {
+    pub fn bits(self) -> u32 {
         self.0
     }
 }
@@ -163,7 +164,7 @@ pub fn file_links(db: &dyn Db, file: SourceFile) -> Arc<DeclarationLinks> {
 
 /// Every name `file` spells, sorted, from the store while the file's content
 /// is unchanged, and else from its lexer.
-pub(crate) fn spelled_names(db: &dyn Db, file: SourceFile) -> Box<[NameKey]> {
+pub fn spelled_names(db: &dyn Db, file: SourceFile) -> Box<[NameKey]> {
     if let Some(names) = vlie_def::persist::with_archived::<SubtypeEdgesIndex, _>(db, file, |v| {
         v.spelled
             .iter()
@@ -181,7 +182,7 @@ pub(crate) fn spelled_names(db: &dyn Db, file: SourceFile) -> Box<[NameKey]> {
 }
 
 /// The simple name at the end of a binary name's class path.
-pub(crate) fn simple_name(binary: &str) -> &str {
+pub fn simple_name(binary: &str) -> &str {
     let class = binary.rsplit_once('/').map_or(binary, |(_, class)| class);
     class.rsplit_once('$').map_or(class, |(_, name)| name)
 }
@@ -347,13 +348,13 @@ fn conventions(token: &str) -> &'static [ConventionName] {
 /// Whether a language construct can call a function named `name` by
 /// convention, without spelling the name.
 fn is_convention(name: &str) -> bool {
-    ConventionName::from_name(name).is_some() || vlie_resolve::is_component_name(name)
+    ConventionName::from_name(name).is_some() || crate::is_component_name(name)
 }
 
 /// Whether other files resolve against the file at `path` declaring `tree`
 /// without spelling a name it declares: a package or module declaration, or
 /// a package whose types the languages themselves refer to.
-pub(crate) fn is_implicit(tree: &ItemTree, path: &str) -> bool {
+pub fn is_implicit(tree: &ItemTree, path: &str) -> bool {
     matches!(
         path.rsplit(['/', '\\']).next(),
         Some("package-info.java" | "module-info.java")
@@ -388,7 +389,7 @@ fn declaration_links(db: &dyn Db, file: SourceFile) -> DeclarationLinks {
             Item::Class(_) | Item::TypeAlias(_) | Item::Module(_) => {}
             Item::Function(function) => {
                 callables.push(NameKey::of(function.name.as_str()));
-                if vlie_resolve::is_component_name(function.name.as_str()) {
+                if crate::is_component_name(function.name.as_str()) {
                     callables.push(NameKey::component());
                 }
             }
@@ -399,7 +400,7 @@ fn declaration_links(db: &dyn Db, file: SourceFile) -> DeclarationLinks {
     types.extend(facade.kotlin_facade.as_deref().map(NameKey::of));
 
     let mut uses = Vec::new();
-    crate::declarations::for_each_declaration_token(db, file, |kind, text| {
+    crate::for_each_declaration_token(db, file, |kind, text| {
         token_names(kind, text, language, &mut uses);
     });
     uses.sort_unstable();

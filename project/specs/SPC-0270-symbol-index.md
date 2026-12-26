@@ -29,10 +29,10 @@ states:
 
 ## Status
 
-| Field          | Value                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation | Implemented                                                                                                                                                                                                                                                                                                                                                                                                                               |
-| Owning modules | `crates/vlie-service/src/{callables,scope,workspace_symbols,declarations,portable,subtype_edges,dependencies,dependents,word_filter,text_search,symbol,usages}.rs`, `crates/vlie-stubs/src/{library_symbols,library_callables,kotlin_names,symbol_cache,disk_cache,cache_writer}.rs`, `crates/vlie-def/src/{persist,module_units,source_callables}.rs`, `crates/vlie-store/src/lib.rs`, `crates/vlie-lsp/src/{navigation,text_search}.rs` |
+| Field          | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation | Implemented                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| Owning modules | `crates/vlie-service/src/{callables,scope,workspace_symbols,declarations,portable,dependencies,dependents,text_search,symbol,usages}.rs`, `crates/vlie-resolve/src/{subtype_edges,word_filter,declaration_tokens}.rs`, `crates/vlie-stubs/src/{library_symbols,library_callables,kotlin_names,symbol_cache,disk_cache,cache_writer}.rs`, `crates/vlie-def/src/{persist,module_units,source_callables}.rs`, `crates/vlie-store/src/lib.rs`, `crates/vlie-lsp/src/{navigation,text_search}.rs` |
 
 Workspace declaration indexing (per-module FSTs behind
 `workspace/symbol`), per-file persistence in `vlie-store`, declaration
@@ -165,7 +165,7 @@ pub struct Dependents {
 
 pub fn dependent_files(db: &dyn Db, changes: &[ChangedFile]) -> Dependents;
 
-// crates/vlie-service/src/word_filter.rs
+// crates/vlie-resolve/src/word_filter.rs
 #[salsa::tracked(returns(clone))]
 pub fn file_word_filter(db: &dyn Db, file: SourceFile) -> Arc<WordFilter>;
 pub fn may_spell(db: &dyn Db, file: SourceFile, names: &[SmolStr]) -> bool;
@@ -524,7 +524,7 @@ start from.
   spelling of a Windows directory (`SPC-0160`). Sibling worktrees with
   equal declarations have equal fingerprints.
 
-### Subtype edges (`crates/vlie-service/src/subtype_edges.rs`)
+### Subtype edges (`crates/vlie-resolve/src/subtype_edges.rs`)
 
 `SubtypeEdgesIndex` stores one `SubtypeEdges` value per file, computed
 from the file's content alone:
@@ -621,7 +621,7 @@ search also uses an in-process per-file index of owned usage keys and
 ranges, which depends on the workspace declaration fingerprint and the
 file's own text (`SPC-0290`).
 
-### Word filter (`crates/vlie-service/src/word_filter.rs`)
+### Word filter (`crates/vlie-resolve/src/word_filter.rs`)
 
 - **`file_word_filter`**: Checks the in-memory daemon interner slot
   `SourceFile::shared` (`SPC-0140`) and the workspace LMDB store before
@@ -705,9 +705,9 @@ on them and not on what the store last persisted.
   seed declaration:
   - Named workspace subtypes of a type are followed transitively with
     `hierarchy::subtypes`. The search also includes the files of the
-    hierarchy results, including anonymous subtypes. Written supertype
-    names and Kotlin type aliases provide conservative edges when a type
-    is deleted or a hierarchy cannot be resolved.
+    hierarchy results, anonymous and local classes included. Written
+    supertype names and Kotlin type aliases provide conservative edges
+    when a type is deleted or a hierarchy cannot be resolved.
   - A type or type alias whose header changes (appearing, disappearing,
     or changing modifiers, type parameters, or supertypes) adds the
     direct subtypes of each sealed supertype it names on either side of

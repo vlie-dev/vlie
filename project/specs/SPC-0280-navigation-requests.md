@@ -30,10 +30,10 @@ states:
 
 ## Status
 
-| Field          | Value                                                                                                                                                                  |
-| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation | Partially implemented                                                                                                                                                  |
-| Owning modules | `crates/vlie-service/src/{navigation,implementation,hierarchy,moniker,library,structure}.rs`, `crates/vlie-lsp/src/{navigation,hierarchy,library,document,convert}.rs` |
+| Field          | Value                                                                                                                                                                                                                                                      |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation | Partially implemented                                                                                                                                                                                                                                      |
+| Owning modules | `crates/vlie-service/src/{navigation,implementation,hierarchy,moniker,library,structure}.rs`, `crates/vlie-infer/src/subtypes.rs`, `crates/vlie-infer/src/subtypes/workspace.rs`, `crates/vlie-lsp/src/{navigation,hierarchy,library,document,convert}.rs` |
 
 All ten navigation feature families — go to definition, declaration,
 type definition, and implementation, document and workspace symbols,
@@ -65,9 +65,9 @@ the same declaration, implementation and hierarchy services through the
 target grammar (SPC-0220) and CLI location format (SPC-0750). Anonymous
 implementations preserve the construction expression's declaration
 identity even when their displayed location focuses on the supertype. A
-Kotlin companion object declared without a name has its `object` keyword
-as its declared name, and a position target on that keyword or on
-`companion` selects it.
+local class is listed at its name. A Kotlin companion object declared
+without a name has its `object` keyword as its declared name, and a
+position target on that keyword or on `companion` selects it.
 
 ### LSP surface and availability
 
@@ -225,7 +225,7 @@ one symbol and read `symbol_at`, its first:
   archive. The member index belongs to that copy (`REQ-6217`).
 - **Go to implementation (`REQ-8608`)**:
 - For types: returns all workspace subtypes at any depth (BFS over
-  `subtypes`), including anonymous classes and Kotlin object
+  `subtypes`), including local and anonymous classes and Kotlin object
   expressions.
 - For methods: returns all overriding members in workspace subtypes
   (`overriders`), including Kotlin properties overriding Java getters or
@@ -265,40 +265,78 @@ one symbol and read `symbol_at`, its first:
   property. Definition on an `expect` stays on the `expect`.
 - Find references shares the same override relation (`SPC-0290`).
 
+### The subtype index (`vlie_infer::known_subtypes`)
+
+One index answers which types extend or implement a type, for
+implementations, the type hierarchy, the implementations lens and
+diagnostics.
+
+- **`workspace_subtypes(db, tid)`** lists the workspace's direct
+  subtypes: named types, then anonymous and local classes. For a
+  workspace type other than an implicit root,
+  `workspace_spelled_subtypes` joins the per-file subtype edges
+  (`SPC-0270`), which a warm start reads from the store, and selects the
+  files that spell the type's name or a workspace `typealias` of it as a
+  supertype. Only those files' `file_named_edges` are resolved. A class
+  can extend an implicit root without spelling it: `java.lang.Object`,
+  `Enum` and `Record`, `java.lang.annotation.Annotation`, and
+  `kotlin.Any`, `Enum` and `Annotation`, which a workspace that holds a
+  class library's sources declares itself. The named subtypes of an
+  implicit root and of a library type come from
+  `workspace_named_subtypes`, which resolves every file's item tree.
+  Both joins lower no body and are warmed in the background after
+  indexing (`warm_subtypes`).
+- **Classes in bodies** come from every function, constructor, property
+  value, accessor, class initialization, Java field initializer and
+  annotation element value, at any depth. Only the files whose
+  `WordFilter` may hold the type's name or a workspace `typealias` of it
+  are lowered, so a local class that extends an implicit root without
+  naming it, in a file that never spells that name, is not listed.
+- **`known_subtypes(db, tid)`** returns `KnownSubtypes`: the `workspace`
+  list above, a `classpath` list and a `closed` flag. All entries are
+  direct subtypes, so a caller walks the hierarchy itself, and the walk
+  is complete only if every type it visits is closed.
+- **`classpath`** holds the library classes, among those the workspace's
+  declarations load, that name `tid` as a direct supertype: the types
+  that single-type imports name and that declared types extend or
+  implement, with every supertype of each. A sealed library class also
+  lists the classes it permits. Method bodies add none.
+- **`closed`** is true when no other direct subtype can exist: for an
+  anonymous class; a final, record or object declaration; a Kotlin
+  source class without `open`, `abstract` or `sealed`; a source enum,
+  whose constant bodies are listed; a sealed type, a library one only
+  with its `PermittedSubclasses`; and a private source class. It is
+  false for local classes, annotation interfaces, interfaces that aren't
+  sealed, and every other type.
+- **Invalidation**: the item-tree edges and the body search are separate
+  tracked queries, so a body edit that leaves a file's classes and
+  supertypes unchanged does not run `known_subtypes` again. A diagnostic
+  reads `known_subtypes` only from a check that `check_enabled` let
+  through, so a run with no such check enabled builds no index for it.
+
 ### Call and type hierarchy (`vlie_service::hierarchy`, `vlie_lsp::hierarchy`)
 
 - **Payload handling**: `TypeHierarchyItem.data` and
   `CallHierarchyItem.data` carry `ResolveData` containing
   `ResolveItem::Symbol { symbol: SymbolId }` for named workspace and
   library declarations, allowing follow-up requests to resolve the
-  symbol on any snapshot. Anonymous classes carry
+  symbol on any snapshot. Local and anonymous classes carry
   `ResolveItem::Anonymous { offset }`, valid only while
   `ResolveData::is_current` matches the file's content hash.
-- **`textDocument/prepareTypeHierarchy`**: Uses `type_at` (named type or
-  enclosing `Expr::NewAnonymous`) on workspace files and
-  `library_symbol_at` on library documents.
+- **`textDocument/prepareTypeHierarchy`**: Uses `type_at` (a named type,
+  a local class at its name, or an enclosing `Expr::NewAnonymous`) on
+  workspace files and `library_symbol_at` on library documents.
 - **`typeHierarchy/supertypes` (`REQ-9849`)**: Returns direct supertypes
   from `vlie_infer::direct_supertypes(db, ClassViewKey::POOL, tid)`,
   superclass first, including library and JDK types.
-- **`typeHierarchy/subtypes` (`REQ-9850`)**: Combines named subtypes
-  with per-type tracked `anonymous_subtypes`. For a workspace type other
-  than an implicit root, `workspace_spelled_subtypes` joins the per-file
-  subtype edges (`SPC-0270`), which a warm start reads from the store,
-  and selects the files that spell the type's name or a workspace
-  `typealias` of it as a supertype. Only those files' `file_named_edges`
-  are resolved. A class can extend an implicit root without spelling it:
-  `java.lang.Object`, `Enum` and `Record`,
-  `java.lang.annotation.Annotation`, and `kotlin.Any`, `Enum` and
-  `Annotation`, which a workspace that holds a class library's sources
-  declares itself. The named subtypes of an implicit root and of a
-  library type come from `workspace_named_subtypes`, which resolves
-  every file's item tree. Both joins lower no body and are warmed in the
-  background after indexing. Anonymous subtypes come from every body
-  `file_bodies` lists, which includes a Kotlin class's property
-  initializers and `init` blocks, a top-level property's initializer,
-  and the default values and property accessors of any declaration. Only
-  the files whose `WordFilter` matches the type's name or a workspace
-  `typealias` of it are lowered.
+- **`typeHierarchy/subtypes` (`REQ-9850`)**: Lists
+  `vlie_infer::workspace_subtypes`, described under "The subtype index".
+- **Classes declared in bodies**: A local or anonymous class has no
+  symbol, so its item carries `ResolveItem::Anonymous { offset }`, the
+  start of its selection: a local class's name, or the type an anonymous
+  class extends. `body_class_at` finds the class there again. Both kinds
+  are implementations of their supertypes, and their methods and
+  properties override as a named class's do.
 - **`textDocument/prepareCallHierarchy`**: Uses `callables_at`
   (`symbols_at` filtered to
   `DefKind::Function | DefKind::Constructor | DefKind::Property`) on

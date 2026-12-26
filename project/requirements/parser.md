@@ -351,7 +351,7 @@ Two independent parses of the same source text MUST produce equal
 - revised: 2026-12-24
 - verification: behavioural
 - tests: [crates/vlie-service/src/declarations.rs,
-  crates/vlie-service/src/subtype_edges.rs, crates/vlie-lsp/src/idle.rs,
+  crates/vlie-resolve/src/subtype_edges.rs, crates/vlie-lsp/src/idle.rs,
   crates/vlie-parser/src/parser/kotlin/stubs.rs]
 
 Background indexing MUST NOT trigger a full parse; it reads `diet_cst`

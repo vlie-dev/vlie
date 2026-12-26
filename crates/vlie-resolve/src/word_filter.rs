@@ -18,7 +18,7 @@ use vlie_def::persist::PerFileIndex;
 use vlie_salsa::{Db, SourceFile};
 use vlie_store::Table;
 
-use crate::spelling::operator_functions;
+use crate::operator_functions;
 
 impl ArchivedWordFilter {
     fn may_contain(&self, word: &str) -> bool {
@@ -59,10 +59,11 @@ fn shared_word_filter(db: &dyn Db, file: SourceFile) -> Option<Arc<WordFilter>> 
 /// which calls `component1`, `component2` and so on. No file spells it.
 const DESTRUCTURES: &str = "component#";
 
-/// The word that stands for `name` in a filter. A file that spells a
-/// `componentN` holds [`DESTRUCTURES`] too, so one probe covers both.
-pub(crate) fn filter_word(name: &str) -> &str {
-    if vlie_resolve::is_component_name(name) {
+/// The word that stands for `name` in a filter. Every `componentN` has the
+/// same one, which no file spells. A file that spells a `componentN` or may
+/// destructure a value holds it, so one probe covers both.
+pub fn filter_word(name: &str) -> &str {
+    if crate::is_component_name(name) {
         DESTRUCTURES
     } else {
         name
@@ -71,7 +72,7 @@ pub(crate) fn filter_word(name: &str) -> &str {
 
 /// The names of the functions that the Kotlin token `text` of `kind`, after
 /// the significant token `previous`, can call without spelling them.
-pub(crate) fn called_words(
+pub fn called_words(
     previous: SyntaxKind,
     kind: SyntaxKind,
     text: &str,
@@ -196,7 +197,7 @@ pub fn file_word_filter(db: &dyn Db, file: SourceFile) -> Arc<WordFilter> {
 /// Every name `content` spells in `language`, repeats included, without its
 /// backticks, the functions each Kotlin operator or construct can call by
 /// convention, and no name for a language Vlie doesn't analyze.
-pub(crate) fn words(content: &str, language: vlie_salsa::Language) -> Vec<&str> {
+pub fn words(content: &str, language: vlie_salsa::Language) -> Vec<&str> {
     let mut words = Vec::new();
     let mut previous = SyntaxKind::WHITESPACE;
     for_each_token(content, language, |kind, text| {
@@ -220,7 +221,7 @@ pub(crate) fn words(content: &str, language: vlie_salsa::Language) -> Vec<&str> 
 
 /// Visit the kind and text of each token of `content` in `language`, and of
 /// none for a language Vlie doesn't analyze.
-pub(crate) fn for_each_token<'c>(
+pub fn for_each_token<'c>(
     content: &'c str,
     language: vlie_salsa::Language,
     mut visit: impl FnMut(SyntaxKind, &'c str),
@@ -245,7 +246,7 @@ pub(crate) fn for_each_token<'c>(
 
 /// The name a token spells: an identifier's or a keyword's own text without
 /// backticks, and the one a short Kotlin string-template entry reads.
-pub(crate) fn spelled_name(kind: SyntaxKind, text: &str) -> Option<&str> {
+pub fn spelled_name(kind: SyntaxKind, text: &str) -> Option<&str> {
     if kind == SyntaxKind::STRING_REF {
         return Some(vlie_parser::lexer::kotlin_literal::kotlin_string_ref_name(
             text,

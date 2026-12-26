@@ -322,3 +322,35 @@ fn anonymous_class_targets_round_trip_at_the_opening_keyword() {
         assert!(crate::navigation::declaration_for_target(db, &nav) == Some(declaration));
     }
 }
+
+#[test]
+fn local_class_targets_round_trip_at_the_name() {
+    let mut db = TestDb::new();
+    db.add_file_at(
+        "p/Base.java",
+        "package p; class Base {} class Use { void f() { class Local extends Base {} } }",
+        Language::Java,
+    );
+    db.add_file_at(
+        "p/Use.kt",
+        "package p\nfun make() { class Local : Base() }",
+        Language::Kotlin,
+    );
+    db.seal_workspace();
+    let db = db.db();
+    let DefKind::Type(base) = resolve_target(db, "p.Base").unwrap() else {
+        panic!("a class");
+    };
+    let subtypes = crate::hierarchy::subtypes(db, base);
+    assert_eq!(subtypes.len(), 2);
+    for subtype in subtypes {
+        let declaration = DefKind::Type(subtype);
+        let target = canonical_target(db, declaration).unwrap();
+        assert!(
+            resolve_target(db, &target).unwrap() == declaration,
+            "{target}"
+        );
+        let nav = def_target(db, &declaration).unwrap();
+        assert!(crate::navigation::declaration_for_target(db, &nav) == Some(declaration));
+    }
+}

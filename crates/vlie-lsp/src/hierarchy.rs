@@ -35,8 +35,8 @@ use crate::server::ServerState;
 use crate::structure::symbol_kind;
 
 /// The payload an item carries so a later request finds its symbol again
-/// (ADR-0456): its `SymbolId`, or an anonymous class's selection in the
-/// text of its document `uri`.
+/// (ADR-0456): its `SymbolId`, or a local or anonymous class's selection in
+/// the text of its document `uri`.
 fn item_data(db: &VlieDatabase, item: &HierarchyItem, uri: &Uri) -> Option<Value> {
     let (text, focus) = match &item.target {
         Destination::Workspace(target) => (
@@ -408,12 +408,12 @@ fn type_neighbours<R: gen_lsp_types::Request>(
             },
         ));
     }
-    // An anonymous class, found again at the `new` expression its item
-    // selects, while its document's text is the one the item was made on.
+    // A local or anonymous class, found again at what its item selects, while
+    // its document's text is the one the item was made on.
     let data = ResolveData::from_value(item.data.as_ref());
     let uri = item.uri;
     let answered = on_document::<R, _, _>(state, &uri, Ok(None), move |db, document, _| {
-        // An anonymous class is declared in a workspace body only.
+        // Such a class is declared in a workspace body only.
         let (Some(data), Some(file)) = (data.as_ref(), document.workspace()) else {
             return Ok(None);
         };
@@ -423,7 +423,7 @@ fn type_neighbours<R: gen_lsp_types::Request>(
         if !data.is_current(file.content(db)) {
             return Ok(None);
         }
-        match vlie_service::anonymous_at(db, file, (*offset).into()) {
+        match vlie_service::body_class_at(db, file, (*offset).into()) {
             Some(tid) => neighbours(db, tid),
             None => Ok(None),
         }

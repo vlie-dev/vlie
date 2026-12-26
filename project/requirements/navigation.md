@@ -12,7 +12,7 @@ revised: 2026-12-24
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-service/src/word_filter.rs,
+- tests: [crates/vlie-resolve/src/word_filter.rs,
   crates/vlie-script/tests/it/answers.rs]
 
 The word index MUST NOT omit a file that contains a reference to the
@@ -590,7 +590,7 @@ name resolution for the open file is available.
 - revised: 2026-12-19
 - verification: evaluation
 - tests: [crates/vlie-service/src/references.rs,
-  crates/vlie-service/src/word_filter.rs]
+  crates/vlie-resolve/src/word_filter.rs]
 
 Find-references SHOULD narrow the files it resolves to those whose
 identifiers contain the target name before running semantic resolution

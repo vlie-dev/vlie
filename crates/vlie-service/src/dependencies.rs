@@ -34,7 +34,7 @@ use xxhash_rust::xxh3::Xxh3;
 use self::graph::{Condensation, Unordered};
 use crate::declarations::{environment_fingerprint, hash_compiled_declarations};
 use crate::references::file_references;
-use crate::subtype_edges::{
+use vlie_resolve::subtype_edges::{
     DeclarationLinks, NameKey, Subtype, file_links, file_type_edges, spelled_names,
 };
 
