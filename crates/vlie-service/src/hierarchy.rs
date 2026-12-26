@@ -21,6 +21,7 @@ use crate::structure::SymbolKind;
 
 mod subtype_search;
 
+pub(crate) use subtype_search::file_named_types;
 pub use subtype_search::{subtypes, warm_subtypes};
 
 /// The declaration of the name at `offset`: the `expect` declaration for a

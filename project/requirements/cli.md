@@ -416,8 +416,9 @@ without an extra round trip to discover available fixes.
 - revised: 2026-12-26
 - verification: behavioural
 - tests: [crates/vlie-workspace/src/git_scope/tests.rs,
-  crates/vlie-service/src/declarations/each.rs,
-  crates/vlie-service/src/dependents.rs]
+  crates/vlie-service/src/declarations/each/tests.rs,
+  crates/vlie-service/src/dependents.rs,
+  crates/vlie-service/src/dependents/tests/widening.rs]
 - imposed: the owner's instruction of 2026-12-06
 
 When `vlie check` is invoked with no path arguments and no scope option,
@@ -431,6 +432,12 @@ files misses errors introduced by the edit. Explicit whole-workspace
 analysis remains available via `--all` or path arguments, whereas
 `--changed-since` continues to scope analysis strictly to the changed
 files without dependent expansion.
+
+Dependent expansion MUST reach transitive workspace subtypes, lambda
+callers of methods and constructors taking changed functional
+interfaces, and users of Kotlin declarations whose inferred types can
+change. These routes MUST compose transitively and terminate even on
+cyclic declarations.
 
 ## REQ-0735
 
