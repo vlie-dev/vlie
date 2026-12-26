@@ -4993,6 +4993,7 @@ dependencies = [
  "fst",
  "mimalloc",
  "parking_lot 0.13.0",
+ "pulldown-cmark",
  "regex",
  "regex-syntax",
  "rkyv",

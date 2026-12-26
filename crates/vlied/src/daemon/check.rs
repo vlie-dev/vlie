@@ -47,15 +47,12 @@ pub(super) fn start(
         Some(Commands::Bench {
             scenario: vlie::cli::BenchScenario::Query { project_dir, .. },
         }) => (project_dir, false),
-        Some(
-            Commands::Def(query)
-            | Commands::TypeDef(query)
-            | Commands::Impls(query)
-            | Commands::Refs(query)
-            | Commands::Hierarchy { query, .. },
-        ) => (query.workspace.root, !query.workspace.no_sync),
-        // A `--stdin` check, like `fmt --stdin`, reads its input in a worker.
-        _ => return Ok(None),
+        command => match command.as_ref().and_then(Commands::query_workspace) {
+            Some(workspace) => (workspace.root.clone(), !workspace.no_sync),
+            // A `--stdin` check, like `fmt --stdin`, reads its input in a
+            // worker.
+            None => return Ok(None),
+        },
     };
     let directory = PathBuf::from(&call.directory);
     let Ok(root) = CanonicalRoot::new(&directory.join(project_dir)) else {

@@ -300,6 +300,14 @@ pub enum Commands {
         #[arg(long = "out")]
         outgoing: bool,
     },
+    /// Search symbols.
+    Symbols(SymbolsArgs),
+    /// Outline a file.
+    Outline(OutlineArgs),
+    /// Show hover text.
+    Hover(TargetArgs),
+    /// Show a type.
+    TypeAt(TargetArgs),
     /// Format Java/Kotlin.
     Fmt {
         /// Files, directories, or glob patterns to format (default: current directory).
@@ -469,6 +477,94 @@ pub struct NavigationArgs {
     pub limit: Option<usize>,
     #[command(flatten)]
     pub workspace: ScriptWorkspace,
+}
+
+/// Arguments of a command that asks about one declaration or position.
+#[derive(clap::Args)]
+pub struct TargetArgs {
+    /// Declaration target: position, qualified name, file/name or simple name.
+    pub target: String,
+    #[command(flatten)]
+    pub workspace: ScriptWorkspace,
+}
+
+/// Arguments of `symbols`.
+#[derive(clap::Args)]
+pub struct SymbolsArgs {
+    /// Name to search for, matched as an editor's symbol search matches it.
+    pub query: String,
+    /// What to search.
+    #[arg(long, value_enum, default_value = "workspace")]
+    pub scope: SymbolScope,
+    /// Directory of `--scope source-root`, relative to the workspace.
+    #[arg(long, value_name = "DIR", required_if_eq("scope", "source-root"))]
+    pub source_root: Option<PathBuf>,
+    /// List only declarations of this kind.
+    #[arg(long, value_enum)]
+    pub kind: Option<KindFilter>,
+    /// Maximum results (default 50, 0 for all).
+    #[arg(long)]
+    pub limit: Option<usize>,
+    #[command(flatten)]
+    pub workspace: ScriptWorkspace,
+}
+
+/// Arguments of `outline`.
+#[derive(clap::Args)]
+pub struct OutlineArgs {
+    /// Source file, relative to the workspace or absolute.
+    pub path: PathBuf,
+    /// Maximum results (default 50, 0 for all).
+    #[arg(long)]
+    pub limit: Option<usize>,
+    #[command(flatten)]
+    pub workspace: ScriptWorkspace,
+}
+
+/// What `symbols` searches.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, clap::ValueEnum)]
+pub enum SymbolScope {
+    /// The workspace's own files.
+    Workspace,
+    /// The workspace and the classpath's dependencies.
+    Deps,
+    /// The workspace's files under `--source-root`.
+    SourceRoot,
+}
+
+/// A kind of declaration `symbols` can list.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, clap::ValueEnum)]
+pub enum KindFilter {
+    Class,
+    Interface,
+    Enum,
+    Record,
+    Annotation,
+    Object,
+    Method,
+    Field,
+    Property,
+    EnumConstant,
+    Function,
+    TypeAlias,
+    Module,
+}
+
+impl Commands {
+    /// The workspace flags of a command that queries symbols or types.
+    pub fn query_workspace(&self) -> Option<&ScriptWorkspace> {
+        Some(match self {
+            Commands::Def(query)
+            | Commands::TypeDef(query)
+            | Commands::Impls(query)
+            | Commands::Refs(query)
+            | Commands::Hierarchy { query, .. } => &query.workspace,
+            Commands::Symbols(query) => &query.workspace,
+            Commands::Outline(query) => &query.workspace,
+            Commands::Hover(query) | Commands::TypeAt(query) => &query.workspace,
+            _ => return None,
+        })
+    }
 }
 
 /// The semantic navigation service to invoke.

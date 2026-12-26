@@ -5,6 +5,8 @@
 
 mod library;
 
+pub use library::{indexed_declarations, top_level_class};
+
 #[cfg(test)]
 mod tests;
 
@@ -404,7 +406,7 @@ fn source_matches<'db>(
         {
             continue;
         }
-        let Some(decl) = symbol_at(db, file, symbol.selection_range.start()) else {
+        let Some(decl) = declaration_at_position(db, file, symbol.selection_range.start()) else {
             continue;
         };
         if matches_name(db, decl, query, simple) {
@@ -443,6 +445,49 @@ fn normalize_query(input: &str) -> String {
     )
 }
 
+/// The workspace file at the logical path `path`.
+pub fn source_file(db: &dyn Db, path: &str) -> Option<SourceFile> {
+    files(db).find(|file| file.path(db) == path)
+}
+
+/// The path, line and column of a `path:line:column` target, or `None` for
+/// any other form.
+fn split_position<'db>(input: &str) -> Result<Option<(&str, usize, usize)>, TargetError<'db>> {
+    if input.contains("::") {
+        return Ok(None);
+    }
+    let Some((rest, column)) = input.rsplit_once(':') else {
+        return Ok(None);
+    };
+    let (path, line) = rest.rsplit_once(':').ok_or(TargetError::Invalid)?;
+    let line = line.parse().map_err(|_| TargetError::Invalid)?;
+    let column = column.parse().map_err(|_| TargetError::Invalid)?;
+    if path.is_empty() || line == 0 || column == 0 {
+        return Err(TargetError::Invalid);
+    }
+    Ok(Some((path, line, column)))
+}
+
+/// The file and offset a `path:line:column` target points at, for a query
+/// about what is written there, which need not name a declaration. `None`
+/// for a target of another form.
+///
+/// # Errors
+///
+/// Returns `Invalid` for a malformed position, and `NotFound` when no
+/// workspace file has that line and column.
+pub fn resolve_position<'db>(
+    db: &'db dyn Db,
+    target: &str,
+) -> Result<Option<(SourceFile, TextSize)>, TargetError<'db>> {
+    let Some((path, line, column)) = split_position(target.trim())? else {
+        return Ok(None);
+    };
+    let file = source_file(db, path).ok_or(TargetError::NotFound)?;
+    let offset = position_offset(file.content(db), line, column).ok_or(TargetError::NotFound)?;
+    Ok(Some((file, offset)))
+}
+
 /// Split a file-qualified target into its path and the unchanged suffix.
 pub fn target_path(input: &str) -> Option<(&str, &str)> {
     let input = input.trim();
@@ -456,7 +501,8 @@ pub fn target_path(input: &str) -> Option<(&str, &str)> {
     (!path.is_empty()).then_some((path, &input[path.len()..]))
 }
 
-fn declaration_at_position<'db>(
+/// The declaration the name at `offset` declares or names.
+pub fn declaration_at_position<'db>(
     db: &'db dyn Db,
     file: SourceFile,
     offset: TextSize,
@@ -465,6 +511,9 @@ fn declaration_at_position<'db>(
     // the expression. Only its opening keyword selects the anonymous type.
     if let Some(symbol) = symbol_at(db, file, offset) {
         return Some(symbol);
+    }
+    if let Some(ty) = crate::navigation::unnamed_companion_at(db, file, offset) {
+        return Some(DefKind::Type(ty));
     }
     if let Some(ty) = crate::hierarchy::anonymous_at(db, file, offset)
         && let Some(nav) = crate::hierarchy::anonymous_target(db, ty)
@@ -488,13 +537,7 @@ fn matching<'db>(db: &'db dyn Db, input: &str) -> Result<Vec<Resolved<'db>>, Tar
         for file in files(db).filter(|file| file.path(db) == path) {
             source_matches(db, file, name, true, &mut out);
         }
-    } else if let Some((rest, column)) = input.rsplit_once(':') {
-        let (path, line) = rest.rsplit_once(':').ok_or(TargetError::Invalid)?;
-        let line = line.parse().map_err(|_| TargetError::Invalid)?;
-        let column = column.parse().map_err(|_| TargetError::Invalid)?;
-        if path.is_empty() || line == 0 || column == 0 {
-            return Err(TargetError::Invalid);
-        }
+    } else if let Some((path, line, column)) = split_position(input)? {
         for file in files(db).filter(|file| file.path(db) == path) {
             if let Some(offset) = position_offset(file.content(db), line, column)
                 && let Some(decl) = declaration_at_position(db, file, offset)

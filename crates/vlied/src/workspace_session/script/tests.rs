@@ -259,18 +259,21 @@ fn navigation_disk_snapshot_does_not_retain_a_second_workspace() {
     session.set_editor(Some(Arc::clone(&editor.endpoint)));
     let override_config = root.join("override.toml");
     std::fs::write(&override_config, "[analysis]\njobs = 1\n").unwrap();
+    let request = crate::navigation::Request {
+        query: crate::navigation::Query::Navigate {
+            operation: vlie::cli::NavigationOperation::Definition,
+            target: "A.java::Saved".to_owned(),
+        },
+        limit: None,
+    };
     for config in [None, Some(override_config.as_path())] {
         let answer = session
-            .navigate(
-                &root,
-                config,
-                vlie::cli::NavigationOperation::Definition,
-                "A.java::Saved",
-                &mut |_| {},
-            )
+            .inspect(&root, config, &request, &mut |_| {})
             .unwrap();
         assert_eq!(answer.code, 0);
-        assert_eq!(answer.locations[0].target, "Saved");
+        assert!(
+            matches!(&answer.rows[..], [crate::navigation::Row::Location(found)] if found.target == "Saved")
+        );
         assert_eq!(answer.disk_sources, [PathBuf::from("A.java")]);
         assert!(!session.is_loaded());
     }

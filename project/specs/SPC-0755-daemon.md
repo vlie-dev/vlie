@@ -35,7 +35,7 @@ states:
 
 | Field         | Value                                                                                                                                                                                                                                                                                                             |
 | ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| State         | Implemented for `check`, `def`, `type-def`, `impls`, `refs`, `hierarchy`, `run`, `eval`, `fmt`, `sync`, `trust`, `mcp`, and `lsp`, with explicit lifecycle and inspection commands                                                                                                                                |
+| State         | Implemented for `check`, `def`, `type-def`, `impls`, `refs`, `hierarchy`, `symbols`, `outline`, `hover`, `type-at`, `run`, `eval`, `fmt`, `sync`, `trust`, `mcp`, and `lsp`, with explicit lifecycle and inspection commands                                                                                      |
 | Owning crates | `vlie-ipc` (transport), the root `vlie` package (`src/client.rs`, `src/client/`, `src/daemon.rs`, `src/handoff.rs`), `vlied` (`crates/vlied/src/daemon.rs`, `crates/vlied/src/daemon/`), `vlie-lsp` (`serve_scoped`, `logging.rs`), `vlie-config` (the user configuration), and `vlie-project` (`user_config.rs`) |
 
 ## Scope
@@ -66,14 +66,15 @@ and local per-user daemons use `TenantId::LOCAL`.
 
 ## Which commands use the daemon
 
-`vlie check`, `def`, `type-def`, `impls`, `refs`, `hierarchy`, `run`,
-`eval`, `fmt`, `sync`, `trust`, `lsp`, and the hidden `bench query` and
-`mcp` go through the daemon. Help, `version`, `lsp --settings-schema`,
-`init`, `doctor`, `bench workspace`, and usage errors neither use nor
-start one. An unconfined `vlie_eval` call of `mcp` reads the workspace
-the daemon holds for its root, an attached editor's unsaved buffers
-included (`SPC-0750`). Navigation commands read saved files through the
-root session, taking a disk snapshot of an attached editor workspace and
+`vlie check`, `def`, `type-def`, `impls`, `refs`, `hierarchy`,
+`symbols`, `outline`, `hover`, `type-at`, `run`, `eval`, `fmt`, `sync`,
+`trust`, `lsp`, and the hidden `bench query` and `mcp` go through the
+daemon. Help, `version`, `lsp --settings-schema`, `init`, `doctor`,
+`bench workspace`, and usage errors neither use nor start one. An
+unconfined `vlie_eval` call of `mcp` reads the workspace the daemon
+holds for its root, an attached editor's unsaved buffers included
+(`SPC-0750`). Navigation commands read saved files through the root
+session, taking a disk snapshot of an attached editor workspace and
 identifying divergent editor buffers on stderr.
 
 A caller opts out of automatic forwarding in any of these ways, and the
@@ -509,14 +510,15 @@ that isn't keeps its platform's bytes or code units.
 
 `DaemonHost` owns the session map, the content-addressed interner, and
 the root-removal watcher (`RootWatcher`). A finite `check`,
-`bench query`, `def`, `type-def`, `impls`, `refs` or `hierarchy` whose
-launch matches the daemon takes a session for its canonical root. When a
-trusted workspace has no current `.vlie/project.json` or its build files
-are stale, `vlied` first tries in-process build-fingerprint template
-reuse (`vlie_project::sync::try_reuse_template`); a template hit
-materializes `.vlie/project.json` without running Maven or Gradle and
-proceeds in-process, while a miss delegates to a worker sync process for
-that worktree alone (`REQ-6223`).
+`bench query`, `def`, `type-def`, `impls`, `refs`, `hierarchy`,
+`symbols`, `outline`, `hover` or `type-at` whose launch matches the
+daemon takes a session for its canonical root. When a trusted workspace
+has no current `.vlie/project.json` or its build files are stale,
+`vlied` first tries in-process build-fingerprint template reuse
+(`vlie_project::sync::try_reuse_template`); a template hit materializes
+`.vlie/project.json` without running Maven or Gradle and proceeds
+in-process, while a miss delegates to a worker sync process for that
+worktree alone (`REQ-6223`).
 
 When a worktree loads into a `(TenantId, RepoGroupId)` partition that
 already has a warm sibling, it attaches via

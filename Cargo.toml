@@ -6,6 +6,7 @@ default-members = [".", "crates/vlied"]
 resolver = "2"
 
 [workspace.dependencies]
+pulldown-cmark = { version = "0.13", default-features = false }
 # Locks a panic or a Salsa cancellation unwind can't poison; `clippy.toml`
 # bans the `std::sync` ones.
 parking_lot = "0.13"
@@ -195,7 +196,7 @@ heed = { version = "0.23.1", default-features = false }
 # The workspace benchmark test names the store format directory.
 vlie-store = { path = "crates/vlie-store" }
 parking_lot = { workspace = true }
-pulldown-cmark = { version = "0.13", default-features = false }
+pulldown-cmark = { workspace = true }
 # The IPC protocol test reads the message types out of the sources.
 quote = "1"
 shlex = "2"

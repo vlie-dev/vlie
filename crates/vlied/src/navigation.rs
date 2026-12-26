@@ -1,16 +1,101 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Location queries over a loaded workspace.
+//! Symbol, location and type queries over a loaded workspace.
 
+use std::collections::BTreeSet;
+use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
-use vlie::cli::NavigationOperation;
+use vlie::cli::{KindFilter, NavigationOperation, SymbolScope};
 use vlie_salsa::Db;
 use vlie_service::navigation::{Destination, declaration_for_target, destination, symbol_at};
 use vlie_service::target::{TargetError, canonical_target, resolve_target, target_path};
 use vlie_service::{DefKind, hierarchy, implementation, library, references};
+
+mod inspection;
+
+pub use inspection::Declaration;
+
+/// What to ask the workspace.
+pub enum Query {
+    /// Locations related to a declaration.
+    Navigate {
+        /// The relation to follow.
+        operation: NavigationOperation,
+        /// The declaration target.
+        target: String,
+    },
+    /// Declarations whose names match.
+    Symbols {
+        /// The name to search for.
+        query: String,
+        /// What to search.
+        scope: SymbolScope,
+        /// The directory of the source-root scope.
+        source_root: Option<PathBuf>,
+        /// The only kind to list.
+        kind: Option<KindFilter>,
+    },
+    /// The declarations of one file.
+    Outline {
+        /// The file, relative to the workspace or absolute.
+        path: PathBuf,
+    },
+    /// The hover content of a declaration or a position.
+    Hover {
+        /// The declaration target.
+        target: String,
+    },
+    /// The type at a position or of a declaration.
+    TypeAt {
+        /// The declaration target.
+        target: String,
+    },
+}
+
+/// A query and the most results it may answer with.
+pub struct Request {
+    /// What to ask.
+    pub query: Query,
+    /// The result limit, or `None` for every result. Candidates of an
+    /// ambiguous target are never cut.
+    pub limit: Option<NonZeroUsize>,
+}
+
+/// One result of a query.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+#[serde(untagged)]
+pub enum Row {
+    /// A location.
+    Location(Location),
+    /// A declaration of a symbol search or an outline.
+    Declaration(Declaration),
+    /// Hover content.
+    Hover {
+        /// The content as CommonMark.
+        markdown: String,
+        /// The content without Markdown syntax.
+        #[serde(skip)]
+        text: String,
+    },
+    /// A type.
+    Type {
+        /// The type as source writes it.
+        #[serde(rename = "type")]
+        ty: String,
+    },
+}
+
+/// The results a limit left out.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Omitted {
+    /// How many results.
+    pub results: usize,
+    /// How many files or library classes they are in.
+    pub files: usize,
+}
 
 /// A location and a target that resolves to its declaration.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
@@ -25,10 +110,13 @@ pub struct Location {
     pub target: String,
 }
 
-/// The owned result of a navigation query.
+/// The owned result of a query.
+#[derive(Default)]
 pub struct Answer {
-    /// Locations in deterministic order.
-    pub locations: Vec<Location>,
+    /// Results in deterministic order.
+    pub rows: Vec<Row>,
+    /// What the limit left out.
+    pub omitted: Omitted,
     /// Optional target resolution failure.
     pub error: Option<String>,
     /// The command's exit code.
@@ -38,16 +126,15 @@ pub struct Answer {
 }
 
 impl crate::WorkspaceSession {
-    /// Answer a semantic navigation query on the current saved workspace.
+    /// Answer a query on the current saved workspace.
     ///
     /// # Errors
     /// Returns configuration or editor snapshot errors.
-    pub fn navigate(
+    pub fn inspect(
         &mut self,
         root: &Path,
         config: Option<&Path>,
-        operation: NavigationOperation,
-        target: &str,
+        request: &Request,
         warning: &mut dyn FnMut(&str),
     ) -> Result<Answer, crate::QueryError> {
         use crate::QueryError;
@@ -82,8 +169,7 @@ impl crate::WorkspaceSession {
                         warning(message);
                     }
                     snapshot.0.db.set_call(Some(stop.clone()));
-                    let mut answer =
-                        stop.scoped(|| answer(&snapshot.0.db, &root, operation, target));
+                    let mut answer = stop.scoped(|| answer(&snapshot.0.db, &root, request));
                     answer.disk_sources = snapshot
                         .0
                         .unsaved
@@ -110,92 +196,180 @@ impl crate::WorkspaceSession {
                     // editor continues to own the retained workspace.
                     let mut temporary = crate::WorkspaceSession::default();
                     temporary.set_cancellation(Some(stop));
-                    let mut answer =
-                        temporary.navigate_disk(&root, config, operation, target, warning)?;
+                    let mut answer = temporary.inspect_disk(&root, config, request, warning)?;
                     answer.disk_sources = disk_sources;
                     return Ok(answer);
                 }
                 result => return result,
             }
         }
-        Ok(self.navigate_disk(root, config, operation, target, warning)?)
+        Ok(self.inspect_disk(root, config, request, warning)?)
     }
 
-    fn navigate_disk(
+    fn inspect_disk(
         &mut self,
         root: &Path,
         config: Option<&Path>,
-        operation: NavigationOperation,
-        target: &str,
+        request: &Request,
         warning: &mut dyn FnMut(&str),
     ) -> Result<Answer, vlie_project::ConfigError> {
         let prepared = self.prepare(root, config, None, None, crate::Sources::Project, warning)?;
         Ok(answer(
             &prepared.loaded.db,
             &prepared.loaded.project_root,
-            operation,
-            target,
+            request,
         ))
     }
 }
 
-fn answer(db: &dyn Db, root: &Path, operation: NavigationOperation, target: &str) -> Answer {
+fn answer(db: &dyn Db, root: &Path, request: &Request) -> Answer {
     let logical_root = vlie_common::logical_path(root);
-    let absolute = map_target_path(target, |path| {
-        if path
-            .strip_prefix(logical_root.trim_end_matches('/'))
-            .is_some_and(|rest| rest.starts_with('/'))
-        {
-            path.to_owned()
-        } else if Path::new(path).is_absolute() {
-            vlie_common::logical_path(&vlie_vfs::Vfs::canonical_path(Path::new(path))).to_string()
-        } else {
-            format!(
-                "{}/{}",
-                logical_root.trim_end_matches('/'),
-                vlie_common::logical_path(Path::new(path))
-            )
-        }
-    });
-    let resolved = resolve_target(db, target).or_else(|error| {
-        if matches!(error, TargetError::NotFound) && absolute != target {
-            resolve_target(db, &absolute)
-        } else {
-            Err(error)
-        }
-    });
-    let (mut locations, error, code) = match resolved {
-        Ok(symbol) => (navigate(db, operation, symbol), None, 0),
-        Err(TargetError::Ambiguous(candidates)) => (
-            candidates
-                .into_iter()
-                .filter_map(|candidate| located_symbol(db, candidate.declaration, candidate.target))
-                .collect(),
-            Some("ambiguous declaration target".to_owned()),
-            2,
-        ),
-        Err(error) => {
-            let code = if matches!(error, TargetError::NotFound) {
-                3
-            } else {
-                2
-            };
-            (Vec::new(), Some(error.to_string()), code)
-        }
+    let workspace = Workspace {
+        db,
+        directory: root,
+        root: &logical_root,
     };
-    for location in &mut locations {
-        location.path = shown_path(&location.path, &logical_root).to_owned();
-        location.target = map_target_path(&location.target, |path| {
-            shown_path(path, &logical_root).to_owned()
-        });
+    match &request.query {
+        Query::Navigate { operation, target } => match workspace.resolve(target) {
+            Ok(symbol) => {
+                let mut locations = navigate(db, *operation, symbol);
+                locations.iter_mut().for_each(|found| workspace.show(found));
+                locations.sort();
+                locations.dedup();
+                let omitted = omit(&mut locations, request.limit);
+                Answer {
+                    omitted,
+                    rows: locations.into_iter().map(Row::Location).collect(),
+                    ..Answer::default()
+                }
+            }
+            Err(answer) => answer,
+        },
+        Query::Symbols {
+            query,
+            scope,
+            source_root,
+            kind,
+        } => inspection::symbols(
+            &workspace,
+            query,
+            *scope,
+            source_root.as_deref(),
+            *kind,
+            request.limit,
+        ),
+        Query::Outline { path } => inspection::outline(&workspace, path, request.limit),
+        Query::Hover { target } => inspection::hover(&workspace, target),
+        Query::TypeAt { target } => inspection::type_at(&workspace, target),
     }
-    locations.sort();
-    locations.dedup();
-    Answer {
-        locations,
-        error,
-        code,
-        disk_sources: Vec::new(),
+}
+
+/// Cut `locations` to `limit`, counting what goes.
+fn omit(locations: &mut Vec<Location>, limit: Option<NonZeroUsize>) -> Omitted {
+    let shown = limit.map_or(locations.len(), |limit| limit.get().min(locations.len()));
+    let left = locations.split_off(shown);
+    Omitted {
+        results: left.len(),
+        files: left
+            .iter()
+            .map(|location| &location.path)
+            .collect::<BTreeSet<_>>()
+            .len(),
+    }
+}
+
+/// The loaded workspace a query reads, and how it names paths.
+struct Workspace<'a> {
+    db: &'a dyn Db,
+    /// Its root on disk.
+    directory: &'a Path,
+    /// The logical path of its root.
+    root: &'a str,
+}
+
+impl<'a> Workspace<'a> {
+    /// The logical path the database records for `path`, which may be
+    /// relative to the root.
+    fn logical(&self, path: &Path) -> String {
+        let root = self.root.trim_end_matches('/');
+        // A logical path drops `..` where the file system follows it, so
+        // the file system resolves it first.
+        let up = path
+            .components()
+            .any(|part| part == std::path::Component::ParentDir);
+        let under = path
+            .to_str()
+            .and_then(|path| path.strip_prefix(root))
+            .is_some_and(|rest| rest.starts_with('/'));
+        if up || path.is_absolute() && !under {
+            let canonical = vlie_vfs::Vfs::canonical_path(&self.directory.join(path));
+            vlie_common::logical_path(&canonical).to_string()
+        } else if under {
+            path.to_string_lossy().into_owned()
+        } else {
+            format!("{root}/{}", vlie_common::logical_path(path))
+        }
+    }
+
+    /// `target` with the file it names spelled as the database records it.
+    fn absolute(&self, target: &str) -> String {
+        map_target_path(target, |path| self.logical(Path::new(path)))
+    }
+
+    /// The declaration `target` names, or the answer that says why none.
+    fn resolve(&self, target: &str) -> Result<DefKind<'a>, Answer> {
+        let db = self.db;
+        let absolute = self.absolute(target);
+        resolve_target(db, target)
+            .or_else(|error| {
+                if matches!(error, TargetError::NotFound) && absolute != target {
+                    resolve_target(db, &absolute)
+                } else {
+                    Err(error)
+                }
+            })
+            .map_err(|error| self.failure(error))
+    }
+
+    fn failure(&self, error: TargetError<'a>) -> Answer {
+        match error {
+            TargetError::Ambiguous(candidates) => {
+                let mut locations: Vec<Location> = candidates
+                    .into_iter()
+                    .filter_map(|candidate| {
+                        located_symbol(self.db, candidate.declaration, candidate.target)
+                    })
+                    .collect();
+                locations.iter_mut().for_each(|found| self.show(found));
+                locations.sort();
+                locations.dedup();
+                Answer {
+                    rows: locations.into_iter().map(Row::Location).collect(),
+                    error: Some("ambiguous declaration target".to_owned()),
+                    code: 2,
+                    ..Answer::default()
+                }
+            }
+            error => Answer {
+                code: if matches!(error, TargetError::NotFound) {
+                    3
+                } else {
+                    2
+                },
+                error: Some(error.to_string()),
+                ..Answer::default()
+            },
+        }
+    }
+
+    /// Spell a location's paths as the command prints them.
+    fn show(&self, location: &mut Location) {
+        location.path = shown_path(&location.path, self.root).to_owned();
+        location.target = self.show_target(&location.target);
+    }
+
+    fn show_target(&self, target: &str) -> String {
+        map_target_path(target, |path| shown_path(path, self.root).to_owned())
     }
 }
 

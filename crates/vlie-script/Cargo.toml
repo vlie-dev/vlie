@@ -15,7 +15,7 @@ workspace = true
 # already builds.
 allocative = "0.3"
 globset = "0.4"
-pulldown-cmark = { version = "0.13", default-features = false }
+pulldown-cmark = { workspace = true }
 yaml-rust2 = { version = "0.13", default-features = false }
 parking_lot = { workspace = true }
 rowan = "0.17"

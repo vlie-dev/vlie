@@ -14,6 +14,10 @@
 //! method. On a declaration's own name, the declaration is its own
 //! definition.
 
+mod companion;
+
+pub(crate) use companion::unnamed_companion_at;
+
 use std::sync::Arc;
 
 use rowan::{TextRange, TextSize};
@@ -109,9 +113,12 @@ pub fn declaration_for_target<'db>(db: &'db dyn Db, nav: &NavTarget) -> Option<D
     {
         return Some(symbol);
     }
-    let ty = crate::hierarchy::anonymous_at(db, file, nav.full_range.start())?;
-    let symbol = DefKind::Type(ty);
-    (def_target(db, &symbol).as_ref() == Some(nav)).then_some(symbol)
+    let companion = unnamed_companion_at(db, file, nav.full_range.start());
+    companion
+        .or_else(|| crate::hierarchy::anonymous_at(db, file, nav.full_range.start()))
+        .map(DefKind::Type)
+        .into_iter()
+        .find(|symbol| def_target(db, symbol).as_ref() == Some(nav))
 }
 
 /// The symbol the name at `offset` declares or names, or the function the
@@ -1713,7 +1720,12 @@ pub(crate) fn location_target(
             .filter_map(rowan::NodeOrToken::into_token)
             .find(|token| token.text() == "constructor")
     } else {
-        header_name(node)
+        header_name(node).or_else(|| {
+            // An unnamed companion object is named by its `object` keyword.
+            node.children_with_tokens()
+                .filter_map(rowan::NodeOrToken::into_token)
+                .find(|token| node.kind() == SyntaxKind::KT_OBJECT_DECL && token.text() == "object")
+        })
     };
     Some(NavTarget {
         file,

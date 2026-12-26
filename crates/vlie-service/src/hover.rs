@@ -9,6 +9,8 @@
 //! types; and a local's inferred type. Below it come the qualified name of
 //! what holds it and the doc comment, rendered as CommonMark (REQ-8768).
 
+mod plain_text;
+
 use std::sync::Arc;
 
 use rowan::{TextRange, TextSize};
@@ -126,6 +128,23 @@ pub fn hover_linked(
         doc,
         token.text_range(),
     ))
+}
+
+/// The hover of the type or member `symbol` itself, as it shows where it is
+/// declared, for a caller that has a declaration and no name in a file.
+pub fn symbol_hover(db: &dyn Db, symbol: &DefKind<'_>) -> Option<HoverResult> {
+    let language = match crate::navigation::destination(db, None, symbol)? {
+        crate::navigation::Destination::Workspace(nav) => db.lookup_file(nav.file)?.language(db),
+        crate::navigation::Destination::Library(nav) => nav.document.language,
+    };
+    declaration_hover(
+        db,
+        ClassViewKey::POOL,
+        symbol,
+        language,
+        TextRange::default(),
+        None,
+    )
 }
 
 /// Only a declaration's own type is useful before body inference. In Java

@@ -625,4 +625,49 @@ fn mapped_navigation_translates_and_confines_targets() {
     let outside = run(&format!("{}::A", root_b.join("A.java").display()));
     assert_eq!(outside.status.code(), Some(2), "{outside:?}");
     assert!(outside.stdout.is_empty(), "{outside:?}");
+
+    let inspect = |args: &[&str]| {
+        let (_client, mut command) = client(&address, TOKEN);
+        command
+            .current_dir(&client_root)
+            .env("VLIE_PATH_MAP", &mapping)
+            .args(args)
+            .output()
+            .expect("mapped inspection")
+    };
+    let source = client_root.join("A.java").display().to_string();
+    for args in [
+        &["outline", source.as_str()][..],
+        &["hover", &format!("{source}::A")],
+        &["type-at", &format!("{source}:1:9")],
+        &[
+            "symbols",
+            "A",
+            "--scope",
+            "source-root",
+            "--source-root",
+            ".",
+        ],
+    ] {
+        let output = inspect(args);
+        assert!(output.status.success(), "{args:?}: {output:?}");
+        assert!(!output.stdout.is_empty(), "{args:?}: {output:?}");
+    }
+    let outside = root_b.join("A.java").display().to_string();
+    let directory = root_b.display().to_string();
+    for args in [
+        &["outline", outside.as_str()][..],
+        &[
+            "symbols",
+            "A",
+            "--scope",
+            "source-root",
+            "--source-root",
+            &directory,
+        ],
+    ] {
+        let output = inspect(args);
+        assert_eq!(output.status.code(), Some(2), "{args:?}: {output:?}");
+        assert!(output.stdout.is_empty(), "{args:?}: {output:?}");
+    }
 }

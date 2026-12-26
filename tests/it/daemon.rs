@@ -161,6 +161,11 @@ impl Home {
 
     /// The one daemon this home ever had, which still runs.
     pub(crate) fn only_daemon(&self) -> u32 {
+        // A daemon takes connections, which is what a start waits for,
+        // shortly before it logs that it started.
+        eventually("a daemon logs that it started", || {
+            !self.daemons().is_empty()
+        });
         let daemons = self.daemons();
         assert_eq!(daemons.len(), 1, "one daemon was started: {}", self.log());
         assert!(is_running(daemons[0]), "it runs: {}", self.log());

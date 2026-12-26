@@ -11,6 +11,7 @@ description = "The protocol-agnostic IDE services of Vlie, which the LSP server 
 workspace = true
 
 [dependencies]
+pulldown-cmark = { workspace = true }
 rkyv.workspace = true
 fst = { version = "0.4.7", features = ["levenshtein"] }
 regex = "1.13"

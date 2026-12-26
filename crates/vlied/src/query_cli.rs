@@ -1,0 +1,191 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! CLI rendering for symbol, location and type queries.
+
+use std::path::Path;
+
+use vlie::cli::{Commands, OutputFormat, ScriptWorkspace};
+use vlied::navigation::{Query, Request, Row};
+
+use crate::project_cli::{ensure_model_current, report_failure, report_sync_failure, resolve_dir};
+use crate::streams::{emit, report};
+
+/// What a query command runs under.
+pub(crate) struct Context<'a> {
+    pub config: Option<&'a Path>,
+    pub quiet: bool,
+    pub format: OutputFormat,
+    pub workspace: Option<(&'a mut vlied::WorkspaceSession, &'a Path)>,
+    pub daemon_process: Option<u32>,
+}
+
+/// Run a command that queries symbols, locations or types.
+pub(crate) fn dispatch(command: Commands, context: Context<'_>) -> i32 {
+    use vlie::cli::NavigationOperation as Nav;
+
+    let navigate = |operation, args: vlie::cli::NavigationArgs, context| {
+        let query = Query::Navigate {
+            operation,
+            target: args.target,
+        };
+        run(query, args.limit, args.workspace, context)
+    };
+    match command {
+        Commands::Def(args) => navigate(Nav::Definition, args, context),
+        Commands::TypeDef(args) => navigate(Nav::TypeDefinition, args, context),
+        Commands::Impls(args) => navigate(Nav::Implementations, args, context),
+        Commands::Refs(args) => navigate(Nav::References, args, context),
+        Commands::Hierarchy {
+            query,
+            call,
+            incoming,
+            ..
+        } => {
+            let operation = match (call, incoming) {
+                (true, true) => Nav::IncomingCalls,
+                (true, false) => Nav::OutgoingCalls,
+                (false, true) => Nav::Subtypes,
+                (false, false) => Nav::Supertypes,
+            };
+            navigate(operation, query, context)
+        }
+        Commands::Symbols(args) => {
+            let query = Query::Symbols {
+                query: args.query,
+                scope: args.scope,
+                source_root: args.source_root,
+                kind: args.kind,
+            };
+            run(query, args.limit, args.workspace, context)
+        }
+        Commands::Outline(args) => {
+            let query = Query::Outline { path: args.path };
+            run(query, args.limit, args.workspace, context)
+        }
+        Commands::Hover(args) => {
+            let query = Query::Hover {
+                target: args.target,
+            };
+            run(query, None, args.workspace, context)
+        }
+        Commands::TypeAt(args) => {
+            let query = Query::TypeAt {
+                target: args.target,
+            };
+            run(query, None, args.workspace, context)
+        }
+        _ => crate::invocation::refuse(),
+    }
+}
+
+fn run(query: Query, limit: Option<usize>, target: ScriptWorkspace, context: Context<'_>) -> i32 {
+    let Context {
+        config,
+        quiet,
+        format,
+        workspace,
+        daemon_process,
+    } = context;
+    let mut standalone = vlied::WorkspaceSession::default();
+    let (session, root, config) = match workspace {
+        Some((session, directory)) => (
+            session,
+            directory.join(target.root),
+            config.map(|path| directory.join(path)),
+        ),
+        None => (
+            &mut standalone,
+            resolve_dir(target.root),
+            config.map(Path::to_path_buf),
+        ),
+    };
+    if !root.is_dir() {
+        return report_failure(format_args!(
+            "workspace directory {} is not a directory",
+            root.display()
+        ));
+    }
+    if let Err(error) = ensure_model_current(&root, target.no_sync, quiet, format, None) {
+        return report_sync_failure(&error);
+    }
+    // What the error names, which the query consumes.
+    let subject = match &query {
+        Query::Navigate { target, .. } | Query::Hover { target } | Query::TypeAt { target } => {
+            target.clone()
+        }
+        Query::Outline { path } => path.display().to_string(),
+        Query::Symbols { query, .. } => query.clone(),
+    };
+    let request = Request {
+        query,
+        limit: vlied::output::limit::result_limit(limit, format),
+    };
+    let mut answer = match session.inspect(&root, config.as_deref(), &request, &mut |warning| {
+        report(format_args!("warning: {warning}"));
+    }) {
+        Ok(answer) => answer,
+        Err(error) => return report_failure(crate::project_cli::format_error_chain(&error)),
+    };
+    match vlied::worker_text_sources(daemon_process, &root) {
+        Ok(sources) => answer
+            .disk_sources
+            .extend(sources.into_iter().map(|(path, _)| path)),
+        Err(error) => {
+            return report_failure(format_args!(
+                "could not obtain editor buffer provenance: {error}"
+            ));
+        }
+    }
+    answer.disk_sources.sort();
+    answer.disk_sources.dedup();
+    for path in &answer.disk_sources {
+        report(format_args!("{}: text_source=disk", path.display()));
+    }
+    for row in &answer.rows {
+        let line = match format {
+            OutputFormat::Json | OutputFormat::Agent => match serde_json::to_string(row) {
+                Ok(line) => line,
+                Err(error) => return report_failure(error),
+            },
+            _ => text(row),
+        };
+        if let Err(code) = emit(format_args!("{line}\n")) {
+            return code;
+        }
+    }
+    let omitted = answer.omitted;
+    if omitted.results > 0 {
+        report(format_args!(
+            "vlie: {} more result{} in {} file{} not shown; pass --limit 0 or narrow the target",
+            omitted.results,
+            if omitted.results == 1 { "" } else { "s" },
+            omitted.files,
+            if omitted.files == 1 { "" } else { "s" }
+        ));
+    }
+    if let Some(error) = answer.error {
+        report(format_args!("vlie: {error}: {subject}"));
+    }
+    answer.code
+}
+
+fn text(row: &Row) -> String {
+    match row {
+        Row::Location(found) => format!(
+            "{}:{}:{} {}",
+            found.path, found.line, found.column, found.target
+        ),
+        Row::Declaration(found) => format!(
+            "{}{}:{}:{} {} {}",
+            "  ".repeat(found.depth.unwrap_or_default()),
+            found.path,
+            found.line,
+            found.column,
+            found.kind,
+            found.target.as_deref().unwrap_or("-")
+        ),
+        Row::Hover { text, .. } => text.clone(),
+        Row::Type { ty } => ty.clone(),
+    }
+}

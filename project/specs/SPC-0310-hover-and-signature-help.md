@@ -63,6 +63,11 @@ responses:
   (`crates/vlie-service/src/hover.rs`)
 - `library_hover(db: &dyn Db, document: &LibraryDocument, offset: TextSize) -> Option<HoverResult>`
   (`crates/vlie-service/src/library.rs`)
+- `symbol_hover(db: &dyn Db, symbol: &DefKind<'_>) -> Option<HoverResult>`,
+  the hover of a declaration a caller selected, in the language of the
+  file or library document that declares it
+- `HoverResult::plain_text() -> String`, the content without Markdown
+  syntax, which `vlie hover` prints as text (SPC-0750)
 - `symbol_documentation(db: &dyn Db, view: ClassViewKey<'_>, symbol: &DefKind<'_>, hovered: Language) -> Option<String>`
   (reused by `completionItem/resolve` in `SPC-0300`)
 - `doc_to_markdown(raw: &str) -> String`

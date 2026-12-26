@@ -170,22 +170,32 @@ vlie hierarchy 'p.Shape#area' --call --in
 vlie hierarchy p.Shape --type --in
 ```
 
-Queries read saved files and return locations with canonical targets.
-Use `--limit 0` to print all results.
+Ask what a declaration is, what type it has, and what a file holds.
 
-`vlie check`, `def`, `type-def`, `impls`, `refs`, `hierarchy`, `run`,
-`eval`, `fmt`, `sync`, `trust`, `mcp` and `lsp` run in a background
-`vlied`, which `vlie` starts on first use, one per user and build.
-During an upgrade, each build serves its own clients and keeps its own
-store format while sharing the workspace collection permit. Compatible
-checks and the calls of `vlie mcp` reuse one warm analysis of their
-workspace and verify source files and extensions against disk before
-answering. A compatible finite check with an attached editor reads its
-unsaved buffers by default. Use `vlie check --disk` to analyze saved
-text. For files with unsaved edits, the answer identifies the text
-source (`overlay` or `disk`). Workspaces have isolated analysis state.
-Batch checks, watch checks, and editor diagnostics share severity
-resolution and compilation-view merging.
+```sh
+vlie symbols Shape --scope deps --kind interface
+vlie outline src/main/java/p/Shape.java
+vlie hover p.Shape
+vlie type-at src/main/kotlin/p/Main.kt:12:9
+```
+
+Queries read saved files and return results with canonical targets. Use
+`--limit 0` to print all results.
+
+`vlie check`, `def`, `type-def`, `impls`, `refs`, `hierarchy`,
+`symbols`, `outline`, `hover`, `type-at`, `run`, `eval`, `fmt`, `sync`,
+`trust`, `mcp` and `lsp` run in a background `vlied`, which `vlie`
+starts on first use, one per user and build. During an upgrade, each
+build serves its own clients and keeps its own store format while
+sharing the workspace collection permit. Compatible checks and the calls
+of `vlie mcp` reuse one warm analysis of their workspace and verify
+source files and extensions against disk before answering. A compatible
+finite check with an attached editor reads its unsaved buffers by
+default. Use `vlie check --disk` to analyze saved text. For files with
+unsaved edits, the answer identifies the text source (`overlay` or
+`disk`). Workspaces have isolated analysis state. Batch checks, watch
+checks, and editor diagnostics share severity resolution and
+compilation-view merging.
 
 The daemon exits after ten minutes without a client. Daemon settings
 live in `config.toml` in `$XDG_CONFIG_HOME/vlie` (by default

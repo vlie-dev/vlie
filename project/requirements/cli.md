@@ -149,7 +149,7 @@ regardless of the default check scope.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/it/navigation_cli.rs]
+- tests: [tests/it/navigation_cli.rs, tests/it/inspection_cli.rs]
 - imposed: the owner's instruction of 2026-12-06
 
 Every service-layer query for definitions, references, implementations,
@@ -186,7 +186,7 @@ detailed flag documentation to each subcommand's `--help` output.
   tests/it/daemon/ends.rs, tests/it/lsp_process.rs, src/client/relay.rs,
   tests/it/mcp_process.rs, tests/it/daemon_e2e.rs,
   tests/it/daemon/mcp.rs, tests/it/navigation_cli.rs,
-  tests/it/daemon/address/mapped.rs]
+  tests/it/daemon/address/mapped.rs, tests/it/inspection_cli.rs]
 
 For identical input file texts, a command MUST produce the same output
 and exit code whether answered by the `vlied` daemon or executed
@@ -205,7 +205,7 @@ reflects disk text rather than silently diverging.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/vlie-service/src/target/tests.rs,
-  tests/it/navigation_cli.rs]
+  tests/it/navigation_cli.rs, tests/it/inspection_cli.rs]
 
 When a caller-supplied target matches more than one declaration, the
 command MUST NOT answer for any single match and MUST instead list every
@@ -223,7 +223,7 @@ declaration.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/vlie-service/src/target/tests.rs,
-  tests/it/navigation_cli.rs]
+  tests/it/navigation_cli.rs, tests/it/inspection_cli.rs]
 
 Every declaration target printed by the CLI or MCP MUST resolve back to
 the exact same declaration when passed unchanged against the same file
@@ -275,7 +275,8 @@ or Kotlin reach the same declaration.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [tests/it/check_limit.rs,
-  crates/vlied/src/output/limit/tests.rs, tests/it/navigation_cli.rs]
+  crates/vlied/src/output/limit/tests.rs, tests/it/navigation_cli.rs,
+  tests/it/inspection_cli.rs]
 - imposed: the owner's instruction of 2026-12-06
 
 Every command that lists results MUST cap its output at 50 results by
@@ -320,7 +321,7 @@ deterministic file-position order preserves reproducible output.
 - imposed: the owner's instruction of 2026-12-06
 - tests: [tests/it/trust_cli.rs, tests/it/sync_cli.rs,
   tests/it/exit_codes.rs, src/usage.rs, crates/vlied/src/main.rs,
-  src/cli.rs, tests/it/navigation_cli.rs]
+  src/cli.rs, tests/it/navigation_cli.rs, tests/it/inspection_cli.rs]
 
 For every CLI command other than the LSP server, the process exit code
 alone MUST distinguish a clean run (`0`), a run that found diagnostics
@@ -343,7 +344,7 @@ the caller can refine its target.
 - verification: behavioural
 - tests: [crates/vlie-mcp/tests/it/conformance.rs,
   tests/it/check_limit.rs, crates/vlied/src/output/limit/tests.rs,
-  tests/it/navigation_cli.rs]
+  tests/it/navigation_cli.rs, tests/it/inspection_cli.rs]
 - imposed: the owner's instruction of 2026-12-06
 
 When a result limit or size bound omits results, the CLI command or MCP

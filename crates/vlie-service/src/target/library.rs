@@ -9,10 +9,11 @@ use rustc_hash::FxHashSet;
 use vlie_def::ClassViewKey;
 use vlie_hir::DefKind;
 use vlie_salsa::{Db, DeclOrigin, TypeId};
-use vlie_stubs::{ClassStub, MergedClassIndex};
+use vlie_stubs::{ClassStub, MemberKind, MergedClassIndex, Visibility};
 
-use super::{Resolved, matches_name, name_base, qualify};
+use super::{Resolved, matches_name, matching, name_base, qualify};
 use crate::symbol::{member_symbol, owner_of};
+use crate::{LibrarySymbol, SymbolKind};
 
 fn stub<'db>(db: &'db dyn Db, owner: TypeId<'db>) -> Option<Arc<ClassStub>> {
     if owner.origin(db) != DeclOrigin::Bytecode {
@@ -128,6 +129,100 @@ fn qualified_owners(index: &MergedClassIndex, query: &str, owners: &mut FxHashSe
             break;
         };
         binary.replace_range(dot..dot + 1, "$");
+    }
+}
+
+/// The top-level class of the classpath that holds the declaration with
+/// the source-spelled qualified name `name`, whose document it is in.
+pub fn top_level_class(db: &dyn Db, name: &str) -> Option<String> {
+    let index = vlie_stubs::classpath_class_index(db, db.classpath()?);
+    name.match_indices('.')
+        .map(|(end, _)| end)
+        .chain([name.len()])
+        .filter_map(|end| name.get(..end))
+        .find(|prefix| index.location(prefix).is_some())
+        .map(str::to_owned)
+}
+
+/// The declarations one match of a symbol search stands for. The classpath's
+/// index holds one entry for all the overloads of a member, so each public
+/// or protected member of that name and kind is one.
+pub fn indexed_declarations<'db>(db: &'db dyn Db, symbol: &LibrarySymbol) -> Vec<Resolved<'db>> {
+    let Some(classpath) = db.classpath() else {
+        return Vec::new();
+    };
+    let index = vlie_stubs::classpath_class_index(db, classpath);
+    let is_member = matches!(
+        symbol.kind,
+        SymbolKind::Method | SymbolKind::Field | SymbolKind::Property | SymbolKind::EnumConstant
+    );
+    let mut owners = FxHashSet::default();
+    let spelled = if is_member {
+        &symbol.container
+    } else {
+        &symbol.fqn
+    };
+    qualified_owners(&index, spelled, &mut owners);
+    let mut owners: Vec<_> = owners.into_iter().collect();
+    owners.sort_unstable();
+    let mut found = Vec::new();
+    for binary in owners {
+        let owner = binary_owner(db, &binary);
+        if !is_member {
+            found.push(DefKind::Type(owner));
+            continue;
+        }
+        // A multi-file facade's members are the ones its parts declare.
+        let parts = stub(db, owner)
+            .and_then(|stub| stub.kotlin_info.as_ref().map(|i| i.multifile_parts.clone()))
+            .unwrap_or_default();
+        if parts.is_empty() {
+            members(db, owner, symbol, &mut found);
+        } else {
+            for part in parts {
+                members(db, binary_owner(db, &part), symbol, &mut found);
+            }
+        }
+    }
+    // A Kotlin built-in's top-level declaration has only a package around it.
+    if found.is_empty() {
+        found = matching(db, &symbol.fqn).unwrap_or_default();
+        found.retain(|decl| matches!(decl, DefKind::Type(_) | DefKind::Package(_)) != is_member);
+    }
+    let mut seen = FxHashSet::default();
+    found.retain(|&decl| seen.insert(decl));
+    found
+}
+
+/// The members of `owner` the index's entry `symbol` covers.
+fn members<'db>(
+    db: &'db dyn Db,
+    owner: TypeId<'db>,
+    symbol: &LibrarySymbol,
+    out: &mut Vec<Resolved<'db>>,
+) {
+    let Some(stub) = stub(db, owner) else {
+        return;
+    };
+    let ty = vlie_def::type_decl_in(db, ClassViewKey::POOL, owner);
+    for (index, member) in (0u32..).zip(&stub.members) {
+        let kind = match member.kind {
+            MemberKind::Method { .. } => SymbolKind::Method,
+            MemberKind::Field { .. } => SymbolKind::Field,
+            MemberKind::EnumConstant => SymbolKind::EnumConstant,
+            MemberKind::Property { .. } => SymbolKind::Property,
+            MemberKind::Constructor { .. } => continue,
+        };
+        if kind == symbol.kind
+            && member.name == symbol.name
+            && matches!(
+                member.visibility,
+                Visibility::Public | Visibility::Protected
+            )
+            && let Some(found) = ty.member(db, index)
+        {
+            out.push(declared_part(db, member_symbol(owner, &found)));
+        }
     }
 }
 

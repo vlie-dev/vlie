@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 const PROBE: &str = "Probe.kt";
 
 /// A project holding `files` and the model `modules`, never synced again.
-fn project(modules: &Value, files: &[(&str, &str)]) -> tempfile::TempDir {
+pub(crate) fn project(modules: &Value, files: &[(&str, &str)]) -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
     let write = |path: &str, text: &str| {
         let path = dir.path().join(path);
@@ -47,7 +47,11 @@ fn source_roots(modules: &Value) -> Vec<String> {
 /// the sets it refines, with the sources of set `s` under `<id>/<s>`. Each
 /// `(set, module, compilation)` of `edges` puts another module's compilation
 /// on the class path of `set`.
-fn module(id: &str, sets: &[(&str, &str, &[&str])], edges: &[(&str, &str, &str)]) -> Value {
+pub(crate) fn module(
+    id: &str,
+    sets: &[(&str, &str, &[&str])],
+    edges: &[(&str, &str, &str)],
+) -> Value {
     let roots: Vec<Value> = sets
         .iter()
         .map(|(set, ..)| {

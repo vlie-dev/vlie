@@ -18,6 +18,7 @@ mod doctor_cli;
 mod engine;
 mod exit_codes;
 mod init_cli;
+mod inspection_cli;
 mod ipc_protocol;
 mod kmp_metadata;
 mod kotlin_source_sets;

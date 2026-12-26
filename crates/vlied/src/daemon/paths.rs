@@ -49,20 +49,16 @@ pub(super) fn attach(
         {
             &workspace.root
         }
-        Some(
-            Commands::Def(query)
-            | Commands::TypeDef(query)
-            | Commands::Impls(query)
-            | Commands::Refs(query)
-            | Commands::Hierarchy { query, .. },
-        ) if method == Method::Command => &query.workspace.root,
         Some(Commands::Fmt { .. }) if method == Method::Command => Path::new("."),
-        _ => {
-            return Err(io::Error::new(
-                io::ErrorKind::PermissionDenied,
-                "command is unavailable in a confined attachment",
-            ));
-        }
+        command => match command.as_ref().and_then(Commands::query_workspace) {
+            Some(workspace) if method == Method::Command => &workspace.root,
+            _ => {
+                return Err(io::Error::new(
+                    io::ErrorKind::PermissionDenied,
+                    "command is unavailable in a confined attachment",
+                ));
+            }
+        },
     };
     let allowed = if policy.allow.is_empty() {
         token_roots
@@ -81,6 +77,16 @@ pub(super) fn attach(
     }
     translate_cli(&mut cli, &session)?;
     Ok(Some(session))
+}
+
+/// Translate the file a declaration target names, and keep it in the workspace.
+fn translate_target(session: &SessionPaths, root: &Path, target: &mut String) -> io::Result<()> {
+    if let Some((path, suffix)) = vlie_service::target::target_path(target) {
+        let resolved = session.model_target(root, Path::new(path))?;
+        session.check_workspace(&resolved)?;
+        *target = format!("{}{suffix}", vlie_common::logical_path(&resolved));
+    }
+    Ok(())
 }
 
 /// Put the validated policy into the worker's own environment and working directory.
@@ -195,10 +201,25 @@ pub(crate) fn translate_cli(cli: &mut Cli, session: &SessionPaths) -> io::Result
             | Commands::Hierarchy { query, .. },
         ) => {
             workspace(&mut query.workspace.root)?;
-            if let Some((path, suffix)) = vlie_service::target::target_path(&query.target) {
-                let resolved = session.model_target(&query.workspace.root, Path::new(path))?;
-                session.check_workspace(&resolved)?;
-                query.target = format!("{}{suffix}", vlie_common::logical_path(&resolved));
+            translate_target(session, &query.workspace.root, &mut query.target)?;
+            query.workspace.no_sync = true;
+        }
+        Some(Commands::Hover(query) | Commands::TypeAt(query)) => {
+            workspace(&mut query.workspace.root)?;
+            translate_target(session, &query.workspace.root, &mut query.target)?;
+            query.workspace.no_sync = true;
+        }
+        Some(Commands::Outline(query)) => {
+            workspace(&mut query.workspace.root)?;
+            query.path = session.model_target(&query.workspace.root, &query.path)?;
+            session.check_workspace(&query.path)?;
+            query.workspace.no_sync = true;
+        }
+        Some(Commands::Symbols(query)) => {
+            workspace(&mut query.workspace.root)?;
+            if let Some(directory) = &mut query.source_root {
+                *directory = session.model_target(&query.workspace.root, directory)?;
+                session.check_workspace(directory)?;
             }
             query.workspace.no_sync = true;
         }
