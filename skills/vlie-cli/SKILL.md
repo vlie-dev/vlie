@@ -19,7 +19,7 @@ keywords:
     compiler errors,
     format,
   ]
-vlie-skill-version: 1
+vlie-skill-version: 0.0.3-pre-alpha
 ---
 
 # vlie command line

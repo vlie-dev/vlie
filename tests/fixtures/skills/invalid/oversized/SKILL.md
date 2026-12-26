@@ -1,7 +1,7 @@
 ---
 name: oversized
 description: Exceed the body line budget by one line.
-vlie-skill-version: 1
+vlie-skill-version: 0.0.1
 keywords: [example]
 ---
 

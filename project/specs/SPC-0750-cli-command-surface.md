@@ -1094,9 +1094,11 @@ directory (REQ-6226). Each `SKILL.md` begins with a YAML mapping between
 `---` delimiters. The `name` matches the enclosing directory, the
 `description` is a nonempty string with fewer than 60
 whitespace-separated words, `keywords` is a nonempty list of strings,
-and `vlie-skill-version` has a value. The body after the closing
-delimiter contains at most 120 lines, including blank lines. Reference
-files have their own Markdown bodies and can hold longer examples.
+and `vlie-skill-version` appears once as an unquoted top-level line
+`vlie-skill-version: <version>` matching the workspace package version
+in `Cargo.toml`. The body after the closing delimiter contains at most
+120 lines, including blank lines. Reference files have their own
+Markdown bodies and can hold longer examples.
 
 In both locations, the checker rejects signature, type and flag
 inventories (REQ-6232). It examines Markdown headings, list items, table

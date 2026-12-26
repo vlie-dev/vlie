@@ -1,7 +1,7 @@
 ---
 name: unknown-flag
 description: Reject a misspelled flag.
-vlie-skill-version: 1
+vlie-skill-version: 0.0.1
 keywords: [example]
 ---
 

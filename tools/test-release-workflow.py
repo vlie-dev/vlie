@@ -126,6 +126,11 @@ class Versions(unittest.TestCase):
             "editors/zed/Cargo.lock": '[[package]]\nname = "vlie-zed"\nversion = "0.0.1"\n',
             "editors/zed/extension.toml": 'version = "0.0.1"\n',
             "editors/neovim/lua/vlie/version.lua": "return '0.0.1'\n",
+            "skills/vlie-cli/SKILL.md": (
+                "---\nname: vlie-cli\nvlie-skill-version: 0.0.1\n---\n\n"
+                "Body mentioning vlie-skill-version: 0.0.1 stays untouched.\n"
+            ),
+            "skills/vlie-mcp/SKILL.md": "---\nname: vlie-mcp\nvlie-skill-version: \"0.0.1\"\n---\n\nBody.\n",
         })
         full = "0.0.2-pre-alpha"
         with self.release_repo(["v0.0.1"], files) as root:
@@ -146,7 +151,69 @@ class Versions(unittest.TestCase):
                 self.assertIn(f'version = "{full}"', (root / name).read_text(), name)
             self.assertIn(f"return '{full}'",
                           (root / "editors/neovim/lua/vlie/version.lua").read_text())
+            cli_skill = (root / "skills/vlie-cli/SKILL.md").read_text()
+            self.assertIn(f"vlie-skill-version: {full}\n---", cli_skill)
+            self.assertIn("Body mentioning vlie-skill-version: 0.0.1 stays untouched.", cli_skill)
+            self.assertIn(
+                f"vlie-skill-version: {full}\n---",
+                (root / "skills/vlie-mcp/SKILL.md").read_text(),
+            )
             self.assertIn(f"## [{full}]", (root / "CHANGELOG.md").read_text())
+
+    def test_update_skill_version_rejects_invalid_and_noncanonical_frontmatter(self):
+        update_skill_version = RELEASE["update_skill_version"]
+        cases = (
+            ("# No frontmatter\n", "no YAML frontmatter"),
+            ("---\nname: a\n---\n\nBody.\n", "no vlie-skill-version"),
+            ("---\nname: a\ndescription: [unterminated\nvlie-skill-version: 0.0.1\n---\n", "malformed YAML"),
+            ("---\nname: a\ndescription: \"unterminated\nvlie-skill-version: 0.0.1\n---\n", "malformed YAML"),
+            ("---\nname: a\nvlie-skill-version: 0.0.1\nvlie-skill-version: 0.0.1\n---\n", "duplicate vlie-skill-version"),
+            ("---\nname: a\n\"vlie-skill-version\": 0.0.1\n---\n", "unquoted vlie-skill-version"),
+            ("---\nname: a\n'vlie-skill-version': 0.0.1\n---\n", "unquoted vlie-skill-version"),
+            ("---\nname: a\nvlie-skill-version: >-\n  0.0.1\n---\n", "single-line vlie-skill-version"),
+            ("---\nname: a\nvlie-skill-version:\n  0.0.1\n---\n", "single-line vlie-skill-version"),
+        )
+        for text, pattern in cases:
+            with self.subTest(text=text):
+                with self.assertRaisesRegex(ValueError, pattern):
+                    update_skill_version("skills/a/SKILL.md", text, "0.0.2-pre-alpha")
+
+    def test_apply_leaves_manifests_and_skills_untouched_on_invalid_skill_frontmatter(self):
+        manifest_paths = (
+            "editors/vscode/package.json",
+            "editors/vscode/package-lock.json",
+            "editors/vim/coc-vlie/package.json",
+            "editors/vim/coc-vlie/package-lock.json",
+            "editors/sublime/package.json",
+            "grammars/package.json",
+            "grammars/package-lock.json",
+        )
+        files = {}
+        for name in manifest_paths:
+            manifest = {"version": "0.0.1"}
+            if name.endswith("-lock.json"):
+                manifest["packages"] = {"": {"version": "0.0.1"}}
+            if name == "editors/vscode/package.json":
+                manifest.update(vlieVersion="0.0.1", description="Vlie server. Vlie version 0.0.1.")
+            files[name] = json.dumps(manifest, indent=2)
+        files.update({
+            "Cargo.toml": '[package]\nname = "vlie"\nversion.workspace = true\n[workspace.package]\nversion = "0.0.1"\n',
+            "src/lib.rs": "",
+            "editors/zed/Cargo.toml": '[package]\nname = "vlie-zed"\nversion = "0.0.1"\n',
+            "editors/zed/Cargo.lock": '[[package]]\nname = "vlie-zed"\nversion = "0.0.1"\n',
+            "editors/zed/extension.toml": 'version = "0.0.1"\n',
+            "editors/neovim/lua/vlie/version.lua": "return '0.0.1'\n",
+            "skills/vlie-cli/SKILL.md": "---\nname: vlie-cli\nvlie-skill-version: 0.0.1\n---\n\nBody.\n",
+            "skills/vlie-mcp/SKILL.md": (
+                "---\nname: vlie-mcp\ndescription: [unterminated\nvlie-skill-version: 0.0.1\n---\n\nBody.\n"
+            ),
+        })
+        with self.release_repo(["v0.0.1"], files) as root:
+            result = self.run_prepare(root, "--apply", "--version", "0.0.2-pre-alpha")
+            self.assertEqual(result.returncode, 1)
+            self.assertIn("malformed YAML", result.stderr)
+            status = subprocess.check_output(["git", "status", "--porcelain"], cwd=root, text=True)
+            self.assertEqual(status, "")
 
     def test_release_workflow_tag_check_allows_reruns_but_rejects_reuse(self):
         for tags, status in (

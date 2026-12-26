@@ -1025,11 +1025,12 @@ agents.
 
 - class: usability
 - status: approved
-- revised: 2026-12-25
+- revised: 2026-12-26
 - verification: behavioural
 - tests: [src/skills_check.rs, crates/vlie-xtask/src/verify.rs,
   crates/vlie-script/src/skills.rs, crates/vlie-script/tests/it/api.rs,
-  tests/it/script_cli.rs, tests/it/agent_page.rs]
+  tests/it/script_cli.rs, tests/it/agent_page.rs,
+  tools/test-release-workflow.py]
 
 Vlie MUST ship and test canonical Agent Skill documents (`vlie-cli`,
 `vlie-mcp`, and `vlie-starlark`) teaching agents how to use the CLI,
