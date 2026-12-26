@@ -71,6 +71,7 @@ impl Forwarding {
                 scenario: vlie::cli::BenchScenario::Query { .. },
             } => forwarding(Method::Command, false, false),
             Commands::Fmt { stdin, .. } => forwarding(Method::Command, *stdin, false),
+            Commands::Fix { .. } => forwarding(Method::Command, false, false),
             Commands::Mcp { .. } => Some(Self {
                 method: Method::Command,
                 reads_input: true,

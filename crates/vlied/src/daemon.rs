@@ -65,6 +65,7 @@ pub(crate) fn request_of(cli: &Cli) -> (&'static str, PathBuf) {
             grant.clone().or(revoke.clone()).unwrap_or_else(here),
         ),
         Some(Commands::Fmt { paths, .. }) => ("fmt", paths.first().cloned().unwrap_or_else(here)),
+        Some(Commands::Fix { project_dir, .. }) => ("fix", project_dir.clone()),
         Some(Commands::Lsp { .. }) => ("lsp", here()),
         Some(Commands::Mcp { root }) => ("mcp", root.clone()),
         _ => ("command", here()),

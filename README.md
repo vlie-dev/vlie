@@ -186,10 +186,10 @@ Queries read saved files and return results with canonical targets. Use
 `--limit 0` to print all results.
 
 `vlie check`, `def`, `type-def`, `impls`, `refs`, `hierarchy`,
-`symbols`, `outline`, `hover`, `type-at`, `run`, `eval`, `fmt`, `sync`,
-`trust`, `mcp` and `lsp` run in a background `vlied`, which `vlie`
-starts on first use, one per user and build. During an upgrade, each
-build serves its own clients and keeps its own store format while
+`symbols`, `outline`, `hover`, `type-at`, `run`, `eval`, `fmt`, `fix`,
+`sync`, `trust`, `mcp` and `lsp` run in a background `vlied`, which
+`vlie` starts on first use, one per user and build. During an upgrade,
+each build serves its own clients and keeps its own store format while
 sharing the workspace collection permit. Compatible checks and the calls
 of `vlie mcp` reuse one warm analysis of their workspace and verify
 source files and extensions against disk before answering. A compatible

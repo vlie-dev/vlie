@@ -387,9 +387,10 @@ diagnostic code space reserved for source diagnostics.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-26
 - verification: behavioural
-- tests: [crates/vlie-service/src/fixes/harness.rs, tests/it/smoke.rs]
+- tests: [crates/vlie-service/src/fixes/harness.rs, tests/it/smoke.rs,
+  tests/it/fix_cli.rs]
 
 Every offered diagnostic fix MUST carry a stable identifier that remains
 identical across runs and releases for the same kind of fix on the same
@@ -404,8 +405,9 @@ changes from breaking fix application.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-26
 - verification: behavioural
+- tests: [crates/vlied/src/output/tests.rs, tests/it/fix_cli.rs]
 - imposed: the owner's instruction of 2026-12-06
 
 The CLI's default `text` output format MUST display, underneath each

@@ -245,6 +245,7 @@ reported list that runs before the formatter:
 
 ```text
 src/Foo.java:12:5: error[J06004]: Cannot find symbol 'bar'
+ fix: vlie fix src/Foo.java:12:5 --fix add-import:java.util.List
 pom.xml: error[J33002]: Warnings found and -Werror specified [module :app]
 ```
 
@@ -259,7 +260,19 @@ pom.xml: error[J33002]: Warnings found and -Werror specified [module :app]
   stdin or stdout is not a terminal a question becomes a refusal with
   exit `2` that names the answering option, and a command never waits on
   stdin for an answer (`REQ-0735`).
-- Omits `relatedInformation`, `tags`, and fix entries.
+- Prints each offered fix underneath its source diagnostic as a complete
+  `vlie fix` command (`REQ-0733`):
+  ` fix: vlie fix <path>:<line>:<col> --fix <id>` (including
+  `--project-dir <dir>` when `vlie check` was invoked on a non-default
+  project directory). Relative paths starting with `-` are prefixed with
+  `./` so `clap` parses them as positional targets. At most three fix
+  lines appear per diagnostic; additional fixes are summarized on a
+  following line ` (<N> more fix(es): --format json lists them)`. A
+  target, project directory, or identifier containing any POSIX
+  shell-special character is single-quoted (escaping embedded `'` as
+  `'\''`) so the command runs as pasted in `sh`, `bash`, `zsh`, and
+  `fish`.
+- Omits `relatedInformation` and `tags`.
 
 ### `compact`
 
@@ -441,9 +454,10 @@ and four agent-context fields (all CST byte ranges encoded as
   overlapping or immediately adjacent to `range`, or `null`.
 
 `fixes` is the same list as in `json`, `[]` when no fix applies
-(`REQ-9801`). `vlie check` computes fixes for `json` and `agent` only,
-and keeps every fix of each diagnostic it reports. A watch computes
-none, so the `fixes` of its batches are `[]`.
+(`REQ-9801`). `vlie check` computes fixes for `text`, `json`, and
+`agent`, and keeps every fix of each diagnostic it reports (`text`
+displays up to three per diagnostic with an overflow summary). A watch
+computes none, so the `fixes` of its batches are `[]`.
 
 `format_agent` omits `tags`, `relatedInformation`, `reportedAt`, and
 `rule`.
@@ -522,6 +536,6 @@ exit statuses and actionable error messages rather than panicking. When
 any compilation view of a source file has a partial diagnostic report,
 every output format appends `[partial analysis]` to the file’s
 diagnostic messages. This applies to regular checks and watch batches.
-Partial files omit the quick fixes of `json` and `agent` and use `null`
-for the agent format’s CST-derived fields. Those enrichments can revisit
-a failed dependency.
+Partial files omit the quick fixes of `text`, `json`, and `agent` and
+use `null` for the agent format’s CST-derived fields. Those enrichments
+can revisit a failed dependency.

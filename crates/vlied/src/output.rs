@@ -8,6 +8,7 @@
 //!
 //! Schemas follow `project/specs/SPC-0760-cli-output-formats.md`.
 
+mod fix_lines;
 mod gitlab;
 pub mod limit;
 pub mod path_translation;
@@ -164,11 +165,23 @@ fn locate_all(diagnostics: &[FileDiagnostic]) -> Vec<Located<'_>> {
 }
 
 /// Renders diagnostics as human-readable text, one line each:
-/// `file:line:col: severity[code]: message` (1-indexed line/col).
+/// `file:line:col: severity[code]: message` (1-indexed line/col), followed by
+/// up to three shell-safe `fix:` command lines per diagnostic (`REQ-0733`).
 ///
 /// `color` selects ANSI severity coloring; the caller decides whether stdout
 /// is a TTY (not this function's concern — it is a pure formatter).
 pub fn format_text(diagnostics: &[FileDiagnostic], color: bool) -> String {
+    format_text_in_project(diagnostics, color, None)
+}
+
+/// Renders diagnostics in `text` format, including `--project-dir <dir>` in
+/// emitted `fix:` commands when `project_dir` is `Some` (a non-default project
+/// root passed to `vlie check`).
+pub fn format_text_in_project(
+    diagnostics: &[FileDiagnostic],
+    color: bool,
+    project_dir: Option<&Path>,
+) -> String {
     let mut out = String::new();
     for d in locate_all(diagnostics) {
         let (label, code_ansi, reset) = if color {
@@ -189,15 +202,16 @@ pub fn format_text(diagnostics: &[FileDiagnostic], color: bool) -> String {
                 );
             }
             None => {
+                let line = d.start_line + 1;
+                let col = d.start_col + 1;
                 let _ = writeln!(
                     out,
-                    "{}:{}:{}: {label}[{code_ansi}{}{reset}]: {}",
+                    "{}:{line}:{col}: {label}[{code_ansi}{}{reset}]: {}",
                     d.path.display(),
-                    d.start_line + 1,
-                    d.start_col + 1,
                     d.code,
                     d.message,
                 );
+                fix_lines::write_text_fix_lines(&mut out, &d.path, line, col, d.fixes, project_dir);
             }
         }
     }
@@ -381,6 +395,28 @@ pub fn render_check(
     skipped: &[PathBuf],
     text_sources: &[(PathBuf, vlie_lsp::session::TextSource)],
 ) -> String {
+    render_check_in_project(
+        format,
+        diagnostics,
+        color,
+        tool_version,
+        skipped,
+        text_sources,
+        None,
+    )
+}
+
+/// Render a check with text provenance and optional non-default `project_dir`
+/// for `text` format `fix:` commands (`REQ-0733`).
+pub fn render_check_in_project(
+    format: OutputFormat,
+    diagnostics: &[FileDiagnostic],
+    color: bool,
+    tool_version: &str,
+    skipped: &[PathBuf],
+    text_sources: &[(PathBuf, vlie_lsp::session::TextSource)],
+    project_dir: Option<&Path>,
+) -> String {
     if let Some(document) = check_document(format, diagnostics, tool_version, text_sources) {
         let mut rendered = serde_json::to_string_pretty(&document).unwrap_or_default();
         if format == OutputFormat::Gitlab && !text_sources.is_empty() {
@@ -388,11 +424,17 @@ pub fn render_check(
         }
         return rendered;
     }
+    let render_base = || {
+        if format == OutputFormat::Text && project_dir.is_some() {
+            format_text_in_project(diagnostics, color, project_dir)
+        } else {
+            render_with_skipped_extensions(format, diagnostics, color, tool_version, skipped)
+        }
+    };
     if text_sources.is_empty() {
-        return render_with_skipped_extensions(format, diagnostics, color, tool_version, skipped);
+        return render_base();
     }
-    let mut rendered =
-        render_with_skipped_extensions(format, diagnostics, color, tool_version, skipped);
+    let mut rendered = render_base();
     let mut sources = text_sources.to_vec();
     sources.sort_by(|a, b| a.0.cmp(&b.0));
     sources.dedup();

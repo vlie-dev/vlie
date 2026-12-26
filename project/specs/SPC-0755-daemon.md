@@ -67,12 +67,12 @@ and local per-user daemons use `TenantId::LOCAL`.
 ## Which commands use the daemon
 
 `vlie check`, `def`, `type-def`, `impls`, `refs`, `hierarchy`,
-`symbols`, `outline`, `hover`, `type-at`, `run`, `eval`, `fmt`, `sync`,
-`trust`, `lsp`, and the hidden `bench query` and `mcp` go through the
-daemon. Help, `version`, `lsp --settings-schema`, `init`, `doctor`,
-`bench workspace`, and usage errors neither use nor start one. Rename
-runs in the one-shot engine; with `--apply` it queries an existing
-daemon for unsaved editor buffers (`SPC-0350`). An unconfined
+`symbols`, `outline`, `hover`, `type-at`, `run`, `eval`, `fmt`, `fix`,
+`sync`, `trust`, `lsp`, and the hidden `bench query` and `mcp` go
+through the daemon. Help, `version`, `lsp --settings-schema`, `init`,
+`doctor`, `bench workspace`, and usage errors neither use nor start one.
+Rename runs in the one-shot engine; with `--apply` it queries an
+existing daemon for unsaved editor buffers (`SPC-0350`). An unconfined
 `vlie_eval` call of `mcp` reads the workspace the daemon holds for its
 root, an attached editor's unsaved buffers included (`SPC-0750`).
 Navigation commands read saved files through the root session, taking a
@@ -325,10 +325,15 @@ and configuration paths and request-derived filesystem reads and writes
 at their access boundaries. The worker operates on daemon-side paths and
 uses native filesystem watching. Its workspace state cannot be reused by
 an attachment with different grants. Confined calls accept analysis
-(`check`, `run`, `eval`, `lsp`), formatter and query requests. They read
-the project model produced in the client's container, skip automatic
-build sync, and treat the workspace as untrusted for build and extension
-execution. Explicit `sync`, `trust`, `mcp`, internal session probes,
+(`check`, `run`, `eval`, `lsp`), formatter (`fmt`), fix (`fix`), and
+query requests. They read the project model produced in the client's
+container, skip automatic build sync, and treat the workspace as
+untrusted for build and extension execution. For `fix`, the daemon
+translates `--project-dir` and the path portion of `<target>` under the
+attached workspace root, runs without automatic sync, permits preview,
+`--apply`, `--restore`, and `--discard` within that root, and refuses
+paths outside the root as well as internal stop-injection flags.
+Explicit `sync`, `trust`, `mcp`, internal session probes,
 `check --base`, `check --changed-since`, `check --staged`, and
 `fmt --changed-since` (which invoke Git) are refused. Formatter project
 and configuration discovery stop at the attached workspace root.

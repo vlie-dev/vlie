@@ -48,6 +48,7 @@ pub(super) fn attach(
             &workspace.root
         }
         Some(Commands::Fmt { .. }) if method == Method::Command => Path::new("."),
+        Some(Commands::Fix { project_dir, .. }) if method == Method::Command => project_dir,
         command => match command.as_ref().and_then(Commands::query_workspace) {
             Some(workspace) if method == Method::Command => &workspace.root,
             _ => {
@@ -267,6 +268,28 @@ pub(crate) fn translate_cli(cli: &mut Cli, session: &SessionPaths) -> io::Result
             }
             if let Some(path) = stdin_filepath {
                 workspace(path)?;
+            }
+        }
+        Some(Commands::Fix {
+            target,
+            project_dir,
+            no_sync,
+            inject_stop,
+            ..
+        }) => {
+            workspace(project_dir)?;
+            *no_sync = true;
+            if *inject_stop {
+                return Err(io::Error::new(
+                    io::ErrorKind::PermissionDenied,
+                    "--inject-stop is unavailable in a confined attachment",
+                ));
+            }
+            if let Some(raw_target) = target {
+                let (path_part, suffix) = vlied::fix::split_target_path(raw_target);
+                let mut path = PathBuf::from(path_part);
+                workspace(&mut path)?;
+                *raw_target = format!("{}{suffix}", path.display());
             }
         }
         Some(Commands::Lsp {

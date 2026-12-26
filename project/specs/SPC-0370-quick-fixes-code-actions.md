@@ -305,7 +305,8 @@ is `<provider>` for a provider that offers one fix per diagnostic, and
 `<provider>:<variant>` otherwise. The identifier names the kind of fix,
 and the diagnostic's position says where it applies. A variant names its
 edit in full. `vlie-service` owns the identifiers. `vlie check` reports
-them (`SPC-0760`), and renaming one breaks its callers.
+them (`SPC-0760`), `vlie fix` selects and previews or applies an action
+by its identifier (`SPC-0750`), and renaming one breaks its callers.
 
 | Identifier                 | Action                                  |
 | -------------------------- | --------------------------------------- |

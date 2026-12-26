@@ -58,7 +58,11 @@ fn mcp_returns_the_diagnostics_of_a_result_as_the_command_line_prints_them() {
     let has_fix = |d: &Value| d["fixes"].as_array().is_some_and(|fixes| !fixes.is_empty());
     assert!(objects.iter().any(has_fix), "{objects:?}");
     let printed = check("text");
-    let lines: Vec<&str> = printed.lines().take(objects.len()).collect();
+    let lines: Vec<&str> = printed
+        .lines()
+        .filter(|line| !line.starts_with(' '))
+        .take(objects.len())
+        .collect();
 
     let code = "{'found': workspace.diagnostics().items}";
     let mut mcp = McpClient::start(vlie(config.path()), root.path());

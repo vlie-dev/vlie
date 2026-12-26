@@ -5,6 +5,7 @@ mod allocator;
 mod bench;
 mod daemon;
 mod doctor;
+mod fix_cli;
 mod invocation;
 mod logging;
 mod mcp;
@@ -554,6 +555,7 @@ fn run_command(
             let mut oneshot = vlied::WorkspaceSession::default();
             let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
             let (session, directory) = workspace.unwrap_or((&mut oneshot, &cwd));
+            let explicit_project = (project.as_os_str() != ".").then(|| project.clone());
             let text = match stdin
                 .then(|| read_stdin_input(language, directory, &project))
                 .transpose()
@@ -870,13 +872,14 @@ fn run_command(
             let failed = outcome.diagnostics.iter().any(|d| d.severity <= threshold);
             let omitted = vlied::output::limit::cut(&mut outcome.diagnostics, limit);
 
-            let rendered = vlied::output::render_check(
+            let rendered = vlied::output::render_check_in_project(
                 format,
                 &outcome.diagnostics,
                 color,
                 vlie::version(),
                 &outcome.skipped_extensions,
                 &outcome.text_sources,
+                explicit_project.as_deref(),
             );
             match output {
                 Some(path) => {
@@ -1014,6 +1017,31 @@ fn run_command(
                 }
             }
         }
+        Some(Commands::Fix {
+            target,
+            fix,
+            apply,
+            allow_dirty,
+            restore,
+            discard,
+            project_dir,
+            no_sync: _,
+            inject_stop,
+        }) => fix_cli::run(
+            args,
+            fix_cli::FixCliArgs {
+                target,
+                fix,
+                apply,
+                allow_dirty,
+                restore,
+                discard,
+                project_dir,
+                config,
+                quiet,
+                inject_stop,
+            },
+        ),
         // A plugin checks its settings declaration against this (REQ-9952).
         Some(Commands::Lsp {
             settings_schema: true,

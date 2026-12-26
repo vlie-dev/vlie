@@ -422,6 +422,13 @@ pub(crate) trait FaultHook {
 struct NoFault;
 impl FaultHook for NoFault {}
 
+struct StopBeforeCleanup;
+impl FaultHook for StopBeforeCleanup {
+    fn before_cleanup_run_dir(&mut self, _run_dir: &Path) -> io::Result<()> {
+        Err(io::Error::other("injected stop before run cleanup"))
+    }
+}
+
 /// Apply `batch` to disk atomically under `workspace_root`.
 ///
 /// Serializes against concurrent writers, restores, and discards using an
@@ -451,6 +458,30 @@ pub fn write_batch(
         options,
         unsaved_buffers,
         &mut NoFault,
+    )
+}
+
+/// Exercise interrupted-run recovery by stopping after edits are committed and
+/// before `.vlie/transactions/<run>/` is removed, returning
+/// [`WriteError::CleanupFailed`] with the real run ID and backups intact.
+///
+/// # Errors
+///
+/// Always returns [`WriteError`] on non-empty batches (either a pre-flight
+/// refusal, write failure, or [`WriteError::CleanupFailed`] at the injected
+/// stop).
+#[doc(hidden)]
+pub fn write_batch_stopping_after_commit(
+    workspace_root: &Path,
+    batch: &WriteBatch,
+    options: &WriteOptions,
+) -> Result<WriteOutcome, WriteError> {
+    write_batch_with_hook(
+        workspace_root,
+        batch,
+        options,
+        |_| Ok(Vec::new()),
+        &mut StopBeforeCleanup,
     )
 }
 

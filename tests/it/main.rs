@@ -17,6 +17,7 @@ mod daemon_e2e;
 mod doctor_cli;
 mod engine;
 mod exit_codes;
+mod fix_cli;
 mod init_cli;
 mod inspection_cli;
 mod ipc_protocol;
