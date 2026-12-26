@@ -1116,8 +1116,9 @@ SHOULD process only the files changed since the git ref.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-26
 - verification: behavioural
+- tests: [crates/vlied/src/output/tests.rs, tests/it/smoke.rs]
 
 `vlie check` SHOULD offer the GitHub Actions annotation format
 (`::error file=...,line=...,col=...,endLine=...,endColumn=...::message`)

@@ -905,6 +905,52 @@ fn check_format_agent_emits_one_valid_object_per_diagnostic() {
     assert!(value.get("recovery").is_some());
 }
 
+/// REQ-8857: `vlie check -f github` emits GitHub Actions workflow commands.
+#[test]
+fn check_format_github_emits_workflow_commands() {
+    let tmp = configured_java_project();
+    std::fs::write(tmp.path().join("Bad.java"), "class Bad {").unwrap();
+
+    let output = crate::vlie_command()
+        .args(["check", "-f", "github", tmp.path().to_str().unwrap()])
+        .output()
+        .expect("failed to run vlie binary");
+
+    assert_eq!(output.status.code(), Some(1));
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let lines: Vec<&str> = stdout.lines().collect();
+    assert_eq!(lines.len(), 1, "expected one workflow command: {stdout}");
+    assert!(
+        lines[0].starts_with("::error file=Bad.java,line=1,endLine=1,col=")
+            && lines[0].contains(",title="),
+        "unexpected GitHub workflow command: {}",
+        lines[0]
+    );
+}
+
+/// REQ-8857: `vlie check -f gitlab` emits a GitLab Code Quality JSON array.
+#[test]
+fn check_format_gitlab_emits_code_quality_json_array() {
+    let tmp = configured_java_project();
+    std::fs::write(tmp.path().join("Bad.java"), "class Bad {").unwrap();
+
+    let output = crate::vlie_command()
+        .args(["check", "-f", "gitlab", tmp.path().to_str().unwrap()])
+        .output()
+        .expect("failed to run vlie binary");
+
+    assert_eq!(output.status.code(), Some(1));
+    let items: Vec<serde_json::Value> =
+        serde_json::from_slice(&output.stdout).expect("stdout must be a JSON array");
+    assert_eq!(items.len(), 1);
+    assert_eq!(items[0]["severity"], "major");
+    assert_eq!(items[0]["location"]["path"], "Bad.java");
+    assert_eq!(items[0]["location"]["lines"]["begin"], 1);
+    assert!(items[0]["check_name"].is_string());
+    assert!(items[0]["description"].is_string());
+    assert_eq!(items[0]["fingerprint"].as_str().unwrap().len(), 16);
+}
+
 #[test]
 fn check_rejects_an_unknown_format_value() {
     let tmp = tempfile::TempDir::new().unwrap();
