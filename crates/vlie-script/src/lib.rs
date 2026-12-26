@@ -47,6 +47,9 @@
 //! | A cancelled run releases its snapshot and the next one succeeds. | concurrency or cancellation | REQ-0788 | `tests/it/limits.rs::a_run_cancelled_during_refs_releases_its_snapshot` |
 //! | One edit restarts the run on the new state alone. | incremental recomputation | REQ-0665 | `tests/it/limits.rs::a_run_restarts_once_on_the_newer_snapshot` |
 //! | A second edit ends the run. | incremental recomputation | REQ-0788 | `tests/it/limits.rs::a_second_edit_during_the_run_ends_it` |
+//! | A merged transform that introduces an error in a Java or Kotlin dependent is refused. | a pure data structure or algorithm | REQ-0643 | `tests/it/semantic.rs::semantic_gate_checks_java_and_kotlin_dependents_of_a_java_edit` |
+//! | Existing errors survive shifts and a new error in a different declaration refuses the transform. | incremental recomputation | REQ-0643 | `tests/it/semantic.rs::semantic_gate_preserves_existing_errors_but_refuses_a_replacement_error` |
+//! | Created source is analyzed and the original workspace membership is restored. | incremental recomputation | REQ-0652 | `tests/it/semantic.rs::semantic_gate_checks_created_files_and_restores_membership` |
 //! | Runs at the same time answer as each does alone. | concurrency or cancellation | REQ-0666 | `tests/it/limits.rs::concurrent_runs_answer_as_they_do_alone` |
 
 mod api;
@@ -74,6 +77,7 @@ mod workspace;
 
 pub use api::{reference, resource_text};
 pub use arguments::Arguments;
+pub use edits::SemanticGate;
 pub use error::ScriptError;
 pub use limits::{Limits, MAX_RESULT_CHARS};
 pub use script::{

@@ -6,10 +6,10 @@
 
 pub(crate) mod live;
 
-use std::convert::Infallible;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
+use std::time::Instant;
 
 use rustc_hash::FxHashSet;
 use vlie_common::scheduler::{Lane, Scheduler};
@@ -18,7 +18,7 @@ use vlie_project::config::MAX_SCRIPT_TICKS;
 use vlie_salsa::{Db as _, VlieDatabase};
 use vlie_script::{
     Analysis, Arguments, Attached, Fixes, Invocation, Limits, PackagedScriptInfo, PackagedScripts,
-    RunOutput, Script, ScriptError, Snapshot,
+    RunOutput, Script, ScriptError, SemanticGate, Snapshot,
 };
 use vlie_vfs::{ChangeKind, FileDurability, FileLanguage, ValidatedChange, Vfs};
 use vlie_workspace::PackagedScript;
@@ -160,6 +160,7 @@ pub struct ScriptWorkspace {
     live: LiveWorkspace,
     limits: Limits,
     check: CheckSettings,
+    layout: vlie_workspace::SourceLayout,
     /// Fills the classpath's cache while a script runs. Dropping it stops.
     _prefetch: Option<vlie_stubs::Prefetch>,
 }
@@ -258,6 +259,7 @@ impl ScriptWorkspace {
                 project_root: loaded.project_root,
                 jobs: loaded.jobs,
             },
+            layout: loaded.layout,
             _prefetch: loaded.prefetch,
         })
     }
@@ -294,6 +296,7 @@ impl ScriptWorkspace {
                 project_root: loaded.project_root,
                 jobs: loaded.jobs,
             },
+            layout: loaded.layout,
             _prefetch: loaded.prefetch,
         })
     }
@@ -315,10 +318,64 @@ impl ScriptWorkspace {
             attached,
             cancelled,
         };
-        let Ok(output) = run_on(&self.check, self.limits, call, &mut || {
-            Ok::<_, Infallible>(self.live.revision())
-        });
-        output
+        // The evaluator reads snapshots. Only after it has released those
+        // handles can the owner test the merged transaction in a write turn.
+        let mut attempts = 0;
+        while attempts < 2 {
+            let mut expected = None;
+            let mut started = Instant::now();
+            let mut output = match run_on(&self.check, self.limits, call, &mut || {
+                // A race at the write turn spends the same one-retry budget
+                // as a revision change during evaluation.
+                if attempts == 2 {
+                    return Err(ScriptError::ChangedTwice);
+                }
+                attempts += 1;
+                let revision = self.live.revision();
+                started = Instant::now();
+                expected = Some(Arc::clone(&revision.vfs));
+                Ok(revision)
+            }) {
+                Ok(output) => output,
+                Err(error) => {
+                    return RunOutput {
+                        log: String::new(),
+                        result: Err(error),
+                    };
+                }
+            };
+            let Some(tx) = output
+                .result
+                .as_ref()
+                .ok()
+                .and_then(|result| result.transaction.as_deref())
+            else {
+                return output;
+            };
+            let Some(expected) = expected else {
+                return output;
+            };
+            if let Some(checked) = self.live.on_revision(&expected, |revision| {
+                SemanticGate {
+                    root: &self.check.project_root,
+                    vfs: &revision.vfs,
+                    layout: &self.layout,
+                    config: Some(revision.config),
+                    jobs: self.check.jobs,
+                    deadline: Some((started, self.limits.deadline)),
+                }
+                .validate(&mut revision.db, tx, cancelled)
+            }) {
+                if let Err(error) = checked {
+                    output.result = Err(error);
+                }
+                return output;
+            }
+        }
+        RunOutput {
+            log: String::new(),
+            result: Err(ScriptError::ChangedTwice),
+        }
     }
 }
 

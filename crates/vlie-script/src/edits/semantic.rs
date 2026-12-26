@@ -1,0 +1,601 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! Semantic validation of a transform's merged transaction on an owned database.
+
+use std::path::Path;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::{Duration, Instant};
+
+use rowan::TextSize;
+use rustc_hash::{FxHashMap, FxHashSet};
+use salsa::Cancelled;
+use smol_str::SmolStr;
+use vlie_analysis::{Jobs, Schedule};
+use vlie_common::{FileId, Severity, SyntaxKind};
+use vlie_parser::{LineIndex, SyntaxNode};
+use vlie_salsa::{CallCancellation, Db, DiagnosticsConfig, VlieDatabase};
+use vlie_service::transaction::{RefactoringTransaction, TextEdit, apply};
+use vlie_service::{ChangedFile, dependent_files};
+use vlie_vfs::Vfs;
+use vlie_workspace::{SourceLayout, TemporarySource, with_temporary_sources};
+
+use crate::ScriptError;
+use crate::watch::watched;
+
+/// The semantic gate of an exclusively owned workspace. The caller must drop
+/// every database snapshot before asking the gate to install a trial revision.
+pub struct SemanticGate<'a> {
+    /// Workspace root used to resolve create targets.
+    pub root: &'a Path,
+    /// File table of the snapshot the transaction was built against.
+    pub vfs: &'a Vfs,
+    /// Source-root placement of newly created files.
+    pub layout: &'a SourceLayout,
+    /// Diagnostic configuration of the workspace.
+    pub config: Option<DiagnosticsConfig>,
+    /// The analysis worker budget.
+    pub jobs: Jobs,
+    /// The start and wall-clock limit of the script attempt, if bounded.
+    pub deadline: Option<(Instant, Duration)>,
+}
+
+impl SemanticGate<'_> {
+    /// Refuses new error-level diagnostics in the touched or dependent files.
+    /// The trial revision is removed before the gate returns, including on
+    /// cancellation or unwind.
+    ///
+    /// # Errors
+    /// Returns a script error listing every introduced error, or when the
+    /// transaction or analysis cannot be validated.
+    ///
+    /// # Panics
+    /// Propagates unexpected analysis panics after restoring the workspace.
+    pub fn validate(
+        &self,
+        db: &mut VlieDatabase,
+        tx: &RefactoringTransaction,
+        cancelled: &AtomicBool,
+    ) -> Result<(), ScriptError> {
+        let deadline = self.deadline;
+        let stop = || {
+            if cancelled.load(Ordering::Acquire) {
+                return Some(ScriptError::Cancelled);
+            }
+            if let Some((started, limit)) = deadline
+                && started.elapsed() >= limit
+            {
+                return Some(ScriptError::Deadline {
+                    seconds: limit.as_secs(),
+                    single_call: true,
+                });
+            }
+            None
+        };
+        if let Some(error) = stop() {
+            return Err(error);
+        }
+        if tx.is_empty() {
+            return Ok(());
+        }
+        let call = Arc::new(CallCancellation::default());
+        watched(
+            || {
+                if stop().is_some() {
+                    call.cancel();
+                }
+            },
+            || {
+                let answer = self.check(db, tx, &call);
+                let interrupted = call.finish();
+                if let Some(error) = stop() {
+                    Err(error)
+                } else if interrupted {
+                    Err(ScriptError::Cancelled)
+                } else {
+                    answer
+                }
+            },
+        )?
+    }
+
+    fn check(
+        &self,
+        db: &mut VlieDatabase,
+        tx: &RefactoringTransaction,
+        call: &Arc<CallCancellation>,
+    ) -> Result<(), ScriptError> {
+        let (staged, mut files, baseline) = read(db, call, |db| {
+            // Validate against the same snapshot before computing any trial text.
+            let tx = self.physical_transaction(db, tx)?;
+            let Changes {
+                changed,
+                staged,
+                mut files,
+            } = self.changes(db, &tx)?;
+            let dependents = dependent_files(db, &changed);
+            if dependents.whole_workspace_reason.is_some() {
+                if let Some(workspace) = db.workspace() {
+                    files.extend(workspace.files(db).iter().copied());
+                }
+            } else {
+                files.extend(dependents.files);
+            }
+            let baseline = self.diagnostics(db, &files, Some(&tx))?;
+            Ok((staged, files, baseline))
+        })?;
+        let after = with_temporary_sources(db, self.vfs, self.layout, &staged, |db, created| {
+            files.extend(created.iter().copied());
+            // Deleted files have no diagnostics in the resulting workspace.
+            files.retain(|&id| db.lookup_file(id).is_some());
+            read(db, call, |db| self.diagnostics(db, &files, None))
+        })
+        .map_err(raised)??;
+        let mut baseline: FxHashSet<_> = baseline.into_iter().map(|error| error.identity).collect();
+        let mut added: Vec<_> = after
+            .into_iter()
+            .filter_map(|error| {
+                let mut identity = error.identity;
+                if baseline.remove(&identity) {
+                    return None;
+                }
+                identity.declaration = error.fallback;
+                (!baseline.remove(&identity)).then_some(error.display)
+            })
+            .collect();
+        added.sort();
+        // Compilation views may report the same error at the same place.
+        added.dedup();
+        if added.is_empty() {
+            Ok(())
+        } else {
+            Err(ScriptError::Raised(format!(
+                "transform introduces error-level diagnostics:\n{}",
+                added.join("\n")
+            )))
+        }
+    }
+
+    // A physical source can have more than one compilation view. Validate
+    // their union and stage that text in every view of the same source.
+    fn physical_transaction(
+        &self,
+        db: &VlieDatabase,
+        tx: &RefactoringTransaction,
+    ) -> Result<RefactoringTransaction, ScriptError> {
+        let mut tx = tx.clone().validate(db).map_err(raised)?;
+        let mut edits = Vec::<vlie_service::transaction::FileEdit>::new();
+        for mut edit in tx.file_edits.drain(..) {
+            edit.file = self.vfs.file_of(edit.file);
+            if let Some(existing) = edits.iter_mut().find(|existing| existing.file == edit.file) {
+                existing.edits.extend(edit.edits);
+            } else {
+                edits.push(edit);
+            }
+        }
+        tx.file_edits = edits;
+        for (file, _) in &mut tx.moves {
+            *file = self.vfs.file_of(*file);
+        }
+        tx.moves.sort_unstable();
+        tx.moves.dedup();
+        for file in &mut tx.deletes {
+            *file = self.vfs.file_of(*file);
+        }
+        tx.deletes.sort_unstable();
+        tx.deletes.dedup();
+        for placeholder in &mut tx.placeholders {
+            placeholder.file = self.vfs.file_of(placeholder.file);
+        }
+        for (path, _) in &mut tx.creates {
+            *path = vlie_common::logical_path(&Vfs::canonical_path(&self.root.join(&*path)))
+                .to_string();
+        }
+        let tx = tx.validate(db).map_err(raised)?;
+        vlie_service::transaction::admit(db, &tx).map_err(raised)?;
+        Ok(tx)
+    }
+
+    fn changes(
+        &self,
+        db: &VlieDatabase,
+        tx: &RefactoringTransaction,
+    ) -> Result<Changes, ScriptError> {
+        let mut touched: FxHashSet<FileId> = FxHashSet::default();
+        touched.extend(tx.file_edits.iter().map(|edit| self.vfs.file_of(edit.file)));
+        touched.extend(tx.moves.iter().map(|(file, _)| self.vfs.file_of(*file)));
+        touched.extend(tx.deletes.iter().map(|&file| self.vfs.file_of(file)));
+        let mut changed = Vec::new();
+        let mut staged = Vec::new();
+        let mut files = FxHashSet::default();
+        let mut touched: Vec<_> = touched.into_iter().collect();
+        touched.sort_unstable();
+        for file in touched {
+            let source = db
+                .lookup_file(file)
+                .ok_or_else(|| raised(format!("missing file {file:?}")))?;
+            files.extend(self.vfs.ids_of(file));
+            let path = source.path(db).clone();
+            let before = source.content(db).clone();
+            let edits = tx
+                .file_edits
+                .iter()
+                .find(|edit| self.vfs.file_of(edit.file) == file);
+            let deleted = tx.deletes.iter().any(|&id| self.vfs.file_of(id) == file);
+            if deleted {
+                changed.push(ChangedFile {
+                    path,
+                    before: Some(before),
+                    after: None,
+                });
+                staged.push(TemporarySource::Delete(file));
+                continue;
+            }
+            let text: Arc<str> =
+                edits.map_or_else(|| before.clone(), |edit| apply(&before, &edit.edits).into());
+            let target = tx
+                .moves
+                .iter()
+                .find(|(id, _)| self.vfs.file_of(*id) == file)
+                .map(|(_, name)| {
+                    vlie_common::logical_path(&Path::new(path.as_str()).with_file_name(name))
+                });
+            let after_path = if let Some(target) = target {
+                changed.push(ChangedFile {
+                    path,
+                    before: Some(before),
+                    after: None,
+                });
+                changed.push(ChangedFile {
+                    path: target.clone(),
+                    before: None,
+                    after: Some(text.clone()),
+                });
+                target
+            } else {
+                changed.push(ChangedFile {
+                    path: path.clone(),
+                    before: Some(before),
+                    after: Some(text.clone()),
+                });
+                path
+            };
+            staged.push(TemporarySource::Edit {
+                file,
+                path: after_path,
+                text,
+            });
+        }
+        for (path, text) in &tx.creates {
+            let path = SmolStr::new(path);
+            let text: Arc<str> = Arc::from(text.as_str());
+            changed.push(ChangedFile {
+                path: path.clone(),
+                before: None,
+                after: Some(text.clone()),
+            });
+            staged.push(TemporarySource::Create { path, text });
+        }
+        Ok(Changes {
+            changed,
+            staged,
+            files,
+        })
+    }
+
+    fn diagnostics(
+        &self,
+        db: &VlieDatabase,
+        files: &FxHashSet<FileId>,
+        before: Option<&RefactoringTransaction>,
+    ) -> Result<Vec<Error>, ScriptError> {
+        let mut files: Vec<_> = files.iter().copied().collect();
+        files.sort_unstable();
+        let units: Vec<_> = files
+            .into_iter()
+            .filter_map(|file| db.lookup_file(file))
+            .collect();
+        let reports =
+            vlie_analysis::diagnostics_for(db, &units, &Schedule::LongestFirst, self.jobs)
+                .map_err(|_| ScriptError::Cancelled)?;
+        let mut errors = Vec::new();
+        for report in reports {
+            if report.partial || report.capped {
+                return Err(raised(format!(
+                    "cannot validate incomplete analysis of {}",
+                    report.unit.path(db)
+                )));
+            }
+            let file = report.unit;
+            let findings: Vec<_> = vlie_service::diagnostics::report_view(db, &report, self.config)
+                .filter(|(_, severity)| *severity == Severity::Error)
+                .map(|(diagnostic, _)| diagnostic)
+                .collect();
+            if findings.is_empty() {
+                continue;
+            }
+            let root =
+                SyntaxNode::new_root(vlie_parser::queries::full_cst(db, file).green().clone());
+            let edits = before
+                .and_then(|tx| {
+                    tx.file_edits
+                        .iter()
+                        .find(|edit| edit.file == self.vfs.file_of(file.file_id(db)))
+                })
+                .map_or(&[][..], |edit| edit.edits.as_slice());
+            let lines = LineIndex::new(file.content(db));
+            let mut ordinals = FxHashMap::default();
+            for diagnostic in findings {
+                let code = diagnostic.code();
+                let message = diagnostic.message().into_owned();
+                let (declaration, fallback) = enclosing(&root, diagnostic.range.start(), edits);
+                let ordinal = ordinals
+                    .entry((code, message.clone(), declaration.clone()))
+                    .or_insert(0);
+                let (line, column) = lines.line_col(diagnostic.range.start().into());
+                errors.push(Error {
+                    display: format!(
+                        "{}:{}:{}: error[{code}]: {message}",
+                        file.path(db),
+                        line + 1,
+                        column + 1
+                    ),
+                    fallback,
+                    identity: Identity {
+                        file: file.file_id(db),
+                        declaration,
+                        code,
+                        message,
+                        ordinal: *ordinal,
+                    },
+                });
+                *ordinal += 1;
+            }
+        }
+        Ok(errors)
+    }
+}
+
+fn raised(error: impl std::fmt::Display) -> ScriptError {
+    ScriptError::Raised(error.to_string())
+}
+
+/// The cancellation binding is scoped to a read handle. The owner is never
+/// cancelled while restoring the trial revision.
+fn read<R>(
+    db: &VlieDatabase,
+    call: &Arc<CallCancellation>,
+    query: impl FnOnce(&VlieDatabase) -> Result<R, ScriptError>,
+) -> Result<R, ScriptError> {
+    if call.is_cancelled() {
+        return Err(ScriptError::Cancelled);
+    }
+    let mut snapshot = db.clone();
+    snapshot.set_call(Some(call.clone()));
+    // The query returns owned data and its read handle is dropped after
+    // an unwind, so no partially computed result is read again.
+    Cancelled::catch(std::panic::AssertUnwindSafe(|| {
+        call.scoped(|| query(&snapshot))
+    }))
+    .map_err(|cancelled| {
+        if matches!(cancelled, Cancelled::PropagatedPanic) && !call.is_cancelled() {
+            std::panic::resume_unwind(Box::new(cancelled));
+        }
+        ScriptError::Cancelled
+    })?
+}
+
+struct Changes {
+    changed: Vec<ChangedFile>,
+    staged: Vec<TemporarySource>,
+    files: FxHashSet<FileId>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+enum DeclarationId {
+    File,
+    // The declaration's name (or first token for an unnamed declaration),
+    // mapped through the edits. The diagnostic's own range never enters its
+    // identity. This also distinguishes overloads and preserves renames.
+    Anchor(SyntaxKind, TextSize),
+    // When a replacement consumes the anchor, match the declaration by its
+    // enclosing names, parameter lists and same-signature sibling ordinals.
+    Named(Vec<DeclarationPart>),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+struct DeclarationPart {
+    kind: SyntaxKind,
+    name: SmolStr,
+    parameters: SmolStr,
+    ordinal: usize,
+}
+
+fn is_declaration(kind: SyntaxKind) -> bool {
+    use SyntaxKind::*;
+    matches!(
+        kind,
+        CLASS_DECL
+            | INTERFACE_DECL
+            | ENUM_DECL
+            | RECORD_DECL
+            | ANNOTATION_DECL
+            | METHOD_DECL
+            | FIELD_DECL
+            | CONSTRUCTOR_DECL
+            | ENUM_CONSTANT
+            | RECORD_COMPONENT
+            | INITIALIZER_BLOCK
+            | LOCAL_VAR_DECL
+            | DECLARATOR
+            | ANNOTATION_ELEM
+            | MODULE_DECL
+            | PARAM
+            | TYPE_PARAM
+            | KT_CLASS_DECL
+            | KT_OBJECT_DECL
+            | KT_FUN_DECL
+            | KT_PROPERTY_DECL
+            | KT_TYPEALIAS_DECL
+            | KT_SECONDARY_CONSTRUCTOR
+            | KT_INIT_BLOCK
+            | KT_ENUM_ENTRY
+            | KT_PRIMARY_CONSTRUCTOR
+            | KT_CLASS_PARAM
+            | KT_GETTER
+            | KT_SETTER
+            | KT_PARAM
+            | KT_TYPE_PARAM
+            | KT_DESTRUCTURING_DECL
+            | KT_DESTRUCTURING_COMPONENT
+            | KT_LAMBDA_PARAM
+    )
+}
+
+fn name(node: &SyntaxNode) -> Option<SyntaxNode> {
+    let direct = node
+        .children()
+        .find(|child| matches!(child.kind(), SyntaxKind::NAME | SyntaxKind::KT_NAME));
+    // The type of a Java field or local declaration lies outside its
+    // declarators. Use its first declared name for diagnostics on that type.
+    direct.or_else(|| {
+        node.children()
+            .find(|child| child.kind() == SyntaxKind::DECLARATOR)
+            .and_then(|declarator| {
+                declarator
+                    .children()
+                    .find(|child| child.kind() == SyntaxKind::NAME)
+            })
+    })
+}
+
+fn part(node: &SyntaxNode) -> DeclarationPart {
+    let name = name(node).map_or_else(SmolStr::default, |name| {
+        SmolStr::new(name.text().to_string().trim())
+    });
+    let parameters = node
+        .children()
+        .find(|child| {
+            matches!(
+                child.kind(),
+                SyntaxKind::PARAM_LIST
+                    | SyntaxKind::KT_PARAM_LIST
+                    | SyntaxKind::KT_CLASS_PARAM_LIST
+            )
+        })
+        .map_or_else(SmolStr::default, |list| {
+            let tokens: Vec<_> = list
+                .descendants_with_tokens()
+                .filter_map(rowan::NodeOrToken::into_token)
+                .filter(|token| !token.kind().is_trivia())
+                .collect();
+            SmolStr::new(
+                tokens
+                    .iter()
+                    .map(|token| token.text())
+                    .collect::<Vec<_>>()
+                    .join(" "),
+            )
+        });
+    DeclarationPart {
+        kind: node.kind(),
+        name,
+        parameters,
+        ordinal: 0,
+    }
+}
+
+fn named(node: &SyntaxNode) -> DeclarationId {
+    // Include the intervening syntax scopes as well as declarations. Two
+    // unrelated blocks can declare locals with the same name and signature.
+    let path = node
+        .ancestors()
+        .map(|ancestor| {
+            let mut declaration = part(&ancestor);
+            let mut ordinal = 0;
+            let mut sibling = ancestor.prev_sibling();
+            while let Some(previous) = sibling {
+                if previous.kind() == declaration.kind && part(&previous) == declaration {
+                    ordinal += 1;
+                }
+                sibling = previous.prev_sibling();
+            }
+            declaration.ordinal = ordinal;
+            declaration
+        })
+        .collect();
+    DeclarationId::Named(path)
+}
+
+fn mapped_anchor(anchor: TextSize, edits: &[TextEdit]) -> Option<TextSize> {
+    let mut offset = i64::from(u32::from(anchor));
+    for edit in edits {
+        if edit.range.end() <= anchor {
+            offset += i64::from(u32::from(TextSize::of(edit.new_text.as_str())))
+                - i64::from(u32::from(edit.range.len()));
+        } else {
+            if edit.range.start() < anchor
+                || (edit.range.start() == anchor && edit.new_text.is_empty())
+            {
+                return None;
+            }
+            // A replacement starting at a name can rename the declaration.
+            break;
+        }
+    }
+    u32::try_from(offset).ok().map(TextSize::from)
+}
+
+fn enclosing(
+    root: &SyntaxNode,
+    offset: TextSize,
+    edits: &[TextEdit],
+) -> (DeclarationId, DeclarationId) {
+    let Some(node) = vlie_parser::positioning::token_at_offset(root, offset)
+        .right_biased()
+        .and_then(|token| {
+            token
+                .parent_ancestors()
+                .find(|node| is_declaration(node.kind()))
+        })
+    else {
+        return (DeclarationId::File, DeclarationId::File);
+    };
+    let anchor = name(&node)
+        .and_then(|name| {
+            name.descendants_with_tokens()
+                .filter_map(rowan::NodeOrToken::into_token)
+                .find(|token| !token.kind().is_trivia())
+                .map(|token| token.text_range().start())
+        })
+        .or_else(|| {
+            node.descendants_with_tokens()
+                .filter_map(rowan::NodeOrToken::into_token)
+                .find(|token| !token.kind().is_trivia())
+                .map(|token| token.text_range().start())
+        });
+    let fallback = named(&node);
+    let declaration = anchor
+        .and_then(|anchor| mapped_anchor(anchor, edits))
+        .map_or_else(
+            || fallback.clone(),
+            |anchor| DeclarationId::Anchor(node.kind(), anchor),
+        );
+    (declaration, fallback)
+}
+
+#[derive(Debug, PartialEq, Eq, Hash)]
+struct Identity {
+    file: FileId,
+    declaration: DeclarationId,
+    code: &'static str,
+    message: String,
+    ordinal: usize,
+}
+
+struct Error {
+    identity: Identity,
+    fallback: DeclarationId,
+    display: String,
+}

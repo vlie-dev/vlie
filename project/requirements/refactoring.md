@@ -60,15 +60,19 @@ conflict and shadowing validation.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-26
 - verification: behavioural
+- tests: [crates/vlie-script/tests/it/semantic.rs,
+  crates/vlied/tests/it/script.rs]
 
 Vlie MUST refuse a Starlark script's edits when applying them would
-introduce any new error-level diagnostic in any file they touch.
+introduce any new error-level diagnostic in any file they touch or in a
+dependent file.
 
 Syntax-only transaction validation does not catch semantic breakage
-introduced by arbitrary user scripts, so Vlie verifies that edited files
-gain no new error-level diagnostics before accepting the edits.
+introduced by arbitrary user scripts, so Vlie verifies that edited and
+dependent files gain no new error-level diagnostics before accepting the
+edits.
 
 ## REQ-0644
 
@@ -201,8 +205,10 @@ and changes to generated source files are overwritten on the next build.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-26
 - verification: behavioural
+- tests: [crates/vlie-script/tests/it/semantic.rs,
+  crates/vlie-service/src/transaction.rs]
 
 Vlie MUST refuse any file created by a Starlark script if the created
 file fails any validation check required of an edited file, including

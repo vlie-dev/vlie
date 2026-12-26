@@ -25,6 +25,7 @@ serde_json = { workspace = true }
 smol_str = { workspace = true }
 starlark = { workspace = true }
 thiserror = "2"
+vlie-analysis = { path = "../vlie-analysis" }
 vlie-common = { path = "../vlie-common" }
 vlie-def = { path = "../vlie-def" }
 vlie-ext-abi = { path = "../vlie-ext-abi" }
@@ -33,6 +34,8 @@ vlie-parser = { path = "../vlie-parser" }
 vlie-salsa = { path = "../vlie-salsa" }
 vlie-service = { path = "../vlie-service" }
 vlie-starlark = { path = "../vlie-starlark" }
+vlie-vfs = { path = "../vlie-vfs" }
+vlie-workspace = { path = "../vlie-workspace" }
 
 [dev-dependencies]
 expect-test = "1"

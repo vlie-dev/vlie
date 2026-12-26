@@ -31,13 +31,13 @@ Language names describe the source languages Vlie supports.
 
 ## Pre-alpha status
 
-| Area              | Available today                                                                                                                                                                                | In progress                                                                   |
-| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
-| Java              | Analysis and formatting for Java 8–25, including Java 25 compact source files, module imports, and flexible constructor bodies                                                                 | Java 27 language features and additional compiler parity                      |
-| Kotlin            | Parsing and version checks through Kotlin 2.4, smart casts, and analysis of classpath declarations and extension defaults                                                                      | Kotlin 2.5 language features and broader diagnostic and type-inference parity |
-| Build integration | Trusted Maven and Gradle sync, including mixed workspaces and Android debug variants                                                                                                           | Additional build layouts, variants, and dependency resolution cases           |
-| Editor tooling    | LSP navigation, completion, diagnostics, formatting, rename, and selected fixes                                                                                                                | Broader refactoring support and more verified installation environments       |
-| CI and extensions | JSON, SARIF, GitHub Actions, and GitLab Code Quality diagnostics, compiler-oracle suites, and Starlark processor extensions with API 2.0 and 1.5 compatibility, and read-only Starlark scripts | Broader extension APIs and framework modeling                                 |
+| Area              | Available today                                                                                                                                                                                                  | In progress                                                                   |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| Java              | Analysis and formatting for Java 8–25, including Java 25 compact source files, module imports, and flexible constructor bodies                                                                                   | Java 27 language features and additional compiler parity                      |
+| Kotlin            | Parsing and version checks through Kotlin 2.4, smart casts, and analysis of classpath declarations and extension defaults                                                                                        | Kotlin 2.5 language features and broader diagnostic and type-inference parity |
+| Build integration | Trusted Maven and Gradle sync, including mixed workspaces and Android debug variants                                                                                                                             | Additional build layouts, variants, and dependency resolution cases           |
+| Editor tooling    | LSP navigation, completion, diagnostics, formatting, rename, and selected fixes                                                                                                                                  | Broader refactoring support and more verified installation environments       |
+| CI and extensions | JSON, SARIF, GitHub Actions, and GitLab Code Quality diagnostics, compiler-oracle suites, and Starlark processor extensions with API 2.0 and 1.5 compatibility, and Starlark scripts and experimental transforms | Broader extension APIs and framework modeling                                 |
 
 Hover, signature help, and generated library documents share declaration
 formatting. Kotlin signatures display platform nullability, mutable
@@ -562,8 +562,10 @@ describes the manifest and every call. The transform host accepts
 `main(ctx, args)` returning `ctx.edits`, with experimental primitives
 for semantic renames, package moves, imports, and edits to host-issued
 source locations. It returns a validated transaction to the embedding
-caller, which can stage successive passes. `api("edits")` lists the
-calls. A run stops at a work, memory, or time budget, which the
+caller, which can stage successive passes. The CLI refuses transforms
+that introduce an error-level diagnostic in a touched, created, or
+dependent file when it owns the workspace database. `api("edits")` lists
+the calls. A run stops at a work, memory, or time budget, which the
 `[starlark]` table of `.vlie.toml` sets; the same table configures
 `rule_dirs` (default `[".vlie/rules"]`) for repository `*.star`
 rule-file discovery (repository rules do not yet run during `vlie check`

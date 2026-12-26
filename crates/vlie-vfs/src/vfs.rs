@@ -5,6 +5,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU32, Ordering};
 
 use rustc_hash::{FxHashMap, FxHashSet};
 use vlie_common::{ContentHash, FileId, Undecodable};
@@ -48,7 +49,9 @@ pub struct Vfs {
     entries: Vec<Option<VfsEntry>>,
     path_interner: FxHashMap<PathBuf, FileId>,
     id_to_path: Vec<PathBuf>,
-    next_id: u32,
+    // A temporary revision cloned from this file table must never reuse IDs
+    // that the live table can allocate later in the same database.
+    next_id: Arc<AtomicU32>,
     /// Reads files with this VFS's size limit, exclusions, trusted roots
     /// and source root encodings.
     reader: DiskReader,
@@ -65,7 +68,7 @@ impl Vfs {
             entries: Vec::new(),
             path_interner: FxHashMap::default(),
             id_to_path: Vec::new(),
-            next_id: 0,
+            next_id: Arc::new(AtomicU32::new(0)),
             reader: DiskReader::new(DEFAULT_MAX_FILE_SIZE, ExclusionSet::default()),
             overlays: FxHashMap::default(),
             view_of: FxHashMap::default(),
@@ -116,9 +119,7 @@ impl Vfs {
     }
 
     fn alloc_id(&mut self) -> FileId {
-        let id = FileId::new(self.next_id);
-        self.next_id += 1;
-        id
+        FileId::new(self.next_id.fetch_add(1, Ordering::Relaxed))
     }
 
     fn ensure_capacity(&mut self, id: FileId) {
@@ -428,7 +429,7 @@ impl Vfs {
     /// Advance the allocator past `count` so newly allocated files never steal
     /// preferred [`FileId`]s reserved for files interned later in the same scan.
     pub fn reserve_ids_up_to(&mut self, count: u32) {
-        self.next_id = self.next_id.max(count);
+        self.next_id.fetch_max(count, Ordering::Relaxed);
     }
 
     /// Pre-allocate storage for `total` interned files so large bootstraps and
@@ -458,7 +459,7 @@ impl Vfs {
 
         let id = match preferred {
             Some(pref) if self.id_is_free(pref) => {
-                self.next_id = self.next_id.max(pref.index().saturating_add(1));
+                self.reserve_ids_up_to(pref.index().saturating_add(1));
                 pref
             }
             _ => self.alloc_id(),

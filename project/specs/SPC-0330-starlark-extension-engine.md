@@ -563,7 +563,10 @@ the workspace file identifier and byte range when it denotes workspace
 source. Text edits require such a value issued in the evaluator and
 refuse library locations. An edit set owns its primitive transactions.
 The host merges them with provenance and validates their union as
-specified in SPC-0350.
+specified in SPC-0350. The CLI running on an owned database also checks
+the merged transaction for new error-level diagnostics in touched,
+created, and dependent files before returning it, within the attempt’s
+wall-clock deadline.
 
 The embedding application runs dependent passes with `run_passes`,
 providing a private workspace that stages each previous transaction

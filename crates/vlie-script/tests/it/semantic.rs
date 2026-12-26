@@ -1,0 +1,386 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! Semantic validation of merged transforms on an owned workspace.
+
+use std::path::Path;
+use std::sync::atomic::AtomicBool;
+
+use rowan::{TextRange, TextSize};
+use vlie_analysis::Jobs;
+use vlie_common::FileId;
+use vlie_salsa::{Db, TestDb, VlieDatabase};
+use vlie_script::{ScriptError, SemanticGate};
+use vlie_service::transaction::RefactoringTransaction;
+use vlie_vfs::{FileLanguage, Vfs};
+use vlie_workspace::SourceLayout;
+
+use crate::support::{ROOT, workspace};
+
+fn fixture(files: &[(&str, &str)]) -> (TestDb, Vfs) {
+    let db = workspace(files);
+    let mut vfs = Vfs::new();
+    for (index, (path, text)) in files.iter().enumerate() {
+        let path = Path::new(ROOT).join(path);
+        let file = vfs.intern_file(&path, FileLanguage::from_path(&path));
+        assert_eq!(file, FileId::new(index as u32));
+        vfs.set_overlay(file, *text);
+    }
+    (db, vfs)
+}
+
+fn validate(
+    db: &mut VlieDatabase,
+    vfs: &Vfs,
+    tx: &RefactoringTransaction,
+) -> Result<(), ScriptError> {
+    SemanticGate {
+        root: Path::new(ROOT),
+        vfs,
+        layout: &SourceLayout::default(),
+        config: None,
+        jobs: Jobs::Serial,
+        deadline: None,
+    }
+    .validate(db, tx, &AtomicBool::new(false))
+}
+
+fn replace(tx: &mut RefactoringTransaction, db: &VlieDatabase, file: FileId, old: &str, new: &str) {
+    let text = db
+        .lookup_file(file)
+        .expect("fixture file exists")
+        .content(db);
+    let offset = text.find(old).expect("fixture contains the original text");
+    tx.edit(
+        db,
+        file,
+        TextRange::at(TextSize::of(&text[..offset]), TextSize::of(old)),
+        new,
+    )
+    .expect("fixture edit names an existing file");
+}
+
+#[test]
+fn semantic_gate_checks_java_and_kotlin_dependents_of_a_java_edit() {
+    let (mut db, vfs) = fixture(&[
+        ("A.java", "class A { static int value() { return 1; } }"),
+        ("B.java", "class B { int use() { return A.value(); } }"),
+        ("C.kt", "fun use(): Int = A.value()"),
+    ]);
+    let mut tx = RefactoringTransaction::new("rename without references");
+    replace(&mut tx, &db, FileId::new(0), "value", "gone");
+    let error = validate(&mut db, &vfs, &tx).unwrap_err().to_string();
+    assert!(error.contains("B.java"), "{error}");
+    assert!(error.contains("C.kt"), "{error}");
+    assert!(error.contains("value"), "{error}");
+    assert!(
+        db.lookup_file(FileId::new(0))
+            .unwrap()
+            .content(&*db)
+            .contains("value")
+    );
+}
+
+#[test]
+fn semantic_gate_checks_kotlin_dependents_of_a_kotlin_edit() {
+    let (mut db, vfs) = fixture(&[
+        ("A.kt", "package p\nfun value(): Int = 1"),
+        ("B.kt", "package p\nfun use(): Int = value()"),
+    ]);
+    let mut tx = RefactoringTransaction::new("rename without references");
+    replace(&mut tx, &db, FileId::new(0), "value", "gone");
+    let error = validate(&mut db, &vfs, &tx).unwrap_err().to_string();
+    assert!(error.contains("B.kt"), "{error}");
+    assert!(error.contains("value"), "{error}");
+}
+
+#[test]
+fn semantic_gate_preserves_existing_errors_but_refuses_a_replacement_error() {
+    let original = "class C { int f() { return true; } int g() { return 1; } }";
+    let (mut db, vfs) = fixture(&[("C.java", original)]);
+    let file = FileId::new(0);
+    let mut clean = RefactoringTransaction::new("shift a diagnostic");
+    clean.insert(&*db, file, 0.into(), "// comment\n").unwrap();
+    validate(&mut db, &vfs, &clean).unwrap();
+    let mut swapped = RefactoringTransaction::new("move the error to another declaration");
+    replace(&mut swapped, &db, file, "true", "1");
+    replace(&mut swapped, &db, file, "return 1", "return true");
+    let error = validate(&mut db, &vfs, &swapped).unwrap_err().to_string();
+    assert!(error.contains("C.java"), "{error}");
+    assert_eq!(
+        db.lookup_file(file).unwrap().content(&*db).as_ref(),
+        original
+    );
+    assert!(vfs.has_overlay(file));
+}
+
+#[test]
+fn semantic_gate_distinguishes_a_second_equal_error_in_one_declaration() {
+    let (mut db, vfs) = fixture(&[("C.java", "class C { int f() { return missing() + 1; } }")]);
+    let mut tx = RefactoringTransaction::new("add a second equal error in the same method");
+    replace(&mut tx, &db, FileId::new(0), "+ 1", "+ missing()");
+    let error = validate(&mut db, &vfs, &tx).unwrap_err().to_string();
+    assert_eq!(error.matches("error[").count(), 1, "{error}");
+    assert!(error.contains("missing"), "{error}");
+}
+
+#[test]
+fn semantic_gate_checks_created_files_and_restores_membership() {
+    let (mut db, vfs) = fixture(&[("A.java", "class A {}")]);
+    let original = db.workspace().unwrap().files(&*db).clone();
+    for (path, bad, good) in [
+        (
+            "Broken.java",
+            "class Broken { int x = true; }",
+            "class Broken { int x = 1; }",
+        ),
+        (
+            "Broken.kt",
+            "fun broken() = missing()",
+            "fun broken(): Int = 1",
+        ),
+    ] {
+        let mut tx = RefactoringTransaction::new("create a file");
+        tx.creates.push((path.to_owned(), bad.to_owned()));
+        let standalone = workspace(&[(path, bad)]);
+        let source = standalone.lookup_file(FileId::new(0)).unwrap();
+        let diagnostics = vlie_analysis::all_diagnostics(&*standalone, source);
+        assert!(
+            diagnostics.iter().any(|d| vlie_salsa::diagnostic_level(
+                &*standalone,
+                source.file_id(&*standalone),
+                d.kind
+            ) == vlie_common::Severity::Error),
+            "{path}: {diagnostics:?}"
+        );
+        let error = validate(&mut db, &vfs, &tx).expect_err(path).to_string();
+        assert!(error.contains(path), "{error}");
+        assert_eq!(db.workspace().unwrap().files(&*db), &original);
+        assert!(vfs.lookup(&Path::new(ROOT).join(path)).is_none());
+        tx.creates[0].1 = good.to_owned();
+        validate(&mut db, &vfs, &tx).unwrap();
+        assert_eq!(db.workspace().unwrap().files(&*db), &original);
+    }
+}
+
+#[test]
+fn semantic_gate_searches_for_new_declarations_from_created_files() {
+    let (mut db, vfs) = fixture(&[
+        ("q/C.java", "package q; public class C {}"),
+        ("r/R.java", "package r; public class R {}"),
+        (
+            "p/Use.java",
+            "package p; import q.*; import r.*; class Use { C c; }",
+        ),
+    ]);
+    let mut tx = RefactoringTransaction::new("introduce a competing type");
+    tx.creates.push((
+        "r/C.java".to_owned(),
+        "package r; public class C {}".to_owned(),
+    ));
+    let error = validate(&mut db, &vfs, &tx).unwrap_err().to_string();
+    assert!(error.contains("Use.java"), "{error}");
+}
+
+#[test]
+fn semantic_gate_preserves_an_error_in_a_renamed_declaration() {
+    let (mut db, vfs) = fixture(&[("C.java", "class C { int f() { return true; } }")]);
+    let mut tx = RefactoringTransaction::new("rename a declaration with an existing error");
+    replace(&mut tx, &db, FileId::new(0), "f()", "renamed()");
+    validate(&mut db, &vfs, &tx).unwrap();
+}
+
+#[test]
+fn semantic_gate_detects_a_changed_message_in_the_same_declaration() {
+    let (mut db, vfs) = fixture(&[("C.java", "class C { int f() { return missing; } }")]);
+    let mut tx = RefactoringTransaction::new("replace one unresolved name with another");
+    replace(&mut tx, &db, FileId::new(0), "missing", "another");
+    let error = validate(&mut db, &vfs, &tx).unwrap_err().to_string();
+    assert!(error.contains("another"), "{error}");
+}
+
+#[test]
+fn semantic_gate_temporary_sources_restore_on_unwind() {
+    use std::sync::Arc;
+    use vlie_workspace::{TemporarySource, with_temporary_sources};
+
+    let (mut db, vfs) = fixture(&[("C.java", "class C {}")]);
+    let file = FileId::new(0);
+    let members = db.workspace().unwrap().files(&*db).clone();
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        with_temporary_sources(
+            &mut db,
+            &vfs,
+            &SourceLayout::default(),
+            &[
+                TemporarySource::Edit {
+                    file,
+                    path: "/w/C.java".into(),
+                    text: Arc::from("class Changed {}"),
+                },
+                TemporarySource::Create {
+                    path: "/w/Added.java".into(),
+                    text: Arc::from("class Added {}"),
+                },
+            ],
+            |db, created| {
+                assert_eq!(
+                    db.lookup_file(file).unwrap().content(db).as_ref(),
+                    "class Changed {}"
+                );
+                assert_eq!(created.len(), 1);
+                assert!(db.lookup_file(created[0]).is_some());
+                panic!("interrupted trial");
+            },
+        )
+        .unwrap();
+    }));
+    assert!(result.is_err());
+    assert_eq!(
+        db.lookup_file(file).unwrap().content(&*db).as_ref(),
+        "class C {}"
+    );
+    assert_eq!(db.workspace().unwrap().files(&*db), &members);
+    assert!(db.lookup_file(FileId::new(1)).is_none());
+}
+
+#[test]
+fn semantic_gate_uses_named_declarations_when_a_replacement_covers_the_anchor() {
+    let original = "class C { int f() { return true; } int g() { return 1; } }";
+    let (mut db, vfs) = fixture(&[("C.java", original)]);
+    let file = FileId::new(0);
+    let mut clean = RefactoringTransaction::new("replace whole file with shifted error");
+    replace(
+        &mut clean,
+        &db,
+        file,
+        original,
+        &format!("// comment\n{original}"),
+    );
+    validate(&mut db, &vfs, &clean).unwrap();
+    let mut changed =
+        RefactoringTransaction::new("replace whole file with error in another method");
+    replace(
+        &mut changed,
+        &db,
+        file,
+        original,
+        "class C { int f() { return 1; } int g() { return true; } }",
+    );
+    assert!(validate(&mut db, &vfs, &changed).is_err());
+}
+
+#[test]
+fn semantic_gate_honors_the_effective_diagnostic_severity() {
+    use std::collections::{BTreeMap, BTreeSet};
+    use vlie_common::{DiagnosticKind, Severity};
+
+    let (mut db, vfs) = fixture(&[("C.kt", "fun value() = 1 / 1")]);
+    let mut tx = RefactoringTransaction::new("introduce a warning");
+    replace(&mut tx, &db, FileId::new(0), "/ 1", "/ 0");
+    validate(&mut db, &vfs, &tx).unwrap();
+    let warning = DiagnosticKind::KDivisionByZero;
+    let config = vlie_salsa::DiagnosticsConfig::new(
+        &*db,
+        BTreeSet::new(),
+        BTreeSet::new(),
+        BTreeMap::from([(warning.code().to_owned(), Severity::Error)]),
+        BTreeMap::new(),
+        true,
+        None,
+        None,
+    );
+    db.set_diagnostics_config(config);
+    let error = SemanticGate {
+        root: Path::new(ROOT),
+        vfs: &vfs,
+        layout: &SourceLayout::default(),
+        config: Some(config),
+        jobs: Jobs::Serial,
+        deadline: None,
+    }
+    .validate(&mut db, &tx, &AtomicBool::new(false))
+    .unwrap_err()
+    .to_string();
+    assert!(error.contains(warning.code()), "{error}");
+}
+
+#[test]
+fn semantic_gate_checks_the_destination_of_a_file_rename() {
+    let (mut db, vfs) = fixture(&[
+        ("A.java", "public class A {}"),
+        ("B.java", "class B { A a; }"),
+    ]);
+    let file = FileId::new(0);
+    let mut tx = RefactoringTransaction::new("rename a class and its file");
+    replace(&mut tx, &db, file, "class A", "class Renamed");
+    replace(&mut tx, &db, FileId::new(1), "A a", "Renamed a");
+    tx.move_file(file, "Renamed.java");
+    validate(&mut db, &vfs, &tx).unwrap();
+    assert_eq!(db.lookup_file(file).unwrap().path(&*db), "/w/A.java");
+}
+
+#[test]
+fn semantic_gate_ignores_retired_views_of_an_edited_file() {
+    let (mut db, mut vfs) = fixture(&[("C.java", "class C {}")]);
+    let file = FileId::new(0);
+    let retired = vfs.add_view(file);
+    assert!(db.lookup_file(retired).is_none());
+    let mut tx = RefactoringTransaction::new("edit a source with a retired view");
+    tx.insert(&*db, file, 0.into(), "// comment\n").unwrap();
+    validate(&mut db, &vfs, &tx).unwrap();
+    assert!(db.lookup_file(retired).is_none());
+}
+
+#[test]
+fn semantic_gate_respects_cancellation_and_the_attempt_deadline() {
+    use std::time::{Duration, Instant};
+
+    let (mut db, vfs) = fixture(&[("C.java", "class C {}")]);
+    let mut tx = RefactoringTransaction::new("edit a source");
+    tx.insert(&*db, FileId::new(0), 0.into(), "// comment\n")
+        .unwrap();
+    let mut gate = SemanticGate {
+        root: Path::new(ROOT),
+        vfs: &vfs,
+        layout: &SourceLayout::default(),
+        config: None,
+        jobs: Jobs::Serial,
+        deadline: None,
+    };
+    assert_eq!(
+        gate.validate(&mut db, &tx, &AtomicBool::new(true)),
+        Err(ScriptError::Cancelled)
+    );
+    gate.deadline = Some((
+        Instant::now() - Duration::from_secs(2),
+        Duration::from_secs(1),
+    ));
+    assert!(matches!(
+        gate.validate(&mut db, &tx, &AtomicBool::new(false)),
+        Err(ScriptError::Deadline { .. })
+    ));
+    assert_eq!(
+        db.lookup_file(FileId::new(0))
+            .unwrap()
+            .content(&*db)
+            .as_ref(),
+        "class C {}"
+    );
+}
+
+#[test]
+fn semantic_gate_distinguishes_same_named_declarations_in_different_blocks() {
+    let original = "class C { void f() { { int local = true; } { int local = 1; } } }";
+    let (mut db, vfs) = fixture(&[("C.java", original)]);
+    let mut tx = RefactoringTransaction::new("replace a file with an error in another block");
+    replace(
+        &mut tx,
+        &db,
+        FileId::new(0),
+        original,
+        "class C { void f() { { int local = 1; } { int local = true; } } }",
+    );
+    let error = validate(&mut db, &vfs, &tx).unwrap_err().to_string();
+    assert!(error.contains("C.java"), "{error}");
+}

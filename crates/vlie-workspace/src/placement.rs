@@ -21,6 +21,9 @@ use vlie_vfs::{DiskRead, DiskReader, FileLanguage, Vfs};
 use crate::bootstrap::{DiscoveredWorkspace, WorkspaceScan, discover_workspace, map_language};
 use crate::changes::ChangeSummary;
 
+mod temporary;
+pub use temporary::{TemporarySource, TemporarySourceError, with_temporary_sources};
+
 /// The discovery a [`vlie_vfs::BackgroundScanner`] walks with: each call
 /// discovers every root of `roots` as bootstrap does and returns the source
 /// files it would index, so a scanner pass reports as new only what a fresh
