@@ -1,10 +1,10 @@
 ---
 name: vlie-cli
 description:
-  Check, query and format Java and Kotlin projects with the vlie command
-  line. Use to find callers, references or types, after editing .java,
-  .kt or .kts files instead of a full build, when setting up vlie in a
-  Gradle or Maven project, or when a vlie command fails.
+  Check, fix, navigate, refactor and format Java and Kotlin projects
+  with vlie. Use for semantic searches and renames, after editing .java,
+  .kt or .kts files, when setting up a Gradle or Maven project, or when
+  a vlie command fails.
 keywords:
   [
     terminal,
@@ -18,24 +18,23 @@ keywords:
     exit status,
     compiler errors,
     format,
+    navigation,
+    rename,
+    refactor,
+    fixes,
   ]
 vlie-skill-version: 0.0.3-pre-alpha
 ---
 
 # vlie command line
 
-`vlie` analyzes and formats Java and Kotlin without compiling the
-project. Flags aren't listed here: run `vlie <command> --help`.
-
-## When to use it
+Run `vlie <command> --help` for flags. Vlie analyzes and formats Java
+and Kotlin without compiling the project.
 
 - After editing Java or Kotlin, use `vlie check` instead of a full
   build. Run builds and tests when you need class files or test results.
-- Before handoff, run `vlie fmt` on the changed files.
 
 ## Setup
-
-Build the project model using sync before relying on its classpath.
 
 Run commands from the project root.
 
@@ -71,73 +70,78 @@ diagnostics about generated members unreliable.
 it only to change a default when no such file exists. `check` and `fmt`
 work without it.
 
-**`vlie doctor`** reports the workspace's setup and model health. It
-exits `0` even when a section reports a problem, so read the report.
+**`vlie doctor`** reports setup and model health. Read its report even
+when it exits `0`.
 
 ## Diagnostics
 
 ```sh
-vlie check --format compact
+vlie check --format compact --limit 20
+vlie check --fix --dry-run
 ```
 
-- Bare `check` checks working-tree changes and their dependents; pass
-  `--all` or `.` for the whole workspace, `[PATHS...]` for files or
-  dirs, `--project <DIR>` for another root, or `--file` for one file.
-- Choose the output with `--format`: `compact` to read one line per
-  diagnostic, `json` or `agent` to process them with a program, `sarif`
-  for tools that take SARIF, `github` for GitHub Actions workflow
-  commands, `gitlab` for GitLab Code Quality reports, `text` for people.
-  In JSON, handle a record with `skipped_extensions` as a workspace
-  notice separate from diagnostics.
-- Diagnostics go to standard output; progress and warnings go to
-  standard error. Read the warnings: a failed automatic sync means the
-  answer comes from the old model.
+Bare `check` checks working-tree changes and dependents. Use `--all` for
+the whole workspace or name files or directories for a narrower check.
+Output is bounded by default. Read the omission notice, narrow the
+scope, or increase the limit. Use `--format json` to discover available
+fix IDs. `check --fix` applies safe automatic fixes; preview with
+`--dry-run`. Use `vlie fix` to preview a particular diagnostic or
+file-level action, then apply it after reviewing the diff. See
+[Fixes](references/fixes.md).
 
-A `compact` line is
-`path:line:column:end-line:end-column: severity: code: message`. Lines
-and columns start at 1, and columns count UTF-16 code units:
+## Navigation and symbols
 
-```text
-Bad.java:1:15:1:15: error: J01004: A closing brace '}' is required to close this block. Add '}'.
+Never use `grep` or `sed` for semantic Java or Kotlin renames or
+reference searches when Vlie is available.
+
+Use `vlie def` to locate a declaration, `type-def` to locate its type,
+`impls` to find implementations, `refs` to find uses, and `hierarchy` to
+explore calls or inheritance. Use `symbols` to find declarations by
+name, `outline` to see a file's declarations, `hover` for documentation
+and signatures, and `type-at` for the type of an expression or name.
+
+```sh
+vlie refs 'geometry.Circle#perimeter()'
+vlie outline src/main/java/geometry/Circle.java
 ```
 
-Open the file at that line and column and fix the reported cause. Codes
-start with `J` for Java and `K` for Kotlin. Fix the first syntax error
-before subsequent errors, then run `check` again.
+Use a qualified declaration target or source position and reuse
+canonical candidate targets when a name is ambiguous. See
+[Navigation](references/navigation.md) for target syntax and examples.
 
-## Questions about the code
-
-Use `vlie def`, `type-def`, `impls`, `refs`, `hierarchy`, `hover` and
-`type-at` with a target like `p.Shape#area` or a workspace-relative
-source position. `vlie symbols <name>` finds declarations
-(`--scope deps` adds libraries), and `vlie outline <file>` lists a
-file's. Reuse canonical targets in output to refine queries, including
-ambiguous ones.
-
-`vlie eval` evaluates Starlark over the workspace and prints the value
-as JSON: declarations, references, callers, types and diagnostics.
-`vlie run` does so for a packaged script or a `.star` file. To learn
-what a script can call, start with `api()` and go one level deeper.
+`vlie eval` evaluates Starlark and prints JSON; `vlie run` executes a
+packaged script or `.star` file. Explore the script API with `api()`.
 
 ```sh
 vlie eval "api()"
-vlie eval "workspace.find('p.Shape#area').items[0].callers()"
 vlie run deprecated-callers --arg "files=src/**"
 ```
 
 ## Formatting
 
-To format a single source file, name its path. By default, `fmt` will
-rewrite every Java and Kotlin file under the current directory whose
-formatting differs, except ignored files.
+Name changed files to avoid formatting the whole directory. Use
+`vlie fmt --organize-imports` to organize imports as well as format.
 
 ```sh
-vlie fmt "<changed file>"
+vlie fmt --organize-imports "<changed file>"
 ```
 
-See [Exit codes](references/exit-codes.md) for interpreting command
-results.
+## Refactors
 
-## Transforms
+Use `vlie rename` for cross-language semantic renames and
+`vlie refactor` for range refactorings, such as extracting a local
+variable. Both preview first; inspect the diff before repeating with
+`--apply` on the user's request. Transforms run through `vlie run` also
+preview before applying. See [Refactors](references/refactors.md).
 
-Transforms preview diffs. Use `--apply` on the user's request.
+```sh
+vlie rename 'geometry.Circle#perimeter()' circumference
+```
+
+## Exit codes
+
+`0` means success with no diagnostic at or above `--fail-on`; `1` means
+that threshold was reached (or an edit check would change files); `2`
+means the run failed; `3` means a target was missing or ambiguous.
+Direct navigation reports ambiguity as `2` with candidate targets. See
+[Exit codes](references/exit-codes.md) for recovery steps.
