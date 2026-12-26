@@ -995,6 +995,7 @@ fn run_command(
                 format,
                 transform: Some(&transform),
                 evaluation,
+                editor: None,
             };
             script_cli::run(&script, &args, &workspace, options)
         }
@@ -1009,6 +1010,7 @@ fn run_command(
                 format,
                 transform: None,
                 evaluation,
+                editor: None,
             };
             script_cli::eval(&code, &workspace, options)
         }

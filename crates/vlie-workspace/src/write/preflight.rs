@@ -132,7 +132,11 @@ pub(crate) fn preflight_checks(
 
     // Dirty check (REQ-0656).
     if !options.allow_dirty {
-        check_dirty(workspace_root, batch, options.trust_config_dir.as_deref())?;
+        check_dirty_paths(
+            workspace_root,
+            batch.touched_paths(),
+            options.trust_config_dir.as_deref(),
+        )?;
     }
 
     Ok(PreparedBatch {
@@ -142,28 +146,12 @@ pub(crate) fn preflight_checks(
     })
 }
 
-/// Every path the batch writes, removes or moves to.
-fn touched_paths(batch: &WriteBatch) -> impl Iterator<Item = &Path> {
-    batch
-        .replacements
-        .iter()
-        .map(|r| r.path.as_path())
-        .chain(batch.creates.iter().map(|c| c.path.as_path()))
-        .chain(batch.deletes.iter().map(|d| d.path.as_path()))
-        .chain(
-            batch
-                .moves
-                .iter()
-                .flat_map(|m| [m.from.as_path(), m.to.as_path()]),
-        )
-}
-
 /// Refuse if an editor holds unsaved changes to a touched file (`REQ-0650`).
 pub(crate) fn check_unsaved_buffers(
     batch: &WriteBatch,
     query: impl FnOnce(&[PathBuf]) -> io::Result<Vec<UnsavedBuffer>>,
 ) -> Result<(), WriteError> {
-    let paths: Vec<PathBuf> = touched_paths(batch).map(Path::to_path_buf).collect();
+    let paths: Vec<PathBuf> = batch.touched_paths().map(Path::to_path_buf).collect();
     let buffers = query(&paths).map_err(|source| WriteError::UnsavedQuery { source })?;
     if !buffers.is_empty() {
         return Err(WriteError::UnsavedBuffers { buffers });
@@ -181,7 +169,7 @@ fn check_confinement_and_symlinks(
             path: workspace_root.to_path_buf(),
             source,
         })?;
-    for path in touched_paths(batch) {
+    for path in batch.touched_paths() {
         vlie_common::filesystem::check_workspace(path).map_err(|source| WriteError::Io {
             path: path.to_path_buf(),
             source,
@@ -292,9 +280,12 @@ fn check_batch_compatibility_and_targets(batch: &WriteBatch) -> Result<(), Write
     Ok(())
 }
 
-fn check_dirty(
+/// Refuse uncommitted paths using the writer's Git and trust policy.
+/// # Errors
+/// Returns the writer's refusal if Git cannot verify clean paths.
+pub fn check_dirty_paths<'a>(
     workspace_root: &Path,
-    batch: &WriteBatch,
+    paths: impl IntoIterator<Item = &'a Path>,
     trust_config_dir: Option<&Path>,
 ) -> Result<(), WriteError> {
     let status =
@@ -315,7 +306,7 @@ fn check_dirty(
         GitDirtyStatus::TrustedRepo { dirty, .. } => {
             let mut dirty_touched = Vec::new();
             let mut seen = FxHashSet::default();
-            for path in touched_paths(batch) {
+            for path in paths {
                 let normalized = normalize_for_dirty_check(path);
                 if (dirty.contains(&normalized) || dirty.contains(path))
                     && seen.insert(path.to_path_buf())

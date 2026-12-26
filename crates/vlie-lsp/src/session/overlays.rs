@@ -6,12 +6,24 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use gen_lsp_types::Uri;
 use rustc_hash::FxHashMap;
+
+use crate::position::Encoding;
 use vlie_common::ContentHash;
 
-struct Buffer {
-    text: Arc<str>,
-    changed: u64,
+pub(crate) struct Buffer {
+    pub(crate) text: Arc<str>,
+    pub(crate) changed: u64,
+    pub(crate) document: Document,
+}
+
+/// Protocol coordinates of one connection's buffer.
+#[derive(Clone)]
+pub(crate) struct Document {
+    pub(crate) uri: Uri,
+    pub(crate) version: i32,
+    pub(crate) encoding: Encoding,
 }
 
 /// Open buffers keyed by canonical file and connection. The most recently
@@ -24,13 +36,14 @@ pub(crate) struct Overlays {
 }
 
 impl Overlays {
-    pub(crate) fn set(&mut self, owner: u64, path: PathBuf, text: Arc<str>) {
+    pub(crate) fn set(&mut self, owner: u64, path: PathBuf, text: Arc<str>, document: Document) {
         self.sequence += 1;
         self.files.entry(path).or_default().insert(
             owner,
             Buffer {
                 text,
                 changed: self.sequence,
+                document,
             },
         );
     }
@@ -77,6 +90,14 @@ impl Overlays {
             .into_iter()
             .map(|(owner, path, buffer)| (owner, path.clone(), buffer.text.clone()))
             .collect()
+    }
+
+    pub(crate) fn documents(&self) -> impl Iterator<Item = (u64, &Path, &Buffer)> {
+        self.files.iter().flat_map(|(path, buffers)| {
+            buffers
+                .iter()
+                .map(move |(&owner, buffer)| (owner, path.as_path(), buffer))
+        })
     }
 
     pub(crate) fn conflicts(&self, owner: u64, path: &Path, selected: &str) -> bool {

@@ -10,14 +10,14 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use clap::Parser;
 use tokio::sync::oneshot;
-use vlie::cli::{Cli, Commands};
+use vlie::cli::{Cli, Commands, TransactionMode};
 use vlie::daemon::{Call, Outcome};
 use vlie_common::scheduler::Lane;
 use vlie_ipc::StreamKind;
 use vlie_lsp::logging::Scope;
 
 use super::call::{Body, Running};
-use super::host::DaemonHost;
+use super::host::{CanonicalRoot, DaemonHost};
 use super::pipes;
 use super::session::{Session, Stop, interrupted};
 use crate::script_cli;
@@ -66,6 +66,11 @@ pub(super) fn start(call: &Call, host: &DaemonHost) -> io::Result<Option<Running
     if !target.no_sync && target.base.is_none() && super::host::needs_worker_for_sync(&root) {
         return Ok(None);
     }
+    let slot = if matches!(evaluation.mode, TransactionMode::Commit) {
+        Some(host.workspace(CanonicalRoot::new(&root)?))
+    } else {
+        None
+    };
     let (stdout, writer) = pipes::output()?;
     let mut outputs = vec![(StreamKind::Stdout, stdout)];
     let stderr = if call.one_stream {
@@ -112,6 +117,7 @@ pub(super) fn start(call: &Call, host: &DaemonHost) -> io::Result<Option<Running
                         format,
                         evaluation,
                         transform: transform.as_ref(),
+                        editor: None,
                     };
                     let script = script_cli::configure(script, &root, &target, options)?;
                     if let Some(code) =
@@ -142,6 +148,7 @@ pub(super) fn start(call: &Call, host: &DaemonHost) -> io::Result<Option<Running
                             if script_cancelled.load(Ordering::Acquire) {
                                 return interrupted();
                             }
+                            let editor = slot.as_ref().and_then(|slot| slot.editor());
                             let code = script_cli::evaluate_workspace(
                                 &root,
                                 no_sync,
@@ -154,6 +161,7 @@ pub(super) fn start(call: &Call, host: &DaemonHost) -> io::Result<Option<Running
                                     format,
                                     transform: transform.as_ref(),
                                     evaluation,
+                                    editor: editor.as_ref(),
                                 },
                                 &script_cancelled,
                             );

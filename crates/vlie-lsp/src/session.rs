@@ -17,6 +17,8 @@ use crate::guard::Update;
 use crate::server::ServerState;
 
 mod actor;
+mod commit;
+pub use commit::{ApplyFailure, OpenBuffer};
 mod gate;
 pub(crate) mod overlays;
 pub(crate) use actor::SessionRouter;
@@ -338,6 +340,8 @@ pub struct CommandSnapshot {
     pub vfs: Vfs,
     /// Files whose editor text differs from disk.
     pub unsaved: Vec<PathBuf>,
+    /// Connection-owned buffers and versions pinned with this revision.
+    pub open_buffers: Vec<OpenBuffer>,
     /// Whether there is only one workspace folder.
     pub single_root: bool,
     /// Warnings recorded when installing the workspace.
@@ -476,6 +480,7 @@ impl ServerState {
                 db,
                 vfs: view.vfs.clone(),
                 unsaved: view.unsaved.to_vec(),
+                open_buffers: Vec::new(),
                 single_root: view.single_root,
                 warnings: view.warnings.to_vec(),
                 revision: 0,
@@ -485,6 +490,7 @@ impl ServerState {
         })?;
         snapshot.revision = self.workspace.db_mutations;
         snapshot.gate = self.workspace.gates.mark();
+        snapshot.open_buffers = self.workspace.commit_buffers();
         Ok(snapshot)
     }
 
@@ -791,14 +797,26 @@ mod tests {
         let canonical = Vfs::canonical_path(&path);
         let first = Arc::<str>::from("class A {");
         let second = Arc::<str>::from("class A { int n; }");
-        state
-            .workspace
-            .overlays
-            .set(1, canonical.clone(), first.clone());
-        state
-            .workspace
-            .overlays
-            .set(2, canonical.clone(), second.clone());
+        state.workspace.overlays.set(
+            1,
+            canonical.clone(),
+            first.clone(),
+            overlays::Document {
+                uri: crate::uri::from_path(&path),
+                version: 1,
+                encoding: Default::default(),
+            },
+        );
+        state.workspace.overlays.set(
+            2,
+            canonical.clone(),
+            second.clone(),
+            overlays::Document {
+                uri: crate::uri::from_path(&path),
+                version: 1,
+                encoding: Default::default(),
+            },
+        );
         state.workspace.vfs.set_overlay(file, second.clone());
         apply_vfs_changes(
             &mut state.workspace.db,

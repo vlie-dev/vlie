@@ -2,7 +2,7 @@
 id: SPC-0260
 artifact: spec
 status: live
-revised: 2026-12-25
+revised: 2026-12-26
 states:
   [
     REQ-1296,
@@ -613,6 +613,11 @@ to `vlie-service` and `vlie-formatter` (`SPC-0340`).
   the setting off, and a reload that changes `[lint].generated` installs
   the affected folder's new `DiagnosticsConfig` in the database, which
   both stages and delivery read.
+- Each connection's open buffer records its text, document URI, version,
+  and negotiated position encoding. A daemon transaction takes these
+  owned records with its workspace snapshot and sends versioned
+  `workspace/applyEdit` to version-capable owning clients outside the
+  writer turn (SPC-0350, SPC-0755).
 - `willSave` triggers immediate publish (push mode) or memo warm-up
   (pull mode) for the saved file; `didSave` triggers immediate publish
   of other open files and restarts background usage collection

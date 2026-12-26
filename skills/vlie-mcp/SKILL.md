@@ -27,11 +27,15 @@ Use `vlie_eval` to answer semantic questions about the selected
 workspace. The default `read_only` mode refuses transaction calls. Use
 `api("tx")` to discover available staging calls, then `mode: "dry_run"`
 to validate and preview a unified diff. An explicit `mode: "commit"`
-applies the whole edit in a trusted workspace. It refuses dirty files
-unless `allow_dirty: true` is explicit. Read
+applies the edit in a trusted workspace. Open files in version-capable
+attached editors change in their buffers and remain unsaved until the
+user saves them; disk reads and builds can still see the saved text. It
+refuses dirty files unless `allow_dirty: true` is explicit. Read
 `structuredContent.tx.status` and `tx.diff` and check `truncated` before
-using the result. A conflict or rollback means the edits did not land.
-Use `verify: "parse_ok"` (the default) for syntax verification.
+using the result. A successful rollback restores the edits. A conflict
+leaves disk files unchanged; heed any warning about an uncertain editor
+response. `restore_incomplete` means some edits may remain. Use
+`verify: "parse_ok"` (the default) for syntax verification.
 
 ## Explore first
 

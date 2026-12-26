@@ -252,9 +252,16 @@ impl ServerState {
         let already_open = self.workspace.vfs.has_overlay(file);
         let canonical = self.workspace.vfs.file_path(file).to_path_buf();
         let owned: Arc<str> = Arc::from(document.text);
-        self.workspace
-            .overlays
-            .set(self.connection_id, canonical.clone(), owned.clone());
+        self.workspace.overlays.set(
+            self.connection_id,
+            canonical.clone(),
+            owned.clone(),
+            crate::session::overlays::Document {
+                uri: document.uri.clone(),
+                version: document.version,
+                encoding: self.encoding,
+            },
+        );
         let content = self
             .workspace
             .overlays
@@ -349,9 +356,16 @@ impl ServerState {
             }
             ContentUpdate::Replace(text) => Arc::from(text.as_str()),
         };
-        self.workspace
-            .overlays
-            .set(self.connection_id, canonical.clone(), text.clone());
+        self.workspace.overlays.set(
+            self.connection_id,
+            canonical.clone(),
+            text.clone(),
+            crate::session::overlays::Document {
+                uri: params.text_document.text_document_identifier.uri,
+                version: params.text_document.version,
+                encoding: self.encoding,
+            },
+        );
         let selected = self
             .workspace
             .overlays

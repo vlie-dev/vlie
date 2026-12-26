@@ -23,8 +23,10 @@ A transform can define `main(ctx, args)` and return `ctx.edits`. Its staged
 changes form a validated transaction on the host's snapshot. `ctx` also names
 the workspace in inline text. `api(\"edits\")` lists the edit primitives.
 `api(\"tx\")` lists the transaction staging calls. Use `dry_run` to preview
-changes or `commit` to write them atomically in a trusted workspace. The
-default `read_only` mode refuses staging calls.
+changes or `commit` to apply them in a trusted workspace. Open files in
+version-capable attached editors change in their buffers and stay unsaved;
+the atomic writer writes the remaining files. `restore_incomplete` means
+some edits may remain. The default `read_only` mode refuses staging calls.
 ";
 
 /// The most columns a line of the reference's prose takes, as the
