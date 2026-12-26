@@ -19,7 +19,9 @@
 //! | an error path that no source file can reach | `REQ-3227` | Failed publication cleans up the temporary file | `atomic_output::tests::publication_failure_leaves_no_temporary_file` |
 //! | an error path that no source file can reach | `REQ-3227` | Report publication preserves a special file at the destination | `atomic_output::tests::publication_does_not_replace_a_socket` |
 //! | configuration, project-model or command-line parsing | `REQ-6225` | Format-preserving patching keeps comments and unrelated entries across JSON, JSONC, TOML, and YAML, is idempotent, and round-trips on remove | `tests/it/agent_setup_patch.rs::golden_patch_upsert_idempotency_and_remove_roundtrip_for_every_format` |
-//! | configuration, project-model or command-line parsing | `REQ-6225` | All 15 coding-agent adapters detect over fake `HOME`/`PATH`, resolve OS and scope paths, and pass golden patch, idempotency, and unpatch round-trips | `tests/it/agent_setup_agents.rs::golden_patch_idempotency_and_unpatch_roundtrip_for_all_15_agents` |
+//! | configuration, project-model or command-line parsing | `REQ-6225` | All 15 coding-agent adapters pass golden patch, idempotency, and unpatch round-trips | `tests/it/agent_setup_agents.rs::golden_patch_idempotency_and_unpatch_roundtrip_for_all_15_agents` |
+//! | configuration, project-model or command-line parsing | `REQ-6225` | All 15 coding-agent adapters detect over fake `HOME` and `PATH` probes, aliases, and Windows executable suffixes | `tests/it/agent_setup_agents.rs::detection_over_fake_home_and_path` |
+//! | configuration, project-model or command-line parsing | `REQ-6225` | All 15 coding-agent adapters resolve OS and scope MCP and skills paths, deduplicating shared `.agents/skills` | `tests/it/agent_setup_agents.rs::os_and_scope_full_matrix_path_resolution_and_shared_skills_dir` |
 //! | an error path that no source file can reach | `REQ-6225` | An interrupted atomic write, competing `.bak`, or concurrent modification leaves the original file intact and never clobbers `.bak` | `agent_setup::patch::tests::interrupted_write_competing_backup_and_concurrent_conflict_keep_original_intact` |
 
 pub mod agent_setup;

@@ -9,6 +9,8 @@
 //! MCP configuration patching all run through the same generic methods on
 //! [`AgentAdapter`].
 
+mod registry;
+
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::path::PathBuf;
@@ -17,6 +19,7 @@ use serde_json::Map;
 use serde_json::Value;
 use thiserror::Error;
 
+pub use self::registry::AGENTS;
 use super::patch::ApplyMode;
 use super::patch::FilePatchResult;
 use super::patch::Format;
@@ -25,8 +28,11 @@ use super::patch::PatchOp;
 use super::patch::PatchResult;
 use super::patch::apply_file;
 use super::patch::read_segments;
+use super::patch::read_yaml_named_seq;
 use super::patch::remove_segments;
+use super::patch::remove_yaml_named_seq;
 use super::patch::upsert_segments;
+use super::patch::upsert_yaml_named_seq;
 
 /// Installation scope for an agent's MCP configuration or skills directory.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
@@ -206,6 +212,42 @@ impl UserPathKind {
     }
 }
 
+/// Strategy for resolving a user-scope MCP configuration file path.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+pub enum UserMcpPath {
+    /// Single deterministic OS-aware user path.
+    Fixed(UserPathKind),
+    /// Selects the first `(probe, target)` pair whose `probe` path exists on
+    /// disk, falling back to `default` when no variant is installed yet.
+    FirstExistingOrDefault {
+        /// Ordered `(installed_probe, mcp_config_target)` pairs.
+        candidates: &'static [(UserPathKind, UserPathKind)],
+        /// Default target used when none of `candidates` exist yet.
+        default: UserPathKind,
+    },
+}
+
+impl UserMcpPath {
+    /// Resolves the active user-scope MCP configuration path under `env`.
+    #[must_use]
+    pub fn resolve(self, env: &HostEnv) -> Option<PathBuf> {
+        match self {
+            Self::Fixed(kind) => kind.resolve(env),
+            Self::FirstExistingOrDefault {
+                candidates,
+                default,
+            } => {
+                for &(probe, target) in candidates {
+                    if probe.resolve(env).is_some_and(|p| p.exists()) {
+                        return target.resolve(env);
+                    }
+                }
+                default.resolve(env)
+            }
+        }
+    }
+}
+
 /// Signals used to detect whether an agent is installed on the host.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 pub struct DetectionProbe {
@@ -247,7 +289,8 @@ impl McpServerSpec {
 pub enum EntryShape {
     /// Standard `{ "command": ..., "args": [...], ["env": {...}] }` shape.
     Standard,
-    /// GitHub Copilot CLI user config shape:
+    /// Local CLI MCP config shape with explicit `"type": "local"` and wildcard
+    /// tool allowlist:
     /// `{ "type": "local", "command": ..., "args": [...], "tools": ["*"], ["env": {...}] }`.
     TypedLocal,
     /// VS Code `.vscode/mcp.json` shape:
@@ -259,6 +302,9 @@ pub enum EntryShape {
     /// Goose extension shape:
     /// `{ "name": "vlie", "type": "stdio", "enabled": true, "cmd": ..., "args": [...], ["envs": {...}] }`.
     GooseExtension,
+    /// Continue YAML sequence entry shape:
+    /// `{ "name": "vlie", "command": ..., "args": [...], ["env": {...}] }`.
+    ContinueServer,
 }
 
 impl EntryShape {
@@ -305,6 +351,12 @@ impl EntryShape {
                 obj.insert("args".to_owned(), args_val);
                 insert_env(&mut obj, "envs", &spec.env);
             }
+            Self::ContinueServer => {
+                obj.insert("name".to_owned(), Value::String("vlie".to_owned()));
+                obj.insert("command".to_owned(), Value::String(spec.command.clone()));
+                obj.insert("args".to_owned(), args_val);
+                insert_env(&mut obj, "env", &spec.env);
+            }
         }
         Value::Object(obj)
     }
@@ -321,13 +373,34 @@ fn insert_env(obj: &mut Map<String, Value>, key: &str, env: &BTreeMap<String, St
     obj.insert(key.to_owned(), Value::Object(map));
 }
 
-/// Format, key path, and entry shape for one scope of an agent's MCP config.
+/// How an agent's MCP entry is located and patched inside its config file.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+pub enum PatchStrategy {
+    /// Object, table, or mapping entry addressed by literal key segments.
+    KeySegments(&'static [&'static str]),
+    /// Named element inside a YAML sequence (for example Continue's
+    /// `mcpServers` list matched by `name == "vlie"`).
+    YamlNamedSequence {
+        /// Literal mapping segments leading to the YAML sequence.
+        seq_segments: &'static [&'static str],
+        /// Field name identifying the target sequence element.
+        match_field: &'static str,
+        /// Field value identifying the target sequence element.
+        match_value: &'static str,
+        /// Top-level scalar metadata defaults written only when creating a new
+        /// standalone YAML file from empty content.
+        empty_doc_defaults: &'static [(&'static str, &'static str)],
+    },
+}
+
+/// Format, patch strategy, and entry shape for one scope of an agent's MCP
+/// configuration.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 pub struct McpTarget {
     /// Serialization format of the configuration file.
     pub format: Format,
-    /// Literal key segments leading to the `vlie` entry.
-    pub key_segments: &'static [&'static str],
+    /// Strategy locating the `vlie` entry inside the document.
+    pub strategy: PatchStrategy,
     /// Schema shape of the `vlie` server entry.
     pub entry_shape: EntryShape,
 }
@@ -335,9 +408,9 @@ pub struct McpTarget {
 /// User-scope MCP configuration descriptor.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 pub struct UserMcpTarget {
-    /// OS-aware user-level path template.
-    pub path: UserPathKind,
-    /// Format, key segments, and entry shape.
+    /// OS-aware user-level path resolution rule.
+    pub path: UserMcpPath,
+    /// Format, patch strategy, and entry shape.
     pub target: McpTarget,
 }
 
@@ -346,7 +419,7 @@ pub struct UserMcpTarget {
 pub struct ProjectMcpTarget {
     /// Slash-separated path relative to the project root.
     pub relative_path: &'static str,
-    /// Format, key segments, and entry shape.
+    /// Format, patch strategy, and entry shape.
     pub target: McpTarget,
 }
 
@@ -422,7 +495,7 @@ impl AgentAdapter {
             .any(|bin| binary_on_path(bin, env))
     }
 
-    /// Returns the MCP target descriptor (format, key segments, entry shape)
+    /// Returns the MCP target descriptor (format, patch strategy, entry shape)
     /// for `scope`, or `None` if this agent does not support MCP configuration
     /// at `scope`.
     #[must_use]
@@ -500,7 +573,22 @@ impl AgentAdapter {
     /// or [`AdapterError::Patch`] if parsing or key lookup fails.
     pub fn read_mcp_doc(&self, scope: Scope, doc: &str) -> Result<Option<Value>, AdapterError> {
         let target = self.require_target(scope)?;
-        Ok(read_segments(target.format, doc, target.key_segments)?)
+        match target.strategy {
+            PatchStrategy::KeySegments(segments) => {
+                Ok(read_segments(target.format, doc, segments)?)
+            }
+            PatchStrategy::YamlNamedSequence {
+                seq_segments,
+                match_field,
+                match_value,
+                ..
+            } => Ok(read_yaml_named_seq(
+                doc,
+                seq_segments,
+                match_field,
+                match_value,
+            )?),
+        }
     }
 
     /// Upserts the `vlie` MCP entry into an in-memory document `doc`.
@@ -517,12 +605,24 @@ impl AgentAdapter {
     ) -> Result<PatchResult, AdapterError> {
         let target = self.require_target(scope)?;
         let entry = target.entry_shape.build_entry(spec);
-        Ok(upsert_segments(
-            target.format,
-            doc,
-            target.key_segments,
-            &entry,
-        )?)
+        match target.strategy {
+            PatchStrategy::KeySegments(segments) => {
+                Ok(upsert_segments(target.format, doc, segments, &entry)?)
+            }
+            PatchStrategy::YamlNamedSequence {
+                seq_segments,
+                match_field,
+                match_value,
+                empty_doc_defaults,
+            } => Ok(upsert_yaml_named_seq(
+                doc,
+                seq_segments,
+                match_field,
+                match_value,
+                &entry,
+                empty_doc_defaults,
+            )?),
+        }
     }
 
     /// Removes the `vlie` MCP entry from an in-memory document `doc`.
@@ -533,7 +633,22 @@ impl AgentAdapter {
     /// or [`AdapterError::Patch`] if parsing or patching fails.
     pub fn unpatch_mcp_doc(&self, scope: Scope, doc: &str) -> Result<PatchResult, AdapterError> {
         let target = self.require_target(scope)?;
-        Ok(remove_segments(target.format, doc, target.key_segments)?)
+        match target.strategy {
+            PatchStrategy::KeySegments(segments) => {
+                Ok(remove_segments(target.format, doc, segments)?)
+            }
+            PatchStrategy::YamlNamedSequence {
+                seq_segments,
+                match_field,
+                match_value,
+                ..
+            } => Ok(remove_yaml_named_seq(
+                doc,
+                seq_segments,
+                match_field,
+                match_value,
+            )?),
+        }
     }
 
     /// Patches this agent's MCP configuration file on disk through the
@@ -554,15 +669,25 @@ impl AgentAdapter {
         let target = self.require_target(scope)?;
         let path = self.require_mcp_path(scope, env, project_root)?;
         let entry = target.entry_shape.build_entry(spec);
-        Ok(apply_file(
-            &path,
-            target.format,
-            PatchOp::UpsertSegments {
-                segments: target.key_segments,
+        let op = match target.strategy {
+            PatchStrategy::KeySegments(segments) => PatchOp::UpsertSegments {
+                segments,
                 entry: &entry,
             },
-            mode,
-        )?)
+            PatchStrategy::YamlNamedSequence {
+                seq_segments,
+                match_field,
+                match_value,
+                empty_doc_defaults,
+            } => PatchOp::UpsertYamlNamedSeq {
+                seq_segments,
+                match_field,
+                match_value,
+                entry: &entry,
+                empty_doc_defaults,
+            },
+        };
+        Ok(apply_file(&path, target.format, op, mode)?)
     }
 
     /// Removes the `vlie` entry from this agent's MCP configuration file on
@@ -581,14 +706,20 @@ impl AgentAdapter {
     ) -> Result<FilePatchResult, AdapterError> {
         let target = self.require_target(scope)?;
         let path = self.require_mcp_path(scope, env, project_root)?;
-        Ok(apply_file(
-            &path,
-            target.format,
-            PatchOp::RemoveSegments {
-                segments: target.key_segments,
+        let op = match target.strategy {
+            PatchStrategy::KeySegments(segments) => PatchOp::RemoveSegments { segments },
+            PatchStrategy::YamlNamedSequence {
+                seq_segments,
+                match_field,
+                match_value,
+                ..
+            } => PatchOp::RemoveYamlNamedSeq {
+                seq_segments,
+                match_field,
+                match_value,
             },
-            mode,
-        )?)
+        };
+        Ok(apply_file(&path, target.format, op, mode)?)
     }
 
     fn require_target(&self, scope: Scope) -> Result<McpTarget, AdapterError> {
@@ -626,466 +757,6 @@ impl AgentAdapter {
         }
     }
 }
-
-const KEY_MCP_SERVERS: &[&str] = &["mcpServers", "vlie"];
-const KEY_MCP_SERVERS_SNAKE: &[&str] = &["mcp_servers", "vlie"];
-const KEY_MCP_SERVERS_KEBAB: &[&str] = &["mcp-servers", "vlie"];
-const KEY_SERVERS: &[&str] = &["servers", "vlie"];
-const KEY_MCP: &[&str] = &["mcp", "vlie"];
-const KEY_AMP_MCP_SERVERS: &[&str] = &["amp.mcpServers", "vlie"];
-const KEY_CONTEXT_SERVERS: &[&str] = &["context_servers", "vlie"];
-const KEY_EXTENSIONS: &[&str] = &["extensions", "vlie"];
-
-const CLINE_STORAGE_DIR: UserPathKind = UserPathKind::PlatformSpecific {
-    linux_xdg: "Code/User/globalStorage/saoudrizwan.claude-dev",
-    macos_home: "Library/Application Support/Code/User/globalStorage/saoudrizwan.claude-dev",
-    windows_appdata: "Code/User/globalStorage/saoudrizwan.claude-dev",
-};
-
-const CLINE_MCP_PATH: UserPathKind = UserPathKind::PlatformSpecific {
-    linux_xdg: "Code/User/globalStorage/saoudrizwan.claude-dev/settings/cline_mcp_settings.json",
-    macos_home: "Library/Application Support/Code/User/globalStorage/saoudrizwan.claude-dev/settings/cline_mcp_settings.json",
-    windows_appdata: "Code/User/globalStorage/saoudrizwan.claude-dev/settings/cline_mcp_settings.json",
-};
-
-/// The 15 supported coding agents in canonical order.
-pub const AGENTS: &[AgentAdapter] = &[
-    // 1. Claude Code
-    AgentAdapter {
-        id: "claude-code",
-        display_name: "Claude Code",
-        probe: DetectionProbe {
-            config_paths: &[
-                UserPathKind::Home(".claude"),
-                UserPathKind::Home(".claude.json"),
-            ],
-            binaries: &["claude"],
-        },
-        user_mcp: UserMcpTarget {
-            path: UserPathKind::Home(".claude.json"),
-            target: McpTarget {
-                format: Format::Json,
-                key_segments: KEY_MCP_SERVERS,
-                entry_shape: EntryShape::Standard,
-            },
-        },
-        project_mcp: Some(ProjectMcpTarget {
-            relative_path: ".mcp.json",
-            target: McpTarget {
-                format: Format::Json,
-                key_segments: KEY_MCP_SERVERS,
-                entry_shape: EntryShape::Standard,
-            },
-        }),
-        user_skills_dir: UserPathKind::Home(".claude/skills"),
-        project_skills_dir: ".claude/skills",
-    },
-    // 2. OpenAI Codex CLI
-    AgentAdapter {
-        id: "codex",
-        display_name: "OpenAI Codex CLI",
-        probe: DetectionProbe {
-            config_paths: &[UserPathKind::Home(".codex")],
-            binaries: &["codex"],
-        },
-        user_mcp: UserMcpTarget {
-            path: UserPathKind::Home(".codex/config.toml"),
-            target: McpTarget {
-                format: Format::Toml,
-                key_segments: KEY_MCP_SERVERS_SNAKE,
-                entry_shape: EntryShape::Standard,
-            },
-        },
-        project_mcp: Some(ProjectMcpTarget {
-            relative_path: ".codex/config.toml",
-            target: McpTarget {
-                format: Format::Toml,
-                key_segments: KEY_MCP_SERVERS_SNAKE,
-                entry_shape: EntryShape::Standard,
-            },
-        }),
-        user_skills_dir: UserPathKind::Home(".agents/skills"),
-        project_skills_dir: ".agents/skills",
-    },
-    // 3. Cursor
-    AgentAdapter {
-        id: "cursor",
-        display_name: "Cursor",
-        probe: DetectionProbe {
-            config_paths: &[UserPathKind::Home(".cursor")],
-            binaries: &["cursor"],
-        },
-        user_mcp: UserMcpTarget {
-            path: UserPathKind::Home(".cursor/mcp.json"),
-            target: McpTarget {
-                format: Format::Json,
-                key_segments: KEY_MCP_SERVERS,
-                entry_shape: EntryShape::Standard,
-            },
-        },
-        project_mcp: Some(ProjectMcpTarget {
-            relative_path: ".cursor/mcp.json",
-            target: McpTarget {
-                format: Format::Json,
-                key_segments: KEY_MCP_SERVERS,
-                entry_shape: EntryShape::Standard,
-            },
-        }),
-        user_skills_dir: UserPathKind::Home(".cursor/skills"),
-        project_skills_dir: ".cursor/skills",
-    },
-    // 4. GitHub Copilot (VS Code & CLI)
-    AgentAdapter {
-        id: "copilot",
-        display_name: "GitHub Copilot",
-        probe: DetectionProbe {
-            config_paths: &[UserPathKind::Home(".copilot")],
-            binaries: &["copilot"],
-        },
-        user_mcp: UserMcpTarget {
-            path: UserPathKind::Home(".copilot/mcp-config.json"),
-            target: McpTarget {
-                format: Format::Json,
-                key_segments: KEY_MCP_SERVERS,
-                entry_shape: EntryShape::TypedLocal,
-            },
-        },
-        project_mcp: Some(ProjectMcpTarget {
-            relative_path: ".vscode/mcp.json",
-            target: McpTarget {
-                format: Format::Jsonc,
-                key_segments: KEY_SERVERS,
-                entry_shape: EntryShape::TypedStdio,
-            },
-        }),
-        user_skills_dir: UserPathKind::Home(".copilot/skills"),
-        project_skills_dir: ".github/skills",
-    },
-    // 5. Google Antigravity
-    AgentAdapter {
-        id: "antigravity",
-        display_name: "Google Antigravity",
-        probe: DetectionProbe {
-            config_paths: &[
-                UserPathKind::Home(".gemini/antigravity"),
-                UserPathKind::Home(".gemini/config"),
-            ],
-            binaries: &["agy", "antigravity"],
-        },
-        user_mcp: UserMcpTarget {
-            path: UserPathKind::Home(".gemini/antigravity/mcp_config.json"),
-            target: McpTarget {
-                format: Format::Json,
-                key_segments: KEY_MCP_SERVERS,
-                entry_shape: EntryShape::Standard,
-            },
-        },
-        project_mcp: None,
-        user_skills_dir: UserPathKind::Home(".gemini/config/skills"),
-        project_skills_dir: ".agents/skills",
-    },
-    // 6. Devin Desktop / Windsurf
-    AgentAdapter {
-        id: "windsurf",
-        display_name: "Devin Desktop / Windsurf",
-        probe: DetectionProbe {
-            config_paths: &[
-                UserPathKind::Home(".codeium/windsurf"),
-                UserPathKind::XdgOrAppData {
-                    unix: "devin",
-                    windows: "devin",
-                },
-            ],
-            binaries: &["windsurf"],
-        },
-        user_mcp: UserMcpTarget {
-            path: UserPathKind::Home(".codeium/windsurf/mcp_config.json"),
-            target: McpTarget {
-                format: Format::Json,
-                key_segments: KEY_MCP_SERVERS,
-                entry_shape: EntryShape::Standard,
-            },
-        },
-        project_mcp: Some(ProjectMcpTarget {
-            relative_path: ".devin/mcp_config.json",
-            target: McpTarget {
-                format: Format::Json,
-                key_segments: KEY_MCP_SERVERS,
-                entry_shape: EntryShape::Standard,
-            },
-        }),
-        user_skills_dir: UserPathKind::Home(".codeium/windsurf/skills"),
-        project_skills_dir: ".agents/skills",
-    },
-    // 7. Cline (VS Code)
-    AgentAdapter {
-        id: "cline",
-        display_name: "Cline (VS Code)",
-        probe: DetectionProbe {
-            config_paths: &[UserPathKind::Home(".cline"), CLINE_STORAGE_DIR],
-            binaries: &[],
-        },
-        user_mcp: UserMcpTarget {
-            path: CLINE_MCP_PATH,
-            target: McpTarget {
-                format: Format::Jsonc,
-                key_segments: KEY_MCP_SERVERS,
-                entry_shape: EntryShape::Standard,
-            },
-        },
-        project_mcp: None,
-        user_skills_dir: UserPathKind::Home(".cline/skills"),
-        project_skills_dir: ".agents/skills",
-    },
-    // 8. OpenCode
-    AgentAdapter {
-        id: "opencode",
-        display_name: "OpenCode",
-        probe: DetectionProbe {
-            config_paths: &[UserPathKind::XdgOrAppData {
-                unix: "opencode",
-                windows: "opencode",
-            }],
-            binaries: &["opencode"],
-        },
-        user_mcp: UserMcpTarget {
-            path: UserPathKind::XdgOrAppData {
-                unix: "opencode/opencode.json",
-                windows: "opencode/opencode.json",
-            },
-            target: McpTarget {
-                format: Format::Json,
-                key_segments: KEY_MCP,
-                entry_shape: EntryShape::CommandArrayLocal,
-            },
-        },
-        project_mcp: Some(ProjectMcpTarget {
-            relative_path: "opencode.json",
-            target: McpTarget {
-                format: Format::Json,
-                key_segments: KEY_MCP,
-                entry_shape: EntryShape::CommandArrayLocal,
-            },
-        }),
-        user_skills_dir: UserPathKind::XdgOrAppData {
-            unix: "opencode/skills",
-            windows: "opencode/skills",
-        },
-        project_skills_dir: ".agents/skills",
-    },
-    // 9. Amp
-    AgentAdapter {
-        id: "amp",
-        display_name: "Amp",
-        probe: DetectionProbe {
-            config_paths: &[UserPathKind::XdgOrAppData {
-                unix: "amp",
-                windows: "amp",
-            }],
-            binaries: &["amp"],
-        },
-        user_mcp: UserMcpTarget {
-            path: UserPathKind::XdgOrAppData {
-                unix: "amp/settings.json",
-                windows: "amp/settings.json",
-            },
-            target: McpTarget {
-                format: Format::Json,
-                key_segments: KEY_AMP_MCP_SERVERS,
-                entry_shape: EntryShape::Standard,
-            },
-        },
-        project_mcp: Some(ProjectMcpTarget {
-            relative_path: ".amp/settings.json",
-            target: McpTarget {
-                format: Format::Json,
-                key_segments: KEY_AMP_MCP_SERVERS,
-                entry_shape: EntryShape::Standard,
-            },
-        }),
-        user_skills_dir: UserPathKind::XdgOrAppData {
-            unix: "amp/skills",
-            windows: "amp/skills",
-        },
-        project_skills_dir: ".agents/skills",
-    },
-    // 10. Zed
-    AgentAdapter {
-        id: "zed",
-        display_name: "Zed",
-        probe: DetectionProbe {
-            config_paths: &[UserPathKind::XdgOrAppData {
-                unix: "zed",
-                windows: "Zed",
-            }],
-            binaries: &["zed"],
-        },
-        user_mcp: UserMcpTarget {
-            path: UserPathKind::XdgOrAppData {
-                unix: "zed/settings.json",
-                windows: "Zed/settings.json",
-            },
-            target: McpTarget {
-                format: Format::Jsonc,
-                key_segments: KEY_CONTEXT_SERVERS,
-                entry_shape: EntryShape::Standard,
-            },
-        },
-        project_mcp: Some(ProjectMcpTarget {
-            relative_path: ".zed/settings.json",
-            target: McpTarget {
-                format: Format::Jsonc,
-                key_segments: KEY_CONTEXT_SERVERS,
-                entry_shape: EntryShape::Standard,
-            },
-        }),
-        user_skills_dir: UserPathKind::XdgOrAppData {
-            unix: "zed/skills",
-            windows: "Zed/skills",
-        },
-        project_skills_dir: ".agents/skills",
-    },
-    // 11. Pi (pi-coding-agent)
-    AgentAdapter {
-        id: "pi",
-        display_name: "Pi",
-        probe: DetectionProbe {
-            config_paths: &[UserPathKind::Home(".pi/agent"), UserPathKind::Home(".pi")],
-            binaries: &["pi"],
-        },
-        user_mcp: UserMcpTarget {
-            path: UserPathKind::Home(".pi/agent/mcp.json"),
-            target: McpTarget {
-                format: Format::Json,
-                key_segments: KEY_MCP_SERVERS,
-                entry_shape: EntryShape::Standard,
-            },
-        },
-        project_mcp: Some(ProjectMcpTarget {
-            relative_path: ".pi/mcp.json",
-            target: McpTarget {
-                format: Format::Json,
-                key_segments: KEY_MCP_SERVERS,
-                entry_shape: EntryShape::Standard,
-            },
-        }),
-        user_skills_dir: UserPathKind::Home(".pi/agent/skills"),
-        project_skills_dir: ".agents/skills",
-    },
-    // 12. Continue
-    AgentAdapter {
-        id: "continue",
-        display_name: "Continue",
-        probe: DetectionProbe {
-            config_paths: &[UserPathKind::Home(".continue")],
-            binaries: &["cn"],
-        },
-        user_mcp: UserMcpTarget {
-            path: UserPathKind::Home(".continue/config.yaml"),
-            target: McpTarget {
-                format: Format::Yaml,
-                key_segments: KEY_MCP_SERVERS,
-                entry_shape: EntryShape::Standard,
-            },
-        },
-        project_mcp: Some(ProjectMcpTarget {
-            relative_path: ".continue/mcpServers/vlie.yaml",
-            target: McpTarget {
-                format: Format::Yaml,
-                key_segments: KEY_MCP_SERVERS,
-                entry_shape: EntryShape::Standard,
-            },
-        }),
-        user_skills_dir: UserPathKind::Home(".continue/skills"),
-        project_skills_dir: ".agents/skills",
-    },
-    // 13. Aider
-    AgentAdapter {
-        id: "aider",
-        display_name: "Aider",
-        probe: DetectionProbe {
-            config_paths: &[
-                UserPathKind::Home(".aider"),
-                UserPathKind::Home(".aider.conf.yml"),
-            ],
-            binaries: &["aider"],
-        },
-        user_mcp: UserMcpTarget {
-            path: UserPathKind::Home(".aider.conf.yml"),
-            target: McpTarget {
-                format: Format::Yaml,
-                key_segments: KEY_MCP_SERVERS_KEBAB,
-                entry_shape: EntryShape::Standard,
-            },
-        },
-        project_mcp: Some(ProjectMcpTarget {
-            relative_path: ".aider.conf.yml",
-            target: McpTarget {
-                format: Format::Yaml,
-                key_segments: KEY_MCP_SERVERS_KEBAB,
-                entry_shape: EntryShape::Standard,
-            },
-        }),
-        user_skills_dir: UserPathKind::Home(".aider/skills"),
-        project_skills_dir: ".agents/skills",
-    },
-    // 14. Goose
-    AgentAdapter {
-        id: "goose",
-        display_name: "Goose",
-        probe: DetectionProbe {
-            config_paths: &[UserPathKind::XdgOrAppData {
-                unix: "goose",
-                windows: "Block/goose/config",
-            }],
-            binaries: &["goose"],
-        },
-        user_mcp: UserMcpTarget {
-            path: UserPathKind::XdgOrAppData {
-                unix: "goose/config.yaml",
-                windows: "Block/goose/config/config.yaml",
-            },
-            target: McpTarget {
-                format: Format::Yaml,
-                key_segments: KEY_EXTENSIONS,
-                entry_shape: EntryShape::GooseExtension,
-            },
-        },
-        project_mcp: None,
-        user_skills_dir: UserPathKind::XdgOrAppData {
-            unix: "goose/skills",
-            windows: "Block/goose/skills",
-        },
-        project_skills_dir: ".agents/skills",
-    },
-    // 15. Kiro
-    AgentAdapter {
-        id: "kiro",
-        display_name: "Kiro",
-        probe: DetectionProbe {
-            config_paths: &[UserPathKind::Home(".kiro")],
-            binaries: &["kiro", "kiro-cli"],
-        },
-        user_mcp: UserMcpTarget {
-            path: UserPathKind::Home(".kiro/settings/mcp.json"),
-            target: McpTarget {
-                format: Format::Json,
-                key_segments: KEY_MCP_SERVERS,
-                entry_shape: EntryShape::Standard,
-            },
-        },
-        project_mcp: Some(ProjectMcpTarget {
-            relative_path: ".kiro/settings/mcp.json",
-            target: McpTarget {
-                format: Format::Json,
-                key_segments: KEY_MCP_SERVERS,
-                entry_shape: EntryShape::Standard,
-            },
-        }),
-        user_skills_dir: UserPathKind::Home(".kiro/skills"),
-        project_skills_dir: ".agents/skills",
-    },
-];
 
 /// Returns all supported coding agent adapters in canonical order.
 #[must_use]

@@ -4,12 +4,12 @@ version: 1.0.0
 schema: v1
 mcpServers:
   # Existing server kept verbatim
-  filesystem:
+  - name: filesystem
     command: npx
     args:
       - -y
       - fs-mcp
-  vlie:
-    args:
+  - args:
       - mcp
     command: vlie
+    name: vlie

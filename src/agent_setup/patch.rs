@@ -175,6 +175,30 @@ pub enum PatchOp<'a> {
         /// Ordered path of literal object or table keys.
         segments: &'a [&'a str],
     },
+    /// Insert or update a named item inside a YAML sequence at `seq_segments`,
+    /// matching items whose `match_field` equals `match_value`.
+    UpsertYamlNamedSeq {
+        /// Ordered path of literal mapping keys leading to the YAML sequence.
+        seq_segments: &'a [&'a str],
+        /// Field name used to identify the entry inside the sequence.
+        match_field: &'a str,
+        /// Field value identifying the target entry.
+        match_value: &'a str,
+        /// Sequence element value to insert or replace.
+        entry: &'a Value,
+        /// Top-level scalar metadata defaults written only when creating a new
+        /// empty YAML document (for example Continue's `name`/`version`/`schema`).
+        empty_doc_defaults: &'a [(&'a str, &'a str)],
+    },
+    /// Remove a named item from a YAML sequence at `seq_segments`.
+    RemoveYamlNamedSeq {
+        /// Ordered path of literal mapping keys leading to the YAML sequence.
+        seq_segments: &'a [&'a str],
+        /// Field name used to identify the entry inside the sequence.
+        match_field: &'a str,
+        /// Field value identifying the target entry.
+        match_value: &'a str,
+    },
 }
 
 /// Result of applying a patch to a file on disk.
@@ -367,6 +391,82 @@ fn remove_with_label(
     Ok(finish_patch(label, doc, content))
 }
 
+/// Reads the first YAML sequence element at `seq_segments` whose `match_field`
+/// string equals `match_value`.
+///
+/// # Errors
+///
+/// Returns [`PatchError::InvalidKeyPath`] if `seq_segments` is empty or
+/// contains an empty segment, [`PatchError::Parse`] if `doc` is invalid YAML,
+/// or [`PatchError::NotAnObject`] if the root is not a mapping or the target
+/// path is not a sequence.
+pub fn read_yaml_named_seq(
+    doc: &str,
+    seq_segments: &[&str],
+    match_field: &str,
+    match_value: &str,
+) -> Result<Option<Value>, PatchError> {
+    validate_segments(seq_segments)?;
+    let label = seq_segments.join(".");
+    yaml::read_named_sequence(doc, &label, seq_segments, match_field, match_value)
+}
+
+/// Inserts or updates a named element inside a YAML sequence at `seq_segments`
+/// while preserving comments and unrelated entries.
+///
+/// # Errors
+///
+/// Returns [`PatchError::InvalidKeyPath`] for empty segments,
+/// [`PatchError::Parse`] for invalid YAML, or [`PatchError::NotAnObject`] if
+/// the root/parent is not a mapping or the leaf is not a sequence.
+pub fn upsert_yaml_named_seq(
+    doc: &str,
+    seq_segments: &[&str],
+    match_field: &str,
+    match_value: &str,
+    entry: &Value,
+    empty_doc_defaults: &[(&str, &str)],
+) -> Result<PatchResult, PatchError> {
+    validate_segments(seq_segments)?;
+    let label = format!("{}.{match_value}", seq_segments.join("."));
+    if let Some(existing) =
+        yaml::read_named_sequence(doc, &label, seq_segments, match_field, match_value)?
+        && &existing == entry
+    {
+        return Ok(unchanged(doc));
+    }
+    let content = yaml::upsert_named_sequence(
+        doc,
+        &label,
+        seq_segments,
+        match_field,
+        match_value,
+        entry,
+        empty_doc_defaults,
+    )?;
+    Ok(finish_patch(&label, doc, content))
+}
+
+/// Removes the named element inside a YAML sequence at `seq_segments` whose
+/// `match_field` equals `match_value`, preserving comments and other elements.
+///
+/// # Errors
+///
+/// Returns [`PatchError::InvalidKeyPath`] for empty segments,
+/// [`PatchError::Parse`] for invalid YAML, or [`PatchError::NotAnObject`] if
+/// the root is not a mapping or the leaf is not a sequence.
+pub fn remove_yaml_named_seq(
+    doc: &str,
+    seq_segments: &[&str],
+    match_field: &str,
+    match_value: &str,
+) -> Result<PatchResult, PatchError> {
+    validate_segments(seq_segments)?;
+    let label = format!("{}.{match_value}", seq_segments.join("."));
+    let content = yaml::remove_named_sequence(doc, &label, seq_segments, match_field, match_value)?;
+    Ok(finish_patch(&label, doc, content))
+}
+
 /// Computes a unified diff with three lines of context comparing `before` and
 /// `after` under `label`. Returns an empty string when `before == after`.
 #[must_use]
@@ -442,6 +542,25 @@ fn apply_op(format: Format, doc: &str, op: PatchOp<'_>) -> Result<PatchResult, P
             upsert_segments(format, doc, segments, entry)
         }
         PatchOp::RemoveSegments { segments } => remove_segments(format, doc, segments),
+        PatchOp::UpsertYamlNamedSeq {
+            seq_segments,
+            match_field,
+            match_value,
+            entry,
+            empty_doc_defaults,
+        } => upsert_yaml_named_seq(
+            doc,
+            seq_segments,
+            match_field,
+            match_value,
+            entry,
+            empty_doc_defaults,
+        ),
+        PatchOp::RemoveYamlNamedSeq {
+            seq_segments,
+            match_field,
+            match_value,
+        } => remove_yaml_named_seq(doc, seq_segments, match_field, match_value),
     }
 }
 

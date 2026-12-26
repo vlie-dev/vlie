@@ -9,13 +9,17 @@ use serde_json::json;
 use vlie::agent_setup::patch::ApplyMode;
 use vlie::agent_setup::patch::FilePatchResult;
 use vlie::agent_setup::patch::Format;
+use vlie::agent_setup::patch::PatchError;
 use vlie::agent_setup::patch::PatchOp;
 use vlie::agent_setup::patch::PatchResult;
 use vlie::agent_setup::patch::apply_file;
 use vlie::agent_setup::patch::backup_path;
 use vlie::agent_setup::patch::read;
+use vlie::agent_setup::patch::read_segments;
 use vlie::agent_setup::patch::remove;
+use vlie::agent_setup::patch::remove_segments;
 use vlie::agent_setup::patch::upsert;
+use vlie::agent_setup::patch::upsert_segments;
 
 struct GoldenCase {
     format: Format,
@@ -293,6 +297,126 @@ fn missing_parent_and_missing_file_behavior_across_all_four_formats() {
                 read(format, &removed.content, parent).unwrap(),
                 Some(json!({})),
                 "format: {format}"
+            );
+        }
+    }
+}
+
+#[test]
+fn literal_dot_segments_do_not_collide_with_nested_keys_across_all_formats() {
+    let nested_entry = json!({
+        "command": "nested-cmd",
+        "args": ["run"]
+    });
+    let literal_entry = json!({
+        "command": "vlie",
+        "args": ["mcp"]
+    });
+
+    let docs = [
+        (
+            Format::Json,
+            "{\n  \"amp\": {\n    \"mcpServers\": {\n      \"vlie\": {\n        \"command\": \"nested-cmd\",\n        \"args\": [\"run\"]\n      }\n    }\n  }\n}\n",
+        ),
+        (
+            Format::Jsonc,
+            "// comment kept\n{\n  \"amp\": {\n    \"mcpServers\": {\n      \"vlie\": {\n        \"command\": \"nested-cmd\",\n        \"args\": [\"run\"]\n      }\n    }\n  }\n}\n",
+        ),
+        (
+            Format::Toml,
+            "# comment kept\n[amp.mcpServers.vlie]\ncommand = \"nested-cmd\"\nargs = [\"run\"]\n",
+        ),
+        (
+            Format::Yaml,
+            "# comment kept\namp:\n  mcpServers:\n    vlie:\n      command: nested-cmd\n      args:\n        - run\n",
+        ),
+    ];
+
+    for (format, doc) in docs {
+        // Dotted `read` sees nested `amp.mcpServers.vlie`, while literal-segment
+        // `read_segments` for `["amp.mcpServers", "vlie"]` sees `None`.
+        assert_eq!(
+            read(format, doc, "amp.mcpServers.vlie").unwrap(),
+            Some(nested_entry.clone()),
+            "format: {format}"
+        );
+        assert_eq!(
+            read_segments(format, doc, &["amp.mcpServers", "vlie"]).unwrap(),
+            None,
+            "format: {format}"
+        );
+
+        // Upserting literal-dot segment keeps nested `amp.mcpServers.vlie` intact.
+        let patched =
+            upsert_segments(format, doc, &["amp.mcpServers", "vlie"], &literal_entry).unwrap();
+        assert!(patched.changed, "format: {format}");
+        assert_eq!(
+            read_segments(format, &patched.content, &["amp.mcpServers", "vlie"]).unwrap(),
+            Some(literal_entry.clone()),
+            "format: {format}"
+        );
+        assert_eq!(
+            read(format, &patched.content, "amp.mcpServers.vlie").unwrap(),
+            Some(nested_entry.clone()),
+            "nested key must remain untouched for {format}"
+        );
+
+        // Second upsert is a zero-diff no-op.
+        let second = upsert_segments(
+            format,
+            &patched.content,
+            &["amp.mcpServers", "vlie"],
+            &literal_entry,
+        )
+        .unwrap();
+        assert!(!second.changed, "format: {format}");
+        assert!(second.diff.is_empty(), "format: {format}");
+
+        // Removing the literal-dot segment leaves nested `amp.mcpServers.vlie` intact.
+        let removed =
+            remove_segments(format, &patched.content, &["amp.mcpServers", "vlie"]).unwrap();
+        assert!(removed.changed, "format: {format}");
+        assert_eq!(
+            read_segments(format, &removed.content, &["amp.mcpServers", "vlie"]).unwrap(),
+            None,
+            "format: {format}"
+        );
+        assert_eq!(
+            read(format, &removed.content, "amp.mcpServers.vlie").unwrap(),
+            Some(nested_entry.clone()),
+            "nested key must survive literal-dot remove for {format}"
+        );
+    }
+}
+
+#[test]
+fn segment_apis_reject_empty_slices_and_empty_segments_across_all_formats() {
+    let entry = json!({ "command": "vlie", "args": ["mcp"] });
+    let invalid_paths: &[&[&str]] = &[&[], &[""], &["mcpServers", ""], &["", "vlie"]];
+    let formats = [Format::Json, Format::Jsonc, Format::Toml, Format::Yaml];
+
+    for format in formats {
+        for &segments in invalid_paths {
+            assert!(
+                matches!(
+                    read_segments(format, "", segments),
+                    Err(PatchError::InvalidKeyPath { .. })
+                ),
+                "read_segments({format}, {segments:?})"
+            );
+            assert!(
+                matches!(
+                    upsert_segments(format, "", segments, &entry),
+                    Err(PatchError::InvalidKeyPath { .. })
+                ),
+                "upsert_segments({format}, {segments:?})"
+            );
+            assert!(
+                matches!(
+                    remove_segments(format, "", segments),
+                    Err(PatchError::InvalidKeyPath { .. })
+                ),
+                "remove_segments({format}, {segments:?})"
             );
         }
     }
