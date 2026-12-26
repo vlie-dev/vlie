@@ -2,7 +2,7 @@
 id: SPC-0350
 artifact: spec
 status: live
-revised: 2026-12-23
+revised: 2026-12-26
 states:
   [
     REQ-1435,
@@ -45,10 +45,10 @@ states:
 
 ## Status
 
-| Aspect         | Current state                                                                                                                                                                                                                                       |
-| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation | **Implemented** — `RefactoringTransaction`, syntax-only validation, the origin check `admit` (`AdmitError`, `RefusedOrigin`), and `vlie_lsp::edits::to_workspace_edit` serve rename, quick fixes, import edits, file moves, and completion imports. |
-| Owning crates  | `crates/vlie-service/src/transaction.rs` (transaction data model, builder, validation, `admit`, `apply`), `crates/vlie-lsp/src/edits.rs` (`EditContext`, `to_workspace_edit`)                                                                       |
+| Aspect         | Current state                                                                                                                                                                                                                                                 |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation | **Implemented** — `RefactoringTransaction`, syntax-only validation, the origin check `admit` (`AdmitError`, `RefusedOrigin`), and `vlie_lsp::edits::to_workspace_edit` serve rename, quick fixes, import edits, file moves, and completion imports.           |
+| Owning crates  | `crates/vlie-service/src/transaction.rs` (transaction data model, builder, validation, `admit`, `apply`), `crates/vlie-service/src/transaction/splice.rs` (`Splice`, `splice`, `create`), `crates/vlie-lsp/src/edits.rs` (`EditContext`, `to_workspace_edit`) |
 
 ## Scope
 
@@ -146,6 +146,53 @@ Builder and utility methods:
   unit (`SPC-0370`).
 - `apply(text, edits) -> String` applies sorted, non-overlapping edits
   to `text`.
+
+### Splicing constructed nodes
+
+A structural refactoring edits the tree rather than text (`REQ-8359`).
+
+```rust
+pub enum Splice {
+ Replace(SyntaxNode, SyntaxNode),          // old node, new node
+ InsertBefore(SyntaxElement, SyntaxNode),  // anchor, new node
+ InsertAfter(SyntaxElement, SyntaxNode),   // anchor, new node
+ Delete(SyntaxNode),
+}
+
+pub enum Layout { Formatted, Unformatted }
+```
+
+`splice(db, file, splices, options) -> Result<Layout, TransactionError>`
+takes old nodes and anchors from the file's `full_cst` tree, and new
+nodes from the construction modules
+(`vlie_parser::ast::{java, kotlin}::make`) or reused from a file. It
+applies the changes to the green tree, prints the new tree once with the
+file's `FormatOptions` (`vlie_formatter::splice::format_splices`,
+`SPC-0340`) and records one text edit per spliced region against the
+original ranges. Every byte outside the regions stays, including
+neighboring comments and badly formatted code (`REQ-1442`). The same
+splices give the same edits (`REQ-1441`).
+
+- `InsertBefore` an anchoring statement or declaration goes above the
+  comments attached to it, and `InsertAfter` one goes after the comments
+  on its last line.
+- `Replace` of a node without tokens, such as an empty modifier list,
+  puts the new node before the next token, after any comments there.
+- `Delete` keeps the comments around the node. Adjoining deletions form
+  one region.
+- In a parameter, argument, type or supertype list, an insertion beside
+  an element adds a comma and a deletion removes one.
+- Two splices of the same text are `Overlap`. A node from another tree
+  is `StaleContent`.
+
+`Layout::Unformatted` reports that the formatter couldn't isolate a
+region, which is then recorded as written, with a space wherever it
+would join two words. An edit never reaches past its region, apart from
+the whitespace around a deletion.
+
+`create(path, root, options) -> Layout` adds a new file to `creates`. It
+formats the constructed `root`, a whole file or a single declaration, as
+a file of the language of `path`.
 
 ### Validation contract (`RefactoringTransaction::validate`)
 

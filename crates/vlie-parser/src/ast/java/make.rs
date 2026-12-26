@@ -497,33 +497,43 @@ pub enum Modifier<'a> {
 
 fn modifiers(out: &mut Builder, modifiers: &[Modifier<'_>], required: bool) {
     if required || !modifiers.is_empty() {
-        out.node(MODIFIER_LIST, |out| {
-            for (index, modifier) in modifiers.iter().enumerate() {
-                if index > 0 {
-                    out.space();
-                }
-                let (kind, text) = match modifier {
-                    Modifier::Public => (PUBLIC_KW, "public"),
-                    Modifier::Protected => (PROTECTED_KW, "protected"),
-                    Modifier::Private => (PRIVATE_KW, "private"),
-                    Modifier::Static => (STATIC_KW, "static"),
-                    Modifier::Final => (FINAL_KW, "final"),
-                    Modifier::Abstract => (ABSTRACT_KW, "abstract"),
-                    Modifier::Default => (DEFAULT_KW, "default"),
-                    Modifier::Native => (NATIVE_KW, "native"),
-                    Modifier::Synchronized => (SYNCHRONIZED_KW, "synchronized"),
-                    Modifier::Strictfp => (STRICTFP_KW, "strictfp"),
-                    Modifier::Annotation(annotation) => {
-                        out.child(*annotation);
-                        continue;
-                    }
-                };
-                out.token(kind, text);
-            }
-        });
+        out.node(MODIFIER_LIST, |out| modifier_elements(out, modifiers));
         if !modifiers.is_empty() {
             out.space();
         }
+    }
+}
+
+fn modifier_elements(out: &mut Builder, modifiers: &[Modifier<'_>]) {
+    for (index, modifier) in modifiers.iter().enumerate() {
+        if index > 0 {
+            out.space();
+        }
+        let (kind, text) = match modifier {
+            Modifier::Public => (PUBLIC_KW, "public"),
+            Modifier::Protected => (PROTECTED_KW, "protected"),
+            Modifier::Private => (PRIVATE_KW, "private"),
+            Modifier::Static => (STATIC_KW, "static"),
+            Modifier::Final => (FINAL_KW, "final"),
+            Modifier::Abstract => (ABSTRACT_KW, "abstract"),
+            Modifier::Default => (DEFAULT_KW, "default"),
+            Modifier::Native => (NATIVE_KW, "native"),
+            Modifier::Synchronized => (SYNCHRONIZED_KW, "synchronized"),
+            Modifier::Strictfp => (STRICTFP_KW, "strictfp"),
+            Modifier::Annotation(annotation) => {
+                out.child(*annotation);
+                continue;
+            }
+        };
+        out.token(kind, text);
+    }
+}
+
+/// Builds the modifier list of a declaration.
+#[must_use]
+pub fn modifier_list(mods: &[Modifier<'_>]) -> ModifierList {
+    ModifierList {
+        syntax: build(MODIFIER_LIST, |out| modifier_elements(out, mods)),
     }
 }
 

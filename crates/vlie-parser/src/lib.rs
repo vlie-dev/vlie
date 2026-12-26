@@ -42,9 +42,9 @@ pub use parser::reparse::{
     Language, TextEdit, apply_edits, find_reparse_boundary, incremental_reparse,
 };
 pub use parser::{
-    AstNode, Diagnostic, JavaFile, KotlinFile, Parse, ParseMode, SyntaxNode, SyntaxToken, VlieLang,
-    is_java_module_info_path, parse_java, parse_java_at, parse_java_module, parse_java_raw,
-    parse_kotlin, parse_kotlin_raw, parse_kotlin_script,
+    AstNode, Diagnostic, JavaFile, KotlinFile, Parse, ParseMode, SyntaxElement, SyntaxNode,
+    SyntaxToken, VlieLang, is_java_module_info_path, parse_java, parse_java_at, parse_java_module,
+    parse_java_raw, parse_kotlin, parse_kotlin_raw, parse_kotlin_script,
 };
 pub use queries::parse_text;
 pub use vlie_common::DiagnosticKind;

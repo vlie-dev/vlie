@@ -220,7 +220,10 @@ Collection in `code_actions`:
   the name with its full spelling directly. Removals delete the import
   and its line when possible. A library-call replacement inserts its
   supplied text directly and normalizes any import it adds.
-  `AddOverride` copies the indentation of the method's own line.
+  `AddOverride` splices a constructed annotation into the method's
+  modifier list with `RefactoringTransaction::splice` (`SPC-0350`), so
+  the formatter separates it from what follows and the method keeps its
+  indentation and line endings.
 - `resolve_quick_fixes` lists and resolves the quick fixes of one
   compilation file view. It shares the listing context, the original
   text's hash and parse, and preparation and rendering of identical

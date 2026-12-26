@@ -22,6 +22,7 @@ mod java;
 mod kotlin;
 pub mod printer;
 pub mod range;
+pub mod splice;
 
 use text_size::{TextRange, TextSize};
 use thiserror::Error;

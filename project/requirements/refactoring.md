@@ -394,8 +394,9 @@ A refactoring MUST produce the same edits given the same semantic state.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-26
 - verification: behavioural
+- tests: [crates/vlie-service/tests/splice.rs]
 
 A code transformation MUST preserve comments and formatting outside the
 region it changes.
