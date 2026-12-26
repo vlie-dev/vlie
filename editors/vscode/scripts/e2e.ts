@@ -125,8 +125,32 @@ for (const project of ["maven", "gradle"]) {
   const user = join(scratch, "user");
   const harness = join(scratch, "harness");
   const result = join(scratch, "result.txt");
-  const env = { ...process.env, VLIE_DAEMON_DIR: scratch };
+  const env: NodeJS.ProcessEnv = { ...process.env };
+  // Match the Rust integration harness: ambient daemon overrides must not
+  // redirect, disable, or change the lifetime of the scenario's daemon.
+  const daemonOverrides = [
+    "VLIE_DAEMON_DIR",
+    "VLIE_NO_DAEMON",
+    "VLIE_DAEMON_ENABLED",
+    "VLIE_DAEMON_IDLE_TIMEOUT_SECS",
+    "VLIE_DAEMON_MAX_MEMORY_MB",
+    "VLIE_DAEMON_ADDRESS",
+    "VLIE_DAEMON_LOG_LEVEL",
+    "VLIE_DAEMON_ADDR",
+    "VLIE_DAEMON_TOKEN",
+    "VLIE_PATH_MAP",
+    "VLIE_DAEMON_IDLE_SECS",
+    "VLIE_DAEMON_PRESSURE_FILE",
+  ];
+  for (const name of Object.keys(env)) {
+    // Windows environment variable names are case-insensitive.
+    if (daemonOverrides.includes(process.platform === "win32" ? name.toUpperCase() : name)) {
+      delete env[name];
+    }
+  }
+  env.VLIE_DAEMON_DIR = scratch;
   let client: string | undefined;
+  const failures: unknown[] = [];
   try {
     cpSync(join(process.env.VLIE_E2E_FIXTURES ?? join(root, "test/e2e"), project), workspace, {
       recursive: true,
@@ -237,12 +261,26 @@ for (const project of ["maven", "gradle"]) {
     assert.equal(readFileSync(result, "utf8"), "passed");
     assert.ok(accepted.has("trust"), "Workspace trust dialog was not accepted");
     assert.ok(accepted.has("sync"), "First-sync dialog was not accepted");
+  } catch (error) {
+    failures.push(error);
   } finally {
     // The daemon outlives VS Code and Windows keeps its bundled executable
     // locked until it exits. Stop only the daemon belonging to this scenario.
-    if (client) {
-      await stopDaemon(client, env);
+    try {
+      if (client) {
+        await stopDaemon(client, env);
+      }
+    } catch (error) {
+      failures.push(error);
+    } finally {
+      try {
+        rmSync(scratch, { recursive: true, force: true, maxRetries: 5 });
+      } catch (error) {
+        failures.push(error);
+      }
     }
-    rmSync(scratch, { recursive: true, force: true, maxRetries: 5 });
+  }
+  if (failures.length > 0) {
+    throw new AggregateError(failures, project + ": VS Code scenario or cleanup failed");
   }
 }
