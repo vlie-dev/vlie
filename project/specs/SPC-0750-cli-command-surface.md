@@ -1323,10 +1323,10 @@ admission and the semantic gate (`SPC-0350`) and returns the diff
 `vlie run` previews, bounded by `max_output_bytes`. `commit` passes the
 same checks and writes the bytes `vlie run --apply` writes, through the
 transaction writer of staged `tx` edits (`SPC-0330`, `REQ-0667`,
-`REQ-0747`). A refusal by admission or the gate has
-status `refused`, and a target that changed since the script's snapshot,
-or a create or rename destination that appeared since, has status
-`conflict`. Neither writes.
+`REQ-0747`). A refusal by admission or the gate has status `refused`,
+and a target that changed since the script's snapshot, or a create or
+rename destination that appeared since, has status `conflict`. Neither
+writes.
 
 Calls use the selected workspace and their own arguments, with fresh
 evaluation state. In the daemon (`SPC-0755`) a call reads the unsaved
