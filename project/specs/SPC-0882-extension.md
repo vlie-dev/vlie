@@ -125,7 +125,7 @@ TypeScript 7.0.
   `vlie.server.env` passes arbitrary string entries through unchecked
   because `SPC-0880`, not the extension, owns which variables the server
   reads.
-- **Protocol check:** `src/protocol.ts` declares protocol range 2–5 and
+- **Protocol check:** `src/protocol.ts` declares protocol range 2–6 and
   reads the custom feature lists. A skipped incompatible candidate
   produces one warning per session. A local initialize incompatibility
   retries the bundled pair in auto mode; an incompatible remote

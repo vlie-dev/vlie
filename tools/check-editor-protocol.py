@@ -40,11 +40,12 @@ RANGES = {
     SERVICE + "symbol.rs": [("pub struct SymbolId", "impl SymbolId")],
     SERVICE + "fixes.rs": [("pub enum ActionKind", "impl ActionKind"),
                           ("pub trait FixProvider", "fn codes"),
-                          ("static PROVIDERS", "pub fn code_actions"),
+                          ("static PROVIDERS", "\n];"),
                           ("impl FixProvider for OrganizeImports", "fn languages"),
                           ("impl FixProvider for FixAll", "fn languages"),
                           ("pub enum FixData", "impl FixData"),
                           ("pub struct ActionAnchor", "impl ActionAnchor")],
+    SERVICE + "fixes/registry.rs": [("pub fn offered_kinds", "pub fn code_actions")],
     SERVICE + "add_override.rs": [("impl FixProvider for AddOverride", "fn languages")],
     SERVICE + "lenses.rs": [("pub enum LensKind", "pub struct Lens")],
 }

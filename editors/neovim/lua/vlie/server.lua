@@ -9,7 +9,7 @@ local windows = platform.windows()
 local function join(...) return vim.fs.joinpath(...) end
 local function exe(name) return windows and name .. '.exe' or name end
 
-local M = { minProtocol = 2, maxProtocol = 5, current = nil, tried = {} }
+local M = { minProtocol = 2, maxProtocol = 6, current = nil, tried = {} }
 local selected = {}
 local warned = {}
 
