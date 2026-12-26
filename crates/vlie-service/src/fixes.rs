@@ -18,6 +18,7 @@ use vlie_salsa::{Db, SourceFile};
 
 mod batch;
 mod compute;
+mod correspond;
 mod import;
 mod level;
 mod options;
@@ -25,6 +26,10 @@ mod organize;
 mod quick;
 mod registry;
 
+pub use batch::{
+    AnalyzedDiagnostics, FixedFile, FixpointOptions, FixpointResult, FixpointTarget, run_fixpoint,
+    set_overlay,
+};
 pub use compute::{compute_fix, compute_fix_with_options};
 use compute::{compute_with, quick_fix_allowed, quick_owner};
 pub(crate) use import::lowered_expr_in_file;

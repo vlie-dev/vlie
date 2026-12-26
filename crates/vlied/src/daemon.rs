@@ -44,7 +44,7 @@ pub(crate) use self::log::{RELAY_ARG, RotatingLog, relay};
 pub(crate) fn request_of(cli: &Cli) -> (&'static str, PathBuf) {
     let here = || PathBuf::from(".");
     match &cli.command {
-        Some(Commands::Check { project, .. }) => ("check", project.clone()),
+        Some(Commands::Check(check)) => ("check", check.project.clone()),
         Some(Commands::Bench {
             scenario: BenchScenario::Query { project_dir, .. },
         }) => ("bench query", project_dir.clone()),

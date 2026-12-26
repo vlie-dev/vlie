@@ -59,12 +59,15 @@ diagnostic already detects.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-26
 - verification: behavioural
 - tests: [crates/vlie-common/src/counters.rs,
   crates/vlie-testsuite/tests/disabled_checks.rs]
 
 Release v0.0.1 MUST NOT ship a `--fix` option on `vlie check`.
+
+This v0.0.1 restriction no longer applies to later releases, which ship
+`vlie check --fix` (`REQ-8881`–`REQ-8883`).
 
 ## REQ-1287
 

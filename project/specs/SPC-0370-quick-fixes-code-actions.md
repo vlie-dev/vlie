@@ -47,10 +47,10 @@ states:
 
 ## Status
 
-| Property      | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| State         | Implemented (provider registry, `ImportBlock`, nine built-in providers, and LSP delivery, resolve, command fallback, and kind documentation)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| Owning crates | `vlie-service` (`crates/vlie-service/src/fixes.rs`, `crates/vlie-service/src/fixes/import.rs`, `crates/vlie-service/src/fixes/quick.rs`, `crates/vlie-service/src/add_override.rs`, `crates/vlie-service/src/imports.rs`, `crates/vlie-service/src/imports/organize.rs`, `crates/vlie-service/src/imports/resolution.rs`, `crates/vlie-service/src/imports/expand.rs`, `crates/vlie-service/src/importable.rs`, `crates/vlie-service/src/callables.rs`, `crates/vlie-service/src/refactor/types.rs`, `crates/vlie-service/src/refactor/extract.rs`), `vlie-lsp` (`crates/vlie-lsp/src/actions.rs`, `crates/vlie-lsp/src/resolve.rs`, `crates/vlie-lsp/src/commands.rs`, `crates/vlie-lsp/src/capabilities.rs`) |
+| Property      | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| State         | Implemented (provider registry, `ImportBlock`, nine built-in providers, and LSP delivery, resolve, command fallback, and kind documentation)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| Owning crates | `vlie-service` (`crates/vlie-service/src/fixes.rs`, `crates/vlie-service/src/fixes/batch.rs`, `crates/vlie-service/src/fixes/correspond.rs`, `crates/vlie-service/src/fixes/import.rs`, `crates/vlie-service/src/fixes/quick.rs`, `crates/vlie-service/src/add_override.rs`, `crates/vlie-service/src/imports.rs`, `crates/vlie-service/src/imports/organize.rs`, `crates/vlie-service/src/imports/resolution.rs`, `crates/vlie-service/src/imports/expand.rs`, `crates/vlie-service/src/importable.rs`, `crates/vlie-service/src/callables.rs`, `crates/vlie-service/src/refactor/types.rs`, `crates/vlie-service/src/refactor/extract.rs`), `vlie-lsp` (`crates/vlie-lsp/src/actions.rs`, `crates/vlie-lsp/src/resolve.rs`, `crates/vlie-lsp/src/commands.rs`, `crates/vlie-lsp/src/capabilities.rs`) |
 
 ## Scope
 
@@ -427,6 +427,23 @@ computes the other sole quick fixes in diagnostic order and accepts each
 single-file transaction as a unit unless any edit overlaps an accepted
 edit. It validates the combined transaction before delivery. Source
 actions and range refactorings cannot be batch members.
+
+`run_fixpoint` (`crates/vlie-service/src/fixes/batch.rs`) drives the
+shared multi-pass fixpoint loop over one or more `FixpointTarget` files
+with `FixpointOptions { max_rounds, scope }` (default `max_rounds = 8`)
+and a caller-supplied analysis callback returning `AnalyzedDiagnostics`.
+It skips generated-source files (`vlie_salsa::is_generated`), files with
+error-level syntax diagnostics
+(`vlie_parser::queries::syntax_diagnostics`), and files with partial
+analysis. Each pass sorts eligible diagnostics in source order
+(intersecting `scope` when set), collects sole safe quick fixes,
+coalesces import changes and drops overlapping site edits in source
+order, applies accepted edits to all compilation views via
+`set_overlay`, and re-analyzes. If a pass introduces any new error-level
+diagnostic or parse error (`correspond::introduced`, `REQ-9802`), that
+file's pass edits are rolled back and further passes on that file halt.
+The loop stops when a pass changes nothing or `max_rounds` is reached,
+returning `FixpointResult` (`changed_files`, `fixed_count`, `rounds`).
 
 #### Missing imports
 
@@ -884,12 +901,12 @@ fixture fails when:
 
 A finding of the result is one the original had only when file, code and
 arguments agree and the edits account for its place
-(`crates/vlie-service/src/fixes/harness/correspond.rs`). Outside
-replaced text, it stands at the range the edits move the original to.
-Inside replaced text, it stands in what the same edit wrote, on lines
-with the same text at the same column, as a reordered import line does.
-Each original finding accounts for one result, so an error moved to
-another site is new while their count stays.
+(`crates/vlie-service/src/fixes/correspond.rs`). Outside replaced text,
+it stands at the range the edits move the original to. Inside replaced
+text, it stands in what the same edit wrote, on lines with the same text
+at the same column, as a reordered import line does. Each original
+finding accounts for one result, so an error moved to another site is
+new while their count stays.
 
 Every provider in `PROVIDERS` has a fixture for each language it serves,
 and a meta test fails when one is missing. A snapshot test lists the

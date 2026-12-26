@@ -433,6 +433,15 @@ differ from the working tree.
 `vlie check --dump-cst --file A.java` prints the file's syntax tree as
 JSON (node kinds and byte ranges) without running analysis.
 
+`vlie check --fix` applies each enabled, non-suppressed diagnostic's
+sole safe quick fix to a fixpoint over in-memory overlays, skips
+generated-source roots and files with error-level syntax diagnostics,
+drops any pass that would introduce a new error-level diagnostic, and
+writes changed files atomically (pass `--allow-dirty` to write to dirty
+or non-Git workspaces, `--include`/`--exclude <GLOB>` to select files,
+and `--dry-run` to preview edits as a unified diff and exit `1` when any
+fix would apply).
+
 Files whose parse reaches the 100-error budget or takes more than five
 seconds receive syntax diagnostics only for that file content, in both
 the CLI and editor.

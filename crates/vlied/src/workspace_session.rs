@@ -567,6 +567,11 @@ impl WorkspaceSession {
         self.loaded.is_some()
     }
 
+    #[cfg(test)]
+    pub(crate) fn loaded(&self) -> Option<&Loaded> {
+        self.loaded.as_ref()
+    }
+
     /// Indexed file count without walking memo tables.
     pub fn file_count(&self) -> usize {
         self.loaded

@@ -1353,9 +1353,11 @@ context MUST NOT change the output or performance of the other formats.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-26
 - verification: behavioural
-- tests: [crates/vlied/src/main.rs, tests/it/smoke.rs]
+- tests: [crates/vlie-service/src/fixes/batch_tests.rs,
+  crates/vlied/src/check_fix.rs, crates/vlied/src/main.rs,
+  tests/it/smoke.rs]
 
 `vlie check --fix` SHOULD apply every available fix for enabled,
 non-suppressed diagnostics and rewrite the affected files, reporting
@@ -1365,9 +1367,11 @@ diagnostics whose codes have no fix.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-26
 - verification: behavioural
-- tests: [crates/vlied/src/main.rs, tests/it/smoke.rs]
+- tests: [crates/vlie-service/src/fixes/batch_tests.rs,
+  crates/vlied/src/check_fix.rs, crates/vlied/src/main.rs,
+  tests/it/smoke.rs]
 
 `vlie check --fix` MUST NOT apply overlapping or conflicting edits in
 one pass; it defers or reports the conflicts, and a second run on its
@@ -1377,9 +1381,10 @@ output changes nothing.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-26
 - verification: behavioural
-- tests: [crates/vlied/src/main.rs, tests/it/smoke.rs]
+- tests: [crates/vlied/src/check_fix.rs, crates/vlied/src/main.rs,
+  tests/it/smoke.rs]
 
 The exit code and summary of `vlie check --fix` SHOULD distinguish the
 number of diagnostics fixed from the number remaining without a fix.

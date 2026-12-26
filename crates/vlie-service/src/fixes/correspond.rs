@@ -73,6 +73,7 @@ pub(super) fn written(edits: &[TextEdit]) -> Vec<TextRange> {
 /// Whether `diagnostic` stands at the edited position `at`. A diagnostic that
 /// only touches it belongs to the neighboring text, such as the next unused
 /// import after a removed one.
+#[cfg(test)]
 pub(super) fn stands_at(diagnostic: TextRange, at: TextRange) -> bool {
     if diagnostic.is_empty() {
         at.contains_inclusive(diagnostic.start())
@@ -116,6 +117,53 @@ pub(super) fn introduced(
         })
         .cloned()
         .collect()
+}
+
+/// Count how many findings in `before` were resolved by `changes` (do not
+/// correspond to any surviving finding in `after`).
+///
+/// Outside replaced text, a finding survives at its moved range. Inside
+/// replaced text, a finding with the same `(file, code, args)` that still
+/// appears inside what that edit wrote (such as a deferred inner overlapping
+/// diagnostic on the same line as an outer rewrite) also counts as surviving
+/// so it is not double-counted when a later pass resolves it.
+pub(super) fn resolved_count(
+    changes: &[Change<'_>],
+    before: &[Finding],
+    after: &[Finding],
+) -> usize {
+    let mut used_after = vec![false; after.len()];
+    before
+        .iter()
+        .filter(|old| {
+            let change = &changes[old.file];
+            let matched = after.iter().enumerate().find(|&(index, new)| {
+                !used_after[index]
+                    && old.file == new.file
+                    && old.code == new.code
+                    && old.args == new.args
+                    && survives_for_resolution(change, old.range, new.range)
+            });
+            match matched {
+                Some((index, _)) => {
+                    used_after[index] = true;
+                    false
+                }
+                None => true,
+            }
+        })
+        .count()
+}
+
+fn survives_for_resolution(change: &Change<'_>, old: TextRange, new: TextRange) -> bool {
+    let replaced = change
+        .edits
+        .iter()
+        .position(|edit| !edit.range.is_empty() && edit.range.contains_range(old));
+    match replaced {
+        Some(index) => written(change.edits)[index].contains_range(new),
+        None => moved(change.edits, old) == new,
+    }
 }
 
 /// Whether the text at `old` of the original is the text at `new`.

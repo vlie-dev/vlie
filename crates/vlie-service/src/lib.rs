@@ -26,9 +26,9 @@
 //! | The severity floor applies after rule and origin resolution. | configuration, project-model or command-line parsing | REQ-3200 | `diagnostics::tests::reporting_applies_the_floor_after_the_override` |
 //! | Every full diagnostic demand preserves the report’s partial flag. | an error path that no source file can reach | REQ-1228 | `diagnostics::tests::open_requested_and_reported_files_get_full_cst_diagnostics` |
 //! | Every registered fix provider has a harness fixture in each language it serves. | a pure data structure or algorithm | REQ-9802 | `fixes::harness::every_registered_provider_has_its_fixtures` |
-//! | A diagnostic’s range and the written ranges follow every edit of a file. | a pure data structure or algorithm | REQ-9806 | `fixes::harness::correspond::tests::a_range_moves_with_the_edits_around_and_inside_it` |
-//! | A diagnostic that only touches an edit does not stand at it. | a pure data structure or algorithm | REQ-9410 | `fixes::harness::correspond::tests::a_neighbor_does_not_stand_at_the_edited_position` |
-//! | A finding an edit moves to another site is new, though their count stays. | a pure data structure or algorithm | REQ-9802 | `fixes::harness::correspond::tests::exchanged_sites_are_new_across_edits_and_within_one` |
+//! | A diagnostic’s range and the written ranges follow every edit of a file. | a pure data structure or algorithm | REQ-9806 | `fixes::correspond::tests::a_range_moves_with_the_edits_around_and_inside_it` |
+//! | A diagnostic that only touches an edit does not stand at it. | a pure data structure or algorithm | REQ-9410 | `fixes::correspond::tests::a_neighbor_does_not_stand_at_the_edited_position` |
+//! | A finding an edit moves to another site is new, though their count stays. | a pure data structure or algorithm | REQ-9802 | `fixes::correspond::tests::exchanged_sites_are_new_across_edits_and_within_one` |
 //! | A fix that repairs one parse error and makes another fails the harness. | an error path that no source file can reach | REQ-9802 | `fixes::harness::a_fix_that_exchanges_parse_errors_fails` |
 //! | A fix that introduces a feature-gated error fails the harness. | an error path that no source file can reach | REQ-9802 | `fixes::harness::a_fix_that_introduces_a_feature_gated_error_fails` |
 //! | A fix that leaves its diagnostic fails the harness. | an error path that no source file can reach | REQ-9806 | `fixes::harness::a_fix_that_leaves_its_diagnostic_fails` |

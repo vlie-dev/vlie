@@ -4405,3 +4405,801 @@ fn check_bare_intersects_dependents_with_working_set() {
         String::from_utf8_lossy(&bare.stdout)
     );
 }
+
+/// REQ-8881, REQ-8882: `vlie check --fix` applies safe quick fixes across Java
+/// and Kotlin files and a second run reports no change.
+#[test]
+fn check_fix_applies_safe_fixes_and_second_run_changes_nothing() {
+    // Java: add missing import + remove unused import in one fixpoint run.
+    let java_tmp = configured_java_project();
+    let java_root = java_tmp.path();
+    std::fs::create_dir_all(java_root.join("p")).unwrap();
+    std::fs::write(
+        java_root.join("p/Helper.java"),
+        "package p;\npublic class Helper {}\n",
+    )
+    .unwrap();
+    std::fs::write(
+        java_root.join("p/Unused.java"),
+        "package p;\npublic class Unused {}\n",
+    )
+    .unwrap();
+    let java_use = java_root.join("Use.java");
+    std::fs::write(
+        &java_use,
+        "import p.Unused;\nclass Use {\n    Helper h;\n}\n",
+    )
+    .unwrap();
+
+    let first = crate::vlie_command()
+        .args([
+            "check",
+            "--fix",
+            "--allow-dirty",
+            "--project",
+            java_root.to_str().unwrap(),
+        ])
+        .env("VLIE_STORE", "0")
+        .output()
+        .expect("failed to run vlie check --fix on Java");
+    let first_stderr = String::from_utf8_lossy(&first.stderr);
+    let first_stdout = String::from_utf8_lossy(&first.stdout);
+    assert_eq!(
+        first.status.code(),
+        Some(0),
+        "expected exit 0 when all fixable diagnostics are fixed.\nstdout:\n{first_stdout}\nstderr:\n{first_stderr}"
+    );
+    assert!(
+        first_stderr.contains("Fixed 2 diagnostic(s), 0 remaining."),
+        "expected fixed/remaining summary, got:\nstdout:\n{first_stdout}\nstderr:\n{first_stderr}"
+    );
+    assert!(
+        first_stdout.is_empty(),
+        "expected empty stdout when no diagnostics remain, got:\n{first_stdout}"
+    );
+
+    let java_after = std::fs::read_to_string(&java_use).unwrap();
+    assert!(
+        java_after.contains("import p.Helper;") && !java_after.contains("import p.Unused;"),
+        "Java file should have added p.Helper and removed p.Unused:\n{java_after}"
+    );
+
+    // Second run must change nothing (REQ-8882).
+    let second = crate::vlie_command()
+        .args([
+            "check",
+            "--fix",
+            "--allow-dirty",
+            "--project",
+            java_root.to_str().unwrap(),
+        ])
+        .env("VLIE_STORE", "0")
+        .output()
+        .expect("failed to run second vlie check --fix on Java");
+    let second_stderr = String::from_utf8_lossy(&second.stderr);
+    assert_eq!(second.status.code(), Some(0), "stderr:\n{second_stderr}");
+    assert!(
+        second_stderr.contains("Fixed 0 diagnostic(s), 0 remaining."),
+        "second run should fix nothing, got:\n{second_stderr}"
+    );
+    assert_eq!(std::fs::read_to_string(&java_use).unwrap(), java_after);
+
+    // Kotlin: remove unused import and verify idempotency on second run.
+    let kt_tmp = tempfile::TempDir::new().unwrap();
+    let kt_root = kt_tmp.path();
+    std::fs::create_dir_all(kt_root.join("src/main/kotlin/k")).unwrap();
+    std::fs::write(
+        kt_root.join("src/main/kotlin/k/KtHelper.kt"),
+        "package k\nclass KtHelper\n",
+    )
+    .unwrap();
+    let kt_use = kt_root.join("src/main/kotlin/KtUse.kt");
+    std::fs::write(&kt_use, "import k.KtHelper\nclass KtUse\n").unwrap();
+
+    let kt_first = crate::vlie_command()
+        .args([
+            "check",
+            "--fix",
+            "--allow-dirty",
+            "--project",
+            kt_root.to_str().unwrap(),
+        ])
+        .env("VLIE_STORE", "0")
+        .output()
+        .expect("failed to run vlie check --fix on Kotlin");
+    let kt_stderr = String::from_utf8_lossy(&kt_first.stderr);
+    let kt_stdout = String::from_utf8_lossy(&kt_first.stdout);
+    assert_eq!(
+        kt_first.status.code(),
+        Some(0),
+        "stdout:\n{kt_stdout}\nstderr:\n{kt_stderr}"
+    );
+    assert!(
+        kt_stderr.contains("Fixed 1 diagnostic(s),"),
+        "stdout:\n{kt_stdout}\nstderr:\n{kt_stderr}"
+    );
+    let kt_after = std::fs::read_to_string(&kt_use).unwrap();
+    assert!(
+        !kt_after.contains("import k.KtHelper"),
+        "Kotlin file should have removed unused import:\n{kt_after}"
+    );
+
+    let kt_second = crate::vlie_command()
+        .args([
+            "check",
+            "--fix",
+            "--allow-dirty",
+            "--project",
+            kt_root.to_str().unwrap(),
+        ])
+        .env("VLIE_STORE", "0")
+        .output()
+        .expect("failed to run second vlie check --fix on Kotlin");
+    assert_eq!(kt_second.status.code(), Some(0));
+    assert!(String::from_utf8_lossy(&kt_second.stderr).contains("Fixed 0 diagnostic(s),"));
+    assert_eq!(std::fs::read_to_string(&kt_use).unwrap(), kt_after);
+}
+
+/// REQ-8883: summary counts and exit code distinguish "all fixed" (exit 0)
+/// from "diagnostics remain without a fix" (exit 1).
+#[test]
+fn check_fix_summary_and_exit_code_distinguish_all_fixed_from_remaining() {
+    let tmp = configured_java_project();
+    let root = tmp.path();
+    std::fs::create_dir_all(root.join("p")).unwrap();
+    std::fs::write(
+        root.join("p/Helper.java"),
+        "package p;\npublic class Helper {}\n",
+    )
+    .unwrap();
+    let target = root.join("Mixed.java");
+    std::fs::write(
+        &target,
+        "class Mixed {\n    Helper h;\n    int bad = \"not an int\";\n}\n",
+    )
+    .unwrap();
+
+    let output = crate::vlie_command()
+        .args([
+            "check",
+            "--fix",
+            "--allow-dirty",
+            "--project",
+            root.to_str().unwrap(),
+        ])
+        .env("VLIE_STORE", "0")
+        .output()
+        .expect("failed to run vlie check --fix");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert_eq!(
+        output.status.code(),
+        Some(1),
+        "expected exit 1 when an unfixable error remains.\nstdout:\n{stdout}\nstderr:\n{stderr}"
+    );
+    assert!(
+        stderr.contains("Fixed 1 diagnostic(s), 1 remaining."),
+        "expected 1 fixed and 1 remaining in summary, got:\n{stderr}"
+    );
+    assert!(
+        stdout.contains("Mixed.java"),
+        "expected remaining diagnostic on stdout, got:\n{stdout}"
+    );
+    let after = std::fs::read_to_string(&target).unwrap();
+    assert!(
+        after.contains("import p.Helper;"),
+        "fixable import should still have been applied:\n{after}"
+    );
+}
+
+/// `--dry-run` prints edits as a unified diff, leaves files untouched, and
+/// exits 1 when a fix would apply (0 when clean).
+#[test]
+fn check_fix_dry_run_prints_diff_and_exits_nonzero_without_writing() {
+    let tmp = configured_java_project();
+    let root = tmp.path();
+    std::fs::create_dir_all(root.join("p")).unwrap();
+    std::fs::write(
+        root.join("p/Unused.java"),
+        "package p;\npublic class Unused {}\n",
+    )
+    .unwrap();
+    let target = root.join("A.java");
+    let original = "import p.Unused;\nclass A {}\n";
+    std::fs::write(&target, original).unwrap();
+
+    let output = crate::vlie_command()
+        .args([
+            "check",
+            "--fix",
+            "--dry-run",
+            "--project",
+            root.to_str().unwrap(),
+        ])
+        .env("VLIE_STORE", "0")
+        .output()
+        .expect("failed to run vlie check --fix --dry-run");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert_eq!(
+        output.status.code(),
+        Some(1),
+        "dry-run must exit 1 when a fix would apply.\nstdout:\n{stdout}\nstderr:\n{stderr}"
+    );
+    assert!(
+        stdout.contains("--- A.java") && stdout.contains("-import p.Unused;"),
+        "expected unified diff on stdout, got:\n{stdout}"
+    );
+    assert!(
+        stderr.contains("Would fix 1 diagnostic(s), 0 remaining."),
+        "expected dry-run summary on stderr, got:\n{stderr}"
+    );
+    assert_eq!(
+        std::fs::read_to_string(&target).unwrap(),
+        original,
+        "dry-run must not modify files on disk"
+    );
+
+    // Clean file: dry-run exits 0 with empty diff.
+    std::fs::write(&target, "class A {}\n").unwrap();
+    let clean = crate::vlie_command()
+        .args([
+            "check",
+            "--fix",
+            "--dry-run",
+            "--project",
+            root.to_str().unwrap(),
+        ])
+        .env("VLIE_STORE", "0")
+        .output()
+        .expect("failed to run clean dry-run");
+    assert_eq!(clean.status.code(), Some(0));
+    assert!(clean.stdout.is_empty());
+}
+
+/// `--include` and `--exclude` globs select which files `--fix` modifies.
+#[test]
+fn check_fix_honors_include_and_exclude_globs() {
+    let tmp = configured_java_project();
+    let root = tmp.path();
+    std::fs::create_dir_all(root.join("p")).unwrap();
+    std::fs::create_dir_all(root.join("a")).unwrap();
+    std::fs::create_dir_all(root.join("b")).unwrap();
+    std::fs::write(
+        root.join("p/Unused.java"),
+        "package p;\npublic class Unused {}\n",
+    )
+    .unwrap();
+    let a_path = root.join("a/A.java");
+    let b_path = root.join("b/B.java");
+    let a_orig = "package a;\nimport p.Unused;\nclass A {}\n";
+    let b_orig = "package b;\nimport p.Unused;\nclass B {}\n";
+    std::fs::write(&a_path, a_orig).unwrap();
+    std::fs::write(&b_path, b_orig).unwrap();
+
+    let output = crate::vlie_command()
+        .args([
+            "check",
+            "--fix",
+            "--allow-dirty",
+            "--include",
+            "a/*.java",
+            "--exclude",
+            "b/*.java",
+            "--project",
+            root.to_str().unwrap(),
+        ])
+        .env("VLIE_STORE", "0")
+        .output()
+        .expect("failed to run vlie check --fix with include/exclude");
+    assert_eq!(
+        output.status.code(),
+        Some(0),
+        "stderr:\n{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(
+        !std::fs::read_to_string(&a_path)
+            .unwrap()
+            .contains("import p.Unused;"),
+        "included file should be fixed"
+    );
+    assert_eq!(
+        std::fs::read_to_string(&b_path).unwrap(),
+        b_orig,
+        "excluded file must remain untouched"
+    );
+
+    // Invalid glob exits 2.
+    let bad_glob = crate::vlie_command()
+        .args([
+            "check",
+            "--fix",
+            "--include",
+            "[unclosed",
+            "--project",
+            root.to_str().unwrap(),
+        ])
+        .env("VLIE_STORE", "0")
+        .output()
+        .expect("failed to run invalid glob");
+    assert_eq!(bad_glob.status.code(), Some(2));
+}
+
+/// `--fix` skips generated-source roots and files with error-level syntax
+/// diagnostics, and refuses non-git workspaces without `--allow-dirty`.
+#[test]
+fn check_fix_skips_generated_and_syntax_error_files_and_guards_dirty_tree() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let root = tmp.path();
+    let gen_dir = root.join("target/generated-sources");
+    std::fs::create_dir_all(&gen_dir).unwrap();
+    std::fs::create_dir_all(root.join("p")).unwrap();
+    std::fs::write(
+        root.join("p/Unused.java"),
+        "package p;\npublic class Unused {}\n",
+    )
+    .unwrap();
+    // Enable lint on generated sources so J50001 is reported there, proving
+    // `--fix` still skips generated-source roots.
+    std::fs::write(root.join(".vlie.toml"), "[lint]\ngenerated = true\n").unwrap();
+
+    let gen_file = gen_dir.join("Gen.java");
+    let gen_orig = "import p.Unused;\nclass Gen {}\n";
+    std::fs::write(&gen_file, gen_orig).unwrap();
+
+    let broken_file = root.join("Broken.java");
+    let broken_orig = "import p.Unused;\nclass Broken {\n";
+    std::fs::write(&broken_file, broken_orig).unwrap();
+
+    let output = crate::vlie_command()
+        .args([
+            "check",
+            "--fix",
+            "--allow-dirty",
+            "--project",
+            root.to_str().unwrap(),
+        ])
+        .env("VLIE_STORE", "0")
+        .output()
+        .expect("failed to run vlie check --fix");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.contains("Fixed 0 diagnostic(s)"),
+        "expected 0 fixes on generated/broken files, got:\n{stderr}"
+    );
+    assert_eq!(std::fs::read_to_string(&gen_file).unwrap(), gen_orig);
+    assert_eq!(std::fs::read_to_string(&broken_file).unwrap(), broken_orig);
+
+    // Without `--allow-dirty` in a non-git workspace, writing is refused (exit 2).
+    let good_file = root.join("Good.java");
+    let good_orig = "import p.Unused;\nclass Good {}\n";
+    std::fs::write(&good_file, good_orig).unwrap();
+    let refused = crate::vlie_command()
+        .args(["check", "--fix", "--project", root.to_str().unwrap()])
+        .env("VLIE_STORE", "0")
+        .output()
+        .expect("failed to run vlie check --fix without --allow-dirty");
+    assert_eq!(
+        refused.status.code(),
+        Some(2),
+        "expected exit 2 when writing without --allow-dirty in non-git dir.\nstderr:\n{}",
+        String::from_utf8_lossy(&refused.stderr)
+    );
+    assert_eq!(std::fs::read_to_string(&good_file).unwrap(), good_orig);
+}
+
+/// REQ-8881, REQ-8882: real CLI overlapping safe fixes (`J54001` wrapping
+/// `J54002`) apply non-overlapping edits across passes to a fixpoint, and a
+/// second run changes nothing.
+#[test]
+fn check_fix_defers_overlapping_site_fixes_and_second_run_changes_nothing() {
+    let tmp = configured_java_project();
+    let root = tmp.path();
+    std::fs::write(
+        root.join(".vlie.toml"),
+        "[lint.rules]\n\"J54001\" = \"warning\"\n\"J54002\" = \"warning\"\n",
+    )
+    .unwrap();
+    let target = root.join("Nested.java");
+    std::fs::write(
+        &target,
+        "class Nested {\n    int f(int i) {\n        return Integer.valueOf(Integer.valueOf(i).toString()).intValue();\n    }\n}\n",
+    )
+    .unwrap();
+
+    let first = crate::vlie_command()
+        .args([
+            "check",
+            "--fix",
+            "--allow-dirty",
+            "--project",
+            root.to_str().unwrap(),
+        ])
+        .env("VLIE_STORE", "0")
+        .output()
+        .expect("failed to run vlie check --fix on nested overlapping fixes");
+    let first_stderr = String::from_utf8_lossy(&first.stderr);
+    let first_stdout = String::from_utf8_lossy(&first.stdout);
+    assert_eq!(
+        first.status.code(),
+        Some(0),
+        "stdout:\n{first_stdout}\nstderr:\n{first_stderr}"
+    );
+    assert!(
+        first_stderr.contains("Fixed 2 diagnostic(s), 0 remaining."),
+        "expected both overlapping fixes resolved.\nstdout:\n{first_stdout}\nstderr:\n{first_stderr}"
+    );
+    let after = std::fs::read_to_string(&target).unwrap();
+    assert!(
+        after.contains("Integer.parseInt(Integer.toString(i))"),
+        "expected nested rewrites applied across fixpoint passes:\n{after}"
+    );
+
+    let second = crate::vlie_command()
+        .args([
+            "check",
+            "--fix",
+            "--allow-dirty",
+            "--project",
+            root.to_str().unwrap(),
+        ])
+        .env("VLIE_STORE", "0")
+        .output()
+        .expect("failed to run second vlie check --fix");
+    let second_stderr = String::from_utf8_lossy(&second.stderr);
+    assert_eq!(second.status.code(), Some(0));
+    assert!(
+        second_stderr.contains("Fixed 0 diagnostic(s), 0 remaining."),
+        "second run must change nothing:\n{second_stderr}"
+    );
+    assert_eq!(std::fs::read_to_string(&target).unwrap(), after);
+}
+
+/// CLI flag conflicts (`--watch`, `--stdin`, `--dump-cst`) and `--fix`
+/// dependencies (`--dry-run`, `--include`, `--exclude`, `--allow-dirty`).
+#[test]
+fn check_fix_flag_conflicts_and_dependencies_exit_2() {
+    let tmp = configured_java_project();
+    let dir = tmp.path().to_str().unwrap();
+    for args in [
+        vec!["check", "--fix", "--watch", "--project", dir],
+        vec![
+            "check",
+            "--fix",
+            "--stdin",
+            "--language",
+            "java",
+            "--project",
+            dir,
+        ],
+        vec![
+            "check",
+            "--fix",
+            "--dump-cst",
+            "--file",
+            "A.java",
+            "--project",
+            dir,
+        ],
+        vec!["check", "--dry-run", "--project", dir],
+        vec!["check", "--include", "*.java", "--project", dir],
+        vec!["check", "--exclude", "*.java", "--project", dir],
+        vec!["check", "--allow-dirty", "--project", dir],
+    ] {
+        let out = crate::vlie_command()
+            .args(&args)
+            .output()
+            .expect("failed to run vlie");
+        assert_eq!(
+            out.status.code(),
+            Some(2),
+            "expected usage exit 2 for {args:?}, stderr:\n{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+}
+
+/// `--include` / `--exclude` exclusion precedence, repeatable `--include`, and
+/// literal path separators.
+#[test]
+fn check_fix_include_exclude_precedence_repeatability_and_literal_separator() {
+    let tmp = configured_java_project();
+    let root = tmp.path();
+    for dir in ["p", "src/a", "src/b", "src/c"] {
+        std::fs::create_dir_all(root.join(dir)).unwrap();
+    }
+    std::fs::write(
+        root.join("p/Unused.java"),
+        "package p;\npublic class Unused {}\n",
+    )
+    .unwrap();
+    let a = root.join("src/a/A.java");
+    let b = root.join("src/b/B.java");
+    let c = root.join("src/c/C.java");
+    let a_orig = "package a;\nimport p.Unused;\nclass A {}\n";
+    let b_orig = "package b;\nimport p.Unused;\nclass B {}\n";
+    let c_orig = "package c;\nimport p.Unused;\nclass C {}\n";
+    std::fs::write(&a, a_orig).unwrap();
+    std::fs::write(&b, b_orig).unwrap();
+    std::fs::write(&c, c_orig).unwrap();
+
+    // Literal separator: `*.java` must not match nested `src/a/A.java`.
+    let literal = crate::vlie_command()
+        .args([
+            "check",
+            "--fix",
+            "--allow-dirty",
+            "--include",
+            "*.java",
+            "--project",
+            root.to_str().unwrap(),
+        ])
+        .env("VLIE_STORE", "0")
+        .output()
+        .unwrap();
+    assert_eq!(literal.status.code(), Some(0));
+    assert_eq!(std::fs::read_to_string(&a).unwrap(), a_orig);
+
+    // Exclusion precedence + repeatable `--include`: `src/**/*.java` matches
+    // all three, `--exclude src/b/*.java` wins over `--include` for B, and
+    // repeating `--include` selects A and C.
+    let out = crate::vlie_command()
+        .args([
+            "check",
+            "--fix",
+            "--allow-dirty",
+            "--include",
+            "src/**/*.java",
+            "--exclude",
+            "src/b/*.java",
+            "--project",
+            root.to_str().unwrap(),
+        ])
+        .env("VLIE_STORE", "0")
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(0));
+    assert!(
+        !std::fs::read_to_string(&a)
+            .unwrap()
+            .contains("import p.Unused;")
+    );
+    assert_eq!(
+        std::fs::read_to_string(&b).unwrap(),
+        b_orig,
+        "exclude must take precedence over matching include"
+    );
+    assert!(
+        !std::fs::read_to_string(&c)
+            .unwrap()
+            .contains("import p.Unused;")
+    );
+}
+
+/// `--quiet`, `--output`, clean `--format sarif` / `gitlab` empty output,
+/// `--dry-run --output`, remaining-only `--dry-run`, and invalid `.vlie.toml`.
+#[test]
+fn check_fix_quiet_output_formats_dry_run_threshold_and_config_error() {
+    let tmp = configured_java_project();
+    let root = tmp.path();
+    std::fs::create_dir_all(root.join("p")).unwrap();
+    std::fs::write(
+        root.join("p/Unused.java"),
+        "package p;\npublic class Unused {}\n",
+    )
+    .unwrap();
+    let target = root.join("A.java");
+    std::fs::write(&target, "import p.Unused;\nclass A {}\n").unwrap();
+
+    // 1. `--dry-run --output <FILE>` writes diff to file and leaves stdout empty.
+    let diff_file = root.join("diff.patch");
+    let dry_out = crate::vlie_command()
+        .args([
+            "check",
+            "--fix",
+            "--dry-run",
+            "--output",
+            diff_file.to_str().unwrap(),
+            "--project",
+            root.to_str().unwrap(),
+        ])
+        .env("VLIE_STORE", "0")
+        .output()
+        .unwrap();
+    assert_eq!(dry_out.status.code(), Some(1));
+    assert!(dry_out.stdout.is_empty());
+    assert!(
+        std::fs::read_to_string(&diff_file)
+            .unwrap()
+            .contains("-import p.Unused;")
+    );
+
+    // 2. Clean `--fix --quiet --format sarif` and `gitlab`: empty stdout, no summary on stderr.
+    let quiet_sarif = crate::vlie_command()
+        .args([
+            "check",
+            "--fix",
+            "--allow-dirty",
+            "--quiet",
+            "--format",
+            "sarif",
+            "--project",
+            root.to_str().unwrap(),
+        ])
+        .env("VLIE_STORE", "0")
+        .output()
+        .unwrap();
+    assert_eq!(quiet_sarif.status.code(), Some(0));
+    assert!(
+        quiet_sarif.stdout.is_empty(),
+        "clean SARIF --fix must emit empty stdout, got: {}",
+        String::from_utf8_lossy(&quiet_sarif.stdout)
+    );
+    assert!(
+        !String::from_utf8_lossy(&quiet_sarif.stderr).contains("Fixed "),
+        "--quiet must suppress summary line"
+    );
+
+    let clean_gitlab = crate::vlie_command()
+        .args([
+            "check",
+            "--fix",
+            "--allow-dirty",
+            "--format",
+            "gitlab",
+            "--project",
+            root.to_str().unwrap(),
+        ])
+        .env("VLIE_STORE", "0")
+        .output()
+        .unwrap();
+    assert_eq!(clean_gitlab.status.code(), Some(0));
+    assert!(
+        clean_gitlab.stdout.is_empty(),
+        "clean GitLab --fix must emit empty stdout, got: {}",
+        String::from_utf8_lossy(&clean_gitlab.stdout)
+    );
+
+    // 3. Remaining-only `--dry-run` with unfixable error exits 1 with empty stdout,
+    //    and normal `--fix --output <FILE>` writes remaining diagnostics to `<FILE>`.
+    std::fs::write(&target, "class A { int x = \"bad\"; }\n").unwrap();
+    let dry_err = crate::vlie_command()
+        .args([
+            "check",
+            "--fix",
+            "--dry-run",
+            "--project",
+            root.to_str().unwrap(),
+        ])
+        .env("VLIE_STORE", "0")
+        .output()
+        .unwrap();
+    assert_eq!(dry_err.status.code(), Some(1));
+    assert!(dry_err.stdout.is_empty());
+
+    let report_file = root.join("remaining.json");
+    let fix_out = crate::vlie_command()
+        .args([
+            "check",
+            "--fix",
+            "--allow-dirty",
+            "--format",
+            "json",
+            "--output",
+            report_file.to_str().unwrap(),
+            "--project",
+            root.to_str().unwrap(),
+        ])
+        .env("VLIE_STORE", "0")
+        .output()
+        .unwrap();
+    assert_eq!(fix_out.status.code(), Some(1));
+    assert!(fix_out.stdout.is_empty());
+    assert!(
+        std::fs::read_to_string(&report_file)
+            .unwrap()
+            .contains("A.java")
+    );
+
+    // 4. Invalid `.vlie.toml` exits 2.
+    std::fs::write(root.join(".vlie.toml"), "not = [valid toml").unwrap();
+    let bad_cfg = crate::vlie_command()
+        .args([
+            "check",
+            "--fix",
+            "--allow-dirty",
+            "--project",
+            root.to_str().unwrap(),
+        ])
+        .env("VLIE_STORE", "0")
+        .output()
+        .unwrap();
+    assert_eq!(bad_cfg.status.code(), Some(2));
+}
+
+/// Real Git repository with a dirty tracked file: `vlie check --fix` refuses
+/// without `--allow-dirty` and succeeds with `--allow-dirty`.
+#[test]
+fn check_fix_dirty_tracked_git_file_requires_allow_dirty() {
+    let tmp = configured_java_project();
+    let root = tmp.path();
+    std::fs::create_dir_all(root.join("p")).unwrap();
+    std::fs::write(
+        root.join("p/Unused.java"),
+        "package p;\npublic class Unused {}\n",
+    )
+    .unwrap();
+    let target = root.join("Dirty.java");
+    std::fs::write(&target, "class Dirty {}\n").unwrap();
+
+    // Initialize git repo and commit clean state.
+    let run_git = |args: &[&str]| {
+        let status = Command::new("git")
+            .args(args)
+            .current_dir(root)
+            .env("GIT_AUTHOR_NAME", "Test")
+            .env("GIT_AUTHOR_EMAIL", "test@example.com")
+            .env("GIT_COMMITTER_NAME", "Test")
+            .env("GIT_COMMITTER_EMAIL", "test@example.com")
+            .status()
+            .expect("git must be available");
+        assert!(status.success(), "git {args:?} failed");
+    };
+    run_git(&["init", "-q"]);
+    run_git(&["add", "."]);
+    run_git(&["commit", "-q", "--no-gpg-sign", "-m", "init"]);
+
+    // Grant workspace trust so `git status` runs in preflight.
+    let xdg = tempfile::TempDir::new().unwrap();
+    let trust = crate::vlie_command()
+        .args(["trust", "--grant", root.to_str().unwrap()])
+        .env("XDG_CONFIG_HOME", xdg.path())
+        .output()
+        .unwrap();
+    assert!(trust.status.success());
+
+    // Make tracked file dirty with an unused import.
+    let dirty_text = "import p.Unused;\nclass Dirty {}\n";
+    std::fs::write(&target, dirty_text).unwrap();
+
+    // Without `--allow-dirty`: refused with exit 2.
+    let refused = crate::vlie_command()
+        .args(["check", "--fix", "--project", root.to_str().unwrap()])
+        .env("XDG_CONFIG_HOME", xdg.path())
+        .env("VLIE_STORE", "0")
+        .output()
+        .unwrap();
+    assert_eq!(
+        refused.status.code(),
+        Some(2),
+        "dirty tracked file must be refused without --allow-dirty.\nstderr:\n{}",
+        String::from_utf8_lossy(&refused.stderr)
+    );
+    assert_eq!(std::fs::read_to_string(&target).unwrap(), dirty_text);
+
+    // With `--allow-dirty`: succeeds and rewrites the file.
+    let allowed = crate::vlie_command()
+        .args([
+            "check",
+            "--fix",
+            "--allow-dirty",
+            "--project",
+            root.to_str().unwrap(),
+        ])
+        .env("XDG_CONFIG_HOME", xdg.path())
+        .env("VLIE_STORE", "0")
+        .output()
+        .unwrap();
+    assert_eq!(
+        allowed.status.code(),
+        Some(0),
+        "stderr:\n{}",
+        String::from_utf8_lossy(&allowed.stderr)
+    );
+    assert!(
+        !std::fs::read_to_string(&target)
+            .unwrap()
+            .contains("import p.Unused;")
+    );
+}

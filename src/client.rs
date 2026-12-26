@@ -57,15 +57,10 @@ impl Forwarding {
             })
         };
         match command {
-            Commands::Check {
-                watch,
-                stdin,
-                overlay,
-                ..
-            } => forwarding(
+            Commands::Check(check) => forwarding(
                 Method::Command,
-                *stdin || overlay.iter().any(|(_, file)| file == Path::new("-")),
-                *watch,
+                check.stdin || check.overlay.iter().any(|(_, file)| file == Path::new("-")),
+                check.watch,
             ),
             Commands::Bench {
                 scenario: vlie::cli::BenchScenario::Query { .. },

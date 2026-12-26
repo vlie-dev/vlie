@@ -376,7 +376,7 @@ fn run_command(
         } else {
             EXIT_ON_PANIC.store(true, std::sync::atomic::Ordering::Relaxed);
         }
-        let watch = matches!(cli.command, Some(Commands::Check { watch: true, .. }));
+        let watch = matches!(cli.command, Some(Commands::Check(ref check)) if check.watch);
         if let Err(e) = vlie::handoff::follow_client(handoff, watch) {
             report(format_args!("Error: can't follow the vlie process: {e}"));
             return 2;
@@ -504,28 +504,34 @@ fn run_command(
         ),
         Some(Commands::Trust { revoke, grant }) => project_cli::trust(revoke, grant),
         Some(Commands::Doctor { project }) => doctor::run(&project, config.as_deref(), format),
-        Some(Commands::Check {
-            project,
-            paths,
-            all,
-            changed_since,
-            staged,
-            watch,
-            output,
-            no_sync,
-            jobs,
-            file,
-            overlay,
-            stdin,
-            language,
-            min_severity,
-            limit,
-            disk,
-            base,
-            fail_on,
-            dump_cst,
-            session_probe,
-        }) => {
+        Some(Commands::Check(check)) => {
+            let vlie::cli::CheckArgs {
+                project,
+                paths,
+                all,
+                changed_since,
+                staged,
+                watch,
+                output,
+                no_sync,
+                jobs,
+                file,
+                overlay,
+                stdin,
+                language,
+                min_severity,
+                limit,
+                disk,
+                base,
+                fail_on,
+                dump_cst,
+                fix,
+                dry_run,
+                include,
+                exclude,
+                allow_dirty,
+                session_probe,
+            } = *check;
             if dump_cst {
                 let Some(file) = file.as_deref() else {
                     return 2;
@@ -704,27 +710,57 @@ fn run_command(
                 min_severity: min_severity.map(severity),
                 reporting: vlied::CheckReporting { measure, format },
             };
-            let mut outcome = match base.as_deref() {
-                Some(reference) => match session.check_base(check_request, reference, |warning| {
-                    report(format_args!("warning: {warning}"));
-                }) {
+            let (mut outcome, fix_summary) = if fix {
+                let fix_outcome = match session.check_fix(
+                    check_request,
+                    vlied::check_fix::CheckFixOptions {
+                        dry_run,
+                        include: &include,
+                        exclude: &exclude,
+                        allow_dirty,
+                    },
+                    |warning| report(format_args!("warning: {warning}")),
+                ) {
                     Ok(outcome) => outcome,
-                    Err(e) => return check_failure_exit(&e, &mut vlie_lsp::logging::Stderr),
-                },
-                None if !overlays.is_empty() => {
-                    match session.check_overlays(check_request, &overlays, |warning| {
+                    Err(e) => {
+                        report(format_args!("Error: {e}"));
+                        return 2;
+                    }
+                };
+                (
+                    fix_outcome.check,
+                    Some((fix_outcome.fixed_count, fix_outcome.diff)),
+                )
+            } else {
+                let outcome = match base.as_deref() {
+                    Some(reference) => {
+                        match session.check_base(check_request, reference, |warning| {
+                            report(format_args!("warning: {warning}"));
+                        }) {
+                            Ok(outcome) => outcome,
+                            Err(e) => {
+                                return check_failure_exit(&e, &mut vlie_lsp::logging::Stderr);
+                            }
+                        }
+                    }
+                    None if !overlays.is_empty() => {
+                        match session.check_overlays(check_request, &overlays, |warning| {
+                            report(format_args!("warning: {warning}"));
+                        }) {
+                            Ok(outcome) => outcome,
+                            Err(e) => {
+                                return check_failure_exit(&e, &mut vlie_lsp::logging::Stderr);
+                            }
+                        }
+                    }
+                    None => match session.check(check_request, |warning| {
                         report(format_args!("warning: {warning}"));
                     }) {
                         Ok(outcome) => outcome,
                         Err(e) => return check_failure_exit(&e, &mut vlie_lsp::logging::Stderr),
-                    }
-                }
-                None => match session.check(check_request, |warning| {
-                    report(format_args!("warning: {warning}"));
-                }) {
-                    Ok(outcome) => outcome,
-                    Err(e) => return check_failure_exit(&e, &mut vlie_lsp::logging::Stderr),
-                },
+                    },
+                };
+                (outcome, None)
             };
             if base.is_none() {
                 match vlied::worker_text_sources(handoff.daemon_process, &project_dir) {
@@ -856,7 +892,16 @@ fn run_command(
             }
 
             if !quiet {
-                if outcome.diagnostics.is_empty() {
+                if let Some((fixed_count, _)) = &fix_summary {
+                    report(format_args!(
+                        "{}",
+                        vlied::check_fix::summary_line(
+                            dry_run,
+                            *fixed_count,
+                            outcome.diagnostics.len()
+                        )
+                    ));
+                } else if outcome.diagnostics.is_empty() {
                     report(format_args!("No issues found."));
                 } else {
                     report(format_args!(
@@ -869,18 +914,33 @@ fn run_command(
             // The exit code counts every diagnostic, so it is read before the
             // limit cuts the list (REQ-0670).
             let threshold = severity(fail_on);
-            let failed = outcome.diagnostics.iter().any(|d| d.severity <= threshold);
-            let omitted = vlied::output::limit::cut(&mut outcome.diagnostics, limit);
-
-            let rendered = vlied::output::render_check_in_project(
-                format,
-                &outcome.diagnostics,
-                color,
-                vlie::version(),
-                &outcome.skipped_extensions,
-                &outcome.text_sources,
-                explicit_project.as_deref(),
-            );
+            let (rendered, omitted, failed) = if let Some((fixed_count, diff)) = fix_summary {
+                let out = vlied::check_fix::render_fix_output(
+                    &mut outcome,
+                    fixed_count,
+                    diff,
+                    dry_run,
+                    threshold,
+                    limit,
+                    format,
+                    color,
+                    explicit_project.as_deref(),
+                );
+                (out.payload, out.omitted, out.failed)
+            } else {
+                let failed = outcome.diagnostics.iter().any(|d| d.severity <= threshold);
+                let omitted = vlied::output::limit::cut(&mut outcome.diagnostics, limit);
+                let rendered = vlied::output::render_check_in_project(
+                    format,
+                    &outcome.diagnostics,
+                    color,
+                    vlie::version(),
+                    &outcome.skipped_extensions,
+                    &outcome.text_sources,
+                    explicit_project.as_deref(),
+                );
+                (rendered, omitted, failed)
+            };
             match output {
                 Some(path) => {
                     if let Err(e) = vlied::output::write_report(&path, &rendered) {
