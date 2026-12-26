@@ -62,6 +62,7 @@ fn child(mode: &str, dir: &Path, first: u32) -> Command {
         "contend" => "child_contend",
         "retain" => "child_retain",
         "edit" => "child_edit",
+        "version" => "child_version",
         _ => "child_write",
     };
     command
@@ -130,6 +131,91 @@ fn child_verify() {
         }
     }
     assert!(!store.is_corrupt(), "a committed value failed its checksum");
+}
+
+/// Simulate a build declaring its own table format before opening any values.
+#[test]
+fn child_version() {
+    if std::env::var(MODE).as_deref() != Ok("version") {
+        return;
+    }
+    let dir = std::env::var(DIR).unwrap();
+    let version: u32 = std::env::var(FIRST).unwrap().parse().unwrap();
+    let round: u32 = std::env::var("VLIE_STORE_TEST_ROUND")
+        .unwrap()
+        .parse()
+        .unwrap();
+    let store = Store::shared(Path::new(&dir)).unwrap();
+    store.use_table_version(Table::ItemTree, version).unwrap();
+    assert_eq!(
+        store.get::<(u32, u32)>(Table::ItemTree, b"shared"),
+        round.checked_sub(1).map(|previous| (version, previous))
+    );
+    let other = if version == 1 { 2_u32 } else { 1_u32 };
+    assert_eq!(
+        store.get::<(u32, u32)>(Table::ItemTree, &other.to_be_bytes()),
+        None
+    );
+    store
+        .write(|writer| {
+            writer.put(Table::ItemTree, b"shared", &(version, round))?;
+            writer.put(Table::ItemTree, &version.to_be_bytes(), &(version, round))
+        })
+        .unwrap();
+    assert!(!store.is_corrupt());
+}
+
+/// REQ-0772, REQ-1162: independent builds alternate writes in one
+/// environment, including across a stale format metadata record.
+#[test]
+fn different_table_formats_preserve_each_others_entries() {
+    let dir = tempfile::tempdir().unwrap();
+    let run = |version, round: u32| {
+        let status = child("version", dir.path(), version)
+            .env("VLIE_STORE_TEST_ROUND", round.to_string())
+            .stdout(Stdio::inherit())
+            .stderr(Stdio::inherit())
+            .status()
+            .unwrap();
+        assert!(status.success(), "version {version}, round {round}");
+    };
+    run(1, 0);
+    run(2, 0);
+
+    mark_format_stale(dir.path());
+
+    for round in 1..=3 {
+        run(1, round);
+        run(2, round);
+    }
+}
+
+/// Replace the advisory format record in a test-owned store whose child
+/// processes have exited and whose environment the parent has never opened.
+fn mark_format_stale(dir: &Path) {
+    let format = dir.join(format!("format-{}", vlie_store::STORE_FORMAT_VERSION));
+    // SAFETY: the test owns this directory, and no other mapping is open.
+    let env = unsafe {
+        heed::EnvOpenOptions::new()
+            .max_dbs(Table::ALL.len() as u32 + 1)
+            .open(&format)
+    }
+    .unwrap();
+    env.create_databases_and_commit(
+        env.write_txn().unwrap(),
+        |opener, txn| -> Result<_, heed::Error> {
+            let meta = opener
+                .database_options()
+                .types::<heed::types::Bytes, heed::types::Bytes>()
+                .name("meta")
+                .create(txn)?;
+            let stale = vlie_store::STORE_FORMAT_VERSION ^ 1;
+            meta.put(txn, b"format", &stale.to_le_bytes())?;
+            Ok(heed::CommitOrAbort::<_, ()>::Commit(()))
+        },
+    )
+    .unwrap()
+    .unwrap_commit();
 }
 
 /// REQ-9898, REQ-8250: killing a writer at any point, 1,000 times, never
@@ -795,9 +881,9 @@ fn child_open() {
     report(&format!("wrote read_only={}", store.is_read_only()));
 }
 
-/// REQ-8634: a process that opens a store in the current format while a peer
+/// REQ-8634: a process that opens a store with existing tables while a peer
 /// holds the write lock opens within the bound, read-only, serves reads, and
-/// writes once the holder has died.
+/// writes once the holder releases the lock, regardless of format metadata.
 #[test]
 fn a_process_opening_under_contention_opens_read_only() {
     if std::env::var(MODE).is_ok() {
@@ -811,7 +897,35 @@ fn a_process_opening_under_contention_opens_read_only() {
             .unwrap();
     }
     let mut holder = holder(dir.path());
-    let mut opener = child("open", dir.path(), 0)
+    assert_open_under_contention(dir.path(), || {
+        holder.kill().unwrap();
+        holder.wait().unwrap();
+    });
+}
+
+/// REQ-8634, REQ-0772: stale advisory metadata cannot prevent a read-only
+/// open when the tables exist and a peer holds the write lock.
+#[test]
+fn a_process_opening_under_contention_opens_read_only_with_stale_metadata() {
+    let dir = tempfile::tempdir().unwrap();
+    // Initialize in a child so the parent can independently change metadata
+    // without opening a second mapping in the same process.
+    assert!(child("once", dir.path(), 0).status().unwrap().success());
+    let format = dir
+        .path()
+        .join(format!("format-{}", vlie_store::STORE_FORMAT_VERSION));
+    let writer = std::fs::File::options()
+        .read(true)
+        .write(true)
+        .open(format.join("writer.lock"))
+        .unwrap();
+    writer.try_lock().unwrap();
+    mark_format_stale(dir.path());
+    assert_open_under_contention(dir.path(), || writer.unlock().unwrap());
+}
+
+fn assert_open_under_contention(dir: &Path, release: impl FnOnce()) {
+    let mut opener = child("open", dir, 0)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()
@@ -828,8 +942,7 @@ fn a_process_opening_under_contention_opens_read_only() {
     );
     assert_eq!(&fields[2..4], ["read_only=true", "read=true"], "{opened}");
 
-    holder.kill().unwrap();
-    holder.wait().unwrap();
+    release();
     writeln!(opener.stdin.take().unwrap()).unwrap();
     assert_eq!(reported(&mut lines), "wrote read_only=false");
     assert!(opener.wait().unwrap().success());

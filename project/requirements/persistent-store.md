@@ -71,7 +71,8 @@ verified by hash.
 - verification: behavioural
 - elaborates: SPC-0175
 - tests: [crates/vlie-store/src/tests.rs,
-  crates/vlie-stubs/src/queries.rs]
+  crates/vlie-stubs/src/queries.rs,
+  crates/vlie-store/tests/processes.rs]
 
 When two Vlie builds whose value formats differ open the same store,
 such as the shared stub cache or a project's index store, neither build
