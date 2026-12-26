@@ -1616,21 +1616,7 @@ fn run_loaded_check(
         selected
     } else {
         match scope {
-            CheckScope::WorkingSet => {
-                let mut set = in_working_set(db, project_dir, files_indexed);
-                // REQ-9760 strips every default-Error diagnostic on unbuilt
-                // catch-all files. Under `--min-severity error` with no rule
-                // promoted to Error, an unbuilt file can never emit a reported
-                // diagnostic or trigger `-Werror`, so skipping it avoids lowering
-                // and inferring platform-excluded trees (e.g. OpenJDK).
-                if config.min_severity(db) == Some(Severity::Error)
-                    && !promotes_non_error_to_error(db, config)
-                    && let Some(build) = db.default_build()
-                {
-                    set.retain(|&id| build.builds(db, id));
-                }
-                set
-            }
+            CheckScope::WorkingSet => working_set_for_check(db, project_dir, files_indexed, config),
             // A named file is analyzed whatever the working set, as an open file
             // is in the server (REQ-9907).
             CheckScope::File(wanted) => vfs
@@ -1913,6 +1899,25 @@ fn in_working_set(db: &VlieDatabase, project_dir: &Path, files: &[FileId]) -> Ve
                 .is_some_and(|module| model.in_working_set(&module))
         })
         .collect()
+}
+
+/// Select the ordinary batch check's working set, including its severity shortcut.
+fn working_set_for_check(
+    db: &VlieDatabase,
+    project_dir: &Path,
+    files: &[FileId],
+    config: DiagnosticsConfig,
+) -> Vec<FileId> {
+    let mut set = in_working_set(db, project_dir, files);
+    // REQ-9760 strips every default-Error diagnostic on unbuilt catch-all
+    // files. Under an error floor with no promoted rule, they cannot report.
+    if config.min_severity(db) == Some(Severity::Error)
+        && !promotes_non_error_to_error(db, config)
+        && let Some(build) = db.default_build()
+    {
+        set.retain(|&id| build.builds(db, id));
+    }
+    set
 }
 
 /// Obtain disk provenance from the daemon that started a worker. Each watch

@@ -14,6 +14,7 @@ use vlie_testsuite::{
 
 use crate::daemon::{Home, LOG_FILTER};
 
+mod overlays;
 mod recovery;
 mod scheduling;
 

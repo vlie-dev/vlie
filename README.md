@@ -377,10 +377,10 @@ cat proposed.kt | vlie check --overlay src/B.kt=-
 ```
 
 Repeat `--overlay` for multiple files. The check applies all proposals
-to an isolated snapshot and checks the proposed files and their
-dependents. Use `--file` to select one file. New `.java` and `.kt` paths
-are accepted inside the workspace. Each UTF-8 proposal is limited to 8
-MiB, and the combined input to 32 MiB.
+to an isolated snapshot and checks every proposed file along with its
+dependents in the working set. Use `--file` to select one file. New
+`.java` and `.kt` paths are accepted inside the workspace. Each UTF-8
+proposal is limited to 8 MiB, and the combined input to 32 MiB.
 
 `vlie check --base <REF>` (as well as `vlie eval --base <REF>`,
 `vlie run --base <REF>`, and MCP `vlie_eval` with `base`) analyzes a Git

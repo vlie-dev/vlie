@@ -497,12 +497,16 @@ last proposal for a repeated target supplies its text.
 The snapshot starts from saved workspace sources and applies every
 proposal before analysis. Changed declarations are compared with their
 saved text (or absence), and the default scope checks the proposed files
-and their dependents, taking the entire workspace when the dependent
-search requires it. `--file` selects only the named file in that
-snapshot. Proposals do not modify disk sources, shared VFS state, editor
-buffers, or persisted source indexes. Each proposed path has overlay
-provenance (`SPC-0760`). `--overlay` conflicts with `--stdin`,
-`--watch`, `--dump-cst`, and `--base`.
+and their dependents within the ordinary check working set, including
+its unbuilt-file severity filter. When the dependent search requires the
+whole workspace, the scope includes the entire ordinary working set and
+every proposed file. Explicit proposals are included even outside that
+set. `--file` selects only the named file in that snapshot. Proposals do
+not modify disk sources, shared VFS state, editor buffers, or persisted
+source indexes. Each proposed path has overlay provenance. Every other
+file under the root with a divergent editor buffer has disk provenance,
+including a file with no reported diagnostic (`SPC-0760`). `--overlay`
+conflicts with `--stdin`, `--watch`, `--dump-cst`, and `--base`.
 
 `--stdin` invariants:
 
@@ -625,11 +629,14 @@ their plain output independently of the environment filter.
    `classpath_module_names`), and runs `db.gc_sweep`.
 3. **Target selection:**
 
-- Without `--file`: selects files whose module belongs to
+- Without `--file` or `--overlay`: selects files whose module belongs to
   `.vlie/project.json`'s `working_set` (all indexed files when
   `working_set` is empty). When `--min-severity error` is active and no
   non-error rule is promoted to `error`, unbuilt catch-all files are
   skipped.
+- With `--overlay` and no `--file`: selects every proposed file and the
+  ordinary check working set intersected with the dependent search. An
+  unbounded dependent search selects the whole ordinary working set.
 - With `--file <PATH>`: canonicalizes `<PATH>` and filters
   `files_indexed` regardless of `working_set`. A path matching no
   indexed file analyzes nothing and exits `0`.

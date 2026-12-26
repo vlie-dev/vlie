@@ -1781,6 +1781,7 @@ Java use leaves the mixed-language build broken after a rename.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [tests/it/smoke.rs, tests/it/check_cli.rs]
 
 When the project model names a working set of modules, the server MUST
 analyze bodies and report diagnostics only for files in those modules,

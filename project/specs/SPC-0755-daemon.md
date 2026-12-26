@@ -702,8 +702,11 @@ that cannot obtain this provenance reports an error.
 A finite check with `--overlay` loads a private disk-based workspace
 snapshot and applies the proposed text to that snapshot. Calls using
 standard input go through a worker. Proposed text never enters the
-retained command or editor workspace, and provenance identifies the
-proposed paths (`SPC-0750`, `SPC-0760`).
+retained command or editor workspace. Provenance identifies each
+proposed path as `overlay` and each other divergent editor path under
+the root as `disk`. A retained command reads those paths from its
+attached editor, and a worker obtains them from its parent daemon
+(`SPC-0750`, `SPC-0760`).
 
 The daemon serves a session itself only when its own process is what
 `vlied --oneshot` would be for that client (`REQ-0768`): the same engine

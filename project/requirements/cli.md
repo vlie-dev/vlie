@@ -90,6 +90,7 @@ how long and for whom each result may be cached.
 - revised: 2026-12-26
 - verification: behavioural
 - tests: [tests/it/check_cli.rs, tests/it/daemon.rs,
+  tests/it/lsp_process/overlays.rs, tests/it/daemon/address/mapped.rs,
   crates/vlied/src/overlay.rs]
 
 An agent MUST be able to obtain, through both the CLI and MCP, the
@@ -185,7 +186,8 @@ detailed flag documentation to each subcommand's `--help` output.
 - revised: 2026-12-25
 - verification: behavioural
 - tests: [tests/it/daemon.rs, tests/it/daemon/parity.rs,
-  tests/it/daemon/ends.rs, tests/it/lsp_process.rs, src/client/relay.rs,
+  tests/it/daemon/ends.rs, tests/it/lsp_process.rs,
+  tests/it/lsp_process/overlays.rs, src/client/relay.rs,
   tests/it/mcp_process.rs, tests/it/daemon_e2e.rs,
   tests/it/daemon/mcp.rs, tests/it/navigation_cli.rs,
   tests/it/daemon/address/mapped.rs]

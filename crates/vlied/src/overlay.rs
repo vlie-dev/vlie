@@ -190,22 +190,30 @@ impl WorkspaceSession {
                 .collect();
             let whole_workspace = dependents.whole_workspace_reason.is_some();
             let dependents: FxHashSet<_> = dependents.files.into_iter().collect();
+            let working_set: FxHashSet<_> = crate::working_set_for_check(
+                &loaded.db,
+                request.project_dir,
+                &loaded.files_indexed,
+                loaded.config,
+            )
+            .into_iter()
+            .collect();
             Some(
                 loaded
                     .files_indexed
                     .iter()
                     .copied()
                     .filter(|id| {
-                        whole_workspace
-                            || changed.contains(&loaded.vfs.file_of(*id))
-                            || dependents.contains(id)
+                        changed.contains(&loaded.vfs.file_of(*id))
+                            || (working_set.contains(id)
+                                && (whole_workspace || dependents.contains(id)))
                     })
                     .collect(),
             )
         } else {
             None
         };
-        let sources = buffers
+        let mut sources: Vec<_> = buffers
             .iter()
             .map(|(path, _)| {
                 (
@@ -214,6 +222,23 @@ impl WorkspaceSession {
                 )
             })
             .collect();
+        if let Some(editor) = &self.editor {
+            let proposed: FxHashSet<_> = buffers.iter().map(|(path, _)| path.as_path()).collect();
+            sources.extend(
+                editor
+                    .unsaved_paths()
+                    .into_iter()
+                    .filter(|path| {
+                        path.starts_with(&loaded.project_root) && !proposed.contains(path.as_path())
+                    })
+                    .map(|path| {
+                        (
+                            crate::relativize(&path, &loaded.project_root),
+                            vlie_lsp::session::TextSource::Disk,
+                        )
+                    }),
+            );
+        }
         crate::run_loaded_check(
             &mut loaded,
             LoadedCheckContext {

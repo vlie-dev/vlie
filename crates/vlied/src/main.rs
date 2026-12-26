@@ -665,9 +665,19 @@ fn run_command(
                     Err(e) => return check_failure_exit(&e, &mut vlie_lsp::logging::Stderr),
                 },
             };
-            if base.is_none() && overlays.is_empty() {
+            if base.is_none() {
                 match vlied::worker_text_sources(handoff.daemon_process, &project_dir) {
-                    Ok(sources) => outcome.text_sources.extend(sources),
+                    Ok(mut sources) => {
+                        // The private check already identifies its proposals. A
+                        // worker's editor paths supply only missing provenance.
+                        let reported: rustc_hash::FxHashSet<_> = outcome
+                            .text_sources
+                            .iter()
+                            .map(|(path, _)| path.as_path())
+                            .collect();
+                        sources.retain(|(path, _)| !reported.contains(path.as_path()));
+                        outcome.text_sources.extend(sources);
+                    }
                     Err(error) => {
                         return project_cli::report_failure(format_args!(
                             "could not obtain editor buffer provenance: {error}"
