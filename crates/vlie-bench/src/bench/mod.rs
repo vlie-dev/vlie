@@ -12,9 +12,11 @@
 //! times each request class of the language server against its budget,
 //! `keystroke` times one keystroke's incremental reparse in process, and
 //! `format` times formatting one file in process, `delta` times finding what
-//! differs between two worktrees, and `flow` times each flow
-//! pass on every function body.
+//! differs between two worktrees, `flow` times each flow pass on every
+//! function body, and `api-change` compares a verified transaction with text
+//! edits on real projects.
 
+mod api_change;
 mod attach;
 mod budgets;
 mod check;
@@ -46,6 +48,9 @@ pub(crate) struct BenchArgs {
 
 #[derive(Subcommand)]
 enum BenchCommand {
+    /// Change one Java API in three mixed corpus projects with a verified transaction and
+    /// with text edits, and compile both results with the projects' own builds.
+    ApiChange(api_change::ApiChangeArgs),
     /// Measure attaching a sibling worktree of a warm 10,000-file repository
     /// with 10 modified files against the 200 ms budget and RSS growth.
     Attach(attach::AttachArgs),
@@ -88,6 +93,7 @@ enum BenchCommand {
 
 pub(crate) fn run(args: BenchArgs) -> Result<()> {
     match args.command {
+        BenchCommand::ApiChange(args) => api_change::run(&args),
         BenchCommand::Attach(args) => attach::run(args),
         BenchCommand::Check(args) => check::run(&args),
         BenchCommand::Daemon(args) => daemon::run(&args),

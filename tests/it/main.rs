@@ -8,6 +8,7 @@
 mod agent_page;
 mod agent_setup_agents;
 mod agent_setup_patch;
+mod api_change;
 mod base_overlay;
 mod build_id;
 mod check_cli;

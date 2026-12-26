@@ -10,6 +10,8 @@ keywords:
     find usages,
     references,
     rename,
+    change signature,
+    add parameter,
     callers,
     vlie_eval,
     Starlark,
@@ -107,6 +109,29 @@ workspace.diagnostics(
     }],
 ).items
 ```
+
+## Change a Java API
+
+To change a Java method, use `tx.change_signature`, not text edits: one
+transaction updates overrides, calls and references in Java and Kotlin.
+Read `api("tx.change_signature")` for the options. In `parameters`, `#0`
+keeps the old parameter at that index, `#0 :name` renames it, and
+`Type name = value` adds one that every call passes. For a Kotlin
+function whose callers may omit the new argument, use
+`tx.add_parameter`. Pass these arguments to `vlie_eval`:
+
+```json
+{
+  "script": "tx.change_signature('p.Shape#area', name='surface', parameters=['#0', 'boolean exact = true'])",
+  "mode": "commit",
+  "verify": "no_new_errors"
+}
+```
+
+Status `committed` means every file was written; `refused` or
+`rolled_back` means none was. A parameter change is refused while a
+method or callable reference needs the old parameters; pass
+`keep_delegating_overload=True` to keep the old signature for them.
 
 ## Recover from incomplete answers
 

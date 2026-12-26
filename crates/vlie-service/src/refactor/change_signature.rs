@@ -63,6 +63,12 @@ pub enum Refusal {
     /// The inserted parameter would duplicate an existing parameter name.
     #[error("the function already has a parameter with that name")]
     DuplicateParameter,
+    /// Only a Kotlin function can declare a default value.
+    #[error("only a Kotlin function takes a parameter with a default value")]
+    NotKotlin,
+    /// The inserted parameter's index is past the end of the list.
+    #[error("the function has too few parameters for that position")]
+    ParameterPosition,
     /// The inserted parameter gives no default expression.
     #[error("the added parameter needs a default value")]
     MissingDefault,

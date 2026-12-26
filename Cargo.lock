@@ -4518,6 +4518,7 @@ dependencies = [
  "vlie-salsa",
  "vlie-script",
  "vlie-store",
+ "vlie-stubs",
  "vlie-testsuite",
  "vlie-workspace",
  "vlied",
