@@ -320,19 +320,20 @@ launch rules.
 The CLI keeps workspace-relative paths relative to the attached root,
 and translates absolute daemon paths in diagnostic, navigation, edit and
 log output, including colored messages and paths adjacent to sentence
-punctuation. Structured JSON records and multi-line SARIF documents
-retain source text and edit replacement text verbatim. Output files
-written by `check` carry the client's paths too. For LSP the daemon
-assembles complete `Content-Length` frames even when an IPC chunk ends
-inside a header or body. It maps file URIs in both message values and
-object keys, including workspace edit maps, and recomputes the frame
-length. Legacy initialization `rootPath` is mapped. The scoped transport
-uses the connection to monitor the client and clears
-`initialize.processId`, because a container's process ID belongs to its
-own process namespace. A malformed or unauthorized path terminates the
-confined LSP session with an error. Virtual `vlie-lib:` URIs retain
-their library document identity. A confined client without
-`workspace.textDocumentContent` receives no library cache location.
+punctuation. Structured JSON records, multi-line SARIF documents, and
+multi-line GitLab Code Quality arrays retain source text and edit
+replacement text verbatim. Output files written by `check` carry the
+client's paths too. For LSP the daemon assembles complete
+`Content-Length` frames even when an IPC chunk ends inside a header or
+body. It maps file URIs in both message values and object keys,
+including workspace edit maps, and recomputes the frame length. Legacy
+initialization `rootPath` is mapped. The scoped transport uses the
+connection to monitor the client and clears `initialize.processId`,
+because a container's process ID belongs to its own process namespace. A
+malformed or unauthorized path terminates the confined LSP session with
+an error. Virtual `vlie-lib:` URIs retain their library document
+identity. A confined client without `workspace.textDocumentContent`
+receives no library cache location.
 
 ## Idle exit
 

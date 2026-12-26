@@ -39,10 +39,10 @@ states:
 
 ## Status
 
-| Field          | Value                                                                                                                                                                                                                                                                                                                                                                         |
-| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| State          | **Live** — `text`, `compact`, `json`, `sarif`, and `agent` are implemented and wired to `--format` / `-f`.                                                                                                                                                                                                                                                                    |
-| Owning modules | Root `vlie` package: `src/cli.rs` (`OutputFormat`). `crates/vlied`: `crates/vlied/src/output.rs` (`render`, `format_text`, `format_compact`, `format_json`, `format_sarif`), `crates/vlied/src/agent.rs` (`format_agent`), `crates/vlied/src/lib.rs` (`FileDiagnostic`, `merge_views`, `relativize`, `compilation_reports_with_class_files`), and `crates/vlied/src/main.rs`. |
+| Field          | Value                                                                                                                                                                                                                                                                                                                                                                                                           |
+| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| State          | **Live** — `text`, `compact`, `json`, `sarif`, `agent`, `github`, and `gitlab` are implemented and wired to `--format` / `-f`.                                                                                                                                                                                                                                                                                  |
+| Owning modules | Root `vlie` package: `src/cli.rs` (`OutputFormat`). `crates/vlied`: `crates/vlied/src/output.rs` (`render`, `format_text`, `format_compact`, `format_json`, `format_sarif`, `format_github`, `format_gitlab`), `crates/vlied/src/agent.rs` (`format_agent`), `crates/vlied/src/lib.rs` (`FileDiagnostic`, `merge_views`, `relativize`, `compilation_reports_with_class_files`), and `crates/vlied/src/main.rs`. |
 
 ## Scope
 
@@ -98,35 +98,42 @@ dispatched by `vlied::output::render` (`crates/vlied/src/output.rs`) on
 | `json`    | NDJSON (1 object / line)            | 0-indexed (UTF-16 columns)  | Stable machine-readable stream (`REQ-3212`)       |
 | `sarif`   | Pretty-printed SARIF 2.1.0          | 1-indexed (UTF-16 columns)  | Code-scanning tools (`REQ-3228`)                  |
 | `agent`   | NDJSON (schema v1)                  | 0-indexed UTF-16 + byte CST | LLM agents needing CST/scope context (`REQ-3230`) |
+| `github`  | GitHub Actions workflow commands    | 1-indexed (UTF-16 columns)  | Native GitHub Actions annotations (`REQ-8857`)    |
+| `gitlab`  | Pretty-printed JSON array           | 1-indexed lines             | GitLab Code Quality reports (`REQ-8857`)          |
 
 ### Cross-format invariants
 
 - **Stdout discipline (`REQ-9501`)**: Machine-readable formats
-  (`compact`, `json`, `sarif`, `agent`) stay pipeable into downstream
-  tools without status text corrupting stdout. `vlie check` (both
-  single-pass and `--watch`) writes only the selected format's payload
-  to stdout (or to `<FILE>` when `--output <FILE>` is passed, leaving
-  stdout empty, and plain unless `--color always` is given) and sends
-  every status, progress, warning, timing, worker-count, and summary
-  line (`No issues found.` / `N diagnostic(s) found.`) to stderr.
-  Passing `--quiet` / `-q` suppresses non-error progress, timing,
-  worker-count, and summary lines on stderr while preserving errors on
-  stderr and diagnostic output on stdout or `--output`. Every output
-  format renders diagnostics, and JSON also renders the
-  skipped-extension notice, with the selected format’s payload alone
-  going to stdout (or `--output`). Redirecting stdout to a file under
-  the default `text` format omits the summary line, which callers read
-  from stderr.
+  (`compact`, `json`, `sarif`, `agent`, `github`, `gitlab`) stay
+  pipeable into downstream tools without status text corrupting stdout.
+  `vlie check` (both single-pass and `--watch`) writes only the selected
+  format's payload to stdout (or to `<FILE>` when `--output <FILE>` is
+  passed, leaving stdout empty, and plain unless `--color always` is
+  given) and sends every status, progress, warning, timing,
+  worker-count, and summary line (`No issues found.` /
+  `N diagnostic(s) found.`) to stderr. Passing `--quiet` / `-q`
+  suppresses non-error progress, timing, worker-count, and summary lines
+  on stderr while preserving errors on stderr and diagnostic output on
+  stdout or `--output`. Every output format renders diagnostics, and
+  JSON also renders the skipped-extension notice, with the selected
+  format’s payload alone going to stdout (or `--output`). Redirecting
+  stdout to a file under the default `text` format omits the summary
+  line, which callers read from stderr.
 - **Text provenance (`REQ-0767`)**: A daemon check with attached editor
   buffers labels divergent files with `text_source` set to `overlay` or
   `disk`. JSON and agent NDJSON add the field to diagnostics for those
   files and emit one `{"file": ..., "text_source": ...}` record per
   divergent file, including clean files. SARIF records them in
-  `runs[0].properties.textSources`. Text and compact append one
-  `<path>: text_source=<source>` line per divergent file. Provenance
-  records remain present with `--quiet` and are sorted by path. Disk
-  fallback and each worker watch batch report the divergent paths using
-  `disk`.
+  `runs[0].properties.textSources`. GitLab adds `text_source` to
+  matching array elements and appends one complete `info` element
+  (`check_name: "text_source"`, `description: "text_source=<source>"`,
+  `location.lines.begin: 1`, its own xxHash3 `fingerprint`, and
+  `text_source`) per divergent file. Text, compact, and GitHub append
+  one `<path>: text_source=<source>` line per divergent file, with
+  GitHub escaping property-reserved characters (`%`, `\r`, `\n`, `:`,
+  `,`) in `<path>`. Provenance records remain present with `--quiet` and
+  are sorted by path. Disk fallback and each worker watch batch report
+  the divergent paths using `disk`.
 - **Severity vocabulary**: All formats share the four-level LSP
   vocabulary `error`, `warning`, `information`, and `hint`
   (`severity_plain_label` in `crates/vlied/src/output.rs`), matching
@@ -146,7 +153,7 @@ dispatched by `vlied::output::render` (`crates/vlied/src/output.rs`) on
   (`crates/vlied/src/lib.rs`) preserves `<stdin>` verbatim and strips
   the canonicalized `project_root` prefix from each file path (falling
   back to the full path if outside the root). `compact`, `json`,
-  `sarif`, and `agent` normalize backslashes to `/`.
+  `sarif`, `agent`, `github`, and `gitlab` normalize backslashes to `/`.
 - **Column unit (`REQ-3213`, `REQ-3214`)**: All formatters convert line
   byte offsets from `LineIndex::line_col` to **UTF-16 code units** via
   `LineIndex::to_utf16_col` (`line_col_utf16` in
@@ -154,10 +161,10 @@ dispatched by `vlied::output::render` (`crates/vlied/src/output.rs`) on
   ASCII and non-ASCII source (including multi-byte BMP characters and
   non-BMP surrogate pairs). `json` and `agent` emit 0-indexed line and
   UTF-16 `character` values (including `reportedAt` and
-  `relatedInformation`); `text`, `compact`, and `sarif` emit 1-indexed
-  line and UTF-16 column values. CST spans inside `agent`
-  (`partial_ast`, `enclosing_scope`, `recovery`) remain `[start, end]`
-  UTF-8 byte offsets.
+  `relatedInformation`); `text`, `compact`, `sarif`, and `github` emit
+  1-indexed line and UTF-16 column values; `gitlab` emits 1-indexed line
+  numbers. CST spans inside `agent` (`partial_ast`, `enclosing_scope`,
+  `recovery`) remain `[start, end]` UTF-8 byte offsets.
 - **Multi-compilation views**: When a file belongs to multiple
   compilations (such as a Kotlin Multiplatform common source set),
   `merge_views` (`crates/vlied/src/lib.rs`) reports a diagnostic present
@@ -176,10 +183,10 @@ dispatched by `vlied::output::render` (`crates/vlied/src/output.rs`) on
   root descriptor and its owner key when available. `vlie check`
   evaluates `-Werror` over the diagnostics of the analyzed file set.
 - **Schema stability (`REQ-3212`, `REQ-8860`)**: Machine-readable
-  formats (`compact`, `json`, `sarif`, `agent`) keep their diagnostic
-  schemas stable across minor versions, guarded by exact field-key
-  snapshot tests in `crates/vlied/src/output/tests.rs` and
-  `crates/vlied/src/agent/tests.rs`.
+  formats (`compact`, `json`, `sarif`, `agent`, `github`, `gitlab`) keep
+  their diagnostic schemas stable across minor versions, guarded by
+  exact field-key snapshot tests in `crates/vlied/src/output/tests.rs`
+  and `crates/vlied/src/agent/tests.rs`.
 
 ### `text` (default)
 
@@ -377,6 +384,70 @@ agent-context fields (all CST byte ranges encoded as `[start, end]`):
 
 `format_agent` omits `tags`, `relatedInformation`, `reportedAt`, `rule`,
 and `fixes`.
+
+### `github` (GitHub Actions workflow commands)
+
+```text
+::error file=src/Foo.java,line=12,endLine=12,col=5,endColumn=8,title=J06004::Cannot find symbol 'bar'
+::error file=pom.xml,title=J33002::Warnings found and -Werror specified [module :app]
+```
+
+One workflow command per diagnostic in `locate_all` order
+(`format_github` in `crates/vlied/src/output.rs`, `REQ-8857`):
+
+- **Level mapping**: `error` → `error`, `warning` → `warning`, and both
+  `information` and `hint` → `notice`.
+- **Source diagnostics**:
+  `::<level> file=<path>,line=<l>,endLine=<l>,col=<c>,endColumn=<c>,title=<code>::<message>`,
+  with 1-indexed line and UTF-16 column positions and `/` path
+  separators.
+- **Compilation-level diagnostics (`REQ-9996`)**: omit `line`,
+  `endLine`, `col`, and `endColumn` (emitting `file=` and `title=` only)
+  and append ` [module <name>]` to the message.
+- **Escaping**: property values percent-encode `%` (`%25`), `\r`
+  (`%0D`), `\n` (`%0A`), `:` (`%3A`), and `,` (`%2C`); messages
+  percent-encode `%` (`%25`), `\r` (`%0D`), and `\n` (`%0A`) so paths
+  and multiline messages cannot inject workflow commands.
+
+### `gitlab` (GitLab Code Quality)
+
+One pretty-printed deterministic JSON array (`format_gitlab` in
+`crates/vlied/src/output.rs`, `REQ-8857`), emitting `[]` when there are
+no diagnostics:
+
+```json
+[
+  {
+    "description": "Cannot find symbol 'bar'",
+    "check_name": "J06004",
+    "fingerprint": "153e8d044d6ce681",
+    "severity": "major",
+    "location": {
+      "path": "src/Foo.java",
+      "lines": {
+        "begin": 12
+      }
+    }
+  }
+]
+```
+
+- `description`: formatted message, with ` [module <name>]` appended for
+  compilation-level diagnostics (`REQ-9996`).
+- `check_name`: diagnostic code string (e.g., `"J06004"`).
+- `fingerprint`: 16 lowercase hex digits computed by
+  `diagnostic_fingerprint` (the same stable xxHash3 helper as SARIF
+  `partialFingerprints["vlie/v1"]`, `REQ-3216`) for the first occurrence
+  of a `(path, range, code)` tuple; any subsequent diagnostic with the
+  same base fingerprint derives a distinct stable 16-hex-digit xxHash3
+  digest from the base fingerprint, `description`, and occurrence
+  ordinal so every element in the report has a unique, order-independent
+  fingerprint.
+- `severity`: `error` → `"major"`, `warning` → `"minor"`, and both
+  `information` and `hint` → `"info"`.
+- `location`: `{ path, lines: { begin } }` with `/` path separators and
+  1-indexed `begin` (`1` for compilation-level diagnostics).
+- In `--watch` mode, each batch emits one JSON array document.
 
 ## Failure paths
 

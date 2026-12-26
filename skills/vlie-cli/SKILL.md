@@ -87,9 +87,10 @@ vlie check --format compact
   source file can succeed (exit `0`), so verify the path.
 - Choose the output with `--format`: `compact` to read one line per
   diagnostic, `json` or `agent` to process them with a program, `sarif`
-  for tools that take SARIF, `text` for people. In JSON, handle a record
-  with `skipped_extensions` as a workspace notice separate from
-  diagnostics.
+  for tools that take SARIF, `github` for GitHub Actions workflow
+  commands, `gitlab` for GitLab Code Quality reports, `text` for people.
+  In JSON, handle a record with `skipped_extensions` as a workspace
+  notice separate from diagnostics.
 - Diagnostics go to standard output; progress and warnings go to
   standard error. Read the warnings: a failed automatic sync means the
   answer comes from the old model.

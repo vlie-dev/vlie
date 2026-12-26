@@ -464,6 +464,12 @@ pub enum OutputFormat {
     /// Structured JSON format with CST/scope context (`REQ-3230`).
     #[value(help = None)]
     Agent,
+    /// GitHub Actions workflow commands (`REQ-8857`).
+    #[value(help = None)]
+    Github,
+    /// GitLab Code Quality JSON report (`REQ-8857`).
+    #[value(help = None)]
+    Gitlab,
 }
 
 /// A severity named on the command line: the `--min-severity` floor and the

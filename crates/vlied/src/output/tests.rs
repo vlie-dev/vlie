@@ -8,6 +8,8 @@ use vlie_common::{Diagnostic, DiagnosticKind, Severity};
 
 use super::*;
 
+mod ci_formats;
+
 fn diag_with_severity(
     path: &str,
     source: &str,
@@ -551,9 +553,23 @@ fn non_ascii_columns_use_utf16_code_units() {
         &sarif["runs"][0]["results"][0]["relatedLocations"][0]["physicalLocation"]["region"];
     assert_eq!(rel_region["startColumn"], 19);
     assert_eq!(rel_region["endColumn"], 22);
+
+    // github: 1-indexed UTF-16 columns (col=19,endColumn=22)
+    let github = format_github(std::slice::from_ref(&d));
+    assert!(
+        github.starts_with(
+            "::error file=src/Unicode.java,line=1,endLine=1,col=19,endColumn=22,title=J06004::"
+        ),
+        "{github}"
+    );
+
+    // gitlab: 1-indexed start line
+    let gitlab: serde_json::Value =
+        serde_json::from_str(&format_gitlab(std::slice::from_ref(&d))).unwrap();
+    assert_eq!(gitlab[0]["location"]["lines"]["begin"], 1);
 }
 
-/// REQ-3217: `<stdin>` is preserved verbatim across all five formats.
+/// REQ-3217: `<stdin>` is preserved verbatim across all formats.
 #[test]
 fn stdin_path_is_preserved_across_all_formats() {
     let d = diag(
@@ -580,6 +596,14 @@ fn stdin_path_is_preserved_across_all_formats() {
     let agent: serde_json::Value =
         serde_json::from_str(crate::agent::format_agent(slice).trim()).unwrap();
     assert_eq!(agent["file"], "<stdin>");
+
+    assert!(
+        format_github(slice)
+            .starts_with("::error file=<stdin>,line=2,endLine=2,col=3,endColumn=6,")
+    );
+
+    let gitlab: serde_json::Value = serde_json::from_str(&format_gitlab(slice)).unwrap();
+    assert_eq!(gitlab[0]["location"]["path"], "<stdin>");
 }
 
 /// REQ-3216: two runs over shuffled diagnostics produce byte-identical output
@@ -658,6 +682,8 @@ fn all_formats_are_deterministic_regardless_of_input_order() {
         OutputFormat::Json,
         OutputFormat::Sarif,
         OutputFormat::Agent,
+        OutputFormat::Github,
+        OutputFormat::Gitlab,
     ] {
         let out_a = render(fmt, &order_a, false, "0.0.1-test");
         let out_b = render(fmt, &order_b, false, "0.0.1-test");
@@ -730,6 +756,14 @@ fn output_format_render_dispatches_to_the_matching_formatter() {
         render(OutputFormat::Agent, diagnostics, false, "0.0.1-test"),
         crate::agent::format_agent(diagnostics)
     );
+    assert_eq!(
+        render(OutputFormat::Github, diagnostics, false, "0.0.1-test"),
+        format_github(diagnostics)
+    );
+    assert_eq!(
+        render(OutputFormat::Gitlab, diagnostics, false, "0.0.1-test"),
+        format_gitlab(diagnostics)
+    );
 }
 
 #[test]
@@ -755,6 +789,14 @@ fn output_format_value_enum_parses_lowercase_names() {
         OutputFormat::from_str("agent", false),
         Ok(OutputFormat::Agent)
     );
+    assert_eq!(
+        OutputFormat::from_str("github", false),
+        Ok(OutputFormat::Github)
+    );
+    assert_eq!(
+        OutputFormat::from_str("gitlab", false),
+        Ok(OutputFormat::Gitlab)
+    );
     assert!(OutputFormat::from_str("bogus", false).is_err());
 }
 
@@ -769,6 +811,8 @@ fn cli_formats_surface_partial_analysis() {
         OutputFormat::Json,
         OutputFormat::Sarif,
         OutputFormat::Agent,
+        OutputFormat::Github,
+        OutputFormat::Gitlab,
     ] {
         let rendered = render(format, std::slice::from_ref(&diagnostic), false, "0.0.0");
         assert!(rendered.contains("[partial analysis]"), "{rendered}");
@@ -793,7 +837,11 @@ fn check_provenance_covers_clean_files_in_every_format() {
         (PathBuf::from("src/Z.kt"), TextSource::Disk),
         (PathBuf::from("src/A.java"), TextSource::Overlay),
     ];
-    for format in [OutputFormat::Text, OutputFormat::Compact] {
+    for format in [
+        OutputFormat::Text,
+        OutputFormat::Compact,
+        OutputFormat::Github,
+    ] {
         let rendered = render_check(
             format,
             std::slice::from_ref(&diagnostic),

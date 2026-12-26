@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Diagnostic output formatters for `vlie check` — text, compact, JSON
-//! (NDJSON), and SARIF 2.1.0. Each formatter is a pure
-//! `&[FileDiagnostic] -> String` function; [`render`] picks among
-//! them by the `--format` flag's [`OutputFormat`].
+//! (NDJSON), SARIF 2.1.0, GitHub Actions, and GitLab Code Quality. Each
+//! formatter is a pure `&[FileDiagnostic] -> String` function; [`render`] picks
+//! among them by the `--format` flag's [`OutputFormat`].
 //!
 //! Schemas follow `project/specs/SPC-0760-cli-output-formats.md`.
 
@@ -13,6 +13,7 @@ pub mod path_translation;
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
+use rustc_hash::{FxHashMap, FxHashSet};
 use vlie::cli::OutputFormat;
 use vlie_common::{DiagnosticTag, Severity};
 use vlie_parser::LineIndex;
@@ -280,6 +281,8 @@ pub fn render(
         OutputFormat::Json => format_json(diagnostics),
         OutputFormat::Sarif => format_sarif(diagnostics, tool_version),
         OutputFormat::Agent => crate::agent::format_agent(diagnostics),
+        OutputFormat::Github => format_github(diagnostics),
+        OutputFormat::Gitlab => format_gitlab(diagnostics),
     }
 }
 
@@ -309,6 +312,30 @@ fn source_record(path: &Path, source: vlie_lsp::session::TextSource) -> serde_js
     serde_json::json!({
         "file": path_to_json_string(path),
         "text_source": source.name(),
+    })
+}
+
+fn gitlab_provenance_item(path: &Path, source: vlie_lsp::session::TextSource) -> serde_json::Value {
+    let path_str = path_to_json_string(path);
+    let source_name = source.name();
+    let mut hasher = xxhash_rust::xxh3::Xxh3::new();
+    hasher.update(&(path_str.len() as u64).to_le_bytes());
+    hasher.update(path_str.as_bytes());
+    hasher.update(b"text_source\0");
+    hasher.update(source_name.as_bytes());
+    let fingerprint = format!("{:016x}", hasher.digest());
+    serde_json::json!({
+        "description": format!("text_source={source_name}"),
+        "check_name": "text_source",
+        "fingerprint": fingerprint,
+        "severity": "info",
+        "location": {
+            "path": path_str,
+            "lines": {
+                "begin": 1,
+            },
+        },
+        "text_source": source_name,
     })
 }
 
@@ -358,6 +385,28 @@ pub fn render_check(
                 .collect();
             log["runs"][0]["properties"]["textSources"] = serde_json::json!(records);
             return format!("{log}\n");
+        }
+    } else if format == OutputFormat::Gitlab {
+        if let Ok(mut items) = serde_json::from_str::<Vec<serde_json::Value>>(&rendered) {
+            for item in &mut items {
+                if let Some((_, source)) = sources
+                    .iter()
+                    .find(|(path, _)| item["location"]["path"] == path_to_json_string(path))
+                {
+                    item["text_source"] = serde_json::json!(source.name());
+                }
+            }
+            for (path, source) in sources {
+                items.push(gitlab_provenance_item(&path, source));
+            }
+            if let Ok(pretty) = serde_json::to_string_pretty(&items) {
+                return format!("{pretty}\n");
+            }
+        }
+    } else if format == OutputFormat::Github {
+        for (path, source) in sources {
+            let escaped = escape_github_property(&path_to_json_string(&path));
+            let _ = writeln!(rendered, "{escaped}: text_source={}", source.name());
         }
     } else {
         for (path, source) in sources {
@@ -476,12 +525,13 @@ pub fn path_to_json_string(path: &Path) -> String {
     path.to_string_lossy().replace('\\', "/")
 }
 
-/// A version- and OS-stable identifier for one SARIF result, so a consumer can
-/// match it across runs and toolchains (`REQ-3216`): the 64-bit xxHash3 digest
-/// over length-framed `/` normalized path bytes, little-endian 0-indexed
-/// line/UTF-16-column bounds, and length-framed diagnostic code bytes,
-/// formatted as 16 lowercase hex digits.
-fn sarif_fingerprint(d: &Located<'_>) -> String {
+/// A version- and OS-stable fingerprint for one diagnostic, shared by SARIF
+/// `partialFingerprints["vlie/v1"]` and GitLab Code Quality `fingerprint` so
+/// consumers can match a finding across runs and toolchains (`REQ-3216`): the
+/// 64-bit xxHash3 digest over length-framed `/` normalized path bytes,
+/// little-endian 0-indexed line/UTF-16-column bounds, and length-framed
+/// diagnostic code bytes, formatted as 16 lowercase hex digits.
+fn diagnostic_fingerprint(d: &Located<'_>) -> String {
     let mut hasher = xxhash_rust::xxh3::Xxh3::new();
     let path = path_to_json_string(&d.path);
     hasher.update(&(path.len() as u64).to_le_bytes());
@@ -493,6 +543,145 @@ fn sarif_fingerprint(d: &Located<'_>) -> String {
     hasher.update(&(d.code.len() as u64).to_le_bytes());
     hasher.update(d.code.as_bytes());
     format!("{:016x}", hasher.digest())
+}
+
+fn severity_github_level(severity: Severity) -> &'static str {
+    match severity {
+        Severity::Error => "error",
+        Severity::Warning => "warning",
+        Severity::Information | Severity::Hint => "notice",
+    }
+}
+
+fn escape_github_property(value: &str) -> String {
+    let mut out = String::with_capacity(value.len());
+    for ch in value.chars() {
+        match ch {
+            '%' => out.push_str("%25"),
+            '\r' => out.push_str("%0D"),
+            '\n' => out.push_str("%0A"),
+            ':' => out.push_str("%3A"),
+            ',' => out.push_str("%2C"),
+            _ => out.push(ch),
+        }
+    }
+    out
+}
+
+fn escape_github_data(value: &str) -> String {
+    let mut out = String::with_capacity(value.len());
+    for ch in value.chars() {
+        match ch {
+            '%' => out.push_str("%25"),
+            '\r' => out.push_str("%0D"),
+            '\n' => out.push_str("%0A"),
+            _ => out.push(ch),
+        }
+    }
+    out
+}
+
+/// Renders diagnostics as GitHub Actions workflow commands (`REQ-8857`), one
+/// line per diagnostic in deterministic order:
+/// `::<level> file=<path>,line=<l>,endLine=<l>,col=<c>,endColumn=<c>,title=<code>::<message>`
+/// (1-indexed lines and UTF-16 columns, `/` path separators).
+///
+/// Compilation-level diagnostics (`REQ-9996`) emit `file=` and `title=` only
+/// and append ` [module <name>]` to the message.
+pub fn format_github(diagnostics: &[FileDiagnostic]) -> String {
+    let mut out = String::new();
+    for d in locate_all(diagnostics) {
+        let level = severity_github_level(d.severity);
+        let path = escape_github_property(&path_to_json_string(&d.path));
+        let title = escape_github_property(d.code);
+        match &d.module {
+            Some(module) => {
+                let message = escape_github_data(&format!("{} [module {module}]", d.message));
+                let _ = writeln!(out, "::{level} file={path},title={title}::{message}");
+            }
+            None => {
+                let message = escape_github_data(&d.message);
+                let _ = writeln!(
+                    out,
+                    "::{level} file={path},line={},endLine={},col={},endColumn={},title={title}::{message}",
+                    d.start_line + 1,
+                    d.end_line + 1,
+                    d.start_col + 1,
+                    d.end_col + 1,
+                );
+            }
+        }
+    }
+    out
+}
+
+fn severity_gitlab(severity: Severity) -> &'static str {
+    match severity {
+        Severity::Error => "major",
+        Severity::Warning => "minor",
+        Severity::Information | Severity::Hint => "info",
+    }
+}
+
+fn gitlab_disambiguated_fingerprint(base: &str, description: &str, ordinal: u32) -> String {
+    let mut hasher = xxhash_rust::xxh3::Xxh3::new();
+    hasher.update(&(base.len() as u64).to_le_bytes());
+    hasher.update(base.as_bytes());
+    hasher.update(&(description.len() as u64).to_le_bytes());
+    hasher.update(description.as_bytes());
+    hasher.update(&ordinal.to_le_bytes());
+    format!("{:016x}", hasher.digest())
+}
+
+/// Renders diagnostics as a deterministic GitLab Code Quality JSON array
+/// (`REQ-8857`).
+pub fn format_gitlab(diagnostics: &[FileDiagnostic]) -> String {
+    let mut seen_base: FxHashMap<String, u32> = FxHashMap::default();
+    let mut used: FxHashSet<String> = FxHashSet::default();
+    let items: Vec<serde_json::Value> = locate_all(diagnostics)
+        .iter()
+        .map(|d| {
+            let description = match &d.module {
+                Some(module) => format!("{} [module {module}]", d.message),
+                None => d.message.clone(),
+            };
+            let begin = if d.module.is_some() {
+                1
+            } else {
+                d.start_line + 1
+            };
+            let base = diagnostic_fingerprint(d);
+            let count = seen_base.entry(base.clone()).or_insert(0);
+            let fingerprint = if *count == 0 && used.insert(base.clone()) {
+                *count = 1;
+                base
+            } else {
+                let mut ordinal = (*count).max(1);
+                let fp = loop {
+                    let candidate = gitlab_disambiguated_fingerprint(&base, &description, ordinal);
+                    ordinal += 1;
+                    if used.insert(candidate.clone()) {
+                        break candidate;
+                    }
+                };
+                *count = ordinal;
+                fp
+            };
+            serde_json::json!({
+                "description": description,
+                "check_name": d.code,
+                "fingerprint": fingerprint,
+                "severity": severity_gitlab(d.severity),
+                "location": {
+                    "path": path_to_json_string(&d.path),
+                    "lines": {
+                        "begin": begin,
+                    },
+                },
+            })
+        })
+        .collect();
+    serde_json::to_string_pretty(&items).unwrap_or_default()
 }
 
 /// Renders diagnostics as a single SARIF 2.1.0 log, deduplicating rules by
@@ -530,7 +719,7 @@ pub fn format_sarif(diagnostics: &[FileDiagnostic], tool_version: &str) -> Strin
             }
             serde_json::json!({
                 "ruleId": d.code,
-                "partialFingerprints": { "vlie/v1": sarif_fingerprint(d) },
+                "partialFingerprints": { "vlie/v1": diagnostic_fingerprint(d) },
                 "level": severity_sarif_level(d.severity),
                 "message": { "text": d.message },
                 "properties": properties,
