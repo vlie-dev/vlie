@@ -29,8 +29,11 @@ impl AddedParameter {
         index: usize,
         source: &str,
     ) -> Result<Self, Refusal> {
-        if !declaration.is_kotlin() || index > declaration.parameters.len() {
-            return Err(Refusal::ArgumentMismatch);
+        if !declaration.is_kotlin() {
+            return Err(Refusal::NotKotlin);
+        }
+        if index > declaration.parameters.len() {
+            return Err(Refusal::ParameterPosition);
         }
         let text = format!("fun added({source}) {{}}");
         let parse = vlie_parser::parse_text("added.kt", &text, Language::Kotlin, ParseMode::Full);

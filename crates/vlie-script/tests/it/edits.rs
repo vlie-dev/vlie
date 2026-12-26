@@ -397,6 +397,8 @@ fn transaction_calls_require_an_explicit_staging_mode() {
         "delete_file('C.java')",
         "rename_file('C.java', 'D.java')",
         "rename_symbol('C', 'D')",
+        "change_signature('C#run', name='go')",
+        "add_parameter('run', 0, 'a: Int = 1')",
         "apply_fix('missing')",
         "format(['C.java'])",
         "organize_imports(['C.java'])",
@@ -855,5 +857,143 @@ fn stale_declaration_and_location_handles_fail_after_tx_staging() {
             .unwrap_err()
             .to_string();
         assert!(error.contains("stale"), "label={label}\nerror={error}");
+    }
+}
+
+/// A Java API with an override and callers in both languages.
+const JOB: &str = "package p;\n\npublic class Job {\n    public int run(int size, String name) { return size; }\n\n    public static int start(Job job) { return job.run(1, \"java\"); }\n}\n";
+const FAST: &str = "package q\n\nimport p.Job\n\nclass Fast : Job() {\n    override fun run(size: Int, name: String): Int = size + 1\n}\n\nfun named(fast: Fast): Int = fast.run(name = \"kotlin\", size = 2)\n";
+
+fn staged(db: &VlieDatabase, source: &str) -> Result<RefactoringTransaction, String> {
+    use vlie_common::evaluation::{EvalMode, Verify};
+
+    let script =
+        Script::text("signature", source).with_evaluation(EvalMode::DryRun, Verify::ParseOk);
+    let result = run_with(db, &script, &[], Limits::default()).result;
+    let result = result.map_err(|error| error.to_string())?;
+    Ok(*result.transaction.expect("staged edits"))
+}
+
+#[test]
+fn transaction_changes_a_java_signature_with_its_kotlin_override_and_calls() {
+    let db = workspace(&[("p/Job.java", JOB), ("q/Fast.kt", FAST)]);
+    let tx = staged(
+        &db,
+        "tx.change_signature('p.Job#run', name='execute', \
+         parameters=['#1 :label', '#0', 'boolean urgent = false'])",
+    )
+    .unwrap();
+    let job = changed(&db, &tx, "Job.java");
+    assert!(
+        job.contains("int execute(String label, int size, boolean urgent)"),
+        "{job}"
+    );
+    assert!(job.contains("job.execute(\"java\", 1, false)"), "{job}");
+    let fast = changed(&db, &tx, "Fast.kt");
+    assert!(
+        fast.contains("override fun execute(label: String, size: Int, urgent: Boolean): Int"),
+        "{fast}"
+    );
+    let call = fast.lines().last().unwrap();
+    assert!(call.contains("fast.execute("), "{fast}");
+    for argument in ["label = \"kotlin\"", "size = 2", "false"] {
+        assert!(call.contains(argument), "{fast}");
+    }
+}
+
+#[test]
+fn an_option_left_out_keeps_what_the_declaration_has() {
+    let db = workspace(&[("p/Job.java", JOB), ("q/Fast.kt", FAST)]);
+    let tx = staged(&db, "tx.change_signature('p.Job#run', name='go')").unwrap();
+    let job = changed(&db, &tx, "Job.java");
+    assert!(
+        job.contains("public int go(int size, String name) {"),
+        "{job}"
+    );
+    assert!(job.contains("job.go(1, \"java\")"), "{job}");
+}
+
+#[test]
+fn transaction_adds_a_default_parameter_and_updates_java_callers() {
+    let db = workspace(&[
+        (
+            "q/Greeter.kt",
+            "package q\n\nclass Greeter {\n    fun greet(name: String): String = name\n}\n\nfun kotlin(greeter: Greeter) = greeter.greet(\"k\")\n",
+        ),
+        (
+            "p/Use.java",
+            "package p;\n\nclass Use { String java(q.Greeter greeter) { return greeter.greet(\"j\"); } }\n",
+        ),
+    ]);
+    let tx = staged(
+        &db,
+        "tx.add_parameter('q.Greeter#greet', 1, 'times: Int = 1')",
+    )
+    .unwrap();
+    let greeter = changed(&db, &tx, "Greeter.kt");
+    assert!(
+        greeter.contains("fun greet(name: String, times: Int = 1)"),
+        "{greeter}"
+    );
+    assert!(greeter.contains("greeter.greet(\"k\")"), "{greeter}");
+    let java = changed(&db, &tx, "Use.java");
+    assert!(java.contains("greeter.greet(\"j\", 1)"), "{java}");
+}
+
+#[test]
+fn a_signature_change_that_cannot_be_made_refuses_the_script() {
+    let db = workspace(&[
+        ("p/Job.java", JOB),
+        (
+            "q/Fast.kt",
+            "package q\n\nimport p.Job\n\nval reference: (Job, Int, String) -> Int = Job::run\nfun once(a: Int) = a\nfun twice(a: Int) = a\nfun twice(a: String) = a\n",
+        ),
+    ]);
+    for (call, reason) in [
+        (
+            "change_signature('p.Job#run', parameters=['#0'])",
+            "reference",
+        ),
+        (
+            "change_signature('p.Job#missing', name='a')",
+            "exactly one declaration",
+        ),
+        (
+            "change_signature('q.reference', name='a')",
+            "target must be a Java method or constructor",
+        ),
+        (
+            "change_signature('q.once', name='a')",
+            "target must be a Java method or constructor",
+        ),
+        (
+            "add_parameter('p.Job', 0, 'b: Int = 1')",
+            "target must be a function",
+        ),
+        (
+            "add_parameter('p.Job#run', 0, 'b: Int = 1')",
+            "only a Kotlin function",
+        ),
+        (
+            "change_signature('p.Job#run', parameters=['#7'])",
+            "parameter index #7 out of range",
+        ),
+        (
+            "change_signature('p.Job#run', access='secret')",
+            "unknown access modifier `secret`",
+        ),
+        ("change_signature('p.Job#run', side_effects='perhaps')", ""),
+        (
+            "add_parameter('q.twice', 0, 'b: Int = 1')",
+            "exactly one declaration",
+        ),
+        (
+            "add_parameter('q.once', 2, 'b: Int = 1')",
+            "too few parameters",
+        ),
+        ("add_parameter('q.reference', -1, 'b: Int = 1')", "negative"),
+    ] {
+        let error = staged(&db, &format!("tx.{call}")).expect_err(call);
+        assert!(error.contains(reason), "{call}: {error}");
     }
 }

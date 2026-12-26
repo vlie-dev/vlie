@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: performance
-revised: 2026-12-20
+revised: 2026-12-26
 ---
 
 # Performance requirements
@@ -1587,3 +1587,18 @@ When every document is closed and the language server has received no
 request for 5 seconds, the server MUST release the analysis it held for
 those documents so that its resident memory falls to within 10% of what
 it held once indexing finished.
+
+## REQ-1418
+
+- class: functional
+- status: approved
+- revised: 2026-12-26
+- verification: behavioural
+- tests: [crates/vlie-bench/src/bench/api_change.rs,
+  crates/vlie-bench/src/bench/api_change/text.rs]
+
+A benchmark MUST make the same Java API change with one verified
+transaction and with text edits in three pinned projects that mix Java
+and Kotlin, compile each result with the project's own javac and
+kotlinc, and record the compiler errors, tool calls, bytes exchanged,
+files changed and time of both.

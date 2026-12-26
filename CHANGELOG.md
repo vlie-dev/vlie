@@ -147,6 +147,12 @@ Git worktrees start warm, and the Neovim plugin is rebuilt.
 
 #### Command line
 
+- A script can change an API in both languages at once.
+  `tx.change_signature` changes a Java method or constructor with its
+  overrides, calls and references in Java and Kotlin, and
+  `tx.add_parameter` adds a defaulted parameter to a Kotlin function.
+  With `--mode commit --verify no_new_errors` the whole change is
+  written or, on any new error, refusal or conflict, no file is.
 - `--log-format json` writes log records on stderr as JSON lines.
 - `VLIE_LOG=debug` shows how long the stages of startup take, and
   `VLIE_LOG=vlie_analysis::stage=debug` the stages of each file's
@@ -185,6 +191,11 @@ Git worktrees start warm, and the Neovim plugin is rebuilt.
 
 ### Fixed
 
+- `vlie sync` no longer marks a hand-written source directory that a
+  Maven build adds with `build-helper-maven-plugin`, such as
+  `src/main/kotlin`, as generated. Refactorings refused those files, and
+  configurable diagnostics were off in them. Run `vlie sync` again to
+  update an existing model.
 - **Daemon crashes.** An editor session reconnects when the daemon
   crashes or stops, and keeps its unsaved text. It gives up after three
   failed attempts within a minute.

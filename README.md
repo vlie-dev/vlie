@@ -661,6 +661,17 @@ vlie eval --mode dry-run --format json "tx.rename_symbol('p.Shape#area', 'surfac
 vlie eval "api('tx')"
 ```
 
+`tx.change_signature` changes a Java method or constructor together with
+its overrides, calls and references in Java and Kotlin, and
+`tx.add_parameter` adds a parameter with a default value to a Kotlin
+function. One evaluation can combine them, and either the whole change
+lands or no file is written:
+
+```sh
+vlie eval --mode commit --verify no_new_errors --format json \
+  "tx.change_signature('p.Shape#area', name='surface', parameters=['#0', 'boolean exact = true'])"
+```
+
 A run stops at a work, memory, or time budget, which the `[starlark]`
 table of `.vlie.toml` sets; the same table configures `rule_dirs`
 (default `[".vlie/rules"]`) for repository `*.star` rule-file discovery

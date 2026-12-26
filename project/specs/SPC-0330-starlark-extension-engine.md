@@ -616,10 +616,29 @@ transform runner.
 | `tx.delete_file(path)`                                     | Delete an existing workspace source file.                                                                                          |
 | `tx.rename_file(path, new_name, update_references = True)` | Rename a source file in its directory, with the same extension. The file-move service updates references by default.               |
 | `tx.rename_symbol(target, new_name)`                       | Resolve a unique declaration target and use the rename service.                                                                    |
+| `tx.change_signature(target, **options)`                   | Change a Java method or constructor with its override family and every Java and Kotlin call.                                       |
+| `tx.add_parameter(target, index, parameter)`               | Insert a defaulted parameter in a Kotlin function and update the Java calls that need its value.                                   |
 | `tx.apply_fix(fix_id)`                                     | Resolve the identifier against the current offered quick fixes. An identifier with no match or multiple distinct edits is refused. |
 | `tx.format(paths)`                                         | Format the selected files' staged text using their resolved settings.                                                              |
 | `tx.organize_imports(paths)`                               | Deduplicate and order imports in the selected files' staged text, preserving comments.                                             |
 | `tx.check(paths = [], *, limit = 1000)`                    | Check diagnostics on the staged state in an isolated overlay snapshot (`Page[Diagnostic]`, with fixes included).                   |
+
+`tx.change_signature` and `tx.add_parameter` run the refactorings that
+`SPC-0370` describes (`change_signature_with_answers` and
+`add_default_parameter`) on the one declaration `target` selects.
+`tx.change_signature` takes the options by name: `name`, `return_type`,
+`access`, `parameters`, `throws`, `keep_delegating_overload` (`False`),
+and `side_effects` (`"keep"`, `"drop"` or `"refuse"`). `parameters` and
+`throws` are lists with one entry per item, in the syntax `SPC-0370`
+gives, and an option left out keeps what the declaration has. A target
+that selects no declaration or several, one outside the workspace, and
+another kind of declaration are refused, and a refusal of the
+refactoring is the script's error with its reason. Each call computes
+its edits from the run's snapshot, so two calls combine in one
+transaction when their edits don't overlap, and are refused when they
+do. An evaluation that ends in an error writes no file, so a change of a
+Java API with its overrides, callers and references in both languages
+lands whole or not at all (`REQ-1416`, `REQ-1417`).
 
 Every path resolves within the canonical workspace root, including
 symbolic links and existing ancestors of create targets. The host
@@ -695,13 +714,13 @@ example and check the reference file.
 A packaged script that makes an experimental call its range doesn't
 admit fails at that call, and the message names `script_api`.
 
-| Object      | Calls                                                                                                                                                            |
-| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `tx`        | `replace`, `replace_lines`, `insert`, `delete`, `create_file`, `delete_file`, `rename_file`, `rename_symbol`, `apply_fix`, `format`, `organize_imports`, `check` |
-| `workspace` | `files`, `file`, `find`, `symbols`, `diagnostics`                                                                                                                |
-| file        | `declarations`, `outline`, `diagnostics`, `node_at`, `type_at`, `resolve`; experimental: `completions`, `fixes`                                                  |
-| declaration | `refs`, `impls`, `callers`, `callees`, `supertypes`, `subtypes`, `hover`                                                                                         |
-| global      | `api`, `skills`; experimental: `rename_preview(declaration, new_name)`, which applies nothing                                                                    |
+| Object      | Calls                                                                                                                                                                                                 |
+| ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `tx`        | `replace`, `replace_lines`, `insert`, `delete`, `create_file`, `delete_file`, `rename_file`, `rename_symbol`, `change_signature`, `add_parameter`, `apply_fix`, `format`, `organize_imports`, `check` |
+| `workspace` | `files`, `file`, `find`, `symbols`, `diagnostics`                                                                                                                                                     |
+| file        | `declarations`, `outline`, `diagnostics`, `node_at`, `type_at`, `resolve`; experimental: `completions`, `fixes`                                                                                       |
+| declaration | `refs`, `impls`, `callers`, `callees`, `supertypes`, `subtypes`, `hover`                                                                                                                              |
+| global      | `api`, `skills`; experimental: `rename_preview(declaration, new_name)`, which applies nothing                                                                                                         |
 
 `ws` is a second name of `workspace`. `workspace.diagnostics` accepts an
 optional `overlays` list of `{"path": str, "text": str}` dicts or

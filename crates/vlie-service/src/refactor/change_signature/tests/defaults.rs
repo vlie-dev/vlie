@@ -363,11 +363,11 @@ fn invalid_added_parameters_have_matching_refusals() {
     }
     assert_eq!(
         added_at("a.kt", source, Some(2), "b: Int = 7"),
-        Err(TransactionError::Refused(Refusal::ArgumentMismatch))
+        Err(TransactionError::Refused(Refusal::ParameterPosition))
     );
     assert_eq!(
         added_at("A.java", "class A { void f(int a) {} }", None, "b: Int = 7"),
-        Err(TransactionError::Refused(Refusal::ArgumentMismatch))
+        Err(TransactionError::Refused(Refusal::NotKotlin))
     );
 }
 

@@ -770,3 +770,32 @@ one name spells both: renaming `isCallback` to `getHandler` edits
 A rename that leaves cross-language uses unchanged breaks mixed
 Java/Kotlin builds because Java then calls an accessor that kotlinc no
 longer emits.
+
+## REQ-1416
+
+- class: functional
+- status: approved
+- revised: 2026-12-26
+- verification: behavioural
+- tests: [tests/it/api_change.rs, crates/vlie-script/tests/it/edits.rs]
+
+One `vlie_eval` call MUST be able to change the signature of a Java
+method together with its Java and Kotlin overrides, calls, and method
+and callable references, including Kotlin calls with named arguments and
+calls that leave out default arguments. javac and kotlinc MUST accept
+the committed result.
+
+An agent that edits each file by itself finds overrides and overloads by
+their text, and leaves the project broken between its edits.
+
+## REQ-1417
+
+- class: functional
+- status: approved
+- revised: 2026-12-26
+- verification: behavioural
+- tests: [tests/it/api_change.rs]
+
+When a signature change staged by a script would introduce an error, is
+refused, or conflicts with another staged edit, Vlie MUST leave every
+workspace file byte-identical.

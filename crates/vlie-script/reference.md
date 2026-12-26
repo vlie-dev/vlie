@@ -413,6 +413,54 @@ Limits: 100 ticks, plus one per edit and replacement byte.
 tx.rename_symbol('p.Shape#area', 'surface')
 ```
 
+### `tx.change_signature`
+
+`change_signature(target: str, /, *, name: None | str = None, return_type: None | str = None, access: None | str = None, parameters: None | list[str] | tuple[str, ...] = None, throws: None | list[str] | tuple[str, ...] = None, keep_delegating_overload: bool = False, side_effects: str = "keep") -> None`
+(experimental)
+
+Change a Java method or constructor with its overrides and every Java
+and Kotlin call.
+
+- `target`: A unique declaration target.
+- `name`: New method name.
+- `return_type`: New return type, or `void`.
+- `access`: `public`, `protected`, `package` or `private`.
+- `parameters`: The whole new list. `#0` keeps an old parameter by
+  index, `#0 :name` renames it, `#0 Type name` retypes it, and
+  `Type name = value` adds one with the argument every call passes. One
+  left out is removed.
+- `throws`: The whole new exception list.
+- `keep_delegating_overload`: Keep the old signature as an overload and
+  leave its uses alone.
+- `side_effects`: What becomes of a removed argument with side effects:
+  `keep` it as a statement, `drop` it, or `refuse`.
+- Fails when the primitive is refused.
+
+Limits: 100 ticks, plus one per edit and replacement byte.
+
+```python
+tx.change_signature('p.Shape#area', parameters=['#0', 'int times = 1'])
+```
+
+### `tx.add_parameter`
+
+`add_parameter(target: str, index: int, parameter: str, /) -> None`
+(experimental)
+
+Add a defaulted parameter to a Kotlin function and update its Java
+calls.
+
+- `target`: A unique declaration target.
+- `index`: Zero-based position of the new parameter.
+- `parameter`: A Kotlin parameter with its type and default value.
+- Fails when the primitive is refused.
+
+Limits: 100 ticks, plus one per edit and replacement byte.
+
+```python
+tx.add_parameter('q.caller', 0, 'side: Int = 1')
+```
+
 ### `tx.apply_fix`
 
 `apply_fix(fix_id: str, /) -> None` (experimental)

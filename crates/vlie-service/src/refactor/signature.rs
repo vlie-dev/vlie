@@ -109,7 +109,9 @@ impl FixProvider for ChangeSignature {
         let FixData::ChangeSignature { target, options } = data else {
             return None;
         };
-        Some(compute_from_answers(db, file, target, options, format))
+        Some(change_signature_with_answers(
+            db, file, target, options, format,
+        ))
     }
 }
 
@@ -232,7 +234,15 @@ pub fn change_signature(
     tx.validate(db)
 }
 
-fn compute_from_answers(
+/// [`change_signature`] for the option texts a caller gives by key, as an
+/// editor or a script does. The keys are the `OPT_*` constants, and a key left
+/// out keeps what the declaration has.
+///
+/// # Errors
+/// Returns [`TransactionError::StaleContent`] when `target` no longer names a
+/// Java method or constructor, [`TransactionError::Refused`] for an unknown
+/// key or a malformed value, and what [`change_signature`] returns.
+pub fn change_signature_with_answers(
     db: &dyn Db,
     file: SourceFile,
     target: &SymbolId,
