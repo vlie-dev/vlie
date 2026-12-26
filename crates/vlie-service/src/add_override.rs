@@ -5,7 +5,7 @@
 
 use rowan::TextRange;
 use vlie_common::{JavaVersion, Language, SyntaxKind};
-use vlie_def::{MemberItem, Modifiers, Name, TypeRef, Visibility};
+use vlie_def::{DeclKind, MemberItem, Modifiers, Name, TypeRef, Visibility};
 use vlie_hir::DefKind;
 use vlie_parser::ast::java::modifier_annotations;
 use vlie_parser::{AstNode, SyntaxNode};
@@ -49,6 +49,7 @@ impl FixProvider for AddOverride {
 
     fn compute(
         &self,
+        _registry: &[&dyn FixProvider],
         db: &dyn Db,
         file: SourceFile,
         data: &FixData,
@@ -152,9 +153,8 @@ fn eligible(db: &dyn Db, file: SourceFile, method: &SyntaxNode) -> Option<Symbol
     // permits it for interface implementations. A superclass match suffices.
     if vlie_salsa::resolve_target_versions(db, file.file_id(db)).java < JavaVersion(6)
         && overridden.iter().all(|(owner, _)| {
-            vlie_def::type_decl_from(db, file.file_id(db), *owner)
-                .kind(db)
-                .is_interface_like()
+            let kind = vlie_def::type_decl_from(db, file.file_id(db), *owner).kind(db);
+            kind.is_interface_like() || kind == DeclKind::AnnotationDecl
         })
     {
         return None;
@@ -244,20 +244,27 @@ mod tests {
 
     #[test]
     fn override_language_level_gates_offer_and_stale_resolve() {
-        for (text, minimum) in [
+        for (text, method, minimum) in [
             (
                 "class B { void run() {} } class C extends B { void run() {} }",
+                "run",
                 5,
             ),
             (
                 "interface I { void run(); } class C implements I { public void run() {} }",
+                "run",
+                6,
+            ),
+            (
+                "@interface A { String value(); } abstract class C implements A { public String value() { return null; } }",
+                "value",
                 6,
             ),
         ] {
             let (mut db, file) = TestDb::single_java(text);
             db.seal_workspace();
             let id = file.file_id(db.db());
-            let offset = TextSize::of(&text[..text.rfind("run").unwrap()]);
+            let offset = TextSize::of(&text[..text.rfind(method).unwrap()]);
             let mut cached = None;
             for release in [6, 5, 4] {
                 let versions = vlie_salsa::LanguageVersions::new(

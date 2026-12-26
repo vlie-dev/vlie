@@ -7,7 +7,6 @@ use vlie_salsa::TestDb;
 
 use vlie_formatter::imports::ImportLayout;
 
-use super::compute::compute_with;
 use super::*;
 
 #[test]
@@ -573,6 +572,7 @@ impl FixProvider for Panicking {
 
     fn compute(
         &self,
+        _registry: &[&dyn FixProvider],
         _: &dyn Db,
         _: SourceFile,
         _: &FixData,
@@ -603,6 +603,7 @@ impl FixProvider for Refactoring {
 
     fn compute(
         &self,
+        _registry: &[&dyn FixProvider],
         _: &dyn Db,
         _: SourceFile,
         _: &FixData,
@@ -759,6 +760,7 @@ impl FixProvider for InsertMember {
 
     fn compute(
         &self,
+        _registry: &[&dyn FixProvider],
         db: &dyn Db,
         file: SourceFile,
         _: &FixData,
@@ -1206,6 +1208,7 @@ impl FixProvider for LevelBounded {
 
     fn compute(
         &self,
+        _registry: &[&dyn FixProvider],
         _: &dyn Db,
         _: SourceFile,
         _: &FixData,
@@ -1368,6 +1371,116 @@ fn language_level_bounds_gate_shared_quick_fix_engine() {
             &no_source(),
             &|_| true,
         );
+        assert_eq!(actions.len(), usize::from(release == 14));
+        if let Some(action) = actions.first() {
+            cached = Some(action.data.clone());
+        }
+        let result = compute_with(
+            registry,
+            db.db(),
+            file,
+            cached.as_ref().unwrap(),
+            &FormatOptions::default(),
+        );
+        if release == 14 {
+            let tx = result.unwrap();
+            assert_eq!(
+                crate::transaction::apply(text, &tx.file_edits[0].edits),
+                "class A {}"
+            );
+        } else {
+            assert!(matches!(result, Err(TransactionError::StaleContent(file)) if file == id));
+        }
+    }
+}
+
+#[test]
+fn each_registered_quick_fix_has_one_owner() {
+    for data in [
+        FixData::AddImport { fqn: "p.A".into() },
+        FixData::QualifyName {
+            fqn: "p.A".into(),
+            start: 0,
+            end: 1,
+        },
+        FixData::RemoveImport { start: 0, end: 1 },
+        FixData::ReplaceText {
+            start: 0,
+            end: 1,
+            text: "x".into(),
+            import: None,
+        },
+    ] {
+        assert!(quick_owner(PROVIDERS, &data).is_some(), "{data:?}");
+    }
+}
+
+#[test]
+fn ambiguous_quick_fix_ownership_refuses_stale_data() {
+    let (mut db, file) = TestDb::single_java("import java.util.List;\nclass A {}");
+    let registry: &[&dyn FixProvider] = &[&GatedQuickFix, &RemoveImport];
+    let data = FixData::RemoveImport { start: 0, end: 22 };
+    let diagnostic = Diagnostic::with_args(
+        DiagnosticKind::UnusedImport,
+        TextRange::at(0.into(), TextSize::of("import java.util.List;")),
+        [SmolStr::new("java.util.List")],
+    );
+    for release in [14, 11] {
+        let versions = vlie_salsa::LanguageVersions::new(
+            db.db(),
+            Default::default(),
+            vlie_common::TargetVersions {
+                java: JavaVersion(release),
+                ..Default::default()
+            },
+        );
+        db.db_mut().set_language_versions(versions);
+        assert!(
+            actions_of(
+                registry,
+                db.db(),
+                file,
+                None,
+                std::slice::from_ref(&diagnostic),
+                &no_source(),
+                &|_| true,
+            )
+            .is_empty()
+        );
+        let result = compute_with(registry, db.db(), file, &data, &FormatOptions::default());
+        assert!(matches!(result, Err(TransactionError::StaleContent(_))));
+    }
+}
+
+#[test]
+fn fix_all_refuses_a_cached_member_below_its_minimum_level() {
+    let text = "import java.util.List;\nclass A {}";
+    let (mut db, file) = TestDb::single_java(text);
+    let id = file.file_id(db.db());
+    let registry: &[&dyn FixProvider] = &[&GatedQuickFix, &FixAll];
+    let shown = [Diagnostic::with_args(
+        DiagnosticKind::UnusedImport,
+        TextRange::at(0.into(), TextSize::of("import java.util.List;")),
+        [SmolStr::new("java.util.List")],
+    )];
+    let source = SourceContext {
+        shown: &shown,
+        layout: &ImportLayout::default,
+    };
+    let mut cached = None;
+    for release in [14, 11] {
+        let versions = vlie_salsa::LanguageVersions::new(
+            db.db(),
+            Default::default(),
+            vlie_common::TargetVersions {
+                java: JavaVersion(release),
+                ..Default::default()
+            },
+        );
+        db.db_mut().set_language_versions(versions);
+        let actions = actions_of(registry, db.db(), file, None, &[], &source, &|kind| {
+            kind == ActionKind::FixAll
+        });
         assert_eq!(actions.len(), usize::from(release == 14));
         if let Some(action) = actions.first() {
             cached = Some(action.data.clone());

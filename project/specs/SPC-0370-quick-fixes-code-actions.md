@@ -126,11 +126,11 @@ pub trait FixProvider: Sync {
  fn handles_quick_fix(&self, data: &FixData) -> bool { false }
  fn offer(&self, context: &mut QuickFixContext<'_>, diagnostic: &Diagnostic)
  -> Vec<(String, FixData)>;
- fn offer_file(&self, db: &dyn Db, file: SourceFile, shown: &[Diagnostic],
+ fn offer_file(&self, registry: &[&dyn FixProvider], db: &dyn Db, file: SourceFile, shown: &[Diagnostic],
  layout: &dyn Fn() -> ImportLayout) -> Vec<(String, FixData)>;
  fn offer_range(&self, db: &dyn Db, file: SourceFile, range: TextRange)
  -> Vec<(String, FixData)>;
- fn compute(&self, db: &dyn Db, file: SourceFile, data: &FixData, options: &FormatOptions)
+ fn compute(&self, registry: &[&dyn FixProvider], db: &dyn Db, file: SourceFile, data: &FixData, options: &FormatOptions)
  -> Option<Result<RefactoringTransaction, TransactionError>>;
 }
 
@@ -161,8 +161,10 @@ another language does not match. Listing and batched quick-fix delivery
 check the bounds before offering an action (REQ-9803). Resolve checks
 the current level again and returns `TransactionError::StaleContent`
 when the action is no longer applicable, even if the file text is
-unchanged. Quick-fix providers identify the data their shared edit
-engine handles, and Fix All checks each member's eligibility before
+unchanged. Each quick-fix data variant has one registered owning
+provider, independent of language or level. Listing and resolve reject
+data with missing or ambiguous ownership. Fix All uses the same registry
+for collecting sole fixes and checking each member's eligibility before
 combining edits.
 
 Collection in `code_actions`:
@@ -281,9 +283,9 @@ binds it, the same transaction adds the import through
 #### Java method annotations
 
 The provider requires Java 5 or later for a superclass override and Java
-6 or later for an interface-only implementation or override. Both
-listing and resolve check this condition against the current
-compilation's release.
+6 or later for an interface-only implementation or override, including
+annotation interfaces. Both listing and resolve check this condition
+against the current compilation's release.
 
 Omitting `@Override` is legal. Under `REQ-3429`, a Vlie-only diagnostic
 defaults to off unless it almost always indicates a defect. The Java
@@ -451,9 +453,10 @@ flowchart LR
 The apply-and-reanalyze harness in the `vlie-service` tests
 (`crates/vlie-service/src/fixes/harness.rs`) checks every registered
 provider. For each fixture it offers the provider's actions, computes
-each transaction with `compute_fix`, applies it to a fresh in-memory
-copy of the fixture, and runs the full diagnostic pipeline over every
-file before and after. A fixture fails when:
+each transaction through the offering provider (using the full registry
+for Fix All), applies it to a fresh in-memory copy of the fixture, and
+runs the full diagnostic pipeline over every file before and after. A
+fixture fails when:
 
 - the provider offers no action, or an action fails to compute or
   changes nothing;

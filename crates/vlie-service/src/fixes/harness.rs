@@ -171,6 +171,7 @@ impl std::fmt::Display for Failed {
 /// Applies `action` to a fresh copy of `fixture` and re-analyzes it, giving
 /// each way the result is wrong.
 fn verify_action(
+    registry: &[&dyn FixProvider],
     fixture: &Fixture,
     action: &CodeAction,
     fixed: Option<&Diagnostic>,
@@ -186,7 +187,13 @@ fn verify_action(
         failure,
         text,
     };
-    let transaction = match compute_fix(db, primary, &action.data, &FormatOptions::default()) {
+    let transaction = match compute_with(
+        registry,
+        db,
+        primary,
+        &action.data,
+        &FormatOptions::default(),
+    ) {
         Ok(transaction) => transaction,
         Err(error) => return vec![failed(Failure::Compute(error), old_texts[0].clone())],
     };
@@ -268,7 +275,15 @@ fn verify(provider: &'static dyn FixProvider, fixture: &Fixture) -> Vec<Failed> 
         shown: &diagnostics,
         layout: &layout,
     };
-    let actions = actions_of(&[provider], db, file, range, offered, &source, &|_| true);
+    let single = [provider];
+    let registry = if provider.kind() == ActionKind::FixAll {
+        PROVIDERS
+    } else {
+        &single
+    };
+    let actions = actions_of(registry, db, file, range, offered, &source, &|kind| {
+        kind == provider.kind()
+    });
     if actions.is_empty() {
         return vec![Failed {
             title: String::new(),
@@ -280,7 +295,7 @@ fn verify(provider: &'static dyn FixProvider, fixture: &Fixture) -> Vec<Failed> 
         .iter()
         .flat_map(|action| {
             let fixed = action.diagnostic.map(|index| &offered[index]);
-            verify_action(fixture, action, fixed)
+            verify_action(registry, fixture, action, fixed)
         })
         .collect()
 }
@@ -346,6 +361,10 @@ impl Broken {
 }
 
 impl FixProvider for Broken {
+    fn handles_quick_fix(&self, data: &FixData) -> bool {
+        matches!(data, FixData::ReplaceText { .. })
+    }
+
     fn codes(&self) -> &'static [DiagnosticKind] {
         &[
             DiagnosticKind::UnresolvedName,
