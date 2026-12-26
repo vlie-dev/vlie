@@ -510,6 +510,7 @@ fn run_command(
             no_sync,
             jobs,
             file,
+            overlay,
             stdin,
             language,
             min_severity,
@@ -575,6 +576,13 @@ fn run_command(
                     project_display.display()
                 ));
             }
+            let overlays =
+                match vlied::read_overlays(&project_dir, directory, &overlay, std::io::stdin()) {
+                    Ok(overlays) => overlays,
+                    Err(error) => {
+                        return project_cli::report_failure(format_args!("overlay: {error}"));
+                    }
+                };
             let sync_outcome = match project_cli::ensure_model_current(
                 &project_dir,
                 no_sync || base.is_some(),
@@ -642,6 +650,14 @@ fn run_command(
                     Ok(outcome) => outcome,
                     Err(e) => return check_failure_exit(&e, &mut vlie_lsp::logging::Stderr),
                 },
+                None if !overlays.is_empty() => {
+                    match session.check_overlays(check_request, &overlays, |warning| {
+                        report(format_args!("warning: {warning}"));
+                    }) {
+                        Ok(outcome) => outcome,
+                        Err(e) => return check_failure_exit(&e, &mut vlie_lsp::logging::Stderr),
+                    }
+                }
                 None => match session.check(check_request, |warning| {
                     report(format_args!("warning: {warning}"));
                 }) {
@@ -649,7 +665,7 @@ fn run_command(
                     Err(e) => return check_failure_exit(&e, &mut vlie_lsp::logging::Stderr),
                 },
             };
-            if base.is_none() {
+            if base.is_none() && overlays.is_empty() {
                 match vlied::worker_text_sources(handoff.daemon_process, &project_dir) {
                     Ok(sources) => outcome.text_sources.extend(sources),
                     Err(error) => {

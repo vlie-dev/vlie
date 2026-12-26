@@ -87,8 +87,10 @@ how long and for whom each result may be cached.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-26
 - verification: behavioural
+- tests: [tests/it/check_cli.rs, tests/it/daemon.rs,
+  crates/vlied/src/overlay.rs]
 
 An agent MUST be able to obtain, through both the CLI and MCP, the
 diagnostics a source file would produce for caller-supplied text without
@@ -446,7 +448,7 @@ cyclic declarations.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [tests/it/smoke.rs, tests/it/trust_cli.rs, src/terminal.rs,
-  src/cli.rs]
+  src/cli.rs, tests/it/check_cli.rs]
 - imposed: the owner's instruction of 2026-12-06
 
 When its standard input or output is not a terminal, a command MUST NOT

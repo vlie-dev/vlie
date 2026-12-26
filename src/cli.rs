@@ -6,7 +6,7 @@
 
 use std::ffi::{OsStr, OsString};
 use std::io::Write as _;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
 
@@ -193,6 +193,11 @@ pub enum Commands {
         /// when a project is loaded and one file is opened.
         #[arg(long)]
         file: Option<PathBuf>,
+
+        /// Check proposed source text from PATH=FILE (FILE may be - for stdin).
+        #[arg(long, value_name = "PATH=FILE", value_parser = parse_overlay,
+            conflicts_with_all = ["watch", "stdin", "dump_cst", "base"])]
+        overlay: Vec<(PathBuf, PathBuf)>,
 
         /// Check the source text on stdin, reported as `<stdin>`, in the
         /// workspace around the current directory, or alone outside one.
@@ -631,6 +636,22 @@ fn parse_build_system(value: &str) -> Result<BuildSystem, &'static str> {
     }
 }
 
+fn parse_overlay(value: &str) -> Result<(PathBuf, PathBuf), &'static str> {
+    match value.split_once('=') {
+        Some((path, file)) if !path.is_empty() && !file.is_empty() => {
+            let path = PathBuf::from(path);
+            if !matches!(
+                path.extension().and_then(OsStr::to_str),
+                Some("java" | "kt")
+            ) {
+                return Err("overlay target must be a .java or .kt file");
+            }
+            Ok((path, PathBuf::from(file)))
+        }
+        _ => Err("expected PATH=FILE"),
+    }
+}
+
 fn parse_script_arg(value: &str) -> Result<(String, String), &'static str> {
     match value.split_once('=') {
         Some((name, value)) if !name.is_empty() => Ok((name.to_owned(), value.to_owned())),
@@ -691,14 +712,28 @@ pub fn terminal_input_error<S: AsRef<OsStr>>(
     cli: &Cli,
     stdin_terminal: bool,
 ) -> Option<UsageError> {
-    (stdin_terminal && matches!(cli.command, Some(Commands::Check { stdin: true, .. }))).then(
-        || {
-            usage_error(
+    if let Some(Commands::Check { stdin, overlay, .. }) = &cli.command {
+        let count = overlay
+            .iter()
+            .filter(|(_, file)| file == Path::new("-"))
+            .count();
+        if count > 1 {
+            return Some(usage_error(args, "--overlay may read stdin only once"));
+        }
+        if stdin_terminal && *stdin {
+            return Some(usage_error(
                 args,
                 "--stdin needs source text piped or redirected to stdin",
-            )
-        },
-    )
+            ));
+        }
+        if stdin_terminal && count == 1 {
+            return Some(usage_error(
+                args,
+                "--overlay needs source text piped or redirected to stdin",
+            ));
+        }
+    }
+    None
 }
 
 /// The usage error for `message` in the command `args` invoke.
@@ -783,6 +818,24 @@ mod tests {
         let args = ["vlie", "check"];
         let cli = Cli::try_parse_from(args).expect("the flags parse");
         assert!(terminal_input_error(&args, &cli, true).is_none());
+    }
+
+    #[test]
+    fn overlay_stdin_terminal_and_duplicate_input_are_usage_errors() {
+        let args = ["vlie", "check", "--overlay", "A.java=-"];
+        let cli = Cli::try_parse_from(args).unwrap();
+        assert!(terminal_input_error(&args, &cli, true).is_some());
+        assert!(terminal_input_error(&args, &cli, false).is_none());
+        let args = [
+            "vlie",
+            "check",
+            "--overlay",
+            "A.java=-",
+            "--overlay",
+            "B.kt=-",
+        ];
+        let cli = Cli::try_parse_from(args).unwrap();
+        assert!(terminal_input_error(&args, &cli, false).is_some());
     }
 
     /// `-f` follows the log, and is still `--format` elsewhere.

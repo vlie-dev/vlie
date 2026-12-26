@@ -417,8 +417,9 @@ command carries no escape sequence unless `--color always` is given
 No command prompts. A question a command could ask, trusting a build, is
 a refusal with exit `2` that names the option that answers it
 (`vlie sync --trust`), so no command waits on stdin.
-`vlie check --stdin`, `vlie fmt --stdin`, `vlie lsp`, and `vlie mcp`
-read stdin as their input or protocol channel (`REQ-0735`).
+`vlie check --stdin`, `vlie check --overlay PATH=-`, `vlie fmt --stdin`,
+`vlie lsp`, and `vlie mcp` read stdin as their input or protocol channel
+(`REQ-0735`).
 
 The top-level help fits the 1,200-character bound (`REQ-0721`). Each
 verb's own `--help` carries the full description of every option it
@@ -465,6 +466,7 @@ with `Error:` on stderr before any sync or analysis, except under
 | `--no-sync`                 |       | off        | Skip automatic sync and the missing-model hint. Use the synced model if available (`REQ-0678`).                                                                                                                                                                                                                                     |
 | `--jobs <N>`                | `-j`  | auto       | Maximum analysis jobs (`0` auto-detects; `1` runs serial path). In the daemon this caps the session's share of its batch lane. Overrides `VLIE_JOBS` and `[analysis].jobs` (`REQ-3205`–`REQ-3208`).                                                                                                                                 |
 | `--file <PATH>`             |       | none       | Index the full workspace so dependencies resolve, then analyze only the matching file (`REQ-3210`).                                                                                                                                                                                                                                 |
+| `--overlay <PATH>=<FILE>`   |       | none       | Check proposed source text in a private workspace snapshot (REQ-0668). Repeat for multiple paths.                                                                                                                                                                                                                                   |
 | `--stdin`                   |       | off        | Check the source text on standard input as one in-memory file named `<stdin>` (`REQ-8851`). Needs `--language`; conflicts with `--watch`, `--file`, `--output`, and `--dump-cst` (exit `2`).                                                                                                                                        |
 | `--language <LANG>`         |       | none       | Language of the `--stdin` text, `java` or `kotlin`. Without `--stdin` it exits `2`.                                                                                                                                                                                                                                                 |
 | `--base <REF>`              |       | none       | Analyze a trusted repository's Git `<REF>` through a read-only overlay without a worktree (`SPC-0140`, `REQ-6223`). Refuses refs whose build or configuration files differ from the working tree (naming the differing files) and exits `2` on Git, trust, or refusal errors. Conflicts with `--watch`, `--disk`, and `--dump-cst`. |
@@ -481,6 +483,26 @@ selected text source for unsaved buffers (`SPC-0760`). `--base <REF>`
 analyzes the ref on a second, read-only view without triggering a build
 sync or modifying the working tree, editor overlays, or persistent store
 entries, and is unavailable in a confined attachment.
+
+`--overlay` reads proposed UTF-8 text from `FILE` (relative to the
+caller's directory), or from `-` for standard input once. A terminal on
+stdin, an invalid target, an unreadable input, invalid UTF-8, or a size
+violation exits `2`. Each text is limited to 8 MiB and the aggregate to
+32 MiB. `PATH` is relative to the workspace root or absolute, and must
+resolve within that root after symlinks and parent components are
+resolved. Both the named and resolved paths must have a `.java` or `.kt`
+extension. New source paths are admitted to the private snapshot. The
+last proposal for a repeated target supplies its text.
+
+The snapshot starts from saved workspace sources and applies every
+proposal before analysis. Changed declarations are compared with their
+saved text (or absence), and the default scope checks the proposed files
+and their dependents, taking the entire workspace when the dependent
+search requires it. `--file` selects only the named file in that
+snapshot. Proposals do not modify disk sources, shared VFS state, editor
+buffers, or persisted source indexes. Each proposed path has overlay
+provenance (`SPC-0760`). `--overlay` conflicts with `--stdin`,
+`--watch`, `--dump-cst`, and `--base`.
 
 `--stdin` invariants:
 

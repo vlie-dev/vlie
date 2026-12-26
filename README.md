@@ -369,6 +369,19 @@ The language is `java` or `kotlin`, and reports name the file `<stdin>`.
 Inside a workspace the snippet sees its sources and classpath; elsewhere
 it is checked alone against the detected JDK.
 
+To check proposed edits at their workspace paths without saving them:
+
+```console
+vlie check --overlay src/A.java=proposed.txt
+cat proposed.kt | vlie check --overlay src/B.kt=-
+```
+
+Repeat `--overlay` for multiple files. The check applies all proposals
+to an isolated snapshot and checks the proposed files and their
+dependents. Use `--file` to select one file. New `.java` and `.kt` paths
+are accepted inside the workspace. Each UTF-8 proposal is limited to 8
+MiB, and the combined input to 32 MiB.
+
 `vlie check --base <REF>` (as well as `vlie eval --base <REF>`,
 `vlie run --base <REF>`, and MCP `vlie_eval` with `base`) analyzes a Git
 ref in a trusted repository through a read-only overlay without creating

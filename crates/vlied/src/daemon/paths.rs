@@ -118,6 +118,7 @@ pub(crate) fn translate_cli(cli: &mut Cli, session: &SessionPaths) -> io::Result
             output,
             no_sync,
             base,
+            overlay,
             session_probe,
             ..
         }) => {
@@ -128,6 +129,12 @@ pub(crate) fn translate_cli(cli: &mut Cli, session: &SessionPaths) -> io::Result
                 ));
             }
             workspace(project_dir)?;
+            for (path, file) in overlay {
+                *path = session.model_target(project_dir, path)?;
+                if file.as_path() != Path::new("-") {
+                    read(file)?;
+                }
+            }
             if let Some(file) = file {
                 read(file)?;
             }

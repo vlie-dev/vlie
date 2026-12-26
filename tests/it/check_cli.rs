@@ -408,3 +408,94 @@ fn stdin_check_reports_the_compilation_errors_of_its_own_module_only() {
     let faulty = check_stdin(&dir.path().join("bad/src"), &args, "class A {}\n");
     assert_eq!(faulty.status.code(), Some(1), "{faulty:?}");
 }
+
+#[test]
+fn overlay_checks_changed_file_and_dependents_without_writing() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let root = dir.path();
+    let original = "class A { static int value = 1; }";
+    std::fs::write(root.join("A.java"), original).unwrap();
+    std::fs::write(root.join("B.java"), "class B { int x = A.value; }").unwrap();
+    std::fs::write(root.join("Unrelated.java"), "class Unrelated {").unwrap();
+    std::fs::write(root.join("new.txt"), "class A { static String value = 1; }").unwrap();
+    let result = crate::vlie_command()
+        .current_dir(root)
+        .args(["check", "--no-sync", "--overlay", "A.java=new.txt"])
+        .output()
+        .unwrap();
+    assert_eq!(result.status.code(), Some(1), "{result:?}");
+    let stdout = String::from_utf8_lossy(&result.stdout);
+    assert!(stdout.contains("A.java"), "{stdout}");
+    assert!(stdout.contains("B.java"), "{stdout}");
+    assert!(!stdout.contains("Unrelated.java"), "{stdout}");
+    assert_eq!(
+        std::fs::read_to_string(root.join("A.java")).unwrap(),
+        original
+    );
+    let result = crate::vlie_command()
+        .current_dir(root)
+        .args([
+            "check",
+            "--no-sync",
+            "--overlay",
+            "Added.java=new.txt",
+            "--file",
+            "Added.java",
+        ])
+        .output()
+        .unwrap();
+    assert_eq!(result.status.code(), Some(1), "{result:?}");
+    assert!(!root.join("Added.java").exists());
+    assert!(!String::from_utf8_lossy(&result.stdout).contains("B.java"));
+}
+
+#[test]
+fn overlay_rejects_invalid_inputs() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("new.txt"), "class A {}").unwrap();
+    std::fs::write(
+        dir.path().join("large.txt"),
+        vec![b' '; 8 * 1024 * 1024 + 1],
+    )
+    .unwrap();
+    for value in [
+        "../A.java=new.txt",
+        "A.txt=new.txt",
+        "A.java=large.txt",
+        "A.java=missing.txt",
+    ] {
+        let output = crate::vlie_command()
+            .current_dir(dir.path())
+            .args(["check", "--no-sync", "--overlay", value])
+            .output()
+            .unwrap();
+        assert_eq!(output.status.code(), Some(2), "{value}: {output:?}");
+    }
+}
+
+#[test]
+fn overlay_accepts_repeated_proposals_including_kotlin_stdin() {
+    let root = tempfile::tempdir().unwrap();
+    std::fs::write(root.path().join("java.txt"), "class A { int n = 1; }").unwrap();
+    let mut child = crate::vlie_command()
+        .current_dir(root.path())
+        .args([
+            "check",
+            "--no-sync",
+            "--overlay",
+            "A.java=java.txt",
+            "--overlay",
+            "B.kt=-",
+        ])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    child.stdin.take().unwrap().write_all(b"class B {").unwrap();
+    let output = child.wait_with_output().unwrap();
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    assert!(String::from_utf8_lossy(&output.stdout).contains("B.kt"));
+    assert!(!root.path().join("A.java").exists());
+    assert!(!root.path().join("B.kt").exists());
+}

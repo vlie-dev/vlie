@@ -137,9 +137,10 @@ dispatched by `vlied::output::render` (`crates/vlied/src/output.rs`) on
   newline. Line-oriented formats retain their framing.
 - **Text provenance (`REQ-0767`)**: A daemon check with attached editor
   buffers labels divergent files with `text_source` set to `overlay` or
-  `disk`. JSON and agent NDJSON add the field to diagnostics for those
-  files and emit one `{"file": ..., "text_source": ...}` record per
-  divergent file, including clean files. SARIF records them in
+  `disk`. A proposed-text check labels each proposed path `overlay`.
+  JSON and agent NDJSON add the field to diagnostics for those files and
+  emit one `{"file": ..., "text_source": ...}` record per divergent
+  file, including clean files. SARIF records them in
   `runs[0].properties.textSources`. GitLab adds `text_source` to
   matching array elements and appends one complete `info` element
   (`check_name: "text_source"`, `description: "text_source=<source>"`,

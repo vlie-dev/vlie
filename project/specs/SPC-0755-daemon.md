@@ -699,6 +699,12 @@ even when the check finds no diagnostics in a diverging file
 parent daemon for divergent paths and report disk provenance. A worker
 that cannot obtain this provenance reports an error.
 
+A finite check with `--overlay` loads a private disk-based workspace
+snapshot and applies the proposed text to that snapshot. Calls using
+standard input go through a worker. Proposed text never enters the
+retained command or editor workspace, and provenance identifies the
+proposed paths (`SPC-0750`, `SPC-0760`).
+
 The daemon serves a session itself only when its own process is what
 `vlied --oneshot` would be for that client (`REQ-0768`): the same engine
 file, unchanged since the daemon started, the same umask, and the same
