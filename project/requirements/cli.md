@@ -1085,8 +1085,9 @@ agents.
 Vlie MUST ship and test canonical Agent Skill documents (`vlie-cli`,
 `vlie-mcp`, and `vlie-starlark`) teaching agents how to use the CLI,
 single-tool Starlark MCP idioms, and transactional editing workflows.
-Vlie MUST let a script list, read and search the Agent Skills of the
-running binary.
+The CLI skill MUST teach daemon inspection and sibling-worktree
+attachment with reusable analysis and build models. Vlie MUST let a
+script list, read and search the Agent Skills of the running binary.
 
 ## REQ-6231
 
