@@ -2,7 +2,7 @@
 id: SPC-0262
 artifact: spec
 status: live
-revised: 2026-12-25
+revised: 2026-12-26
 states:
   [
     REQ-9827,
@@ -24,10 +24,10 @@ states:
 
 ## Status
 
-| Field          | Value                                                             |
-| -------------- | ----------------------------------------------------------------- |
-| Implementation | Implemented                                                       |
-| Owning modules | `crates/vlie-lsp/src/delivery.rs`, `diagnostics.rs`, `refresh.rs` |
+| Field          | Value                                                                                                       |
+| -------------- | ----------------------------------------------------------------------------------------------------------- |
+| Implementation | Implemented                                                                                                 |
+| Owning modules | `crates/vlie-service/src/diagnostics.rs`, `crates/vlie-lsp/src/delivery.rs`, `diagnostics.rs`, `refresh.rs` |
 
 Pull diagnostics (`textDocument/diagnostic`, `workspace/diagnostic`,
 `workspace/diagnostic/refresh`), debounced push diagnostics
@@ -58,7 +58,8 @@ by `crates/vlie-testsuite/tests/layers.rs`.
 
 ```mermaid
 flowchart LR
- ANA["vlie_analysis driver & compilation_diagnostics"] --> DIAG["vlie_lsp::diagnostics (file_diagnostics_from_reports, descriptor_reports)"]
+ ANA["vlie_analysis driver & compilation_diagnostics"] --> SVC["vlie_service::diagnostics (shared reporting)"]
+ SVC --> DIAG["vlie_lsp::diagnostics (file_diagnostics_from_reports, descriptor_reports)"]
  DIAG --> PULL["Pull mode (textDocument/diagnostic, workspace/diagnostic)"]
  DIAG --> PUSH["Push mode (200 ms debounced publishDiagnostics)"]
  REF["vlie_lsp::refresh (50 ms coalesce)"] --> PULL
@@ -230,16 +231,17 @@ flowchart LR
 
 ### Multi-compilation views and build descriptors
 
-- **Multi-compilation merging (`diagnostics.rs::merged_views_from`)**:
-  When a physical file belongs to multiple compilations, each view
-  resolves its own per-file base level (`vlie_salsa::diagnostic_level`)
-  and configured severity (`DiagnosticsConfig::resolve_severity_in`,
-  with the view's `vlie_salsa::source_origin`) before diagnostics are
-  merged across views (keeping the most severe level when two views
-  report the same diagnostic at different feature-gated levels);
-  diagnostics reported by only a subset of views receive a
-  ` [only in <comp>, ...]` suffix (prefixed with `<module>:` when views
-  span multiple modules), matching `vlie check`.
+- **Multi-compilation merging
+  (`vlie_service::diagnostics::merge_reported_views`)**: When a physical
+  file belongs to multiple compilations, each view resolves its own
+  per-file base level (`vlie_salsa::diagnostic_level`) and configured
+  severity (`DiagnosticsConfig::resolve_severity_in`, with the view's
+  `vlie_salsa::source_origin`) before diagnostics are merged across
+  views (keeping the most severe level when two views report the same
+  diagnostic at different feature-gated levels); diagnostics reported by
+  only a subset of views receive a ` [only in <comp>, ...]` suffix
+  (prefixed with `<module>:` when views span multiple modules), matching
+  `vlie check`.
 - **New files in a shared root (`REQ-9906`)**: A file new on disk joins
   the workspace at once in at most one compilation, and in the others
   when the membership discovery that runs off the main loop is applied
@@ -250,13 +252,14 @@ flowchart LR
   with the merged one.
 - **Compilation-level diagnostics
   (`diagnostics.rs::compilation_reports`, `REQ-9997`)**: Position-less
-  module diagnostics from `vlie_analysis::compilation_diagnostics` are
-  delivered on each module's build descriptor (`pom.xml`, Gradle build
-  file, or `.vlie/project.json`) with an empty range at `0:0` and the
-  diagnostic configuration of that descriptor's folder. Push publishes
-  descriptors without a document version, emitting an empty report only
-  to clear a prior non-empty one. A pending descriptor publication can
-  arrive between source publications, including a close and the ensuing
+  module diagnostics from
+  `vlie_service::diagnostics::report_compilations` are delivered on each
+  module's build descriptor (`pom.xml`, Gradle build file, or
+  `.vlie/project.json`) with an empty range at `0:0` and the diagnostic
+  configuration of that descriptor's folder. Push publishes descriptors
+  without a document version, emitting an empty report only to clear a
+  prior non-empty one. A pending descriptor publication can arrive
+  between source publications, including a close and the ensuing
   closed-file recheck. `workspace/diagnostic` and
   `textDocument/diagnostic` include descriptor reports. Configuration
   advisories `J33061` and `J33062` with no build descriptor are shown

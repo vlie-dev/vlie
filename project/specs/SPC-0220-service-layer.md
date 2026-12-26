@@ -33,8 +33,9 @@ states:
 | Related boundaries | `crates/vlie-analysis` (diagnostics), `crates/vlie-script` (script host), `crates/vlie-formatter` (formatting), `crates/vlie-lsp` (LSP adapter & capability gating) |
 
 `crates/vlie-service` powers every IDE feature of `vlie-lsp` as well as
-the persisted workspace indexes shared with `vlie check`. Diagnostic
-computation lives in `vlie-analysis` rather than `vlie-service`.
+the persisted workspace indexes shared with `vlie check`.
+`vlie-analysis` computes diagnostics, and `vlie-service` prepares the
+reported findings shared by CLI batch, watch, and LSP.
 
 ## Scope
 
@@ -61,6 +62,7 @@ flowchart LR
  LSP --> ANA["vlie-analysis (diagnostics)"]
  CLI["vlie check (CLI)"] --> ANA
  CLI --> SVC
+ SVC --> ANA
  SVC --> CORE["vlie-parser, vlie-formatter, vlie-def, vlie-hir, vlie-resolve, vlie-infer, vlie-cfg, vlie-stubs"]
  SVC --> STORE["vlie-store (LMDB) & vlie-salsa"]
 ```
@@ -105,13 +107,16 @@ flowchart LR
   same functions as `vlie-lsp`, on the snapshot its caller supplies, so
   a script reads what the editor shows for the same state.
   `vlie-service` has no dependency on `vlie-script`.
-- **Diagnostics outside `vlie-service`**: The `vlie-service` library
-  does not depend on `vlie-analysis`; only its tests use it. It reads
-  one flow fact from `vlie-cfg`, which it sits above in the crate graph:
-  which Java locals are effectively final, for semantic tokens
-  (`SPC-0320`). `vlie check` and `vlie-lsp` use
-  `vlie_analysis::diagnostics_for` for source diagnostics and
-  `vlie_analysis::compilation_diagnostics` for compilation reports.
+- **Diagnostic reporting**: `vlie-service` sits above `vlie-analysis`
+  and consumes its reports. It also reads the effectively-final Java
+  local flow fact from `vlie-cfg` for semantic tokens (`SPC-0320`). CLI
+  and LSP schedule source analysis with
+  `vlie_analysis::diagnostics_for`. Batch, watch, and LSP share
+  `report_view` and `merge_reported_views` for severity resolution,
+  origin and floor filtering, and compilation labels. They use
+  `report_compilations` for compilation reports. An explicit diagnostic
+  configuration overrides the file or compilation configuration in the
+  database. With no override, reporting selects that configuration.
   Workspace diagnostic pulls use
   `vlie_analysis::diagnostics_for_streaming` to deliver results in
   schedule order (`SPC-0130`). `vlie_service::fixes::code_actions`
@@ -139,6 +144,7 @@ private to the crate and holds the declaration graph behind `usages`
 
 | Category                     | Module(s)                                                                                                           | Primary public functions and types                                                                                                                                                                                                                                                                                                                                  |
 | ---------------------------- | ------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Diagnostic reporting         | `diagnostics`                                                                                                       | `report_view`, `merge_reported_views`, `report_compilations`, `reported_severity`, `FindingMetadata`, `MergedFinding`, `CompilationReport`, `DiagnosticScope`, `compute_file_diagnostics`                                                                                                                                                                           |
 | Document structure           | `structure`, `document`                                                                                             | `document_symbols` (hierarchical tree from `ItemTree`, `REQ-8752`), `folding_ranges`, `selection_ranges`, `highlights`, `document_links`, `linked_label_ranges`, `SyntaxDocument`                                                                                                                                                                                   |
 | Navigation & hierarchies     | `navigation`, `implementation`, `hierarchy`                                                                         | `definition`, `symbol_at`, `symbols_at`, `name_at`, `type_definition`, `implementation`, `implementations`, `overridden`, `overriders`, `declaration`, `supertypes`, `subtypes`, `incoming_calls`, `outgoing_calls`, `warm_subtypes`, `Destination`, `NavTarget`, `HierarchyItem`                                                                                   |
 | Declaration targets          | `target`                                                                                                            | `resolve_target`, `canonical_target`, `Resolved`, `Candidate`, `TargetError`                                                                                                                                                                                                                                                                                        |

@@ -184,10 +184,13 @@ answering. A compatible finite check with an attached editor reads its
 unsaved buffers by default. Use `vlie check --disk` to analyze saved
 text. For files with unsaved edits, the answer identifies the text
 source (`overlay` or `disk`). Workspaces have isolated analysis state.
-It exits after ten minutes without a client. Daemon settings live in
-`config.toml` in `$XDG_CONFIG_HOME/vlie` (by default `~/.config/vlie`;
-empty and relative configuration roots are ignored), or in the
-corresponding environment variables:
+Batch checks, watch checks, and editor diagnostics share severity
+resolution and compilation-view merging.
+
+The daemon exits after ten minutes without a client. Daemon settings
+live in `config.toml` in `$XDG_CONFIG_HOME/vlie` (by default
+`~/.config/vlie`; empty and relative configuration roots are ignored),
+or in the corresponding environment variables:
 
 ```toml
 [daemon]

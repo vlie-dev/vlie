@@ -144,9 +144,27 @@ pub fn file_diagnostics_from_reports(
     let text = first.unit.content(db);
     let lines = LineIndex::new(text);
     let codec = PositionCodec::new(rendering.encoding, text, &lines);
-    let (items, sources): (Vec<LspDiagnostic>, Vec<Diagnostic>) = merged_views_from(db, views)
+    let ids: Vec<_> = views.iter().map(|view| view.unit.file_id(db)).collect();
+    let reports = views.iter().flat_map(|view| {
+        let file = view.unit.file_id(db);
+        vlie_service::diagnostics::report_view(db, view, None).map(move |item| (file, item))
+    });
+    let (items, sources): (Vec<LspDiagnostic>, Vec<Diagnostic>) =
+        vlie_service::diagnostics::merge_reported_views(
+            db,
+            reports,
+            |_| ids[0],
+            |_| ids.clone(),
+            |(diagnostic, severity)| vlie_service::diagnostics::FindingMetadata {
+                diagnostic,
+                severity: *severity,
+                partial,
+            },
+        )
         .into_iter()
-        .map(|(diagnostic, severity, compilations)| {
+        .map(|merged| {
+            let (diagnostic, severity) = merged.finding;
+            let compilations = merged.compilations;
             let mut item = convert(&diagnostic, severity, &codec, rendering.markup);
             item.related_information = related_information(db, &diagnostic, rendering.encoding);
             let message = match &mut item.message {
@@ -190,17 +208,16 @@ pub fn compilation_reports(
         return Vec::new();
     };
     let descriptors = options.descriptors(db);
-    let mut by_descriptor: std::collections::BTreeMap<std::path::PathBuf, Vec<Diagnostic>> =
-        descriptors
-            .values()
-            .map(|path| (path.clone(), Vec::new()))
-            .collect();
-    for found in vlie_analysis::compilation_diagnostics(db).iter() {
-        if let Some(path) = found.module.as_ref().and_then(|m| descriptors.get(m)) {
+    let mut by_descriptor: BTreeMap<_, Vec<_>> = descriptors
+        .values()
+        .map(|path| (path.clone(), Vec::new()))
+        .collect();
+    for found in vlie_service::diagnostics::report_compilations(db, None, [], None, None) {
+        if let Some(path) = found.descriptor {
             by_descriptor
-                .entry(path.clone())
+                .entry(path)
                 .or_default()
-                .push(found.diagnostic.clone());
+                .push((found.diagnostic, found.severity));
         }
     }
     let lines = LineIndex::new("");
@@ -208,19 +225,13 @@ pub fn compilation_reports(
     by_descriptor
         .into_iter()
         .map(|(path, diagnostics)| {
-            let config = vlie_salsa::diagnostics_config_for_path(db, &path);
             let (items, sources): (Vec<LspDiagnostic>, Vec<Diagnostic>) = diagnostics
                 .into_iter()
-                .filter_map(|diagnostic| {
-                    let base = diagnostic.kind.default_severity();
-                    let severity = match config {
-                        Some(config) => config.resolve_severity(db, diagnostic.kind, base)?,
-                        None => base,
-                    };
-                    Some((
+                .map(|(diagnostic, severity)| {
+                    (
                         convert(&diagnostic, severity, &codec, rendering.markup),
                         diagnostic,
-                    ))
+                    )
                 })
                 .unzip();
             let result_id = result_id(&items);
@@ -297,45 +308,6 @@ pub(crate) fn same_file(a: &Path, b: &Path) -> bool {
                 (a.canonicalize(), b.canonicalize()),
                 (Ok(a), Ok(b)) if a == b
             ))
-}
-
-/// Each diagnostic the precomputed views of one file report, once, at its
-/// resolved severity, with the compilations that report it when only some
-/// views do (ADR-0437). Each view resolves its own per-file base level
-/// ([`vlie_salsa::diagnostic_level`], REQ-3418) and configured severity
-/// before merging, keeping the most severe level when two views disagree on
-/// a feature-gated level. A file with one view has no label on any
-/// diagnostic.
-fn merged_views_from(
-    db: &VlieDatabase,
-    views: &[UnitReport],
-) -> Vec<(Diagnostic, Severity, Vec<String>)> {
-    use vlie_analysis::views as report_views;
-    let ids: Vec<_> = views.iter().map(|view| view.unit.file_id(db)).collect();
-    let labels = report_views::view_labels(db, &ids);
-    let diagnostics = views.iter().enumerate().flat_map(|(index, view)| {
-        let file = view.unit.file_id(db);
-        let config = vlie_salsa::diagnostics_config_for_file(db, file);
-        let origin = vlie_salsa::source_origin(db, file);
-        view.diagnostics.iter().filter_map(move |diagnostic| {
-            let kind = diagnostic.kind;
-            let base = vlie_salsa::diagnostic_level(db, file, kind);
-            let severity = match config {
-                Some(config) => config.resolve_severity_in(db, kind, base, origin),
-                None => origin.unconfigured_level(kind, base),
-            }?;
-            Some((index, (diagnostic.clone(), severity)))
-        })
-    });
-    report_views::merge_views(
-        &labels,
-        diagnostics,
-        |(a, _), (b, _)| a == b,
-        |(_, severity), (_, other)| *severity = (*severity).min(other),
-    )
-    .into_iter()
-    .map(|((diagnostic, severity), labels)| (diagnostic, severity, labels))
-    .collect()
 }
 
 /// `diagnostic` in protocol form at `severity`, with its code's tag and
@@ -491,6 +463,44 @@ mod tests {
     use super::*;
     use vlie_common::DiagnosticKind;
     use vlie_salsa::DiagnosticsConfig;
+
+    #[test]
+    fn precomputed_findings_respect_the_configured_severity_floor() {
+        use std::collections::{BTreeMap, BTreeSet};
+        use vlie_salsa::TestDb;
+
+        let mut db = TestDb::new();
+        let (unit, _) = db.add_java("class A {}");
+        let config = DiagnosticsConfig::new(
+            db.db(),
+            BTreeSet::new(),
+            BTreeSet::new(),
+            BTreeMap::new(),
+            BTreeMap::new(),
+            true,
+            None,
+            Some(Severity::Error),
+        );
+        db.db_mut().set_diagnostics_config(config);
+        let range = rowan::TextRange::up_to(1.into());
+        let report = file_diagnostics_from_reports(
+            db.db(),
+            &[UnitReport {
+                unit,
+                diagnostics: Arc::from([
+                    Diagnostic::new(DiagnosticKind::UnusedImport, range),
+                    Diagnostic::new(DiagnosticKind::JInternalError, range),
+                ]),
+                partial: false,
+                capped: false,
+                elapsed: std::time::Duration::ZERO,
+            }],
+            Rendering::default(),
+        );
+        assert_eq!(report.sources.len(), 1);
+        assert_eq!(report.sources[0].kind, DiagnosticKind::JInternalError);
+        assert_eq!(report.items[0].severity, Some(DiagnosticSeverity::Error));
+    }
 
     #[test]
     fn one_partial_view_marks_the_entire_file_report() {

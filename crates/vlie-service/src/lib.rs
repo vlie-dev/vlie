@@ -22,6 +22,8 @@
 //! | Records, escaped names, and extension properties resolve | a pure data structure or algorithm | REQ-0724, REQ-0725 | `target::tests::source_records_and_extension_properties_have_distinct_targets` |
 //! | Library overload targets round-trip | a pure data structure or algorithm | REQ-0724 | `target::tests::binary_library_targets_round_trip` |
 //! | Replacing a library source attachment refreshes the documentation. | incremental recomputation | REQ-8490 | `library::docs::tests::kotlin_facade_reads_source_file_and_attachment_changes` |
+//! | Merged diagnostics retain the winning view's fixes. | a pure data structure or algorithm | REQ-3200 | `diagnostics::tests::merging_preserves_the_most_severe_views_payload` |
+//! | The severity floor applies after rule and origin resolution. | configuration, project-model or command-line parsing | REQ-3200 | `diagnostics::tests::reporting_applies_the_floor_after_the_override` |
 //! | Every full diagnostic demand preserves the report’s partial flag. | an error path that no source file can reach | REQ-1228 | `diagnostics::tests::open_requested_and_reported_files_get_full_cst_diagnostics` |
 //! | Every registered fix provider has a harness fixture in each language it serves. | a pure data structure or algorithm | REQ-9802 | `fixes::harness::every_registered_provider_has_its_fixtures` |
 //! | A diagnostic’s range and the written ranges follow every edit of a file. | a pure data structure or algorithm | REQ-9806 | `fixes::harness::correspond::tests::a_range_moves_with_the_edits_around_and_inside_it` |

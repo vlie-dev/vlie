@@ -1566,9 +1566,9 @@ REQ-8723; REQ-9762). The nested builds are chosen and merged as follows:
   `effective_compilations` derives `main` and `test` (omitting empty
   ones). `vlie-workspace` creates primary and `Vfs::add_view` secondary
   views so files belonging to multiple compilations are analyzed against
-  each compilation's classpath and options (REQ-9906); `vlie check`
-  merges identical diagnostics across views and labels view-specific
-  ones.
+  each compilation's classpath and options (REQ-9906). The shared
+  `vlie-service` reporting path merges identical diagnostics across
+  views and labels view-specific ones for CLI and LSP.
 - `ProjectConfig::descriptor_of` treats an absent, empty, or `.` module
   path as the workspace root and removes leading `./` components.
   `vlie check` reports the selected build file relative to the workspace

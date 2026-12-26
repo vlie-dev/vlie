@@ -8,6 +8,7 @@
 //!
 //! | Invariant | Category (REQ-9420) | Requirement | Test |
 //! | :-- | :-- | :-- | :-- |
+//! | CLI and LSP agree on source codes and configured severity across views. | configuration, project-model or command-line parsing | REQ-3200 | `tests::cli_lsp_source_reporting_parity` |
 //! | One missing JDK reports once across modules and compilations. | configuration, project-model or command-line parsing | REQ-7514 | `tests::check_reports_one_missing_jdk_for_all_module_compilations` |
 //! | CLI collection and class-file diagnostics skip inference for capped files. | property over generated input | REQ-8742 | `tests::capped_file_collection_never_forces_inference` |
 //! | SARIF watch framing preserves the document and its text provenance. | a pure data structure or algorithm | REQ-9501 | `output::tests::watch_sarif_framing_preserves_provenance` |
@@ -23,7 +24,6 @@
 //! | In-flight requests clamp cleanly across recordings and emit unfinished spans on stop. | concurrency or cancellation | REQ-0775 | `daemon::trace::tests::in_flight_request_clamps_across_recordings_and_emits_unfinished_at_stop` |
 //! | Stopping recording and finishing a request preserve each lifecycle span exactly once. | concurrency or cancellation | REQ-0775 | `daemon::trace::tests::stopping_and_finishing_a_request_share_one_recording_boundary` |
 
-use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -101,59 +101,33 @@ pub struct FileDiagnostic {
 /// `reported` pairs each diagnostic with the file id that reported it, in
 /// report order, and the result keeps the order of each diagnostic's first
 /// report.
-fn merge_views(
+fn render_merged_files(
     db: &VlieDatabase,
     vfs: &Vfs,
     reported: Vec<(FileId, FileDiagnostic)>,
 ) -> Vec<FileDiagnostic> {
-    use vlie_analysis::views;
-    let mut by_file = rustc_hash::FxHashMap::<FileId, Vec<_>>::default();
-    for (position, (id, diagnostic)) in reported.into_iter().enumerate() {
-        let file = vfs.file_of(id);
-        let view = vfs
-            .ids_of(file)
-            .iter()
-            .position(|&other| other == id)
-            .unwrap_or(0);
-        by_file
-            .entry(file)
-            .or_default()
-            .push((view, (position, diagnostic)));
-    }
-    let mut merged = Vec::new();
-    for (file, reports) in by_file {
-        let labels = views::view_labels(db, &vfs.ids_of(file));
-        let partial = reports
-            .iter()
-            .any(|(_, (_, diagnostic))| diagnostic.partial);
-        merged.extend(
-            views::merge_views(
-                &labels,
-                reports,
-                |a, b| a.1.diagnostic == b.1.diagnostic,
-                |(_, existing), (_, other)| {
-                    if other.severity < existing.severity {
-                        existing.severity = other.severity;
-                        existing.fixes = other.fixes;
-                    }
-                },
-            )
-            .into_iter()
-            .map(|((position, mut diagnostic), labels)| {
-                diagnostic.compilations = labels;
-                diagnostic.partial = partial;
-                if partial {
-                    diagnostic.fixes.clear();
-                }
-                (position, diagnostic)
-            }),
-        );
-    }
-    merged.sort_unstable_by_key(|(position, _)| *position);
-    merged
-        .into_iter()
-        .map(|(_, diagnostic)| diagnostic)
-        .collect()
+    vlie_service::diagnostics::merge_reported_views(
+        db,
+        reported,
+        |id| vfs.file_of(id),
+        |file| vfs.ids_of(file),
+        |d| vlie_service::diagnostics::FindingMetadata {
+            diagnostic: &d.diagnostic,
+            severity: d.severity,
+            partial: d.partial,
+        },
+    )
+    .into_iter()
+    .map(|merged| {
+        let mut diagnostic = merged.finding;
+        diagnostic.compilations = merged.compilations;
+        diagnostic.partial = merged.partial;
+        if merged.partial {
+            diagnostic.fixes.clear();
+        }
+        diagnostic
+    })
+    .collect()
 }
 
 /// A related location of a [`FileDiagnostic`], resolved for reporting.
@@ -2078,31 +2052,6 @@ pub fn relativize(path: &Path, project_root: &Path) -> PathBuf {
         .unwrap_or_else(|_| path.to_path_buf())
 }
 
-/// The severity `kind` is reported at under `config`, in a file where its
-/// level before any configuration is `base` ([`vlie_salsa::diagnostic_level`]),
-/// or `None` when the configuration turns it off or `--min-severity` drops
-/// it. The exit status follows the reported severities, so a diagnostic whose
-/// level depends on a language feature fails the run only in a file where the
-/// feature makes it an error.
-///
-/// A stage skips a check that is off before it runs, so this drops nothing a
-/// stage gated; it keeps the report's contract whatever a stage emitted.
-/// `origin` is the file's: a configurable diagnostic in a generated file is
-/// off unless `[lint].generated` is on, and a compilation error never is.
-fn reported_severity(
-    db: &VlieDatabase,
-    config: DiagnosticsConfig,
-    kind: vlie_common::DiagnosticKind,
-    base: Severity,
-    origin: vlie_common::SourceOrigin,
-) -> Option<Severity> {
-    let severity = config.resolve_severity_in(db, kind, base, origin)?;
-    config
-        .min_severity(db)
-        .is_none_or(|floor| severity <= floor)
-        .then_some(severity)
-}
-
 /// What turns a file's diagnostics into reported ones: the database and the
 /// VFS that name each file, the root each path is reported relative to
 /// (`REQ-3217`), and the configuration that decides each severity.
@@ -2129,17 +2078,9 @@ impl Reporter<'_> {
         let source = sf.content(self.db).clone();
         let language = sf.language(self.db);
         let start = out.len();
-        for diagnostic in report.diagnostics.iter().cloned() {
-            let base = vlie_salsa::diagnostic_level(self.db, file_id, diagnostic.kind);
-            let Some(severity) = reported_severity(
-                self.db,
-                self.config,
-                diagnostic.kind,
-                base,
-                vlie_salsa::source_origin(self.db, file_id),
-            ) else {
-                continue;
-            };
+        for (diagnostic, severity) in
+            vlie_service::diagnostics::report_view(self.db, report, Some(self.config))
+        {
             let reported = FileDiagnostic {
                 path: path.clone(),
                 source: source.clone(),
@@ -2193,7 +2134,7 @@ fn name_stdin_edits(fixes: &mut [serde_json::Value], document: &str) {
 }
 
 /// Shared collection loop for unit tests that drive [`Reporter::append`]
-/// and [`merge_views`] with a stub per-file diagnostic query.
+/// and [`render_merged_files`] with a stub per-file diagnostic query.
 #[cfg(test)]
 fn collect_with(
     db: &VlieDatabase,
@@ -2228,7 +2169,7 @@ fn collect_with(
             &mut diagnostics,
         );
     }
-    merge_views(db, vfs, diagnostics)
+    render_merged_files(db, vfs, diagnostics)
 }
 
 /// [`collect_with`], additionally returning what each file cost.
@@ -2514,7 +2455,7 @@ fn collect_with_waves<E: From<vlie_analysis::DriverError>>(
         class_file_diags,
         waves.text,
     );
-    let mut diagnostics = merge_views(db, vfs, diagnostics);
+    let mut diagnostics = render_merged_files(db, vfs, diagnostics);
     diagnostics.extend(compilation);
     Ok((diagnostics, timings))
 }
@@ -2595,7 +2536,7 @@ fn collect_read_only(
         config,
         &reports,
     );
-    let mut diagnostics = merge_views(db, vfs, diagnostics);
+    let mut diagnostics = render_merged_files(db, vfs, diagnostics);
     diagnostics.extend(compilation);
     Ok((diagnostics, timings))
 }
@@ -2680,94 +2621,38 @@ fn compilation_reports_with_class_files<'a>(
     class_file_diags: Vec<vlie_analysis::CompilationDiagnostic>,
     text: Option<FileId>,
 ) -> Vec<FileDiagnostic> {
-    let Some(options) = db.compiler_options() else {
-        return Vec::new();
-    };
-    let by_module = options.by_module(db);
-    // A file whose module states no options compiles with the default ones.
-    let module_of = |file: FileId| {
-        db.module_assignments()
-            .and_then(|a| a.module_of(db, file))
-            .filter(|m| by_module.contains_key(m))
-    };
-    let mut found: Vec<vlie_analysis::CompilationDiagnostic> =
-        vlie_analysis::compilation_diagnostics(db).to_vec();
-    found.extend(class_file_diags);
-    // javac counts `-Werror`'s warnings per run, so each compilation of a
-    // module, such as its `main` and its `test`, is judged on its own files
-    // with its own options; a file of no known compilation is judged with
-    // its module's.
-    let compilation_of = |file: FileId| {
-        db.file_compilations()
-            .and_then(|c| c.compilation_of(db, file))
-    };
-    let mut findings: BTreeMap<_, (Arc<vlie_salsa::JavacOptions>, Vec<_>)> = BTreeMap::new();
-    for (file, d) in reported {
-        let module = module_of(file);
-        let compilation = compilation_of(file);
-        findings
-            .entry((module, compilation))
-            .or_insert_with(|| (options.of_file(db, file), Vec::new()))
-            .1
-            .push((d.diagnostic.kind, d.severity));
-    }
-    for ((module, _), (javac, findings)) in findings {
-        if let Some(diagnostic) = vlie_analysis::werror_diagnostic(&javac, findings) {
-            let found_already = found
-                .iter()
-                .any(|c| c.module == module && c.diagnostic == diagnostic);
-            if !found_already {
-                found.push(vlie_analysis::CompilationDiagnostic { module, diagnostic });
-            }
+    vlie_service::diagnostics::report_compilations(
+        db,
+        Some(config),
+        reported
+            .into_iter()
+            .map(|(file, d)| (file, d.diagnostic.kind, d.severity)),
+        Some(class_file_diags),
+        text,
+    )
+    .into_iter()
+    .map(|report| {
+        let descriptor = report
+            .descriptor
+            .unwrap_or_else(|| project_root.join(".vlie/project.json"));
+        FileDiagnostic {
+            path: relativize(&descriptor, project_root),
+            source: Arc::from(""),
+            language: Language::Java,
+            diagnostic: report.diagnostic,
+            severity: report.severity,
+            related: Vec::new(),
+            fixes: Vec::new(),
+            compilations: Vec::new(),
+            partial: false,
+            module: Some(
+                report
+                    .module
+                    .map_or_else(|| "default".to_string(), |m| m.to_string()),
+            ),
         }
-    }
-    if let Some(text) = text {
-        let own = db.module_assignments().and_then(|a| a.module_of(db, text));
-        // A missing platform and an incomplete classpath are faults of the
-        // analysis itself, which the text's results depend on.
-        found.retain(|c| {
-            c.module.is_none()
-                || c.module == own
-                || matches!(
-                    c.diagnostic.kind,
-                    DiagnosticKind::MissingPlatformLibrary | DiagnosticKind::IncompleteClasspath
-                )
-        });
-    }
-    let descriptors = options.descriptors(db);
-    found
-        .into_iter()
-        .filter_map(|c| {
-            let kind = c.diagnostic.kind;
-            let severity = reported_severity(
-                db,
-                config,
-                kind,
-                kind.default_severity(),
-                vlie_common::SourceOrigin::Written,
-            )?;
-            let descriptor = c
-                .module
-                .as_ref()
-                .and_then(|m| descriptors.get(m).cloned())
-                .unwrap_or_else(|| project_root.join(".vlie/project.json"));
-            Some(FileDiagnostic {
-                path: relativize(&descriptor, project_root),
-                source: Arc::from(""),
-                language: Language::Java,
-                diagnostic: c.diagnostic,
-                severity,
-                related: Vec::new(),
-                fixes: Vec::new(),
-                compilations: Vec::new(),
-                partial: false,
-                module: Some(
-                    c.module
-                        .map_or_else(|| "default".to_string(), |m| m.to_string()),
-                ),
-            })
-        })
-        .collect()
+    })
+    .collect()
 }
 
 #[cfg(test)]
@@ -2779,6 +2664,149 @@ mod tests {
     use vlie_vfs::{ChangeKind, ChangePipeline, FileDurability, SourceRootId, SourceRootRegistry};
 
     use super::*;
+
+    #[test]
+    fn cli_lsp_source_reporting_parity() {
+        for count in [1, 2] {
+            let tmp = tempfile::tempdir().unwrap();
+            let root = tmp.path();
+            let write = |path: &str, text: &str| {
+                let path = root.join(path);
+                std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+                std::fs::write(path, text).unwrap();
+            };
+            write("pom.xml", "<project/>");
+            write("src/p/Helper.java", "package p; public class Helper {}\n");
+            write(
+                "src/q/Written.java",
+                "package q; import p.Helper; class Written {}\n",
+            );
+            write(
+                "target/generated-sources/annotations/q/Emitted.java",
+                "package q; import p.Helper; class Emitted {}\n",
+            );
+            write(
+                "target/generated-sources/annotations/q/Broken.java",
+                "package q; class Broken { int field = ; }\n",
+            );
+            write(
+                ".vlie.toml",
+                &format!(
+                    "[lint.rules]\n\"{}\" = \"warning\"\n",
+                    DiagnosticKind::UnusedImport.code()
+                ),
+            );
+            let roots = ["src", "target/generated-sources/annotations"];
+            let compilations: Vec<_> = (0..count)
+                .map(|index| {
+                    serde_json::json!({
+                        "name": format!("view{index}"),
+                        "source_roots": roots,
+                        "scopes": []
+                    })
+                })
+                .collect();
+            write(
+                ".vlie/project.json",
+                &serde_json::json!({
+                    "version": 2, "build_system": "maven",
+                    "modules": [{"id": ":app", "path": ".", "source_roots": [
+                        {"path": roots[0], "kind": "source", "language": "java"},
+                        {"path": roots[1], "kind": "source", "language": "java", "generated": true}
+                    ], "compilations": compilations}]
+                })
+                .to_string(),
+            );
+            let (mut loaded, _) = load(root, None, Some(1), None, &mut |_| {}).unwrap();
+            loaded
+                .db
+                .set_availability(vlie_salsa::AvailabilityLevel::FullSemantic);
+            let db = &loaded.db;
+            let cli = collect_with_timings(
+                db,
+                &loaded.vfs,
+                &loaded.project_root,
+                &loaded.files_indexed,
+                loaded.config,
+                loaded.jobs,
+            )
+            .unwrap()
+            .0;
+            for path in [
+                "src/q/Written.java",
+                "target/generated-sources/annotations/q/Emitted.java",
+                "target/generated-sources/annotations/q/Broken.java",
+            ] {
+                let id = loaded
+                    .files_indexed
+                    .iter()
+                    .copied()
+                    .find(|&id| loaded.vfs.file_path(id).ends_with(path))
+                    .unwrap();
+                let ids = loaded.vfs.ids_of(loaded.vfs.file_of(id));
+                assert_eq!(ids.len(), count);
+                let views: Vec<_> = ids.iter().map(|&id| db.lookup_file(id).unwrap()).collect();
+                let lsp = vlie_lsp::diagnostics::file_diagnostics(db, &views, Default::default());
+                let mut cli: Vec<_> = cli
+                    .iter()
+                    .filter(|d| d.path.ends_with(path))
+                    .map(|d| (d.diagnostic.code(), format!("{:?}", d.severity)))
+                    .collect();
+                let mut lsp: Vec<_> = lsp
+                    .sources
+                    .iter()
+                    .zip(&lsp.items)
+                    .map(|(d, item)| {
+                        assert_eq!(
+                            serde_json::to_value(&item.code).unwrap(),
+                            serde_json::json!(d.code())
+                        );
+                        (d.code(), format!("{:?}", item.severity.unwrap()))
+                    })
+                    .collect();
+                cli.sort();
+                lsp.sort();
+                assert_eq!(cli, lsp, "{count} views of {path}");
+                assert_eq!(
+                    cli.iter().any(
+                        |(code, severity)| *code == DiagnosticKind::UnusedImport.code()
+                            && severity == "Warning"
+                    ),
+                    path.ends_with("Written.java")
+                );
+                if path.ends_with("Broken.java") {
+                    assert!(cli.iter().any(|(_, severity)| severity == "Error"));
+                }
+            }
+            let cp = vlie_salsa::ClasspathInput::new(&loaded.db, Vec::new().into());
+            loaded.db.set_classpath(cp);
+            let cli = compilation_reports_with_class_files(
+                &loaded.db,
+                &loaded.project_root,
+                [],
+                loaded.config,
+                Vec::new(),
+                None,
+            );
+            let lsp = vlie_lsp::diagnostics::compilation_reports(&loaded.db, Default::default());
+            let mut lsp: Vec<_> = lsp
+                .iter()
+                .flat_map(|(_, report)| report.sources.iter().zip(&report.items))
+                .map(|(d, item)| (d.code(), format!("{:?}", item.severity.unwrap())))
+                .collect();
+            let mut cli: Vec<_> = cli
+                .iter()
+                .map(|d| (d.diagnostic.code(), format!("{:?}", d.severity)))
+                .collect();
+            cli.sort();
+            lsp.sort();
+            assert!(
+                cli.iter()
+                    .any(|(code, _)| *code == DiagnosticKind::MissingPlatformLibrary.code())
+            );
+            assert_eq!(cli, lsp, "compilation reports with {count} views");
+        }
+    }
 
     #[test]
     fn check_reports_one_missing_jdk_for_all_module_compilations() {
@@ -2837,6 +2865,20 @@ mod tests {
         assert_eq!(missing.len(), 1);
         assert_eq!(missing[0].path, Path::new("pom.xml"));
         assert!(missing[0].diagnostic.message().contains("JDK"));
+        loaded
+            .db
+            .set_availability(vlie_salsa::AvailabilityLevel::FullSemantic);
+        let lsp = vlie_lsp::diagnostics::compilation_reports(&loaded.db, Default::default());
+        let lsp_missing: Vec<_> = lsp
+            .iter()
+            .flat_map(|(_, report)| report.sources.iter().zip(&report.items))
+            .filter(|(d, _)| d.kind == DiagnosticKind::MissingPlatformLibrary)
+            .collect();
+        assert_eq!(lsp_missing.len(), 1);
+        assert_eq!(
+            format!("{:?}", lsp_missing[0].1.severity.unwrap()),
+            format!("{:?}", missing[0].severity)
+        );
     }
 
     #[test]
@@ -4190,7 +4232,7 @@ public class MyBundle {
                 .filter(|(id, _)| *id == secondary)
                 .all(|(_, d)| d.fixes.is_empty())
         );
-        let findings = merge_views(&db, &vfs, findings);
+        let findings = render_merged_files(&db, &vfs, findings);
         assert_eq!(findings.len(), 2);
         let json = output::format_json(&findings);
         for line in json.lines() {

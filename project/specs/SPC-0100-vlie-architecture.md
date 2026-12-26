@@ -198,6 +198,7 @@ graph TD
  LSP --> SVC
  LSP --> WSP
  LSP --> ANA
+ SVC --> ANA
  SVC --> CFG
  SVC --> INF
  SVC --> RES
@@ -265,9 +266,10 @@ Key structural properties of the workspace graph:
   and usage indexes live in `vlie-service` as Salsa queries backed by
   `vlie-store` (`SPC-0270`).
 - `vlie-script` sits above `vlie-service` and below `vlied`. It takes
-  diagnostics from its caller through the `Analysis` trait, so it
-  doesn't depend on `vlie-analysis`. `vlie-mcp` doesn't depend on it
-  either; `vlied` connects the two.
+  diagnostics from its caller through the `Analysis` trait, so it has no
+  direct dependency on `vlie-analysis`. Its service dependency links
+  analysis transitively. `vlie-mcp` has no direct analysis dependency;
+  `vlied` connects the two.
 - `vlie-def` and `vlie-salsa` depend on `vlie-ext-abi` for the extension
   host contract and structural identities. `vlie-service` uses the
   structural descriptors and qualified-name candidates for usage index
@@ -319,7 +321,7 @@ declared in `Cargo.toml`. A plain `cargo build` builds `vlie` and
 | `vlie-analysis`  | `all_diagnostics`, multi-file parallel `driver` (`diagnostics_for`), semantic and HIR check passes, JPMS `module_graph`, suppressions, classfile checks                                                                                                                                                                                 |
 | `vlie-workspace` | Workspace bootstrap, source-root and classpath scanning, `.vlie.toml` and extension application, script discovery, Git source scopes, and VFS-to-Salsa change application                                                                                                                                                               |
 | `vlie-formatter` | Salsa-free `FormatElement` IR, lossless comment attachment, language-agnostic Wadler-Lindig printer, Java/Kotlin CST frontends, range slicing, and canonical import layout                                                                                                                                                              |
-| `vlie-service`   | Protocol-agnostic IDE features (completion, hover, signature help, navigation, references, rename, hierarchy, hints, fixes, transactions) and indexes                                                                                                                                                                                   |
+| `vlie-service`   | Protocol-agnostic diagnostic reporting, IDE features (completion, hover, signature help, navigation, references, rename, hierarchy, hints, fixes, transactions) and indexes                                                                                                                                                             |
 | `vlie-script`    | Script host: the `workspace` API over a Salsa snapshot, its stability table, run budgets, cancellation with one restart, and result rendering (`SPC-0330`)                                                                                                                                                                              |
 | `vlie-lsp`       | LSP 3.18.0 stdio server (`async-lsp` + `gen-lsp-types`), 7-layer middleware stack, typed router, capability filter, progressive feature registration                                                                                                                                                                                    |
 | `vlie-mcp`       | MCP framing, discovery, validation, cancellation, progress, logging, change notifications, and bounded results. The `EvalHost` boundary supplies evaluation, the packaged scripts, and API text. Workspace dependencies stop at `vlie-common`.                                                                                          |
@@ -455,11 +457,12 @@ reads `DiagnosticsConfig` inside configurable check queries
    `vlie_analysis::diagnostics_for` drives multi-file parallel execution
    over cloned `Db + Clone + Send` handles.
 5. **Service and protocol layers (`vlie-service`, `vlie-lsp`, `vlie`)**:
-   `vlie-service` answers IDE queries and maintains persisted per-file
-   indexes (`word_filter`, `text_search`, `workspace_symbols`,
-   `declarations`, `subtype_edges`, `usages`). `vlie-lsp` and the `vlie`
-   CLI translate service and driver outputs without holding external
-   locks across Salsa calls (`REQ-1013`).
+   `vlie-service` resolves diagnostic severity and merges compilation
+   views for CLI and LSP reporting, answers IDE queries, and maintains
+   persisted per-file indexes (`word_filter`, `text_search`,
+   `workspace_symbols`, `declarations`, `subtype_edges`, `usages`).
+   `vlie-lsp` and the `vlie` CLI translate service and driver outputs
+   without holding external locks across Salsa calls (`REQ-1013`).
 
 ### Availability levels
 
