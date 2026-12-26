@@ -30,7 +30,7 @@ const coc = vi.hoisted(() => {
   const state = {
     clients: [] as {
       id: string;
-      serverOptions: { command: string; args: string[] };
+      serverOptions: { command: string; args: string[]; options?: { env?: NodeJS.ProcessEnv } };
       clientOptions: ClientOptions;
       stop: ReturnType<typeof vi.fn>;
       start: ReturnType<typeof vi.fn>;
@@ -101,7 +101,11 @@ vi.mock("coc.nvim", () => {
     constructor(
       id: string,
       _name: string,
-      public serverOptions: { command: string; args: string[] },
+      public serverOptions: {
+        command: string;
+        args: string[];
+        options?: { env?: NodeJS.ProcessEnv };
+      },
       public clientOptions: ClientOptions,
     ) {
       this.id = id;
@@ -241,6 +245,42 @@ describe("activation", () => {
       expect(coc.clients).toHaveLength(1);
       coc.registered[0]?.["vlie.info"]?.();
       expect(coc.information[0]).toContain("Vlie 0.2.0 (setting)");
+    });
+
+    it("lets vlie.daemon.address override VLIE_DAEMON_ADDRESS and leaves empty settings to the environment", async () => {
+      const previousAddress = process.env["VLIE_DAEMON_ADDRESS"];
+      const previousAddr = process.env["VLIE_DAEMON_ADDR"];
+      try {
+        coc.setting = stub;
+        process.env["VLIE_DAEMON_ADDRESS"] = "tcp://env:7450";
+        delete process.env["VLIE_DAEMON_ADDR"];
+        coc.remote = "tcp://editor:7451";
+        await activate(context() as never);
+        const overridden = coc.clients[0]?.serverOptions.options?.env;
+        expect(overridden?.["VLIE_DAEMON_ADDRESS"]).toBe("tcp://editor:7451");
+        expect(overridden?.["VLIE_DAEMON_ADDR"]).toBe("tcp://editor:7451");
+
+        coc.clients.length = 0;
+        coc.remote = "";
+        await activate(context() as never);
+        const inherited = coc.clients[0]?.serverOptions.options?.env;
+        expect(inherited?.["VLIE_DAEMON_ADDRESS"]).toBe("tcp://env:7450");
+        expect(inherited?.["VLIE_DAEMON_ADDR"]).toBeUndefined();
+
+        coc.clients.length = 0;
+        delete process.env["VLIE_DAEMON_ADDRESS"];
+        process.env["VLIE_DAEMON_ADDR"] = "tcp://alias:7452";
+        coc.remote = "  ";
+        await activate(context() as never);
+        const alias = coc.clients[0]?.serverOptions.options?.env;
+        expect(alias?.["VLIE_DAEMON_ADDRESS"]).toBeUndefined();
+        expect(alias?.["VLIE_DAEMON_ADDR"]).toBe("tcp://alias:7452");
+      } finally {
+        if (previousAddress === undefined) delete process.env["VLIE_DAEMON_ADDRESS"];
+        else process.env["VLIE_DAEMON_ADDRESS"] = previousAddress;
+        if (previousAddr === undefined) delete process.env["VLIE_DAEMON_ADDR"];
+        else process.env["VLIE_DAEMON_ADDR"] = previousAddr;
+      }
     });
 
     it("refuses an incompatible remote initialize even with a compatible local proxy", async () => {

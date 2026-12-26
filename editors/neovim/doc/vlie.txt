@@ -10,7 +10,9 @@ The plugin checks protocol compatibility and a sibling `vlied`. An explicit
 absolute path comes first, then project pins and system installations for a
 trusted workspace, then the matching cached release or an opt-in download.
 Set `server.source` to `auto`, `system` or `bundled`. Set `daemon.address`
-to select a remote daemon. The plugin's README describes installation.
+to select a remote daemon (overrides `VLIE_DAEMON_ADDRESS` and
+`VLIE_DAEMON_ADDR` when non-empty; empty leaves the environment in charge).
+The plugin's README describes installation.
 
 ==============================================================================
 OPTIONS                                                         *vlie-options*

@@ -122,7 +122,7 @@
         "vlie.daemon.address": {
           "type": "string",
           "default": "",
-          "description": "Remote daemon address, overriding VLIE_DAEMON_ADDR when set in user settings."
+          "description": "Remote daemon address, overriding VLIE_DAEMON_ADDRESS and VLIE_DAEMON_ADDR when non-empty in user settings. An empty value leaves the environment and user configuration in charge."
         },
         "vlie.server.trustedRoots": {
           "type": "array",

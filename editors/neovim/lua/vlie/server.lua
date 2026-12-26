@@ -163,10 +163,20 @@ function M.env(settings)
   local clean = require('vlie.settings').sanitize(settings)
   local env = vim.tbl_extend('force', {}, require('vlie.settings').environment(options.server.env),
     vim.tbl_get(clean, 'vlie', 'server', 'env') or {})
-  local address = nonblank(vim.tbl_get(options, 'daemon', 'address'))
+  local configured = nonblank(vim.tbl_get(options, 'daemon', 'address'))
     or nonblank(vim.tbl_get(clean, 'vlie', 'daemon', 'address'))
-    or nonblank(env.VLIE_DAEMON_ADDR) or nonblank(vim.env.VLIE_DAEMON_ADDR)
-  if address then env.VLIE_DAEMON_ADDR = address end
+  if configured then
+    env.VLIE_DAEMON_ADDRESS = configured
+    env.VLIE_DAEMON_ADDR = configured
+  end
+  local env_address = env.VLIE_DAEMON_ADDRESS
+  if env_address == nil then env_address = vim.env.VLIE_DAEMON_ADDRESS end
+  local env_addr = env.VLIE_DAEMON_ADDR
+  if env_addr == nil then env_addr = vim.env.VLIE_DAEMON_ADDR end
+  local address = configured
+    or nonblank(env_address)
+    or (env_address == nil and nonblank(env_addr))
+    or nil
   return next(env) and env or nil, address
 end
 

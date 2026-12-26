@@ -104,8 +104,15 @@ export function advertisedSettings(
 }
 
 /** An explicit editor address overrides the inherited address; blanks are absent. */
-export function daemonAddress(setting: unknown, inherited: string | undefined): string | undefined {
-  return (typeof setting === "string" ? setting.trim() : "") || inherited?.trim() || undefined;
+export function daemonAddress(
+  setting: unknown,
+  inheritedAddress?: string,
+  inheritedAddr?: string,
+): string | undefined {
+  const configured = typeof setting === "string" ? setting.trim() : "";
+  if (configured) return configured;
+  const inherited = inheritedAddress !== undefined ? inheritedAddress : inheritedAddr;
+  return inherited?.trim() || undefined;
 }
 
 /** Remove custom execute-command registrations the server did not negotiate. */

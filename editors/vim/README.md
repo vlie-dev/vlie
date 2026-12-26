@@ -53,23 +53,23 @@ independently checks its trust list for build execution.
 
 Set them in `:CocConfig`:
 
-| Setting                           | Default  | Meaning                                                                        |
-| --------------------------------- | -------- | ------------------------------------------------------------------------------ |
-| `vlie.enable`                     | `true`   | Start the server for Java and Kotlin files.                                    |
-| `vlie.server.path`                | `""`     | The `vlie` binary to start (user settings only).                               |
-| `vlie.server.source`              | `"auto"` | `auto`, `system`, or `bundled` (user settings only).                           |
-| `vlie.server.trustedRoots`        | `[]`     | Canonical roots allowed to discover system installations (user settings only). |
-| `vlie.daemon.address`             | `""`     | Remote daemon address (user settings only).                                    |
-| `vlie.server.download`            | `true`   | Download the matching release if neither cached nor bundled.                   |
-| `vlie.server.env`                 | `{}`     | Environment for the server (user settings only).                               |
-| `vlie.sync`                       | `"ask"`  | Ask before a project sync, or run it `"automatic"`.                            |
-| `vlie.formatOnSave`               | `false`  | Format a document before saving it.                                            |
-| `vlie.inlayHints.types`           | `true`   | Show inferred types.                                                           |
-| `vlie.inlayHints.parameterNames`  | `true`   | Show parameter names before literal arguments.                                 |
-| `vlie.inlayHints.lambdaReceivers` | `true`   | Show what `this` is in a Kotlin lambda.                                        |
-| `vlie.inlayHints.lambdaReturns`   | `true`   | Show which Kotlin lambda a result belongs to.                                  |
-| `vlie.captureBuildDiagnostics`    | `true`   | Capture the build's own javac diagnostics on a sync.                           |
-| `vlie.telemetry`                  | `false`  | Send telemetry events to the editor.                                           |
+| Setting                           | Default  | Meaning                                                                                                                                                                            |
+| --------------------------------- | -------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `vlie.enable`                     | `true`   | Start the server for Java and Kotlin files.                                                                                                                                        |
+| `vlie.server.path`                | `""`     | The `vlie` binary to start (user settings only).                                                                                                                                   |
+| `vlie.server.source`              | `"auto"` | `auto`, `system`, or `bundled` (user settings only).                                                                                                                               |
+| `vlie.server.trustedRoots`        | `[]`     | Canonical roots allowed to discover system installations (user settings only).                                                                                                     |
+| `vlie.daemon.address`             | `""`     | Remote daemon address (user settings only); overrides `VLIE_DAEMON_ADDRESS` and `VLIE_DAEMON_ADDR` when non-empty, leaving the environment and `config.toml` in charge when empty. |
+| `vlie.server.download`            | `true`   | Download the matching release if neither cached nor bundled.                                                                                                                       |
+| `vlie.server.env`                 | `{}`     | Environment for the server (user settings only).                                                                                                                                   |
+| `vlie.sync`                       | `"ask"`  | Ask before a project sync, or run it `"automatic"`.                                                                                                                                |
+| `vlie.formatOnSave`               | `false`  | Format a document before saving it.                                                                                                                                                |
+| `vlie.inlayHints.types`           | `true`   | Show inferred types.                                                                                                                                                               |
+| `vlie.inlayHints.parameterNames`  | `true`   | Show parameter names before literal arguments.                                                                                                                                     |
+| `vlie.inlayHints.lambdaReceivers` | `true`   | Show what `this` is in a Kotlin lambda.                                                                                                                                            |
+| `vlie.inlayHints.lambdaReturns`   | `true`   | Show which Kotlin lambda a result belongs to.                                                                                                                                      |
+| `vlie.captureBuildDiagnostics`    | `true`   | Capture the build's own javac diagnostics on a sync.                                                                                                                               |
+| `vlie.telemetry`                  | `false`  | Send telemetry events to the editor.                                                                                                                                               |
 
 ### Semantic highlighting
 

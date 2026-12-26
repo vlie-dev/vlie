@@ -163,9 +163,13 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     const config = vscode.workspace.getConfiguration("vlie");
     const trusted = vscode.workspace.isTrusted;
     const env = serverEnv(process.env, config.get("server.env"));
-    const address = daemonAddress(config.get("daemon.address"), env.VLIE_DAEMON_ADDR);
-    if (address) env.VLIE_DAEMON_ADDR = address;
-    else delete env.VLIE_DAEMON_ADDR;
+    const configured = daemonAddress(config.get("daemon.address"));
+    if (configured) {
+      env.VLIE_DAEMON_ADDRESS = configured;
+      env.VLIE_DAEMON_ADDR = configured;
+    }
+    const address =
+      configured ?? daemonAddress(undefined, env.VLIE_DAEMON_ADDRESS, env.VLIE_DAEMON_ADDR);
     features = new Features(undefined);
     const { found, tried } = await locateServer({
       setting: fallback ? undefined : config.get<string>("server.path"),

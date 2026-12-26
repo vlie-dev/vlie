@@ -433,4 +433,40 @@ H.case('remote inspection bypasses local protocol and paths use platform syntax'
   assert(server.report():find('incompatible protocol 1', 1, true))
 end)
 
+H.case('daemon.address overrides VLIE_DAEMON_ADDRESS and empty settings leave the environment in charge', function()
+  local server = require('vlie.server')
+  local config = require('vlie.config')
+  local previous_address, previous_addr = vim.env.VLIE_DAEMON_ADDRESS, vim.env.VLIE_DAEMON_ADDR
+  local ok, failure = pcall(function()
+    vim.env.VLIE_DAEMON_ADDRESS = 'tcp://env:7450'
+    vim.env.VLIE_DAEMON_ADDR = nil
+
+    config.set({ daemon = { address = 'tcp://editor:7451' } })
+    local env, address = server.env({})
+    H.eq(address, 'tcp://editor:7451')
+    H.eq(env.VLIE_DAEMON_ADDRESS, 'tcp://editor:7451')
+    H.eq(env.VLIE_DAEMON_ADDR, 'tcp://editor:7451')
+
+    config.set({ daemon = { address = '' } })
+    env, address = server.env({ vlie = { daemon = { address = 'tcp://lsp-setting:7452' } } })
+    H.eq(address, 'tcp://lsp-setting:7452')
+    H.eq(env.VLIE_DAEMON_ADDRESS, 'tcp://lsp-setting:7452')
+    H.eq(env.VLIE_DAEMON_ADDR, 'tcp://lsp-setting:7452')
+
+    env, address = server.env({ vlie = { daemon = { address = '' } } })
+    H.eq(env, nil)
+    H.eq(address, 'tcp://env:7450')
+
+    vim.env.VLIE_DAEMON_ADDRESS = nil
+    vim.env.VLIE_DAEMON_ADDR = 'tcp://alias:7453'
+    env, address = server.env({ vlie = { daemon = { address = '  ' } } })
+    H.eq(env, nil)
+    H.eq(address, 'tcp://alias:7453')
+  end)
+  vim.env.VLIE_DAEMON_ADDRESS = previous_address
+  vim.env.VLIE_DAEMON_ADDR = previous_addr
+  config.set({ daemon = { address = '' } })
+  assert(ok, failure)
+end)
+
 H.run()
