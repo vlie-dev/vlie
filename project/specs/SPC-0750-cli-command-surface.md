@@ -1553,11 +1553,17 @@ script error fails the check with the file and opening-fence line.
 
 The repository ships two skills. `vlie-cli` (`skills/vlie-cli/SKILL.md`)
 tells a terminal agent when to run `sync`, `init`, `trust`, `doctor`,
-`check` and `fmt`, to ask the user before trusting a workspace, how to
-read a diagnostic, and what to do after each exit code. It sends the
-agent to `vlie <command> --help` for flags, and its body is at most 120
-lines. Users install it by copying the `skills/vlie-cli` directory into
-their agent's skills directory.
+`check`, `fix`, `fmt`, `def`, `type-def`, `impls`, `refs`, `hierarchy`,
+`symbols`, `outline`, `hover`, `type-at`, `rename` and `refactor`. It
+explains bounded diagnostic output, batch and individual fix previews,
+import organization, shared declaration targets and transactional
+semantic edits, including cross-language renames. It directs agents to
+use Vlie for semantic reference searches and renames, to preview edits
+before applying, to ask the user before trusting a workspace, and to
+interpret command exit codes. Longer workflows live in `references/`. It
+sends the agent to `vlie <command> --help` for flags, and its body is at
+most 120 lines. Users install it by copying the `skills/vlie-cli`
+directory into their agent's skills directory.
 
 `vlie-mcp` (`skills/vlie-mcp/SKILL.md`) teaches an MCP agent to explore
 with `api()` level by level, name declarations with targets

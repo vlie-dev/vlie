@@ -648,9 +648,10 @@ follow the returned read calls. This works from `vlie eval` and the MCP
 tool and uses the skills embedded in the binary.
 
 The [`vlie-cli` skill](skills/vlie-cli/SKILL.md) tells a terminal coding
-agent when to run `vlie sync`, `check`, `eval` and `fmt`, and what to do
-after each exit code. To install it, copy the `skills/vlie-cli`
-directory into your agent's skills directory.
+agent when to sync, check, fix, format, query and refactor Java and
+Kotlin code, including cross-language renames. It explains previews,
+semantic targets and what to do after each exit code. To install it,
+copy the `skills/vlie-cli` directory into your agent's skills directory.
 
 The [`vlie-mcp` skill](skills/vlie-mcp/SKILL.md) teaches read-only
 semantic queries with `vlie_eval`, including API discovery, batched
