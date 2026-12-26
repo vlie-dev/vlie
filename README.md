@@ -463,7 +463,9 @@ declares its name and arguments; it runs once you trust the workspace.
 The
 [extension specification](project/specs/SPC-0330-starlark-extension-engine.md#scripts)
 describes the manifest and every call. A run stops at a work, memory, or
-time budget, which the `[starlark]` table of `.vlie.toml` sets.
+time budget, which the `[starlark]` table of `.vlie.toml` sets; the same
+table configures `rule_dirs` (default `[".vlie/rules"]`) for repository
+`*.star` rule files.
 
 ## Agent skills
 

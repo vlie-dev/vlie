@@ -175,7 +175,7 @@ impl std::fmt::Debug for Extension {
     }
 }
 
-fn globals() -> Globals {
+pub(crate) fn globals() -> Globals {
     Globals::extended_by(&[LibraryExtension::StructType])
 }
 
@@ -325,8 +325,8 @@ pub fn budget_failure(eval: &Evaluator<'_, '_, '_>, budget: Budget) -> Option<Pl
 }
 
 /// Evaluates `ast` in `module` under the default budget, as every step of
-/// loading a plugin does.
-fn evaluate_in(module: &Module<'_>, ast: AstModule) -> Result<(), LoadError> {
+/// loading a plugin or rule file does.
+pub(crate) fn evaluate_in(module: &Module<'_>, ast: AstModule) -> Result<(), LoadError> {
     let mut eval = Evaluator::new(module);
     let budget = Budget::default();
     limit(&mut eval, budget).map_err(|e| LoadError::Starlark(e.to_string()))?;

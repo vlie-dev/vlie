@@ -19,6 +19,10 @@ pub const DIET_TREES: usize = 1024;
 /// MiB below the 2 GB server target (REQ-1476).
 pub const MEMORY_LIMIT_MIB: usize = 1907;
 
+/// `[starlark].rule_dirs`: the default directory searched for repository
+/// Starlark rule files (`SPC-0330`, `SPC-0770`).
+pub const STARLARK_RULE_DIRS: &[&str] = &[".vlie/rules"];
+
 /// `[starlark].script_ticks`: the work one script run may do, in calls, loop
 /// iterations and the host's charge for each host call. Raising it lets a
 /// script that walks a large workspace finish and a runaway one run longer.

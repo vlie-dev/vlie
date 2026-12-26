@@ -28,6 +28,7 @@ states:
     REQ-1457,
     REQ-1458,
     REQ-0784,
+    REQ-8894,
   ]
 ---
 
@@ -37,7 +38,7 @@ states:
 
 | Field          | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| State          | **Live** — top-level `schema_version`, `[project]` (language versions), `[lint]` (`enabled`, `generated`, `severity`, `categories`, `rules`), `[analysis]` (`jobs`, `memo_scale`, `diet_trees`), `[extensions]` (`enable`, `disable`), `[starlark]` (`script_ticks`, `script_heap_mb`, `script_deadline_seconds`), and `[format]` with `[format.java]` and `[format.kotlin]` are parsed and applied. The user file supplies the shared daemon configuration.                                                                                                                                         |
+| State          | **Live** — top-level `schema_version`, `[project]` (language versions), `[lint]` (`enabled`, `generated`, `severity`, `categories`, `rules`), `[analysis]` (`jobs`, `memo_scale`, `diet_trees`), `[extensions]` (`enable`, `disable`), `[starlark]` (`rule_dirs`, `script_ticks`, `script_heap_mb`, `script_deadline_seconds`), and `[format]` with `[format.java]` and `[format.kotlin]` are parsed and applied. The user file supplies the shared daemon configuration.                                                                                                                                         |
 | Owning modules | `crates/vlie-config/src/lib.rs` (user configuration), `crates/vlie-project/src/config.rs` (Salsa-free parser and lookup), `crates/vlie-project/src/format.rs` (`[format]` schema and per-file resolver) and `crates/vlie-project/src/format/editorconfig.rs` (`.editorconfig` reader), `crates/vlie-workspace/src/config.rs` & `extensions.rs` (Salsa application), `crates/vlie-common/src/diagnostics/severity.rs` (resolution rules), `crates/vlied/src/lib.rs` (CLI consumer), and `crates/vlie-lsp/src/server.rs`, `workspace.rs`, `delivery.rs`, and `idle.rs` (LSP consumer and live reload). |
 
 ## Scope
@@ -247,17 +248,24 @@ fails with `ConfigError::InvalidExtensionId`.
 
 #### `[starlark]`
 
-The budgets of one script run (`SPC-0330`), which `vlie run`,
-`vlie eval` and `vlie mcp` apply. Plugin budgets are fixed.
+Repository rule directories and the budgets of one script run
+(`SPC-0330`), which `vlie run`, `vlie eval` and `vlie mcp` apply. Plugin
+budgets are fixed.
 
-| Key                       | Type  | Default      | Maximum         | Behavior                                                                          |
-| ------------------------- | ----- | ------------ | --------------- | --------------------------------------------------------------------------------- |
-| `script_ticks`            | `u64` | `10,000,000` | `1,000,000,000` | Work: calls, loop iterations, host calls, and the items they return (`REQ-0784`). |
-| `script_heap_mb`          | `u64` | `64`         | `1,024`         | The script's own memory in MiB.                                                   |
-| `script_deadline_seconds` | `u64` | `60`         | `600`           | Wall-clock time.                                                                  |
+| Key                       | Type       | Default            | Maximum         | Behavior                                                                                                   |
+| ------------------------- | ---------- | ------------------ | --------------- | ---------------------------------------------------------------------------------------------------------- |
+| `rule_dirs`               | `[string]` | `[".vlie/rules"]`  | —               | Directories relative to the project root searched for repository `*.star` rule files (`REQ-8894`).         |
+| `script_ticks`            | `u64`      | `10,000,000`       | `1,000,000,000` | Work: calls, loop iterations, host calls, and the items they return (`REQ-0784`).                          |
+| `script_heap_mb`          | `u64`      | `64`               | `1,024`         | The script's own memory in MiB.                                                                            |
+| `script_deadline_seconds` | `u64`      | `60`               | `600`           | Wall-clock time.                                                                                           |
 
-Each value is at least `1`. The maximum applies because an untrusted
-repository's `.vlie.toml` is read too.
+Each entry in `rule_dirs` must be a non-empty relative path inside the
+project root (no leading `/`, `\`, Windows drive prefix, NUL byte, or
+`..` segment), or loading fails with `ConfigError::InvalidRuleDir`. An
+explicit empty list (`rule_dirs = []`) disables repository rule
+directory discovery. Each script budget value is at least `1`. The
+maximum applies because an untrusted repository's `.vlie.toml` is read
+too.
 
 #### `[format]`
 

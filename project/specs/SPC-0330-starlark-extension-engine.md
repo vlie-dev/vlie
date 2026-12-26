@@ -95,7 +95,7 @@ states:
 | Aspect               | Current state                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Implementation state | **Implemented**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| Owning crates        | `crates/vlie-ext-abi` (versioned data model, host contract), `crates/vlie-starlark` (host implementation, runtime, manifest, argument declarations, Starlark conversion), `crates/vlie-script` (script host), `crates/vlie-def/src/extensions.rs` (Salsa adapter), `crates/vlie-def/src/api_model.rs` (declarations as API values), `crates/vlie-workspace/src/extensions.rs` (discovery and config loading), `crates/vlie-workspace/src/scripts.rs` (script discovery), `crates/vlied/src/script.rs` (scripts over a loaded workspace and its edits), `crates/vlie-salsa/src/db.rs` (`ActiveExtensions`, host), `crates/vlie-salsa/src/inputs.rs` (`ExtensionConfigFiles`), `crates/vlie-analysis/src/semantic/java/extensions.rs` (`J33058`–`J33060`), `crates/vlie-lsp/src/watch.rs` (live config watching and reload), `extensions/lombok/` (bundled plugin) |
+| Owning crates        | `crates/vlie-ext-abi` (versioned data model, host contract), `crates/vlie-starlark` (host implementation, runtime, manifest, argument declarations, rule evaluation, Starlark conversion), `crates/vlie-script` (script host), `crates/vlie-def/src/extensions.rs` (Salsa adapter), `crates/vlie-def/src/api_model.rs` (declarations as API values), `crates/vlie-workspace/src/extensions.rs` (discovery and config loading), `crates/vlie-workspace/src/rules.rs` (repository rule-file discovery), `crates/vlie-workspace/src/scripts.rs` (script discovery), `crates/vlied/src/script.rs` (scripts over a loaded workspace and its edits), `crates/vlie-salsa/src/db.rs` (`ActiveExtensions`, host), `crates/vlie-salsa/src/inputs.rs` (`ExtensionConfigFiles`), `crates/vlie-analysis/src/semantic/java/extensions.rs` (`J33058`–`J33060`), `crates/vlie-lsp/src/watch.rs` (live config watching and reload), `extensions/lombok/` (bundled plugin) |
 
 Java processor plugins (API `2.0.0`), the bundled Lombok extension,
 manifest validation, and live configuration watching operate across
@@ -301,6 +301,37 @@ loaded plugins run on a `SourceFile` (`REQ-1446`):
    processor path (or its class path when it has no processor path)
    contains an archive listing `binary_name` under
    `META-INF/services/javax.annotation.processing.Processor`.
+
+### Repository rule files
+
+Repository rules are plain `*.star` files stored in the repository and
+loaded directly from source with no manifest and no build step
+(`REQ-1433`).
+
+- **Discovery (`crates/vlie-workspace/src/rules.rs`)**:
+  `collect_rule_files` and `collect_rule_files_from_config` emit any
+  bundled rule files compiled into `vlie_starlark::BUNDLED_RULES`
+  (`RuleOrigin::Bundled`) and then walk each relative directory listed
+  in `[starlark].rule_dirs` (defaulting to `[".vlie/rules"]`,
+  `REQ-8894`) in configured order. Within each directory, `*.star` files
+  are collected recursively and sorted by relative path; overlapping
+  directories deduplicate by relative path in first-seen order. Each
+  `DiscoveredRuleFile` carries its relative `path`, UTF-8 `text`, Blake3
+  `content_hash`, and `origin` (`RuleOrigin::Bundled` or
+  `RuleOrigin::User`). Missing directories are ignored. Symbolic links
+  along or inside rule directories and files exceeding `MAX_SOURCE_BYTES`
+  are refused in `RefusedRuleFile`. In an untrusted workspace
+  (`ExtensionTrust::Untrusted`), user rule paths are recorded in
+  `skipped` without reading their contents (`REQ-0792`).
+- **Evaluation (`crates/vlie-starlark/src/rules.rs`)**:
+  `RuleModule::load` (wrapped by `vlie_workspace::load_rule_file`)
+  parses, evaluates, and freezes each `.star` file under the same
+  sandboxed globals (`Globals::extended_by(&[LibraryExtension::StructType])`),
+  `Dialect::Standard` with `enable_load: false`, source bounds
+  (`MAX_SOURCE_BYTES`, `MAX_EXPRESSION_DEPTH`), call-stack cap
+  (`MAX_CALL_STACK`), and default tick and heap `Budget` as processor
+  plugins, exposing no filesystem, network, clock, or random-number
+  builtin (`REQ-1399`).
 
 ### Sandbox and evaluation limits
 

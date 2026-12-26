@@ -45,9 +45,11 @@
 # enable = []
 # disable = []
 
-## The budgets of one `vlie run`, `vlie eval` or MCP script run: work in
+## Directories under the project root searched for repository `*.star` rules,
+## and the budgets of one `vlie run`, `vlie eval` or MCP script run: work in
 ## ticks (calls, loop iterations and host calls), memory (MiB) and seconds.
 # [starlark]
+# rule_dirs = [".vlie/rules"]
 # script_ticks = 10000000
 # script_heap_mb = 64
 # script_deadline_seconds = 60
