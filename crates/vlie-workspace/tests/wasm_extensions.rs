@@ -10,7 +10,7 @@ use vlie_ext_abi::{ExtensionHost, ExtensionInfo};
 use vlie_salsa::TestDb;
 use vlie_starlark::{ExtensionOrigin, ExtensionSource, StarlarkHost};
 use vlie_wasm::PackSource;
-use vlie_workspace::{CollectedExtensions, apply_collected_extensions};
+use vlie_workspace::{CollectedExtensions, ExtensionHosts, apply_collected_extensions};
 
 fn load(host: &mut CollectedExtensions, id: &str, annotation: &str, wat: &str) {
     let bytes = wat::parse_str(wat).expect("test component must be valid WAT");
@@ -53,8 +53,9 @@ always = true
 
 #[test]
 fn failed_wasm_calls_report_warnings_and_other_extensions_continue() {
+    let root = tempfile::tempdir().unwrap();
     let mut collection = CollectedExtensions {
-        host: starlark().into(),
+        host: ExtensionHosts::with_wasm_cache_dir(starlark(), root.path().join("wasm-cache")),
         refused: Vec::new(),
         skipped: Vec::new(),
     };
@@ -82,7 +83,6 @@ fn failed_wasm_calls_report_warnings_and_other_extensions_continue() {
     let text = "@q.Loops class A {}\n@q.Grows class B {}\n@q.Traps class C {}\n@q.Ok class D {}";
     let (first, _) = db.add_java(text);
     let (second, _) = db.add_java("@q.Ok class E {}");
-    let root = tempfile::tempdir().unwrap();
     let report = apply_collected_extensions(
         db.db_mut(),
         &vlie_project::Config::default(),
@@ -149,8 +149,9 @@ fn two_runtimes_cannot_shadow_the_same_extension_identity() {
 
 #[test]
 fn a_refused_pack_is_reported_by_the_workspace_with_its_import() {
+    let root = tempfile::tempdir().unwrap();
     let mut collection = CollectedExtensions {
-        host: starlark().into(),
+        host: ExtensionHosts::with_wasm_cache_dir(starlark(), root.path().join("wasm-cache")),
         refused: Vec::new(),
         skipped: Vec::new(),
     };
@@ -161,7 +162,6 @@ fn a_refused_pack_is_reported_by_the_workspace_with_its_import() {
         "(component (import \"wasi:clocks/wall-clock@0.2.0\" (instance (export \"now\" (func)))))",
     );
     let mut db = TestDb::new();
-    let root = tempfile::tempdir().unwrap();
     let report = apply_collected_extensions(
         db.db_mut(),
         &vlie_project::Config::default(),
@@ -183,7 +183,10 @@ fn a_pack_cannot_observe_a_same_named_pack_in_another_workspace() {
     let second_root = tempfile::tempdir().unwrap();
     let configure = |db: &mut TestDb, root: &std::path::Path, wat: &str| {
         let mut collection = CollectedExtensions {
-            host: StarlarkHost::default().into(),
+            host: ExtensionHosts::with_wasm_cache_dir(
+                StarlarkHost::default(),
+                root.join("wasm-cache"),
+            ),
             refused: Vec::new(),
             skipped: Vec::new(),
         };

@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
+use std::path::PathBuf;
+
 use vlie_ext_abi::{
     CallError, ClassDecl, ExtensionHost, ExtensionInfo, PluginFailure, PluginOutput,
 };
@@ -17,6 +19,18 @@ pub struct ExtensionHosts {
 }
 
 impl ExtensionHosts {
+    /// Combine `starlark` with a WebAssembly host whose compiled-pack cache lives
+    /// under `wasm_cache_dir`.
+    pub fn with_wasm_cache_dir(starlark: StarlarkHost, wasm_cache_dir: PathBuf) -> Self {
+        // The database's descriptor list owns its structural identities.
+        let info = starlark.extensions().to_vec();
+        Self {
+            starlark,
+            wasm: WasmHost::with_cache_dir(wasm_cache_dir),
+            info,
+        }
+    }
+
     /// Append a validated pack or produce a workspace load refusal.
     pub(crate) fn admit_pack(&mut self, pack: PackSource<'_>) -> Result<(), RefusedExtension> {
         let location = pack.info.id.to_string();
@@ -41,13 +55,7 @@ impl ExtensionHosts {
 
 impl From<StarlarkHost> for ExtensionHosts {
     fn from(starlark: StarlarkHost) -> Self {
-        // The database's descriptor list owns its structural identities.
-        let info = starlark.extensions().to_vec();
-        Self {
-            starlark,
-            wasm: WasmHost::default(),
-            info,
-        }
+        Self::with_wasm_cache_dir(starlark, vlie_common::user_cache_dir().join("wasm"))
     }
 }
 

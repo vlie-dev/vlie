@@ -28,12 +28,18 @@
 //! | A cancellation unwind stops guest execution. | concurrency or cancellation | REQ-8814 | `tests::cancellation_from_an_import_unwinds_after_guest_execution` |
 //! | A cancelled probe stops guest execution. | concurrency or cancellation | REQ-8814 | `tests::cancellation_probe_returning_true_stops_the_guest` |
 //! | Every semantic import polls cancellation and returns none when unavailable. | concurrency or cancellation | REQ-8815 | `imports::tests::every_semantic_import_polls_cancellation_and_returns_none` |
+//! | A second load of the same pack deserializes from disk cache without compiling. | a pure data structure or algorithm | REQ-1428 | `tests::cached_pack_deserializes_on_second_load_without_compiling` |
+//! | Changing the engine config hash or wasmtime version misses the cache. | a pure data structure or algorithm | REQ-1428 | `tests::changing_wasmtime_version_or_engine_config_hash_misses_cache` |
+//! | Truncated and tampered cache files fall back to compiling and are replaced. | an error path that no source file can reach | REQ-8816 | `tests::truncated_and_tampered_cache_files_fall_back_to_compiling_and_replace_entry` |
+//! | Refused packs are never cached and symlinks at cache paths are ignored. | an error path that no source file can reach | REQ-8810, REQ-8816 | `tests::refused_pack_is_never_cached_and_symlink_cache_entry_is_ignored` |
 
 mod admission;
+mod cache;
 mod imports;
 mod limits;
 
 use std::panic::resume_unwind;
+use std::path::PathBuf;
 
 use semver::Version;
 use sha2::{Digest, Sha256};
@@ -85,11 +91,39 @@ pub struct PackSource<'a> {
 #[derive(Default)]
 pub struct WasmHost {
     engine: Option<Engine>,
+    cache: Option<cache::DiskCache>,
+    compilations: u64,
     components: Vec<InstancePre<CallState>>,
     info: Vec<ExtensionInfo>,
 }
 
 impl WasmHost {
+    /// Create an empty host that caches compiled components under `cache_dir`.
+    ///
+    /// Cache entries are keyed by the pack's SHA-256 content hash, the
+    /// `wasmtime` version, and a hash of the engine configuration. Missing,
+    /// unreadable, truncated, or mismatched entries fall back to compiling and
+    /// are atomically replaced.
+    pub fn with_cache_dir(cache_dir: PathBuf) -> Self {
+        Self {
+            cache: Some(cache::DiskCache::new(cache_dir)),
+            ..Self::default()
+        }
+    }
+
+    #[cfg(test)]
+    fn with_cache(cache: cache::DiskCache) -> Self {
+        Self {
+            cache: Some(cache),
+            ..Self::default()
+        }
+    }
+
+    #[cfg(test)]
+    fn compilations(&self) -> u64 {
+        self.compilations
+    }
+
     /// Validate and compile one pack before publishing its descriptor.
     ///
     /// # Errors
@@ -125,17 +159,30 @@ impl WasmHost {
                 .engine
                 .insert(engine().map_err(|error| failure(format!("{error:#}")))?),
         };
-        let component =
-            Component::from_binary(engine, bytes).map_err(|error| failure(format!("{error:#}")))?;
+        let (component, cache_hit) = if let Some(component) = self
+            .cache
+            .as_ref()
+            .and_then(|cache| cache.load(engine, &info.content_hash))
+        {
+            (component, true)
+        } else {
+            let component = Component::from_binary(engine, bytes)
+                .map_err(|error| failure(format!("{error:#}")))?;
+            self.compilations = self.compilations.saturating_add(1);
+            (component, false)
+        };
         for (name, _) in component.component_type().imports(engine) {
             if !imports::allowed_interface(name) {
                 return Err(failure(format!("refused import `{name}`")));
             }
         }
-        let component = linker(engine)
+        let pre = linker(engine)
             .and_then(|linker| linker.instantiate_pre(&component))
             .map_err(|error| failure(format!("refused import: {error:#}")))?;
-        self.components.push(component);
+        if !cache_hit && let Some(cache) = &self.cache {
+            cache.store(engine, &info.content_hash, &component);
+        }
+        self.components.push(pre);
         self.info.push(info);
         Ok(())
     }

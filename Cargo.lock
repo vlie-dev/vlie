@@ -5150,6 +5150,7 @@ dependencies = [
  "scoped-tls-hkt",
  "semver",
  "sha2",
+ "tempfile",
  "thiserror",
  "tracing",
  "vlie-ext-abi",

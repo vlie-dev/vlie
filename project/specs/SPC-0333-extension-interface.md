@@ -12,7 +12,7 @@ states: [REQ-1428, REQ-1429, REQ-1430, REQ-1432]
 
 | Field                   | Value                                                                                        |
 | ----------------------- | -------------------------------------------------------------------------------------------- |
-| Implementation state    | **Implemented** WIT contract, component admission, restricted imports and per-call execution |
+| Implementation state    | **Implemented** WIT contract, component admission, compiled-pack disk cache, restricted imports and per-call execution |
 | Owning crates / modules | `wit/vlie-ext.wit`, `vlie-ext-abi`, `vlie-wasm`, `vlie-workspace::ExtensionHosts`            |
 
 ## Scope
@@ -157,6 +157,37 @@ refusal in `RefusedExtension` on failure. `apply_collected_extensions`
 installs the admitted hosts and returns the refusal report that the
 workspace's callers display.
 
+### Compiled-pack disk cache
+
+`WasmHost::with_cache_dir` caches compiled WebAssembly components on
+disk; `ExtensionHosts` points it at `<user_cache_dir>/wasm/` (which
+resolves to `$XDG_CACHE_HOME/vlie/wasm`, `%LOCALAPPDATA%\vlie\wasm` or
+`%USERPROFILE%\.cache\vlie\wasm` on Windows, and `$HOME/.cache/vlie/wasm`
+elsewhere).
+
+Each entry is stored at `<key-hex>.cwasm`, where `<key-hex>` is the
+lowercase SHA-256 of the cache domain tag, the pack's pinned SHA-256
+content hash, the `wasmtime` version string, and the SHA-256 of
+`Engine::precompile_compatibility_hash()` (target triple, Cranelift and
+ISA flags, tunables, enabled WebAssembly features, and module version).
+Changing any engine setting or upgrading `wasmtime` produces a distinct
+key and misses stale artifacts.
+
+Each cached file begins with an 80-byte envelope (`VLIECW01` magic,
+32-byte key digest, 32-byte payload SHA-256, and 8-byte little-endian
+payload length) followed by the serialized component bytes from
+`Component::serialize`. On load, the cache checks that the path is a
+regular file (never following symlinks), is at most 64 MiB, and matches
+the expected envelope and payload SHA-256 before calling
+`unsafe { Component::deserialize }`. Deserialized components still pass
+import checking and linker pre-instantiation before admission. A
+missing, unreadable, non-regular, truncated, tampered, or mismatched
+entry falls back to compiling from the verified binary component and
+rewrites the entry atomically by writing a temporary file in the same
+directory and renaming it into place. Refused components are never
+written to the cache, and cache write failures log a warning without
+failing pack admission.
+
 ## Failure paths
 
 `WasmHost::load` refuses incompatible versions, invalid binaries,
@@ -183,3 +214,6 @@ host after its store has been dropped.
 | Forbidden imports, tampered binaries, and the reviewed linker                    | `crates/vlie-wasm/src/tests.rs`                  |
 | Every semantic import checks cancellation and returns no answer when unavailable | `crates/vlie-wasm/src/imports.rs`                |
 | Failed packs produce warnings while other extensions continue                    | `crates/vlie-workspace/tests/wasm_extensions.rs` |
+| Second load of a cached pack deserializes without recompiling                    | `crates/vlie-wasm/src/tests.rs`                  |
+| Changing the engine configuration hash or `wasmtime` version misses the cache    | `crates/vlie-wasm/src/tests.rs`                  |
+| Truncated, tampered, or symlinked cache entries fall back and are replaced       | `crates/vlie-wasm/src/tests.rs`                  |
