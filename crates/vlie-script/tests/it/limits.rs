@@ -305,6 +305,39 @@ fn a_second_edit_during_the_run_ends_it() {
     assert_eq!(run_during_edits(2).result, Err(ScriptError::ChangedTwice));
 }
 
+/// A workspace that is gone when the run needs its next state gives the
+/// caller's own error, and nothing of the attempt before.
+#[test]
+fn a_run_without_a_second_snapshot_ends_with_the_callers_error() {
+    let mut db = workspace(&[("A.java", JAVA)]);
+    let analysis = Waiting::new(1);
+    let first = Snapshot {
+        db: db.db().clone(),
+        root: ROOT.into(),
+        analysis: Arc::clone(&analysis) as Arc<dyn Analysis>,
+        scripts: vlie_script::packaged_scripts(Vec::new),
+    };
+    let mut snapshots = vec![first];
+    let output = std::thread::scope(|scope| {
+        let run = scope.spawn(move || {
+            vlie_script::try_run(
+                invocation(
+                    &Script::text("inline", "workspace.diagnostics()"),
+                    Limits::default(),
+                ),
+                &AtomicBool::new(false),
+                &mut || snapshots.pop().ok_or("the workspace closed"),
+            )
+        });
+        while !analysis.entered.load(Ordering::Acquire) {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        edit_only_file(&mut db, "class Edited {}");
+        run.join().expect("the run ends")
+    });
+    assert_eq!(output.err(), Some("the workspace closed"));
+}
+
 /// Runs share neither a heap nor a budget (REQ-0666).
 #[test]
 fn concurrent_runs_answer_as_they_do_alone() {

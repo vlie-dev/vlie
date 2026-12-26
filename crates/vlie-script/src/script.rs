@@ -153,18 +153,40 @@ pub fn run(
     cancelled: &AtomicBool,
     snapshots: &mut dyn FnMut() -> Snapshot,
 ) -> RunOutput {
-    let mut once = || attempt(invocation, cancelled, snapshots(), false);
-    match once() {
-        Attempt::Done(output) => output,
-        // Only a run with no workspace ends for want of one.
-        Attempt::NeedsWorkspace | Attempt::Changed => match once() {
-            Attempt::Done(output) => output,
-            Attempt::NeedsWorkspace | Attempt::Changed => RunOutput {
-                log: String::new(),
-                result: Err(ScriptError::ChangedTwice),
-            },
-        },
+    let Ok(output) = try_run(invocation, cancelled, &mut || {
+        Ok::<_, std::convert::Infallible>(snapshots())
+    });
+    output
+}
+
+/// [`run`] on snapshots that may be missing, such as those of a workspace
+/// another owner can close. It asks for one, and for a second when a write
+/// cancels the run.
+///
+/// # Errors
+///
+/// Returns the error of `snapshots`. Nothing of a run that gets no second
+/// snapshot is kept.
+///
+/// # Panics
+///
+/// As [`run`] does.
+pub fn try_run<E>(
+    invocation: Invocation<'_>,
+    cancelled: &AtomicBool,
+    snapshots: &mut dyn FnMut() -> Result<Snapshot, E>,
+) -> Result<RunOutput, E> {
+    for _ in 0..2 {
+        match attempt(invocation, cancelled, snapshots()?, false) {
+            Attempt::Done(output) => return Ok(output),
+            // Only a run with no workspace ends for want of one.
+            Attempt::NeedsWorkspace | Attempt::Changed => {}
+        }
     }
+    Ok(RunOutput {
+        log: String::new(),
+        result: Err(ScriptError::ChangedTwice),
+    })
 }
 
 /// Runs a script that explores the API or embedded skills without a workspace

@@ -411,12 +411,26 @@ fn run_command(
             resync,
             capture,
             trust,
+            if_stale,
         }) => {
             let project_dir = if project_dir.as_os_str() == "." {
                 std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."))
             } else {
                 project_dir
             };
+
+            if if_stale {
+                return match project_cli::ensure_model_current(
+                    &project_dir,
+                    false,
+                    true,
+                    vlie::cli::OutputFormat::Text,
+                    None,
+                ) {
+                    Ok(_) => 0,
+                    Err(e) => project_cli::report_sync_failure(&e),
+                };
+            }
 
             if trust && let Err(e) = vlie_project::trust_workspace(&project_dir) {
                 return project_cli::report_failure(project_cli::format_error_chain(&e));

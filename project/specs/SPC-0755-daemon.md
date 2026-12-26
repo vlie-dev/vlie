@@ -70,8 +70,8 @@ and local per-user daemons use `TenantId::LOCAL`.
 hidden `bench query` and `mcp` go through the daemon. Help, `version`,
 `lsp --settings-schema`, `init`, `doctor`, `bench workspace`, and usage
 errors neither use nor start one. An unconfined `vlie_eval` call of
-`mcp` asks the daemon that runs it for unsaved editor buffers
-(`SPC-0750`).
+`mcp` reads the workspace the daemon holds for its root, an attached
+editor's unsaved buffers included (`SPC-0750`).
 
 A caller opts out of automatic forwarding in any of these ways, and the
 command then runs as `vlied --oneshot` and starts no daemon
@@ -551,11 +551,10 @@ commands requiring a separate process use worker processes. Matching
 `run` and `eval` calls first explore the script on the interactive lane.
 A script that needs a semantic workspace acquires a batch permit and
 loads its own workspace before evaluation. Scripts that need automatic
-external build synchronization use the worker process path. MCP sessions
-use workers with their protocol input and output relayed by the daemon.
-A launch mismatch also uses a worker with the client's engine,
-environment, directory and umask (`REQ-0768`). Resource limits and
-scheduling priority are the daemon's.
+external build synchronization use the worker process path. A launch
+mismatch also uses a worker with the client's engine, environment,
+directory and umask (`REQ-0768`). Resource limits and scheduling
+priority are the daemon's.
 
 A command-only session reuses valid Salsa inputs and memos until it is
 hibernated or evicted, an editor attaches, or the daemon ends. Editor
@@ -714,6 +713,49 @@ stands. Its end cancels its progress and the queries it left running,
 hands its parsed stubs to the stub cache, and returns free memory to the
 operating system. Other sessions go on.
 
+### MCP sessions
+
+The daemon serves an `mcp` session in its own process under the same
+launch rules (`crates/vlied/src/daemon/mcp.rs`). A session that asks for
+verbose or JSON logs, a confined one, and one whose root isn't a
+directory run in a worker. The worker asks the daemon for the unsaved
+editor buffers below the root and loads the workspace for each call.
+
+Each session has a thread that reads its input and one that evaluates
+its calls, so a script occupies none of the shared analysis workers. A
+call resolves its root's slot anew and reads one of these states:
+
+- **An attached editor's workspace.** The call takes a snapshot through
+  the endpoint as a finite check does, without the root's admission
+  lock, and retries while the editor changes the revision. An edit
+  during the run cancels it. The script then starts again on an
+  independent copy of the new revision, which later edits don't cancel.
+- **The retained command session**, when no editor serves the root. The
+  call takes the root's admission lock, brings the session up to date
+  with the disk as a check does, and holds it until the script ends, so
+  sessions and commands on one root take turns and share one warm
+  database (`REQ-0760`). The script reads the state the call began with,
+  and the next call sees what changed on disk meanwhile (`REQ-0766`).
+- **A state loaded apart**, when the editor's workspace can't serve the
+  call: it is still indexing, its indexing failed, its configuration or
+  trust decision differs, or it has other folders, whose files the
+  script would see too. The call loads the root under the admission
+  lock, applies the editor's unsaved buffers unless `disk` is set, and
+  keeps nothing of it.
+
+A call that needs the build tool runs the sync in a worker of its own,
+`sync --if-stale`, with the client's launch. Cancelling the call or
+losing the client interrupts that worker's process group, so the build
+tool and what it started end too.
+
+A cancelled wait for the admission lock leaves the queue. A cancelled
+load discards the root's session, and a cancelled script leaves it warm
+(`REQ-0788`). A panic discards the session it happened in, and the call
+answers with an error; the MCP session goes on. An interrupt or a
+stopping daemon ends the session's streams, which cancels its calls. The
+daemon logs at `debug` which state each script read, and whether a
+retained session was warm.
+
 ### Shared analysis scheduler
 
 `DaemonHost` owns one `vlie_common::scheduler::Scheduler` for the
@@ -726,7 +768,12 @@ tasks. The scheduler carries the caller's context onto shared workers.
 
 - Interactive work (completion, hover, definition and short script
   exploration) submits directly to the shared pool without a permit.
-- Batch work (finite checks and workspace-dependent scripts) acquires
+- A `vlie_eval` call belongs to the interactive lane and waits for no
+  permit. Its coordinator is its session's own thread, because a script
+  can run until its deadline. A diagnostics sweep it asks for takes the
+  additional batch permits that are free, as a check's driver pass does,
+  and otherwise runs on that thread.
+- Batch work (finite checks and scripts of `run` and `eval`) acquires
   one of `J` batch permits before dispatch. A check's coordinator counts
   toward the call's jobs limit. Parallel driver passes take available
   additional permits without waiting, up to that limit less the
@@ -825,23 +872,23 @@ Each accepted daemon connection registers a live request handle bound to
 its own synthetic Chrome trace track (`tid`) so concurrent requests
 never partially overlap on shared transport threads. Its outer
 `daemon_request` span carries `request_id`, `method`, `session_kind`
-(`check`, `lsp`, `worker`, or `control`), `workspace` (the canonical
-checked root for in-process checks, the resolved command path for
-workers, or the initialized roots for in-process LSP sessions), `client`
-(the client process ID), `status` (`ok`, `cancelled`, `failed`,
-`unstarted`, `closed`, or `in_progress`), and optional `worker_pid`,
-`exit_code`, or `signal`. A `check` command that completes with exit
-code `0` or `1` maps to `ok` (retaining `exit_code`); exit `2` or higher
-maps to `failed`; interruption or cancellation maps to `cancelled`.
-Child spans on the request's track cover `handshake` (buffered until
-`request_id` is known so it carries the identifier), `slot_wait` (for
-in-process workspace checks that serialize on a per-root slot; workers
-and LSP sessions have no workspace slot wait and emit `work` directly),
-`work`, and `write_reply`. Per-file analysis stage spans
-(`vlie_analysis::stage`) run on their worker OS threads and carry
-`request_id` via `vlie_lsp::logging::Scope` for both in-process checks
-and in-process LSP sessions, including sessions opened before recording
-began.
+(`check`, `lsp`, `mcp`, `worker`, or `control`), `workspace` (the
+canonical root for in-process checks and MCP sessions, the resolved
+command path for workers, or the initialized roots for in-process LSP
+sessions), `client` (the client process ID), `status` (`ok`,
+`cancelled`, `failed`, `unstarted`, `closed`, or `in_progress`), and
+optional `worker_pid`, `exit_code`, or `signal`. A `check` command that
+completes with exit code `0` or `1` maps to `ok` (retaining
+`exit_code`); exit `2` or higher maps to `failed`; interruption or
+cancellation maps to `cancelled`. Child spans on the request's track
+cover `handshake` (buffered until `request_id` is known so it carries
+the identifier), `slot_wait` (for in-process workspace checks that
+serialize on a per-root slot; workers, LSP sessions, and MCP sessions
+emit `work` directly), `work`, and `write_reply`. Per-file analysis
+stage spans (`vlie_analysis::stage`) run on their worker OS threads and
+carry `request_id` via `vlie_lsp::logging::Scope` for both in-process
+checks and in-process LSP sessions, including sessions opened before
+recording began.
 
 `vlie daemon trace --output <file> [--seconds N]` starts live Chrome
 trace JSON (`{"traceEvents":[...]}`) recording on the running daemon

@@ -55,6 +55,13 @@ pub fn adopt(context: Option<Context>) {
     CURRENT.set(context);
 }
 
+/// Does `work` for no caller, such as logging what concerns the process alone
+/// while the thread works for one.
+pub fn without<R>(work: impl FnOnce() -> R) -> R {
+    let _entered = enter(None);
+    work()
+}
+
 /// `work`, which runs in the calling thread's context and current tracing span
 /// on whichever thread runs it.
 pub fn carry<R>(work: impl FnOnce() -> R) -> impl FnOnce() -> R {
@@ -174,6 +181,13 @@ mod tests {
 
     fn here() -> Option<u32> {
         current()?.get::<u32>().map(|value| *value)
+    }
+
+    #[test]
+    fn work_for_no_caller_ends_back_in_the_callers_context() {
+        let _entered = Context::new(Arc::new(7_u32)).enter();
+        assert_eq!(without(here), None);
+        assert_eq!(here(), Some(7));
     }
 
     #[tokio::test]

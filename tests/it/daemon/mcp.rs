@@ -7,9 +7,13 @@ use std::io::{BufRead, BufReader, Write};
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::thread::JoinHandle;
+use std::time::Duration;
 
 use serde_json::{Value, json};
+use vlie_testsuite::McpClient;
 
+use super::parity::write_build;
+use super::process::{children, descendants, interrupt, interruptible};
 use super::{Home, eventually, is_running, project};
 
 fn start(mut command: Command, root: &Path) -> (Child, JoinHandle<()>) {
@@ -92,4 +96,267 @@ fn daemon_management_stops_open_mcp() {
     });
     eventually("MCP daemon stops", || !is_running(pid));
     reader.join().unwrap();
+}
+
+/// What `answer`'s script gave, as text.
+fn text(answer: &Value) -> &str {
+    assert_eq!(answer["isError"], false, "{answer}");
+    answer["content"][0]["text"].as_str().unwrap()
+}
+
+/// How many scripts the daemon ran on a session in `state`.
+fn runs_on(home: &Home, state: &str) -> usize {
+    home.log()
+        .matches(&format!("a script read a {state} session"))
+        .count()
+}
+
+/// REQ-6222, REQ-0760: an agent's session reads the workspace the daemon
+/// already holds, whether another agent or a command loaded it, and no
+/// session has a process of its own.
+#[test]
+fn a_later_session_answers_from_the_warm_workspace() {
+    let (home, root) = (Home::new(), project());
+    let files = json!({"script":"workspace.files().total"});
+    for (warm, cold) in [(0, 1), (1, 1)] {
+        let mut agent = McpClient::start(home.vlie(), root.path());
+        assert_eq!(text(&agent.eval(&files)), "2\n");
+        assert_eq!(runs_on(&home, "cold"), cold, "{}", home.log());
+        assert_eq!(runs_on(&home, "warm"), warm, "{}", home.log());
+        assert_eq!(children(home.only_daemon()), Vec::<u32>::new());
+        agent.finish();
+    }
+    let checked = home.vlie().arg("check").arg(root.path()).output().unwrap();
+    let report = String::from_utf8_lossy(&checked.stderr);
+    assert!(report.contains("Warm run"), "{report}");
+
+    let (home, root) = (Home::new(), project());
+    super::assert_checked(&super::check(home.vlie(), root.path()));
+    let mut agent = McpClient::start(home.vlie(), root.path());
+    assert_eq!(text(&agent.eval(&files)), "2\n");
+    assert_eq!(runs_on(&home, "warm"), 1, "{}", home.log());
+    agent.finish();
+    home.only_daemon();
+}
+
+/// REQ-0722: one query gives one answer in the server's own process and
+/// through the daemon, on a session just loaded and on a warm one.
+#[test]
+fn a_query_answers_the_same_in_process_and_through_the_daemon() {
+    let (home, root) = (Home::new(), project());
+    let write = |path: &str, text: &str| {
+        let path = root.path().join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    };
+    write(
+        "p/Shape.java",
+        "package p;\npublic class Shape {\n    public int side;\n    int bad = \"\";\n    \
+         public int area(int by) { return side * by; }\n}\n",
+    );
+    write(
+        "q/use.kt",
+        "package q\nimport p.Shape\nfun measure(shape: Shape): Int {\n    val by = shape.side\n    \
+         by = 2\n    return shape.area(by)\n}\n",
+    );
+    write(
+        ".vlie/extensions/count-files/vlie-extension.toml",
+        "[extension]\nid = \"count-files\"\nversion = \"1.0.0\"\napi = \">=2.0, <3.0\"\n\
+         kinds = [\"script\"]\n\n[script]\nentry = \"main.star\"\nname = \"count-files\"\n\
+         description = \"Counts files.\"\n\n[script.args.glob]\ntype = \"string\"\n\
+         default = \"**\"\ndescription = \"Which files.\"\n",
+    );
+    write(
+        ".vlie/extensions/count-files/main.star",
+        "def main(args):\n    return workspace.files(args.glob).total\n",
+    );
+    trust(&home, root.path());
+    let queries = [
+        json!({"name":"count-files","args":{"glob":"**/*.kt"}}),
+        json!({"script":"{'found': workspace.diagnostics().items}"}),
+        json!({"script":"[r for r in workspace.find('p.Shape#area').items[0].refs().items]"}),
+        json!({"script":"[d.target for f in workspace.files().items for d in f.declarations()]"}),
+        json!({"script":"print('seen')\nworkspace.find('nothing.Here').total"}),
+        json!({"script":"workspace.files().total", "disk":true}),
+        json!({"script":"workspace.missing"}),
+        json!({"script":"40 + 2"}),
+    ];
+    let mut alone = home.vlie();
+    alone.arg("--no-daemon");
+    let mut alone = McpClient::start(alone, root.path());
+    let mut agent = McpClient::start(home.vlie(), root.path());
+    let expected: Vec<Value> = queries.iter().map(|query| alone.eval(query)).collect();
+    for round in ["cold", "warm"] {
+        for (query, expected) in queries.iter().zip(&expected) {
+            assert_eq!(&agent.eval(query), expected, "{round}: {query}");
+        }
+    }
+    let found = &expected[1];
+    let found = found["structuredContent"]["diagnostics"]
+        .as_array()
+        .unwrap();
+    for file in ["B.java", "p/Shape.java", "q/use.kt"] {
+        assert!(found.iter().any(|d| d["file"] == file), "{file}: {found:?}");
+    }
+    alone.finish();
+    agent.finish();
+    assert_eq!(runs_on(&home, "cold"), 1, "{}", home.log());
+    assert!(runs_on(&home, "warm") > queries.len(), "{}", home.log());
+}
+
+/// REQ-0766: each call of an open session sees what changed on disk since
+/// the one before, the settings included.
+#[test]
+fn a_call_sees_what_changed_on_disk() {
+    let (home, root) = (Home::new(), project());
+    let mut agent = McpClient::start(home.vlie(), root.path());
+    let types = json!({"script":
+        "[d.target for f in workspace.files().items for d in f.declarations()]"});
+    assert_eq!(text(&agent.eval(&types)), "[\"A.java::A\",\"B.java::B\"]\n");
+    std::fs::write(root.path().join("A.java"), "class Renamed {}\n").unwrap();
+    std::fs::write(root.path().join("C.java"), "class C {}\n").unwrap();
+    std::fs::remove_file(root.path().join("B.java")).unwrap();
+    assert_eq!(text(&agent.eval(&types)), "[\"Renamed\",\"C.java::C\"]\n");
+    assert_eq!(runs_on(&home, "warm"), 1, "{}", home.log());
+
+    std::fs::write(
+        root.path().join(".vlie.toml"),
+        "[starlark]\nscript_ticks = 5\n",
+    )
+    .unwrap();
+    let refused = agent.eval(&types);
+    assert_eq!(refused["isError"], true, "{refused}");
+    let reason = refused["content"][0]["text"].as_str().unwrap();
+    assert!(reason.contains("more than 5 ticks"), "{refused}");
+    agent.finish();
+}
+
+/// A script that runs far longer than any test, in a workspace that lets it.
+fn endless(root: &Path) -> Value {
+    std::fs::write(
+        root.join(".vlie.toml"),
+        "[starlark]\nscript_ticks = 1000000000\nscript_deadline_seconds = 600\n",
+    )
+    .unwrap();
+    json!({"name":"vlie_eval","arguments":{"script":"def run():
+    print(workspace.files().total)
+    for _ in range(1000000000):
+        workspace.diagnostics()
+run()"}})
+}
+
+/// REQ-0788: a cancelled script ends and leaves the session warm for the
+/// next call.
+#[test]
+fn a_cancelled_script_leaves_the_session_warm() {
+    let (home, root) = (Home::new(), project());
+    let script = endless(root.path());
+    let mut agent = McpClient::start(home.vlie(), root.path());
+    let files = json!({"script":"workspace.files().total"});
+    assert_eq!(text(&agent.eval(&files)), "2\n");
+    agent.send(Some(50), "tools/call", script);
+    std::thread::sleep(Duration::from_millis(500));
+    agent.send(None, "notifications/cancelled", json!({"requestId":50}));
+    assert_eq!(text(&agent.eval(&files)), "2\n");
+    assert_eq!(runs_on(&home, "cold"), 1, "{}", home.log());
+    agent.finish();
+}
+
+/// REQ-8265: an interrupt or a lost client ends a session whose script runs,
+/// and the workspace then answers another.
+#[test]
+fn a_session_that_ends_early_ends_its_script() {
+    let (home, root) = (Home::new(), project());
+    let script = endless(root.path());
+    let request = json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{
+        "name":script["name"],"arguments":script["arguments"],
+        "_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28",
+        "io.modelcontextprotocol/clientCapabilities":{}}}});
+    for lost in [false, true] {
+        let mut client = interruptible(&mut home.vlie())
+            .args(["mcp", "--root"])
+            .arg(root.path())
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        writeln!(client.stdin.as_mut().unwrap(), "{request}").unwrap();
+        std::thread::sleep(Duration::from_millis(500));
+        if lost {
+            client.kill().unwrap();
+        } else {
+            interrupt(client.id());
+        }
+        eventually("the client ends", || client.try_wait().unwrap().is_some());
+        // Calls on one root take turns, so this waits for the script's end.
+        let mut agent = McpClient::start(home.vlie(), root.path());
+        let answer = agent.eval(&json!({"script":"workspace.files().total"}));
+        assert_eq!(text(&answer), "2\n");
+        agent.finish();
+    }
+    home.only_daemon();
+}
+
+/// Trusts `root` in the configuration of `home`.
+fn trust(home: &Home, root: &Path) {
+    let trusted = home
+        .vlie()
+        .args(["--no-daemon", "trust", "--grant"])
+        .arg(root)
+        .output()
+        .unwrap();
+    assert!(trusted.status.success(), "{trusted:?}");
+}
+
+/// REQ-0678: a call brings the project model up to date first.
+#[test]
+fn a_call_syncs_a_changed_build_first() {
+    let (home, root) = (Home::new(), project());
+    write_build(
+        root.path(),
+        "mkdir -p .vlie && cp model.json .vlie/sync-output.json",
+        "if not exist .vlie mkdir .vlie\ncopy model.json .vlie\\sync-output.json >nul",
+    );
+    std::fs::create_dir(root.path().join("src")).unwrap();
+    std::fs::write(root.path().join("src/Built.java"), "class Built {}\n").unwrap();
+    trust(&home, root.path());
+    let mut agent = McpClient::start(home.vlie(), root.path());
+    let types = json!({"script":
+        "[d.target for f in workspace.files().items for d in f.declarations()]"});
+    // A one-letter name also names a library's class, so its file goes first.
+    assert_eq!(
+        text(&agent.eval(&types)),
+        "[\"A.java::A\",\"B.java::B\",\"Built\"]\n"
+    );
+    assert!(root.path().join(".vlie/project.json").is_file());
+    assert_eq!(children(home.only_daemon()), Vec::<u32>::new());
+    agent.finish();
+}
+
+/// REQ-0788: cancelling a call ends the build tool it waits for and whatever
+/// that started.
+#[test]
+fn a_cancelled_call_ends_its_build() {
+    let (home, root) = (Home::new(), project());
+    write_build(
+        root.path(),
+        "touch started\nsleep 600",
+        "echo started > started\nping -n 600 127.0.0.1 >nul",
+    );
+    trust(&home, root.path());
+    let mut agent = McpClient::start(home.vlie(), root.path());
+    let call = json!({"name":"vlie_eval","arguments":{"script":"workspace.files().total"}});
+    agent.send(Some(50), "tools/call", call);
+    eventually("the build tool runs", || {
+        root.path().join("started").exists() && descendants(home.only_daemon()).len() >= 3
+    });
+    let running = descendants(home.only_daemon());
+    agent.send(None, "notifications/cancelled", json!({"requestId":50}));
+    eventually("the build tool ends", || {
+        !running.iter().any(|&process| is_running(process))
+    });
+    let files = json!({"script":"workspace.files().total", "no_sync":true});
+    assert_eq!(text(&agent.eval(&files)), "2\n");
+    agent.finish();
 }

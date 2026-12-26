@@ -32,7 +32,7 @@ restarts.
 - revised: 2026-12-24
 - verification: behavioural
 - tests: [crates/vlie-script/tests/it/limits.rs,
-  crates/vlied/tests/it/script.rs]
+  crates/vlied/tests/it/script.rs, tests/it/daemon_e2e.rs]
 
 Every read performed during a script run MUST answer from the single
 consistent analysis snapshot captured when the run started, even if
@@ -242,7 +242,7 @@ introduced by the edit.
   crates/vlie-script/tests/it/cancellation.rs,
   crates/vlied/tests/it/script.rs, crates/vlie-analysis/src/driver.rs,
   crates/vlie-salsa/src/cancellation.rs, tests/it/script_surfaces.rs,
-  tests/it/daemon/ends.rs]
+  tests/it/daemon/ends.rs, tests/it/daemon/mcp.rs]
 
 A canceled script run MUST terminate, release the analysis state it
 holds, and leave the script engine ready to execute subsequent scripts,

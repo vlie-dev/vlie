@@ -12,6 +12,7 @@ use std::thread;
 
 use parking_lot::Mutex;
 use serde_json::{Value, json};
+use vlie_common::context;
 
 use crate::notify::{Listener, Watch};
 use crate::protocol::{Action, PRINT_LEVEL, Protocol, RpcError, is_id, success};
@@ -32,7 +33,8 @@ const INVALID_PARAMS: RpcError = RpcError::new(-32602, "Invalid params");
 /// The calling thread reads frames; a worker evaluates calls in arrival order
 /// while the reader handles incoming cancellation. EOF cancels outstanding
 /// work and waits for the worker to stop. The embedding application supplies
-/// the workspace and server version.
+/// the workspace and server version. The host works in the caller's
+/// [`vlie_common::context`].
 ///
 /// # Errors
 ///
@@ -63,16 +65,20 @@ pub fn serve(
         let worker = thread::Builder::new()
             .name("vlie-mcp-eval".into())
             .stack_size(vlie_common::depth::stack_size())
-            .spawn_scoped(scope, move || {
-                while let Ok(job) = receiver.recv() {
-                    evaluate(&job, host, worker_state);
-                }
-            })?;
+            .spawn_scoped(
+                scope,
+                context::carry(move || {
+                    while let Ok(job) = receiver.recv() {
+                        evaluate(&job, host, worker_state);
+                    }
+                }),
+            )?;
         let watcher = thread::Builder::new()
             .name("vlie-mcp-watch".into())
-            .spawn_scoped(scope, || {
-                watch.run(host, root, |change| state.lock().announce(change));
-            });
+            .spawn_scoped(
+                scope,
+                context::carry(|| watch.run(host, root, |change| state.lock().announce(change))),
+            );
         let mut session = Session {
             state: &state,
             watch: &watch,

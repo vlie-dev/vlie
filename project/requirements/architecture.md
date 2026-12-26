@@ -359,7 +359,8 @@ duplicate import resolution or cyclic optional features.
   crates/vlie-project/src/sync/model_file.rs,
   crates/vlie-vfs/tests/confined_reader.rs, crates/vlie-lsp/src/uri.rs,
   crates/vlied/src/daemon/path_stream.rs,
-  crates/vlied/src/output/path_translation.rs]
+  crates/vlied/src/output/path_translation.rs, tests/it/daemon/mcp.rs,
+  tests/it/daemon_e2e.rs]
 
 Vlie MUST ship a thin client executable (`vlie`) and a multiplexed
 per-user daemon executable (`vlied`) as a matching sibling pair. The

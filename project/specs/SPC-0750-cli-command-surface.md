@@ -766,6 +766,12 @@ is incomplete, `check` even under `--quiet` (`REQ-8661`). The sync's
 warning lines go to stderr through that progress writer, and its
 structured events through `tracing` at `warn` level.
 
+The hidden `--if-stale` is for the daemon (`SPC-0755`) and conflicts
+with every other option of the command but `--project-dir`. It does what
+`vlie check` does before it answers (`REQ-0678`): it syncs a build that
+changed or has no model with the capture choice of the last sync, prints
+only warnings and errors, and exits `0` when the caller can go on.
+
 ### `vlie init [OPTIONS]`
 
 `vlie init` writes `.vlie.toml` in the current directory (`REQ-8862`,
@@ -897,14 +903,15 @@ sync lock.
 `vlie mcp` serves newline-delimited UTF-8 JSON-RPC 2.0 over stdin and
 stdout. It takes the workspace from `--root` or the current directory
 and resolves it to an existing directory before opening the session. MCP
-client roots have no role in workspace selection. The matching daemon
-relays the session to a worker unless the caller opts out of forwarding.
-The engine reserves stdout for protocol frames. Clean input EOF cancels
-outstanding evaluations and exits `0` after the evaluator stops. Launch
-and transport errors go to stderr and exit `2`. On Unix the engine
-ignores `SIGPIPE` while serving so a closed stdout pipe follows the
-transport-error path. The forwarding client reports the same transport
-failure and exits `2`.
+client roots have no role in workspace selection. The client relays the
+session to the matching daemon, which serves it on the workspace it
+holds for the root (`SPC-0755`), unless the caller opts out of
+forwarding. The engine reserves stdout for protocol frames. Clean input
+EOF cancels outstanding evaluations and exits `0` after the evaluator
+stops. Launch and transport errors go to stderr and exit `2`. On Unix
+the engine ignores `SIGPIPE` while serving so a closed stdout pipe
+follows the transport-error path. The forwarding client reports the same
+transport failure and exits `2`.
 
 `vlie-mcp::serve` accepts a byte reader, writer, and `EvalHost`. It
 accepts `2026-07-28` requests with per-request protocol version and
@@ -932,18 +939,19 @@ discovery. It evaluates inline text and packaged scripts (`REQ-0779`):
 | `max_steps`        | integer | The run's tick budget, in place of `[starlark].script_ticks` and up to that key's maximum.   |
 
 Calls use the selected workspace and their own arguments, with fresh
-evaluation state. Before a call loads the workspace, a server running in
-the daemon (`SPC-0755`) asks it for the unsaved editor buffers below the
-root and analyzes them in place of the saved files, a file never saved
-included. A server started without the daemon (`REQ-0762`) has no daemon
-to ask and reads the saved files. With `disk`, the call reads the saved
-files. Either way the result names the text of each diverging file
-(`SPC-0760`, `REQ-0767`), and `max_output_bytes` never cuts that record.
-A daemon that can't answer makes the call a tool error. The first text
-block of a result is the bytes `vlie run` writes to stdout for the same
-script, arguments, and workspace (`REQ-0782`). Each diagnostic the
-result holds follows as a block of its own, the line the `text` format
-prints for it.
+evaluation state. In the daemon (`SPC-0755`) a call reads the unsaved
+editor buffers below the root in place of the saved files, a file never
+saved included. A server started without the daemon (`REQ-0762`) has no
+editor and reads the saved files, loading the workspace for each call.
+The same call gives the same result in both on the same files
+(`REQ-0722`). With `disk`, the call reads the saved files. Either way
+the result names the text of each diverging file (`SPC-0760`,
+`REQ-0767`), and `max_output_bytes` never cuts that record. A worker
+whose daemon can't give it the buffers makes the call a tool error. The
+first text block of a result is the bytes `vlie run` writes to stdout
+for the same script, arguments, and workspace (`REQ-0782`). Each
+diagnostic the result holds follows as a block of its own, the line the
+`text` format prints for it.
 
 `resources/list` yields `vlie://api`, plain text that holds what `api()`
 returns and how to explore further from a script (`REQ-6231`), and

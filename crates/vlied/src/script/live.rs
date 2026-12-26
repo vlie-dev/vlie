@@ -13,7 +13,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::JoinHandle;
 
 use parking_lot::Mutex;
-use vlie_salsa::VlieDatabase;
+use vlie_salsa::{DiagnosticsConfig, VlieDatabase};
 use vlie_vfs::{
     ChangePipeline, FileDurability, NativeWatcher, SourceRootId, SourceRootRegistry, Vfs,
 };
@@ -22,9 +22,11 @@ use crate::watch::start_watcher;
 
 /// One state of the workspace: the database and the files behind it.
 #[derive(Clone)]
-pub(super) struct Revision {
-    pub(super) db: VlieDatabase,
-    pub(super) vfs: Arc<Vfs>,
+pub(crate) struct Revision {
+    pub(crate) db: VlieDatabase,
+    pub(crate) vfs: Arc<Vfs>,
+    /// The diagnostics configuration of `db`.
+    pub(crate) config: DiagnosticsConfig,
 }
 
 /// A workspace whose source files are followed until this is dropped.
@@ -54,20 +56,18 @@ impl Drop for Follower {
 }
 
 impl LiveWorkspace {
-    /// Follows the files below `source_roots` from `db` and `vfs` on. When
-    /// they can't be watched, each run answers from the state as loaded, and
+    /// Follows the files below `source_roots` from `loaded` on. When they
+    /// can't be watched, each run answers from the state as loaded, and
     /// `on_warning` hears why.
     pub(super) fn new(
-        db: VlieDatabase,
-        vfs: Vfs,
+        loaded: Revision,
         project_root: &Path,
         source_roots: &[PathBuf],
         on_warning: &mut dyn FnMut(&str),
     ) -> LiveWorkspace {
-        let current = Arc::new(Mutex::new(Revision {
-            db,
-            vfs: Arc::new(vfs.clone()),
-        }));
+        // The follower changes a file table of its own.
+        let vfs = Vfs::clone(&loaded.vfs);
+        let current = Arc::new(Mutex::new(loaded));
         // A workspace without a source file has nothing to follow.
         let follower = (!source_roots.is_empty())
             .then(|| follow(&current, vfs, project_root, source_roots))

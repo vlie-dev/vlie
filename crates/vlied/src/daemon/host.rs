@@ -78,6 +78,15 @@ pub(super) fn needs_worker_for_sync(root: &Path) -> bool {
     ) || (matches!(model.model, Ok(None)) && vlie_project::detect_project(root).is_some())
 }
 
+/// Whether an automatic sync of `root` has to run the build tool: the model
+/// isn't current, and no sibling worktree left one for the same build files.
+pub(super) fn needs_build(root: &Path) -> bool {
+    let options = vlie_project::sync::SyncOptions::new(root.to_path_buf());
+    needs_worker_for_sync(root)
+        // A template that can't be read is as good as none.
+        && !vlie_project::sync::try_reuse_template(root, &options).unwrap_or(false)
+}
+
 /// The one writer that `editor` and the editors of `slots` have, or `None`
 /// when none of them has one yet. Fails when they have more than one.
 fn writer_of(
@@ -887,11 +896,13 @@ impl WorkspaceSlot {
         }
     }
 
-    fn editor(&self) -> Option<LspRoots> {
+    /// The editor that serves this root, if one does.
+    pub(super) fn editor(&self) -> Option<LspRoots> {
         self.editors.lock().iter().find_map(Weak::upgrade)
     }
 
-    #[cfg(test)]
+    /// Does `work` on the session once no other call holds it, or gives
+    /// `None` when `cancellation` comes first. A panic of `work` is caught.
     pub(super) fn run<T>(
         &self,
         cancellation: &vlied::CallCancellation,
@@ -937,6 +948,7 @@ impl WorkspaceSlot {
         answer.map(Some)
     }
 
+    /// [`run`](Self::run) for a check, whose work is a phase of `trace`.
     pub(super) fn run_traced(
         &self,
         cancellation: &vlied::CallCancellation,
@@ -944,58 +956,23 @@ impl WorkspaceSlot {
         is_check: bool,
         work: impl FnOnce(&mut WorkspaceSession) -> Outcome,
     ) -> std::thread::Result<Option<Outcome>> {
-        let mut workspace = loop {
-            if cancellation.is_cancelled() {
-                return Ok(None);
+        let answer = self.run(cancellation, |workspace| {
+            if let Some(trace) = trace {
+                trace.begin_phase("work", Some("check"), None);
             }
-            if let Some(workspace) = self
-                .session
-                .try_lock_for(std::time::Duration::from_millis(10))
-            {
-                break workspace;
-            }
-        };
-        // Any panicked session is replaced before its lock is released, so
-        // no caller can observe the partially modified captured state.
-        if let Some(trace) = trace {
-            trace.begin_phase("work", Some("check"), None);
-        }
-        let editor = self.editor();
-        let was_attached = editor.is_some();
-        workspace.set_editor(editor);
-        let answer = vlie_common::isolation::catch(AssertUnwindSafe(|| work(&mut workspace)));
-        workspace.set_editor(None);
+            work(workspace)
+        });
         let work_status = match &answer {
-            Ok(outcome) => outcome_status(outcome, cancellation.is_cancelled(), is_check),
-            Err(_) => {
-                if cancellation.is_cancelled() {
-                    "cancelled"
-                } else {
-                    "failed"
-                }
-            }
+            // The call was cancelled before its work began.
+            Ok(None) => return answer,
+            Ok(Some(outcome)) => outcome_status(outcome, cancellation.is_cancelled(), is_check),
+            Err(_) if cancellation.is_cancelled() => "cancelled",
+            Err(_) => "failed",
         };
-        if answer.is_err() || (!was_attached && self.editor().is_some()) {
-            *workspace = self.fresh_session();
-        }
         if let Some(trace) = trace {
             trace.end_phase(work_status);
         }
-        let mut metrics = self.metrics.lock();
-        metrics.loaded = workspace.is_loaded();
-        metrics.hibernated = workspace.is_hibernated();
-        metrics.files = workspace.is_loaded().then(|| workspace.file_count());
-        metrics.delta_files = workspace
-            .is_loaded()
-            .then(|| workspace.delta_files())
-            .flatten();
-        if !workspace.is_loaded() {
-            metrics.memory_bytes = None;
-        }
-        metrics.swept = false;
-        metrics.unmeasured = workspace.is_loaded();
-        metrics.last_used = Instant::now();
-        answer.map(Some)
+        answer
     }
 
     /// Do `work` on the session unless a call holds it.

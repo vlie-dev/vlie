@@ -721,6 +721,14 @@ file contents its diagnostics read. When the files can't be watched, a
 warning says so, and each run answers from the state as loaded. A build
 file isn't followed: the next command sees its edit.
 
+A `vlie_eval` run in the daemon follows no files itself. It reads the
+analysis the daemon retains for the root, brought up to date before the
+run, or the workspace of an attached editor, whose edits restart it
+(`SPC-0755`). Both share `vlied::script::run_on` with `ScriptWorkspace`,
+so a script gives one answer on the same files (`REQ-0782`). A caller
+whose next snapshot can be missing uses `vlie_script::try_run`, which
+returns the caller's error.
+
 #### Discovery and trust of scripts
 
 `vlie_workspace::collect_scripts` reads the bundled scripts

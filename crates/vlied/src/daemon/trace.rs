@@ -405,7 +405,7 @@ impl RequestTrace {
         }
     }
 
-    /// Records the session kind (`check`, `lsp`, `worker`, `control`).
+    /// Records the session kind (`check`, `lsp`, `mcp`, `worker`, `control`).
     pub(crate) fn set_session_kind(&self, kind: &'static str) {
         self.0.state.lock().session_kind = Some(kind);
     }

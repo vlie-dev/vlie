@@ -7,7 +7,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use vlie_lsp::session::{CommandSnapshot, SessionEndpoint, SessionError};
+use vlie_lsp::session::{CommandSnapshot, Isolation, SessionEndpoint, SessionError};
 use vlie_salsa::{Db as _, VlieDatabase};
 use vlie_vfs::Vfs;
 
@@ -53,7 +53,7 @@ impl WorkspaceSession {
                 };
                 state.apply_command_refresh(refresh)?;
                 let report = state.validate_command_config(&root, &config)?;
-                let snapshot = state.command_snapshot(source, floor)?;
+                let snapshot = state.command_snapshot(source, floor, Isolation::Shared)?;
                 Ok((snapshot, config, report))
             },
         )??;
@@ -223,7 +223,7 @@ impl WorkspaceSession {
                 state.apply_command_refresh(refresh)?;
                 let report = state.validate_command_config(&request_root, &config)?;
                 crate::record_extension_report(report, &mut Vec::new(), &mut |_| {});
-                Ok(state.command_snapshot(source, None)?)
+                Ok(state.command_snapshot(source, None, Isolation::Shared)?)
             })??;
         snapshot.db.set_call(Some(stop.clone()));
         let count = stop.scoped(|| {

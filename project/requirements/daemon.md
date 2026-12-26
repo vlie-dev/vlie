@@ -51,7 +51,7 @@ down the daemon cleanly without manually locating and killing processes.
   crates/vlied/src/daemon/host.rs,
   crates/vlie-salsa/src/cancellation.rs,
   crates/vlie-analysis/src/driver/longest_first.rs,
-  crates/vlie-stubs/src/queries.rs]
+  crates/vlie-stubs/src/queries.rs, tests/it/daemon/mcp.rs]
 
 Vlie MUST offer a multiplexed daemon (`vlied`) that keeps workspace
 analysis warm in memory across CLI, MCP, and script calls.
@@ -167,7 +167,8 @@ requests.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tests/it/daemon.rs, crates/vlied/src/workspace_session.rs]
+- tests: [tests/it/daemon.rs, crates/vlied/src/workspace_session.rs,
+  tests/it/daemon/mcp.rs]
 
 A daemon's answer about a file no editor holds unsaved MUST reflect
 every change to it written to disk before the call was sent, including

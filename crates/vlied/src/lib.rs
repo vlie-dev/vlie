@@ -43,7 +43,8 @@ pub mod script;
 mod workspace_session;
 pub use scope::{CheckScope, STDIN_NAME, Surroundings, TextInput, read_source};
 pub use workspace_session::{
-    CallCancellation, QueryError, QueryResult, SharingContext, WorkspaceSession,
+    CallCancellation, EditorRun, QueryError, QueryResult, SessionRun, SharingContext,
+    WorkspaceSession, run_script_with_editor,
 };
 mod watch;
 
