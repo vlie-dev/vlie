@@ -46,7 +46,10 @@ Preview or apply any registered range refactoring from the CLI with
 `vlie refactor <kind> <path>:<line>:<col>[-<line>:<col>]` (add `--apply`
 to write changes, `--option key=value` for provider options such as
 `name=<ident>`, or `--list <range>` to list offered refactorings as
-commands). Configure the defaults in `.vlie.toml`.
+commands). Like `vlie rename`, `--apply` needs a trusted Git workspace
+without uncommitted changes in the touched files, unless you add
+`--allow-dirty`, and never overwrites unsaved editor buffers. Configure
+the defaults in `.vlie.toml`.
 
 ```toml
 [refactor.extract_local_variable]

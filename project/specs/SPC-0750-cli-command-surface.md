@@ -1076,19 +1076,23 @@ position selects an empty cursor range.
   commands on stderr and exits `3` (`REQ-0729`).
 - **Preview and apply:** Without `--apply`, the command validates the
   computed transaction, prints a unified diff (including file moves) to
-  stdout, and leaves files on disk unchanged. With `--apply`, it checks
-  that the operand and touched paths are not symbolic links, runs
-  `RefactoringTransaction::validate` and
-  `vlie_service::transaction::admit`, reads and re-encodes files through
-  `Vfs::read_for_edit` / `EditableSource::encode` (preserving BOMs and
-  source encodings), verifies disk content hashes and workspace bounds,
-  writes replacements atomically with `create_new` temporary files and
-  `sync_all`, and rolls back completed operations if a later step fails.
+  stdout, and leaves files on disk unchanged. With `--apply`, it refuses
+  a symbolic-link operand, runs `RefactoringTransaction::validate` and
+  `vlie_service::transaction::admit`, and writes through
+  `vlied::transaction::write_batch`, the writer of `vlie rename --apply`
+  (`SPC-0350`). The writer keeps each file's source encoding and BOM,
+  refuses stale content, symbolic links, occupied targets and unsaved
+  editor buffers, and applies every edit, create, delete and move or
+  none.
+- **`--allow-dirty`:** Requires `--apply`. Without it, the write is
+  refused when a touched file has uncommitted changes, when the
+  workspace is not trusted, or when it is outside version control
+  (`REQ-0656`). It does not permit writing over unsaved editor changes.
 - **`--list <RANGE>`:** Lists every refactoring offered for `<RANGE>` on
   stdout, each as a complete shell-quoted command preserving `--config`,
   `--root`, and `--no-sync`. Cannot be combined with `--apply`,
-  `--option`, or a `<KIND>` operand. Exit `3` guidance uses the same
-  command formatter.
+  `--allow-dirty`, `--option`, or a `<KIND>` operand. Exit `3` guidance
+  uses the same command formatter.
 - **`--option <KEY=VALUE>`:** Repeatable option passed to the owning
   refactoring provider for validation and execution (for example,
   `--option name=total` or `--option declare_final=false` for

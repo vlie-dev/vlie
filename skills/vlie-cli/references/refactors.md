@@ -43,3 +43,8 @@ Preview and review the diff before applying. Use the provider identifier
 when a broad kind matches several actions, and consult
 `vlie refactor --help` for options. A missing or ambiguous action exits
 `3` and lists the available commands.
+
+As with rename, `--apply` refuses dirty files, an untrusted workspace
+and a folder without Git unless `--allow-dirty` is also supplied. Review
+existing edits before permitting dirty writes. Unsaved editor buffers
+are refused even with `--allow-dirty`.

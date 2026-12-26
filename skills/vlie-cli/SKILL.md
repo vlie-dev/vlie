@@ -129,7 +129,8 @@ vlie fmt --organize-imports "<changed file>"
 Use `vlie rename` for cross-language semantic renames and
 `vlie refactor` for range refactorings, such as extracting a local
 variable. Both preview first; inspect the diff before repeating with
-`--apply` on the user's request. Transforms run through `vlie run` also
+`--apply` on the user's request. Both refuse to write uncommitted files
+unless `--allow-dirty` is given. Transforms run through `vlie run` also
 preview before applying. See [Refactors](references/refactors.md).
 
 ```sh

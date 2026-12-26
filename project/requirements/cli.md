@@ -1065,7 +1065,8 @@ JSON object per diagnostic carrying `partial_ast`, `enclosing_scope`,
   crates/vlied/tests/it/script.rs,
   crates/vlie-workspace/src/write/tests.rs,
   crates/vlie-workspace/tests/write.rs, tests/it/daemon/mcp.rs,
-  crates/vlied/src/workspace_session/script/tests/gate.rs]
+  crates/vlied/src/workspace_session/script/tests/gate.rs,
+  crates/vlied/src/refactor.rs, tests/it/unsaved_buffers.rs]
 
 Vlie MUST provide both direct fast CLI subcommands (including atomic
 batch fix, refactor, and rename) and a single-tool Starlark MCP server

@@ -1037,6 +1037,7 @@ fn run_command(
         Some(Commands::Refactor {
             list,
             apply,
+            allow_dirty,
             options,
             root,
             no_sync,
@@ -1068,6 +1069,7 @@ fn run_command(
                 kind,
                 range,
                 apply,
+                allow_dirty,
                 options: &options,
                 root: root.as_deref(),
                 config_path: config.as_deref(),
@@ -1086,6 +1088,9 @@ fn run_command(
                         return code;
                     }
                     outcome.exit_code
+                }
+                Err(vlied::refactor::RefactorError::Write(err)) => {
+                    project_cli::report_failure(project_cli::format_error_chain(&err))
                 }
                 Err(err) => project_cli::report_failure(err),
             }
