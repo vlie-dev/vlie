@@ -420,7 +420,8 @@ both changes. To format a buffer from an editor or hook, pipe it through
 that path apply, and the file need not exist. `static_imports = "first"`
 (Java) and `alias_imports = "last"` (Kotlin) change where organize
 imports, add-import, completion imports, Fix all, and file moves put
-static and aliased imports.
+static and aliased imports. Kotlin scripts (`.kts`) support the import
+quick fix, organize imports, and Fix all using the Kotlin layout.
 
 ```toml
 [format]

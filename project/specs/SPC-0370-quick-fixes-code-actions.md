@@ -299,15 +299,15 @@ completion auto-import, `AddImport`, `RemoveImport`, `OrganizeImports`,
   imports to a trailing section after the others, separated by a blank
   line. The caller passes the layout of the file being edited
   (`FormatOptions::imports`, from `[format.java]` or `[format.kotlin]`,
-  `SPC-0770`) to `edit`, `edit_repathing`, and `organize`, so
-  add-import, completion imports, Fix all, organize imports, and
-  file-move rewrites order a block one way. Every added import is
-  inserted at its exact sorted position (`REQ-9934`) so organizing a
-  block immediately after an add is a no-op under every layout
-  (`REQ-3313`). The `Organize imports` offer compares the block with the
-  layout of its own file, so a block organized under that layout offers
-  nothing; `code_actions` takes the layout lazily, and only a source
-  action that orders imports reads it.
+  `SPC-0770`; Kotlin scripts use `[format.kotlin]`) to `edit`,
+  `edit_repathing`, and `organize`, so add-import, completion imports,
+  Fix all, organize imports, and file-move rewrites order a block one
+  way. Every added import is inserted at its exact sorted position
+  (`REQ-9934`) so organizing a block immediately after an add is a no-op
+  under every layout (`REQ-3313`). The `Organize imports` offer compares
+  the block with the layout of its own file, so a block organized under
+  that layout offers nothing; `code_actions` takes the layout lazily,
+  and only a source action that orders imports reads it.
 - For Kotlin imports with the same path, an unaliased import sorts
   before aliased imports. Insertion and organization use the same
   comparison and section rules.

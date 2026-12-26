@@ -2148,14 +2148,15 @@ test coverage across Java and Kotlin.
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/diagnostics.rs,
   crates/vlie-service/src/fixes/tests.rs,
+  crates/vlie-service/src/fixes/layout_tests.rs,
   crates/vlie-lsp/src/actions.rs]
 
 The LSP server MUST offer a `source.organizeImports` code action for any
-Java or Kotlin file whose import block is not organized, removing
-imports reported as unused (including K50001 in Kotlin) unless the file
-has a name that doesn't resolve, in which case it keeps every unused
-import, removing duplicate imports, ordering the remaining imports, and
-leaving every other part of the file unchanged.
+Java, Kotlin, or Kotlin script file whose import block is not organized,
+removing imports reported as unused (including K50001 in Kotlin) unless
+the file has a name that doesn't resolve, in which case it keeps every
+unused import, removing duplicate imports, ordering the remaining
+imports, and leaving every other part of the file unchanged.
 
 When the import block is already organized, the server MUST NOT offer
 the `source.organizeImports` code action, because editors commonly
@@ -2169,12 +2170,13 @@ files on every save.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/vlie-service/src/fixes/tests.rs,
+  crates/vlie-service/src/fixes/layout_tests.rs,
   crates/vlie-lsp/tests/it/session.rs]
 
-The LSP server MUST offer a `source.fixAll` code action for a Java or
-Kotlin file that applies, in one edit, every fix the file's shown
-diagnostics offer that needs no choice from the user, and none that
-does.
+The LSP server MUST offer a `source.fixAll` code action for a Java,
+Kotlin, or Kotlin script file that applies, in one edit, every fix the
+file's shown diagnostics offer that needs no choice from the user, and
+none that does.
 
 The project owner's feature review of 2026-11-15 lists fix-all among the
 code actions this branch serves. A fix needs a choice when it has

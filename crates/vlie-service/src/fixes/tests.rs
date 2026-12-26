@@ -913,6 +913,34 @@ fn kotlin_script_gets_import_organize_and_fix_all_actions() {
     );
 }
 
+/// REQ-8770 and REQ-9932: the first script import follows both header forms.
+#[test]
+fn kotlin_script_import_follows_shebang_and_file_annotation() {
+    let mut db = TestDb::new();
+    db.add_java("package p; public class Single {}");
+    let text = "#!/usr/bin/env kotlin\n@file:Suppress(\"unused\")\n\nval s: Single? = null\n";
+    let (file, _) = db.add_file_lang(text, Language::KotlinScript);
+    db.seal_workspace();
+    let shown = [unresolved_in(
+        DiagnosticKind::KUnresolvedTypeRef,
+        text,
+        "Single",
+    )];
+    let actions = code_actions(db.db(), file, &shown);
+    assert_eq!(actions.len(), 1);
+    assert_eq!(actions[0].title, "Import 'p.Single'");
+    let tx = compute_fix(db.db(), file, &actions[0].data, &FormatOptions::default()).unwrap();
+    let expected = "#!/usr/bin/env kotlin\n@file:Suppress(\"unused\")\n\nimport p.Single\n\nval s: Single? = null\n";
+    assert_eq!(
+        crate::transaction::apply(text, &tx.file_edits[0].edits),
+        expected
+    );
+    assert_eq!(
+        source_action(&db, file, &shown, ActionKind::FixAll).as_deref(),
+        Some(expected)
+    );
+}
+
 #[test]
 fn replace_text_offers_only_the_rewrite_a_diagnostic_carries() {
     let mut db = TestDb::new();

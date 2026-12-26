@@ -276,10 +276,10 @@ MUST still show its signature.
   crates/vlie-lsp/tests/it/session.rs,
   crates/vlie-lsp/tests/it/session/quick_fixes.rs]
 
-For an unresolved type name, the server MUST offer one action per
-importable workspace, JDK or classpath candidate in qualified name
-order. Each action inserts a sorted import or qualifies the use when the
-import conflicts (REQ-1466).
+For an unresolved type name in Java, Kotlin, or a Kotlin script, the
+server MUST offer one action per importable workspace, JDK or classpath
+candidate in qualified name order. Each action inserts a sorted import
+or qualifies the use when the import conflicts (REQ-1466).
 
 ## REQ-8771
 
