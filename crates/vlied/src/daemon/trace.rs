@@ -826,13 +826,22 @@ impl Drop for TraceGuard {
 }
 
 fn stop_recording() -> io::Result<()> {
-    let stop_time = Instant::now();
-    RECORDING.store(false, Ordering::Release);
-    let live: Vec<Arc<LiveRequest>> = LIVE_REQUESTS.lock().values().cloned().collect();
     let recorder = {
+        // Freeze registration and request transitions before disabling recording.
+        // Request writers lock their state before ACTIVE and release both before
+        // unregistering, so this order also avoids a state/recorder deadlock.
+        let live = LIVE_REQUESTS.lock();
+        let mut requests: Vec<_> = live
+            .values()
+            .map(|request| (request.as_ref(), request.state.lock()))
+            .collect();
         let mut active = ACTIVE.lock();
+        let stop_time = Instant::now();
+        RECORDING.store(false, Ordering::Release);
         if let Some(recorder) = active.as_mut() {
-            emit_in_flight_requests(recorder, &live, stop_time);
+            for (request, state) in &mut requests {
+                emit_in_flight_request(recorder, request, state, stop_time);
+            }
         }
         active.take()
     };
@@ -856,39 +865,24 @@ fn stop_recording() -> io::Result<()> {
     Ok(())
 }
 
-fn emit_in_flight_requests(
+fn emit_in_flight_request(
     recorder: &mut ActiveRecorder,
-    live: &[Arc<LiveRequest>],
+    request: &LiveRequest,
+    state: &mut LiveRequestState,
     stop_time: Instant,
 ) {
-    for request in live {
-        let mut state = request.state.lock();
-        if state.excluded || state.finished {
-            continue;
-        }
-        state.flush_buffered_handshake(recorder, request.track_tid, stop_time);
-        if let Some(phase) = &state.active_phase {
-            let args = state.phase_args(phase, "in_progress");
-            let track_name = state.track_name(request.track_tid);
-            recorder.emit_span(
-                SpanRecord {
-                    name: phase.name,
-                    cat: DAEMON_TARGET,
-                    start: phase.started,
-                    end: stop_time,
-                    tid: request.track_tid,
-                    args,
-                },
-                || track_name,
-            );
-        }
-        let args = state.request_args("in_progress");
+    if state.excluded || state.finished {
+        return;
+    }
+    state.flush_buffered_handshake(recorder, request.track_tid, stop_time);
+    if let Some(phase) = &state.active_phase {
+        let args = state.phase_args(phase, "in_progress");
         let track_name = state.track_name(request.track_tid);
         recorder.emit_span(
             SpanRecord {
-                name: "daemon_request",
+                name: phase.name,
                 cat: DAEMON_TARGET,
-                start: request.started,
+                start: phase.started,
                 end: stop_time,
                 tid: request.track_tid,
                 args,
@@ -896,6 +890,19 @@ fn emit_in_flight_requests(
             || track_name,
         );
     }
+    let args = state.request_args("in_progress");
+    let track_name = state.track_name(request.track_tid);
+    recorder.emit_span(
+        SpanRecord {
+            name: "daemon_request",
+            cat: DAEMON_TARGET,
+            start: request.started,
+            end: stop_time,
+            tid: request.track_tid,
+            args,
+        },
+        || track_name,
+    );
 }
 
 fn write_trace(file: File, receiver: &mpsc::Receiver<TraceMessage>) -> io::Result<()> {
@@ -1052,6 +1059,55 @@ mod tests {
         assert_eq!(stage_event["args"]["request_id"], "req-1");
         assert_eq!(stage_event["args"]["stage"], "parse");
         assert_eq!(stage_event["args"]["file"], "A.java");
+    }
+
+    #[test]
+    fn stopping_and_finishing_a_request_share_one_recording_boundary() {
+        let dir = tempfile::tempdir().unwrap();
+        let output = dir.path().join("trace.json");
+        let recording = TraceGuard::start(&output).unwrap();
+        let request = RequestTraceGuard::start();
+        let trace = request.handle();
+        trace.set_request(&RequestId::parse("cutoff").unwrap(), 99);
+        trace.begin_phase("work", Some("check"), None);
+
+        // Hold one live request's state so the recorder cannot take its
+        // snapshot. Finishing must still be able to emit until that cut.
+        let state = trace.0.state.lock();
+        let cutoff_is_atomic = std::thread::scope(|scope| {
+            let stop = scope.spawn(move || recording.finish().unwrap());
+            let deadline = Instant::now() + std::time::Duration::from_secs(60);
+            while is_recording() && !LIVE_REQUESTS.is_locked() && Instant::now() < deadline {
+                std::thread::yield_now();
+            }
+            let cutoff_is_atomic = is_recording() && LIVE_REQUESTS.is_locked();
+            let finish = scope.spawn(|| {
+                trace.end_phase("ok");
+                trace.finish("ok", Some(0), None);
+            });
+            drop(state);
+            finish.join().unwrap();
+            stop.join().unwrap();
+            cutoff_is_atomic
+        });
+        assert!(
+            cutoff_is_atomic,
+            "recording stopped before the live request snapshot"
+        );
+
+        let json: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&output).unwrap()).unwrap();
+        let events = json["traceEvents"].as_array().unwrap();
+        for name in ["daemon_request", "work"] {
+            assert_eq!(
+                events
+                    .iter()
+                    .filter(|event| event["name"] == name && event["args"]["request_id"] == "cutoff")
+                    .count(),
+                1,
+                "missing or duplicate {name}: {events:?}"
+            );
+        }
     }
 
     #[test]
