@@ -19,6 +19,8 @@ fn scratch_package() -> tempfile::TempDir {
         std::fs::copy(workspace.join(file), copy).unwrap();
     }
     std::fs::create_dir_all(dir.path().join("src")).unwrap();
+    std::fs::create_dir_all(dir.path().join("skills")).unwrap();
+    std::fs::write(dir.path().join("skills/.keep"), "").unwrap();
     std::fs::write(
         dir.path().join("Cargo.toml"),
         "[package]\nname = \"scratch\"\nversion = \"1.2.3\"\nedition = \"2024\"\n[workspace]\n",

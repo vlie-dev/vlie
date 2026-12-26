@@ -1077,7 +1077,8 @@ changes under `--check` and `--diff`.
 - revised: 2026-12-26
 - verification: behavioural
 - tests: [src/agent_setup/patch.rs, src/agent_setup/agents.rs,
-  tests/it/agent_setup_patch.rs, tests/it/agent_setup_agents.rs]
+  src/agent_setup/skills.rs, tests/it/agent_setup_patch.rs,
+  tests/it/agent_setup_agents.rs, tests/it/agent_setup_skills.rs]
 
 Vlie MUST provide `vlie agent setup`, `update`, `status`, and
 `uninstall` commands that detect, configure, and update Vlie MCP wiring
@@ -1092,6 +1093,7 @@ agents.
 - verification: behavioural
 - tests: [tests/it/skills_check.rs, crates/vlie-xtask/src/verify.rs,
   crates/vlie-script/src/skills.rs, crates/vlie-script/tests/it/api.rs,
+  src/agent_setup/skills.rs, tests/it/agent_setup_skills.rs,
   tests/it/script_cli.rs, tests/it/agent_page.rs,
   tools/test-release-workflow.py]
 

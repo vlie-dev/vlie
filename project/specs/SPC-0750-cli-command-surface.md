@@ -1754,6 +1754,69 @@ sharing one generic implementation in `src/agent_setup/agents.rs`:
   project-scope `.agents/skills` convention resolve to the same
   directory so skills are installed once.
 
+### Embedded Agent Skills installer
+
+The root `vlie` library embeds the canonical Agent Skill documents from
+`skills/vlie-*/` (`SKILL.md` and `references/*.md`, normalized to `\n`
+line endings) at build time and manages per-directory installation,
+updates, uninstallation, and status inspection through
+`vlie::agent_setup::skills` (`REQ-6225`, `REQ-6226`):
+
+- **Bundle stamping, confinement, and manifest:** Each `SKILL.md` file
+  is stamped with `vlie-skill-version: <version>` matching the binary
+  version (`BINARY_VERSION`). Alongside the installed `vlie-*`
+  directories, `.vlie-skills.manifest.json` (`schema_version: 1`)
+  records the installed bundle `version` and, for every Vlie-managed
+  relative POSIX path, its lowercase hexadecimal SHA-256 digest and
+  skill version. Relative path validation rejects empty paths, reserved
+  metadata names, absolute paths, traversal segments, backslashes, NUL
+  bytes, drive/colon syntax, trailing dots or spaces, and Windows
+  reserved device names. All operations verify that intermediate
+  directories and target files strictly inside the skills directory are
+  real directories and regular files, rejecting symlinks
+  (`SkillsError::SymlinkNotAllowed`) and non-regular files
+  (`SkillsError::NotRegularFile`).
+- **Serialization, incremental bookkeeping, and conflict-aware atomic
+  writes:** Mutating operations serialize per directory via an exclusive
+  advisory lock on `.vlie-skills.lock` (removed by `uninstall`). New
+  files are created via `persist_noclobber`; tracked replacements hold
+  an exclusive lock on the target, verify its digest and metadata
+  snapshot before atomic rename, and return `SkillsError::Conflict` on
+  concurrent creation or modification. After each file mutation,
+  `.vlie-skills.manifest.json` is atomically checkpointed so a
+  mid-operation failure leaves already-written files accurately tracked
+  and recoverable.
+- **Unmanaged ownership and installation (`install` /
+  `install_bundle`):** Existing files not listed in
+  `.vlie-skills.manifest.json` are treated as unmanaged user content:
+  they are never adopted into the manifest (even when their bytes match)
+  and never overwritten (even with `force`), emitting a `SkillWarning`
+  instead. Re-running `install` on an up-to-date directory makes zero
+  disk changes.
+- **Safe updates (`update` / `update_bundle`):** Rewrites untouched
+  tracked Vlie files atomically in place, preserves locally modified
+  tracked files with a warning unless `force` is `true`, preserves
+  untracked files unconditionally, and deletes untouched Vlie files that
+  the current bundle no longer ships (pruning now-empty real parent
+  directories strictly inside the skills directory) while leaving
+  non-Vlie sibling skills and unrelated files intact.
+- **Scoped uninstall (`uninstall`):** Removes only untouched files
+  listed in `.vlie-skills.manifest.json`, preserves locally modified
+  tracked files with a warning, prunes now-empty real directories
+  strictly inside the skills directory, and deletes the manifest and
+  lock file, leaving all non-Vlie and user-modified files untouched.
+- **Status inspection (`status` / `status_bundle`):** Reports
+  `SkillsStatus::NotInstalled` when no manifest exists,
+  `SkillsStatus::Modified` when any manifest-tracked file is missing or
+  differs from its recorded SHA-256 digest, `SkillsStatus::Outdated`
+  (`installed vX.Y.Z < binary vA.B.C`, or same-version content drift
+  `installed vX.Y.Z differs from binary vX.Y.Z`) when all tracked files
+  are untouched and older than or different from the running binary,
+  `SkillsStatus::Newer` (`installed vX.Y.Z > binary vA.B.C`) when all
+  tracked files are untouched and installed by a newer SemVer version
+  than the running binary, and `SkillsStatus::Current` when the
+  installed files match both the manifest and the current binary.
+
 ### Release archives
 
 Pushing a tag `v<version>` runs `.github/workflows/release.yml`, which
