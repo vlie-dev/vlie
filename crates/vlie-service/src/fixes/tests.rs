@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use rowan::TextSize;
+use vlie_common::{JavaVersion, KotlinVersion};
 use vlie_salsa::TestDb;
 
 use vlie_formatter::imports::ImportLayout;
@@ -571,6 +572,7 @@ impl FixProvider for Panicking {
 
     fn compute(
         &self,
+        _registry: &[&dyn FixProvider],
         _: &dyn Db,
         _: SourceFile,
         _: &FixData,
@@ -601,6 +603,7 @@ impl FixProvider for Refactoring {
 
     fn compute(
         &self,
+        _registry: &[&dyn FixProvider],
         _: &dyn Db,
         _: SourceFile,
         _: &FixData,
@@ -757,6 +760,7 @@ impl FixProvider for InsertMember {
 
     fn compute(
         &self,
+        _registry: &[&dyn FixProvider],
         db: &dyn Db,
         file: SourceFile,
         _: &FixData,
@@ -1174,4 +1178,328 @@ fn fix_all_shares_one_import_between_replacements() {
         1,
         "{fixed}"
     );
+}
+
+struct LevelBounded(LanguageLevel, LanguageLevel);
+
+impl FixProvider for LevelBounded {
+    fn kind(&self) -> ActionKind {
+        ActionKind::Rewrite
+    }
+
+    fn languages(&self) -> &'static [Language] {
+        &[Language::Java, Language::Kotlin, Language::KotlinScript]
+    }
+
+    fn min_level(&self) -> Option<LanguageLevel> {
+        Some(self.0)
+    }
+
+    fn max_level(&self) -> Option<LanguageLevel> {
+        Some(self.1)
+    }
+
+    fn offer_range(&self, _: &dyn Db, _: SourceFile, _: TextRange) -> Vec<(String, FixData)> {
+        vec![(
+            "Rewrite".into(),
+            FixData::OrganizeImports { remove: Vec::new() },
+        )]
+    }
+
+    fn compute(
+        &self,
+        _registry: &[&dyn FixProvider],
+        _: &dyn Db,
+        _: SourceFile,
+        _: &FixData,
+        _: &FormatOptions,
+    ) -> Option<Result<RefactoringTransaction, TransactionError>> {
+        Some(Ok(RefactoringTransaction::new("Rewrite")))
+    }
+}
+
+#[test]
+fn language_level_bounds_gate_offer_and_resolve() {
+    let (mut db, file) = TestDb::single_java("class A {}");
+    let id = file.file_id(db.db());
+    let provider = LevelBounded(
+        LanguageLevel::Java(JavaVersion(14)),
+        LanguageLevel::Java(JavaVersion(16)),
+    );
+    let registry: &[&dyn FixProvider] = &[&provider];
+    let data = FixData::OrganizeImports { remove: Vec::new() };
+    for (release, allowed) in [(14, true), (11, false), (16, true), (17, false)] {
+        let versions = vlie_salsa::LanguageVersions::new(
+            db.db(),
+            [(
+                id,
+                vlie_common::TargetVersions {
+                    java: JavaVersion(release),
+                    ..Default::default()
+                },
+            )]
+            .into_iter()
+            .collect(),
+            Default::default(),
+        );
+        db.db_mut().set_language_versions(versions);
+        let actions = actions_of(
+            registry,
+            db.db(),
+            file,
+            Some(TextRange::empty(0.into())),
+            &[],
+            &no_source(),
+            &|_| true,
+        );
+        assert_eq!(!actions.is_empty(), allowed, "Java {release}");
+        let result = compute_with(registry, db.db(), file, &data, &FormatOptions::default());
+        if allowed {
+            assert!(result.is_ok());
+        } else {
+            assert!(matches!(result, Err(TransactionError::StaleContent(file)) if file == id));
+        }
+    }
+}
+
+#[test]
+fn language_level_bounds_use_kotlin_language_version_including_scripts() {
+    let mut db = TestDb::new();
+    let files = [
+        db.add_kotlin("class A").0,
+        db.add_file_lang("val a = 1", Language::KotlinScript).0,
+        db.add_java("class A {}").0,
+    ];
+    db.seal_workspace();
+    let provider = LevelBounded(
+        LanguageLevel::Kotlin(KotlinVersion::V1_5),
+        LanguageLevel::Kotlin(KotlinVersion::V1_9),
+    );
+    let registry: &[&dyn FixProvider] = &[&provider];
+    let data = FixData::OrganizeImports { remove: Vec::new() };
+    for (version, allowed) in [
+        (KotlinVersion::V1_4, false),
+        (KotlinVersion::V1_5, true),
+        (KotlinVersion::V1_9, true),
+        (KotlinVersion::V2_2, false),
+    ] {
+        let versions = vlie_salsa::LanguageVersions::new(
+            db.db(),
+            Default::default(),
+            vlie_common::TargetVersions {
+                kotlin: version,
+                ..Default::default()
+            },
+        );
+        db.db_mut().set_language_versions(versions);
+        for file in files {
+            let expected = allowed && file.language(db.db()).is_kotlin();
+            let actions = actions_of(
+                registry,
+                db.db(),
+                file,
+                Some(TextRange::empty(0.into())),
+                &[],
+                &no_source(),
+                &|_| true,
+            );
+            assert_eq!(!actions.is_empty(), expected);
+            assert_eq!(
+                compute_with(registry, db.db(), file, &data, &FormatOptions::default()).is_ok(),
+                expected
+            );
+        }
+    }
+}
+
+struct GatedQuickFix;
+
+impl FixProvider for GatedQuickFix {
+    fn languages(&self) -> &'static [Language] {
+        &[Language::Java]
+    }
+
+    fn codes(&self) -> &'static [DiagnosticKind] {
+        &[DiagnosticKind::UnusedImport]
+    }
+
+    fn min_level(&self) -> Option<LanguageLevel> {
+        Some(LanguageLevel::Java(JavaVersion(14)))
+    }
+
+    fn handles_quick_fix(&self, data: &FixData) -> bool {
+        RemoveImport.handles_quick_fix(data)
+    }
+
+    fn offer(
+        &self,
+        context: &mut QuickFixContext<'_>,
+        diagnostic: &Diagnostic,
+    ) -> Vec<(String, FixData)> {
+        RemoveImport.offer(context, diagnostic)
+    }
+}
+
+#[test]
+fn language_level_bounds_gate_shared_quick_fix_engine() {
+    let text = "import java.util.List;\nclass A {}";
+    let (mut db, file) = TestDb::single_java(text);
+    let id = file.file_id(db.db());
+    let registry: &[&dyn FixProvider] = &[&GatedQuickFix];
+    let diagnostic = Diagnostic::with_args(
+        DiagnosticKind::UnusedImport,
+        TextRange::at(0.into(), TextSize::of("import java.util.List;")),
+        [SmolStr::new("java.util.List")],
+    );
+    let mut cached = None;
+    for release in [14, 11] {
+        let versions = vlie_salsa::LanguageVersions::new(
+            db.db(),
+            Default::default(),
+            vlie_common::TargetVersions {
+                java: JavaVersion(release),
+                ..Default::default()
+            },
+        );
+        db.db_mut().set_language_versions(versions);
+        let actions = actions_of(
+            registry,
+            db.db(),
+            file,
+            None,
+            std::slice::from_ref(&diagnostic),
+            &no_source(),
+            &|_| true,
+        );
+        assert_eq!(actions.len(), usize::from(release == 14));
+        if let Some(action) = actions.first() {
+            cached = Some(action.data.clone());
+        }
+        let result = compute_with(
+            registry,
+            db.db(),
+            file,
+            cached.as_ref().unwrap(),
+            &FormatOptions::default(),
+        );
+        if release == 14 {
+            let tx = result.unwrap();
+            assert_eq!(
+                crate::transaction::apply(text, &tx.file_edits[0].edits),
+                "class A {}"
+            );
+        } else {
+            assert!(matches!(result, Err(TransactionError::StaleContent(file)) if file == id));
+        }
+    }
+}
+
+#[test]
+fn each_registered_quick_fix_has_one_owner() {
+    for data in [
+        FixData::AddImport { fqn: "p.A".into() },
+        FixData::QualifyName {
+            fqn: "p.A".into(),
+            start: 0,
+            end: 1,
+        },
+        FixData::RemoveImport { start: 0, end: 1 },
+        FixData::ReplaceText {
+            start: 0,
+            end: 1,
+            text: "x".into(),
+            import: None,
+        },
+    ] {
+        assert!(quick_owner(PROVIDERS, &data).is_some(), "{data:?}");
+    }
+}
+
+#[test]
+fn ambiguous_quick_fix_ownership_refuses_stale_data() {
+    let (mut db, file) = TestDb::single_java("import java.util.List;\nclass A {}");
+    let registry: &[&dyn FixProvider] = &[&GatedQuickFix, &RemoveImport];
+    let data = FixData::RemoveImport { start: 0, end: 22 };
+    let diagnostic = Diagnostic::with_args(
+        DiagnosticKind::UnusedImport,
+        TextRange::at(0.into(), TextSize::of("import java.util.List;")),
+        [SmolStr::new("java.util.List")],
+    );
+    for release in [14, 11] {
+        let versions = vlie_salsa::LanguageVersions::new(
+            db.db(),
+            Default::default(),
+            vlie_common::TargetVersions {
+                java: JavaVersion(release),
+                ..Default::default()
+            },
+        );
+        db.db_mut().set_language_versions(versions);
+        assert!(
+            actions_of(
+                registry,
+                db.db(),
+                file,
+                None,
+                std::slice::from_ref(&diagnostic),
+                &no_source(),
+                &|_| true,
+            )
+            .is_empty()
+        );
+        let result = compute_with(registry, db.db(), file, &data, &FormatOptions::default());
+        assert!(matches!(result, Err(TransactionError::StaleContent(_))));
+    }
+}
+
+#[test]
+fn fix_all_refuses_a_cached_member_below_its_minimum_level() {
+    let text = "import java.util.List;\nclass A {}";
+    let (mut db, file) = TestDb::single_java(text);
+    let id = file.file_id(db.db());
+    let registry: &[&dyn FixProvider] = &[&GatedQuickFix, &FixAll];
+    let shown = [Diagnostic::with_args(
+        DiagnosticKind::UnusedImport,
+        TextRange::at(0.into(), TextSize::of("import java.util.List;")),
+        [SmolStr::new("java.util.List")],
+    )];
+    let source = SourceContext {
+        shown: &shown,
+        layout: &ImportLayout::default,
+    };
+    let mut cached = None;
+    for release in [14, 11] {
+        let versions = vlie_salsa::LanguageVersions::new(
+            db.db(),
+            Default::default(),
+            vlie_common::TargetVersions {
+                java: JavaVersion(release),
+                ..Default::default()
+            },
+        );
+        db.db_mut().set_language_versions(versions);
+        let actions = actions_of(registry, db.db(), file, None, &[], &source, &|kind| {
+            kind == ActionKind::FixAll
+        });
+        assert_eq!(actions.len(), usize::from(release == 14));
+        if let Some(action) = actions.first() {
+            cached = Some(action.data.clone());
+        }
+        let result = compute_with(
+            registry,
+            db.db(),
+            file,
+            cached.as_ref().unwrap(),
+            &FormatOptions::default(),
+        );
+        if release == 14 {
+            let tx = result.unwrap();
+            assert_eq!(
+                crate::transaction::apply(text, &tx.file_edits[0].edits),
+                "class A {}"
+            );
+        } else {
+            assert!(matches!(result, Err(TransactionError::StaleContent(file)) if file == id));
+        }
+    }
 }

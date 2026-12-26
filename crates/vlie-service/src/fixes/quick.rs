@@ -14,7 +14,9 @@ use smol_str::{SmolStr, format_smolstr};
 use vlie_common::{Diagnostic, FileId};
 use vlie_salsa::{Db, SourceFile};
 
-use super::{ActionKind, FixData, PROVIDERS, import_candidates, quick_actions};
+use super::{
+    ActionKind, FixData, LanguageLevel, PROVIDERS, import_candidates, quick_actions, supports,
+};
 use crate::formatting::FormatOptions;
 use crate::imports::{ImportBlock, declares_top_level, declares_type};
 use crate::transaction::{
@@ -99,8 +101,9 @@ pub fn resolve_quick_fixes<'a, T: Clone>(
     }
     let mut context = QuickFixContext::new(db, file);
     let language = file.language(db);
+    let level = LanguageLevel::of_file(db, file);
     let actions = quick_actions(PROVIDERS, &mut context, diagnostics, &|provider| {
-        provider.kind() == ActionKind::QuickFix && provider.languages().contains(&language)
+        provider.kind() == ActionKind::QuickFix && supports(**provider, language, level)
     });
     if actions.is_empty() {
         return output;

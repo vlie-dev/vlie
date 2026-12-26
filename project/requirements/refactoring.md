@@ -591,8 +591,10 @@ edited file with no error-level diagnostic it didn't have before.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-26
 - verification: behavioural
+- tests: [crates/vlie-service/src/fixes/tests.rs,
+  crates/vlie-service/src/add_override.rs]
 
 A CodeAction, of kind `quickfix` or any other, whose result uses a
 language feature MUST be offered only when the file's project has that

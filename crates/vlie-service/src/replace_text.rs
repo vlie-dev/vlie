@@ -15,6 +15,10 @@ use crate::fixes::{FixData, FixProvider, QuickFixContext};
 pub(crate) struct ReplaceText;
 
 impl FixProvider for ReplaceText {
+    fn handles_quick_fix(&self, data: &FixData) -> bool {
+        matches!(data, FixData::ReplaceText { .. })
+    }
+
     fn codes(&self) -> &'static [DiagnosticKind] {
         &[
             DiagnosticKind::TemporaryObjectOnStringParse,

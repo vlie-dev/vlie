@@ -15,9 +15,16 @@ use smol_str::SmolStr;
 use vlie_common::{Diagnostic, DiagnosticKind, Language};
 use vlie_salsa::{Db, SourceFile};
 
+mod batch;
+mod compute;
+mod level;
 mod organize;
 mod quick;
 
+pub use compute::compute_fix;
+use compute::{compute_with, quick_fix_allowed, quick_owner};
+pub use level::LanguageLevel;
+use level::supports;
 pub use organize::organized_text;
 use organize::removable_imports;
 pub use quick::{QuickFixContext, resolve_quick_fixes};
@@ -204,6 +211,23 @@ pub trait FixProvider: Sync {
     /// (REQ-9930).
     fn languages(&self) -> &'static [Language];
 
+    /// The inclusive lowest language level the provider supports, if bounded.
+    fn min_level(&self) -> Option<LanguageLevel> {
+        None
+    }
+
+    /// The inclusive highest language level the provider supports, if bounded.
+    fn max_level(&self) -> Option<LanguageLevel> {
+        None
+    }
+
+    /// Whether this provider owns the data of a quick fix prepared by the
+    /// shared quick-fix edit engine. Each quick-fix variant has one owner
+    /// in a registry, independent of language or level.
+    fn handles_quick_fix(&self, _data: &FixData) -> bool {
+        false
+    }
+
     /// The actions a quick fix offers for `diagnostic` in `file`, each a
     /// title and its data.
     fn offer(
@@ -219,6 +243,7 @@ pub trait FixProvider: Sync {
     /// import layout.
     fn offer_file(
         &self,
+        _registry: &[&dyn FixProvider],
         _db: &dyn Db,
         _file: SourceFile,
         _shown: &[Diagnostic],
@@ -242,6 +267,7 @@ pub trait FixProvider: Sync {
     /// for data another provider offered.
     fn compute(
         &self,
+        _registry: &[&dyn FixProvider],
         _db: &dyn Db,
         _file: SourceFile,
         _data: &FixData,
@@ -315,8 +341,9 @@ fn actions_of(
     wanted: &dyn Fn(ActionKind) -> bool,
 ) -> Vec<CodeAction> {
     let language = file.language(db);
+    let level = LanguageLevel::of_file(db, file);
     let serves = |provider: &&&dyn FixProvider| {
-        wanted(provider.kind()) && provider.languages().contains(&language)
+        wanted(provider.kind()) && supports(**provider, language, level)
     };
     let mut context = QuickFixContext::new(db, file);
     let mut actions = quick_actions(registry, &mut context, diagnostics.iter(), &serves);
@@ -326,7 +353,7 @@ fn actions_of(
         .filter(|provider| provider.kind() != ActionKind::QuickFix)
         .filter(|provider| !provider.kind().is_refactoring());
     for provider in sources {
-        let offer = || provider.offer_file(db, file, source.shown, source.layout);
+        let offer = || provider.offer_file(registry, db, file, source.shown, source.layout);
         for (title, data) in offered(offer, "source action") {
             actions.push(CodeAction {
                 title,
@@ -374,6 +401,9 @@ fn quick_actions<'a>(
         for provider in providers {
             let offer = || provider.offer(context, diagnostic);
             for (title, data) in offered(offer, diagnostic.code()) {
+                if !provider.handles_quick_fix(&data) || quick_owner(registry, &data).is_none() {
+                    continue;
+                }
                 actions.push(CodeAction {
                     title,
                     kind: ActionKind::QuickFix,
@@ -402,22 +432,6 @@ fn offered(offer: impl FnOnce() -> Vec<(String, FixData)>, what: &str) -> Vec<(S
             Vec::new()
         }
     }
-}
-
-/// The only fix each of `shown` offers, for the diagnostics that offer
-/// exactly one, which needs no choice from the user (REQ-9932).
-fn sole_fixes(db: &dyn Db, file: SourceFile, shown: &[Diagnostic]) -> Vec<FixData> {
-    let quick_fix = |kind| kind == ActionKind::QuickFix;
-    // Quick fixes order no imports, so no layout is read.
-    let source = SourceContext {
-        shown: &[],
-        layout: &ImportLayout::default,
-    };
-    actions_of(PROVIDERS, db, file, None, shown, &source, &quick_fix)
-        .into_iter()
-        .filter(|action| action.preferred)
-        .map(|action| action.data)
-        .collect()
 }
 
 /// The ranges of the imports the unused-import diagnostics of `shown`
@@ -463,40 +477,17 @@ fn transaction_of(
     transaction.validate(db)
 }
 
-/// The transaction that applies the fix `data` to `file`, validated
-/// against its current text (ADR-0454). Generated text follows `options`,
-/// the settings resolved for `file`.
-pub fn compute_fix(
-    db: &dyn Db,
-    file: SourceFile,
-    data: &FixData,
-    options: &FormatOptions,
-) -> Result<RefactoringTransaction, TransactionError> {
-    if data.kind() == ActionKind::QuickFix {
-        quick::compute(db, file, data, options)
-    } else {
-        compute_with(PROVIDERS, db, file, data, options)
-    }
-}
-
-/// [`compute_fix`] over `providers`.
-fn compute_with(
-    providers: &[&dyn FixProvider],
-    db: &dyn Db,
-    file: SourceFile,
-    data: &FixData,
-    options: &FormatOptions,
-) -> Result<RefactoringTransaction, TransactionError> {
-    providers
-        .iter()
-        .find_map(|provider| provider.compute(db, file, data, options))
-        .unwrap_or(Err(TransactionError::StaleContent(file.file_id(db))))
-}
-
 /// Import a type an unresolved name names (REQ-8770), in Java and Kotlin.
 struct AddImport;
 
 impl FixProvider for AddImport {
+    fn handles_quick_fix(&self, data: &FixData) -> bool {
+        matches!(
+            data,
+            FixData::AddImport { .. } | FixData::QualifyName { .. }
+        )
+    }
+
     fn codes(&self) -> &'static [DiagnosticKind] {
         &[
             DiagnosticKind::UnresolvedName,
@@ -549,6 +540,10 @@ impl FixProvider for AddImport {
 struct RemoveImport;
 
 impl FixProvider for RemoveImport {
+    fn handles_quick_fix(&self, data: &FixData) -> bool {
+        matches!(data, FixData::RemoveImport { .. })
+    }
+
     fn codes(&self) -> &'static [DiagnosticKind] {
         &[DiagnosticKind::UnusedImport, DiagnosticKind::KUnusedImport]
     }
@@ -588,6 +583,7 @@ impl FixProvider for OrganizeImports {
 
     fn offer_file(
         &self,
+        _registry: &[&dyn FixProvider],
         db: &dyn Db,
         file: SourceFile,
         shown: &[Diagnostic],
@@ -608,6 +604,7 @@ impl FixProvider for OrganizeImports {
 
     fn compute(
         &self,
+        _registry: &[&dyn FixProvider],
         db: &dyn Db,
         file: SourceFile,
         data: &FixData,
@@ -636,12 +633,13 @@ impl FixProvider for FixAll {
 
     fn offer_file(
         &self,
+        registry: &[&dyn FixProvider],
         db: &dyn Db,
         file: SourceFile,
         shown: &[Diagnostic],
         _layout: &dyn Fn() -> ImportLayout,
     ) -> Vec<(String, FixData)> {
-        let fixes = sole_fixes(db, file, shown);
+        let fixes = batch::sole_fixes(registry, db, file, shown);
         if fixes.is_empty() {
             return Vec::new();
         }
@@ -650,6 +648,7 @@ impl FixProvider for FixAll {
 
     fn compute(
         &self,
+        registry: &[&dyn FixProvider],
         db: &dyn Db,
         file: SourceFile,
         data: &FixData,
@@ -658,81 +657,8 @@ impl FixProvider for FixAll {
         let FixData::FixAll { fixes } = data else {
             return None;
         };
-        Some(batch(db, file, fixes, options))
+        Some(batch::compute(registry, db, file, fixes, options))
     }
-}
-
-fn batch(
-    db: &dyn Db,
-    file: SourceFile,
-    fixes: &[FixData],
-    options: &FormatOptions,
-) -> Result<RefactoringTransaction, TransactionError> {
-    let id = file.file_id(db);
-    let mut transaction = RefactoringTransaction::new("Fix all");
-    let mut remove = Vec::new();
-    let mut add = Vec::new();
-    let mut sites = Vec::new();
-    for fix in fixes {
-        match fix {
-            FixData::AddImport { fqn } => add.push(fqn.clone()),
-            FixData::RemoveImport { start, end } => remove.push((*start, *end)),
-            FixData::QualifyName { .. } => sites.push(fix.clone()),
-            FixData::ReplaceText { .. } => {
-                sites.push(crate::replace_text::take_import(fix, &mut add));
-            }
-            // Only quick fixes can be part of a diagnostic batch.
-            FixData::OrganizeImports { .. }
-            | FixData::FixAll { .. }
-            | FixData::AddOverride { .. } => return Err(TransactionError::StaleContent(id)),
-        }
-    }
-    if !add.is_empty() || !remove.is_empty() {
-        let block = ImportBlock::of(db, file);
-        if let Some((range, text)) = block.edit(
-            file.content(db),
-            &indices(&block, &remove),
-            &add,
-            options.imports,
-        ) {
-            let (range, text) = crate::formatting::normalize_generated_edit(
-                file.content(db),
-                range,
-                text,
-                file.language(db),
-                options,
-            );
-            transaction.edit(db, id, range, text)?;
-        }
-    }
-    for site in &sites {
-        let mut candidate = compute_fix(db, file, site, options)?;
-        let [change] = candidate.file_edits.as_mut_slice() else {
-            return Err(TransactionError::StaleContent(id));
-        };
-        if change.file != id
-            || !candidate.creates.is_empty()
-            || !candidate.deletes.is_empty()
-            || !candidate.moves.is_empty()
-        {
-            return Err(TransactionError::StaleContent(id));
-        }
-        if let Some(accepted) = transaction.file_edits.first_mut() {
-            if !change
-                .edits
-                .iter()
-                .any(|edit| accepted.edits.iter().any(|e| e.overlaps(edit)))
-            {
-                accepted.edits.append(&mut change.edits);
-            }
-        } else {
-            transaction.file_edits = candidate.file_edits;
-        }
-    }
-    if transaction.is_empty() {
-        return Err(TransactionError::StaleContent(id));
-    }
-    transaction.validate(db)
 }
 
 /// The qualified names of the types named `name` that `file` can import,

@@ -4,14 +4,14 @@
 //! Java method header rewrites for missing `@Override` (REQ-8772).
 
 use rowan::TextRange;
-use vlie_common::{Language, SyntaxKind};
-use vlie_def::{MemberItem, Modifiers, Name, TypeRef, Visibility};
+use vlie_common::{JavaVersion, Language, SyntaxKind};
+use vlie_def::{DeclKind, MemberItem, Modifiers, Name, TypeRef, Visibility};
 use vlie_hir::DefKind;
 use vlie_parser::ast::java::modifier_annotations;
 use vlie_parser::{AstNode, SyntaxNode};
 use vlie_salsa::{Db, SourceFile, WellKnownAnnotation};
 
-use crate::fixes::{ActionKind, FixData, FixProvider};
+use crate::fixes::{ActionKind, FixData, FixProvider, LanguageLevel};
 use crate::formatting::FormatOptions;
 use crate::navigation;
 use crate::symbol::SymbolId;
@@ -26,6 +26,10 @@ impl FixProvider for AddOverride {
 
     fn languages(&self) -> &'static [Language] {
         &[Language::Java]
+    }
+
+    fn min_level(&self) -> Option<LanguageLevel> {
+        Some(LanguageLevel::Java(JavaVersion(5)))
     }
 
     fn offer_range(
@@ -45,6 +49,7 @@ impl FixProvider for AddOverride {
 
     fn compute(
         &self,
+        _registry: &[&dyn FixProvider],
         db: &dyn Db,
         file: SourceFile,
         data: &FixData,
@@ -140,7 +145,18 @@ fn eligible(db: &dyn Db, file: SourceFile, method: &SyntaxNode) -> Option<Symbol
     }
     let index = u32::try_from(index).ok()?;
     let overrides = vlie_infer::overridden_methods(db, file.file_id(db), owner)?;
-    if overrides.get(&index)?.is_empty() {
+    let overridden = overrides.get(&index)?;
+    if overridden.is_empty() {
+        return None;
+    }
+    // Java 5 permits @Override only for superclass methods. Java 6 also
+    // permits it for interface implementations. A superclass match suffices.
+    if vlie_salsa::resolve_target_versions(db, file.file_id(db)).java < JavaVersion(6)
+        && overridden.iter().all(|(owner, _)| {
+            let kind = vlie_def::type_decl_from(db, file.file_id(db), *owner).kind(db);
+            kind.is_interface_like() || kind == DeclKind::AnnotationDecl
+        })
+    {
         return None;
     }
     SymbolId::of(
@@ -224,6 +240,79 @@ mod tests {
         assert_eq!(action.diagnostic, None);
         let tx = compute_fix(db.db(), file, &action.data, &FormatOptions::default()).unwrap();
         Some(crate::transaction::apply(text, &tx.file_edits[0].edits))
+    }
+
+    #[test]
+    fn override_language_level_gates_offer_and_stale_resolve() {
+        for (text, method, minimum) in [
+            (
+                "class B { void run() {} } class C extends B { void run() {} }",
+                "run",
+                5,
+            ),
+            (
+                "interface I { void run(); } class C implements I { public void run() {} }",
+                "run",
+                6,
+            ),
+            (
+                "@interface A { String value(); } abstract class C implements A { public String value() { return null; } }",
+                "value",
+                6,
+            ),
+        ] {
+            let (mut db, file) = TestDb::single_java(text);
+            db.seal_workspace();
+            let id = file.file_id(db.db());
+            let offset = TextSize::of(&text[..text.rfind(method).unwrap()]);
+            let mut cached = None;
+            for release in [6, 5, 4] {
+                let versions = vlie_salsa::LanguageVersions::new(
+                    db.db(),
+                    [(
+                        id,
+                        vlie_common::TargetVersions {
+                            java: vlie_common::JavaVersion(release),
+                            ..Default::default()
+                        },
+                    )]
+                    .into_iter()
+                    .collect(),
+                    Default::default(),
+                );
+                db.db_mut().set_language_versions(versions);
+                let actions = code_actions(
+                    db.db(),
+                    file,
+                    Some(TextRange::empty(offset)),
+                    &[],
+                    &[],
+                    &|kind| kind == ActionKind::Rewrite,
+                    &ImportLayout::default,
+                );
+                assert_eq!(
+                    actions.len(),
+                    usize::from(release >= minimum),
+                    "{text}, Java {release}"
+                );
+                if let Some(action) = actions.first() {
+                    cached = Some(action.data.clone());
+                }
+                let result = compute_fix(
+                    db.db(),
+                    file,
+                    cached.as_ref().unwrap(),
+                    &FormatOptions::default(),
+                );
+                assert_eq!(result.is_ok(), release >= minimum, "{text}, Java {release}");
+                if release < minimum {
+                    assert!(matches!(
+                        result,
+                        Err(crate::transaction::TransactionError::StaleContent(_))
+                    ));
+                }
+            }
+        }
     }
 
     #[test]
