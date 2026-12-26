@@ -315,8 +315,8 @@ One pretty-printed SARIF 2.1.0 JSON document (`format_sarif` in
   `properties.module` (on a diagnostic that names its build module,
   `REQ-9996`; absent otherwise), `relatedLocations` (each with 0-based
   `id`, `message.text`, and 1-indexed `physicalLocation`), and
-  `locations[0].physicalLocation` (1-indexed `startLine`,
-  `startColumn`, `endLine`, `endColumn`).
+  `locations[0].physicalLocation` (1-indexed `startLine`, `startColumn`,
+  `endLine`, `endColumn`).
 - Severity mapping (`REQ-3228`): `error` → `"error"`, `warning` →
   `"warning"`, and both `information` and `hint` → `"note"`.
 - **Structural verification**: SARIF 2.1.0 output is validated
