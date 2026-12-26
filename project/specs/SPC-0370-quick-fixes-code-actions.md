@@ -243,7 +243,7 @@ them (`SPC-0760`), and renaming one breaks its callers.
 
 | Identifier                 | Action                                  |
 | -------------------------- | --------------------------------------- |
-| `add-import:<fqn>`         | Import the type `<fqn>`.                |
+| `add-import:<fqn>`         | Import the type or callable `<fqn>`.    |
 | `add-import:qualify:<fqn>` | Write the name in full as `<fqn>`.      |
 | `remove-import`            | Remove an unused import.                |
 | `replace-text`             | Apply the diagnostic's own rewrite.     |
