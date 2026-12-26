@@ -299,7 +299,8 @@ completion auto-import, `AddImport`, `RemoveImport`, `OrganizeImports`,
   imports to a trailing section after the others, separated by a blank
   line. The caller passes the layout of the file being edited
   (`FormatOptions::imports`, from `[format.java]` or `[format.kotlin]`,
-  `SPC-0770`) to `edit`, `edit_repathing`, and `organize`, so
+  `SPC-0770`; Kotlin scripts use `[format.kotlin]`) to `edit`,
+  `edit_repathing`, and `organize`, so
   add-import, completion imports, Fix all, organize imports, and
   file-move rewrites order a block one way. Every added import is
   inserted at its exact sorted position (`REQ-9934`) so organizing a

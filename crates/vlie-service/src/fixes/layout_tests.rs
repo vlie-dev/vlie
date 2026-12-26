@@ -108,3 +108,42 @@ fn fix_all_places_its_import_by_the_files_layout() {
         assert_eq!(fix_all(options), configured);
     }
 }
+
+/// REQ-9931 and REQ-9932: script actions honor the configured Kotlin layout.
+#[test]
+fn kotlin_script_actions_follow_aliases_last_layout() {
+    let mut db = TestDb::new();
+    db.add_kotlin("package k\nclass Pick\n");
+    let text = "#!/usr/bin/env kotlin\n@file:Suppress(\"unused\")\n\nimport a.A as Z\nimport b.B\nval s: Pick? = null\n";
+    let (file, _) = db.add_file_lang(text, Language::KotlinScript);
+    let ordered = "#!/usr/bin/env kotlin\n@file:Suppress(\"unused\")\n\nimport b.B\n\nimport a.A as Z\nval s: Pick? = null\n";
+    let (ordered_file, _) = db.add_file_lang(ordered, Language::KotlinScript);
+    db.seal_workspace();
+    let options = FormatOptions::default()
+        .with_imports(ImportLayout::new(StaticImports::Last, AliasImports::Last));
+    assert_eq!(
+        source_action_with(&db, file, &[], ActionKind::OrganizeImports, &options).as_deref(),
+        Some(ordered)
+    );
+    assert_eq!(
+        source_action_with(
+            &db,
+            ordered_file,
+            &[],
+            ActionKind::OrganizeImports,
+            &options
+        ),
+        None
+    );
+    let shown = [unresolved_in(
+        DiagnosticKind::KUnresolvedTypeRef,
+        ordered,
+        "Pick",
+    )];
+    assert_eq!(
+        source_action_with(&db, ordered_file, &shown, ActionKind::FixAll, &options).as_deref(),
+        Some(
+            "#!/usr/bin/env kotlin\n@file:Suppress(\"unused\")\n\nimport b.B\nimport k.Pick\n\nimport a.A as Z\nval s: Pick? = null\n"
+        )
+    );
+}
