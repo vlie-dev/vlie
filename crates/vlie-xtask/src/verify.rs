@@ -246,6 +246,8 @@ struct ChangeScope {
     git_available: bool,
     changed_crates: BTreeSet<String>,
     affected_crates: BTreeSet<String>,
+    /// The root manifest or the lock file changed.
+    dependencies_changed: bool,
     run_all_crates: bool,
     run_all_diagnostics: bool,
     gold_filters: BTreeSet<String>,
@@ -261,6 +263,20 @@ struct ChangeScope {
 }
 
 impl ChangeScope {
+    /// Check everything when a dependency may have changed. `--fast` does
+    /// not: a crate that gains a dependency changes its own manifest too, and
+    /// CI tests the whole workspace for every pull request.
+    fn widen_for_dependencies(&mut self, tier: Tier, graph: &WorkspaceGraph) {
+        if tier == Tier::Fast || !self.dependencies_changed {
+            return;
+        }
+        self.affected_crates = graph.all_packages.clone();
+        self.run_all_crates = true;
+        self.run_all_diagnostics = true;
+        self.run_meta_testsuite = true;
+        self.run_layers = true;
+    }
+
     fn diagnostic_runs(&self, tier: Tier) -> Vec<Option<&str>> {
         if tier == Tier::Push || self.run_all_diagnostics {
             return vec![None];
@@ -286,6 +302,7 @@ impl ChangeScope {
 
     fn classify(graph: &WorkspaceGraph, files: Vec<String>, git_available: bool) -> Self {
         let mut changed_crates = BTreeSet::new();
+        let mut dependencies_changed = false;
         let mut run_all_crates = !git_available;
         let mut run_all_diagnostics = !git_available;
         let mut gold_filters = BTreeSet::new();
@@ -305,16 +322,19 @@ impl ChangeScope {
             }
             if matches!(
                 path.as_str(),
-                "Cargo.toml"
-                    | "Cargo.lock"
-                    | ".config/nextest.toml"
-                    | ".cargo/config.toml"
-                    | "rust-toolchain.toml"
+                ".config/nextest.toml" | ".cargo/config.toml" | "rust-toolchain.toml"
             ) {
                 run_all_crates = true;
                 run_all_diagnostics = true;
                 run_meta_testsuite = true;
                 run_layers = true;
+            }
+            if matches!(path.as_str(), "Cargo.toml" | "Cargo.lock") {
+                dependencies_changed = true;
+            }
+            // The root manifest is also the `vlie` package's own.
+            if path == "Cargo.toml" && graph.all_packages.contains("vlie") {
+                changed_crates.insert("vlie".to_owned());
             }
             if path == "Cargo.toml"
                 || path == "Cargo.lock"
@@ -492,6 +512,7 @@ impl ChangeScope {
             git_available,
             changed_crates,
             affected_crates,
+            dependencies_changed,
             run_all_crates,
             run_all_diagnostics,
             gold_filters,
@@ -723,6 +744,7 @@ pub(crate) fn run(args: &VerifyArgs) -> Result<()> {
     let budget = AgentBudget::acquire(args.jobs)?;
     let graph = WorkspaceGraph::load(&root)?;
     let mut scope = ChangeScope::detect(&root, &graph, args.base.as_deref())?;
+    scope.widen_for_dependencies(tier, &graph);
     scope
         .changed_markdown
         .retain(|file| root.join(file).is_file());
@@ -1425,6 +1447,31 @@ mod tests {
             true,
         );
         assert!(!rs_scope.run_deny);
+    }
+
+    #[test]
+    fn a_lock_file_edit_tests_everything_except_in_the_fast_tier() {
+        let graph = sample_graph();
+        let files = || {
+            ["Cargo.lock", "crates/vlie-lsp/Cargo.toml"]
+                .map(str::to_owned)
+                .to_vec()
+        };
+        let mut fast = ChangeScope::classify(&graph, files(), true);
+        fast.widen_for_dependencies(Tier::Fast, &graph);
+        assert_eq!(fast.changed_crates, BTreeSet::from(["vlie-lsp".to_owned()]));
+        assert!(!fast.run_all_crates);
+        assert!(!fast.run_all_diagnostics);
+        assert!(!fast.run_layers);
+
+        for tier in [Tier::Commit, Tier::Push] {
+            let mut scope = ChangeScope::classify(&graph, files(), true);
+            scope.widen_for_dependencies(tier, &graph);
+            assert!(scope.run_all_crates);
+            assert!(scope.run_all_diagnostics);
+            assert!(scope.run_layers);
+            assert_eq!(scope.affected_crates, graph.all_packages);
+        }
     }
 
     #[test]
