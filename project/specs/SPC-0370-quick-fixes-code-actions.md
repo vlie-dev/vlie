@@ -5,6 +5,8 @@ status: live
 revised: 2026-12-26
 states:
   [
+    REQ-1440,
+    REQ-1442,
     REQ-1460,
     REQ-1461,
     REQ-1462,
@@ -47,10 +49,10 @@ states:
 
 ## Status
 
-| Property      | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| State         | Implemented (provider registry, `ImportBlock`, nine built-in providers, and LSP delivery, resolve, command fallback, and kind documentation)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
-| Owning crates | `vlie-service` (`crates/vlie-service/src/fixes.rs`, `crates/vlie-service/src/fixes/batch.rs`, `crates/vlie-service/src/fixes/correspond.rs`, `crates/vlie-service/src/fixes/import.rs`, `crates/vlie-service/src/fixes/quick.rs`, `crates/vlie-service/src/add_override.rs`, `crates/vlie-service/src/imports.rs`, `crates/vlie-service/src/imports/organize.rs`, `crates/vlie-service/src/imports/resolution.rs`, `crates/vlie-service/src/imports/expand.rs`, `crates/vlie-service/src/importable.rs`, `crates/vlie-service/src/callables.rs`, `crates/vlie-service/src/refactor/types.rs`, `crates/vlie-service/src/refactor/extract.rs`), `vlie-lsp` (`crates/vlie-lsp/src/actions.rs`, `crates/vlie-lsp/src/resolve.rs`, `crates/vlie-lsp/src/commands.rs`, `crates/vlie-lsp/src/capabilities.rs`) |
+| Property      | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| State         | Implemented (provider registry, `ImportBlock`, eleven built-in providers, and LSP delivery, resolve, command fallback, and kind documentation)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| Owning crates | `vlie-service` (`crates/vlie-service/src/fixes.rs`, `crates/vlie-service/src/fixes/batch.rs`, `crates/vlie-service/src/fixes/correspond.rs`, `crates/vlie-service/src/fixes/import.rs`, `crates/vlie-service/src/fixes/quick.rs`, `crates/vlie-service/src/add_override.rs`, `crates/vlie-service/src/imports.rs`, `crates/vlie-service/src/imports/organize.rs`, `crates/vlie-service/src/imports/resolution.rs`, `crates/vlie-service/src/imports/expand.rs`, `crates/vlie-service/src/importable.rs`, `crates/vlie-service/src/callables.rs`, `crates/vlie-service/src/refactor/types.rs`, `crates/vlie-service/src/refactor/extract.rs`, `crates/vlie-service/src/refactor/change_signature.rs`), `vlie-lsp` (`crates/vlie-lsp/src/actions.rs`, `crates/vlie-lsp/src/resolve.rs`, `crates/vlie-lsp/src/commands.rs`, `crates/vlie-lsp/src/capabilities.rs`) |
 
 ## Scope
 
@@ -105,6 +107,8 @@ pub enum FixData {
  AddOverride { method: SymbolId },
  Refactoring { action: SmolStr, kind: ActionKind, start: u32, end: u32, options: Answers },
  ExtractLocal { start: u32, end: u32, expression_hash: ContentHash, replace_all_occurrences: bool },
+ RemoveParameter { function: SymbolId, index: u32, name: SmolStr },
+ MoveParameter { function: SymbolId, index: u32, name: SmolStr, direction: MoveDirection },
  RemoveImport { start: u32, end: u32 },
  ReplaceText { start: u32, end: u32, text: SmolStr, import: Option<SmolStr> },
  OrganizeImports { remove: Vec<(u32, u32)>, add: Vec<SmolStr>, thresholds: bool },
@@ -190,6 +194,10 @@ pub fn compute_fix_with_options(
  refactor_options: &[(String, String)],
 ) -> Result<RefactoringTransaction, TransactionError>;
 ```
+
+A client hands `FixData` back unchanged to resolve or apply an action,
+so its variants are part of the editor protocol (`SPC-0260`), and a
+change to them raises `EDITOR_PROTOCOL`.
 
 `ActionKind::as_str` returns the canonical LSP/CLI kind string
 (`quickfix`, `source.organizeImports`, `source.fixAll`,
@@ -340,6 +348,9 @@ by its identifier (`SPC-0750`), and renaming one breaks its callers.
 | `remove-import`              | Remove an unused import.                           |
 | `replace-text`               | Apply the diagnostic's own rewrite.                |
 | `add-override`               | Add `@Override`.                                   |
+| `remove-unused-parameter`    | Remove an unused parameter and its arguments.      |
+| `move-parameter:left`        | Swap a parameter with its left neighbor.           |
+| `move-parameter:right`       | Swap a parameter with its right neighbor.          |
 | `organize-imports`           | Organize the import block.                         |
 | `fix-all`                    | Apply every sole quick fix of the file.            |
 | `expand-on-demand-import`    | Spell out an on-demand import.                     |
@@ -349,7 +360,7 @@ by its identifier (`SPC-0750`), and renaming one breaks its callers.
 
 ### Built-in providers
 
-Nine providers are registered in `PROVIDERS` in this order.
+Eleven providers are registered in `PROVIDERS` in this order.
 
 | Provider               | Kind                     | Languages                   | Trigger                                                                                                                                    | Behavior                                                                                                                                                                                                                                                                                                        |
 | ---------------------- | ------------------------ | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -362,6 +373,8 @@ Nine providers are registered in `PROVIDERS` in this order.
 | `ExpandOnDemandImport` | `refactor.rewrite`       | Java                        | Cursor or selection in an on-demand import                                                                                                 | Offers `Replace '<path>' with single imports`, or `Remove unused import '<path>'` when the file uses nothing from it.                                                                                                                                                                                           |
 | `ExpandStaticImport`   | `refactor.rewrite`       | Java                        | Cursor or selection in a static import or on a use of a statically imported name                                                           | Offers `Qualify the uses of '<path or name>'`.                                                                                                                                                                                                                                                                  |
 | `ExtractLocal`         | `refactor.extract`       | Java, Kotlin, Kotlin script | Complete expression or cursor                                                                                                              | Offers `Extract to local variable` when inference knows the expression type and moving it to a local declaration is safe.                                                                                                                                                                                       |
+| `RemoveParameter`      | `refactor.rewrite`       | Java, Kotlin, Kotlin script | Cursor or selection in a parameter of a method or function                                                                                 | Offers `Remove unused parameter '<name>'` when nothing in the function uses the parameter.                                                                                                                                                                                                                      |
+| `MoveParameter`        | `refactor.rewrite`       | Java, Kotlin, Kotlin script | Cursor or selection in a parameter of a method or function                                                                                 | Offers `Move parameter '<name>' left` and `Move parameter '<name>' right` for each neighbor.                                                                                                                                                                                                                    |
 
 For a partial file report, the LSP adapter withholds Organize Imports,
 unused-import removal quick fixes, and Fix All offers that remove
@@ -605,6 +618,135 @@ session checks in `crates/vlie-lsp/tests/it/session/quick_fixes.rs`.
 | keeps       | A write to a read local prevents sharing its next evaluation; the original comments and whitespace survive outside the edits. |
 | gate        | An anonymous Java type uses `var` only at a release that supports it with that option enabled.                                |
 | keeps       | An action whose expression changes before resolve is refused, and a command-applied edit carries refactoring metadata.        |
+
+### Change signature (`vlie_service::refactor::change_signature`)
+
+`RemoveParameter` and `MoveParameter` edit the parameter list of a Java
+method or a Kotlin function and every call of it in Java and Kotlin
+files, as one transaction. Constructors, lambdas, local functions,
+members of local and anonymous classes and the top-level functions of a
+script offer neither.
+
+An offer reads the declaration and its override relation. It searches
+for no calls. Resolve finds the function by its `SymbolId`, checks that
+the parameter at the recorded index still has the recorded name, repeats
+the checks of the offer, and then reads each use that
+`references::find_references` gives and each that names the function by
+an import alias. A file that several compilations read is edited once. A
+missing function or another name at the index is `StaleContent`. Any
+other obstacle is a `change_signature::Refusal`, which the transaction
+error `TransactionError::Refused` carries and whose text the client gets
+with `REQUEST_FAILED`. A refusal leaves every file unchanged
+(`REQ-1440`).
+
+#### Eligible declarations
+
+Neither action is offered when something besides the calls fixes the
+parameters. Resolve refuses for the same reasons.
+
+| `Refusal`          | Condition                                                                                                                                                                       |
+| ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `SyntaxError`      | The declaration has a syntax error.                                                                                                                                             |
+| `Generated`        | The file is generated, or a plugin declares the method.                                                                                                                         |
+| `EntryPoint`       | The function is named `main`, or is a private `readObject` or `writeObject` with one parameter.                                                                                 |
+| `Native`           | The function is `native` or `external`.                                                                                                                                         |
+| `ExpectActual`     | The function or its class is `expect` or `actual`.                                                                                                                              |
+| `Convention`       | The Kotlin function is `operator` or `infix`.                                                                                                                                   |
+| `ContextParameter` | The Kotlin function has a context parameter.                                                                                                                                    |
+| `DefaultValue`     | A Kotlin parameter has a default value, or the function has `@JvmOverloads`.                                                                                                    |
+| `Overrides`        | The function overrides or implements a member, a member overrides it, it has `override` or `@Override`, or a subclass inherits it as the implementation of an interface method. |
+| `UnknownSupertype` | A supertype of the class of an overridable function doesn't resolve.                                                                                                            |
+| `Lambda`           | The function is abstract, and a lambda can implement its interface or a subtype of it.                                                                                          |
+
+`RemoveParameter` also needs a body (`NoBody`) in which nothing uses the
+parameter (`Used`). A write, a use in a nested class or lambda, and a
+name that spells the parameter and resolves to nothing count as uses.
+The label of a named argument doesn't. A parameter whose type names a
+type parameter of the function stays (`TypeArgument`), because its
+argument can decide the type argument. `MoveParameter` doesn't move a
+`vararg` parameter or a neighbor of one past the other (`Vararg`). A
+Java receiver parameter, `A this`, stays first and is no neighbor.
+
+#### Calls
+
+Each use other than an import must be a call, or the rewrite is refused:
+`NotACall` for a method or callable reference, an operator call or a
+Kotlin property access of a Java accessor, `GeneratedCall` for a call in
+a generated file, `SyntaxError` for a call with a syntax error, and
+`ArgumentMismatch` for arguments that don't fit the parameters.
+Arguments map to parameters by the rules of the calling language, with
+the receiver of an extension and the continuation of a suspending
+function that a Java call passes left alone.
+
+Calls inside an argument are rewritten together with the call around
+them. An argument moves with the comments before it and with the comment
+that ends its line.
+
+- **Remove** deletes each argument of the parameter, all of them for a
+  `vararg` parameter, and a trailing lambda. An argument whose
+  evaluation can run code, write a variable or throw is kept as a
+  statement before the statement that holds the call.
+- **Move** swaps the two arguments. When the order of their evaluation
+  can be told apart, a Kotlin call of a Kotlin function names them and
+  keeps their order, and any other call is refused with
+  `EvaluationOrder`. Named arguments keep their place. A positional
+  argument beside a named one, or after one that gets a name, takes the
+  name of its parameter. A trailing lambda moves into the parentheses
+  when its parameter stops being the last one.
+
+A form that isn't known to be free of side effects counts as running
+code. These are free of them: literals, lambdas, local variables,
+fields, Kotlin properties with a backing field and no accessor of their
+own that nothing can override, operators on primitive values, and a Java
+`==` of two references. Reading a Java field through a value, array
+access, casts, `!!`, unboxing, and division by anything but a nonzero
+literal can throw. An operand of `==`, `&&`, `||`, `?:`, a Kotlin `if`
+or an assignment counts as unboxed where the language converts it to a
+primitive value. A string that takes in an object, by `+`, `+=` or a
+template, runs its `toString`, and Kotlin's `++` and `--` on an object
+run its `inc` and `dec`. Class initialization isn't counted, and neither
+is which of two arguments throws first.
+
+| `Refusal`           | Condition for a kept argument                                                                                                                                                                                                                                              |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `NoStatement`       | Java doesn't take the expression as a statement (JLS 14.8), it declares a pattern variable, or a Kotlin call infers a type argument only from the parameter.                                                                                                               |
+| `NoStatementBefore` | The call isn't evaluated exactly once with a statement of a block: in a branch without braces, a loop header, a lambda or function with an expression body, the right side of `&&`, `\|\|` or `?:`, a safe call, a field initializer, or a `this(..)` or `super(..)` call. |
+| `EvaluationOrder`   | Something evaluated before the argument in that statement depends on it, or it depends on that.                                                                                                                                                                            |
+
+#### Conflicts
+
+- `SignatureTaken`: another function of the class, or of the package for
+  a top-level function, has the new erased parameters, or the function
+  would have the name and parameters of a record component's accessor or
+  of a Kotlin property's accessor.
+- `WouldOverride`: a supertype, a workspace subtype or another supertype
+  of one declares a method with the name and the new erased parameters.
+  A parameter typed by a type variable, or by an array of one, in either
+  declaration counts as equal to any type.
+- `OtherOverload`: another overload in scope at a call takes the new
+  number of arguments. Types aren't compared, so this can refuse a call
+  that would keep its target.
+- `UnresolvedCall`: the overloads in scope at a call aren't known.
+- `Unnameable`: a positional argument that needs a name is for a
+  `vararg` parameter.
+
+`RemoveParameter` also deletes the parameter's `@param` tag from the
+function's Javadoc or KDoc comment. A documentation link that writes the
+parameter types, such as `{@link Box#size(int, int)}`, stays as written.
+
+The conditions are exercised by
+`crates/vlie-service/src/refactor/change_signature/tests/`, the provider
+fixtures in `crates/vlie-service/src/fixes/harness/fixtures.rs`, and the
+session checks in `crates/vlie-lsp/tests/it/session/quick_fixes.rs`.
+
+| Condition   | Selection and expected behavior                                                                                                                                    |
+| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| repairs     | The cursor in an unused parameter removes it from the declaration and from every Java and Kotlin call.                                                             |
+| repairs     | The cursor in a parameter with a neighbor swaps the two in the declaration and in every Java and Kotlin call.                                                      |
+| not-offered | A used parameter isn't removed, and a function in an override relation, with a default value or with fixed parameters offers neither action.                       |
+| keeps       | An argument with side effects becomes a statement, or the action is refused where that would change the evaluation order. Named Kotlin arguments keep their order. |
+| keeps       | Comments, line breaks and trailing commas of the other parameters and arguments stay (`REQ-1442`).                                                                 |
+| gate        | Both actions are offered at every language level and need no import.                                                                                               |
 
 ### Writing types (`vlie_service::refactor::types`)
 
@@ -925,7 +1067,7 @@ that creates, deletes or moves a file.
 | Target document is closed/missing during resolve or `vlie.applyCodeAction`                                                                  | Fails with `ErrorCode::INVALID_PARAMS`                                                                       |
 | An answer to an option is missing or unsuitable                                                                                             | `vlie.refactorWithOptions` fails with `ErrorCode::REQUEST_FAILED` and sends no edit                          |
 | A client can't ask for an option that has no default                                                                                        | `vlie.refactorWithOptions` shows an error message and returns `null`                                         |
-| `compute_fix` fails other validation                                                                                                        | Fails with `ErrorCode::REQUEST_FAILED` (or omits the action in `Delivery::Eager`)                            |
+| `compute_fix` fails other validation, or refuses with `TransactionError::Refused`                                                           | Fails with `ErrorCode::REQUEST_FAILED` (or omits the action in `Delivery::Eager`)                            |
 | Client rejects `workspace/applyEdit` from `vlie.applyCodeAction`                                                                            | Sends `window/showMessage` (`MessageType::Error`) naming the action and failure reason (`REQ-9871`)          |
 
 Before `FullSemantic`, edits are unavailable. Resolving a cached action

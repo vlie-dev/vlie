@@ -59,6 +59,7 @@ pub use subtypes::{
 };
 pub use supertypes::{
     InferredSupertypes, direct_supertypes, is_raw_class_type, parameterized_supertypes,
+    supertypes_resolved,
 };
 pub use type_printer::{TypePart, TypePrinter};
 pub use walk::{

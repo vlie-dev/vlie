@@ -1,0 +1,254 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! The calls of a function, each with the parameter every argument is for.
+
+use smol_str::SmolStr;
+use vlie_common::SyntaxKind::*;
+use vlie_def::{KotlinValueParam, LastArgument, Modifiers};
+use vlie_parser::{SyntaxNode, SyntaxToken};
+
+use super::Refusal;
+use super::declaration::Declaration;
+
+/// One call.
+pub(super) struct Call {
+    /// The call, a trailing lambda included.
+    pub(super) node: SyntaxNode,
+    /// What it calls.
+    pub(super) callee: SyntaxNode,
+    /// The arguments in parentheses, absent from `f { }`.
+    pub(super) list: Option<SyntaxNode>,
+    pub(super) arguments: Vec<Argument>,
+}
+
+/// One argument.
+pub(super) struct Argument {
+    /// The expression.
+    pub(super) value: SyntaxNode,
+    /// The name it gives, as `a` in Kotlin's `f(a = 1)`.
+    pub(super) name: Option<SmolStr>,
+    /// The index of the parameter it is for. A Kotlin extension's receiver,
+    /// which Java passes as an argument, is for none.
+    pub(super) parameter: Option<usize>,
+    /// Its position in the parentheses, or `None` for a trailing lambda.
+    pub(super) position: Option<usize>,
+}
+
+impl Call {
+    /// The call that names the function `declaration` with `name`.
+    ///
+    /// # Errors
+    ///
+    /// The use isn't a call, or its arguments don't fit the parameters.
+    pub(super) fn at(name: &SyntaxToken, declaration: &Declaration<'_>) -> Result<Self, Refusal> {
+        let named = name.parent().ok_or(Refusal::NotACall)?;
+        let mut call = match named.kind() {
+            NAME_REF => java_call(named),
+            KT_NAME_REF => kotlin_call(&named),
+            _ => None,
+        }
+        .ok_or(Refusal::NotACall)?;
+        if call.node.kind() == CALL_EXPR {
+            call.match_java(declaration)?;
+        } else {
+            call.match_kotlin(declaration)?;
+        }
+        Ok(call)
+    }
+
+    /// The arguments for the parameter at `index`.
+    pub(super) fn of(&self, index: usize) -> impl Iterator<Item = &Argument> {
+        self.arguments
+            .iter()
+            .filter(move |argument| argument.parameter == Some(index))
+    }
+
+    fn match_java(&mut self, declaration: &Declaration<'_>) -> Result<(), Refusal> {
+        let parameters = declaration.parameters.len();
+        let receivers = usize::from(declaration.item.receiver_type.is_some());
+        let continuations = usize::from(declaration.item.modifiers.contains(Modifiers::SUSPEND));
+        let variadic =
+            continuations == 0 && parameters > 0 && declaration.is_vararg(parameters - 1);
+        let passed = self.arguments.len();
+        let fixed = receivers + parameters + continuations;
+        if passed != fixed && !(variadic && passed + 1 >= fixed) {
+            return Err(Refusal::ArgumentMismatch);
+        }
+        for (position, argument) in self.arguments.iter_mut().enumerate() {
+            argument.parameter = position
+                .checked_sub(receivers)
+                .map(|index| {
+                    if variadic {
+                        index.min(parameters - 1)
+                    } else {
+                        index
+                    }
+                })
+                .filter(|&index| index < parameters);
+        }
+        Ok(())
+    }
+
+    fn match_kotlin(&mut self, declaration: &Declaration<'_>) -> Result<(), Refusal> {
+        let parameters: Vec<_> = declaration
+            .item
+            .params
+            .iter()
+            .enumerate()
+            .map(|(index, parameter)| KotlinValueParam {
+                name: parameter.name.as_str().into(),
+                has_default: false,
+                is_vararg: declaration.is_vararg(index),
+            })
+            .collect();
+        let names: Vec<_> = self.arguments.iter().map(|a| a.name.clone()).collect();
+        let last = if self.arguments.last().is_some_and(|a| a.position.is_none()) {
+            LastArgument::ToLastParameter
+        } else {
+            LastArgument::InOrder
+        };
+        let matched =
+            vlie_def::map_kotlin_call_args(&parameters, self.arguments.len(), &names, last)
+                .ok_or(Refusal::ArgumentMismatch)?;
+        let variadic = parameters.iter().position(|p| p.is_vararg);
+        for (argument, parameter) in self.arguments.iter_mut().zip(matched) {
+            argument.parameter = Some(parameter.or(variadic).ok_or(Refusal::ArgumentMismatch)?);
+        }
+        Ok(())
+    }
+}
+
+fn java_call(name: SyntaxNode) -> Option<Call> {
+    let mut callee = name;
+    // `this.<A>f()` holds its name directly.
+    if callee.parent()?.kind() != CALL_EXPR {
+        callee = callee.parent()?;
+        if !matches!(callee.kind(), NAME_EXPR | FIELD_ACCESS_EXPR) {
+            return None;
+        }
+    }
+    let node = callee.parent().filter(|node| node.kind() == CALL_EXPR)?;
+    let list = node.children().find(|child| child.kind() == ARG_LIST)?;
+    if callee.text_range().start() >= list.text_range().start() {
+        return None;
+    }
+    let arguments = list
+        .children()
+        .enumerate()
+        .map(|(position, value)| Argument {
+            value,
+            name: None,
+            parameter: None,
+            position: Some(position),
+        })
+        .collect();
+    // The value a call is made on comes first in either form.
+    let callee = node.first_child().filter(|first| *first != list)?;
+    Some(Call {
+        node,
+        callee,
+        list: Some(list),
+        arguments,
+    })
+}
+
+fn kotlin_call(name: &SyntaxNode) -> Option<Call> {
+    let mut callee = name.clone();
+    if let Some(parent) = name.parent()
+        && (parent.kind() == KT_NAME_EXPR
+            || matches!(parent.kind(), KT_DOT_EXPR | KT_SAFE_ACCESS_EXPR)
+                && parent.last_child().as_ref() == Some(name))
+    {
+        callee = parent;
+    }
+    if callee.kind() == KT_NAME_EXPR
+        && let Some(parent) = callee.parent()
+        && matches!(parent.kind(), KT_DOT_EXPR | KT_SAFE_ACCESS_EXPR)
+        && parent.last_child().as_ref() == Some(&callee)
+    {
+        callee = parent;
+    }
+    let called = |inner: &SyntaxNode| {
+        inner
+            .parent()
+            .filter(|outer| outer.kind() == KT_CALL_EXPR)
+            .filter(|outer| outer.first_child().as_ref() == Some(inner))
+    };
+    let part = |node: &SyntaxNode| node.children().nth(1);
+    let mut node = called(&callee)?;
+    if node.children().count() == 2 && part(&node)?.kind() == KT_TYPE_ARG_LIST {
+        node = called(&node)?;
+    }
+    let list = node.children().find(|c| c.kind() == KT_VALUE_ARG_LIST);
+    let mut arguments: Vec<Argument> = match &list {
+        Some(list) => list
+            .children()
+            .filter(|child| child.kind() == KT_VALUE_ARG)
+            .enumerate()
+            .map(|(position, argument)| {
+                let value = argument.last_child()?;
+                Some(Argument {
+                    name: label(&argument)
+                        .filter(|(_, label)| *label != value)
+                        .map(|l| l.0),
+                    value,
+                    parameter: None,
+                    position: Some(position),
+                })
+            })
+            .collect::<Option<_>>()?,
+        None => Vec::new(),
+    };
+    let lambda = if list.is_some() {
+        called(&node)
+            .filter(|outer| part(outer).is_some_and(|second| is_lambda(&second)))
+            .and_then(|outer| {
+                let lambda = part(&outer);
+                node = outer;
+                lambda
+            })
+    } else {
+        Some(node.last_child().filter(is_lambda)?)
+    };
+    if let Some(value) = lambda {
+        arguments.push(Argument {
+            value,
+            name: None,
+            parameter: None,
+            position: None,
+        });
+    }
+    Some(Call {
+        node,
+        callee,
+        list,
+        arguments,
+    })
+}
+
+/// The name a Kotlin argument gives, with the node that writes it.
+fn label(argument: &SyntaxNode) -> Option<(SmolStr, SyntaxNode)> {
+    let name = argument.first_child()?;
+    let equals = argument
+        .children_with_tokens()
+        .filter_map(rowan::NodeOrToken::into_token)
+        .any(|token| token.kind() == EQ);
+    (equals && name.kind() == KT_NAME_REF).then(|| {
+        let text = name.text().to_string();
+        (vlie_parser::identifier_name(text.trim()).into(), name)
+    })
+}
+
+/// Whether `node` can follow the parentheses of a call: a lambda with the
+/// labels and annotations before it.
+/// Whether `node` is a lambda, with a label or annotations or without.
+pub(super) fn is_lambda(node: &SyntaxNode) -> bool {
+    match node.kind() {
+        KT_LAMBDA_EXPR => true,
+        KT_LABELED_EXPR | KT_ANNOTATED_EXPR => node
+            .descendants()
+            .any(|child| child.kind() == KT_LAMBDA_EXPR),
+        _ => false,
+    }
+}

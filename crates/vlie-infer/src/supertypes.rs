@@ -239,6 +239,28 @@ pub(crate) fn hierarchy_resolved<'db>(
         })
 }
 
+/// Whether `tid` and each of its supertypes resolve every supertype they
+/// declare.
+pub fn supertypes_resolved<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    tid: TypeId<'db>,
+) -> bool {
+    let mut seen = FxHashSet::default();
+    let mut pending = vec![tid];
+    while let Some(next) = pending.pop() {
+        if !seen.insert(next) {
+            continue;
+        }
+        let supertypes = resolve_direct_supertypes(db, view, next);
+        if !supertypes.complete {
+            return false;
+        }
+        pending.extend(supertypes.ids);
+    }
+    true
+}
+
 pub(crate) struct DirectSupertypes<'db> {
     pub(crate) ids: Vec<TypeId<'db>>,
     pub(crate) complete: bool,

@@ -311,7 +311,8 @@ impl PerFileIndex for ItemTreeIndex {
     /// 21: a Kotlin accessor keeps its written return type.
     /// 22: the class of a compact compilation unit has no name, since every
     /// file with one text shares the tree.
-    const FORMAT_VERSION: u32 = 22;
+    /// 23: a Java receiver parameter is no parameter.
+    const FORMAT_VERSION: u32 = 23;
     type Value = ItemTree;
 
     fn current(db: &dyn Db, file: SourceFile) -> Arc<ItemTree> {

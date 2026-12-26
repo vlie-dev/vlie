@@ -1,0 +1,369 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! The function whose signature changes, and whether anything but its calls
+//! depends on its parameters.
+
+use rowan::TextRange;
+use vlie_common::{Language, SyntaxKind};
+use vlie_def::{FunctionItem, MemberItem, Modifiers, Visibility};
+use vlie_hir::{DefKind, MemberId};
+use vlie_parser::{SyntaxNode, SyntaxToken};
+use vlie_salsa::{Db, DeclOrigin, SourceFile};
+
+use super::Refusal;
+use crate::navigation::{
+    declaration_node, declaration_node_at, def_location, header_name, names, symbol_at, type_decl,
+};
+use crate::references::ReferenceKind;
+use crate::symbol::SymbolId;
+
+/// A Java method or a Kotlin function of a workspace file.
+pub(super) struct Declaration<'db> {
+    pub(super) db: &'db dyn Db,
+    pub(super) file: SourceFile,
+    pub(super) view: vlie_def::ClassViewKey<'db>,
+    pub(super) member: MemberId<'db>,
+    pub(super) item: FunctionItem,
+    pub(super) node: SyntaxNode,
+    /// The parameter list.
+    pub(super) list: SyntaxNode,
+    /// The value parameters, a Java receiver parameter left out.
+    pub(super) parameters: Vec<SyntaxNode>,
+}
+
+impl<'db> Declaration<'db> {
+    /// The function whose parameter `range` stands in, and the parameter's
+    /// index.
+    pub(super) fn at(db: &'db dyn Db, file: SourceFile, range: TextRange) -> Option<(Self, usize)> {
+        let root = vlie_parser::queries::full_cst(db, file).cst();
+        let (parameter, node) = vlie_parser::positioning::token_at_offset(&root, range.start())
+            .filter_map(|token| {
+                token.parent_ancestors().find_map(|parameter| {
+                    let node = function_of(&parameter)?;
+                    vlie_parser::positioning::significant_range(&root, parameter.text_range())
+                        .contains_range(range)
+                        .then_some((parameter, node))
+                })
+            })
+            .next()?;
+        let name = header_name(&node)?;
+        let DefKind::Function(member) = symbol_at(db, file, name.text_range().start())? else {
+            return None;
+        };
+        let declaration = Self::new(db, file, member, node)?;
+        let index = declaration
+            .parameters
+            .iter()
+            .position(|p| *p == parameter)?;
+        Some((declaration, index))
+    }
+
+    /// The function `id` names, when `file` still declares it.
+    pub(super) fn named(db: &'db dyn Db, file: SourceFile, id: &SymbolId) -> Option<Self> {
+        let symbol = id.resolve(db)?;
+        let DefKind::Function(member) = symbol else {
+            return None;
+        };
+        let location = def_location(db, &symbol)?;
+        if !vlie_salsa::same_declaring_file(db, location.file, file.file_id(db)) {
+            return None;
+        }
+        // That tree leaves expression bodies out, and the full one doesn't.
+        let node = declaration_node(db, location.file, location.ast_id)?;
+        let root = vlie_parser::queries::full_cst(db, file).cst();
+        let node = declaration_node_at(&root, (node.text_range(), node.kind()))?;
+        Self::new(db, file, member, node)
+    }
+
+    fn new(
+        db: &'db dyn Db,
+        file: SourceFile,
+        member: MemberId<'db>,
+        node: SyntaxNode,
+    ) -> Option<Self> {
+        let item = function_item(db, member)?;
+        let list = node
+            .children()
+            .find(|c| matches!(c.kind(), SyntaxKind::PARAM_LIST | SyntaxKind::KT_PARAM_LIST))?;
+        let parameters: Vec<_> = list
+            .children()
+            .filter(|p| function_of(p).is_some())
+            .collect();
+        // A recovered list can hold a parameter the item leaves out.
+        (parameters.len() == item.params.len()).then_some(Self {
+            db,
+            file,
+            view: crate::navigation::symbol_view(db, file),
+            member,
+            item,
+            node,
+            list,
+            parameters,
+        })
+    }
+
+    pub(super) fn symbol(&self) -> DefKind<'db> {
+        DefKind::Function(self.member)
+    }
+
+    pub(super) fn is_kotlin(&self) -> bool {
+        self.file.language(self.db).is_kotlin()
+    }
+
+    /// The name of the parameter at `index`, as the declaration writes it.
+    pub(super) fn name(&self, index: usize) -> Option<SyntaxToken> {
+        header_name(&self.parameters[index])
+    }
+
+    pub(super) fn is_vararg(&self, index: usize) -> bool {
+        self.item.params[index]
+            .modifiers
+            .contains(Modifiers::VARARG)
+    }
+
+    /// Whether passing null to the parameter at `index` throws at the call, as
+    /// for a Java primitive.
+    pub(super) fn takes_primitive(&self, index: usize) -> bool {
+        matches!(
+            self.item.params[index].type_ref.unannotated(),
+            vlie_def::TypeRef::Primitive(_)
+        ) && !self.is_vararg(index)
+    }
+
+    /// Where the parameter at `index` stands among the items of the
+    /// parameter list, which a Java receiver parameter can start.
+    pub(super) fn position(&self, index: usize) -> usize {
+        let receivers = self
+            .list
+            .children()
+            .filter(|c| c.kind() == SyntaxKind::PARAM && function_of(c).is_none())
+            .count();
+        index + receivers
+    }
+
+    /// Whether something besides the calls of the function fixes its
+    /// parameters. It reads declarations only, so an editor can ask at each
+    /// cursor move.
+    ///
+    /// # Errors
+    ///
+    /// What fixes them.
+    pub(super) fn is_free(&self) -> Result<(), Refusal> {
+        let db = self.db;
+        let modifiers = self.item.modifiers;
+        let errors = &vlie_parser::queries::full_cst(db, self.file).errors;
+        if errors
+            .iter()
+            .any(|error| error.range.intersect(self.node.text_range()).is_some())
+        {
+            return Err(Refusal::SyntaxError);
+        }
+        if vlie_salsa::is_generated(db, self.file)
+            || crate::rename::plugin_declaration(db, self.file, &self.symbol())
+        {
+            return Err(Refusal::Generated);
+        }
+        if self.is_called_by_name() {
+            return Err(Refusal::EntryPoint);
+        }
+        if modifiers.contains(Modifiers::NATIVE | Modifiers::EXTERNAL) {
+            return Err(Refusal::Native);
+        }
+        let class = type_decl(db, self.view, self.member.owner);
+        if (modifiers | class.modifiers(db)).contains(Modifiers::EXPECT | Modifiers::ACTUAL) {
+            return Err(Refusal::ExpectActual);
+        }
+        if modifiers.contains(Modifiers::OPERATOR | Modifiers::INFIX) {
+            return Err(Refusal::Convention);
+        }
+        if !self.item.context_params.is_empty() {
+            return Err(Refusal::ContextParameter);
+        }
+        if self.item.params.iter().any(|p| p.has_default()) || self.annotated("JvmOverloads") {
+            return Err(Refusal::DefaultValue);
+        }
+        self.overrides_nothing()
+    }
+
+    /// Whether a launcher or the Java runtime calls the function by its name
+    /// and its parameters: a program's `main`, or the hooks of Java
+    /// serialization.
+    fn is_called_by_name(&self) -> bool {
+        match self.item.name.as_str() {
+            "main" => true,
+            "readObject" | "writeObject" => {
+                self.item.visibility == Visibility::Private && self.item.params.len() == 1
+            }
+            _ => false,
+        }
+    }
+
+    /// Whether `name` is a component of the record that declares the method.
+    pub(super) fn is_record_component(&self, name: &str) -> bool {
+        let DeclOrigin::Source(file) = self.member.owner.origin(self.db) else {
+            return false;
+        };
+        self.db.lookup_file(file).is_some_and(|source| {
+            let tree = vlie_def::queries::item_tree(self.db, source);
+            vlie_def::class_item_for_fqn(tree, &self.member.owner.fqn(self.db)).is_some_and(
+                |class| {
+                    class
+                        .record_components
+                        .iter()
+                        .any(|component| component.name.as_str() == name)
+                },
+            )
+        })
+    }
+
+    fn annotated(&self, name: &str) -> bool {
+        self.item
+            .annotations
+            .iter()
+            .any(|annotation| annotation.simple_name_is(name))
+    }
+
+    /// Whether no other declaration, a lambda included, has to keep the same
+    /// parameters.
+    fn overrides_nothing(&self) -> Result<(), Refusal> {
+        let (db, view) = (self.db, self.view);
+        let modifiers = self.item.modifiers;
+        if modifiers.contains(Modifiers::OVERRIDE) || self.annotated("Override") {
+            return Err(Refusal::Overrides);
+        }
+        let class = type_decl(db, view, self.member.owner);
+        if modifiers.contains(Modifiers::STATIC)
+            || self.item.visibility == Visibility::Private
+            || class.is_kotlin_file_facade(db)
+        {
+            return Ok(());
+        }
+        if !vlie_infer::supertypes_resolved(db, view, self.member.owner) {
+            return Err(Refusal::UnknownSupertype);
+        }
+        if crate::references::override_family(db, &self.symbol()).len() > 1
+            || crate::implementation::implements_through_subtype(db, view, self.member)
+        {
+            return Err(Refusal::Overrides);
+        }
+        if !self.item.has_body
+            && crate::implementation::has_functional_interface(db, view, self.member.owner)
+        {
+            return Err(Refusal::Lambda);
+        }
+        Ok(())
+    }
+
+    /// Whether nothing reads, writes or may name the parameter at `index`.
+    ///
+    /// # Errors
+    ///
+    /// Why the parameter has to stay.
+    pub(super) fn is_unused(&self, index: usize) -> Result<(), Refusal> {
+        let (db, file) = (self.db, self.file);
+        if !self.item.has_body {
+            return Err(Refusal::NoBody);
+        }
+        let name = self.name(index).ok_or(Refusal::SyntaxError)?;
+        let parameter = symbol_at(db, file, name.text_range().start())
+            .filter(|symbol| matches!(symbol, DefKind::Local { .. }))
+            .ok_or(Refusal::Used)?;
+        // The label of a named argument goes with its argument.
+        let root = self.node.ancestors().last().ok_or(Refusal::SyntaxError)?;
+        if crate::file_references(db, file)
+            .of(&parameter)
+            .iter()
+            .filter(|(_, kind)| *kind != ReferenceKind::Declaration)
+            .any(|(range, _)| {
+                root.covering_element(*range)
+                    .into_token()
+                    .is_none_or(|token| !is_argument_label(&token))
+            })
+        {
+            return Err(Refusal::Used);
+        }
+        // A name that resolves to nothing can still mean the parameter.
+        let spelled = vlie_parser::identifier_name(name.text());
+        let named = self
+            .node
+            .descendants_with_tokens()
+            .filter_map(rowan::NodeOrToken::into_token)
+            .filter(|token| token.kind() == SyntaxKind::IDENT && *token != name)
+            .filter(|token| names(token, spelled) && !is_argument_label(token))
+            .any(|token| {
+                symbol_at(db, file, token.text_range().start())
+                    .is_none_or(|symbol| symbol == parameter)
+            });
+        if named {
+            return Err(Refusal::Used);
+        }
+        // An argument for a type parameter decides the type argument.
+        let types_name = |token: &SyntaxToken| {
+            self.item
+                .type_params
+                .iter()
+                .any(|p| names(token, p.name.as_str()))
+        };
+        if self.parameters[index]
+            .descendants_with_tokens()
+            .filter_map(rowan::NodeOrToken::into_token)
+            .any(|token| token.kind() == SyntaxKind::IDENT && token != name && types_name(&token))
+        {
+            return Err(Refusal::TypeArgument);
+        }
+        Ok(())
+    }
+}
+
+/// The method or function whose value parameter `parameter` is.
+fn function_of(parameter: &SyntaxNode) -> Option<SyntaxNode> {
+    if !matches!(parameter.kind(), SyntaxKind::PARAM | SyntaxKind::KT_PARAM) {
+        return None;
+    }
+    if vlie_def::decl_syntax::is_receiver_parameter(parameter) {
+        return None;
+    }
+    let function = parameter.parent()?.parent()?;
+    matches!(
+        function.kind(),
+        SyntaxKind::METHOD_DECL | SyntaxKind::KT_FUN_DECL
+    )
+    .then_some(function)
+}
+
+/// Whether `token` is the label of a Kotlin named argument, which names a
+/// parameter of the function called there.
+fn is_argument_label(token: &SyntaxToken) -> bool {
+    token.parent().is_some_and(|name| {
+        name.kind() == SyntaxKind::KT_NAME_REF
+            && name
+                .parent()
+                .is_some_and(|argument| argument.kind() == SyntaxKind::KT_VALUE_ARG)
+    })
+}
+
+/// The item of `member`, a member of a source class or of a Kotlin file's
+/// facade.
+fn function_item(db: &dyn Db, member: MemberId<'_>) -> Option<FunctionItem> {
+    let DeclOrigin::Source(file) = member.owner.origin(db) else {
+        return None;
+    };
+    let tree = vlie_def::queries::item_tree(db, db.lookup_file(file)?);
+    let index = member.index as usize;
+    match vlie_def::class_item_for_fqn(tree, &member.owner.fqn(db)) {
+        Some(class) => match class.members.get(index)? {
+            MemberItem::Method(function) => Some(function.clone()),
+            _ => None,
+        },
+        None => match tree.items.get(index)? {
+            vlie_def::Item::Function(function) => Some(function.clone()),
+            _ => None,
+        },
+    }
+}
+
+/// The languages the rewrites serve. A script declares functions as a
+/// Kotlin file does.
+pub(super) const LANGUAGES: &[Language] =
+    &[Language::Java, Language::Kotlin, Language::KotlinScript];

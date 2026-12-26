@@ -374,7 +374,7 @@ fn renamed_references<'db>(
 
 /// A plugin can point at the source that caused a member to exist. Editing
 /// that span would rename a different declaration.
-fn plugin_declaration(db: &dyn Db, source: SourceFile, symbol: &DefKind<'_>) -> bool {
+pub(crate) fn plugin_declaration(db: &dyn Db, source: SourceFile, symbol: &DefKind<'_>) -> bool {
     if source.language(db) != Language::Java {
         return false;
     }

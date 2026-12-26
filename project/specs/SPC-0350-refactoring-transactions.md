@@ -238,6 +238,7 @@ pub enum TransactionError {
  Overlap { file: FileId, first: TextRange, second: TextRange },
  StaleContent(FileId),
  BreaksSyntax(FileId),
+ Refused(change_signature::Refusal),
  InvalidTarget(String),
  InvalidOption { key: SmolStr, reason: String },
 }
@@ -609,6 +610,7 @@ admits the physical transaction before staging any trial text.
 | Two edits of one file overlap (or two distinct inserts at one offset)  | `TransactionError::Overlap { file, first, second }` (`REQ-1436`)                                                           |
 | File content hash changed or range out of bounds                       | `TransactionError::StaleContent(file)` / `ConvertError::StaleContent(file)`; caller retries on fresh revision (`REQ-1437`) |
 | Patched file has more parse errors than original                       | `TransactionError::BreaksSyntax(file)` (`REQ-1438`)                                                                        |
+| A change of a signature can't keep what the program does               | `TransactionError::Refused(reason)`, whose text names the reason (`SPC-0370`, `REQ-1440`)                                  |
 | A transform adds an error-level diagnostic to its workspace            | The script gate returns `ScriptError::Raised` listing the new errors (`REQ-0643`, `REQ-0652`)                              |
 | Transaction touches a generated, library or decompiled file            | `AdmitError::NotWritten { path, origin }` (`REQ-0651`)                                                                     |
 | Missing or unsuitable answer to a refactoring option                   | `TransactionError::InvalidOption { key, reason }` (`REQ-1440`)                                                             |

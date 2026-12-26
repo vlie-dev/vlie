@@ -18,7 +18,9 @@ use vlie_types::{Type, TypeKind};
 
 use crate::expression_types::{expression_type, inferred_property_type};
 use crate::hierarchy::subtypes;
-use crate::moniker::{binary_name, param_erasures, param_type_refs, primitive_letter, resolve_in};
+use crate::moniker::{
+    array_element, binary_name, param_erasures, param_type_refs, primitive_letter, resolve_in,
+};
 use crate::navigation::{
     Destination, NavTarget, def_location, def_target, destination, location_target, symbol_at,
     symbol_view, symbols_at, type_decl, use_at,
@@ -280,6 +282,70 @@ pub(crate) fn all_supertypes<'db>(
         }
     }
     out
+}
+
+/// Whether a workspace subtype of `method`'s class inherits `method` as the
+/// implementation of a method that class doesn't declare a supertype of:
+/// `class B extends A implements I`, where `A` has the method `I` asks for.
+pub(crate) fn implements_through_subtype<'db>(
+    db: &'db dyn Db,
+    view: vlie_def::ClassViewKey<'db>,
+    method: MemberId<'db>,
+) -> bool {
+    for_each_subtype(db, method.owner, |sub| {
+        let view = crate::references::declaring_view(db, sub).unwrap_or(view);
+        all_supertypes(db, view, sub)
+            .into_iter()
+            .filter(|&class| class != method.owner)
+            .any(|class| {
+                !related_members(db, view, class, DefKind::Function(method), Direction::Above)
+                    .is_empty()
+            })
+    })
+}
+
+/// Whether a lambda can implement `class` or a workspace subtype of it, or
+/// whether it can isn't known.
+pub(crate) fn has_functional_interface<'db>(
+    db: &'db dyn Db,
+    view: vlie_def::ClassViewKey<'db>,
+    class: TypeId<'db>,
+) -> bool {
+    let functional =
+        |view, class| vlie_infer::is_functional_interface(db, view, class) != Some(false);
+    functional(view, class)
+        || for_each_subtype(db, class, |sub| {
+            functional(
+                crate::references::declaring_view(db, sub).unwrap_or(view),
+                sub,
+            )
+        })
+}
+
+/// The classes whose methods a method of `class` can override or be
+/// overridden by, each with the view its declaration reads: the supertypes
+/// of `class`, its workspace subtypes and their supertypes. `Object` is one
+/// though no source names it.
+pub(crate) fn related_classes<'db>(
+    db: &'db dyn Db,
+    view: vlie_def::ClassViewKey<'db>,
+    class: TypeId<'db>,
+) -> Vec<(vlie_def::ClassViewKey<'db>, TypeId<'db>)> {
+    let mut related: Vec<_> = all_supertypes(db, view, class)
+        .into_iter()
+        .map(|sup| (view, sup))
+        .collect();
+    for sub in all_subtypes(db, class) {
+        let view = crate::references::declaring_view(db, sub).unwrap_or(view);
+        let above = all_supertypes(db, view, sub);
+        for class in std::iter::once(sub).chain(above) {
+            if !related.contains(&(view, class)) {
+                related.push((view, class));
+            }
+        }
+    }
+    related.retain(|&(_, related)| related != class);
+    related
 }
 
 /// The members in workspace subtypes that override `symbol`.
@@ -598,8 +664,8 @@ fn written_matches(written: &vlie_def::TypeRef, erasure: &str) -> bool {
 }
 
 /// The erasure of the `index`th parameter of `sup` as `sub_owner` sees it,
-/// when that parameter is a type variable of `sup`'s class and `sub_owner`'s
-/// supertype `sup`'s class gives it a class: `String` for `put(T)` in a
+/// when that parameter is a type variable of `sup`'s class, or an array of
+/// one, and `sub_owner`'s supertype `sup`'s class gives it a class: `String` for `put(T)` in a
 /// class that extends `A<String>`. `None` when the parameter is the
 /// method's own type variable or the argument is a type variable too.
 fn substituted_erasure<'db>(
@@ -609,22 +675,19 @@ fn substituted_erasure<'db>(
     sup: MemberId<'db>,
     index: usize,
 ) -> Option<String> {
-    let vlie_def::TypeRef::Named {
-        qualifier, name, ..
-    } = param_type_refs(db, view, sup.owner, sup.index)
-        .get(index)?
-        .unannotated()
-        .clone()
-    else {
-        return None;
+    let parameters = param_type_refs(db, view, sup.owner, sup.index);
+    let (element, dimensions) = array_element(parameters.get(index)?);
+    let name = match element {
+        vlie_def::TypeRef::Named {
+            qualifier, name, ..
+        } if qualifier.is_empty() => name,
+        vlie_def::TypeRef::TypeVariable { name, .. } => name,
+        _ => return None,
     };
-    if !qualifier.is_empty() {
-        return None;
-    }
     let position = type_decl(db, view, sup.owner)
         .type_params(db)
         .iter()
-        .position(|p| p.name == name)?;
+        .position(|p| p.name == *name)?;
     let raw = Type::new(
         db,
         TypeKind::Applied {
@@ -647,7 +710,11 @@ fn substituted_erasure<'db>(
             _ => None,
         })?;
     match argument.kind(db) {
-        TypeKind::Applied { base, .. } => Some(format!("L{};", binary_name(db, *base))),
+        TypeKind::Applied { base, .. } => Some(format!(
+            "{}L{};",
+            "[".repeat(dimensions),
+            binary_name(db, *base)
+        )),
         _ => None,
     }
 }
@@ -955,6 +1022,21 @@ mod tests {
         assert_eq!(
             starts(&implementation(db.db(), file, at(text, "put", 0))),
             [at(text, "put", 2), at(text, "put", 3)]
+        );
+    }
+
+    /// An array of a type variable stands for an array of its argument.
+    #[test]
+    fn a_method_that_takes_an_array_of_the_type_argument_overrides() {
+        let text = "class S {}\nclass N {}\nclass A<T> { void put(T[] value) {} }\n\
+                    class B extends A<S> { void put(N[] value) {} }\n\
+                    class C extends A<S> { void put(S[] value) {} }";
+        let mut db = TestDb::new();
+        let file = db.add_java(text).0;
+        db.seal_workspace();
+        assert_eq!(
+            starts(&implementation(db.db(), file, at(text, "put", 0))),
+            [at(text, "put", 2)]
         );
     }
 }

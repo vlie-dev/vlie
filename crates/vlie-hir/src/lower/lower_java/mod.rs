@@ -59,6 +59,7 @@ pub(crate) fn lower_params<'db>(
     };
     param_list
         .params()
+        .filter(|p| !vlie_def::decl_syntax::is_receiver_parameter(p.syntax()))
         .map(|p| lower_param(ctx, p.syntax()))
         .collect::<Vec<_>>()
         .into_boxed_slice()

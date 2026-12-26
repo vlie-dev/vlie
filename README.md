@@ -55,6 +55,12 @@ declare_final = true
 use_var = true
 ```
 
+**Remove unused parameter** and **Move parameter left** or **right**
+change a Java method or a Kotlin function together with every Java and
+Kotlin call. A removed argument with side effects becomes a statement
+before its call. Vlie refuses the action when it can't keep what the
+program does, such as for a method reference or an overridden method.
+
 Hover, signature help, and generated library documents share declaration
 formatting. Kotlin signatures display platform nullability, mutable
 properties, extension receivers, modifiers, default-value markers,
