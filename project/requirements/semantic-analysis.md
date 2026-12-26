@@ -1024,9 +1024,12 @@ existing name by fuzzy match.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-26
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [crates/vlie-service/src/fixes/import_tests.rs,
+  crates/vlie-service/src/fixes/tests.rs,
+  crates/vlie-service/src/fixes/harness.rs,
+  crates/vlie-testsuite/tests/layers.rs]
 
 When an unresolved name exists in the project or a library but is not
 imported, the analyzer SHOULD suggest the import.

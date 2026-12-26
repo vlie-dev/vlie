@@ -4,6 +4,7 @@
 //! Prepare independent quick fixes for one compilation file view. The batch
 //! shares syntax validation, while each action still edits only its own site.
 
+use std::borrow::Cow;
 use std::cell::OnceCell;
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
@@ -11,12 +12,12 @@ use std::collections::BinaryHeap;
 use rowan::{TextRange, TextSize};
 use rustc_hash::FxHashMap;
 use smol_str::{SmolStr, format_smolstr};
-use vlie_common::{Diagnostic, FileId};
+use vlie_common::{Diagnostic, DiagnosticKind, FileId};
+use vlie_parser::SyntaxNode;
 use vlie_salsa::{Db, SourceFile};
 
-use super::{
-    ActionKind, FixData, LanguageLevel, PROVIDERS, import_candidates, quick_actions, supports,
-};
+use super::import::{ImportCandidate, import_candidates};
+use super::{ActionKind, FixData, LanguageLevel, PROVIDERS, quick_actions, supports};
 use crate::formatting::FormatOptions;
 use crate::imports::{ImportBlock, declares_top_level, declares_type};
 use crate::transaction::{
@@ -28,7 +29,8 @@ pub struct QuickFixContext<'a> {
     db: &'a dyn Db,
     file: SourceFile,
     imports: OnceCell<ImportBlock>,
-    choices: FxHashMap<SmolStr, Vec<(SmolStr, bool)>>,
+    root: OnceCell<SyntaxNode>,
+    choices: FxHashMap<(&'static str, SmolStr), Vec<(SmolStr, bool)>>,
     declared_types: FxHashMap<SmolStr, bool>,
 }
 
@@ -38,6 +40,7 @@ impl<'a> QuickFixContext<'a> {
             db,
             file,
             imports: OnceCell::new(),
+            root: OnceCell::new(),
             choices: FxHashMap::default(),
             declared_types: FxHashMap::default(),
         }
@@ -54,6 +57,14 @@ impl<'a> QuickFixContext<'a> {
             .get_or_init(|| ImportBlock::of(self.db, self.file))
     }
 
+    /// The file's full syntax tree, parsed once if a provider needs it.
+    fn root(&self) -> &SyntaxNode {
+        self.root.get_or_init(|| {
+            let parse = vlie_parser::queries::full_cst(self.db, self.file);
+            SyntaxNode::new_root(parse.green().clone())
+        })
+    }
+
     pub(crate) fn declares_type(&mut self, name: &str) -> bool {
         if let Some(&declared) = self.declared_types.get(name) {
             return declared;
@@ -63,9 +74,64 @@ impl<'a> QuickFixContext<'a> {
         declared
     }
 
-    pub(super) fn choices(&mut self, name: &SmolStr) -> &[(SmolStr, bool)] {
-        self.choices.entry(name.clone()).or_insert_with(|| {
-            let candidates = import_candidates(self.db, self.file, name);
+    pub(super) fn choices(
+        &mut self,
+        diagnostic: &Diagnostic,
+        name: &SmolStr,
+    ) -> Cow<'_, [(SmolStr, bool)]> {
+        let resolve = |candidates: Vec<ImportCandidate>,
+                       block: &ImportBlock,
+                       local: bool|
+         -> Vec<(SmolStr, bool)> {
+            candidates
+                .into_iter()
+                .filter_map(|candidate| {
+                    let conflict = block.conflicting(name, &candidate.fqn).is_some();
+                    if !candidate.qualifiable {
+                        // An extension cannot be written as a qualified name, so
+                        // skip it when another import already claims the name.
+                        return (!conflict).then_some((candidate.fqn, false));
+                    }
+                    let qualify = local || conflict;
+                    Some((candidate.fqn, qualify))
+                })
+                .collect()
+        };
+
+        // Kotlin use-site diagnostics depend on the explicit or implicit
+        // receiver at `diagnostic.range`, so compute them per diagnostic site.
+        if diagnostic.kind == DiagnosticKind::KUnresolvedReference
+            && self.file.language(self.db).is_kotlin()
+        {
+            let root = self.root();
+            let candidates = import_candidates(
+                self.db,
+                self.file,
+                Some(root),
+                diagnostic.kind,
+                diagnostic.range,
+                name,
+            );
+            if candidates.is_empty() {
+                return Cow::Owned(Vec::new());
+            }
+            let block = self
+                .imports
+                .get_or_init(|| ImportBlock::of(self.db, self.file));
+            let local = declares_top_level(self.db, self.file, name);
+            return Cow::Owned(resolve(candidates, block, local));
+        }
+
+        let key = (diagnostic.code(), name.clone());
+        let list = self.choices.entry(key).or_insert_with(|| {
+            let candidates = import_candidates(
+                self.db,
+                self.file,
+                None,
+                diagnostic.kind,
+                diagnostic.range,
+                name,
+            );
             if candidates.is_empty() {
                 return Vec::new();
             }
@@ -73,14 +139,9 @@ impl<'a> QuickFixContext<'a> {
                 .imports
                 .get_or_init(|| ImportBlock::of(self.db, self.file));
             let local = declares_top_level(self.db, self.file, name);
-            candidates
-                .into_iter()
-                .map(|fqn| {
-                    let qualify = local || block.conflicting(name, &fqn).is_some();
-                    (fqn, qualify)
-                })
-                .collect()
-        })
+            resolve(candidates, block, local)
+        });
+        Cow::Borrowed(list)
     }
 }
 

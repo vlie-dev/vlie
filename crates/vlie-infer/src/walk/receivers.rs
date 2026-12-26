@@ -161,13 +161,13 @@ pub(super) fn implicit_receivers<'db>(
 
 /// Whether the body belongs to a class. At a file's scope no class gives
 /// `this`, and the type the enclosing one would have is `Object`.
-fn is_in_class(ctx: &InferenceContext<'_>) -> bool {
+pub(super) fn is_in_class(ctx: &InferenceContext<'_>) -> bool {
     ctx.func.inner_class(ctx.db).is_some() || super::resolve::enclosing_owner_type_id(ctx).is_some()
 }
 
 /// The companion objects whose members the body of a class of type `class`
 /// has: its own, then those of its superclasses.
-fn companions_of<'db>(ctx: &InferenceContext<'db>, class: Type<'db>) -> Vec<Type<'db>> {
+pub(super) fn companions_of<'db>(ctx: &InferenceContext<'db>, class: Type<'db>) -> Vec<Type<'db>> {
     let supertypes = crate::supertypes::parameterized_supertypes(ctx.db, ctx.view, class);
     std::iter::once(&class)
         .chain(supertypes.iter())

@@ -14,6 +14,7 @@ states:
     REQ-1466,
     REQ-1467,
     REQ-3429,
+    REQ-8411,
     REQ-9921,
     REQ-8756,
     REQ-8770,
@@ -26,6 +27,7 @@ states:
     REQ-9804,
     REQ-9805,
     REQ-9806,
+    REQ-9807,
     REQ-9873,
     REQ-9876,
     REQ-9925,
@@ -44,10 +46,10 @@ states:
 
 ## Status
 
-| Property      | Value                                                                                                                                                                                                                                                                                                                                    |
-| ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| State         | Implemented (provider registry, `ImportBlock`, six built-in providers, and LSP delivery, resolve, command fallback, and kind documentation)                                                                                                                                                                                              |
-| Owning crates | `vlie-service` (`crates/vlie-service/src/fixes.rs`, `crates/vlie-service/src/add_override.rs`, `crates/vlie-service/src/imports.rs`, `crates/vlie-service/src/importable.rs`), `vlie-lsp` (`crates/vlie-lsp/src/actions.rs`, `crates/vlie-lsp/src/resolve.rs`, `crates/vlie-lsp/src/commands.rs`, `crates/vlie-lsp/src/capabilities.rs`) |
+| Property      | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| State         | Implemented (provider registry, `ImportBlock`, six built-in providers, and LSP delivery, resolve, command fallback, and kind documentation)                                                                                                                                                                                                                                                                                                                           |
+| Owning crates | `vlie-service` (`crates/vlie-service/src/fixes.rs`, `crates/vlie-service/src/fixes/import.rs`, `crates/vlie-service/src/fixes/quick.rs`, `crates/vlie-service/src/add_override.rs`, `crates/vlie-service/src/imports.rs`, `crates/vlie-service/src/importable.rs`, `crates/vlie-service/src/callables.rs`), `vlie-lsp` (`crates/vlie-lsp/src/actions.rs`, `crates/vlie-lsp/src/resolve.rs`, `crates/vlie-lsp/src/commands.rs`, `crates/vlie-lsp/src/capabilities.rs`) |
 
 ## Scope
 
@@ -199,10 +201,14 @@ Collection in `code_actions`:
   unwind propagates to cancel the request, while any other panic is
   logged via `tracing::warn!` and skipped so remaining providers still
   answer.
-- `QuickFixContext` lazily reads the import block once per compilation
-  file view and reuses the candidate list and conflict check for each
-  repeated simple name. The provider attaches the name's current range
-  to each qualification offer.
+- `QuickFixContext` lazily reads the import block and syntax tree once
+  per compilation file view and reuses the candidate list and conflict
+  check for each repeated simple name on codes whose candidates depend
+  only on code and name (`J06001`, `J06004`, `J06007`, `K06001`). For
+  `K06004` in Kotlin and Kotlin script files, candidates are computed
+  per diagnostic site so explicit and implicit receivers filter
+  extension candidates accurately. The provider attaches the name's
+  current range to each qualification offer.
 - `compute_fix` prepares and validates one quick fix or dispatches a
   source action or refactoring to its provider. Stale ranges return
   `TransactionError::StaleContent`. An import addition that requires no
@@ -246,20 +252,53 @@ unused-import ranges.
 
 #### Import choice and batch edits
 
-For an uppercase, unqualified simple name, `AddImport` searches
-accessible workspace, JDK and classpath types, including member types,
-in the file's compilation. It excludes unnamed packages, top-level types
-of the file's package and, in Java, types available only through
+For an unqualified simple name, `AddImport` searches accessible
+workspace, JDK and classpath types, including member types, in the
+file's compilation. It excludes unnamed packages, top-level types of the
+file's package and, in Java, types available only through
 `.kotlin_builtins` (`REQ-1465`, `REQ-8770`, `REQ-9334`, `REQ-9336`).
 
-`Import '<fqn>'` inserts in sorted order. `ImportBlock::conflicting`
-checks single type imports for a different path bound to that simple
-name, using the alias of a Kotlin import when present. Wildcards, Java
-static imports and module imports do not reserve a type name in this
-check. A conflict or a top-level type declaration of that name in the
-file yields `Qualify as '<fqn>'` instead (`REQ-1466`). Resolve verifies
-that the original byte range still spells the simple name and replaces
-just that range. A sole qualification is preferred like a sole import.
+In Kotlin and Kotlin script files, `AddImport` also queries the Kotlin
+callable index (`vlie_service::callables::kotlin_callables`) by simple
+name, excluding unnamed packages and the file's own package, chosen by
+diagnostic code (`REQ-8411`, `REQ-9807`):
+
+- `K06001` (type position) offers accessible types and top-level
+  typealiases only, and never functions or properties.
+- `K06004` (use site) filters callable candidates by use-site shape
+  (call, value/property access, or callable reference) and callable
+  applicability (`vlie_infer::callables_applicable_to_call` for calls,
+  `vlie_infer::extensions_accepting` for value/reference extensions):
+  - At a call site, functions must fit the call's arguments and
+    properties must be invokable; at a value/property read site, plain
+    functions are excluded; at a callable reference site (`::`), both
+    functions and properties are eligible.
+  - With an explicit receiver (`recv.name`, `recv?.name`, infix, binary
+    operator, index, or callable reference), `AddImport` offers only
+    top-level extension functions and properties whose receiver accepts
+    the inferred receiver type (unwrapping top-level nullability for
+    safe access `?.`). When the explicit receiver is a type name,
+    `super`, or has an unknown type, it offers no candidates.
+  - At a bare use site without an explicit receiver, it offers types,
+    top-level typealiases, eligible top-level non-extension functions
+    and properties, and eligible top-level extensions accepted by an
+    enclosing implicit receiver from `vlie_infer::implicit_receivers_at`
+    (enclosing lambda receivers, enclosing extension receiver, enclosing
+    `inner` classes with their identity type arguments and companions,
+    and receivers around local or anonymous classes; plain nested
+    classes do not receive outer class instances).
+
+`Import '<fqn>'` inserts in sorted order through `ImportBlock`.
+`ImportBlock::conflicting` checks single type imports for a different
+path bound to that simple name, using the alias of a Kotlin import when
+present. Wildcards, Java static imports and module imports do not
+reserve a type name in this check. A conflict or a top-level type
+declaration of that name in the file yields `Qualify as '<fqn>'` for
+qualifiable candidates (`REQ-1466`); Kotlin extensions cannot be
+qualified at the call site and are omitted when another import already
+binds the simple name. Resolve verifies that the original byte range
+still spells the simple name and replaces just that range. A sole
+qualification is preferred like a sole import.
 
 `FixAll` coalesces additions and removals through one
 `ImportBlock::edit`, so simultaneous imports share one insertion. It
