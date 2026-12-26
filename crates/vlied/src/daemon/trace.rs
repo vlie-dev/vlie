@@ -114,12 +114,7 @@ impl ActiveRecorder {
     fn emit_span(&mut self, record: SpanRecord, thread_name: impl FnOnce() -> String) {
         let pid = std::process::id();
         self.ensure_thread_name(pid, record.tid, thread_name);
-        // Clamp start to this recording's origin so `ts + dur` always equals
-        // the real close offset, even for spans opened before this recording.
-        let effective_start = record.start.max(self.started);
-        let effective_end = record.end.max(effective_start);
-        let ts_us = micros_since(self.started, effective_start);
-        let dur_us = micros_since(effective_start, effective_end);
+        let (ts_us, dur_us) = span_micros(self.started, record.start, record.end);
         self.send(TraceMessage::Complete {
             name: record.name,
             cat: record.cat,
@@ -703,6 +698,17 @@ fn micros_since(origin: Instant, point: Instant) -> u64 {
     u64::try_from(point.saturating_duration_since(origin).as_micros()).unwrap_or(u64::MAX)
 }
 
+/// A span's `ts` and `dur`, both ends clamped to the recording's origin.
+///
+/// Each end is truncated to microseconds from the origin, and `dur` is their
+/// difference. Truncating the duration on its own would let `ts + dur` fall
+/// short of the close offset and make a child appear to outlive its parent.
+fn span_micros(origin: Instant, start: Instant, end: Instant) -> (u64, u64) {
+    let ts = micros_since(origin, start);
+    let close = micros_since(origin, end).max(ts);
+    (ts, close - ts)
+}
+
 #[derive(Default)]
 struct FieldVisitor {
     args: BTreeMap<&'static str, serde_json::Value>,
@@ -964,6 +970,16 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_child_span_never_ends_after_its_parent_once_truncated() {
+        let origin = Instant::now();
+        let at = |nanos| origin + std::time::Duration::from_nanos(nanos);
+        let (outer_ts, outer_dur) = span_micros(origin, at(900), at(3_000));
+        let (inner_ts, inner_dur) = span_micros(origin, at(2_000), at(3_000));
+        assert_eq!((outer_ts, outer_dur), (0, 3));
+        assert_eq!((inner_ts, inner_dur), (2, 1));
+    }
+
+    #[test]
     fn inactive_trace_layer_keeps_max_level_off_and_records_when_active() {
         let dir = tempfile::tempdir().unwrap();
         let output = dir.path().join("trace.json");
@@ -1093,7 +1109,7 @@ mod tests {
         let wait2_end = wait2["ts"].as_u64().unwrap() + wait2["dur"].as_u64().unwrap();
         let work2_start = work2["ts"].as_u64().unwrap();
         assert!(
-            wait2_end <= work2_start + 1,
+            wait2_end <= work2_start,
             "clamped slot_wait ({wait2_end}) overlapped work ({work2_start})"
         );
     }

@@ -267,14 +267,6 @@ pub(super) async fn answer(
         Outcome::Signaled(signal) => (None, Some(*signal)),
         Outcome::Unstarted(_) | Outcome::Refused(_) | Outcome::ReconnectLsp => (None, None),
     };
-    if let Some(request_id) = &request_id {
-        tracing::debug!(
-            target: DAEMON_TARGET,
-            request_id = %request_id,
-            status,
-            "finished {method} call"
-        );
-    }
     trace.begin_phase("write_reply", None, None);
     // A client that left needs no answer.
     if let Ok(payload) = vlie::daemon::to_payload(&outcome) {
@@ -284,6 +276,16 @@ pub(super) async fn answer(
     drop(writer.await);
     trace.end_phase("ok");
     trace.finish(status, exit_code, signal);
+    // Logged once the trace has closed the request, so a recording stopped
+    // after this line holds the whole call.
+    if let Some(request_id) = &request_id {
+        tracing::debug!(
+            target: DAEMON_TARGET,
+            request_id = %request_id,
+            status,
+            "finished {method} call"
+        );
+    }
 }
 
 async fn answer_control(
