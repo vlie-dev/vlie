@@ -45,47 +45,10 @@ pub(super) fn conflict<'db>(
         }
         DefKind::Function(m) | DefKind::Field(m) | DefKind::Property(m) => {
             // Two methods of one class clash when their parameters erase
-            // alike (JLS 8.4.2). A type variable erases to its leftmost
-            // bound, or `Object`. A parameter whose erasure doesn't resolve
-            // otherwise is compared as written, and two that neither
-            // resolves nor spells count as alike, so an unsure rename is
-            // refused.
-            let parameters = |index| {
-                let types = crate::moniker::param_type_refs(db, view, m.owner, index);
-                crate::moniker::param_erasures(db, view, m.owner, index)
-                    .into_iter()
-                    .zip(types)
-                    .map(|(erasure, ty)| {
-                        let erasure = erasure.or_else(|| match ty.unannotated() {
-                            vlie_def::TypeRef::Named { name, .. } => {
-                                crate::moniker::type_variable_erasure(
-                                    db,
-                                    m.owner,
-                                    index,
-                                    name.as_str(),
-                                )
-                            }
-                            _ => None,
-                        });
-                        (erasure, ty)
-                    })
-                    .collect::<Vec<_>>()
-            };
+            // alike (JLS 8.4.2).
+            let parameters = |index| crate::moniker::erased_parameters(db, view, m.owner, index);
             let mine = parameters(m.index);
-            let same_erasure = |index| {
-                let theirs = parameters(index);
-                theirs.len() == mine.len()
-                    && mine
-                        .iter()
-                        .zip(&theirs)
-                        .all(|((a, a_ref), (b, b_ref))| match (a, b) {
-                            (Some(a), Some(b)) => a == b,
-                            _ => match (written_erasure(a_ref), written_erasure(b_ref)) {
-                                (Some(a), Some(b)) => a == b,
-                                _ => true,
-                            },
-                        })
-            };
+            let same_erasure = |index| crate::moniker::same_erasure(&mine, &parameters(index));
             if let Some(items) = vlie_hir::local_or_anon_members(db, m.owner) {
                 let this = items.get(m.index as usize)?;
                 return items
@@ -124,26 +87,6 @@ pub(super) fn conflict<'db>(
                 })
                 .map(|d| d.name.as_str().into())
         }
-        _ => None,
-    }
-}
-
-/// The erasure of `ty` as the source spells it, without type arguments, for
-/// a parameter whose type doesn't resolve; `None` for a form it can't spell.
-fn written_erasure(ty: &vlie_def::TypeRef) -> Option<String> {
-    match ty.unannotated() {
-        vlie_def::TypeRef::Named {
-            qualifier, name, ..
-        } => Some(
-            qualifier
-                .iter()
-                .chain(std::iter::once(name))
-                .map(|segment| segment.as_str())
-                .collect::<Vec<_>>()
-                .join("."),
-        ),
-        vlie_def::TypeRef::Array { element, .. } => written_erasure(element).map(|e| e + "[]"),
-        vlie_def::TypeRef::Primitive(primitive) => Some(format!("{primitive:?}")),
         _ => None,
     }
 }

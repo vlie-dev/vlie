@@ -1106,7 +1106,7 @@ feed every downstream Java stage:
   the cancellation probe, with Salsa unwinding after the evaluator
   returns.
 - `java_declarations(db, file)`: clones the file's `ItemTree` (persisted
-  at `ItemTreeIndex::FORMAT_VERSION = 20`), applies `modify` facts in
+  at `ItemTreeIndex::FORMAT_VERSION = 23`), applies `modify` facts in
   place, appends synthetic members after source members (preserving
   source slot indices), and records `SyntheticMember` (including
   `PluginConstructorInit` and `Constant` at arbitrary nesting depth),

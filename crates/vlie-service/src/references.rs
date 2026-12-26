@@ -351,6 +351,33 @@ pub(crate) fn find_references_with_members_in<'db>(
     work.report();
 }
 
+/// The uses of `symbol` by the name an import alias gives it, by file. They
+/// spell the symbol nowhere, so [`find_references`] leaves them out, and a
+/// rename leaves them as they are. One that two compilation views of a file
+/// report is kept at its first view only.
+pub(crate) fn aliased_references(db: &dyn Db, symbol: &DefKind<'_>) -> Vec<(FileId, TextRange)> {
+    let Some(spellings) = Spellings::of(db, symbol) else {
+        return Vec::new();
+    };
+    let names = spellings.names();
+    let mut seen: FxHashSet<(SmolStr, TextRange)> = FxHashSet::default();
+    let mut uses = Vec::new();
+    for file in candidate_files(db, symbol) {
+        let Some(source) = db.lookup_file(file) else {
+            continue;
+        };
+        if !may_spell(db, source, &names) {
+            continue;
+        }
+        for range in crate::spelling::aliased_uses(db, source, symbol) {
+            if seen.insert((source.path(db).clone(), range)) {
+                uses.push((file, range));
+            }
+        }
+    }
+    uses
+}
+
 /// The views an override family is read in: each compilation's, where the
 /// workspace has compilations, because a library supertype can differ
 /// between them, and the pool's first copies.
@@ -539,6 +566,66 @@ pub(crate) mod tests {
                 (user_id, at(user, "twice", 0), ReferenceKind::Read),
                 (user_id, at(user, "twice", 1), ReferenceKind::Read),
             ]
+        );
+    }
+
+    /// The label and the annotation of a trailing lambda don't hide the name
+    /// of the function that takes it.
+    #[test]
+    fn a_call_with_a_labeled_trailing_lambda_is_found() {
+        let source = "fun f(a: Int, b: () -> Unit) {}\n\
+                      fun g() { f(1) label@{ } }\n\
+                      fun h() { f(2) @Suppress(\"x\") { } }";
+        let mut db = TestDb::new();
+        let (file, id) = db.add_kotlin(source);
+        db.seal_workspace();
+        assert_eq!(
+            refs(&db, file, source, "f(", 0, false),
+            [
+                (id, at(source, "f(1)", 0), ReferenceKind::Read),
+                (id, at(source, "f(2)", 0), ReferenceKind::Read),
+            ]
+        );
+    }
+
+    /// Two compilation views of one source file report an aliased use once.
+    #[test]
+    fn an_aliased_use_two_views_report_is_found_once() {
+        let lib = "package p\nfun pad(a: Int) = a";
+        let user = "package q\nimport p.pad as fill\nfun g() = fill(1)";
+        let mut db = TestDb::new();
+        let (file, _) = db.add_kotlin(lib);
+        let (_, main) = db.add_file_at("/w/src/q/User.kt", user, vlie_salsa::Language::Kotlin);
+        db.add_file_at("/w/src/q/User.kt", user, vlie_salsa::Language::Kotlin);
+        db.seal_workspace();
+        let symbol = symbol_at(db.db(), file, at(lib, "pad", 0)).unwrap();
+        let found = aliased_references(db.db(), &symbol);
+        let start = at(user, "fill", 1);
+        assert_eq!(found, [(main, TextRange::at(start, 4.into()))]);
+    }
+
+    /// The import spells the name, so it is a reference. The uses of the
+    /// alias aren't.
+    #[test]
+    fn a_use_by_an_import_alias_is_found_apart() {
+        let lib = "package p\nfun pad(a: Int) = a";
+        let user = "package q\nimport p.pad as fill\nfun g() = fill(fill(1))\nval h = ::fill";
+        let mut db = TestDb::new();
+        let (file, _) = db.add_kotlin(lib);
+        let (_, user_id) = db.add_kotlin(user);
+        db.seal_workspace();
+        let symbol = symbol_at(db.db(), file, at(lib, "pad", 0)).unwrap();
+        assert_eq!(
+            refs(&db, file, lib, "pad", 0, false),
+            [(user_id, at(user, "pad", 0), ReferenceKind::Import)]
+        );
+        let starts: Vec<_> = aliased_references(db.db(), &symbol)
+            .into_iter()
+            .map(|(file, range)| (file, range.start()))
+            .collect();
+        assert_eq!(
+            starts,
+            [1, 2, 3].map(|nth| (user_id, at(user, "fill", nth)))
         );
     }
 

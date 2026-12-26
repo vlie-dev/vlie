@@ -44,6 +44,7 @@ use registry::{SourceContext, actions_of, quick_actions};
 
 use crate::formatting::{FormatOptions, ImportLayout};
 use crate::imports::{Changes, ImportBlock, organized_edit};
+use crate::refactor::change_signature::MoveDirection;
 use crate::symbol::SymbolId;
 use crate::transaction::{RefactoringTransaction, TransactionError};
 
@@ -194,6 +195,26 @@ pub enum FixData {
         #[serde(default)]
         replace_all_occurrences: bool,
     },
+    /// Remove a parameter its function never uses, with its arguments.
+    RemoveParameter {
+        /// The function.
+        function: SymbolId,
+        /// The parameter's place in the list, from zero.
+        index: u32,
+        /// The parameter's name.
+        name: SmolStr,
+    },
+    /// Swap a parameter with its neighbor, and their arguments.
+    MoveParameter {
+        /// The function.
+        function: SymbolId,
+        /// The parameter's place in the list, from zero.
+        index: u32,
+        /// The parameter's name.
+        name: SmolStr,
+        /// The side of the neighbor.
+        direction: MoveDirection,
+    },
     /// Apply `fixes`, each its diagnostic's only fix, as one transaction.
     FixAll {
         /// The fixes, in their diagnostics' order.
@@ -211,7 +232,9 @@ impl FixData {
             | FixData::ReplaceText { .. } => ActionKind::QuickFix,
             FixData::AddOverride { .. }
             | FixData::ExpandOnDemandImport { .. }
-            | FixData::ExpandStaticImport { .. } => ActionKind::Rewrite,
+            | FixData::ExpandStaticImport { .. }
+            | FixData::RemoveParameter { .. }
+            | FixData::MoveParameter { .. } => ActionKind::Rewrite,
             FixData::Refactoring { kind, .. } => *kind,
             FixData::ExtractLocal { .. } => ActionKind::Extract,
             FixData::OrganizeImports { .. } => ActionKind::OrganizeImports,
@@ -441,6 +464,8 @@ static PROVIDERS: &[&dyn FixProvider] = &[
     &crate::imports::expand::ExpandOnDemandImport,
     &crate::imports::expand::ExpandStaticImport,
     &crate::refactor::ExtractLocal,
+    &crate::refactor::RemoveParameter,
+    &crate::refactor::MoveParameter,
 ];
 
 /// The ranges of the imports the unused-import diagnostics of `shown`

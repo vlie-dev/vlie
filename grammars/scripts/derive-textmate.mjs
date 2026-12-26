@@ -10,6 +10,7 @@ import { join } from "node:path";
 
 import CSON from "cson-parser";
 
+import { fetchText } from "./fetch.mjs";
 import { Report, readToml, root } from "./lib.mjs";
 
 const check = process.argv.includes("--check");
@@ -21,11 +22,7 @@ function rawUrl(repository, commit, path) {
 
 async function fetchUpstream(source) {
   const url = rawUrl(source.repository, source.commit, source.path);
-  const response = await fetch(url);
-  if (!response.ok) {
-    throw new Error(`${url} answered ${response.status}`);
-  }
-  const text = await response.text();
+  const text = await fetchText(url);
   return source.path.endsWith(".cson") ? CSON.parse(text) : JSON.parse(text);
 }
 

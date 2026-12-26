@@ -5,6 +5,8 @@
 
 pub mod types;
 
+pub mod change_signature;
 mod extract;
 mod selection;
+pub(crate) use change_signature::{MoveParameter, RemoveParameter};
 pub(crate) use extract::ExtractLocal;

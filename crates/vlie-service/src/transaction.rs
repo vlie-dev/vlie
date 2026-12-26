@@ -102,6 +102,8 @@ pub enum TransactionError {
     StaleContent(FileId),
     /// The edits leave the file with a syntax error it didn't have.
     BreaksSyntax(FileId),
+    /// A change of a signature can't keep what the program does.
+    Refused(crate::refactor::change_signature::Refusal),
     /// A target is malformed, collides, or would create invalid source.
     InvalidTarget(String),
     /// The answer to a refactoring's option is missing or unsuitable.
@@ -121,6 +123,7 @@ impl std::fmt::Display for TransactionError {
             TransactionError::InvalidOption { key, reason } => {
                 write!(f, "option '{key}': {reason}")
             }
+            TransactionError::Refused(reason) => write!(f, "{reason}"),
             TransactionError::Overlap { .. } => f.write_str("the edit's changes overlap"),
             TransactionError::StaleContent(_) => {
                 f.write_str("a file changed since the edit was computed")
@@ -133,6 +136,12 @@ impl std::fmt::Display for TransactionError {
 }
 
 impl std::error::Error for TransactionError {}
+
+impl From<crate::refactor::change_signature::Refusal> for TransactionError {
+    fn from(reason: crate::refactor::change_signature::Refusal) -> Self {
+        TransactionError::Refused(reason)
+    }
+}
 
 /// Where a file a transaction touches comes from, when it is not written
 /// source.

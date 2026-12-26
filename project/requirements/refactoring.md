@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: refactoring
-revised: 2026-12-19
+revised: 2026-12-26
 ---
 
 # Refactoring requirements
@@ -404,7 +404,8 @@ VFS; it returns a `WorkspaceEdit` that the client applies.
   crates/vlie-service/src/fixes/options_tests.rs,
   crates/vlie-service/src/transaction/placeholder.rs,
   crates/vlie-service/src/refactor/types/tests.rs,
-  crates/vlie-service/src/refactor/extract/tests.rs]
+  crates/vlie-service/src/refactor/extract/tests.rs,
+  crates/vlie-service/src/refactor/change_signature/tests/refusals.rs]
 
 A refactoring MUST detect conflicts before it computes any edit.
 
@@ -425,7 +426,8 @@ A refactoring MUST produce the same edits given the same semantic state.
 - revised: 2026-12-26
 - verification: behavioural
 - tests: [crates/vlie-service/tests/splice.rs,
-  crates/vlie-service/src/refactor/extract/tests.rs]
+  crates/vlie-service/src/refactor/extract/tests.rs,
+  crates/vlie-service/src/refactor/change_signature/tests/layout.rs]
 
 A code transformation MUST preserve comments and formatting outside the
 region it changes.

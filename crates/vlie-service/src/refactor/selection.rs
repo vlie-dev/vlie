@@ -284,7 +284,7 @@ fn literal_expression(node: &SyntaxNode) -> bool {
     })
 }
 
-fn primitive(db: &dyn Db, ty: vlie_types::Type<'_>) -> bool {
+pub(super) fn primitive(db: &dyn Db, ty: vlie_types::Type<'_>) -> bool {
     if ty.nullability(db) != vlie_types::Nullability::NotNull {
         return false;
     }

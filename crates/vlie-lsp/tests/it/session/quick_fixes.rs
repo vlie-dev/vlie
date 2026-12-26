@@ -223,6 +223,57 @@ async fn extract_local_is_refused_after_selection_changes() {
     assert_eq!(session._server.await.unwrap(), 0);
 }
 
+/// REQ-1440, REQ-1442: the client gets one edit for the declaration and the
+/// calls of both languages, and the reason when a use can't be rewritten.
+#[tokio::test]
+async fn a_changed_signature_edits_every_call_or_says_why_not() {
+    const HEADER: &str = "import p.Helper;\nclass A { static void f(int a, int b) {} ";
+    let source = format!("{HEADER}void g() {{ f(1, 2); }} }}\n");
+    let mut session = ActionSession::open(
+        "java",
+        &[HELPER],
+        ("A.java", &source),
+        serde_json::from_str(RESOLVING).unwrap(),
+    )
+    .await;
+    let listed = session
+        .list(2, position(&source, "a, "), Some(&["refactor.rewrite"]))
+        .await;
+    let remove = action_titled(&listed, "Remove unused parameter 'a'");
+    let swap = action_titled(&listed, "Move parameter 'a' right");
+    assert_eq!(remove["kind"], "refactor.rewrite");
+    assert_eq!(
+        session.applied(3, &remove).await,
+        "import p.Helper;\nclass A { static void f(int b) {} void g() { f(2); } }\n"
+    );
+    assert_eq!(
+        session.applied(4, &swap).await,
+        "import p.Helper;\nclass A { static void f(int b, int a) {} void g() { f(2, 1); } }\n"
+    );
+    // The action stays valid while its parameter does, so an edit elsewhere
+    // reaches it with the new call.
+    let referenced =
+        format!("{HEADER}java.util.function.BiConsumer<Integer, Integer> c = A::f; }}\n");
+    change(&mut session, 2, &referenced).await;
+    let refused = session
+        .client
+        .request(5, "codeAction/resolve", swap.clone())
+        .await;
+    assert_eq!(refused["error"]["code"], -32803, "{refused}");
+    assert_eq!(
+        refused["error"]["message"],
+        "a use of the function isn't a call, such as a method reference",
+        "{refused}"
+    );
+    change(&mut session, 3, &source.replace("int a", "int c")).await;
+    let stale = session.client.request(6, "codeAction/resolve", swap).await;
+    assert_eq!(stale["error"]["code"], -32801, "{stale}");
+    let shutdown = session.client.request(7, "shutdown", Value::Null).await;
+    assert!(shutdown.get("error").is_none(), "{shutdown}");
+    session.client.notify("exit", Value::Null).await;
+    assert_eq!(session._server.await.unwrap(), 0);
+}
+
 #[tokio::test]
 async fn extract_local_command_marks_the_workspace_edit_as_a_refactoring() {
     let source = "import p.Helper;\nclass A { int f() { return 12 + 30; } }\n";

@@ -290,6 +290,10 @@ current archive or a fresh semantic query.
   the name denotes an alias, its token contributes a
   `ReferenceKind::TypeRef` of `DefKind::TypeAlias`. Annotation names and
   imports use the same alias identity.
+- **Import aliases of functions**: A Kotlin use of a function or
+  property by the name an `import p.f as g` gives it isn't a reference,
+  because it doesn't spell the name. `aliased_references` gives these
+  uses to a rewrite that edits calls (`SPC-0370`).
 - **Type and import references**: Walks non-nested type references and
   imports segment by segment with `qualified_symbol`, emitting
   `ReferenceKind::Import` or `ReferenceKind::TypeRef`. An import's last
@@ -312,7 +316,7 @@ current archive or a fresh semantic query.
   Other metadata-only members use their unique erased signature; only
   ambiguous overloads retain archive-specific slot identity. Library
   type usage keys match across copies by binary name. `UsageIndex`
-  stores the lists in LMDB `Table::Usage` (format version 21), including
+  stores the lists in LMDB `Table::Usage` (format version 22), including
   Kotlin operator, convention and constructor uses, alias expressions
   and annotation names, with separate keys for compilation views of a
   shared source. The value under a key is a `StoredUsages`: one
