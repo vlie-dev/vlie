@@ -178,10 +178,14 @@ splices give the same edits (`REQ-1441`).
   on its last line.
 - `Replace` of a node without tokens, such as an empty modifier list,
   puts the new node before the next token, after any comments there.
-- `Delete` keeps the comments around the node. Adjoining deletions form
-  one region.
+- `Delete` keeps the comments around the node, including those between a
+  list element and its comma. Deletions with only whitespace between
+  them form one region. Deleting a Kotlin supertype removes its `by`
+  delegate, and inserting after one goes after the delegate.
 - In a parameter, argument, type or supertype list, an insertion beside
-  an element adds a comma and a deletion removes one.
+  an element adds a comma. A deletion removes the comma after the
+  element, separator or trailing, or for a last element without one the
+  comma after the closest element that stays.
 - Two splices of the same text are `Overlap`. A node from another tree
   is `StaleContent`.
 

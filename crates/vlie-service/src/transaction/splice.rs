@@ -318,6 +318,9 @@ fn changes(root: &SyntaxNode, splices: &[Splice]) -> Option<Vec<Change>> {
                     return None;
                 }
                 let mut at = significant(anchor)?.end();
+                if let Some(delegate) = anchor.as_node().and_then(delegate_of) {
+                    at = significant(&delegate.into())?.end();
+                }
                 if is_statement_or_decl(anchor.kind()) {
                     at = attached_end(root, at);
                 }
@@ -333,10 +336,18 @@ fn changes(root: &SyntaxNode, splices: &[Splice]) -> Option<Vec<Change>> {
                 }
                 let parent = node.parent()?;
                 let mut cut = significant(&node.clone().into())?;
+                if let Some(delegate) = delegate_of(node) {
+                    cut = cut.cover(significant(&delegate.into())?);
+                }
+                // The comma is its own cut, so comments between it and the node
+                // stay; `ordered` joins the two when only whitespace does.
                 if separates_with_commas(parent.kind())
                     && let Some(comma) = comma_of(node, &deleted)
                 {
-                    cut = cut.cover(comma.text_range());
+                    out.push(Change {
+                        delete: true,
+                        ..change(&parent, comma.text_range(), Vec::new(), None)
+                    });
                 }
                 Change {
                     delete: true,
@@ -593,23 +604,32 @@ fn line_break(text: &str, offset: TextSize) -> Vec<GreenElement> {
     out
 }
 
-/// The comma that goes with `node`: the one after it while an element that
-/// stays follows, else the one before it.
+/// The expression a Kotlin supertype `node` delegates to with `by`, which the
+/// tree holds beside it.
+fn delegate_of(node: &SyntaxNode) -> Option<SyntaxNode> {
+    node.siblings_with_tokens(rowan::Direction::Next)
+        .skip(1)
+        .find(|element| !element.kind().is_trivia())
+        .and_then(NodeOrToken::into_token)
+        .filter(|token| token.text() == "by")?;
+    node.next_sibling()
+}
+
+/// The comma that goes with the deleted `node`: the one after it, separator or
+/// trailing, or else for a last element the one after the closest element that
+/// stays.
 fn comma_of(node: &SyntaxNode, deleted: &[SyntaxNode]) -> Option<SyntaxToken> {
-    let is_comma = |element: SyntaxElement| {
-        element
-            .into_token()
-            .filter(|token| token.kind() == SyntaxKind::COMMA)
+    let comma_after = |node: &SyntaxNode| {
+        node.siblings_with_tokens(rowan::Direction::Next)
+            .skip(1)
+            .filter_map(NodeOrToken::into_token)
+            .find(|token| token.kind() == SyntaxKind::COMMA)
     };
-    let survivor = std::iter::successors(node.next_sibling(), SyntaxNode::next_sibling)
-        .any(|sibling| !deleted.contains(&sibling));
-    let after = node.siblings_with_tokens(rowan::Direction::Next).skip(1);
-    let before = node.siblings_with_tokens(rowan::Direction::Prev).skip(1);
-    if survivor {
-        after.filter_map(is_comma).next()
-    } else {
-        before.filter_map(is_comma).next()
-    }
+    comma_after(node).or_else(|| {
+        std::iter::successors(node.prev_sibling(), SyntaxNode::prev_sibling)
+            .find(|sibling| !deleted.contains(sibling))
+            .and_then(|survivor| comma_after(&survivor))
+    })
 }
 
 fn separates_with_commas(kind: SyntaxKind) -> bool {

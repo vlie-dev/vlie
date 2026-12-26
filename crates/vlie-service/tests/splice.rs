@@ -293,14 +293,136 @@ fn kotlin_replace_insert_and_delete_keep_every_other_byte() {
             "val a = x",
         ))]
     });
-    assert!(
-        out.contains("// about a") && out.contains("// trailing a"),
-        "{out}"
+    assert_eq!(
+        out,
+        KOTLIN.replace("val a = x // trailing a", "// trailing a")
     );
-    assert!(
-        out.contains("val   badly=1") && !out.contains("val a"),
-        "{out}"
-    );
+}
+
+#[test]
+fn a_kotlin_splice_result_is_already_formatted() {
+    let text = "class A {\n    fun run(x: Int) {\n        use(x)\n    }\n}\n";
+    assert_formatted(text, Language::Kotlin);
+    let out = spliced(text, Language::Kotlin, |root| {
+        let at = anchor(root, SyntaxKind::KT_CALL_EXPR, "use(x)");
+        vec![Splice::InsertBefore(at, kotlin_property("b", "x"))]
+    });
+    assert_eq!(out, text.replace("use(x)", "val b = x\n        use(x)"));
+    assert_formatted(&out, Language::Kotlin);
+}
+
+/// `text` without the arguments `names` of its call.
+fn without_arguments(text: &str, language: Language, names: &[&str]) -> String {
+    let (list, argument) = if language == Language::Java {
+        (SyntaxKind::ARG_LIST, SyntaxKind::NAME_EXPR)
+    } else {
+        (SyntaxKind::KT_VALUE_ARG_LIST, SyntaxKind::KT_VALUE_ARG)
+    };
+    spliced(text, language, |root| {
+        let list = root
+            .descendants()
+            .find(|node| node.kind() == list)
+            .expect("an argument list");
+        names
+            .iter()
+            .map(|name| Splice::Delete(node(&list, argument, name)))
+            .collect()
+    })
+}
+
+fn call_in(language: Language, arguments: &str) -> String {
+    if language == Language::Java {
+        format!("class A {{ void g() {{ f({arguments}); }} }}")
+    } else {
+        format!("fun g() {{ f({arguments}) }}")
+    }
+}
+
+#[test]
+fn kotlin_list_deletions_leave_one_separator_between_elements() {
+    for (arguments, deleted, expected) in [
+        ("a, b, c", &["a"][..], "b, c"),
+        ("a, b, c", &["b"][..], "a, c"),
+        ("a, b, c", &["c"][..], "a, b"),
+        ("a", &["a"][..], ""),
+        ("a, b, c", &["a", "c"][..], "b"),
+        ("a, b, c", &["b", "c"][..], "a"),
+        ("a, b, c", &["a", "b", "c"][..], ""),
+        ("a,", &["a"][..], ""),
+        ("a, b,", &["b"][..], "a,"),
+        ("a, b, c,", &["b", "c"][..], "a,"),
+        ("a, b,", &["a", "b"][..], ""),
+    ] {
+        let text = call_in(Language::Kotlin, arguments);
+        assert_eq!(
+            without_arguments(&text, Language::Kotlin, deleted),
+            call_in(Language::Kotlin, expected),
+            "{arguments}: {deleted:?}"
+        );
+    }
+}
+
+#[test]
+fn kotlin_list_insertions_carry_their_commas() {
+    for (arguments, anchored, before, expected) in [
+        ("a, b", "a", true, "z, a, b"),
+        ("a, b", "a", false, "a, z, b"),
+        ("a, b", "b", false, "a, b, z"),
+        ("a", "a", false, "a, z"),
+        ("a,", "a", false, "a, z,"),
+    ] {
+        let text = call_in(Language::Kotlin, arguments);
+        let out = spliced(&text, Language::Kotlin, |root| {
+            let at = anchor(root, SyntaxKind::KT_VALUE_ARG, anchored);
+            let value = kotlin::name_expr(&kotlin_name("z"));
+            let value = vlie_parser::ast::kotlin::KtExpr::cast(value.syntax().clone())
+                .expect("an expression");
+            let new = kotlin::value_argument(None, &value).syntax().clone();
+            vec![if before {
+                Splice::InsertBefore(at, new)
+            } else {
+                Splice::InsertAfter(at, new)
+            }]
+        });
+        assert_eq!(out, call_in(Language::Kotlin, expected), "{arguments}");
+    }
+}
+
+#[test]
+fn deleting_a_list_element_keeps_the_comments_beside_its_comma() {
+    for language in [Language::Java, Language::Kotlin] {
+        for (arguments, deleted, expected) in [
+            ("a /* keep */, b", "a", "/* keep */ b"),
+            ("a, /* keep */ b", "b", "a /* keep */"),
+            ("a /* keep */, b", "b", "a /* keep */"),
+        ] {
+            let text = call_in(language, arguments);
+            assert_eq!(
+                without_arguments(&text, language, &[deleted]),
+                call_in(language, expected),
+                "{language:?} {arguments}: {deleted}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_supertype_keeps_its_delegate() {
+    let text = "class C(d: J) : J by d, K\n";
+    let supertype = |root: &SyntaxNode| {
+        root.descendants()
+            .find(|node| node.kind() == SyntaxKind::KT_DELEGATION_SPECIFIER)
+            .expect("a supertype")
+    };
+    let out = spliced(text, Language::Kotlin, |root| {
+        vec![Splice::Delete(supertype(root))]
+    });
+    assert_eq!(out, "class C(d: J) : K\n");
+    let added = kotlin::simple_type(&kotlin_name("I")).syntax().clone();
+    let out = spliced(text, Language::Kotlin, |root| {
+        vec![Splice::InsertAfter(supertype(root).into(), added.clone())]
+    });
+    assert_eq!(out, "class C(d: J) : J by d, I, K\n");
 }
 
 #[test]
@@ -419,4 +541,29 @@ fn overlapping_and_foreign_splices_are_refused() {
         Err(TransactionError::StaleContent(id))
     );
     assert!(tx.is_empty());
+}
+
+#[test]
+fn a_deletion_inside_verbatim_output_is_flagged() {
+    let text = "fun g() { p(\"${f(a, b)}\") }";
+    let mut db = TestDb::new();
+    let (source, id) = db.add_kotlin(text);
+    let parse = vlie_parser::queries::full_cst(db.db(), source);
+    let root = SyntaxNode::new_root(parse.green().clone());
+    let inside = node(&root, SyntaxKind::KT_VALUE_ARG, "a");
+    let mut tx = RefactoringTransaction::new("splice");
+    let layout = tx
+        .splice(
+            db.db(),
+            id,
+            &[Splice::Delete(inside)],
+            &FormatOptions::default(),
+        )
+        .expect("a splice");
+    assert_eq!(layout, Layout::Unformatted);
+    let tx = tx.validate(db.db()).expect("valid Kotlin");
+    assert_eq!(
+        apply(text, &tx.file_edits[0].edits),
+        text.replace("a, b", " b")
+    );
 }

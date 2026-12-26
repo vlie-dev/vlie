@@ -308,7 +308,9 @@ keep formatting configuration file reads in `vlie-lsp`.
   insertion that had no whitespace. Existing whitespace beside a region
   stays. An edit for a deletion keeps one of the two whitespace runs the
   deletion brought together, or takes the printed separator when neither
-  breaks a line. Inserted line breaks follow the file's line endings. A
+  breaks a line. A deletion inside an `ERROR` subtree or a Kotlin string
+  template has no edit, as has one the source map can't separate from
+  its neighbors. Inserted line breaks follow the file's line endings. A
   region whose tokens the source map can't isolate, as inside verbatim
   output, has no edit.
 - **`line_indentation` (`REQ-9860`, `REQ-9972`)**: Computes the

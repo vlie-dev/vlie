@@ -7,10 +7,10 @@
 //! are taken from it, so the text around a splice stays as it was.
 
 use text_size::{TextRange, TextSize};
-use vlie_common::Language;
+use vlie_common::{Language, SyntaxKind};
 use vlie_parser::SyntaxNode;
 
-use crate::comments::Comments;
+use crate::comments::{Comments, is_verbatim_node};
 use crate::{FormatError, FormatOptions, Printed, SourceMapEntry, TextEdit};
 
 const BLANK: [char; 5] = [' ', '\t', '\r', '\n', '\x0c'];
@@ -51,7 +51,10 @@ pub fn format_splices(
         .iter()
         .map(|region| {
             if region.range.is_empty() {
-                layout.deletion(region.range.start())
+                let at = region.range.start();
+                (!inside_verbatim(root, at))
+                    .then(|| layout.deletion(at))
+                    .flatten()
             } else {
                 layout.replacement(*region)
             }
@@ -142,6 +145,19 @@ impl<'a> Layout<'a> {
             .output_offset;
         let gap = self.printed.get(usize::from(from)..usize::from(to))?;
         gap.trim_matches(BLANK).is_empty().then_some(gap)
+    }
+
+    /// Whether the source map has the token ending at `previous` and the one
+    /// starting at `next` apart, with nothing mapped across `offset`.
+    fn isolates(&self, previous: usize, offset: usize, next: usize) -> bool {
+        let ends = |[_, last]: &[SourceMapEntry; 2]| usize::from(last.source_offset) == previous;
+        let starts = |[first, _]: &[SourceMapEntry; 2]| usize::from(first.source_offset) == next;
+        let across = |[first, last]: &[SourceMapEntry; 2]| {
+            usize::from(first.source_offset) < offset && offset < usize::from(last.source_offset)
+        };
+        (previous == 0 || self.spans.iter().any(ends))
+            && (next == self.source.len() || self.spans.iter().any(starts))
+            && !self.spans.iter().any(across)
     }
 
     fn with_line_endings(&self, text: String) -> String {
@@ -253,6 +269,9 @@ impl<'a> Layout<'a> {
         let offset = usize::from(at);
         let previous = self.previous_end(offset);
         let next = self.next_start(offset);
+        if !self.isolates(previous, offset, next) {
+            return None;
+        }
         let before = &self.source[previous..offset];
         let after = &self.source[offset..next];
         let newlines = |text: &str| text.matches('\n').count();
@@ -285,6 +304,25 @@ impl<'a> Layout<'a> {
             new_text: text,
         })
     }
+}
+
+/// Whether `offset` lies in a subtree the formatter reproduces as written.
+///
+/// An `ERROR` node counts from its first trivia through its last token, so
+/// deleting its first or last child is inside it.
+fn inside_verbatim(root: &SyntaxNode, offset: TextSize) -> bool {
+    root.descendants()
+        .filter(|node| is_verbatim_node(node.kind()))
+        .any(|node| {
+            let range = node.text_range();
+            if node.kind() == SyntaxKind::ERROR {
+                return range.contains_inclusive(offset);
+            }
+            node.descendants_with_tokens()
+                .filter_map(rowan::NodeOrToken::into_token)
+                .find(|token| !token.kind().is_trivia())
+                .is_some_and(|first| first.text_range().start() < offset && offset < range.end())
+        })
 }
 
 /// The leading spaces and tabs of the line holding `offset`.
