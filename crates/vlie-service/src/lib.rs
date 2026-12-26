@@ -70,6 +70,7 @@
 mod access;
 mod add_override;
 pub mod api_types;
+mod argument_labels;
 pub mod callables;
 pub mod colors;
 pub mod completion;
@@ -154,6 +155,7 @@ pub fn set_memo_capacity(db: &mut dyn vlie_salsa::Db, budget: vlie_common::MemoB
         inlay_hints::set_memo_capacity(db, cap);
         lenses::set_memo_capacity(db, cap);
         references::set_memo_capacity(db, cap);
+        argument_labels::set_memo_capacity(db, cap);
     }
     if let Some(cap) = budget.capacity(32, 2) {
         workspace_symbols::set_memo_capacity(db, cap);

@@ -882,7 +882,7 @@ inline, enforced by `def_id_and_inference_result_sizes_stay_compact` in
 - The rare side tables (`method_type_args`, `call_candidates`, a sparse
   map from a failed or ambiguous call to its owned candidate declaration
   IDs, `method_ref_resolutions`, `constructor_resolutions`,
-  `type_ref_resolutions` stored as a sorted
+  `delegated_constructors`, `type_ref_resolutions` stored as a sorted
   `Box<[(TypeRefSource<'db>, Type<'db>)]>` binary-searched by
   `TypeRefSource::sort_key`, `type_names`, `self_recursive_calls`,
   `final_bindings`, `record_component_types`,
@@ -905,6 +905,9 @@ inline, enforced by `def_id_and_inference_result_sizes_stay_compact` in
 The `constructor_resolutions` table holds the selected constructor's
 `DefId` for Java and Kotlin constructor invocations. Kotlin implicit
 default constructions record the class's `DefId` in `path_resolutions`.
+`delegated_constructors` holds the constructor a Kotlin superclass or
+`this(...)` call selects when overload selection picks one. Such a call
+creates no instance, so only argument labels read it.
 
 ### HIR diagnostics
 

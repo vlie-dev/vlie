@@ -310,6 +310,11 @@ pub struct InferenceExtras<'db> {
     /// The constructor a Java creation or explicit constructor invocation,
     /// or a Kotlin constructor call, invokes when overload selection picks one.
     pub constructor_resolutions: SparseMap<ExprId<'db>, DefId<'db>>,
+    /// The constructor a Kotlin superclass or `this(...)` call runs on the
+    /// instance under construction, when overload selection picks one. It
+    /// creates nothing, so it is no [`InferenceExtras::constructor_resolutions`]
+    /// entry.
+    pub delegated_constructors: SparseMap<ExprId<'db>, DefId<'db>>,
     /// Resolved types of explicit type references, sorted by [`TypeRefSource`].
     pub type_ref_resolutions: Box<[(TypeRefSource<'db>, Type<'db>)]>,
     /// The type each expression that names a type names (ADR-0762): a bare
@@ -472,6 +477,7 @@ impl<'db> InferenceExtras<'db> {
             && self.call_candidates.is_empty()
             && self.method_ref_resolutions.is_empty()
             && self.constructor_resolutions.is_empty()
+            && self.delegated_constructors.is_empty()
             && self.type_ref_resolutions.is_empty()
             && self.type_names.is_empty()
             && self.self_recursive_calls.is_empty()
@@ -717,6 +723,14 @@ impl<'db> InferenceResult<'db> {
         self.extras
             .as_deref()
             .map_or(&[], |e| e.smart_casts.as_slice())
+    }
+
+    /// Returns the constructor the superclass or `this(...)` call `expr`
+    /// runs, if selection picked one (see
+    /// [`InferenceExtras::delegated_constructors`]).
+    #[inline]
+    pub fn delegated_constructor(&self, expr: ExprId<'db>) -> Option<&DefId<'db>> {
+        self.extras.as_deref()?.delegated_constructors.get(expr)
     }
 
     /// Returns the local whose value the call `expr` calls, if it calls one.

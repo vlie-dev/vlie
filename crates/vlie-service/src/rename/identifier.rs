@@ -99,12 +99,18 @@ pub(crate) fn kotlin_quoted(name: &str) -> Option<String> {
         && !name.contains([
             '`', '.', ';', ':', '\\', '/', '[', ']', '<', '>', '\r', '\n',
         ]);
-    (quotable && !is_identifier(name, Language::Kotlin)).then(|| format!("`{name}`"))
+    (quotable && !is_unquoted_identifier(name, Language::Kotlin)).then(|| format!("`{name}`"))
 }
 
-/// Whether `name` is an identifier `language` accepts unquoted, and so a
-/// name a declaration can take.
+/// Whether a declaration of `language` can take the name `name`: an
+/// identifier of the language, or in Kotlin any name backticks can write.
 pub fn is_identifier(name: &str, language: Language) -> bool {
+    is_unquoted_identifier(name, language)
+        || language != Language::Java && kotlin_quoted(name).is_some()
+}
+
+/// Whether `name` is an identifier `language` accepts as it stands.
+fn is_unquoted_identifier(name: &str, language: Language) -> bool {
     let mut chars = name.chars();
     let Some(first) = chars.next() else {
         return false;

@@ -435,8 +435,9 @@ During fixup:
   an anonymous diamond's class, and the error type where inference
   decided none; `solved_method_type_args` returns a list only for the
   callee that owns it), `call_candidates`, `method_ref_resolutions`,
-  `constructor_resolutions`, `type_ref_resolutions`, `type_names`,
-  `self_recursive_calls`, `final_bindings`, `record_component_types`,
+  `constructor_resolutions`, `delegated_constructors`,
+  `type_ref_resolutions`, `type_names`, `self_recursive_calls`,
+  `final_bindings`, `record_component_types`,
   `anonymous_creation_throws`, `anonymous_supertypes`,
   `serializable_functions`, `implicit_returns_read`,
   `implicit_return_calls`, `compound_assign_operators`,

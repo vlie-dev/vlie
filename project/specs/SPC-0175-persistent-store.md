@@ -277,7 +277,7 @@ invariance and worker-count (`--jobs`) invariance (REQ-8304).
   document views. They skip overlays whose content differs from disk.
   Word filters use version 5. Trigram and outline entries use version 2.
   Declaration hash entries use version 4. Subtype edges use version 1.
-  Usage lists use version 18. A list is reusable while its stamp holds:
+  Usage lists use version 21. A list is reusable while its stamp holds:
   the fingerprint of the declarations its file reaches, or for a
   dependency the subtype edges do not track, the workspace declaration
   fingerprint (`SPC-0270`). When an unsaved overlay changes

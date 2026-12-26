@@ -108,32 +108,33 @@ one symbol and read `symbol_at`, its first:
   (`declared_here`, mapping Kotlin top-level functions and properties to
   their file's facade class), local variables and parameters, each
   segment of a Java or Kotlin annotation's name and a Java annotation's
-  `key = value` element keys (`in_annotation`), expressions inside
-  `file_bodies` (methods, constructors, Java initializer blocks, Java
-  field and enum-constant initializers, annotation element values,
-  Kotlin property initializers, `init` blocks, default values and
-  property accessors, and anonymous/local class bodies — `REQ-1332`,
-  `REQ-1334`), class-level type parameters, header/import type
-  references (`in_header`), and imported members (`imported_member`):
-  the member a Java static import or a Kotlin import names in a class,
-  or else the top-level function or property a Kotlin import names in a
-  package, in the workspace or a library (`kotlin_callables`,
-  `SPC-0270`). The first overload stands for all of them there. Go to
-  definition on an import's last name returns every declaration the
-  import brings in (`imported_declarations`, `REQ-8606`): the class,
-  each overload of a class's member, and in Kotlin the typealias and
-  each visible top-level function and property. A Kotlin typealias
-  declaration, import, type reference, classifier expression,
-  constructor call, class literal or annotation resolves to the alias
-  through `DefKind::TypeAlias(TypeAliasLoc)`. Expression lookup uses the
-  class selected by inference to distinguish an alias from a shadowing
-  value. The alias has its own source location or metadata location. A
-  refining view of a multiplatform file names its declaring file’s
-  alias. Type definition, type hierarchy, implementation and JVM
-  monikers expand an alias to its class in the requesting compilation. A
-  Kotlin `init` block has no body of its own: the `ClassInit` body
-  lowers it with the primary constructor's parameters, typed, and the
-  class's properties in scope.
+  `key = value` element keys and a Kotlin annotation's argument labels
+  (`in_annotation`), expressions inside `file_bodies` (methods,
+  constructors, Java initializer blocks, Java field and enum-constant
+  initializers, annotation element values, Kotlin property initializers,
+  `init` blocks, default values and property accessors, and
+  anonymous/local class bodies — `REQ-1332`, `REQ-1334`), class-level
+  type parameters, header/import type references (`in_header`), and
+  imported members (`imported_member`): the member a Java static import
+  or a Kotlin import names in a class, or else the top-level function or
+  property a Kotlin import names in a package, in the workspace or a
+  library (`kotlin_callables`, `SPC-0270`). The first overload stands
+  for all of them there. Go to definition on an import's last name
+  returns every declaration the import brings in
+  (`imported_declarations`, `REQ-8606`): the class, each overload of a
+  class's member, and in Kotlin the typealias and each visible top-level
+  function and property. A Kotlin typealias declaration, import, type
+  reference, classifier expression, constructor call, class literal or
+  annotation resolves to the alias through
+  `DefKind::TypeAlias(TypeAliasLoc)`. Expression lookup uses the class
+  selected by inference to distinguish an alias from a shadowing value.
+  The alias has its own source location or metadata location. A refining
+  view of a multiplatform file names its declaring file’s alias. Type
+  definition, type hierarchy, implementation and JVM monikers expand an
+  alias to its class in the requesting compilation. A Kotlin `init`
+  block has no body of its own: the `ClassInit` body lowers it with the
+  primary constructor's parameters, typed, and the class's properties in
+  scope.
 - **Operators**: `navigation::use_at` takes the identifier or the Kotlin
   operator that starts at the cursor, and otherwise the one that holds
   or ends at it. So the start of every range find references reports
@@ -145,8 +146,11 @@ one symbol and read `symbol_at`, its first:
   the function its expression calls by convention (`SPC-0290`), the
   first where it calls two, and `name_at`, hover and monikers use the
   operator's range.
+- **Argument labels**: the label of a Kotlin named argument names the
+  parameter or property it passes (`SPC-0290`), and nothing else at that
+  token.
 - **Annotation and expression-level type-name invariants**:
-  `in_annotation` handles Java annotations only:
+  `in_annotation` resolves names as follows:
 - `ANNOTATION` is intentionally omitted from `is_name_reference` so
   `name_segments` does not sweep identifiers from annotation arguments;
   `in_annotation` reads only direct `NAME_REF` children

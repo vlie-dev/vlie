@@ -5996,6 +5996,22 @@ pub(super) fn check_supertype_constructor<'db>(
         call.expr_id,
         constructors.candidates.iter().cloned(),
     );
+    let selected = selection
+        .is_unique(ctx)
+        .then(|| selection.applicable_candidate())
+        .flatten()
+        .map(|candidate| candidate.name.clone());
+    if let Some(ResolvedName::Member {
+        owner,
+        member_index,
+    }) = selected
+    {
+        ctx.in_progress
+            .delegated_constructors
+            .insert(call.expr_id, (owner, member_index));
+    } else {
+        ctx.in_progress.delegated_constructors.remove(&call.expr_id);
+    }
     let accessible = selection.applicable_candidate().is_some();
     if !accessible {
         report_hidden_constructors(ctx, &call, *base, &constructors);

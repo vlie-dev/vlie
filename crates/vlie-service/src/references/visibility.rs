@@ -4,20 +4,26 @@
 //! The files a search reads for a symbol, as its visibility allows
 //! (REQ-1335).
 
-use vlie_common::FileId;
+use vlie_common::{FileId, SyntaxKind};
 use vlie_def::Visibility;
 use vlie_hir::DefKind;
 use vlie_salsa::{Db, DeclOrigin, TypeId};
 
-use crate::navigation::file_package;
+use crate::navigation::{
+    declared_here, def_target, file_package, header_name, is_type_declaration,
+};
 
 /// The files that can name `symbol`, as its visibility allows (REQ-1335).
 /// Its declaring file is always one, first, because a file outside the
 /// workspace, as an editor opens without a workspace root, still names its
 /// own declarations, and a rename that missed those uses would be partial
 /// (REQ-6047).
-pub(super) fn candidate_files(db: &dyn Db, symbol: &DefKind<'_>) -> Vec<FileId> {
-    let mut files = visible_files(db, symbol);
+pub(super) fn candidate_files<'db>(db: &'db dyn Db, symbol: &DefKind<'db>) -> Vec<FileId> {
+    // A parameter is named by the labels of the calls of its function, so
+    // it is searched wherever that function is visible, and a property a
+    // constructor declares wherever its class is, even when private.
+    let callee = parameter_owner(db, symbol);
+    let mut files = visible_files(db, callee.as_ref().unwrap_or(symbol));
     if let Some(declaring) = declaring_file(db, symbol)
         && !files.contains(&declaring)
     {
@@ -145,4 +151,45 @@ fn source_file(origin: &DeclOrigin) -> Option<FileId> {
         | DeclOrigin::Local { file, .. } => Some(*file),
         _ => None,
     }
+}
+
+/// The function, or for a constructor the class, whose parameter `symbol`
+/// is, a local or a constructor's property, when a Kotlin declaration that
+/// other code can name.
+fn parameter_owner<'db>(db: &'db dyn Db, symbol: &DefKind<'db>) -> Option<DefKind<'db>> {
+    let file = match symbol {
+        DefKind::Local { body_owner, .. } => body_owner.file(db),
+        DefKind::Property(member) => source_file(&member.owner.origin(db))?,
+        _ => return None,
+    };
+    let source = db.lookup_file(file)?;
+    if !source.language(db).is_kotlin() {
+        return None;
+    }
+    let target = def_target(db, symbol)?;
+    let root = vlie_parser::queries::full_cst(db, source).cst();
+    let parameter = vlie_parser::positioning::token_at_offset(&root, target.focus_range.start())
+        .right_biased()?
+        .parent_ancestors()
+        .find(|n| matches!(n.kind(), SyntaxKind::KT_PARAM | SyntaxKind::KT_CLASS_PARAM))?;
+    let list = parameter.parent().filter(|n| {
+        matches!(
+            n.kind(),
+            SyntaxKind::KT_PARAM_LIST | SyntaxKind::KT_CLASS_PARAM_LIST
+        )
+    })?;
+    if let DefKind::Property(member) = symbol {
+        return (parameter.kind() == SyntaxKind::KT_CLASS_PARAM)
+            .then_some(DefKind::Type(member.owner));
+    }
+    let declaration = list.parent()?;
+    let declaration = match declaration.kind() {
+        SyntaxKind::KT_FUN_DECL => declaration,
+        SyntaxKind::KT_PRIMARY_CONSTRUCTOR | SyntaxKind::KT_SECONDARY_CONSTRUCTOR => declaration
+            .ancestors()
+            .find(|n| is_type_declaration(n.kind()))?,
+        kind if is_type_declaration(kind) => declaration,
+        _ => return None,
+    };
+    declared_here(db, source, &header_name(&declaration)?)
 }

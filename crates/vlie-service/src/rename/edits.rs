@@ -1,16 +1,19 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
+use vlie_common::SyntaxKind;
+
 use super::*;
 
 /// Add the edits that rename `target`, whose rename starts in `file`, to
-/// `transaction`, except those of the names in `edited`. `getter` is the
-/// first target, which decides the new name of a property that both spell.
+/// `transaction`, except those of the names in `edited`. `targets` are all
+/// that the rename changes; the first, the getter of two accessors, decides
+/// the new name of a property that both spell.
 pub(super) fn rename_uses<'db>(
     db: &'db dyn Db,
     file: SourceFile,
     target: &Renamed<'db>,
-    getter: &Renamed<'db>,
+    targets: &[Renamed<'db>],
     names: &FamilyNames<'db>,
     edited: &mut FxHashSet<(FileId, TextRange)>,
     transaction: &mut RefactoringTransaction,
@@ -95,7 +98,12 @@ pub(super) fn rename_uses<'db>(
             )?;
         }
     }
+    let getter = targets.first().ok_or(RenameError::NoSymbol)?;
+    let aliases = alias_uses(db, &ranges, family)?;
     for (file, range, resolved) in ranges {
+        if aliases.contains(&(file, range)) {
+            continue;
+        }
         if !edited.insert((file, range)) {
             continue;
         }
@@ -143,6 +151,11 @@ pub(super) fn rename_uses<'db>(
         let Some(text) = renamed.map_err(|reason| RenameError::NotRenamable { reason })? else {
             continue;
         };
+        let text = spelled_in(source.language(db), text)?;
+        let (range, text) = match kept_import(db, source, range, targets) {
+            Some(import) => import.beside(source.content(db), range, &text),
+            None => (range, text),
+        };
         transaction
             .edit(db, file, range, text)
             .map_err(RenameError::Edit)?;
@@ -159,4 +172,165 @@ pub(super) fn rename_uses<'db>(
         transaction.move_file(file, name);
     }
     Ok(())
+}
+
+/// `name` as a file of `language` writes it: in backticks where Kotlin needs
+/// them. Java has no such form, so a name it can't spell refuses the rename.
+fn spelled_in(language: Language, name: SmolStr) -> Result<SmolStr, RenameError> {
+    if language != Language::Java {
+        return Ok(kotlin_quoted(&name).map_or(name, SmolStr::from));
+    }
+    if is_identifier(&name, language) {
+        Ok(name)
+    } else {
+        Err(RenameError::NotRenamable {
+            reason: "to a name a Java use can't spell",
+        })
+    }
+}
+
+/// The ranges of `ranges` written through an import alias, `Bar` of
+/// `import a.Foo as Bar`, which keep their text: the alias still names what
+/// is renamed. An import's own path and a declaration of `family` never are,
+/// and neither is a qualified name unless it calls an extension, which only
+/// the alias can do by that spelling on a receiver.
+fn alias_uses<'db>(
+    db: &'db dyn Db,
+    ranges: &[(FileId, TextRange, DefKind<'db>)],
+    family: &[DefKind<'db>],
+) -> Result<FxHashSet<(FileId, TextRange)>, RenameError> {
+    let declarations: FxHashSet<(FileId, TextRange)> = family
+        .iter()
+        .filter_map(|member| def_target(db, member))
+        .map(|target| (target.file, target.focus_range))
+        .collect();
+    let mut kept = FxHashSet::default();
+    for group in ranges.chunk_by(|a, b| a.0 == b.0) {
+        let id = group[0].0;
+        let source = db
+            .lookup_file(id)
+            .ok_or(RenameError::Edit(TransactionError::MissingFile(id)))?;
+        if !source.language(db).is_kotlin() {
+            continue;
+        }
+        let root = vlie_parser::queries::full_cst(db, source).cst();
+        let token_at = |range: TextRange| crate::navigation::identifier_at(&root, range.start());
+        let import_of = |token: &vlie_parser::SyntaxToken| {
+            token
+                .parent_ancestors()
+                .find(|n| n.kind() == SyntaxKind::KT_IMPORT_DIRECTIVE)
+        };
+        let aliases: FxHashSet<SmolStr> = group
+            .iter()
+            .filter_map(|&(_, range, _)| import_of(&token_at(range)?))
+            .filter_map(|import| import_alias(&import))
+            .collect();
+        if aliases.is_empty() {
+            continue;
+        }
+        for &(_, range, member) in group {
+            if declarations.contains(&(id, range)) {
+                continue;
+            }
+            // A short template entry has no identifier token.
+            let token = token_at(range);
+            if token.as_ref().and_then(import_of).is_some() {
+                continue;
+            }
+            let spelled = source
+                .content(db)
+                .get(std::ops::Range::<usize>::from(range))
+                .map(vlie_parser::identifier_name);
+            if !spelled.is_some_and(|text| aliases.contains(text)) {
+                continue;
+            }
+            let qualified = token.is_some_and(|token| !is_simple_name(&token));
+            let extension = matches!(member, DefKind::Function(m) | DefKind::Property(m)
+                if crate::target::extension_receiver(db, m).is_some());
+            if !qualified || extension {
+                kept.insert((id, range));
+            }
+        }
+    }
+    Ok(kept)
+}
+
+/// The name after the `as` of the Kotlin import directive `import`.
+fn import_alias(import: &vlie_parser::SyntaxNode) -> Option<SmolStr> {
+    let mut tokens = import
+        .descendants_with_tokens()
+        .filter_map(rowan::NodeOrToken::into_token)
+        .filter(|t| !t.kind().is_trivia());
+    tokens.find(|t| t.kind() == SyntaxKind::KT_AS_KW)?;
+    let name = tokens.next()?;
+    Some(vlie_parser::identifier_name(name.text()).into())
+}
+
+/// An import directive that stays as it is, because it also names a
+/// declaration that keeps its name, such as another overload.
+struct KeptImport(TextRange);
+
+impl KeptImport {
+    /// The insertion after the directive of a copy of it in which the name at
+    /// `range` is `name`.
+    fn beside(&self, content: &str, range: TextRange, name: &str) -> (TextRange, SmolStr) {
+        let KeptImport(import) = *self;
+        let slice = |from: TextSize, to: TextSize| {
+            content
+                .get(usize::from(from)..usize::from(to))
+                .unwrap_or_default()
+        };
+        let copy = format!(
+            "\n{}{name}{}",
+            slice(import.start(), range.start()),
+            slice(range.end(), import.end())
+        );
+        (TextRange::empty(import.end()), copy.into())
+    }
+}
+
+/// The import directive whose imported name is at `range`, when it also
+/// names a declaration that `renamed` doesn't hold, so it has to stay.
+fn kept_import(
+    db: &dyn Db,
+    source: SourceFile,
+    range: TextRange,
+    targets: &[Renamed<'_>],
+) -> Option<KeptImport> {
+    let root = vlie_parser::queries::full_cst(db, source).cst();
+    let token = crate::navigation::identifier_at(&root, range.start())?;
+    let import = token.parent_ancestors().find(|n| {
+        matches!(
+            n.kind(),
+            SyntaxKind::IMPORT_DECL | SyntaxKind::KT_IMPORT_DIRECTIVE
+        )
+    })?;
+    let segments = crate::navigation::name_segments(&import);
+    if segments.last() != Some(&token) {
+        return None;
+    }
+    let others = crate::navigation::imported_callables(db, source, &segments)
+        .iter()
+        .any(|named| {
+            !targets
+                .iter()
+                .any(|target| target.symbol == *named || target.family.contains(named))
+        });
+    if !others {
+        return None;
+    }
+    // The directive's node can end in the trivia before the next one.
+    let last = import
+        .descendants_with_tokens()
+        .filter_map(rowan::NodeOrToken::into_token)
+        .filter(|t| !t.kind().is_trivia())
+        .last()?;
+    let first = import
+        .descendants_with_tokens()
+        .filter_map(rowan::NodeOrToken::into_token)
+        .find(|t| !t.kind().is_trivia())?;
+    Some(KeptImport(TextRange::new(
+        first.text_range().start(),
+        last.text_range().end(),
+    )))
 }

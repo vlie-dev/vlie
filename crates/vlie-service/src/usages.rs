@@ -257,7 +257,7 @@ impl PerFileIndex for UsageIndex {
     /// 18 holds one list per state of the declarations some checkout has.
     /// 19 records type references to aliases under their own identity.
     /// 20 records alias expression and annotation uses.
-    const FORMAT_VERSION: u32 = 20;
+    const FORMAT_VERSION: u32 = 21;
     const NEEDS_CURRENT_CHECK: bool = true;
     type Value = StoredUsages;
 
