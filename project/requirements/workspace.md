@@ -143,9 +143,10 @@ class into an error.
 
 - class: performance
 - status: approved
-- revised: 2026-12-25
+- revised: 2026-12-26
 - verification: behavioural
-- tests: [ tests/it/smoke.rs, crates/vlie-def/src/persist/tests.rs,
+- tests: [ tests/it/smoke.rs, tests/it/base_overlay.rs,
+  crates/vlie-def/src/persist/tests.rs,
   crates/vlie-store/tests/processes.rs,
   crates/vlie-store/src/references/tests.rs,
   crates/vlie-store/src/reclaim/tests.rs,
@@ -158,6 +159,7 @@ class into an error.
   crates/vlie-project/tests/it/template.rs,
   crates/vlie-workspace/src/attach.rs,
   crates/vlie-workspace/src/interner.rs,
+  crates/vlie-workspace/src/ref_overlay/tests.rs,
   crates/vlied/src/daemon/host.rs, crates/vlied/tests/it/worktrees.rs,
   tests/it/daemon/worktrees.rs, ]
 

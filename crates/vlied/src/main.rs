@@ -515,6 +515,7 @@ fn run_command(
             min_severity,
             limit,
             disk,
+            base,
             fail_on,
             dump_cst,
             session_probe,
@@ -574,12 +575,16 @@ fn run_command(
                     project_display.display()
                 ));
             }
-            let sync_outcome =
-                match project_cli::ensure_model_current(&project_dir, no_sync, quiet, format, None)
-                {
-                    Ok(outcome) => outcome,
-                    Err(e) => return project_cli::report_sync_failure(&e),
-                };
+            let sync_outcome = match project_cli::ensure_model_current(
+                &project_dir,
+                no_sync || base.is_some(),
+                quiet,
+                format,
+                None,
+            ) {
+                Ok(outcome) => outcome,
+                Err(e) => return project_cli::report_sync_failure(&e),
+            };
 
             let limit = vlied::output::limit::result_limit(limit, format);
             let phases = std::env::var_os("VLIE_PHASES").is_some();
@@ -618,30 +623,40 @@ fn run_command(
             } else {
                 vlie_lsp::session::TextSource::Overlay
             });
-            let mut outcome = match session.check(
-                vlied::CheckRequest {
-                    project_dir: &project_dir,
-                    config_path: config.as_deref(),
-                    jobs_flag: jobs,
-                    scope: match (&text, file.as_deref()) {
-                        (Some(text), _) => vlied::CheckScope::Text(text),
-                        (None, Some(file)) => vlied::CheckScope::File(file),
-                        (None, None) => vlied::CheckScope::WorkingSet,
-                    },
-                    min_severity: min_severity.map(severity),
-                    reporting: vlied::CheckReporting { measure, format },
+            let check_request = vlied::CheckRequest {
+                project_dir: &project_dir,
+                config_path: config.as_deref(),
+                jobs_flag: jobs,
+                scope: match (&text, file.as_deref()) {
+                    (Some(text), _) => vlied::CheckScope::Text(text),
+                    (None, Some(file)) => vlied::CheckScope::File(file),
+                    (None, None) => vlied::CheckScope::WorkingSet,
                 },
-                |warning| report(format_args!("warning: {warning}")),
-            ) {
-                Ok(outcome) => outcome,
-                Err(e) => return check_failure_exit(&e, &mut vlie_lsp::logging::Stderr),
+                min_severity: min_severity.map(severity),
+                reporting: vlied::CheckReporting { measure, format },
             };
-            match vlied::worker_text_sources(handoff.daemon_process, &project_dir) {
-                Ok(sources) => outcome.text_sources.extend(sources),
-                Err(error) => {
-                    return project_cli::report_failure(format_args!(
-                        "could not obtain editor buffer provenance: {error}"
-                    ));
+            let mut outcome = match base.as_deref() {
+                Some(reference) => match session.check_base(check_request, reference, |warning| {
+                    report(format_args!("warning: {warning}"));
+                }) {
+                    Ok(outcome) => outcome,
+                    Err(e) => return check_failure_exit(&e, &mut vlie_lsp::logging::Stderr),
+                },
+                None => match session.check(check_request, |warning| {
+                    report(format_args!("warning: {warning}"));
+                }) {
+                    Ok(outcome) => outcome,
+                    Err(e) => return check_failure_exit(&e, &mut vlie_lsp::logging::Stderr),
+                },
+            };
+            if base.is_none() {
+                match vlied::worker_text_sources(handoff.daemon_process, &project_dir) {
+                    Ok(sources) => outcome.text_sources.extend(sources),
+                    Err(error) => {
+                        return project_cli::report_failure(format_args!(
+                            "could not obtain editor buffer provenance: {error}"
+                        ));
+                    }
                 }
             }
             outcome.diagnostics.extend(vlied::stale_model_diagnostic(

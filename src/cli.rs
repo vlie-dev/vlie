@@ -211,6 +211,14 @@ pub enum Commands {
         #[arg(long, conflicts_with_all = ["watch", "dump_cst"])]
         disk: bool,
 
+        /// Analyze a Git ref through a read-only overlay without a worktree.
+        #[arg(
+            long,
+            value_name = "REF",
+            conflicts_with_all = ["watch", "dump_cst", "disk"]
+        )]
+        base: Option<String>,
+
         /// Report only diagnostics at least this severe.
         #[arg(long, value_enum)]
         min_severity: Option<SeverityFloor>,
@@ -494,6 +502,10 @@ pub struct ScriptWorkspace {
     /// Skip automatic sync and the missing-model hint.
     #[arg(long)]
     pub no_sync: bool,
+
+    /// Analyze a Git ref through a read-only overlay without a worktree.
+    #[arg(long, value_name = "REF")]
+    pub base: Option<String>,
 }
 
 /// The `vlie bench` scenarios.

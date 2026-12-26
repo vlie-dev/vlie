@@ -458,25 +458,29 @@ with `Error:` on stderr before any sync or analysis, except under
 `--dump-cst`, which reads only `--file`), plus the global `--format`,
 `--config`, `--color`, `--quiet`, and `--verbose` options.
 
-| Option                      | Short | Default    | Current behavior                                                                                                                                                                                                            |
-| --------------------------- | ----- | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--watch`                   | `-w`  | off        | Run an initial full check, watch discovered source roots with `NativeWatcher`, and re-check affected files until Ctrl+C. Honors `--jobs`, `--file`, `--min-severity`, and `--limit`; conflicts with `--fail-on` (exit `2`). |
-| `--output <FILE>`           | `-o`  | stdout     | Atomically replace `<FILE>` with formatted diagnostic output, without ANSI color unless `--color always` is given, and leave stdout empty; exit `2` with `Error:` on stderr if writing fails.                               |
-| `--no-sync`                 |       | off        | Skip automatic sync and the missing-model hint. Use the synced model if available (`REQ-0678`).                                                                                                                             |
-| `--jobs <N>`                | `-j`  | auto       | Maximum analysis jobs (`0` auto-detects; `1` runs serial path). In the daemon this caps the session's share of its batch lane. Overrides `VLIE_JOBS` and `[analysis].jobs` (`REQ-3205`–`REQ-3208`).                         |
-| `--file <PATH>`             |       | none       | Index the full workspace so dependencies resolve, then analyze only the matching file (`REQ-3210`).                                                                                                                         |
-| `--stdin`                   |       | off        | Check the source text on standard input as one in-memory file named `<stdin>` (`REQ-8851`). Needs `--language`; conflicts with `--watch`, `--file`, `--output`, and `--dump-cst` (exit `2`).                                |
-| `--language <LANG>`         |       | none       | Language of the `--stdin` text, `java` or `kotlin`. Without `--stdin` it exits `2`.                                                                                                                                         |
-| `--min-severity <SEVERITY>` |       | none       | Drop diagnostics below `error`, `warning`, `information`, or `hint` before formatting; stages also skip checks below this floor (`REQ-3211`).                                                                               |
-| `--limit <N>`               |       | per format | Print at most `N` diagnostics, the most severe first to be kept; `0` prints all. Without it, `text`, `compact`, `json`, and `agent` stop at 50 and `sarif`, `github`, and `gitlab` are whole (`SPC-0760`, `REQ-0727`).      |
-| `--fail-on <SEVERITY>`      |       | `error`    | Exit `1` when any reported diagnostic is at or above `error`, `warning`, `information`, or `hint` (`REQ-3224`). Rejected with `--watch`, which never exits on a threshold.                                                  |
-| `--dump-cst`                |       | off        | Requires `--file`. Print the file's CST as JSON and exit `0`, running no analysis (`REQ-3220`). Conflicts with `--watch`, `--output`, `--min-severity`, `--limit`, and `--fail-on`.                                         |
+| Option                      | Short | Default    | Current behavior                                                                                                                                                                                                                                                                                                                    |
+| --------------------------- | ----- | ---------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--watch`                   | `-w`  | off        | Run an initial full check, watch discovered source roots with `NativeWatcher`, and re-check affected files until Ctrl+C. Honors `--jobs`, `--file`, `--min-severity`, and `--limit`; conflicts with `--fail-on` (exit `2`).                                                                                                         |
+| `--output <FILE>`           | `-o`  | stdout     | Atomically replace `<FILE>` with formatted diagnostic output, without ANSI color unless `--color always` is given, and leave stdout empty; exit `2` with `Error:` on stderr if writing fails.                                                                                                                                       |
+| `--no-sync`                 |       | off        | Skip automatic sync and the missing-model hint. Use the synced model if available (`REQ-0678`).                                                                                                                                                                                                                                     |
+| `--jobs <N>`                | `-j`  | auto       | Maximum analysis jobs (`0` auto-detects; `1` runs serial path). In the daemon this caps the session's share of its batch lane. Overrides `VLIE_JOBS` and `[analysis].jobs` (`REQ-3205`–`REQ-3208`).                                                                                                                                 |
+| `--file <PATH>`             |       | none       | Index the full workspace so dependencies resolve, then analyze only the matching file (`REQ-3210`).                                                                                                                                                                                                                                 |
+| `--stdin`                   |       | off        | Check the source text on standard input as one in-memory file named `<stdin>` (`REQ-8851`). Needs `--language`; conflicts with `--watch`, `--file`, `--output`, and `--dump-cst` (exit `2`).                                                                                                                                        |
+| `--language <LANG>`         |       | none       | Language of the `--stdin` text, `java` or `kotlin`. Without `--stdin` it exits `2`.                                                                                                                                                                                                                                                 |
+| `--base <REF>`              |       | none       | Analyze a trusted repository's Git `<REF>` through a read-only overlay without a worktree (`SPC-0140`, `REQ-6223`). Refuses refs whose build or configuration files differ from the working tree (naming the differing files) and exits `2` on Git, trust, or refusal errors. Conflicts with `--watch`, `--disk`, and `--dump-cst`. |
+| `--min-severity <SEVERITY>` |       | none       | Drop diagnostics below `error`, `warning`, `information`, or `hint` before formatting; stages also skip checks below this floor (`REQ-3211`).                                                                                                                                                                                       |
+| `--limit <N>`               |       | per format | Print at most `N` diagnostics, the most severe first to be kept; `0` prints all. Without it, `text`, `compact`, `json`, and `agent` stop at 50 and `sarif`, `github`, and `gitlab` are whole (`SPC-0760`, `REQ-0727`).                                                                                                              |
+| `--fail-on <SEVERITY>`      |       | `error`    | Exit `1` when any reported diagnostic is at or above `error`, `warning`, `information`, or `hint` (`REQ-3224`). Rejected with `--watch`, which never exits on a threshold.                                                                                                                                                          |
+| `--dump-cst`                |       | off        | Requires `--file`. Print the file's CST as JSON and exit `0`, running no analysis (`REQ-3220`). Conflicts with `--watch`, `--output`, `--min-severity`, `--limit`, and `--fail-on`.                                                                                                                                                 |
 
 A compatible finite daemon check on an editor workspace reads the editor
 buffer when one exists. `--disk` selects saved text for the analysis
-turn. The flag conflicts with `--watch` and `--dump-cst`; when no editor
-is attached, checks read the disk. Output records the selected text
-source for unsaved buffers (`SPC-0760`).
+turn. The flag conflicts with `--watch`, `--dump-cst`, and `--base`;
+when no editor is attached, checks read the disk. Output records the
+selected text source for unsaved buffers (`SPC-0760`). `--base <REF>`
+analyzes the ref on a second, read-only view without triggering a build
+sync or modifying the working tree, editor overlays, or persistent store
+entries, and is unavailable in a confined attachment.
 
 `--stdin` invariants:
 
@@ -712,6 +716,7 @@ API, their budgets, and the trust a workspace's own scripts need
 | `--arg <NAME=VALUE>` | `run`         | Give the argument the script declares as `NAME` a value; repeat it for a list. Checked before the script runs (`REQ-0789`). |
 | `--root <DIR>`       | `run`, `eval` | The workspace; the current directory by default. One that isn't a directory exits `2`.                                      |
 | `--no-sync`          | `run`, `eval` | Answer from the last synced model (`REQ-0678`).                                                                             |
+| `--base <REF>`       | `run`, `eval` | Analyze a trusted repository's Git `<REF>` through a read-only overlay without a worktree (`SPC-0140`, `REQ-6223`).         |
 
 Both load the workspace as `vlie check` does, `.vlie.toml` and automatic
 sync included, except for a script that only explores the API with
@@ -975,17 +980,18 @@ Modern ordinary results carry `resultType: "complete"`.
 `skills(search = "English prompt")` for workflows and `api()` for API
 discovery. It evaluates inline text and packaged scripts (`REQ-0779`):
 
-| Input              | Type    | Behavior                                                                                     |
-| ------------------ | ------- | -------------------------------------------------------------------------------------------- |
-| `script`           | string  | Starlark text. A call gives either `script` or `name`.                                       |
-| `name`             | string  | A packaged script.                                                                           |
-| `args`             | object  | The script's arguments by name, checked against its declaration before it runs (`REQ-0789`). |
-| `no_sync`          | boolean | Answer from the last synced model; `false` by default (`REQ-0678`).                          |
-| `disk`             | boolean | Analyze saved files where an editor has an unsaved buffer; `false` by default (`REQ-0767`).  |
-| `mode`             | string  | Defaults to and accepts only `read_only`.                                                    |
-| `verify`           | boolean | Defaults to `false`; a read-only script has nothing to verify.                               |
-| `max_output_bytes` | integer | 256–262,144, defaults to 262,144, which holds any result the script host allows.             |
-| `max_steps`        | integer | The run's tick budget, in place of `[starlark].script_ticks` and up to that key's maximum.   |
+| Input              | Type    | Behavior                                                                                                                               |
+| ------------------ | ------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| `script`           | string  | Starlark text. A call gives either `script` or `name`.                                                                                 |
+| `name`             | string  | A packaged script.                                                                                                                     |
+| `args`             | object  | The script's arguments by name, checked against its declaration before it runs (`REQ-0789`).                                           |
+| `no_sync`          | boolean | Answer from the last synced model; `false` by default (`REQ-0678`).                                                                    |
+| `disk`             | boolean | Analyze saved files where an editor has an unsaved buffer; `false` by default (`REQ-0767`).                                            |
+| `base`             | string  | Analyze a trusted repository's Git ref through a read-only overlay without a worktree (`SPC-0140`, `REQ-6223`); conflicts with `disk`. |
+| `mode`             | string  | Defaults to and accepts only `read_only`.                                                                                              |
+| `verify`           | boolean | Defaults to `false`; a read-only script has nothing to verify.                                                                         |
+| `max_output_bytes` | integer | 256–262,144, defaults to 262,144, which holds any result the script host allows.                                                       |
+| `max_steps`        | integer | The run's tick budget, in place of `[starlark].script_ticks` and up to that key's maximum.                                             |
 
 Calls use the selected workspace and their own arguments, with fresh
 evaluation state. In the daemon (`SPC-0755`) a call reads the unsaved

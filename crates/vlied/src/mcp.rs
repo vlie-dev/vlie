@@ -201,6 +201,28 @@ where
         if let Some(output) = explored {
             return Ok(outcome(output, &[], TextSource::Disk));
         }
+        if let Some(reference) = options.base.as_deref() {
+            let workspace = match ScriptWorkspace::open_base(root, None, reference, cancelled, warn)
+            {
+                Ok(workspace) => workspace,
+                Err(vlied::script::OpenError::Load(vlied::CheckError::Git(
+                    vlie_workspace::GitFallback::Untrusted,
+                ))) => {
+                    return Err(Untrusted(
+                        "workspace is not trusted; run 'vlie trust --grant' to trust it".to_owned(),
+                    ));
+                }
+                Err(e) => return Ok(EvalOutcome::error(format_error_chain(&e))),
+            };
+            let output = workspace.run(
+                &script,
+                Arguments::Json(&options.args),
+                options.max_steps,
+                Attached::Diagnostics,
+                cancelled,
+            );
+            return Ok(outcome(output, &[], TextSource::Disk));
+        }
         match (self.answer)(&script, options, cancelled) {
             Ok(Answer { output, unsaved }) => {
                 let root = Vfs::canonical_path(root);

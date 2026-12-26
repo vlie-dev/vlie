@@ -86,6 +86,24 @@ impl LiveWorkspace {
         }
     }
 
+    /// A static read-only view that starts no disk watcher (used for Git ref
+    /// overlays).
+    pub(super) fn read_only(
+        db: VlieDatabase,
+        vfs: Vfs,
+        config: vlie_salsa::DiagnosticsConfig,
+    ) -> LiveWorkspace {
+        let current = Arc::new(Mutex::new(Revision {
+            db,
+            vfs: Arc::new(vfs),
+            config,
+        }));
+        LiveWorkspace {
+            current,
+            _follower: None,
+        }
+    }
+
     /// The current state. Waits for an edit that is being applied, which in
     /// turn waits until every earlier snapshot is dropped.
     pub(super) fn revision(&self) -> Revision {

@@ -25,8 +25,8 @@ use vlie_workspace::PackagedScript;
 
 use self::live::{LiveWorkspace, Revision};
 use crate::{
-    CheckError, Loaded, Reporter, compilation_reports_with_class_files, load_until, merge_views,
-    output,
+    CheckError, Loaded, Reporter, compilation_reports_with_class_files, load_ref_overlay_until,
+    load_until, merge_views, output,
 };
 
 /// Why a packaged script can't be run by its name.
@@ -251,6 +251,42 @@ impl ScriptWorkspace {
             &loaded.source_roots,
             &mut on_warning,
         );
+        Ok(ScriptWorkspace {
+            live,
+            limits,
+            check: CheckSettings {
+                project_root: loaded.project_root,
+                jobs: loaded.jobs,
+            },
+            _prefetch: loaded.prefetch,
+        })
+    }
+
+    /// Loads a static read-only Git ref overlay at `reference` for scripts
+    /// (`vlie run --base`, `vlie eval --base`, and MCP `vlie_eval` with `base`),
+    /// without mutating the working tree, editor overlays, or persistent store.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`OpenError::Load`] for a Git refusal/failure, configuration
+    /// error, or cancelled load, and [`OpenError::Script`] when the
+    /// cancellation watcher cannot start.
+    pub fn open_base(
+        root: &Path,
+        config_path: Option<&Path>,
+        reference: &str,
+        cancelled: &AtomicBool,
+        mut on_warning: impl FnMut(&str),
+    ) -> Result<ScriptWorkspace, OpenError> {
+        let loaded = vlie_script::cancellable(cancelled, |call| {
+            load_ref_overlay_until(call, root, config_path, reference, &mut on_warning)
+        })??;
+        let limits = Limits::configured(
+            loaded.starlark.script_ticks,
+            loaded.starlark.script_heap_mb,
+            loaded.starlark.script_deadline_seconds,
+        );
+        let live = LiveWorkspace::read_only(loaded.db, loaded.vfs, loaded.config);
         Ok(ScriptWorkspace {
             live,
             limits,

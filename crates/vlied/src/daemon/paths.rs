@@ -117,9 +117,16 @@ pub(crate) fn translate_cli(cli: &mut Cli, session: &SessionPaths) -> io::Result
             file,
             output,
             no_sync,
+            base,
             session_probe,
             ..
         }) => {
+            if base.is_some() {
+                return Err(io::Error::new(
+                    io::ErrorKind::PermissionDenied,
+                    "--base is unavailable in a confined attachment",
+                ));
+            }
             workspace(project_dir)?;
             if let Some(file) = file {
                 read(file)?;
@@ -151,6 +158,12 @@ pub(crate) fn translate_cli(cli: &mut Cli, session: &SessionPaths) -> io::Result
             workspace: target,
             ..
         }) => {
+            if target.base.is_some() {
+                return Err(io::Error::new(
+                    io::ErrorKind::PermissionDenied,
+                    "--base is unavailable in a confined attachment",
+                ));
+            }
             workspace(&mut target.root)?;
             target.no_sync = true;
             if Path::new(script)
@@ -165,6 +178,12 @@ pub(crate) fn translate_cli(cli: &mut Cli, session: &SessionPaths) -> io::Result
         Some(Commands::Eval {
             workspace: target, ..
         }) => {
+            if target.base.is_some() {
+                return Err(io::Error::new(
+                    io::ErrorKind::PermissionDenied,
+                    "--base is unavailable in a confined attachment",
+                ));
+            }
             workspace(&mut target.root)?;
             target.no_sync = true;
         }

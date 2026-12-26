@@ -232,13 +232,31 @@ impl DiskReader {
             return Ok(DiskRead::TooLarge);
         }
         let bytes = std::fs::read(path)?;
-        let decoded = self.encodings.of(path).decode(&bytes);
-        Ok(DiskRead::Loaded {
+        Ok(self.decode_bytes_with_mtime(path, &bytes, metadata.modified().ok()))
+    }
+
+    /// Decode raw file bytes for `path` using its source root's encoding and
+    /// this reader's size limit, without reading from disk.
+    pub fn decode_bytes(&self, path: &Path, bytes: &[u8]) -> DiskRead {
+        self.decode_bytes_with_mtime(path, bytes, None)
+    }
+
+    fn decode_bytes_with_mtime(
+        &self,
+        path: &Path,
+        bytes: &[u8],
+        mtime: Option<std::time::SystemTime>,
+    ) -> DiskRead {
+        if bytes.len() as u64 > self.max_file_size {
+            return DiskRead::TooLarge;
+        }
+        let decoded = self.encodings.of(path).decode(bytes);
+        DiskRead::Loaded {
             hash: ContentHash::of(&decoded.text),
             content: Arc::from(decoded.text),
-            mtime: metadata.modified().ok(),
+            mtime,
             undecodable: decoded.undecodable,
-        })
+        }
     }
 }
 
