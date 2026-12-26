@@ -248,3 +248,31 @@ fn an_editor_with_other_folders_is_left_alone() {
         assert_eq!(editor.revision(&root), revision);
     }
 }
+
+#[test]
+fn navigation_disk_snapshot_does_not_retain_a_second_workspace() {
+    let (_dir, root, file) = folder();
+    let mut editor = Editor::open(&[&root]);
+    editor.edit(&file, "class Unsaved884 {}");
+    editor.has_applied(&root, &file, "class Unsaved884 {}");
+    let mut session = WorkspaceSession::retained();
+    session.set_editor(Some(Arc::clone(&editor.endpoint)));
+    let override_config = root.join("override.toml");
+    std::fs::write(&override_config, "[analysis]\njobs = 1\n").unwrap();
+    for config in [None, Some(override_config.as_path())] {
+        let answer = session
+            .navigate(
+                &root,
+                config,
+                vlie::cli::NavigationOperation::Definition,
+                "A.java::Saved",
+                &mut |_| {},
+            )
+            .unwrap();
+        assert_eq!(answer.code, 0);
+        assert_eq!(answer.locations[0].target, "Saved");
+        assert_eq!(answer.disk_sources, [PathBuf::from("A.java")]);
+        assert!(!session.is_loaded());
+    }
+    editor.has_applied(&root, &file, "class Unsaved884 {}");
+}

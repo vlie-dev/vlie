@@ -38,6 +38,7 @@ pub mod agent;
 pub mod cst_dump;
 pub mod fmt;
 pub mod init;
+pub mod navigation;
 pub mod output;
 mod scope;
 pub mod script;

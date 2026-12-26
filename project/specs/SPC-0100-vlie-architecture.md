@@ -43,10 +43,10 @@ states:
 
 ## Status
 
-| Dimension            | Current state                                                                                                                                                                                           |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state | **Implemented** — core analysis engine, LMDB persistent store, document-IR formatter, service layer, CLI (`check`, `fmt`, `sync`, `doctor`, `lsp`, `version`), LSP 3.18.0 server, and MCP stdio adapter |
-| Owning crates        | Workspace root `vlie` (`src/`) and 32 member crates: `crates/vlied` and the `crates/vlie-*` crates                                                                                                      |
+| Dimension            | Current state                                                                                                                                                                                                                                            |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state | **Implemented** — core analysis engine, LMDB persistent store, document-IR formatter, service layer, CLI (`check`, `def`, `type-def`, `impls`, `refs`, `hierarchy`, `fmt`, `sync`, `doctor`, `lsp`, `version`), LSP 3.18.0 server, and MCP stdio adapter |
+| Owning crates        | Workspace root `vlie` (`src/`) and 32 member crates: `crates/vlied` and the `crates/vlie-*` crates                                                                                                                                                       |
 
 ## Scope
 
@@ -94,23 +94,25 @@ metadata (`.vlie/project.json`, `.vlie.toml`), Java and Kotlin source
 files, JARs, `.class` directories, and JDK images (`jimage`, `ct.sym`,
 `rt.jar`), and exposes these interfaces over one engine:
 
-| Interface | Consumer          | Purpose                                                                                                                                                                                                  |
-| --------- | ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| CLI       | CI and automation | Deterministic checking (`text`, `compact`, `json`, `sarif`, `agent`, `github`, `gitlab`), formatting (`fmt`), build sync, workspace setup reporting (`doctor`), scripts (`run`, `eval`), LSP entry point |
-| LSP       | Editors           | LSP 3.18.0 over stdio: navigation, completion, formatting, diagnostics, refactoring, semantic tokens                                                                                                     |
-| MCP       | Agent clients     | Stdio protocol serving one evaluation tool and the Vlie API resource (`SPC-0750`)                                                                                                                        |
+| Interface | Consumer          | Purpose                                                                                                                                                                                                                       |
+| --------- | ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| CLI       | CI and automation | Deterministic checking (`text`, `compact`, `json`, `sarif`, `agent`, `github`, `gitlab`), semantic navigation, formatting (`fmt`), build sync, workspace setup reporting (`doctor`), scripts (`run`, `eval`), LSP entry point |
+| LSP       | Editors           | LSP 3.18.0 over stdio: navigation, completion, formatting, diagnostics, refactoring, semantic tokens                                                                                                                          |
+| MCP       | Agent clients     | Stdio protocol serving one evaluation tool and the Vlie API resource (`SPC-0750`)                                                                                                                                             |
 
 The `vlie` command line (`src/cli.rs`) exposes `sync`, `init`, `trust`,
-`doctor`, `daemon`, `check`, `fmt`, `run`, `eval`, `lsp` (including
+`doctor`, `daemon`, `check`, `def`, `type-def`, `impls`, `refs`,
+`hierarchy`, `fmt`, `run`, `eval`, `lsp` (including
 `--settings-schema`), `version`, and the hidden `mcp`, `bench workspace`
 and `bench query` commands. `vlie` answers help and `version` itself.
 Its JSON version response probes the matching sibling engine for the
 editor protocol and feature lists and inspects daemon state without
-starting one (SPC-0750). It sends `check`, `run`, `eval`, `fmt`, `sync`,
-`trust`, `lsp`, `mcp`, and `bench query` to a background `vlied`, one
-per user and build, which it starts on demand and which exits when idle,
-under operating system memory pressure on Linux and macOS once no client
-is connected, or after an explicit stop drains calls
+starting one (SPC-0750). It sends `check`, `def`, `type-def`, `impls`,
+`refs`, `hierarchy`, `run`, `eval`, `fmt`, `sync`, `trust`, `lsp`,
+`mcp`, and `bench query` to a background `vlied`, one per user and
+build, which it starts on demand and which exits when idle, under
+operating system memory pressure on Linux and macOS once no client is
+connected, or after an explicit stop drains calls
 ([SPC-0755](SPC-0755-daemon.md)). The client also handles explicit
 daemon startup and sends administration requests for inspection,
 eviction, GC, and shutdown over the local channel. Its LSP bridge

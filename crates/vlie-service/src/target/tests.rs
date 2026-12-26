@@ -290,3 +290,35 @@ fn kotlin_library_package_and_multifile_facade_targets_agree() {
     assert_ambiguous_round_trip(db, "kotlin.collections.ArraysKt___ArraysKt#lastIndex", 9);
     assert_ambiguous_round_trip(db, "kotlin.collections.ArraysKt___ArraysKt#indices", 9);
 }
+
+#[test]
+fn anonymous_class_targets_round_trip_at_the_opening_keyword() {
+    let mut db = TestDb::new();
+    db.add_file_at(
+        "p/Base.java",
+        "package p; class Base {} class Use { Base x = new Base() {}; }",
+        Language::Java,
+    );
+    db.add_file_at(
+        "p/Use.kt",
+        "package p\nfun make() = object : Base() {}",
+        Language::Kotlin,
+    );
+    db.seal_workspace();
+    let db = db.db();
+    let DefKind::Type(base) = resolve_target(db, "p.Base").unwrap() else {
+        panic!("a class");
+    };
+    let subtypes = crate::hierarchy::subtypes(db, base);
+    assert_eq!(subtypes.len(), 2);
+    for subtype in subtypes {
+        let declaration = DefKind::Type(subtype);
+        let target = canonical_target(db, declaration).unwrap();
+        assert!(
+            resolve_target(db, &target).unwrap() == declaration,
+            "{target}"
+        );
+        let nav = def_target(db, &declaration).unwrap();
+        assert!(crate::navigation::declaration_for_target(db, &nav) == Some(declaration));
+    }
+}

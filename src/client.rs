@@ -70,6 +70,11 @@ impl Forwarding {
             }),
             Commands::Run { .. }
             | Commands::Eval { .. }
+            | Commands::Def(_)
+            | Commands::TypeDef(_)
+            | Commands::Impls(_)
+            | Commands::Refs(_)
+            | Commands::Hierarchy { .. }
             | Commands::Sync { .. }
             | Commands::Trust { .. } => forwarding(Method::Command, false, false),
             Commands::Lsp {
@@ -392,6 +397,11 @@ mod tests {
             (&["vlie", "fmt", "--stdin", "--language", "java"], true),
             (&["vlie", "run", "deprecated-callers"], false),
             (&["vlie", "eval", "1"], false),
+            (&["vlie", "def", "A"], false),
+            (&["vlie", "type-def", "A"], false),
+            (&["vlie", "impls", "A"], false),
+            (&["vlie", "refs", "A"], false),
+            (&["vlie", "hierarchy", "A", "--type"], false),
             (&["vlie", "sync"], false),
             (&["vlie", "trust"], false),
             (&["vlie", "lsp"], true),

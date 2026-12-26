@@ -98,6 +98,22 @@ pub(crate) fn destination_in<'db>(
     }
 }
 
+/// Recover the declaration represented by a workspace navigation result.
+/// The focus of an anonymous class names its supertype, so the complete
+/// declaration range also participates in identifying it.
+pub fn declaration_for_target<'db>(db: &'db dyn Db, nav: &NavTarget) -> Option<DefKind<'db>> {
+    let file = db.lookup_file(nav.file)?;
+    if let Some(symbol) = symbols_at(db, file, nav.focus_range.start())
+        .into_iter()
+        .find(|symbol| def_target(db, symbol).as_ref() == Some(nav))
+    {
+        return Some(symbol);
+    }
+    let ty = crate::hierarchy::anonymous_at(db, file, nav.full_range.start())?;
+    let symbol = DefKind::Type(ty);
+    (def_target(db, &symbol).as_ref() == Some(nav)).then_some(symbol)
+}
+
 /// The symbol the name at `offset` declares or names, or the function the
 /// Kotlin operator there calls: the first of [`symbols_at`], for a feature
 /// that shows one.

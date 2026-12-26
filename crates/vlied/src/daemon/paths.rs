@@ -49,6 +49,13 @@ pub(super) fn attach(
         {
             &workspace.root
         }
+        Some(
+            Commands::Def(query)
+            | Commands::TypeDef(query)
+            | Commands::Impls(query)
+            | Commands::Refs(query)
+            | Commands::Hierarchy { query, .. },
+        ) if method == Method::Command => &query.workspace.root,
         Some(Commands::Fmt { .. }) if method == Method::Command => Path::new("."),
         _ => {
             return Err(io::Error::new(
@@ -160,6 +167,21 @@ pub(crate) fn translate_cli(cli: &mut Cli, session: &SessionPaths) -> io::Result
         }) => {
             workspace(&mut target.root)?;
             target.no_sync = true;
+        }
+        Some(
+            Commands::Def(query)
+            | Commands::TypeDef(query)
+            | Commands::Impls(query)
+            | Commands::Refs(query)
+            | Commands::Hierarchy { query, .. },
+        ) => {
+            workspace(&mut query.workspace.root)?;
+            if let Some((path, suffix)) = vlie_service::target::target_path(&query.target) {
+                let resolved = session.model_target(&query.workspace.root, Path::new(path))?;
+                session.check_workspace(&resolved)?;
+                query.target = format!("{}{suffix}", vlie_common::logical_path(&resolved));
+            }
+            query.workspace.no_sync = true;
         }
         Some(Commands::Fmt {
             paths,

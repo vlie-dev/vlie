@@ -359,9 +359,15 @@ fn position_offset(text: &str, line: usize, column: usize) -> Option<TextSize> {
 fn position_target<'db>(db: &'db dyn Db, decl: Resolved<'db>) -> Option<String> {
     let target = def_target(db, &decl)?;
     let file = db.lookup_file(target.file)?;
-    let prefix = file
-        .content(db)
-        .get(..usize::from(target.focus_range.start()))?;
+    // The supertype name of an anonymous expression resolves to the
+    // supertype. The expression's opening keyword names the anonymous class.
+    let offset = match decl {
+        DefKind::Type(ty) if matches!(ty.origin(db), DeclOrigin::Anonymous { .. }) => {
+            target.full_range.start()
+        }
+        _ => target.focus_range.start(),
+    };
+    let prefix = file.content(db).get(..usize::from(offset))?;
     let line = prefix.bytes().filter(|&b| b == b'\n').count() + 1;
     let column = prefix.rsplit('\n').next()?.chars().count() + 1;
     Some(format!("{}:{line}:{column}", file.path(db)))
@@ -437,6 +443,38 @@ fn normalize_query(input: &str) -> String {
     )
 }
 
+/// Split a file-qualified target into its path and the unchanged suffix.
+pub fn target_path(input: &str) -> Option<(&str, &str)> {
+    let input = input.trim();
+    let path = if let Some((path, _)) = input.rsplit_once("::") {
+        path
+    } else {
+        let (rest, _) = input.rsplit_once(':')?;
+        let (path, _) = rest.rsplit_once(':')?;
+        path
+    };
+    (!path.is_empty()).then_some((path, &input[path.len()..]))
+}
+
+fn declaration_at_position<'db>(
+    db: &'db dyn Db,
+    file: SourceFile,
+    offset: TextSize,
+) -> Option<Resolved<'db>> {
+    // Preserve normal references to the supertype and to members inside
+    // the expression. Only its opening keyword selects the anonymous type.
+    if let Some(symbol) = symbol_at(db, file, offset) {
+        return Some(symbol);
+    }
+    if let Some(ty) = crate::hierarchy::anonymous_at(db, file, offset)
+        && let Some(nav) = crate::hierarchy::anonymous_target(db, ty)
+        && nav.full_range.start() == offset
+    {
+        return Some(DefKind::Type(ty));
+    }
+    None
+}
+
 fn matching<'db>(db: &'db dyn Db, input: &str) -> Result<Vec<Resolved<'db>>, TargetError<'db>> {
     let input = input.trim();
     if input.is_empty() {
@@ -459,7 +497,7 @@ fn matching<'db>(db: &'db dyn Db, input: &str) -> Result<Vec<Resolved<'db>>, Tar
         }
         for file in files(db).filter(|file| file.path(db) == path) {
             if let Some(offset) = position_offset(file.content(db), line, column)
-                && let Some(decl) = symbol_at(db, file, offset)
+                && let Some(decl) = declaration_at_position(db, file, offset)
                 && !matches!(decl, DefKind::Package(_))
             {
                 out.insert(library::declared_part(db, decl));

@@ -38,12 +38,15 @@ member override families.
 
 `vlie-service` implements the search pipeline, per-file Bloom word
 filter, persisted usage index, and unified spelling model; `vlie-lsp`
-exposes `textDocument/references`. Each workspace actor runs background
-usage collection, coordinating with other processes through canonical
-root file locks (`REQ-0773`). Rename (`SPC-0360`), document highlights
-(`SPC-0260`), incoming call hierarchy (`SPC-0280`), code lenses
-(`SPC-0268`), and usage-weighted completion (`SPC-0300`) build directly
-on these queries.
+exposes `textDocument/references`. The terminal command `vlie refs`
+exposes the reference search without declaration locations (SPC-0750). A
+use of an implicit constructor retains its location and uses the queried
+class target when the selected constructor has no canonical declaration
+target. Each workspace actor runs background usage collection,
+coordinating with other processes through canonical root file locks
+(`REQ-0773`). Rename (`SPC-0360`), document highlights (`SPC-0260`),
+incoming call hierarchy (`SPC-0280`), code lenses (`SPC-0268`), and
+usage-weighted completion (`SPC-0300`) build directly on these queries.
 
 ## Boundary
 

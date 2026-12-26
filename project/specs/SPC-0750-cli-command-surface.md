@@ -78,7 +78,10 @@ states:
     REQ-0669,
     REQ-0675,
     REQ-0678,
+    REQ-0720,
     REQ-0721,
+    REQ-0723,
+    REQ-0727,
     REQ-0729,
     REQ-0731,
     REQ-0734,
@@ -106,10 +109,10 @@ states:
 
 ## Status
 
-| Field          | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| State          | **Implemented** — the thin `vlie` client, the `vlied` engine it runs, the core subcommands (`check`, `run`, `eval`, `fmt`, `sync`, `init`, `trust`, `doctor`, `daemon`, `lsp`, `version`, hidden `mcp`, `bench` and `panic-probe`) and the eight-platform release pipeline.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| Owning modules | Root `vlie` package (`src/main.rs`, `src/engine.rs`, `src/lib.rs`, `src/cli.rs`, `src/usage.rs`, `src/logging.rs`, `src/terminal.rs`, `src/handoff.rs`, `src/handoff/console.rs`, `src/client.rs`, `src/client/`, `src/daemon.rs`, `src/atomic_output.rs`, `src/agent_setup.rs`, `src/agent_setup/patch.rs`, `src/agent_setup/patch/`, `build.rs`), `crates/vlied` (`src/main.rs`, `src/lib.rs`, `src/project_cli.rs`, `src/init.rs`, `src/init_template.toml`, `src/doctor.rs`, `src/fmt.rs`, `src/output.rs`, `src/agent.rs`, `src/cst_dump.rs`, `src/bench.rs`, `src/mcp.rs`, `src/script.rs`, `src/script_cli.rs`, `src/streams.rs`, `src/workspace_session.rs`, `src/invocation.rs`, `src/logging.rs`, `src/timings.rs`, `src/allocator.rs`), `vlie-mcp`, `vlie-script`, `vlie-formatter`, `vlie-common` (`depth.rs`, `isolation.rs`), `vlie-analysis` (`driver.rs`), `vlie-workspace` (`bootstrap.rs`), `vlie-lsp` (`server.rs`, `lifecycle.rs`), and `.github/workflows/release.yml`. |
+| Field          | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| State          | **Implemented** — the thin `vlie` client, the `vlied` engine it runs, the core subcommands (`check`, `def`, `type-def`, `impls`, `refs`, `hierarchy`, `run`, `eval`, `fmt`, `sync`, `init`, `trust`, `doctor`, `daemon`, `lsp`, `version`, hidden `mcp`, `bench` and `panic-probe`) and the eight-platform release pipeline.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| Owning modules | Root `vlie` package (`src/main.rs`, `src/engine.rs`, `src/lib.rs`, `src/cli.rs`, `src/usage.rs`, `src/logging.rs`, `src/terminal.rs`, `src/handoff.rs`, `src/handoff/console.rs`, `src/client.rs`, `src/client/`, `src/daemon.rs`, `src/atomic_output.rs`, `src/agent_setup.rs`, `src/agent_setup/patch.rs`, `src/agent_setup/patch/`, `build.rs`), `crates/vlied` (`src/main.rs`, `src/lib.rs`, `src/project_cli.rs`, `src/init.rs`, `src/init_template.toml`, `src/doctor.rs`, `src/fmt.rs`, `src/output.rs`, `src/navigation.rs`, `src/navigation_cli.rs`, `src/agent.rs`, `src/cst_dump.rs`, `src/bench.rs`, `src/mcp.rs`, `src/script.rs`, `src/script_cli.rs`, `src/streams.rs`, `src/workspace_session.rs`, `src/invocation.rs`, `src/logging.rs`, `src/timings.rs`, `src/allocator.rs`), `vlie-mcp`, `vlie-script`, `vlie-formatter`, `vlie-common` (`depth.rs`, `isolation.rs`), `vlie-analysis` (`driver.rs`), `vlie-workspace` (`bootstrap.rs`), `vlie-lsp` (`server.rs`, `lifecycle.rs`), and `.github/workflows/release.yml`. |
 
 ## Scope
 
@@ -147,9 +150,10 @@ side by side in one directory, built from one build.
 
 `vlie` parses the command line. It answers `--help`, `--version`, bare
 `vlie` and `vlie version` itself, and reports usage errors itself, so
-none of these needs an engine. It sends `check`, `run`, `eval`, `fmt`,
-`sync`, `trust`, `lsp`, and the hidden `mcp` and `bench query` to the
-user's background daemon, which it starts when none runs, as
+none of these needs an engine. It sends `check`, `def`, `type-def`,
+`impls`, `refs`, `hierarchy`, `run`, `eval`, `fmt`, `sync`, `trust`,
+`lsp`, and the hidden `mcp` and `bench query` to the user's background
+daemon, which it starts when none runs, as
 [SPC-0755](SPC-0755-daemon.md) defines. It handles explicit `daemon`
 lifecycle commands itself. With `--daemon-addr` or an address in the
 effective daemon configuration (`SPC-0770`), it sends the forwarded
@@ -290,6 +294,11 @@ Invoking `vlie` with no subcommand prints the same version line as
 | `vlie check`       | Analyze a project's source files and report diagnostics                                                                                                                       |
 | `vlie run`         | Run a packaged Starlark script or a `.star` file over the workspace (`SPC-0330`)                                                                                              |
 | `vlie eval`        | Evaluate Starlark text over the workspace (`SPC-0330`)                                                                                                                        |
+| `vlie def`         | Locate a declaration                                                                                                                                                          |
+| `vlie type-def`    | Locate the type of a declaration                                                                                                                                              |
+| `vlie impls`       | Locate implementations                                                                                                                                                        |
+| `vlie refs`        | Locate references                                                                                                                                                             |
+| `vlie hierarchy`   | Locate callers, callees, subtypes or supertypes                                                                                                                               |
 | `vlie fmt`         | Format Java and Kotlin source files (files, directories, globs, stdin) with the `[format]` settings of the nearest `.vlie.toml` and `.editorconfig` of each file (`SPC-0770`) |
 | `vlie sync`        | Extract Gradle or Maven project model into `.vlie/project.json`                                                                                                               |
 | `vlie init`        | Write a commented default `.vlie.toml` in the current directory (`REQ-8862`)                                                                                                  |
@@ -302,6 +311,42 @@ Invoking `vlie` with no subcommand prints the same version line as
 | `vlie bench`       | Hidden in-process workspace memory and latency benchmark                                                                                                                      |
 | `vlie panic-probe` | Hidden test hook: panics on a spawned thread, or with `--caught` inside an isolation boundary, to exercise the panic hook                                                     |
 | `vlie help`        | Auto-generated by `clap`                                                                                                                                                      |
+
+### Navigation
+
+The navigation commands run the corresponding service query (SPC-0220,
+SPC-0280, SPC-0290) against saved workspace text (REQ-0720, REQ-0722).
+Each takes a declaration target in the grammar of SPC-0220. The optional
+`--root <DIR>` defaults to the current directory. The same model
+freshness rule as `check` applies, including `--no-sync`. An attached
+editor supplies a disk snapshot, and divergent editor buffers are
+identified with `text_source=disk` on stderr. Confined attachments
+translate absolute target paths and validate their workspace scope.
+
+- `vlie def <target>` locates the selected declaration.
+- `vlie type-def <target>` locates its declared type.
+- `vlie impls <target>` lists implementations.
+- `vlie refs <target>` lists references, excluding the declaration.
+- `vlie hierarchy <target> --call|--type [--in|--out]` lists immediate
+  callers or subtypes with `--in`, callees or supertypes with `--out`
+  (the default).
+
+Text output writes one `path:line:column target` line per result. JSON
+writes one object per line with `path`, `line`, `column` and `target`
+fields. Source paths are workspace-relative logical paths, library paths
+name the read-only library document, and line and Unicode scalar column
+numbers start at one. Targets are canonical declaration targets accepted
+by `vlie def`. Results are sorted by path, line, column and target. The
+`compact` format uses text and `agent` uses JSON.
+
+The default limit is 50 results (`--limit <N>` overrides it, and
+`--limit 0` lifts it). The code-scanning format selections lift the
+default limit and use text locations. An omitted-result count and the
+number of affected files go to stderr (REQ-0727, REQ-0730). A valid
+target with no matching declarations exits 3. An ambiguous target prints
+all independently named candidates, irrespective of the limit, and exits
+2 (REQ-0723). A resolved target exits 0 even if the query has no
+results.
 
 ### `vlie daemon <COMMAND>`
 
@@ -1100,8 +1145,8 @@ Every command except `vlie lsp` exits by outcome (`REQ-0729`):
 | ---- | --------------------------------------------------------------------------------------------------------- |
 | `0`  | The command did what it was asked, and no diagnostic reached the `--fail-on` threshold.                   |
 | `1`  | A check found diagnostics at or above `--fail-on` (`REQ-3224`), or `fmt --check` found unformatted files. |
-| `2`  | The run failed: a usage error, a configuration error, an untrusted workspace or an internal failure.      |
-| `3`  | A target matched no declaration, or several.                                                              |
+| `2`  | The run failed: usage, configuration, trust, internal error, or ambiguous navigation target.              |
+| `3`  | A target matched no declaration, or a script target matched several.                                      |
 
 `vlie lsp` keeps the protocol's codes in the table below.
 

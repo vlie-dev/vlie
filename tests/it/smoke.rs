@@ -2127,6 +2127,30 @@ fn top_level_help_fits_within_1200_characters() {
         "vlie --help is {} chars (max 1200):\n{stdout}",
         stdout.chars().count()
     );
+    let global_options = stdout
+        .split_once("Global options:")
+        .expect("global options")
+        .1;
+    let columns: Vec<_> = [
+        "--log-format",
+        "--color",
+        "-v,",
+        "--daemon-addr",
+        "--token-file",
+        "-V,",
+    ]
+    .into_iter()
+    .map(|option| {
+        global_options
+            .lines()
+            .find_map(|line| line.find(option))
+            .expect("option")
+    })
+    .collect();
+    assert!(
+        columns.iter().all(|&column| column == columns[0]),
+        "{stdout}"
+    );
 }
 
 /// Runs `vlie` with a closed stdin and piped output, so a prompt would fail

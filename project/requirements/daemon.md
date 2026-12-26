@@ -189,7 +189,7 @@ unsaved overlay is open.
 - tests: [tests/it/lsp_process.rs, tests/it/lsp_process/recovery.rs,
   src/client/relay/mirror.rs, crates/vlie-lsp/src/session.rs,
   crates/vlied/src/output/tests.rs, tests/it/daemon_e2e.rs,
-  crates/vlie-mcp/tests/it/conformance.rs]
+  crates/vlie-mcp/tests/it/conformance.rs, tests/it/navigation_cli.rs]
 
 An answer about a file an editor holds with unsaved changes MUST state
 whether it reflects the editor's unsaved text or the text on disk. An

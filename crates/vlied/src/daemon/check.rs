@@ -46,6 +46,13 @@ pub(super) fn start(
         Some(Commands::Bench {
             scenario: vlie::cli::BenchScenario::Query { project_dir, .. },
         }) => (project_dir, false),
+        Some(
+            Commands::Def(query)
+            | Commands::TypeDef(query)
+            | Commands::Impls(query)
+            | Commands::Refs(query)
+            | Commands::Hierarchy { query, .. },
+        ) => (query.workspace.root, !query.workspace.no_sync),
         // A `--stdin` check, like `fmt --stdin`, reads its input in a worker.
         _ => return Ok(None),
     };

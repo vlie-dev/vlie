@@ -542,6 +542,11 @@ fn record_call_workspace(call: &Call, cli: Option<&vlie::cli::Cli>, trace: &Requ
         Commands::Run { workspace, .. } | Commands::Eval { workspace, .. } => {
             Some(base.join(&workspace.root))
         }
+        Commands::Def(query)
+        | Commands::TypeDef(query)
+        | Commands::Impls(query)
+        | Commands::Refs(query)
+        | Commands::Hierarchy { query, .. } => Some(base.join(&query.workspace.root)),
         Commands::Trust { revoke, grant } => revoke
             .as_ref()
             .or(grant.as_ref())
