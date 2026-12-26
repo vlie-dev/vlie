@@ -19,6 +19,7 @@
 //! | Configured Git filters cannot rewrite returned HEAD bytes | configuration, project-model or command-line parsing | REQ-0734 | `git_scope::tests::raw_head_and_git_failure` |
 //! | A read-only ref overlay shares unchanged working-tree texts, decodes ref blobs, and omits files absent at the ref | pure data structure or algorithm | REQ-6223 | `ref_overlay::tests::ref_overlay_shares_unchanged_texts_applies_blobs_and_omits_absent_files` |
 //! | A ref overlay refuses differing build files and names every differing path | error path that no source file can reach | REQ-6223 | `ref_overlay::tests::ref_overlay_refuses_differing_build_files_naming_all` |
+//! | A failed write that reaches rollback restores all files and reports the rollback outcome. | an error path that no source file can reach | REQ-0648 | `write::tests::failure_after_first_rename_rolls_back_all_files` |
 
 mod attach;
 mod bootstrap;

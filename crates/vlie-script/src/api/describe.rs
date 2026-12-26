@@ -89,8 +89,8 @@ pub(crate) fn overview() -> Doc {
         (
             "about",
             Doc::text(format!(
-                "Vlie script API {SCRIPT_API_VERSION}. api(name) explains a call or type. \
-                 api(value) names its type. api(search = \"word\") searches."
+                "Vlie script API {SCRIPT_API_VERSION}. api(name) describes names, \
+                 api(value) types, api(search = \"word\") searches."
             )),
         ),
         ("areas", Doc::map(areas)),
@@ -352,7 +352,14 @@ fn method_entry(ty: &Type, method: &Method) -> Doc {
         ("errors", Doc::strings(method.errors)),
         ("limits", Doc::text(method.limits)),
         ("stability", Doc::text(method.stability.as_str())),
-        ("modes", Doc::strings(MODES)),
+        (
+            "modes",
+            Doc::strings(if matches!(ty.name, "tx" | "edits") {
+                &MODES[1..]
+            } else {
+                MODES
+            }),
+        ),
         ("example", Doc::text(method.example)),
     ])
 }

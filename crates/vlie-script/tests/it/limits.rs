@@ -9,6 +9,7 @@ use std::time::Duration;
 
 use parking_lot::Mutex;
 use vlie_common::FileId;
+use vlie_common::evaluation::{EvalMode, Verify};
 use vlie_salsa::{Db as _, TestDb, VlieDatabase};
 use vlie_script::{
     Analysis, Fixes, Limits, MAX_RESULT_CHARS, RunOutput, Script, ScriptError, Snapshot,
@@ -276,7 +277,7 @@ fn edit_only_file(db: &mut TestDb, text: &str) {
 
 /// Runs a script that waits in its first attempts, as `analysis` says, while
 /// another thread edits the file once for each.
-fn run_during_edits(analysis: &Arc<Waiting>) -> RunOutput {
+fn run_during_edits(analysis: &Arc<Waiting>, mode: EvalMode) -> (RunOutput, usize) {
     /// Lets the editing thread go when the run ends, by a panic too.
     struct Ended<'a>(&'a AtomicBool);
     impl Drop for Ended<'_> {
@@ -305,22 +306,28 @@ fn run_during_edits(analysis: &Arc<Waiting>) -> RunOutput {
             }
         });
         let _ended = Ended(&ended);
-        vlie_script::run(
-            invocation(
-                &Script::text(
-                    "inline",
-                    "print('started')\nworkspace.diagnostics()\n[d.name for d in workspace.files().items[0].declarations()]",
-                ),
-                Limits::default(),
-            ),
+        let read = "print('started')\nworkspace.diagnostics()\n[d.name for d in workspace.files().items[0].declarations()]";
+        let code = if mode == EvalMode::ReadOnly {
+            read.to_owned()
+        } else {
+            format!("tx.insert('A.java', 0, '// staged\\n')\n{read}")
+        };
+        let script = Script::text("inline", code).with_evaluation(mode, Verify::ParseOk);
+        let mut snapshots = 0;
+        let output = vlie_script::run(
+            invocation(&script, Limits::default()),
             &AtomicBool::new(false),
-            &mut || Snapshot {
-                db: db.lock().clone(),
-                root: ROOT.into(),
-                analysis: Arc::clone(analysis) as Arc<dyn Analysis>,
-                scripts: vlie_script::packaged_scripts(Vec::new),
+            &mut || {
+                snapshots += 1;
+                Snapshot {
+                    db: db.lock().clone(),
+                    root: ROOT.into(),
+                    analysis: Arc::clone(analysis) as Arc<dyn Analysis>,
+                    scripts: vlie_script::packaged_scripts(Vec::new),
+                }
             },
-        )
+        );
+        (output, snapshots)
     })
 }
 
@@ -331,9 +338,24 @@ fn a_run_restarts_once_on_the_newer_snapshot() {
     // The edit may unwind a query of the run's own, or one on another thread
     // that the run waits for.
     for analysis in [Waiting::new(1), Waiting::elsewhere(1)] {
-        let output = run_during_edits(&analysis);
+        let (output, snapshots) = run_during_edits(&analysis, EvalMode::ReadOnly);
+        assert_eq!(snapshots, 2);
         assert_eq!(output.log, "started\n");
         assert_eq!(text(output).as_deref(), Ok(r#"["Edit0"]"#));
+    }
+}
+
+/// A staging evaluation keeps the original edit coordinates and ends on
+/// cancellation instead of retrying against changed source.
+#[test]
+fn a_staging_run_conflicts_when_the_snapshot_changes() {
+    for mode in [EvalMode::DryRun, EvalMode::Commit] {
+        for analysis in [Waiting::new(1), Waiting::elsewhere(1)] {
+            let (output, snapshots) = run_during_edits(&analysis, mode);
+            assert_eq!(snapshots, 1);
+            assert_eq!(output.result, Err(ScriptError::Conflict));
+            assert!(output.log.is_empty());
+        }
     }
 }
 
@@ -383,7 +405,8 @@ fn a_panic_the_run_waited_for_is_raised_again() {
 #[test]
 fn a_second_edit_during_the_run_ends_it() {
     for analysis in [Waiting::new(2), Waiting::elsewhere(2)] {
-        let output = run_during_edits(&analysis);
+        let (output, snapshots) = run_during_edits(&analysis, EvalMode::ReadOnly);
+        assert_eq!(snapshots, 2);
         assert_eq!(output.result, Err(ScriptError::ChangedTwice));
     }
 }

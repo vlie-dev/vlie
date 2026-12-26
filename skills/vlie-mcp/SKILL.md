@@ -21,10 +21,17 @@ keywords:
 vlie-skill-version: 0.0.3-pre-alpha
 ---
 
-# Read-only Vlie MCP queries
+# Vlie MCP queries and transactions
 
 Use `vlie_eval` to answer semantic questions about the selected
-workspace. In this release, `vlie_eval` does not write source files.
+workspace. The default `read_only` mode refuses transaction calls. Use
+`api("tx")` to discover available staging calls, then `mode: "dry_run"`
+to validate and preview a unified diff. An explicit `mode: "commit"`
+applies the whole edit in a trusted workspace. It refuses dirty files
+unless `allow_dirty: true` is explicit. Read
+`structuredContent.tx.status` and `tx.diff` and check `truncated` before
+using the result. A conflict or rollback means the edits did not land.
+Use `verify: "parse_ok"` (the default) for syntax verification.
 
 ## Explore first
 

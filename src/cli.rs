@@ -199,6 +199,8 @@ pub enum Commands {
 
         #[command(flatten)]
         workspace: ScriptWorkspace,
+        #[command(flatten)]
+        evaluation: EvaluationOptions,
 
         #[command(flatten)]
         transform: TransformOptions,
@@ -214,6 +216,8 @@ pub enum Commands {
 
         #[command(flatten)]
         workspace: ScriptWorkspace,
+        #[command(flatten)]
+        evaluation: EvaluationOptions,
     },
     /// Find a definition.
     Def(NavigationArgs),
@@ -762,12 +766,52 @@ pub struct TransformOptions {
     /// Write the complete preview to this file instead of stdout.
     #[arg(long, value_name = "FILE", conflicts_with = "apply")]
     pub diff: Option<PathBuf>,
-    /// Permit edits to dirty files and workspaces without Git.
-    #[arg(long, requires = "apply")]
-    pub allow_dirty: bool,
 }
 
-/// The workspace `vlie run`, `vlie eval` and `vlie rename` read.
+/// Transaction modes accepted by the thin client's argument parser.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, clap::ValueEnum)]
+pub enum TransactionMode {
+    /// Reject edits.
+    #[value(alias = "read_only")]
+    ReadOnly,
+    /// Preview staged edits.
+    #[value(alias = "dry_run")]
+    DryRun,
+    /// Commit staged edits.
+    Commit,
+}
+
+/// Verification options accepted by the thin client's argument parser.
+#[derive(Copy, Clone, Debug, clap::ValueEnum)]
+pub enum TransactionVerify {
+    /// Check only structural invariants.
+    None,
+    /// Also check parse errors.
+    #[value(name = "parse_ok", alias = "parse-ok")]
+    ParseOk,
+}
+
+/// Transaction and output options of a script evaluation.
+#[derive(Copy, Clone, clap::Args)]
+pub struct EvaluationOptions {
+    /// Transaction mode (read-only, dry-run, or commit).
+    #[arg(long, value_enum, default_value = "read-only")]
+    pub mode: TransactionMode,
+
+    /// Verify the staged edits (none or parse_ok).
+    #[arg(long, value_enum, default_value = "parse_ok")]
+    pub verify: TransactionVerify,
+
+    /// Allow a commit or transform apply to modify uncommitted source files.
+    #[arg(long)]
+    pub allow_dirty: bool,
+
+    /// Maximum JSON evaluation result size in bytes.
+    #[arg(long, default_value_t = 262_144, value_parser = clap::value_parser!(u32).range(256..=262_144))]
+    pub max_output_bytes: u32,
+}
+
+/// The workspace read by scripts, navigation commands and rename.
 #[derive(clap::Args)]
 pub struct ScriptWorkspace {
     /// Workspace directory (default: current directory).
@@ -844,7 +888,7 @@ pub enum LogFormat {
 #[clap(rename_all = "lower")]
 pub enum OutputFormat {
     /// Human-readable terminal output (1-indexed, optional ANSI color).
-    #[value(help = None)]
+    #[value(help = None, alias = "plain")]
     Text,
     /// Single-line 1-indexed format with no ANSI sequences (`REQ-3214`).
     #[value(help = None)]

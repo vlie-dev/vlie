@@ -5,13 +5,17 @@
 //! server's `vlie_eval` (SPC-0330).
 
 pub(crate) mod live;
+mod transaction;
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
+use parking_lot::Mutex;
 use rustc_hash::FxHashSet;
+use serde_json::{Value, json};
+use vlie_common::evaluation::EvalMode;
 use vlie_common::scheduler::{Lane, Scheduler};
 use vlie_common::{ContentHash, FileId};
 use vlie_project::config::MAX_SCRIPT_TICKS;
@@ -19,6 +23,7 @@ use vlie_salsa::{Db, VlieDatabase};
 use vlie_script::{
     Analysis, Arguments, Attached, Fixes, Invocation, Limits, OverlayDiagnostics, OverlayError,
     PackagedScriptInfo, PackagedScripts, RunOutput, Script, ScriptError, SemanticGate, Snapshot,
+    TransactionHostError,
 };
 use vlie_service::transaction::RefactoringTransaction;
 use vlie_vfs::{ChangeKind, FileDurability, FileLanguage, ValidatedChange, Vfs};
@@ -29,6 +34,29 @@ use crate::{
     CheckError, Loaded, Reporter, compilation_reports_with_class_files, load_ref_overlay_until,
     load_until, output, render_merged_files,
 };
+
+/// The shared CLI JSON and MCP evaluation object, including transaction status.
+pub fn evaluation_result(output: &RunOutput) -> Value {
+    match &output.result {
+        Ok(result) => {
+            let tx = result.transaction_report.as_deref();
+            let mut value = json!({
+                "ok": tx.is_none_or(|tx| tx.error.is_none()),
+                "result": serde_json::from_str::<Value>(&result.text).unwrap_or(Value::Null),
+                "tx": {"status": tx.map_or("read_only", |tx| tx.status), "files_changed": tx.map_or(0, |tx| tx.files_changed), "diff":tx.map_or("", |tx| tx.diff.as_str())},
+                "truncated": false,
+                "stats": {"diff_bytes": tx.map_or(0, |tx| tx.diff.len())}
+            });
+            if let Some(error) = tx.and_then(|tx| tx.error.as_ref()) {
+                value["tx"]["error"] = json!(error);
+            }
+            value
+        }
+        Err(error) => {
+            json!({"ok":false,"result":null,"tx":{"status":if matches!(error, ScriptError::Conflict) { "conflict" } else { "refused" },"files_changed":0,"diff":"","error":error.to_string()},"truncated":false,"stats":{"diff_bytes":0}})
+        }
+    }
+}
 
 /// Why a packaged script can't be run by its name.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
@@ -215,8 +243,19 @@ impl CheckSettings {
     }
 }
 
-/// The edits a script returned, which its semantic gate has yet to admit.
-pub(crate) fn transaction_of(output: &RunOutput) -> Option<&RefactoringTransaction> {
+/// A returned transform edit set, which its semantic gate has yet to admit.
+/// Staging modes use their selected verification and `run_on` has already
+/// finalized their transaction report.
+pub(crate) fn transaction_of<'a>(
+    output: &'a RunOutput,
+    script: &Script,
+) -> Option<&'a RefactoringTransaction> {
+    if script
+        .evaluation()
+        .is_some_and(|(mode, _)| mode != EvalMode::ReadOnly)
+    {
+        return None;
+    }
     output.result.as_ref().ok()?.transaction.as_deref()
 }
 
@@ -251,7 +290,9 @@ pub(crate) fn run_on<E>(
         attached: call.attached,
     };
     let scripts = listed(&settings.project_root);
-    vlie_script::try_run(invocation, call.cancelled, &mut || {
+    let prepared = Arc::new(Mutex::new(None));
+    let mut output = vlie_script::try_run(invocation, call.cancelled, &mut || {
+        prepared.lock().take();
         let Revision { db, vfs, config } = revisions()?;
         Ok(Snapshot {
             db,
@@ -261,10 +302,24 @@ pub(crate) fn run_on<E>(
                 config,
                 settings: settings.clone(),
                 formats: vlie_project::FormatConfigs::default(),
+                prepared: Arc::clone(&prepared),
             }),
             scripts: Arc::clone(&scripts),
         })
-    })
+    })?;
+    if call.cancelled.load(Ordering::Acquire) {
+        output.result = Err(ScriptError::Cancelled);
+    } else if let Ok(result) = &mut output.result
+        && let Some((mode, _)) = call.script.evaluation()
+        && let Some(prepared) = prepared.lock().take()
+    {
+        result.transaction_report = Some(Box::new(prepared.finish(
+            &settings.project_root,
+            mode,
+            call.script.allow_dirty(),
+        )));
+    }
+    Ok(output)
 }
 
 impl ScriptWorkspace {
@@ -378,8 +433,8 @@ impl ScriptWorkspace {
         self.run_with_transaction(call, |_, _, _, _| Ok(()))
     }
 
-    /// Run a script and consume its validated physical transaction on the
-    /// same revision. The callback also receives whether another pass was
+    /// Run a script and consume its validated returned transform transaction on
+    /// the same revision. Staging evaluations finalize their own report. The callback also receives whether another pass was
     /// requested, and its refusal becomes the script result.
     pub fn run_with_transaction(
         &self,
@@ -413,7 +468,7 @@ impl ScriptWorkspace {
                     };
                 }
             };
-            let Some(tx) = transaction_of(&output) else {
+            let Some(tx) = transaction_of(&output, call.script) else {
                 return output;
             };
             let next_pass = output.result.as_ref().is_ok_and(|result| result.next_pass);
@@ -516,9 +571,97 @@ struct CheckAnalysis {
     config: vlie_salsa::DiagnosticsConfig,
     settings: CheckSettings,
     formats: vlie_project::FormatConfigs,
+    prepared: Arc<Mutex<Option<transaction::Prepared>>>,
+}
+
+impl CheckAnalysis {
+    fn reports(
+        &self,
+        db: &VlieDatabase,
+        units: &[vlie_salsa::SourceFile],
+    ) -> vlie_analysis::BatchResult {
+        // A sweep over many files isn't interactive work. It takes the batch
+        // workers that are free and waits for none, because this thread goes
+        // through the files as well.
+        let _batch = Scheduler::current()
+            .filter(|(_, lane)| *lane == Lane::Interactive)
+            .map(|(scheduler, _)| scheduler.enter(Lane::Batch));
+        vlie_analysis::diagnostics_for(
+            db,
+            units,
+            &vlie_analysis::Schedule::LongestFirst,
+            self.settings.jobs,
+        )
+    }
 }
 
 impl Analysis for CheckAnalysis {
+    fn transaction_path(&self, _: &str, path: &str) -> Result<String, TransactionHostError> {
+        transaction::path(&self.settings.project_root, Path::new(path))
+            .map(|path| vlie_common::logical_path(&path).to_string())
+            .map_err(|error| TransactionHostError::Host(Box::new(error)))
+    }
+
+    fn prepare_transaction(
+        &self,
+        db: &VlieDatabase,
+        tx: &RefactoringTransaction,
+    ) -> Result<(), TransactionHostError> {
+        *self.prepared.lock() = Some(
+            transaction::Prepared::new(db, &self.vfs, &self.settings.project_root, tx)
+                .map_err(|error| TransactionHostError::Host(Box::new(error)))?,
+        );
+        Ok(())
+    }
+
+    fn transaction_fix(
+        &self,
+        db: &VlieDatabase,
+        fix_id: &str,
+    ) -> Result<RefactoringTransaction, TransactionHostError> {
+        let workspace = db.workspace().ok_or(TransactionHostError::NoWorkspace)?;
+        let ids = self.checked(db, workspace.files(db).to_vec());
+        let files = ids
+            .into_iter()
+            .filter_map(|id| db.lookup_file(id))
+            .collect::<Vec<_>>();
+        let reports = self
+            .reports(db, &files)
+            .map_err(|error| TransactionHostError::Host(Box::new(error)))?;
+        let mut found = None;
+        for report in &reports {
+            if report.partial || report.capped {
+                continue;
+            }
+            let diagnostics = vlie_service::diagnostics::report_view(db, report, Some(self.config))
+                .map(|(diagnostic, _)| diagnostic)
+                .collect::<Vec<_>>();
+            let options = self.format_options(db, report.unit.file_id(db));
+            let fixes = vlie_service::fixes::resolve_quick_fixes(
+                db,
+                report.unit,
+                diagnostics.iter(),
+                &options,
+                |tx| {
+                    let mut tx = tx.clone();
+                    // Quick fixes edit the source of the diagnostic's compilation view.
+                    // Scripts stage edits to the physical file, identified by its declaring view.
+                    for edit in &mut tx.file_edits {
+                        edit.file = vlie_salsa::declaring_file(db, edit.file);
+                    }
+                    Some(tx)
+                },
+            );
+            for fix in fixes.into_iter().flatten().filter(|fix| fix.id == fix_id) {
+                if found.as_ref().is_some_and(|tx| *tx != fix.edit) {
+                    return Err(TransactionHostError::AmbiguousFix(fix_id.to_owned()));
+                }
+                found = Some(fix.edit);
+            }
+        }
+        found.ok_or_else(|| TransactionHostError::FixNotFound(fix_id.to_owned()))
+    }
+
     fn format_options(
         &self,
         db: &VlieDatabase,
@@ -544,9 +687,7 @@ impl Analysis for CheckAnalysis {
         files: &[FileId],
         fixes: Fixes,
     ) -> Option<Vec<serde_json::Value>> {
-        let CheckSettings {
-            project_root, jobs, ..
-        } = &self.settings;
+        let project_root = &self.settings.project_root;
         // A script names a file once, and each compilation that reads it has
         // a view of its own.
         let units: Vec<vlie_salsa::SourceFile> = files
@@ -554,14 +695,7 @@ impl Analysis for CheckAnalysis {
             .flat_map(|&file| self.vfs.ids_of(file))
             .filter_map(|id| db.lookup_file(id))
             .collect();
-        // A sweep over many files isn't interactive work. It takes the batch
-        // workers that are free and waits for none, because this thread goes
-        // through the files as well.
-        let _batch = Scheduler::current()
-            .filter(|(_, lane)| *lane == Lane::Interactive)
-            .map(|(scheduler, _)| scheduler.enter(Lane::Batch));
-        let schedule = vlie_analysis::Schedule::LongestFirst;
-        let reports = vlie_analysis::diagnostics_for(db, &units, &schedule, *jobs).ok()?;
+        let reports = self.reports(db, &units).ok()?;
         let reporter = Reporter {
             fixes: fixes == Fixes::Include,
             db,

@@ -27,6 +27,7 @@
 //! | In-flight requests clamp cleanly across recordings and emit unfinished spans on stop. | concurrency or cancellation | REQ-0775 | `daemon::trace::tests::in_flight_request_clamps_across_recordings_and_emits_unfinished_at_stop` |
 //! | Stopping recording and finishing a request preserve each lifecycle span exactly once. | concurrency or cancellation | REQ-0775 | `daemon::trace::tests::stopping_and_finishing_a_request_share_one_recording_boundary` |
 //! | Range specs parse cursor and explicit positions across hyphens, drive letters, and Unicode columns, rejecting malformed or inverted bounds. | configuration, project-model or command-line parsing | REQ-6221 | `refactor::tests::parses_cursor_and_explicit_ranges_with_hyphens_and_drive_letters` |
+//! | A disk change after snapshot preparation refuses the entire transaction. | concurrency or cancellation | REQ-6221 | `script::transaction::tests::transaction_conflict_after_snapshot_leaves_all_files_untouched` |
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;

@@ -79,6 +79,9 @@ pub enum ScriptError {
     /// The caller cancelled the run.
     #[error("the run was cancelled")]
     Cancelled,
+    /// A staged evaluation lost the snapshot it must commit against.
+    #[error("the workspace changed during the transaction")]
+    Conflict,
     /// Two edits in a row cancelled the run.
     #[error("the workspace changed twice during the run; rerun when edits settle")]
     ChangedTwice,

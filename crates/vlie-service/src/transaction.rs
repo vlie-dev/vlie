@@ -353,27 +353,47 @@ impl RefactoringTransaction {
     /// overlapping edits, a file whose text changed since the edits were
     /// computed, or edits that leave a file with more syntax errors than it
     /// had.
-    pub fn validate(mut self, db: &dyn Db) -> Result<Self, TransactionError> {
+    pub fn validate(self, db: &dyn Db) -> Result<Self, TransactionError> {
+        self.validate_with_syntax(db, true)
+    }
+
+    /// Validate structure, staleness and targets, optionally checking syntax.
+    ///
+    /// # Errors
+    /// Returns a transaction error for missing or stale files, invalid or
+    /// overlapping edits, conflicting resource operations, or additional syntax
+    /// errors when syntax checking is enabled.
+    pub fn validate_with_syntax(
+        mut self,
+        db: &dyn Db,
+        syntax: bool,
+    ) -> Result<Self, TransactionError> {
         for file_edit in &mut self.file_edits {
             let source = FileValidator::new(db, file_edit.file)?;
             if source.content_hash() != file_edit.content_hash {
                 return Err(TransactionError::StaleContent(file_edit.file));
             }
-            source.validate(&mut file_edit.edits)?;
+            source.validate_with_syntax(&mut file_edit.edits, syntax)?;
         }
         self.validate_placeholders()?;
+        let mut deleted = FxHashSet::default();
         for &file in &self.deletes {
+            if !deleted.insert(file) || self.file_edits.iter().any(|edit| edit.file == file) {
+                return Err(TransactionError::InvalidTarget(
+                    "conflicting file deletion".into(),
+                ));
+            }
             if db.lookup_file(file).is_none() {
                 return Err(TransactionError::MissingFile(file));
             }
         }
         if !self.moves.is_empty() || !self.creates.is_empty() {
-            self.validate_targets(db)?;
+            self.validate_targets(db, syntax)?;
         }
         Ok(self)
     }
 
-    fn validate_targets(&self, db: &dyn Db) -> Result<(), TransactionError> {
+    fn validate_targets(&self, db: &dyn Db, syntax: bool) -> Result<(), TransactionError> {
         let mut occupied = FxHashSet::default();
         if let Some(workspace) = db.workspace() {
             for &file in workspace.files(db).iter() {
@@ -404,7 +424,7 @@ impl RefactoringTransaction {
                     !matches!(
                         lang,
                         Language::Java | Language::Kotlin | Language::KotlinScript
-                    ) || syntax_errors(path, text, lang) > 0
+                    ) || syntax && syntax_errors(path, text, lang) > 0
                 })
             {
                 return Err(TransactionError::InvalidTarget(path.clone()));

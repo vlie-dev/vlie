@@ -78,8 +78,9 @@ flowchart LR
   from an immutable `&dyn Db` snapshot and never mutates database
   inputs. Edits are returned as `RefactoringTransaction` values
   (`crates/vlie-service/src/transaction.rs`) validated against current
-  file content hashes and full-parse error counts before a front end
-  applies or sends them.
+  file content hashes and, by default, full-parse error counts before a
+  front end applies or sends them. The script transaction mode can omit
+  syntax verification while retaining all structural checks.
 - **Unified document, symbol, and spelling models**:
 - `SyntaxDocument` (`document.rs`) lets syntax-only requests serve both
   workspace `SourceFile`s and read-only `LibraryDocument`s
@@ -106,10 +107,11 @@ flowchart LR
 - **One answer for each surface (`REQ-0782`)**: `vlie-script` calls the
   same functions as `vlie-lsp`, on the snapshot its caller supplies, so
   a script reads what the editor shows for the same state. Its edit
-  primitives invoke the same rename, file-move, and import services and
-  return their merged transaction (SPC-0350). The script semantic gate
-  uses the dependent search and diagnostic reporting in this layer.
-  `vlie-service` has no dependency on `vlie-script`.
+  primitives invoke the same rename, file-move, quick-fix, import and
+  formatting services and return their merged transaction (SPC-0350).
+  The script semantic gate uses the dependent search and diagnostic
+  reporting in this layer. `vlie-service` has no dependency on
+  `vlie-script`.
 - **Diagnostic reporting**: `vlie-service` sits above `vlie-analysis`
   and consumes its reports. It also reads the effectively-final Java
   local flow fact from `vlie-cfg` for semantic tokens (`SPC-0320`). CLI

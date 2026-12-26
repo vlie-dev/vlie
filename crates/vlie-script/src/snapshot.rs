@@ -46,10 +46,74 @@ pub struct OverlayDiagnostics {
     pub text_sources: Vec<(String, String)>,
 }
 
+/// A staging operation the embedding analysis could not complete.
+#[derive(Debug, thiserror::Error)]
+pub enum TransactionHostError {
+    /// The requested path escapes the workspace.
+    #[error("path is outside the workspace")]
+    OutsideWorkspace,
+    /// The snapshot has no workspace.
+    #[error("no workspace")]
+    NoWorkspace,
+    /// No current diagnostic offers the requested fix.
+    #[error("no offered fix has identifier {0}")]
+    FixNotFound(String),
+    /// The identifier refers to distinct edits.
+    #[error("fix identifier {0} matches multiple edits")]
+    AmbiguousFix(String),
+    /// An error from the embedding application's analysis or preparation.
+    #[error(transparent)]
+    Host(Box<dyn std::error::Error + Send + Sync>),
+}
+
 /// The diagnostics of the command line and the editor, which the embedding
 /// application computes because they need its configuration and its worker
 /// pool. A script reads the same objects those surfaces print (REQ-0782).
 pub trait Analysis: Send + Sync {
+    /// Resolve a path relative to the workspace before staging it. Hosts with
+    /// a filesystem resolve symlinks and check the canonical root here.
+    ///
+    /// # Errors
+    /// Returns an error when the path cannot be resolved within the workspace.
+    fn transaction_path(&self, root: &str, path: &str) -> Result<String, TransactionHostError> {
+        let root = std::path::Path::new(root);
+        let path = root.join(path);
+        if path.starts_with(root)
+            && !path
+                .components()
+                .any(|part| matches!(part, std::path::Component::ParentDir))
+        {
+            Ok(vlie_common::logical_path(&path).to_string())
+        } else {
+            Err(TransactionHostError::OutsideWorkspace)
+        }
+    }
+
+    /// Capture the validated edit and its original contents while its
+    /// snapshot is still held. The caller may write only after evaluation.
+    ///
+    /// # Errors
+    /// Returns an error if the host cannot prepare the transaction.
+    fn prepare_transaction(
+        &self,
+        _: &VlieDatabase,
+        _: &vlie_service::transaction::RefactoringTransaction,
+    ) -> Result<(), TransactionHostError> {
+        Ok(())
+    }
+
+    /// Resolve a stable quick-fix identifier to its unique current edit.
+    ///
+    /// # Errors
+    /// Returns an error if the fix is missing, ambiguous or cannot be resolved.
+    fn transaction_fix(
+        &self,
+        _: &VlieDatabase,
+        id: &str,
+    ) -> Result<vlie_service::transaction::RefactoringTransaction, TransactionHostError> {
+        Err(TransactionHostError::FixNotFound(id.to_owned()))
+    }
+
     /// Formatting options of a file whose import block the script edits.
     fn format_options(
         &self,

@@ -29,6 +29,7 @@ use crate::run::{Run, refuse};
 
 mod merge;
 mod semantic;
+pub(crate) mod tx;
 pub use semantic::SemanticGate;
 
 /// One primitive's complete answer and the name used in overlap errors.
@@ -44,6 +45,8 @@ struct Primitive {
 pub(crate) struct EditSet {
     primitives: Vec<Primitive>,
     next_pass: bool,
+    format: rustc_hash::FxHashSet<FileId>,
+    organize: rustc_hash::FxHashSet<FileId>,
 }
 
 #[derive(Debug, ProvidesStaticType, NoSerialize, Allocative)]
@@ -81,7 +84,7 @@ pub(crate) fn rename_declaration(
 }
 
 impl EditsValue {
-    fn stage(
+    pub(super) fn stage(
         &self,
         name: String,
         query: impl FnOnce(&VlieDatabase) -> Result<RefactoringTransaction, String>,
@@ -95,7 +98,14 @@ impl EditsValue {
             .iter()
             .flat_map(|file| &file.edits)
             .map(|edit| 1 + edit.new_text.len() as u64)
-            .sum::<u64>();
+            .sum::<u64>()
+            + transaction
+                .creates
+                .iter()
+                .map(|(path, text)| (path.len() + text.len()) as u64)
+                .sum::<u64>()
+            + transaction.deletes.len() as u64
+            + transaction.moves.len() as u64;
         self.run.charge_items(cost);
         self.run
             .edits
@@ -366,7 +376,7 @@ pub(crate) fn edit_methods(builder: &mut MethodsBuilder) {
 pub(crate) fn finish(run: &Run) -> starlark::Result<(RefactoringTransaction, bool)> {
     let set = std::mem::take(&mut *run.edits.lock());
     let tx = run
-        .read(|db| merge::merge(run, db, set.primitives))?
+        .read(|db| merge::merge(run, db, set.primitives, &set.format, &set.organize))?
         .map_err(refuse)?;
     Ok((tx, set.next_pass))
 }

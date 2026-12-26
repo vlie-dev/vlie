@@ -1,8 +1,8 @@
 # Connect a coding agent to Vlie
 
 `vlie mcp` is a Model Context Protocol (MCP) server over standard input
-and output. Its `vlie_eval` tool answers read-only questions about Java
-and Kotlin code. Connect it by hand as this page describes.
+and output. Its `vlie_eval` tool answers questions and stages edits in
+Java and Kotlin code. Connect it by hand as this page describes.
 
 [Install Vlie](../README.md#try-it) first. The agent must find `vlie` on
 its `PATH`. If it doesn't, which can happen with an app started from the
@@ -116,10 +116,11 @@ Ask the agent:
 > script API.
 
 The connection works when the agent shows a `vlie_eval` tool call and
-lists these areas: `workspace`, `edits`, `file`, `Declaration`, `Node`,
-`Diagnostic`, `global`, `arg` and `scripts`. The `edits` area describes
-the transform edit primitives. An answer without the tool call doesn't
-show a connection.
+lists these areas: `workspace`, `edits`, `tx`, `file`, `Declaration`,
+`Node`, `Diagnostic`, `global`, `arg` and `scripts`. The `edits` area
+describes the transform edit primitives, and `tx` lists the transaction
+staging calls. An answer without the tool call doesn't show a
+connection.
 
 ## When it doesn't work
 

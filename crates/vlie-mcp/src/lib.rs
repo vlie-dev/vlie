@@ -12,6 +12,7 @@
 //! | A change of the script set reaches a client of either revision once, and only one that asked for it in the modern one. | concurrency or cancellation | REQ-0663 | `tests/it/scripts.rs::a_changed_script_set_is_announced_to_the_clients_that_listen` |
 //! | A printed line reaches the log a client asked for and never the result. | configuration, project-model or command-line parsing | REQ-0790 | `tests/it/scripts.rs::printed_text_goes_to_the_log_the_client_asked_for` |
 //! | UTF-8 output bounds preserve complete diagnostic pairs and count omissions. | a pure data structure or algorithm | REQ-0751 | `tests/it/conformance.rs::bounded_results_keep_diagnostic_objects_and_text_in_sync` |
+//! | Transaction diff truncation preserves the status and counts. | a pure data structure or algorithm | REQ-0754 | `result::tests::transaction_result_keeps_status_under_the_byte_limit` |
 
 mod notify;
 mod protocol;
@@ -23,6 +24,10 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde_json::{Map, Value};
+use vlie_common::evaluation::{EvalMode, Verify};
+
+pub use protocol::{MAX_OUTPUT_BYTES, MIN_OUTPUT_BYTES};
+pub use result::bound_evaluation;
 
 pub use session::serve;
 
@@ -37,9 +42,10 @@ pub trait EvalHost: Sync {
     /// client waits for changes, so the host reads only what lists them.
     fn scripts(&self, root: &Path) -> Vec<PackagedScript>;
 
-    /// Evaluates a script in read-only mode with fresh per-call state.
+    /// Evaluates a script in the requested mode with fresh per-call state.
     ///
-    /// The host must enforce the step and verification options and stop work
+    /// The host must refuse commits in untrusted workspaces, enforce the step
+    /// and verification options, and stop work
     /// promptly when the context reports cancellation. It must leave the
     /// protocol's byte streams to the session. Report correctable failures as
     /// tool outcomes. An unwind escaping the evaluator terminates the worker
@@ -99,7 +105,7 @@ pub enum EvalError {
     },
 }
 
-/// Read-only evaluation options validated by the session.
+/// Evaluation options validated by the session.
 #[derive(Debug)]
 pub struct EvalOptions {
     /// Workspace selected by the embedding application.
@@ -112,8 +118,12 @@ pub struct EvalOptions {
     pub disk: bool,
     /// Optional Git ref to analyze through a read-only overlay without a worktree.
     pub base: Option<String>,
-    /// Whether to verify the result.
-    pub verify: bool,
+    /// Transaction mode.
+    pub mode: EvalMode,
+    /// Verification of staged edits.
+    pub verify: Verify,
+    /// Explicit permission to edit uncommitted source.
+    pub allow_dirty: bool,
     /// Maximum serialized tool-result bytes, including truncation metadata.
     pub max_output_bytes: usize,
     /// Step budget, or the host's default budget when absent.
@@ -144,6 +154,7 @@ impl EvalContext<'_> {
 }
 
 /// One result item, in the order supplied by the evaluator.
+#[derive(Clone)]
 pub enum EvalItem {
     /// A script's result, given whole or, when it doesn't fit the output
     /// bound, replaced by an error: a cut value would still look like one.
@@ -160,11 +171,13 @@ pub enum EvalItem {
 }
 
 /// Evaluation output, including correctable script or host errors.
+#[derive(Clone)]
 pub struct EvalOutcome {
     items: Vec<EvalItem>,
     text_sources: Option<String>,
     is_error: bool,
     log: String,
+    evaluation: Option<Value>,
 }
 
 impl EvalOutcome {
@@ -175,6 +188,7 @@ impl EvalOutcome {
             text_sources: None,
             is_error: false,
             log: String::new(),
+            evaluation: None,
         }
     }
 
@@ -185,6 +199,7 @@ impl EvalOutcome {
             text_sources: None,
             is_error: true,
             log: String::new(),
+            evaluation: None,
         }
     }
 
@@ -194,6 +209,14 @@ impl EvalOutcome {
     #[must_use]
     pub fn with_text_sources(mut self, records: String) -> Self {
         self.text_sources = Some(records);
+        self
+    }
+
+    /// Attach the shared evaluation result and transaction status.
+    #[must_use]
+    pub fn with_evaluation(mut self, evaluation: Value) -> Self {
+        self.is_error = evaluation["ok"] == false;
+        self.evaluation = Some(evaluation);
         self
     }
 

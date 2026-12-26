@@ -3,7 +3,9 @@
 
 //! Preview and atomic application of a declaration rename.
 
-use vlie::cli::ScriptWorkspace;
+use std::path::Path;
+
+use vlie::cli::{OutputFormat, ScriptWorkspace};
 use vlie_service::rename::rename_declaration;
 use vlie_service::target::{TargetError, resolve_target_in_root};
 use vlie_service::transaction::admit;
@@ -14,8 +16,16 @@ use vlied::transaction::{render_unified_diff, to_write_batch_with_reader, write_
 use crate::project_cli::{
     ensure_model_current, format_error_chain, report_failure, report_sync_failure, resolve_dir,
 };
-use crate::script_cli::{Options, TARGET_MISS};
+use crate::script_cli::TARGET_MISS;
 use crate::streams::{emit, report};
+
+/// Global options for a rename command.
+#[derive(Copy, Clone)]
+pub(crate) struct Options<'a> {
+    pub(crate) config: Option<&'a Path>,
+    pub(crate) quiet: bool,
+    pub(crate) format: OutputFormat,
+}
 
 pub(crate) fn run(
     target: &str,

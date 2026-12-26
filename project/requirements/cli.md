@@ -573,13 +573,14 @@ identical diagnostic information.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-26
 - verification: behavioural
+- tests: [tests/it/script_surfaces.rs,
+  crates/vlie-script/tests/it/edits.rs]
 
 An MCP tool capable of modifying workspace files MUST NOT write or
 mutate any file on disk unless the tool call explicitly requests
-applying changes (for example via an explicit `apply` argument set to
-`true`), defaulting to a read-only preview.
+applying changes via `mode: "commit"`, defaulting to read-only mode.
 
 Because MCP clients treat tool annotations as untrusted hints rather
 than enforced access controls, server-side refusal is the only reliable
@@ -684,12 +685,14 @@ set risk being rejected or renamed unpredictably by MCP clients.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-26
 - verification: behavioural
+- tests: [tests/it/script_surfaces.rs, crates/vlie-mcp/src/result.rs,
+  crates/vlied/src/transaction.rs]
 
-When an MCP tool that can change files is called without an explicit
-request to write, it MUST return the edits it would make as a diff
-without modifying files on disk.
+When an MCP tool that can change files is asked to stage changes without
+an explicit request to write (`mode: "dry_run"`), it MUST return the
+edits it would make as a diff without modifying files on disk.
 
 Returning a diff lets the caller review the exact proposed edits and
 decide whether to apply them without re-reading the target source files.
@@ -1044,8 +1047,16 @@ JSON object per diagnostic carrying `partial_ast`, `enclosing_scope`,
 - status: approved
 - revised: 2026-12-26
 - verification: behavioural
-- tests: [crates/vlie-mcp/tests/it/conformance.rs,
-  tests/it/refactor_cli.rs, tests/it/rename_cli.rs]
+- tests: [tests/it/refactor_cli.rs, tests/it/rename_cli.rs,
+  tests/it/script_surfaces.rs, tests/it/script_cli/transform.rs,
+  crates/vlie-script/tests/it/edits.rs,
+  crates/vlie-script/tests/it/limits.rs,
+  crates/vlie-mcp/tests/it/conformance.rs,
+  crates/vlied/src/script/transaction.rs,
+  crates/vlied/src/workspace_session/script/tests.rs,
+  crates/vlied/tests/it/script.rs,
+  crates/vlie-workspace/src/write/tests.rs,
+  crates/vlie-workspace/tests/write.rs]
 
 Vlie MUST provide both direct fast CLI subcommands (including atomic
 batch fix, refactor, and rename) and a single-tool Starlark MCP server

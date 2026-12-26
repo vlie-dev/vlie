@@ -364,7 +364,13 @@ diagnostics included (`REQ-0767`). The output bound never omits or cuts
 that block: it omits other items first, and a bound too small for the
 block makes the result an error.
 
-JSON output consists of diagnostic objects and, when workspace
+The MCP evaluation also carries the bounded `ok`, `result`, `tx`,
+`truncated`, and `stats` fields in `structuredContent`. The same
+evaluation object is the CLI JSON result for `vlie eval` and `vlie run`.
+Its transaction diff is a string with UTF-8-safe truncation and its
+status survives truncation (SPC-0750).
+
+Check JSON output consists of diagnostic objects and, when workspace
 extensions are skipped for lack of trust, one notice object with
 `skipped_extensions` (an array of extension directory paths) and
 `message` (the workspace trust notice). Consumers distinguish the notice
