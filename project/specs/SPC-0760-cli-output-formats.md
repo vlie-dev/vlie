@@ -295,11 +295,12 @@ One compact JSON object per line (`format_json` in
 - `rule` contains the diagnostic's javac lint category or `null` when it
   has none.
 - `fixes` contains one object per validated quick fix (`REQ-9801`). Each
-  has a `title` and an `edit` containing a `WorkspaceEdit` with file URI
-  keys and UTF-16 `TextEdit` ranges. The edit text is laid out with the
-  format settings of the file it edits, resolved from the nearest
-  `.vlie.toml` and `.editorconfig` as `vlie fmt` does (`REQ-3313`). An
-  empty array indicates no applicable fix.
+  has an `id`, the stable identifier of the kind of fix (`REQ-0732`,
+  `SPC-0370`), a `title`, and an `edit` containing a `WorkspaceEdit`
+  with file URI keys and UTF-16 `TextEdit` ranges. The edit text is laid
+  out with the format settings of the file it edits, resolved from the
+  nearest `.vlie.toml` and `.editorconfig` as `vlie fmt` does
+  (`REQ-3313`). An empty array indicates no applicable fix.
 - JSON resolves the reported diagnostics' quick fixes together within
   each compilation file view (`SPC-0370`). The service reuses identical
   fixes and shares validation of independent sites. Workspace edit
@@ -386,8 +387,9 @@ untrusted, stderr carries one JSON record with `schema_version` (`1`),
 `message` (the sync hint in `SPC-0750`).
 
 Each diagnostic line includes `schema_version` (`1`), `file`, `range`
-(0-indexed), `severity`, `code`, `message`, optional `module`, and four
-agent-context fields (all CST byte ranges encoded as `[start, end]`):
+(0-indexed), `severity`, `code`, `message`, `fixes`, optional `module`,
+and four agent-context fields (all CST byte ranges encoded as
+`[start, end]`):
 
 - `partial_ast`: CST subtree rooted at the parent of
   `root.covering_element(range)` using `{ kind, range, children, text }`
@@ -415,8 +417,13 @@ agent-context fields (all CST byte ranges encoded as `[start, end]`):
 - `recovery`: `{ range: [start, end] }` of the first `ERROR` node
   overlapping or immediately adjacent to `range`, or `null`.
 
-`format_agent` omits `tags`, `relatedInformation`, `reportedAt`, `rule`,
-and `fixes`.
+`fixes` is the same list as in `json`, `[]` when no fix applies
+(`REQ-9801`). `vlie check` computes fixes for `json` and `agent` only,
+and keeps every fix of each diagnostic it reports. A watch computes
+none, so the `fixes` of its batches are `[]`.
+
+`format_agent` omits `tags`, `relatedInformation`, `reportedAt`, and
+`rule`.
 
 ### `github` (GitHub Actions workflow commands)
 
@@ -490,6 +497,6 @@ exit statuses and actionable error messages rather than panicking. When
 any compilation view of a source file has a partial diagnostic report,
 every output format appends `[partial analysis]` to the file’s
 diagnostic messages. This applies to regular checks and watch batches.
-Partial files omit JSON quick fixes and use `null` for the agent
-format’s CST-derived fields. Those enrichments can revisit a failed
-dependency.
+Partial files omit the quick fixes of `json` and `agent` and use `null`
+for the agent format’s CST-derived fields. Those enrichments can revisit
+a failed dependency.

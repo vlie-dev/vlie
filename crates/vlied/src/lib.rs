@@ -1383,7 +1383,7 @@ impl WorkspaceSession {
         let stats = source_stats(db, &analyzed);
         let policy = PrefetchPolicy::decide(only.is_some(), stats.bytes as u64, stats.jar_bytes);
         let waves = Waves {
-            fixes: format == OutputFormat::Json,
+            fixes: matches!(format, OutputFormat::Json | OutputFormat::Agent),
             size: Waves::CHECK_SIZE,
             store: store.as_ref(),
             costs: costs.as_ref(),

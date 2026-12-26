@@ -4,6 +4,7 @@
 //! Java method header rewrites for missing `@Override` (REQ-8772).
 
 use rowan::TextRange;
+use smol_str::SmolStr;
 use vlie_common::{JavaVersion, Language, SyntaxKind};
 use vlie_def::{DeclKind, MemberItem, Modifiers, Name, TypeRef, Visibility};
 use vlie_hir::DefKind;
@@ -30,6 +31,10 @@ impl FixProvider for AddOverride {
 
     fn min_level(&self) -> Option<LanguageLevel> {
         Some(LanguageLevel::Java(JavaVersion(5)))
+    }
+
+    fn id(&self, _: &FixData) -> SmolStr {
+        SmolStr::new_static("add-override")
     }
 
     fn offer_range(

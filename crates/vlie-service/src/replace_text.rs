@@ -34,6 +34,10 @@ impl FixProvider for ReplaceText {
         &[Language::Java]
     }
 
+    fn id(&self, _: &FixData) -> SmolStr {
+        SmolStr::new_static("replace-text")
+    }
+
     fn offer(
         &self,
         context: &mut QuickFixContext<'_>,

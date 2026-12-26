@@ -371,6 +371,7 @@ diagnostic code space reserved for source diagnostics.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-service/src/fixes/harness.rs, tests/it/smoke.rs]
 
 Every offered diagnostic fix MUST carry a stable identifier that remains
 identical across runs and releases for the same kind of fix on the same

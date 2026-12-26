@@ -11,7 +11,7 @@
 //! that overlap the range it asks about.
 
 use rowan::TextRange;
-use smol_str::SmolStr;
+use smol_str::{SmolStr, format_smolstr};
 use vlie_common::{Diagnostic, DiagnosticKind, Language};
 use vlie_salsa::{Db, SourceFile};
 
@@ -28,7 +28,7 @@ pub use level::LanguageLevel;
 use level::supports;
 pub use organize::organized_text;
 use organize::removable_imports;
-pub use quick::{QuickFixContext, resolve_quick_fixes};
+pub use quick::{QuickFixContext, ResolvedFix, resolve_quick_fixes};
 
 use crate::formatting::{FormatOptions, ImportLayout};
 use crate::imports::ImportBlock;
@@ -169,6 +169,9 @@ impl ActionAnchor {
 /// One action the editor can offer.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct CodeAction {
+    /// The stable identifier of the kind of fix (REQ-0732), as
+    /// [`FixProvider::id`] gives it. The diagnostic's position says where.
+    pub id: SmolStr,
     /// The title the editor shows.
     pub title: String,
     /// What kind of action it is.
@@ -227,6 +230,12 @@ pub trait FixProvider: Sync {
     fn handles_quick_fix(&self, _data: &FixData) -> bool {
         false
     }
+
+    /// The stable identifier of the action `data` names, which this
+    /// provider offered (REQ-0732): `<provider>` for a provider that
+    /// offers one fix per diagnostic, and `<provider>:<variant>`
+    /// otherwise. A release that changes one breaks its callers.
+    fn id(&self, data: &FixData) -> SmolStr;
 
     /// The actions a quick fix offers for `diagnostic` in `file`, each a
     /// title and its data.
@@ -356,6 +365,7 @@ fn actions_of(
         let offer = || provider.offer_file(registry, db, file, source.shown, source.layout);
         for (title, data) in offered(offer, "source action") {
             actions.push(CodeAction {
+                id: provider.id(&data),
                 title,
                 kind: provider.kind(),
                 diagnostic: None,
@@ -375,6 +385,7 @@ fn actions_of(
         let offer = || provider.offer_range(db, file, range);
         for (title, data) in offered(offer, "refactoring") {
             actions.push(CodeAction {
+                id: provider.id(&data),
                 title,
                 kind: provider.kind(),
                 diagnostic: None,
@@ -405,6 +416,7 @@ fn quick_actions<'a>(
                     continue;
                 }
                 actions.push(CodeAction {
+                    id: provider.id(&data),
                     title,
                     kind: ActionKind::QuickFix,
                     diagnostic: Some(index),
@@ -502,6 +514,14 @@ impl FixProvider for AddImport {
         &[Language::Java, Language::Kotlin, Language::KotlinScript]
     }
 
+    fn id(&self, data: &FixData) -> SmolStr {
+        match data {
+            FixData::AddImport { fqn } => format_smolstr!("add-import:{fqn}"),
+            FixData::QualifyName { fqn, .. } => format_smolstr!("add-import:qualify:{fqn}"),
+            _ => SmolStr::new_static("add-import"),
+        }
+    }
+
     fn offer(
         &self,
         context: &mut QuickFixContext<'_>,
@@ -571,6 +591,10 @@ impl FixProvider for RemoveImport {
         &[Language::Java, Language::Kotlin, Language::KotlinScript]
     }
 
+    fn id(&self, _: &FixData) -> SmolStr {
+        SmolStr::new_static("remove-import")
+    }
+
     fn offer(
         &self,
         _: &mut QuickFixContext<'_>,
@@ -598,6 +622,10 @@ impl FixProvider for OrganizeImports {
 
     fn languages(&self) -> &'static [Language] {
         &[Language::Java, Language::Kotlin, Language::KotlinScript]
+    }
+
+    fn id(&self, _: &FixData) -> SmolStr {
+        SmolStr::new_static("organize-imports")
     }
 
     fn offer_file(
@@ -648,6 +676,10 @@ impl FixProvider for FixAll {
 
     fn languages(&self) -> &'static [Language] {
         &[Language::Java, Language::Kotlin, Language::KotlinScript]
+    }
+
+    fn id(&self, _: &FixData) -> SmolStr {
+        SmolStr::new_static("fix-all")
     }
 
     fn offer_file(

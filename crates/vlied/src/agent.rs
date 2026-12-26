@@ -57,8 +57,8 @@ const SCOPE_KINDS: &[SyntaxKind] = &[
 ];
 
 /// Renders diagnostics as one structured JSON object per line (schema version
-/// 1), each carrying `partial_ast`, `enclosing_scope`, `expected_tokens`, and
-/// `recovery` alongside the fields [`crate::output::format_json`] emits.
+/// 1), each carrying `partial_ast`, `enclosing_scope`, `expected_tokens`,
+/// `recovery`, and the `fixes` of the `json` format (`REQ-9801`) alongside the fields [`crate::output::format_json`] emits.
 ///
 /// Diagnostics for languages this module can't re-parse (anything but Java or
 /// Kotlin/KotlinScript) still get a line — with `partial_ast`/
@@ -158,6 +158,7 @@ pub fn format_agent(diagnostics: &[FileDiagnostic]) -> String {
             "enclosing_scope": enclosing_scope,
             "expected_tokens": expected_tokens,
             "recovery": recovery,
+            "fixes": d.fixes,
         });
         if let Some(module) = &d.module {
             line["module"] = serde_json::json!(module);
