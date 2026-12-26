@@ -21,8 +21,10 @@ pub use vlie_config::{DEFAULT_IDLE_TIMEOUT_SECS, DaemonConfig, LogLevel, UserCon
 
 use crate::format::{FormatConfigError, FormatSection, parse_section};
 
+mod refactor;
 mod starlark;
 
+pub use refactor::{RefactorSection, RenameSection};
 pub use starlark::{
     MAX_SCRIPT_DEADLINE_SECONDS, MAX_SCRIPT_HEAP_MB, MAX_SCRIPT_TICKS, StarlarkSection,
 };
@@ -52,6 +54,8 @@ pub struct Config {
     pub extensions: ExtensionsSection,
     pub starlark: StarlarkSection,
     pub format: FormatSection,
+    /// Workspace rename configuration.
+    pub refactor: RefactorSection,
     /// Whether this workspace attempted to set user-only daemon settings.
     pub daemon_ignored: bool,
 }
@@ -196,6 +200,8 @@ struct RawConfig {
     #[serde(default)]
     format: Option<toml::Value>,
     daemon: Option<toml::Value>,
+    #[serde(default)]
+    refactor: RefactorSection,
 }
 
 #[derive(Debug, Deserialize, Default)]
@@ -323,6 +329,7 @@ pub fn parse(content: &str, path: &Path) -> Result<Config, ConfigError> {
 
     Ok(Config {
         daemon_ignored: raw.daemon.is_some(),
+        refactor: raw.refactor,
         schema_version,
         format,
         starlark,
@@ -390,6 +397,23 @@ pub fn load_from(start_dir: &Path) -> Result<Config, ConfigError> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn rename_options_are_validated_and_defaulted() {
+        let defaults = super::Config::default().refactor.rename.options();
+        assert!(defaults.rename_accessors);
+        assert!(!defaults.rename_in_strings_and_comments);
+        let path = std::path::Path::new(".vlie.toml");
+        let parsed = super::parse(
+            "[refactor.rename]\nrename_accessors = false\nrename_in_strings_and_comments = true",
+            path,
+        )
+        .unwrap();
+        let options = parsed.refactor.rename.options();
+        assert!(!options.rename_accessors);
+        assert!(options.rename_in_strings_and_comments);
+        assert!(super::parse("[refactor.rename]\nrename_accessors = 1", path).is_err());
+    }
+
     use super::*;
 
     fn parse_str(content: &str) -> Result<Config, ConfigError> {

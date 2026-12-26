@@ -137,9 +137,10 @@ and re-runs when the handle is set or updated (`REQ-0400`).
   `CompilerOptions`, the ordered folder `DiagnosticsConfig` handles,
   `ClasspathCompleteness`, `DefaultBuild`, `ModulePlacements`,
   `SourcePaths`, `ExternalDiagnostics`, `CompletionStats`,
-  `ActiveExtensions`, `ExtensionConfigFiles`, and `ProjectConfig`
-  (defined in `inputs.rs` without a production populator). `SourceRoot`
-  is also defined in `inputs.rs` without a production populator.
+  `ActiveExtensions`, `ExtensionConfigFiles`, workspace-wide
+  `RenameOptions` (`SPC-0770`), and `ProjectConfig` (defined in
+  `inputs.rs` without a production populator). `SourceRoot` is also
+  defined in `inputs.rs` without a production populator.
 - **Folder diagnostic configuration**: `Handles` stores an ordered list
   of canonical slash-separated workspace folder paths and
   `DiagnosticsConfig` handles. `source_diagnostics_config` is a tracked

@@ -283,7 +283,7 @@ whose imports the move edits. Generated code-action edits (quick fixes,
 add-import, organize imports, Fix all, and completion imports) normalize
 with the same resolved settings: `vlie-lsp` resolves them for the target
 file and passes them to `compute_fix` and `import_transaction`, which
-keep `vlie-service` free of configuration reads.
+keep formatting configuration file reads in `vlie-lsp`.
 
 ### Range formatting and line indentation (`crates/vlie-formatter/src/range.rs`)
 

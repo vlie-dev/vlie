@@ -2234,6 +2234,24 @@ async fn kotlin_rename_edits_every_file_and_moves_the_class_file() {
     );
 }
 
+/// REQ-1440: the LSP rename request uses the workspace's rename settings.
+#[tokio::test]
+async fn java_rename_uses_workspace_rename_options() {
+    let java = "class Box { int count; int getCount() { return count; } String text = \"count\"; /* count */ }";
+    let config =
+        "[refactor.rename]\nrename_accessors = false\nrename_in_strings_and_comments = true\n";
+    let (mut client, _workspace, uris) =
+        session_on(&[("Box.java", java), (".vlie.toml", config)], json!({})).await;
+    let renamed = client.request(2, "textDocument/rename", json!({
+        "textDocument": {"uri": uris[0]}, "position": position(java, "count"), "newName": "total"
+    })).await;
+    assert_eq!(
+        new_texts(&renamed["result"], &uris[0]),
+        ["total", "total", "total", "total"],
+        "{renamed}"
+    );
+}
+
 /// The edits `edit` makes to the document `uri`, as `(newText)` in order.
 fn new_texts(edit: &Value, uri: &str) -> Vec<String> {
     let in_changes = edit["changes"][uri].as_array().cloned();

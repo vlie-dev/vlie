@@ -165,6 +165,7 @@ impl VlieDatabase {
                 .collect(),
             self.active_extensions().clone(),
             None,
+            self.rename_options(),
         )
         .durability(Durability::HIGH)
         .new(db);
@@ -320,6 +321,11 @@ mod tests {
         let mut db = database();
         let file = FileId::new(0);
         let module = SmolStr::from("m");
+        let rename_options = vlie_common::config_defaults::RenameOptions {
+            rename_accessors: false,
+            rename_in_strings_and_comments: true,
+        };
+        db.set_rename_options(rename_options);
         db.set_classpath(ClasspathInput::new(&db, Arc::from([])));
         db.set_project_config(ProjectConfig::new(
             &db,
@@ -407,6 +413,7 @@ mod tests {
         assert_eq!(n.project_config().unwrap().config(n).name, "p");
         assert!(n.workspace_handle().is_some());
         assert!(n.language_versions().is_some());
+        assert_eq!(n.rename_options(), rename_options);
         let assignments = n.module_assignments().unwrap();
         assert_eq!(assignments.by_file(n).get(&file), Some(&module));
         assert_eq!(assignments.declared_modules(n).get(&module), Some(&module));

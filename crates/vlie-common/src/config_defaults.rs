@@ -37,3 +37,21 @@ pub const SCRIPT_HEAP_MIB: u64 = 64;
 /// It stops a native call that runs between two tick checks, so a script
 /// that stays in its other budgets rarely meets it.
 pub const SCRIPT_DEADLINE_SECONDS: u64 = 60;
+
+/// Workspace-wide options for a symbol rename.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+pub struct RenameOptions {
+    /// Include the trivial Java accessors of a renamed field.
+    pub rename_accessors: bool,
+    /// Include whole-word matches in strings and comments.
+    pub rename_in_strings_and_comments: bool,
+}
+
+impl Default for RenameOptions {
+    fn default() -> Self {
+        Self {
+            rename_accessors: true,
+            rename_in_strings_and_comments: false,
+        }
+    }
+}

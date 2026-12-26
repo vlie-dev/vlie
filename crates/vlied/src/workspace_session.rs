@@ -437,6 +437,7 @@ impl WorkspaceSession {
             for warning in &loaded.warnings {
                 on_warning(warning);
             }
+            vlie_workspace::apply_rename_options(&mut loaded.db, &config);
             let report = vlie_workspace::apply_extensions(
                 &mut loaded.db,
                 &config,

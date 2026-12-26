@@ -141,6 +141,7 @@ mod tests {
         let Config {
             schema_version,
             daemon_ignored,
+            refactor,
             project:
                 ProjectSection {
                     java_version,
@@ -180,6 +181,15 @@ mod tests {
         } = parse_text(&text);
 
         assert_eq!(schema_version, Some(vlie_project::SUPPORTED_SCHEMA_VERSION));
+        let rename = defaults::RenameOptions::default();
+        assert_eq!(
+            refactor.rename.rename_accessors,
+            Some(rename.rename_accessors)
+        );
+        assert_eq!(
+            refactor.rename.rename_in_strings_and_comments,
+            Some(rename.rename_in_strings_and_comments)
+        );
         assert!(
             !daemon_ignored,
             "the workspace template must omit daemon settings"
