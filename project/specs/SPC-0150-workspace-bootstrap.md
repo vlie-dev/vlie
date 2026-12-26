@@ -23,6 +23,9 @@ states:
     REQ-6039,
     REQ-9509,
     REQ-6223,
+    REQ-0734,
+    REQ-3222,
+    REQ-8854,
   ]
 ---
 
@@ -30,11 +33,11 @@ states:
 
 ## Status
 
-| Field                | Value                                                                                                                                    |
-| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state | Implemented                                                                                                                              |
-| Owning crate         | `vlie-workspace` (`bootstrap.rs`, `kmp_metadata.rs`, `config.rs`, `extensions.rs`, `changes.rs`, `delta.rs`, `interner.rs`, `attach.rs`) |
-| Related crates       | `vlie-project` (`repo_group.rs`), `vlie-vfs`, `vlie-salsa`, `vlie-analysis`                                                              |
+| Field                | Value                                                                                                                                                    |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state | Implemented                                                                                                                                              |
+| Owning crate         | `vlie-workspace` (`bootstrap.rs`, `kmp_metadata.rs`, `config.rs`, `extensions.rs`, `changes.rs`, `delta.rs`, `git_scope.rs`, `interner.rs`, `attach.rs`) |
+| Related crates       | `vlie-project` (`repo_group.rs`), `vlie-vfs`, `vlie-salsa`, `vlie-analysis`                                                                              |
 
 ## Scope
 
@@ -448,6 +451,27 @@ compiled root:
   `[extensions]` into a Starlark host and install it together with a
   Wasmtime host in `ExtensionHosts`, with their structural
   `ActiveExtensions` input (SPC-0333).
+
+### Git source scope
+
+`vlie_workspace::GitScope` selects Java and Kotlin sources within a
+trusted workspace and its trusted repository. All commands disable
+`core.fsmonitor` and optional locks. The working-tree reader uses
+NUL-delimited porcelain v2 status, including untracked but excluding
+ignored files. The staged reader selects index changes. Both return
+workspace-relative native paths, change kinds, and unfiltered HEAD blob
+bytes in one `git cat-file --batch` invocation when blobs are present.
+Renames identify the original path and its HEAD blob. A merge-base
+reader lists Java, Kotlin and Kotlin script paths changed between the
+merge base of a ref and HEAD that still exist at HEAD. It verifies HEAD
+without reading working-tree status, so uncommitted changes to build or
+project configuration inputs do not affect the committed scope. Missing
+Git, a root outside a working tree, an unborn HEAD, failed Git commands,
+and lack of trust have explicit fallback reasons. The working-tree and
+staged readers also return a fallback when a build or project
+configuration input has changed since HEAD, using the same build-input
+classification as the worktree delta. The caller can use these reasons
+to select the whole workspace (`REQ-0734`, `REQ-3222`, `REQ-8854`).
 
 ### Repository group identity
 

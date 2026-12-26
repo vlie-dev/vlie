@@ -1474,8 +1474,26 @@ fn fmt_changed_since_only_formats_files_changed_since_ref() {
     std::fs::write(root.join("New.kt"), "class New{val b=2}\n").unwrap();
     git(&["add", "New.kt"]);
     git(&["commit", "--no-gpg-sign", "-m", "add kotlin"]);
+    std::fs::write(root.join("Old.java"), "class Old{int a=3;}\n").unwrap();
 
+    std::fs::write(root.join(".vlie.toml"), "# uncommitted format settings\n").unwrap();
+    std::fs::write(
+        root.join("build.gradle.kts"),
+        "// uncommitted build settings\n",
+    )
+    .unwrap();
+
+    let config = tempfile::TempDir::new().unwrap();
+    let untrusted = crate::vlie_command()
+        .env("XDG_CONFIG_HOME", config.path())
+        .args(["fmt", "--changed-since", "main", root.to_str().unwrap()])
+        .output()
+        .expect("failed to run vlie fmt --changed-since");
+    assert_eq!(untrusted.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&untrusted.stderr).contains("workspace is not trusted"));
+    vlie_project::trust_workspace_in(root, Some(&config.path().join("vlie"))).unwrap();
     let out = crate::vlie_command()
+        .env("XDG_CONFIG_HOME", config.path())
         .args(["fmt", "--changed-since", "main", root.to_str().unwrap()])
         .output()
         .expect("failed to run vlie fmt --changed-since");
@@ -1487,8 +1505,8 @@ fn fmt_changed_since_only_formats_files_changed_since_ref() {
     );
     assert_eq!(
         std::fs::read_to_string(root.join("Old.java")).unwrap(),
-        "class Old{int a=1;}\n",
-        "unchanged file must not be touched"
+        "class Old{int a=3;}\n",
+        "working-tree-only change must not be touched"
     );
     assert_eq!(
         std::fs::read_to_string(root.join("New.kt")).unwrap(),
@@ -1501,6 +1519,7 @@ fn fmt_changed_since_only_formats_files_changed_since_ref() {
         "class Été {\n    int x = 1;\n}\n"
     );
     let bad_ref = crate::vlie_command()
+        .env("XDG_CONFIG_HOME", config.path())
         .args([
             "fmt",
             "--changed-since",

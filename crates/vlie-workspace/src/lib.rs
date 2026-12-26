@@ -9,6 +9,14 @@
 //!   startup, or on LSP `initialized`.
 //! - [`apply_validated_changes`] — incremental updates from a running `ChangePipeline`,
 //!   run on every main-loop tick after the initial bootstrap.
+//!
+//! # Testing
+//!
+//! | Invariant | Category (REQ-9420) | Requirement | Test |
+//! | :-- | :-- | :-- | :-- |
+//! | The Git scope distinguishes staged and working-tree source changes and preserves HEAD bytes | pure data structure or algorithm | REQ-0734 | `git_scope::tests::working_tree_and_index_changes` |
+//! | A merge-base scope includes committed source changes and reports reasons for fallback | error path that no source file can reach | REQ-3222 | `git_scope::tests::fallbacks_and_merge_base` |
+//! | Configured Git filters cannot rewrite returned HEAD bytes | configuration, project-model or command-line parsing | REQ-0734 | `git_scope::tests::raw_head_and_git_failure` |
 
 mod attach;
 mod bootstrap;
@@ -18,6 +26,7 @@ mod delta;
 mod extension_hosts;
 mod extensions;
 mod freshness;
+mod git_scope;
 mod interner;
 mod kmp_metadata;
 mod layout;
@@ -56,6 +65,7 @@ pub use interner::{
 };
 
 pub use freshness::{ArchiveStamp, BootstrapFingerprint, BootstrapSettings};
+pub use git_scope::{GitChange, GitChangeKind, GitChangeScope, GitFallback, GitScope};
 pub use placement::{
     Discovery, add_text_file, discover_sources, place_arrivals, reconcile_membership,
 };

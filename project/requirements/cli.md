@@ -405,8 +405,9 @@ without an extra round trip to discover available fixes.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-26
 - verification: behavioural
+- tests: [crates/vlie-workspace/src/git_scope/tests.rs]
 - imposed: the owner's instruction of 2026-12-06
 
 When `vlie check` is invoked with no path arguments and no scope option,
@@ -907,9 +908,9 @@ does not invalidate the baseline.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-26
 - verification: behavioural
-- tests: [crates/vlied/src/main.rs, tests/it/smoke.rs]
+- tests: [crates/vlie-workspace/src/git_scope/tests.rs]
 
 When `vlie check` receives `--changed-since <REF>`, it MUST analyze only
 the `.java` and `.kt` files changed between `git merge-base HEAD <REF>`
@@ -1117,9 +1118,10 @@ then parent directories, then the home directory, unless
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-26
 - verification: behavioural
-- tests: [tests/it/smoke.rs]
+- tests: [crates/vlie-workspace/src/git_scope/tests.rs,
+  tests/it/smoke.rs]
 
 `vlie check --changed-since <ref>` and `vlie fmt --changed-since <ref>`
 SHOULD process only the files changed since the git ref.

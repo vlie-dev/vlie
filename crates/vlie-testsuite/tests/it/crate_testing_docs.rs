@@ -45,6 +45,7 @@ const REQUIRED: &[&str] = &[
     "vlie-store",
     "vlie-stubs",
     "vlie-wasm",
+    "vlie-workspace",
 ];
 
 /// The directories whose subdirectories are gold trees.

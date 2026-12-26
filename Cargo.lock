@@ -5173,6 +5173,7 @@ dependencies = [
  "sha2",
  "smol_str",
  "tempfile",
+ "thiserror",
  "tracing",
  "vlie-analysis",
  "vlie-common",
