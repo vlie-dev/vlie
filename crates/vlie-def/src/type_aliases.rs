@@ -5,7 +5,10 @@
 //! source declares and those a library's metadata records. An alias is no
 //! class, so no type index holds one.
 
+mod identity;
 mod type_ref;
+
+pub use identity::{source_alias_at, source_alias_item, type_alias_name};
 
 use smol_str::SmolStr;
 use vlie_salsa::{Db, FileId, TypeId};
@@ -352,27 +355,36 @@ fn classifier_in_class<'db>(
     declared_classifier(db, view, companion_type_id(db, class)?, name)
 }
 
-/// The typealias the simple type name `name` denotes in the scopes of the
-/// `enclosing` classes of a Kotlin file, innermost first. `None` when a
-/// nearer class or type parameter has the name, or when no class does.
+/// The first classifier or type parameter named in an enclosing class.
+fn enclosing_classifier<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    enclosing: &[TypeId<'db>],
+    name: &str,
+) -> Option<Classifier<'db>> {
+    for &class in enclosing {
+        if let Some(classifier) = classifier_in_class(db, view, class, name) {
+            return Some(classifier);
+        }
+        let parameters = type_decl_in(db, view, class).type_params(db);
+        if parameters.iter().any(|p| p.name.as_str() == name) {
+            return Some(Classifier::Class);
+        }
+    }
+    None
+}
+
+/// The typealias named through the enclosing class scopes alone.
 fn enclosing_type_alias<'db>(
     db: &'db dyn Db,
     view: ClassViewKey<'db>,
     enclosing: &[TypeId<'db>],
     name: &str,
 ) -> Option<TypeAliasLoc<'db>> {
-    for &class in enclosing {
-        match classifier_in_class(db, view, class, name) {
-            Some(Classifier::Alias(alias)) => return Some(alias),
-            Some(Classifier::Class) => return None,
-            None => {}
-        }
-        let parameters = type_decl_in(db, view, class).type_params(db);
-        if parameters.iter().any(|p| p.name.as_str() == name) {
-            return None;
-        }
+    match enclosing_classifier(db, view, enclosing, name)? {
+        Classifier::Alias(alias) => Some(alias),
+        Classifier::Class => None,
     }
-    None
 }
 
 /// The typealias `ty` names in the Kotlin file `file`, outside any class of
@@ -445,6 +457,39 @@ pub fn enclosing_type_alias_named<'db>(
     } else {
         qualified_type_alias(db, file, enclosing, qualifier, name)
     }
+}
+
+/// The alias named in a Kotlin type reference, through class and file scopes.
+pub fn type_alias_in_scope<'db>(
+    db: &'db dyn Db,
+    file: FileId,
+    enclosing: &[TypeId<'db>],
+    ty: &TypeRef,
+) -> Option<TypeAliasLoc<'db>> {
+    let TypeRef::Named {
+        qualifier, name, ..
+    } = ty.unannotated()
+    else {
+        return None;
+    };
+    if !db.lookup_file(file)?.language(db).is_kotlin() {
+        return None;
+    }
+    if qualifier.is_empty() {
+        match enclosing_classifier(
+            db,
+            ClassViewKey::of_file(db, file),
+            enclosing,
+            name.as_str(),
+        ) {
+            Some(Classifier::Alias(alias)) => return Some(alias),
+            Some(Classifier::Class) => return None,
+            None => {}
+        }
+    } else if let Some(alias) = qualified_type_alias(db, file, enclosing, qualifier, name) {
+        return Some(alias);
+    }
+    type_alias_named(db, file, ty)
 }
 
 /// `class` and the classes around it, innermost first.

@@ -66,6 +66,72 @@ pub fn declared_member_declaration(
     Some(library_member(db, owner, &decl, &member))
 }
 
+/// The owned declaration model of a type alias in the selected class view.
+pub fn alias_declaration<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    loc: crate::TypeAliasLoc<'db>,
+) -> Option<api::TypeAliasDecl> {
+    if let Some((file, alias)) = crate::source_alias_item(db, loc) {
+        let source = db.lookup_file(file)?;
+        let tree = crate::queries::item_tree(db, source);
+        return Some(crate::api_model::type_alias_decl(
+            alias,
+            &source_context(db, source, tree),
+        ));
+    }
+    let crate::TypeAliasLoc::Library { facade, index } = loc else {
+        return None;
+    };
+    let decl = type_decl_in(db, view, facade);
+    let alias = decl.kotlin_type_aliases().get(index as usize)?;
+    use vlie_stubs::kotlin_model::KotlinVisibility as V;
+    let access = match alias.visibility {
+        V::Public => api::Access::Public,
+        V::Protected => api::Access::Protected,
+        V::Internal => api::Access::Internal,
+        V::Private | V::PrivateToThis | V::Local => api::Access::Private,
+    };
+    Some(api::TypeAliasDecl {
+        package: decl
+            .kotlin_class_info()
+            .and_then(|info| info.package_name.clone())
+            .unwrap_or_else(|| facade.fqn(db).package),
+        name: alias.name.clone(),
+        access,
+        modifiers: Vec::new(),
+        annotations: alias
+            .annotations
+            .iter()
+            .filter(|annotation| annotation.class == "kotlin.Deprecated")
+            .map(|_| api::AnnotationDecl {
+                name: "Deprecated".into(),
+                qualified_name: Some("kotlin.Deprecated".into()),
+                values: Vec::new(),
+            })
+            .collect(),
+        type_params: alias
+            .type_parameters
+            .iter()
+            .map(|p| api::TypeParamDecl {
+                name: p.name.clone(),
+                bounds: p
+                    .upper_bounds
+                    .iter()
+                    .map(|ty| api_type(&kotlin_metadata_type_ref(ty)))
+                    .collect(),
+            })
+            .collect(),
+        aliased: alias
+            .underlying_type
+            .as_ref()
+            .or(alias.expanded_type.as_ref())
+            .map_or(api::Type::Other, |ty| {
+                api_type(&kotlin_metadata_type_ref(ty))
+            }),
+    })
+}
+
 fn source_file(db: &dyn Db, tid: TypeId<'_>) -> Option<SourceFile> {
     match tid.origin(db) {
         DeclOrigin::Source(file) => db.lookup_file(file),
@@ -190,6 +256,16 @@ fn library_class(
         interfaces: interfaces.iter().map(api_type).collect(),
         config: Vec::new(),
     };
+    out.nested.extend(
+        decl.kotlin_type_aliases()
+            .iter()
+            .enumerate()
+            .map(|(slot, alias)| api::NestedDecl {
+                slot: slot as u32,
+                name: alias.name.clone(),
+                kind: api::ClassKind::TypeAlias,
+            }),
+    );
     if let Some(stub) = decl.class_stub() {
         out.record_components = stub
             .record_components

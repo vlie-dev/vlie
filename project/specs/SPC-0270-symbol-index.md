@@ -2,7 +2,7 @@
 id: SPC-0270
 artifact: spec
 status: live
-revised: 2026-12-25
+revised: 2026-12-26
 states:
   [
     REQ-1315,
@@ -435,7 +435,8 @@ start from.
   them), the functions and properties a bare `::` can refer to, and the
   top-level declarations a plain name can mean, and go-to-definition on
   an import (`SPC-0280`) finds the functions, properties and typealias
-  the import names.
+  the import names. Alias declarations have a `TypeAliasLoc` identity,
+  distinct from the classes their types expand to.
 
 ### Declaration fingerprints (`crates/vlie-service/src/declarations.rs`)
 
@@ -565,9 +566,9 @@ the graph can hold an edge resolution does not follow.
   `Stamp::Closure` holds `closure_fingerprint`. `Stamp::Workspace` holds
   `workspace_declaration_fingerprint` and is used when
   `has_untracked_dependency` holds: a Java static import names a
-  workspace type, or inference met a workspace type or supertype, type
-  arguments included, that the graph does not lead to within
-  `REACH_LIMIT` (16,384) edges.
+  workspace type, an alias dependency is outside the graph, or inference
+  met a workspace type or supertype, type arguments included, that the
+  graph does not lead to within `REACH_LIMIT` (16,384) edges.
 
 A declaration change builds the graph again. It recomputes a
 `file_usages` list only when the fingerprint the list's stamp names
@@ -684,26 +685,31 @@ name in the archive's class index before it counts toward the limit.
   body edits can shift indices, so cross-request and persisted identity
   must project through `SymbolId`.
 - **Cross-request and persisted identity (`SymbolId`, `REQ-9920`)**:
-  Identifies a type or member by `key`, optional `archive`, and optional
-  shared `usage` key. Workspace keys use the moniker key (`p/Box#put(I)`
-  or `p/FileKt#f(I)`). The key of a bytecode member with a JVM signature
-  incorporates the owner's unmapped binary name, raw JVM member name
-  (including Kotlin value-class mangling), and full class-file
-  descriptor, such as `p/Box#put:(I)V` or `p/Box#size:I`. The `archive`
-  is the content hash in hex with optional release and source set
-  suffixes, and is absent for workspace owners. Kotlin properties use
-  their metadata getter, field, or setter JVM signature, including a
+  Identifies a type, member or alias by `key`, optional `archive`, and
+  optional shared `usage` key. Workspace keys use the moniker key
+  (`p/Box#put(I)` or `p/FileKt#f(I)`). The key of a bytecode member with
+  a JVM signature incorporates the owner's unmapped binary name, raw JVM
+  member name (including Kotlin value-class mangling), and full
+  class-file descriptor, such as `p/Box#put:(I)V` or `p/Box#size:I`. The
+  `archive` is the content hash in hex with optional release and source
+  set suffixes, and is absent for workspace owners. Kotlin properties
+  use their metadata getter, field, or setter JVM signature, including a
   linked accessor signature when necessary. Metadata-only members use
   the reconstructed erased signature when unique in the class, and use
   the immutable archive's member slot (`p/Box#~3`) when erasure would
   conflate overloads. Mapped Kotlin built-in members retain their own
   location key and share the corresponding Java JVM member usage key,
-  including special JVM names for properties and functions.
-  `SymbolId::of_in` reads the supplied view; `SymbolId::resolve` selects
-  the named archive and confirms the member's identity within it, or
-  returns `None` when it is gone. For workspace owners containing `$`,
-  resolution checks both nested classes (`Outer$Inner`) and literal-`$`
-  top-level class names (`Foo$Bar`). Locals have no `SymbolId`.
+  including special JVM names for properties and functions. A source
+  alias key contains its declaring file and qualified alias name; its
+  usage key uses the portable form of that file path. A library alias
+  key contains the metadata owner's binary name and the alias name, with
+  its archive for location. The alias's identity is distinct from the
+  identity of its expanded type. `SymbolId::of_in` reads the supplied
+  view; `SymbolId::resolve` selects the named archive and confirms the
+  member's identity within it, or returns `None` when it is gone. For
+  workspace owners containing `$`, resolution checks both nested classes
+  (`Outer$Inner`) and literal-`$` top-level class names (`Foo$Bar`).
+  Locals have no `SymbolId`.
 - **Usage keys:** `SymbolId::index_key` yields the workspace key, the
   shared JVM or unique erased member key, the binary type key with
   `@library` for library types, or the member slot key with `@<archive>`

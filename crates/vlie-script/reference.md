@@ -599,7 +599,8 @@ It also has all that `Declaration` has.
 - `record_components: list[ParamDecl]`: A record's components.
 - `constructors: list[ConstructorDecl]`: Its constructors.
 - `methods: list[MethodDecl]`: Its methods.
-- `nested: list[ClassDecl]`: The types declared in it.
+- `nested: list[Declaration]`: The types and type aliases declared in
+  it.
 - `enclosing: list[str]`: The names of the types around it.
 - `package: str`: The file's package.
 - `imports: list[ImportDecl]`: The imports of its file.
@@ -662,6 +663,19 @@ It also has all that `Declaration` has.
 - `annotations: list[AnnotationDecl]`: The annotations written on it.
 - `mutable: bool`: Whether it is a `var`.
 - `has_initializer: bool`: Whether it has an initializer.
+
+## `TypeAliasDecl`
+
+A Kotlin type alias.
+
+It also has all that `Declaration` has.
+
+- `package: str`: The file's package.
+- `access: str`: Its declared access.
+- `modifiers: list[str]`: Its written modifiers.
+- `annotations: list[AnnotationDecl]`: The annotations written on it.
+- `type_params: list[TypeParamDecl]`: Its type parameters.
+- `aliased: TypeRef`: The type it stands for, as written.
 
 ## `FunctionDecl`
 

@@ -2,7 +2,7 @@
 id: SPC-0330
 artifact: spec
 status: live
-revised: 2026-12-25
+revised: 2026-12-26
 states:
   [
     REQ-5869,
@@ -551,9 +551,9 @@ as `list[file]` or `Page[MethodDecl]`. A signature marks the parameters
 given by position alone with `/` and those given by name alone with `*`.
 A declaration is described by the form of the data model it has:
 `ClassDecl`, `MethodDecl`, `ConstructorDecl`, `FieldDecl`,
-`PropertyDecl`, `FunctionDecl`, `EnumConstantDecl`, `ParamDecl`,
-`TypeParamDecl`, `AnnotationDecl`, `ImportDecl`, or `LocalDecl` for one
-inside a body.
+`PropertyDecl`, `TypeAliasDecl`, `FunctionDecl`, `EnumConstantDecl`,
+`ParamDecl`, `TypeParamDecl`, `AnnotationDecl`, `ImportDecl`, or
+`LocalDecl` for one inside a body.
 
 The bounds hold for the JSON a result writes. A list that would pass its
 bound is continued by name: `scripts` gives `next` as `scripts:<n>`, a
@@ -586,7 +586,12 @@ object that refused it.
 
 A class and its members carry the fields of the plugin API's `cls`
 (`ClassDecl` and its member declarations), and for a declaration also
-`target`, `location`, `language`, `owner`, and `type`. The parts of a
+`target`, `location`, `language`, `owner`, and `type`. A Kotlin type
+alias is a declaration with kind `type_alias`, its written `aliased`
+type, package, access, modifiers, annotations and type parameters. A
+source alias appears in `file.declarations()`, and `workspace.find` and
+`file.resolve` select it at type, expression, import and annotation
+names. Its canonical target selects the same alias again. The parts of a
 header, which the plugin API gives as structs, are declarations with
 those fields too (`REQ-0781`):
 

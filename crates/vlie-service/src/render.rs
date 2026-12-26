@@ -29,6 +29,16 @@ pub(crate) fn library_signature<'db>(
     symbol: &DefKind<'db>,
     kotlin: bool,
 ) -> Option<String> {
+    if matches!(symbol, DefKind::TypeAlias(_)) {
+        let target = crate::library::library_location_in(db, view, symbol)?;
+        return Some(
+            target
+                .document
+                .text
+                .get(std::ops::Range::from(target.full_range))?
+                .to_owned(),
+        );
+    }
     let member = match symbol {
         DefKind::Type(tid) => {
             let declaration = type_decl(db, view, *tid);

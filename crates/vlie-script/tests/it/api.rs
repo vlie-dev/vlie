@@ -49,6 +49,10 @@ package q
 
 class Holder { var size: Int = 0 }
 
+typealias Side = Int
+
+@Deprecated(\"alias\") actual typealias Sides<T> = List<T>
+
 fun caller(): Int = p.Shape<String>().area(1)
 
 val block: (suspend String.(Int) -> Unit)? = null
@@ -576,6 +580,7 @@ def main(args):
         "ClassDecl",
         "MethodDecl",
         "ParamDecl",
+        "TypeAliasDecl",
         "TypeRef",
         "Location",
     ] {

@@ -2,7 +2,7 @@
 id: SPC-0290
 artifact: spec
 status: live
-revised: 2026-12-25
+revised: 2026-12-26
 states:
   [
     REQ-1334,
@@ -192,7 +192,9 @@ current archive or a fresh semantic query.
 ### Per-file semantic indexing (`file_references` and `file_usages`)
 
 - **`file_references`** (`crates/vlie-service/src/references/index.rs`)
-  indexes one file revision by `DefKind`:
+  indexes one file revision by `DefKind`. Kotlin type references and
+  imports that name type aliases use `DefKind::TypeAlias` and the alias
+  usage key.
 - **Body references**: Walks every body in
   `navigation::file_bodies(db, file)` (including Java annotation
   element-value bodies per `REQ-1334`), reading `spelling::resolutions`
@@ -239,8 +241,13 @@ current archive or a fresh semantic query.
   a symbol, so its cost follows the file's size and its distinct
   symbols. Semantic tokens read this index on each request after an edit
   (`REQ-1380`).
+- **Alias expression references**: The written classifier, constructor
+  call or class literal is paired with the class inference selects. When
+  the name denotes an alias, its token contributes a
+  `ReferenceKind::TypeRef` of `DefKind::TypeAlias`. Annotation names and
+  imports use the same alias identity.
 - **Type and import references**: Walks non-nested type references and
-  imports segment by segment with `resolve_segments`, emitting
+  imports segment by segment with `qualified_symbol`, emitting
   `ReferenceKind::Import` or `ReferenceKind::TypeRef`.
 - **Annotation references**: Each segment of a Java or Kotlin
   annotation's name emits a `ReferenceKind::TypeRef`, and the key of a
@@ -258,13 +265,14 @@ current archive or a fresh semantic query.
   Other metadata-only members use their unique erased signature; only
   ambiguous overloads retain archive-specific slot identity. Library
   type usage keys match across copies by binary name. `UsageIndex`
-  stores the lists in LMDB `Table::Usage` (format version 18), including
-  Kotlin operator, convention and constructor uses and annotation names,
-  with separate keys for compilation views of a shared source. The value
-  under a key is a `StoredUsages`: one `FileUsages` per declaration
-  state, each with the checkouts that claim it (`SPC-0175`). A reader
-  takes the list whose `stamp` equals the current fingerprint, whichever
-  checkout stored it, and treats the value as stale when there is none.
+  stores the lists in LMDB `Table::Usage` (format version 20), including
+  Kotlin operator, convention and constructor uses, alias expressions
+  and annotation names, with separate keys for compilation views of a
+  shared source. The value under a key is a `StoredUsages`: one
+  `FileUsages` per declaration state, each with the checkouts that claim
+  it (`SPC-0175`). A reader takes the list whose `stamp` equals the
+  current fingerprint, whichever checkout stored it, and treats the
+  value as stale when there is none.
 - Usages are keyed by `SymbolId::index_key` rather than `DefKind`
   because `DefKind` contains process-local Salsa interned IDs that do
   not survive restarts; locals are excluded from `Table::Usage` because

@@ -43,6 +43,10 @@
 //! | Validating a workspace's stored usage lists stays within its time budget. | incremental recomputation | REQ-8305 | `tests/scale.rs::stored_usages_are_validated_without_a_walk_per_file` |
 //! | A type with an implicit workspace supertype is its subtype, cold and warm. | incremental recomputation | REQ-9850 | `hierarchy::tests::an_implicit_supertype_in_the_workspace_has_its_subtypes` |
 //! | JVM-signature usage keys distinguish overloads and match across library copies. | a pure data structure or algorithm | REQ-9920 | `symbol::tests::library_usage_keys_distinguish_jvm_and_metadata_overloads` |
+//! | A source alias has a serialized identity that selects its declaration. | a pure data structure or algorithm | REQ-9920 | `symbol::tests::a_type_alias_symbol_id_selects_the_alias` |
+//! | An alias use retains the expanded class for hierarchy, implementation and monikers. | a pure data structure or algorithm | REQ-8608, REQ-9852 | `navigation::alias_editor_tests::alias_uses_keep_the_expanded_class_editor_requests` |
+//! | A shared source alias has one declaration in refining views. | a pure data structure or algorithm | REQ-9920 | `multiplatform_tests::a_type_alias_has_one_identity_in_refining_views` |
+//! | A nested metadata alias has a location, target and deprecation annotation. | bytecode decoding | REQ-9920 | `library::tests::a_nested_library_type_alias_has_a_location_and_target` |
 
 mod access;
 mod add_override;

@@ -195,6 +195,11 @@ fn symbols_with<'db>(
     if let Some(symbol) = declared {
         return vec![symbol];
     }
+    if file.language(db).is_kotlin()
+        && let Some(alias @ DefKind::TypeAlias(_)) = in_header(db, file, &token)
+    {
+        return vec![alias];
+    }
     if level == AvailabilityLevel::FullSemantic {
         let symbols = in_body(db, file, &token, lookup);
         if !symbols.is_empty() {
@@ -319,7 +324,8 @@ pub(crate) fn imported_member<'db>(
         .or_else(|| {
             imported_top_level(db, file, qualifier, name)
                 .into_iter()
-                .find_map(|target| callable_symbol(db, file, target))
+                .next()
+                .map(|target| callable_symbol(db, file, target))
         })
 }
 
@@ -349,23 +355,58 @@ fn imported_class_members<'db>(
     out
 }
 
-/// The symbol of the function or property `target`. No symbol stands for a
-/// typealias.
+/// The symbol of a top-level Kotlin declaration.
 fn callable_symbol<'db>(
     db: &'db dyn Db,
     file: SourceFile,
     target: CallableTarget<'db>,
-) -> Option<DefKind<'db>> {
+) -> DefKind<'db> {
     let symbol = match target {
         CallableTarget::Function(id) => DefKind::Function(id),
         CallableTarget::Property(id) => DefKind::Property(id),
-        CallableTarget::TypeAlias(_) => return None,
+        CallableTarget::TypeAlias(alias) => alias_symbol(db, alias),
     };
-    Some(crate::symbol::declared_symbol(
-        db,
-        view_of(db, file),
-        &symbol,
-    ))
+    crate::symbol::declared_symbol(db, view_of(db, file), &symbol)
+}
+
+/// The alias declared in the class an import's qualifier names, if visible.
+fn imported_nested_alias<'db>(
+    db: &'db dyn Db,
+    file: SourceFile,
+    qualifier: &[SyntaxToken],
+    name: &str,
+) -> Option<DefKind<'db>> {
+    if !file.language(db).is_kotlin() {
+        return None;
+    }
+    let owner = resolve_segments(db, file, qualifier, &[])?;
+    let view = view_of(db, file);
+    if type_decl(db, view, owner).is_kotlin_file_facade(db) {
+        return None;
+    }
+    let alias = vlie_def::declared_type_alias(db, view, owner, name)?;
+    Some(DefKind::TypeAlias(alias))
+}
+
+/// The editor identity of an alias in its declaring compilation.
+pub(crate) fn alias_symbol<'db>(db: &'db dyn Db, loc: vlie_def::TypeAliasLoc<'db>) -> DefKind<'db> {
+    DefKind::TypeAlias(match loc {
+        vlie_def::TypeAliasLoc::Source { file, item_index } => vlie_def::TypeAliasLoc::Source {
+            file: vlie_salsa::declaring_file(db, file),
+            item_index,
+        },
+        loc => loc,
+    })
+}
+
+/// The expanded class of an alias in the requesting file's compilation.
+pub(crate) fn alias_class<'db>(
+    db: &'db dyn Db,
+    file: SourceFile,
+    loc: vlie_def::TypeAliasLoc<'db>,
+) -> Option<TypeId<'db>> {
+    let ty = vlie_def::aliased_type(db, file.file_id(db), loc)?;
+    vlie_resolve::resolve_type_ref_to_id(db, &vlie_resolve::file_import_map(db, file), &ty)
 }
 
 /// Every declaration the import whose last name is at `offset` imports: the
@@ -386,8 +427,12 @@ fn imported_declarations(db: &dyn Db, file: SourceFile, offset: TextSize) -> Vec
     let name = vlie_parser::identifier_name(token.text());
     let from = file.file_id(db);
     let top_level = imported_top_level(db, file, qualifier, name);
-    // A typealias resolves to the class it names, which the import doesn't.
-    let aliased = (top_level.iter()).any(|t| matches!(t, CallableTarget::TypeAlias(_)));
+    let alias = imported_nested_alias(db, file, qualifier, name);
+    // The import denotes the alias declaration, even when its type expands to a class.
+    let aliased = alias.is_some()
+        || top_level
+            .iter()
+            .any(|t| matches!(t, CallableTarget::TypeAlias(_)));
     let class = resolve_segments(db, file, &segments, &[]).filter(|_| !aliased);
     let members = imported_class_members(db, file, qualifier, name);
     let mut out: Vec<Destination> = Vec::new();
@@ -398,33 +443,16 @@ fn imported_declarations(db: &dyn Db, file: SourceFile, offset: TextSize) -> Vec
         add(destination(db, Some(from), &symbol));
     }
     for target in top_level {
-        add(match target {
-            CallableTarget::TypeAlias(alias) => alias_destination(db, from, alias),
-            _ => callable_symbol(db, file, target)
-                .and_then(|symbol| destination(db, Some(from), &symbol)),
-        });
+        add(destination(
+            db,
+            Some(from),
+            &callable_symbol(db, file, target),
+        ));
+    }
+    if let Some(alias) = alias {
+        add(destination(db, Some(from), &alias));
     }
     out
-}
-
-/// Where the top-level typealias `alias` is declared, as the file `from`
-/// reads it.
-fn alias_destination(
-    db: &dyn Db,
-    from: vlie_salsa::FileId,
-    alias: vlie_def::TypeAliasLoc<'_>,
-) -> Option<Destination> {
-    match alias {
-        vlie_def::TypeAliasLoc::Source { file, item_index } => {
-            let alias = vlie_def::source_type_alias(db, file, item_index)?;
-            location_target(db, file, alias.ast_id).map(Destination::Workspace)
-        }
-        vlie_def::TypeAliasLoc::Library { facade, index } => {
-            crate::library::alias_location(db, from, facade, index).map(Destination::Library)
-        }
-        // A class's own typealias is not a top-level declaration.
-        vlie_def::TypeAliasLoc::Member { .. } => None,
-    }
 }
 
 /// The top-level Kotlin declarations `name` of the package that `qualifier`
@@ -850,6 +878,18 @@ pub(crate) fn declared_at<'db>(
         return declares(type_decl(db, view, tid).source_location(db))
             .then_some(DefKind::Type(tid));
     }
+    if declaration.kind() == SyntaxKind::KT_TYPEALIAS_DECL {
+        let owner = declaration
+            .ancestors()
+            .skip(1)
+            .find(|node| is_type_declaration(node.kind()));
+        let owner = match owner {
+            Some(class) => Some(source_type(db, file, &class)?),
+            None => None,
+        };
+        return vlie_def::source_alias_at(db, location.file, owner, location.ast_id)
+            .map(DefKind::TypeAlias);
+    }
     let class = declaration
         .ancestors()
         .skip(1)
@@ -879,6 +919,18 @@ pub(crate) fn declared_names<'db>(
     let mut out = FxHashMap::default();
     let mut owners = Vec::new();
     for (index, node) in nodes.iter().enumerate() {
+        if node.kind() == SyntaxKind::KT_TYPEALIAS_DECL {
+            let location = vlie_def::SourceLocation {
+                file: here,
+                ast_id: vlie_def::FileAstId(index as u32),
+            };
+            if let Some(name) = header_name(node)
+                && let Some(symbol) = declared_at(db, file, &location, node)
+            {
+                out.insert(name.text_range(), symbol);
+            }
+            continue;
+        }
         if !is_type_declaration(node.kind()) {
             continue;
         }
@@ -1187,6 +1239,15 @@ fn in_body<'db>(
         let Some(node) = ptr.to_node(&root) else {
             continue;
         };
+        let resolved = crate::spelling::raw_resolutions(&body.body, &inference, expr);
+        if let Some((alias, used)) =
+            crate::spelling::expression_alias(db, file, func, &body.body, &resolved, expr, || {
+                Some(node.clone())
+            })
+            && used == *token
+        {
+            return vec![alias];
+        }
         // Only the definition the token names, picked as find references
         // picks it (ADR-0463): a call's resolution is the callee's, a click
         // on an argument isn't the callee, and a `new` expression names its
@@ -1246,10 +1307,7 @@ fn in_body<'db>(
             );
         }
         if found.is_empty() {
-            found = named_here(
-                crate::spelling::raw_resolutions(&body.body, &inference, expr),
-                &names_token,
-            );
+            found = named_here(resolved, &names_token);
         }
         // The `[` of `a[i] += v` calls `get` and then `set`, and leads to the
         // first, which the resolutions above hold.
@@ -1301,6 +1359,7 @@ pub(crate) fn def_name<'db>(
     kind: &DefKind<'db>,
 ) -> Option<smol_str::SmolStr> {
     match kind {
+        DefKind::TypeAlias(loc) => vlie_def::type_alias_name(db, view, *loc),
         DefKind::Package(name) => name.text(db).rsplit('.').next().map(Into::into),
         DefKind::Type(tid) => tid.fqn(db).class_path.last().cloned(),
         DefKind::Constructor(member) => member.owner.fqn(db).class_path.last().cloned(),
@@ -1333,6 +1392,13 @@ pub(crate) fn def_name<'db>(
 pub(crate) fn def_location(db: &dyn Db, kind: &DefKind<'_>) -> Option<vlie_def::SourceLocation> {
     let pool = vlie_def::ClassViewKey::POOL;
     match kind {
+        DefKind::TypeAlias(loc) => {
+            let (file, alias) = vlie_def::source_alias_item(db, *loc)?;
+            Some(vlie_def::SourceLocation {
+                file,
+                ast_id: alias.ast_id,
+            })
+        }
         DefKind::Type(tid) => type_decl(db, pool, *tid).source_location(db),
         DefKind::Function(member)
         | DefKind::Field(member)
@@ -1372,6 +1438,7 @@ pub(crate) fn def_target(db: &dyn Db, kind: &DefKind<'_>) -> Option<NavTarget> {
             })
         }
         DefKind::Type(_)
+        | DefKind::TypeAlias(_)
         | DefKind::Function(_)
         | DefKind::Field(_)
         | DefKind::Property(_)
@@ -1661,6 +1728,53 @@ pub(crate) fn qualified_symbol<'db>(
         kind,
         SyntaxKind::PACKAGE_DECL | SyntaxKind::KT_PACKAGE_DIRECTIVE
     );
+    if kind == SyntaxKind::KT_IMPORT_DIRECTIVE {
+        let (name, qualifier) = prefix.split_last()?;
+        if import_ending_at(name).is_some() {
+            let name = vlie_parser::identifier_name(name.text());
+            if let Some(alias) = imported_top_level(db, file, qualifier, name)
+                .into_iter()
+                .find_map(|target| match target {
+                    CallableTarget::TypeAlias(alias) => Some(alias_symbol(db, alias)),
+                    _ => None,
+                })
+                .or_else(|| imported_nested_alias(db, file, qualifier, name))
+            {
+                return Some(alias);
+            }
+        }
+    }
+    if matches!(
+        kind,
+        SyntaxKind::KT_USER_TYPE | SyntaxKind::KT_ANNOTATION_ENTRY
+    ) {
+        let (name, qualifier) = prefix.split_last()?;
+        let reference = TypeRef::named(
+            qualifier
+                .iter()
+                .map(|t| vlie_def::Name::new(vlie_parser::identifier_name(t.text())))
+                .collect::<Vec<_>>(),
+            vlie_def::Name::new(vlie_parser::identifier_name(name.text())),
+        );
+        let from = file.file_id(db);
+        let imports = vlie_resolve::file_import_map(db, file);
+        let enclosing = if enclosing.is_empty() {
+            Vec::new()
+        } else {
+            let class = vlie_resolve::class_on_path(db, &imports, enclosing);
+            vlie_def::class_and_enclosing(db, class)
+        };
+        let shadowed = qualifier.is_empty()
+            && name.parent_ancestors().any(|scope| {
+                type_parameters(&scope)
+                    .any(|param| header_name(&param).is_some_and(|param| same_name(&param, name)))
+            });
+        if !shadowed
+            && let Some(alias) = vlie_def::type_alias_in_scope(db, from, &enclosing, &reference)
+        {
+            return Some(alias_symbol(db, alias));
+        }
+    }
     if !declaration && let Some(tid) = resolve_segments(db, file, prefix, enclosing) {
         return Some(DefKind::Type(tid));
     }
@@ -2733,5 +2847,32 @@ pub(crate) mod tests {
         db.seal_workspace();
         let targets = definition(db.db(), file, at(text, "run", 0));
         assert_eq!(target_text(text, &targets), ["run"]);
+    }
+}
+
+#[cfg(test)]
+mod alias_editor_tests {
+    use super::*;
+
+    #[test]
+    fn alias_uses_keep_the_expanded_class_editor_requests() {
+        let text = "package q\nopen class Row\nclass Sub : Row()\ntypealias Rows = Row\nval r: Rows? = null\n";
+        let mut fixture = vlie_salsa::TestDb::new();
+        let (file, _) = fixture.add_kotlin(text);
+        fixture.seal_workspace();
+        let db = fixture.db();
+        let offset = TextSize::from(text.rfind("Rows").unwrap() as u32);
+        let tid = crate::hierarchy::type_at(db, file, offset).unwrap();
+        assert_eq!(tid.fqn(db).display(), "q.Row");
+        let implementations = crate::implementation::implementation(db, file, offset);
+        assert!(implementations.iter().any(|target| &text
+            [usize::from(target.focus_range.start())..usize::from(target.focus_range.end())]
+            == "Sub"));
+        assert_eq!(
+            crate::moniker::moniker(db, file, offset)
+                .unwrap()
+                .identifier,
+            "q/Row"
+        );
     }
 }

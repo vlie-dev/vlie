@@ -45,7 +45,7 @@ pub mod queries;
 mod source_callables;
 mod type_aliases;
 
-pub use api_declarations::{class_declaration, declared_member_declaration};
+pub use api_declarations::{alias_declaration, class_declaration, declared_member_declaration};
 pub use ast_ids::{DeclarationNodeTable, declaration_node, declaration_nodes};
 pub(crate) use canonical::source_refs_depend_on_reader;
 pub use canonical::{canonical_in_view, has_reader_dependent_sources};
@@ -108,7 +108,8 @@ pub use source_callables::{
 pub use type_aliases::{
     TypeAliasDecl, TypeAliasLoc, aliased_type, class_and_enclosing, declared_type_alias,
     enclosing_type_alias_named, expand_enclosing_type_alias, expand_type_alias, package_type_alias,
-    source_type_alias, type_alias_decl, type_alias_named,
+    source_alias_at, source_alias_item, source_type_alias, type_alias_decl, type_alias_in_scope,
+    type_alias_name, type_alias_named,
 };
 /// How a declaration is deprecated, as its annotation or class file says.
 pub use vlie_stubs::Deprecation;

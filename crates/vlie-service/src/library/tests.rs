@@ -1056,3 +1056,42 @@ fn library_overloads_match_kotlin_and_annotated_java_parameters() {
         java.find("put(@Nullable").unwrap()
     );
 }
+
+#[test]
+fn a_nested_library_type_alias_has_a_location_and_target() {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../vlie-stubs/tests/fixtures");
+    let mut fixture = vlie_salsa::TestDb::new();
+    fixture.add_kotlin("package p\nval n = 1\n");
+    fixture.seal_workspace();
+    crate::callables::tests::use_archives(&mut fixture, [fixtures.join("kotlin-nested-alias.jar")]);
+    let db = fixture.db();
+    let alias = crate::target::resolve_target(db, "lib.aliases.Owner.Text").unwrap();
+    let DefKind::TypeAlias(loc) = alias else {
+        panic!("expected type alias");
+    };
+    let model = vlie_def::alias_declaration(db, vlie_def::ClassViewKey::POOL, loc).unwrap();
+    assert!(
+        model
+            .annotations
+            .iter()
+            .any(|annotation| annotation.name == "Deprecated")
+    );
+    let location = library_location_in(db, vlie_def::ClassViewKey::POOL, &alias).unwrap();
+    assert_eq!(&location.document.text[location.focus_range], "Text");
+    assert!(location.document.text[location.full_range].contains("typealias Text = String"));
+    assert!(
+        library_symbol_at(db, &location.document, location.focus_range.start())
+            .is_some_and(|(symbol, _)| symbol == alias)
+    );
+    let target = crate::target::canonical_target(db, alias).unwrap();
+    assert!(crate::target::resolve_target(db, &target).ok() == Some(alias));
+    let DefKind::TypeAlias(vlie_def::TypeAliasLoc::Library { facade, .. }) = alias else {
+        panic!("expected library alias");
+    };
+    let owner = vlie_def::class_declaration(db, vlie_def::ClassViewKey::POOL, facade).unwrap();
+    assert!(
+        owner.nested.iter().any(
+            |nested| nested.name == "Text" && nested.kind == vlie_ext_abi::ClassKind::TypeAlias
+        )
+    );
+}

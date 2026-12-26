@@ -48,6 +48,29 @@ impl SymbolId {
         view: ClassViewKey<'db>,
         symbol: &DefKind<'db>,
     ) -> Option<Self> {
+        if let DefKind::TypeAlias(loc) = symbol {
+            let name = crate::navigation::def_name(db, view, symbol)?;
+            if let vlie_def::TypeAliasLoc::Library { facade, .. } = loc {
+                let copy = vlie_def::class_copy_in(db, view, *facade)?;
+                return Some(Self {
+                    key: smol_str::format_smolstr!("{}#alias:{name}", binary_owner(db, *facade)),
+                    archive: Some(crate::library::archive_hex(db, copy.jar_index)?),
+                    usage: None,
+                });
+            }
+            let (file, _) = vlie_def::source_alias_item(db, *loc)?;
+            let path = db.lookup_file(file)?.path(db);
+            let name = crate::target::source_alias_name(db, *loc)?;
+            let key = smol_str::format_smolstr!("alias:{path}::{name}");
+            let portable = crate::portable::portable(db).text(path);
+            let usage = (portable != path.as_str())
+                .then(|| smol_str::format_smolstr!("alias:{portable}::{name}"));
+            return Some(Self {
+                key,
+                archive: None,
+                usage,
+            });
+        }
         let owner = owner_of(symbol)?;
         if matches!(owner.origin(db), DeclOrigin::Bytecode) && !matches!(symbol, DefKind::Type(_)) {
             let member = match symbol {
@@ -166,6 +189,9 @@ impl SymbolId {
 
     /// The declaration this names in its own archive, or `None` once it is gone.
     pub fn resolve<'db>(&self, db: &'db dyn Db) -> Option<DefKind<'db>> {
+        if let Some(target) = self.key.strip_prefix("alias:") {
+            return crate::target::resolve_alias(db, target);
+        }
         let view = self.view(db)?;
         let owner_key = self
             .key
@@ -201,6 +227,9 @@ impl SymbolId {
         let Some((_, member)) = self.key.split_once('#') else {
             return Some(DefKind::Type(owner));
         };
+        if let Some(name) = member.strip_prefix("alias:") {
+            return vlie_def::declared_type_alias(db, view, owner, name).map(DefKind::TypeAlias);
+        }
         let decl = vlie_def::type_decl_in(db, view, owner);
         let key = self.index_key();
         let matches = |found: &vlie_def::MemberDecl| {
@@ -459,6 +488,23 @@ mod tests {
     use vlie_salsa::{Language, TestDb};
 
     use super::*;
+
+    /// A source alias's serialized identity resolves to its own declaration.
+    #[test]
+    fn a_type_alias_symbol_id_selects_the_alias() {
+        let text = "package q\ntypealias Side = Int\nfun use(s: Side) = s\n";
+        let mut fixture = TestDb::new();
+        let (file, _) = fixture.add_kotlin(text);
+        fixture.seal_workspace();
+        let db = fixture.db();
+        let offset = TextSize::from(text.find("Side").unwrap() as u32);
+        let symbol = crate::symbol_at(db, file, offset).unwrap();
+        assert!(matches!(symbol, DefKind::TypeAlias(_)));
+        let identity = SymbolId::of(db, &symbol).unwrap();
+        let serialized = serde_json::to_string(&identity).unwrap();
+        let restored: SymbolId = serde_json::from_str(&serialized).unwrap();
+        assert!(restored.resolve(db) == Some(symbol));
+    }
 
     /// A Kotlin built-in that maps to a nested JDK class, such as
     /// `kotlin.collections.Map.Entry` to `java.util.Map$Entry`, gets the

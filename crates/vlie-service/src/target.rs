@@ -97,7 +97,76 @@ fn qualify(package: &str, name: &str) -> String {
     }
 }
 
+/// The qualified name of a source alias, from the declaring file and owner.
+pub(crate) fn source_alias_name<'db>(
+    db: &'db dyn Db,
+    loc: vlie_def::TypeAliasLoc<'db>,
+) -> Option<String> {
+    let (file, alias) = vlie_def::source_alias_item(db, loc)?;
+    let owner = match loc {
+        vlie_def::TypeAliasLoc::Member { owner, .. } => {
+            let fqn = owner.fqn(db);
+            qualify(&fqn.package, &fqn.class_path.join("."))
+        }
+        _ => vlie_def::queries::file_header(db, db.lookup_file(file)?)
+            .package
+            .as_ref()
+            .map(|package| {
+                package
+                    .segments()
+                    .iter()
+                    .map(vlie_def::Name::as_str)
+                    .collect::<Vec<_>>()
+                    .join(".")
+            })
+            .unwrap_or_default(),
+    };
+    Some(qualify(&owner, alias.name.as_str()))
+}
+
+/// The alias selected by the source spelling stored in its symbol identity.
+pub(crate) fn resolve_alias<'db>(db: &'db dyn Db, target: &str) -> Option<Resolved<'db>> {
+    let mut found = matching(db, target)
+        .ok()?
+        .into_iter()
+        .filter(|symbol| matches!(symbol, DefKind::TypeAlias(_)));
+    let alias = found.next()?;
+    found.next().is_none().then_some(alias)
+}
+
 fn forms<'db>(db: &'db dyn Db, decl: Resolved<'db>) -> Vec<String> {
+    if let DefKind::TypeAlias(loc) = decl {
+        if let Some(name) = source_alias_name(db, loc) {
+            return vec![name.clone(), format!("{name}@typealias")];
+        }
+        let Some(model) = vlie_def::alias_declaration(db, ClassViewKey::POOL, loc) else {
+            return Vec::new();
+        };
+        let owner_name = |owner: TypeId<'db>| {
+            let fqn = owner.fqn(db);
+            qualify(&fqn.package, &fqn.class_path.join("."))
+        };
+        let package = match loc {
+            vlie_def::TypeAliasLoc::Library { facade, .. }
+                if !vlie_def::type_decl_in(db, ClassViewKey::POOL, facade)
+                    .is_kotlin_file_facade(db) =>
+            {
+                owner_name(facade)
+            }
+            _ => model.package.to_string(),
+        };
+        let mut names = vec![qualify(&package, &model.name)];
+        if let vlie_def::TypeAliasLoc::Library { facade, .. } = loc {
+            names.push(format!("{}#{}", owner_name(facade), model.name));
+        }
+        names.extend(
+            names
+                .iter()
+                .map(|name| format!("{name}@typealias"))
+                .collect::<Vec<_>>(),
+        );
+        return names;
+    }
     let Some(owner) = owner_of(&decl) else {
         return Vec::new();
     };
@@ -357,6 +426,7 @@ fn name_base(query: &str) -> &str {
     let base = query.split('(').next().unwrap_or(query);
     base.strip_suffix("@field")
         .or_else(|| base.strip_suffix("@property"))
+        .or_else(|| base.strip_suffix("@typealias"))
         .unwrap_or(base)
 }
 

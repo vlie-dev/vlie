@@ -174,6 +174,7 @@ pub(crate) const TYPES: &[&Type] = &[
     &crate::declaration::schema::CONSTRUCTOR,
     &crate::declaration::schema::FIELD,
     &crate::declaration::schema::PROPERTY,
+    &crate::declaration::schema::TYPE_ALIAS,
     &crate::declaration::schema::FUNCTION,
     &crate::declaration::schema::ENUM_CONSTANT,
     &crate::declaration::schema::PARAMETER,

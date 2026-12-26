@@ -111,11 +111,12 @@ The pull request's reviewer judges it.
 
 - class: functional
 - status: approved
-- revised: 2026-12-24
+- revised: 2026-12-26
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-06
 - tests: [crates/vlie-script/tests/it/answers.rs,
-  crates/vlie-script/tests/it/parts.rs]
+  crates/vlie-script/tests/it/parts.rs,
+  crates/vlie-script/tests/it/api.rs]
 
 A Starlark script MUST be able to read every workspace service answer:
 diagnostics, definitions, references, implementations, symbols, hover

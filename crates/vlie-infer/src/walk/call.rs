@@ -2309,7 +2309,7 @@ fn package_qualified_class<'db>(
     if super::resolve::names_a_value_or_type(ctx, expr_id, head) {
         return None;
     }
-    let tid = vlie_def::resolve_type_id_from(ctx.db, ctx.file, &package, name)?;
+    let tid = vlie_resolve::package_class(ctx.db, ctx.file, &package, name)?;
     Some(vlie_def::canonical_in_view(ctx.db, ctx.view, tid))
 }
 

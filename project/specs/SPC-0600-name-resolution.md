@@ -2,7 +2,7 @@
 id: SPC-0600
 artifact: spec
 status: live
-revised: 2026-12-24
+revised: 2026-12-26
 states:
   [
     REQ-5723,
@@ -634,7 +634,9 @@ and maps every `ExprId` and `StmtId` to its innermost `ScopeIdx<'db>`
   constant, matching the class file's `ConstantValue` attribute.
 - **Kotlin package classifiers (`package_class`)**: A qualified name
   such as `lib.Name` reaches the class the package declares, or the
-  class a `typealias` of the package stands for.
+  class a `typealias` of the package stands for. Package-qualified
+  constructor calls (`lib.Name(1)`) use the same lookup after checking
+  whether the package's first segment is shadowed by a value or type.
 
 ### Resolution entry points and the seven-step tower
 
@@ -964,7 +966,9 @@ arms.
   arguments into that type and keeps the use's nullability, and
   `vlie-infer` resolves the expansion in place of the reference, so a
   member use, a supertype and a type argument written through an alias
-  behave as the aliased type does.
+  behave as the aliased type does. Navigation reads the declaration
+  through `type_alias_in_scope`, which retains the alias identity and
+  honors class and type-parameter shadowing.
 - **Kotlin package type aliases**. The module tables read each Kotlin
   source's `file_top_levels` result. When the file has a matching
   archive, the per-file query reads the archived item tree in place and

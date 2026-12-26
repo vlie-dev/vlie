@@ -14,6 +14,7 @@
 
 use rowan::{NodeOrToken, TextRange};
 use rustc_hash::FxHashMap;
+use vlie_hir::DefKind;
 use vlie_parser::SyntaxNode;
 use vlie_parser::positioning::token_at_offset;
 use vlie_salsa::{AvailabilityLevel, Db};
@@ -248,22 +249,18 @@ pub fn semantic_tokens(
             continue;
         }
         let view = crate::navigation::symbol_view(db, file);
-        let Some((kind, modifiers)) = classes::def_class(db, view, symbol, &root) else {
+        let Some((kind, mut modifiers)) = classes::def_class(db, view, symbol, &root) else {
             continue;
         };
+        if let DefKind::TypeAlias(loc) = symbol {
+            modifiers |= classes::alias_modifiers(db, file, *loc);
+        }
         for &(range, use_kind) in references {
             if use_kind == ReferenceKind::Operator {
                 operators::classify(db, view, symbol, &root, range, modifiers, &mut tokens);
                 continue;
             }
-            let (mut kind, mut modifiers) = (kind, modifiers);
-            if matches!(use_kind, ReferenceKind::TypeRef | ReferenceKind::Import)
-                && classes::names_alias(db, file, &root, range)
-            {
-                // What the aliased type declares describes it, not the alias,
-                // but using the alias of a deprecated type uses that type.
-                (kind, modifiers) = (TokenType::Type, modifiers & modifier::DEPRECATED);
-            }
+            let mut modifiers = modifiers;
             if use_kind == ReferenceKind::Write {
                 modifiers |= modifier::MODIFICATION;
             }

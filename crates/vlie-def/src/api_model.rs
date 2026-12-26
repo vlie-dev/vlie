@@ -569,7 +569,10 @@ pub(crate) fn class_decl(
     decl
 }
 
-fn type_alias_decl(alias: &crate::TypeAliasItem, file: &FileContext<'_>) -> api::TypeAliasDecl {
+pub(crate) fn type_alias_decl(
+    alias: &crate::TypeAliasItem,
+    file: &FileContext<'_>,
+) -> api::TypeAliasDecl {
     api::TypeAliasDecl {
         package: file.package.clone(),
         name: alias.name.as_str().into(),

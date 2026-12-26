@@ -2,7 +2,7 @@
 id: SPC-0220
 artifact: spec
 status: live
-revised: 2026-12-24
+revised: 2026-12-26
 states:
   [
     REQ-0723,
@@ -178,6 +178,12 @@ A member name without parameters searches all matching member kinds.
 a Kotlin property, and `#name@property(ReceiverType)` selects an
 extension property by its receiver. These forms distinguish a field from
 a same-named method and overloaded extension properties.
+
+Kotlin type aliases accept package-qualified names, class-qualified
+names for nested aliases, file-qualified names and positions for source
+aliases. The target names the alias declaration through `TypeAliasLoc`.
+The `@typealias` suffix distinguishes an alias from a same-named
+declaration.
 
 Kotlin top-level functions and properties accept both package-qualified
 names and JVM facade member names, including custom `@file:JvmName`

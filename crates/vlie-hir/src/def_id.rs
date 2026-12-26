@@ -27,6 +27,8 @@ impl<'db> DefId<'db> {
 pub enum DefKind<'db> {
     /// Type (class, interface, enum, etc.) — wraps TypeId.
     Type(TypeId<'db>),
+    /// A Kotlin type alias, distinct from the type it expands to.
+    TypeAlias(vlie_def::TypeAliasLoc<'db>),
     /// Function/method — wraps MemberId.
     Function(MemberId<'db>),
     /// Field — wraps MemberId.

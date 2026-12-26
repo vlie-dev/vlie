@@ -531,3 +531,31 @@ fn an_open_expects_lens_counts_its_actuals() {
         .collect();
     assert_eq!(counts, [2]);
 }
+
+#[test]
+fn a_type_alias_has_one_identity_in_refining_views() {
+    let views = Views::with_sets(
+        &[(JVM, &[COMMON]), (COMMON, &[])],
+        &[
+            (
+                "Shared.kt",
+                "package p\nprivate typealias Hidden = Int\ntypealias Side = Int\nval n: Hidden = 1\n",
+                COMMON,
+            ),
+            ("Use.kt", "package p\nval side: Side = 1\n", JVM),
+        ],
+    );
+    let db = views.fixture.db();
+    for (path, name) in [("Shared.kt", "Hidden"), ("Use.kt", "Side")] {
+        let file = views.view(path, JVM).0;
+        let at = TextSize::try_from(file.content(db).rfind(name).unwrap()).unwrap();
+        let symbol = symbol_at(db, file, at).unwrap();
+        let vlie_hir::DefKind::TypeAlias(vlie_def::TypeAliasLoc::Source { file, .. }) = symbol
+        else {
+            panic!("expected source alias");
+        };
+        assert_eq!(file, views.view("Shared.kt", COMMON).1);
+        let target = crate::target::canonical_target(db, symbol).unwrap();
+        assert!(crate::target::resolve_target(db, &target).ok() == Some(symbol));
+    }
+}

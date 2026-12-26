@@ -76,8 +76,10 @@ pub(super) fn member_at<'db>(
             let id = MemberId::new(owner, u32::try_from(index).ok()?);
             Some(super::symbol_of(id, stub.members.get(index)?))
         }
-        // No symbol stands for a typealias.
-        Declared::TypeAlias(_) => None,
+        Declared::TypeAlias(index) => Some(DefKind::TypeAlias(vlie_def::TypeAliasLoc::Library {
+            facade: owner,
+            index: u32::try_from(index).ok()?,
+        })),
     }
 }
 

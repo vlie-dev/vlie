@@ -26,6 +26,7 @@ pub(crate) enum Member {
     Field,
     Property,
     Constructor,
+    TypeAlias,
 }
 
 /// One declaration.
@@ -37,6 +38,8 @@ pub(crate) enum Key {
         fqn: FqName,
         member: Option<(Member, u32)>,
     },
+    /// A top-level alias's item slot in its source file.
+    Alias { file: FileId, index: u32 },
     /// A part of another declaration's header, by its index in the data
     /// model's list of its kind.
     Part {
@@ -91,6 +94,18 @@ impl Key {
         let member = |kind, m: &MemberId<'_>| Some(named(m.owner, Some((kind, m.index))));
         match symbol {
             DefKind::Type(tid) => Some(named(*tid, None)),
+            DefKind::TypeAlias(loc) => match loc {
+                vlie_def::TypeAliasLoc::Source { file, item_index } => Some(Key::Alias {
+                    file: *file,
+                    index: *item_index,
+                }),
+                vlie_def::TypeAliasLoc::Member { owner, index } => {
+                    Some(named(*owner, Some((Member::TypeAlias, *index))))
+                }
+                vlie_def::TypeAliasLoc::Library { facade, index } => {
+                    Some(named(*facade, Some((Member::TypeAlias, *index))))
+                }
+            },
             DefKind::Function(m) => member(Member::Function, m),
             DefKind::Field(m) => member(Member::Field, m),
             DefKind::Property(m) => member(Member::Property, m),
@@ -191,6 +206,12 @@ impl Key {
     /// The declaration in the snapshot.
     pub(crate) fn symbol<'db>(&self, db: &'db VlieDatabase) -> Option<DefKind<'db>> {
         match self {
+            Key::Alias { file, index } => {
+                Some(DefKind::TypeAlias(vlie_def::TypeAliasLoc::Source {
+                    file: *file,
+                    item_index: *index,
+                }))
+            }
             Key::Named {
                 origin,
                 fqn,
@@ -206,6 +227,19 @@ impl Key {
                             Member::Field => DefKind::Field(id),
                             Member::Property => DefKind::Property(id),
                             Member::Constructor => DefKind::Constructor(id),
+                            Member::TypeAlias => {
+                                DefKind::TypeAlias(if *origin == DeclOrigin::Bytecode {
+                                    vlie_def::TypeAliasLoc::Library {
+                                        facade: owner,
+                                        index: *index,
+                                    }
+                                } else {
+                                    vlie_def::TypeAliasLoc::Member {
+                                        owner,
+                                        index: *index,
+                                    }
+                                })
+                            }
                         }
                     }
                 })
@@ -265,7 +299,8 @@ impl Key {
                 origin: DeclOrigin::Source(file),
                 ..
             }
-            | Key::Site { file, .. } => *file,
+            | Key::Site { file, .. }
+            | Key::Alias { file, .. } => *file,
             // `header` leaves no part.
             Key::Part { .. } => return Language::Unknown,
             Key::Named { origin, fqn, .. } => {
@@ -335,7 +370,8 @@ impl Key {
                 origin: DeclOrigin::Source(_),
                 ..
             }
-            | Key::Part { .. } => self.destination(db),
+            | Key::Part { .. }
+            | Key::Alias { .. } => self.destination(db),
             Key::Named { .. } => None,
         };
         let name = self.binary_name(db);
@@ -362,6 +398,7 @@ impl Key {
         let id = self.symbol(db).and_then(|symbol| SymbolId::of(db, &symbol));
         match (id, self) {
             (Some(id), _) => id.index_key(),
+            (None, Key::Alias { .. }) => SmolStr::default(),
             (None, Key::Named { fqn, .. }) => fqn.display().as_str().into(),
             (None, Key::Site { name, .. } | Key::Part { name, .. }) => name.clone(),
         }

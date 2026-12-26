@@ -22,6 +22,12 @@
 //! | `api` reaches every declaration, within its size bounds. | a pure data structure or algorithm | REQ-6231 | `tests/it/api.rs::api_reaches_every_binding_and_type_within_its_bounds` |
 //! | Every example runs and gives its declared type. | a pure data structure or algorithm | REQ-6231 | `tests/it/api.rs::every_example_runs_and_gives_its_declared_type` |
 //! | A target one run gives selects the same declaration in the next. | a pure data structure or algorithm | REQ-0781 | `tests/it/answers.rs::a_target_from_one_run_selects_the_same_declaration_in_the_next` |
+//! | A source type alias is a declaration with a reusable target and service answers. | a pure data structure or algorithm | REQ-0781 | `tests/it/answers.rs::a_type_alias_has_a_declaration_and_a_round_trip_target` |
+//! | A nested type alias is reached through its owner and import. | a pure data structure or algorithm | REQ-0781 | `tests/it/answers.rs::a_nested_type_alias_is_reached_through_its_owner_and_import` |
+//! | A library type alias is a declaration with a reusable target. | a pure data structure or algorithm | REQ-0781 | `tests/it/answers.rs::a_library_type_alias_is_a_declaration_with_a_target` |
+//! | A type alias has a target distinct from a same-named function. | a pure data structure or algorithm | REQ-0781 | `tests/it/answers.rs::a_type_alias_target_distinguishes_a_same_named_function` |
+//! | Alias expression and annotation uses name their alias in resolution and references. | a pure data structure or algorithm | REQ-0781 | `tests/it/answers.rs::a_type_alias_has_expression_and_annotation_references` |
+//! | Aliases spelled through imports and qualifiers retain identity, even with shadowing values. | a pure data structure or algorithm | REQ-0781 | `tests/it/answers.rs::a_type_alias_expression_respects_value_shadowing_and_import_spelling` |
 //! | Each part of a header has an identity, a place and the calls of a declaration. | a pure data structure or algorithm | REQ-0781 | `tests/it/parts.rs::a_parts_target_selects_it_again` |
 //! | A diagnostic of another file isn't taken for one of this file's. | an error path that no source file can reach | REQ-0782 | `tests/it/answers.rs::a_diagnostic_of_another_file_is_refused` |
 //! | Equal symbol matches come by path and offset, whatever order the files came in. | a pure data structure or algorithm | REQ-0787 | `tests/it/answers.rs::equal_symbol_matches_come_by_path_and_offset` |
