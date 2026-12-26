@@ -11,8 +11,9 @@ use smol_str::{SmolStr, format_smolstr};
 use vlie_common::{Language, SyntaxKind};
 use vlie_def::jvm_names::{self, Container};
 use vlie_def::{
-    ClassItem, ClassKind, DeclarationNodeTable, FieldItem, FileAstId, FunctionItem, ImportItem,
-    Item, ItemTree, MemberItem, Modifiers, Name, PropertyItem,
+    ClassItem, ClassKind, ConstructorItem, DeclarationNodeTable, FieldItem, FileAstId,
+    FunctionItem, ImportItem, Item, ItemTree, MemberItem, Modifiers, Name, PropertyItem,
+    TypeAliasItem, TypeRef,
 };
 use vlie_parser::SyntaxNode;
 use xxhash_rust::xxh3::Xxh3;
@@ -27,7 +28,8 @@ pub const FILE_SCOPE: &str = "<file>";
 
 /// One declaration the source of a file writes.
 pub(crate) struct Declared<'t> {
-    id: FileAstId,
+    /// The declaration node in the file's syntax tree.
+    pub(crate) id: FileAstId,
     /// The simple name it is hashed under.
     pub(crate) name: Name,
     /// The type it is a member of.
@@ -42,8 +44,8 @@ enum DeclaredItem<'t> {
     Property(&'t PropertyItem),
     Field(&'t FieldItem),
     EnumConstant,
-    /// A constructor, a type alias or a module, which only its own name
-    /// spells.
+    Constructor(&'t ConstructorItem),
+    Alias(&'t TypeAliasItem),
     Other,
 }
 
@@ -71,7 +73,7 @@ pub(crate) fn declared(tree: &ItemTree) -> Vec<Declared<'_>> {
             }
             Item::Function(f) => (f.ast_id, &f.name, DeclaredItem::Function(f)),
             Item::Property(p) => (p.ast_id, &p.name, DeclaredItem::Property(p)),
-            Item::TypeAlias(alias) => (alias.ast_id, &alias.name, DeclaredItem::Other),
+            Item::TypeAlias(alias) => (alias.ast_id, &alias.name, DeclaredItem::Alias(alias)),
             Item::Module(module) => (module.ast_id, &module.name, DeclaredItem::Other),
         };
         out.push(Declared {
@@ -115,8 +117,12 @@ fn declare_type<'t>(class: &'t ClassItem, out: &mut Vec<Declared<'t>>) {
             MemberItem::Field(f) => (f.ast_id, f.name.clone(), DeclaredItem::Field(f)),
             MemberItem::Property(p) => (p.ast_id, p.name.clone(), DeclaredItem::Property(p)),
             MemberItem::EnumConstant(c) => (c.ast_id, c.name.clone(), DeclaredItem::EnumConstant),
-            MemberItem::Constructor(c) => (c.ast_id, type_name(class), DeclaredItem::Other),
-            MemberItem::TypeAlias(alias) => (alias.ast_id, alias.name.clone(), DeclaredItem::Other),
+            MemberItem::Constructor(c) => {
+                (c.ast_id, type_name(class), DeclaredItem::Constructor(c))
+            }
+            MemberItem::TypeAlias(alias) => {
+                (alias.ast_id, alias.name.clone(), DeclaredItem::Alias(alias))
+            }
             // Nothing names an initializer, so it counts for its type alone.
             MemberItem::Initializer(_) | MemberItem::Nested(_) => continue,
         };
@@ -138,6 +144,100 @@ fn type_name(class: &ClassItem) -> Name {
 }
 
 impl Declared<'_> {
+    /// Whether this declaration names a class or a type alias.
+    pub(crate) fn is_type(&self) -> bool {
+        matches!(self.item, DeclaredItem::Type(_) | DeclaredItem::Alias(_))
+    }
+
+    /// The supertypes a class names, or the type a type alias names. These
+    /// remain available when semantic resolution cannot find the base.
+    pub(crate) fn supertype_refs(&self) -> Vec<&TypeRef> {
+        match self.item {
+            DeclaredItem::Type(class) => class
+                .superclass
+                .iter()
+                .chain(class.interfaces.iter())
+                .collect(),
+            DeclaredItem::Alias(alias) => vec![&alias.aliased_type],
+            _ => Vec::new(),
+        }
+    }
+
+    /// Whether this type can denote a SAM before or after a signature edit.
+    pub(crate) fn may_be_interface(&self) -> bool {
+        matches!(self.item, DeclaredItem::Alias(_))
+            || matches!(self.item, DeclaredItem::Type(class) if class.kind == ClassKind::Interface)
+    }
+
+    /// The parameter types of a callable, including its type parameter bounds.
+    /// A primary or canonical constructor can be represented by its class,
+    /// and JVM accessors by the property or field they belong to.
+    pub(crate) fn parameter_types(&self) -> Vec<&TypeRef> {
+        let (params, type_params, receiver, context) = match self.item {
+            DeclaredItem::Function(f) => (
+                &*f.params,
+                &*f.type_params,
+                f.receiver_type.as_ref(),
+                &*f.context_params,
+            ),
+            DeclaredItem::Constructor(c) => (&*c.params, &*c.type_params, None, &[][..]),
+            DeclaredItem::Property(property) => {
+                return property
+                    .type_ref
+                    .iter()
+                    .filter(|_| property.is_var)
+                    .chain(property.receiver_type.iter())
+                    .chain(property.context_params.iter().map(|p| &p.type_ref))
+                    .chain(property.type_params.iter().flat_map(|p| p.bounds.iter()))
+                    .collect();
+            }
+            DeclaredItem::Field(field) if self.may_generate_accessors(field) => {
+                return vec![&field.type_ref];
+            }
+            DeclaredItem::Type(class) => {
+                return class
+                    .record_components
+                    .iter()
+                    .map(|p| &p.type_ref)
+                    .chain(
+                        class
+                            .members
+                            .iter()
+                            .filter_map(|member| match member {
+                                MemberItem::Constructor(c) if c.ast_id == class.ast_id => Some(c),
+                                _ => None,
+                            })
+                            .flat_map(|c| c.params.iter().map(|p| &p.type_ref)),
+                    )
+                    .chain(class.type_params.iter().flat_map(|p| p.bounds.iter()))
+                    .collect();
+            }
+            _ => return Vec::new(),
+        };
+        params
+            .iter()
+            .chain(context)
+            .map(|p| &p.type_ref)
+            .chain(receiver)
+            .chain(type_params.iter().flat_map(|p| p.bounds.iter()))
+            .chain(
+                self.owner
+                    .iter()
+                    .flat_map(|class| class.type_params.iter())
+                    .flat_map(|p| p.bounds.iter()),
+            )
+            .collect()
+    }
+
+    /// Whether a Kotlin declaration has a value from which its type is inferred.
+    pub(crate) fn has_inferred_value(&self) -> bool {
+        match self.item {
+            DeclaredItem::Function(f) => f.return_type.is_none() && f.has_expression_body,
+            DeclaredItem::Property(p) => p.type_ref.is_none() && (p.has_value() || p.has_getter),
+            _ => false,
+        }
+    }
+
     /// Every name another file can spell the declaration by, its own first:
     /// the JVM names of a Kotlin declaration, the Kotlin properties of a Java
     /// accessor, and the members generated from it. `facade` is the class
@@ -167,9 +267,7 @@ impl Declared<'_> {
             DeclaredItem::Field(field) => {
                 // An extension can generate a field's accessors, from an
                 // annotation on the field or on its class.
-                let annotated = !field.annotations.is_empty()
-                    || self.owner.is_some_and(|o| !o.annotations.is_empty());
-                if annotated {
+                if self.may_generate_accessors(field) {
                     names.extend(generated_accessors(field.name.as_str()));
                 }
             }
@@ -182,7 +280,7 @@ impl Declared<'_> {
                     _ => None,
                 }));
             }
-            DeclaredItem::Other => {}
+            DeclaredItem::Constructor(_) | DeclaredItem::Alias(_) | DeclaredItem::Other => {}
         }
         if self.owner.is_none()
             && matches!(
@@ -216,6 +314,12 @@ impl Declared<'_> {
             "close" => Some(ImplicitUse::TryWithResources),
             _ => None,
         }
+    }
+
+    /// Whether an extension can generate a field's accessors, from an
+    /// annotation on the field or on the enclosing class.
+    fn may_generate_accessors(&self, field: &FieldItem) -> bool {
+        !field.annotations.is_empty() || self.owner.is_some_and(|o| !o.annotations.is_empty())
     }
 
     fn container(&self) -> Container {

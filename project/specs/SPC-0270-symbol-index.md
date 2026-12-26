@@ -668,7 +668,8 @@ changes.
 ### Dependent search (`crates/vlie-service/src/dependents.rs`)
 
 `dependent_files` answers which workspace files a set of changed files
-can affect through a name they spell (`REQ-0734`). Each `ChangedFile`
+can affect through declaration names and subtype relationships
+(`REQ-0734`). Each `ChangedFile`
 has a path and an optional text before and after the change: an added
 file has no before text, and a deleted one no after text. The caller
 supplies the texts, so the answer depends on them and not on what the
@@ -691,26 +692,48 @@ store last persisted.
   both whole and without its `is`. An enum constant adds the other
   constants, because an exhaustive `switch` spells those and neither the
   enum nor a constant it misses.
-- **Lookup.** `may_spell` tests the names against the word filter of
-  every workspace file. `Dependents::files` holds the accepted files in
-  workspace order, without the changed ones. Nothing is resolved, so a
-  file that spells an unrelated declaration of the same name is
-  accepted.
-- **`whole_workspace_reason`** names the first changed declaration that
-  other files can reach without a word of the filter, and tells the
+- **Widening.** A worklist of new names expands the seed set to a
+  fixpoint. Each declaration it reaches adds the same spellings as a
+  seed declaration:
+  - Named workspace subtypes of a type are followed transitively with
+    `hierarchy::subtypes`. The search also includes the files of the
+    hierarchy results, including anonymous subtypes. Written supertype
+    names and Kotlin type aliases provide conservative edges when a
+    type is deleted or a hierarchy cannot be resolved.
+  - A name that can denote an interface on either side of a change also
+    reaches methods and constructors whose parameter types mention it,
+    including through type aliases, import aliases, and type parameter
+    bounds. Kotlin properties and annotated Java fields also contribute
+    the parameters of their projected JVM accessors. Every interface is
+    a candidate, so a change that removes its functional-interface
+    shape still reaches lambda callers. This can include callers of
+    non-functional interfaces.
+  - A Kotlin property without a written type or a function without a
+    written return type contributes its names when its initializer,
+    delegate, or expression body mentions a name in the worklist. The
+    search reads the value's words, including convention names and
+    imported aliases, and does not infer a type. Explicitly typed
+    declarations and block-bodied functions create no inferred-type
+    edge.
+  Each name, each potential interface name, and each resolved hierarchy
+  type is processed at most once in its respective worklist, so cyclic
+  hierarchies and mutually inferred declarations terminate.
+- **Lookup.** `may_spell` tests the widened names against the word filter
+  of every workspace file. `Dependents::files` holds the accepted files
+  and the files reached through the hierarchy in workspace order,
+  without the changed ones. Name matches are conservative, so a file
+  that spells an unrelated declaration of the same name can be accepted.
+- **`whole_workspace_reason`** names the first seed or widened
+  declaration that other files can reach without a word of the filter, and tells the
   caller to take the whole workspace. It is set for a Kotlin function
   with the `operator` modifier; for a non-static member `iterator()` or
   `close()` without parameters, which a Java enhanced `for` or
-  try-with-resources statement calls; and for a file that others resolve
-  against without naming it (`DeclarationLinks::implicit`). An
+  try-with-resources statement calls; and for a changed file that others
+  resolve against without naming it (`DeclarationLinks::implicit`). An
   `override` of an operator function without the modifier, and a
   generated `componentN`, set no reason, because the filter holds the
   convention names of a Kotlin operator and of a destructuring
   declaration.
-- **Bound.** The search follows names, not types. It adds no subtype of
-  a changed type beyond those that spell it, no caller that passes a
-  lambda for a changed functional interface without spelling it, and no
-  user of a Kotlin declaration whose inferred type changes.
 
 ### Trigram text search (`crates/vlie-service/src/text_search.rs`)
 

@@ -42,6 +42,13 @@
 //! | A body edit keeps a file's per-declaration hashes and a signature edit replaces them. | incremental recomputation | REQ-0734 | `declarations::each::tests::an_edit_in_one_database_hashes_the_new_text` |
 //! | A caller depends on a changed signature, and no file on a changed block body. | incremental recomputation | REQ-0734 | `dependents::tests::a_caller_depends_on_a_signature_and_not_on_a_body` |
 //! | A changed declaration is found by every name another file can spell it by. | a pure data structure or algorithm | REQ-0734 | `dependents::tests::a_declaration_is_found_by_each_of_its_spellings` |
+//! | Name widening reaches transitive workspace subtypes. | a pure data structure or algorithm | REQ-0734 | `src/dependents/tests/widening.rs::widening_follows_subtypes` |
+//! | SAM parameter widening reaches lambda callers through JVM spellings. | a pure data structure or algorithm | REQ-0734 | `src/dependents/tests/widening.rs::widening_follows_functional_interface_parameters` |
+//! | Projected JVM setters reach lambda callers through their parameter types. | a pure data structure or algorithm | REQ-0734 | `src/dependents/tests/widening.rs::widening_follows_projected_setter_parameters` |
+//! | Deleting a SAM reaches callers through Kotlin aliases. | a pure data structure or algorithm | REQ-0734 | `src/dependents/tests/widening.rs::widening_follows_deleted_interfaces_through_aliases` |
+//! | Inferred Kotlin declarations propagate through the name worklist. | a pure data structure or algorithm | REQ-0734 | `src/dependents/tests/widening.rs::widening_follows_inferred_types` |
+//! | SAM parameter and inferred-type routes compose. | a pure data structure or algorithm | REQ-0734 | `src/dependents/tests/widening.rs::widening_composes_parameter_and_inferred_routes` |
+//! | Cyclic hierarchies and mutually inferred declarations reach a fixed point. | a pure data structure or algorithm | REQ-0734 | `src/dependents/tests/widening.rs::widening_terminates_on_cycles` |
 //! | A changed declaration that syntax reaches without a word asks for the whole workspace. | a pure data structure or algorithm | REQ-0734 | `dependents::tests::a_declaration_reached_by_syntax_takes_the_whole_workspace` |
 //! | A deep supertype chain uses no stack, and a coverage question about it ends early. | a pure data structure or algorithm | REQ-9889 | `dependencies::graph::tests::a_deep_chain_uses_no_stack_and_no_unbounded_walk` |
 //! | Stored subtype edges equal the live ones, and list every declared type. | incremental recomputation | REQ-8305 | `subtype_edges::tests::stored_edges_equal_the_live_ones` |

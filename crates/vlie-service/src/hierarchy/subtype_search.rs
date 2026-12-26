@@ -7,7 +7,6 @@ use std::sync::Arc;
 
 use rustc_hash::FxHashMap;
 use smol_str::SmolStr;
-use vlie_common::FileId;
 use vlie_hir::Expr;
 use vlie_salsa::{Db, DeclOrigin, FqName, SourceFile, TypeId};
 
@@ -181,35 +180,41 @@ pub fn warm_subtypes(db: &dyn Db) {
 /// nested ones included, from its item tree.
 #[salsa::tracked(returns(clone))]
 fn file_named_edges<'db>(db: &'db dyn Db, file: SourceFile) -> Arc<[(TypeId<'db>, TypeId<'db>)]> {
+    edges_of(db, file_named_types(db, file))
+}
+
+/// The named types declared by a workspace file, including nested types.
+pub(crate) fn file_named_types<'db>(db: &'db dyn Db, file: SourceFile) -> Vec<TypeId<'db>> {
     let tree = vlie_def::queries::item_tree(db, file);
     let file_id = file.file_id(db);
     let package = crate::navigation::file_package(db, file);
+    let mut steps: Vec<_> = tree
+        .items
+        .iter()
+        .rev()
+        .filter_map(|item| match item {
+            vlie_def::Item::Class(class) => Some((class.as_ref(), Vec::<SmolStr>::new())),
+            _ => None,
+        })
+        .collect();
     let mut types = Vec::new();
-    fn walk<'db>(
-        db: &'db dyn Db,
-        file: FileId,
-        package: &SmolStr,
-        class: &vlie_def::ClassItem,
-        path: &mut Vec<SmolStr>,
-        out: &mut Vec<TypeId<'db>>,
-    ) {
-        let Some(name) = &class.name else { return };
-        path.push(SmolStr::new(name.as_str()));
+    while let Some((class, mut path)) = steps.pop() {
+        let Some(name) = &class.name else { continue };
+        path.push(name.as_str().into());
         let fqn = FqName::new(package.clone(), path.clone().into_boxed_slice());
-        out.push(TypeId::new(db, DeclOrigin::Source(file), fqn));
-        for member in class.members.iter() {
-            if let vlie_def::MemberItem::Nested(nested) = member {
-                walk(db, file, package, nested, path, out);
-            }
-        }
-        path.pop();
+        types.push(TypeId::new(db, DeclOrigin::Source(file_id), fqn));
+        steps.extend(
+            class
+                .members
+                .iter()
+                .rev()
+                .filter_map(|member| match member {
+                    vlie_def::MemberItem::Nested(nested) => Some((nested.as_ref(), path.clone())),
+                    _ => None,
+                }),
+        );
     }
-    for item in tree.items.iter() {
-        if let vlie_def::Item::Class(class) = item {
-            walk(db, file_id, &package, class, &mut Vec::new(), &mut types);
-        }
-    }
-    edges_of(db, types)
+    types
 }
 
 /// The `(supertype, subtype)` edges of the anonymous classes in `file`'s

@@ -6,8 +6,9 @@
 //!
 //! The search compares the declarations of each changed file before and after
 //! the change, collects every name that another file can spell a changed
-//! declaration by, and asks the word filter for the files that spell one. It
-//! resolves nothing, so it can name a file too many.
+//! declaration by, widens those names through the workspace, and asks the
+//! word filter for the files that spell one. The name matches are
+//! conservative, so the search can name a file too many.
 
 use std::fmt;
 use std::sync::Arc;
@@ -21,6 +22,8 @@ use vlie_salsa::{Db, SourceFile};
 pub use crate::declarations::each::ImplicitUse;
 use crate::declarations::each::{Declared, declared, hash_each};
 use crate::declarations::{DeclarationHash, declaration_hashes};
+
+mod widening;
 
 /// One file of a change set, with its text on both sides of the change.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -77,8 +80,8 @@ impl fmt::Display for WholeWorkspaceReason {
 /// The files a change set reaches.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Dependents {
-    /// The workspace files that can spell a changed declaration, in workspace
-    /// order, without the changed files themselves.
+    /// The workspace files reached by changed declarations, in workspace order,
+    /// without the changed files themselves.
     pub files: Vec<FileId>,
     /// Why [`Self::files`] can miss a dependent, so that the caller has to
     /// take the whole workspace. `None` when it can't.
@@ -110,14 +113,15 @@ pub fn dependent_files(db: &dyn Db, changes: &[ChangedFile]) -> Dependents {
         db.unwind_if_revision_cancelled();
         seeds.add_change(db, change, held.get(change.path.as_str()).copied());
     }
+    let subtype_files = widening::widen(db, &workspace, &mut seeds);
     let mut names: Vec<SmolStr> = seeds.names.into_iter().collect();
     names.sort_unstable();
     let files = workspace
         .into_iter()
-        .filter(|(_, file)| {
-            !names.is_empty()
-                && !changed_paths.contains(file.path(db).as_str())
-                && crate::may_spell(db, *file, &names)
+        .filter(|(id, file)| {
+            !changed_paths.contains(file.path(db).as_str())
+                && (subtype_files.contains(id)
+                    || (!names.is_empty() && crate::may_spell(db, *file, &names)))
         })
         .map(|(id, _)| id)
         .collect();
@@ -164,11 +168,22 @@ impl Version {
     }
 }
 
+/// The JVM class name of a Kotlin source file, when it has a facade.
+fn facade_name(tree: &ItemTree, language: Language, path: &str) -> Option<SmolStr> {
+    if language != Language::Kotlin {
+        return None;
+    }
+    let file_name = path.rsplit(['/', '\\']).next().unwrap_or(path);
+    vlie_def::jvm_names::facade_class(tree, file_name).map(|facade| facade.name)
+}
+
 /// What the changed declarations of a change set are reached by.
 #[derive(Default)]
 struct Seeds {
     names: FxHashSet<SmolStr>,
-    /// The first reason found, in the order of the changes.
+    /// Names that can denote an interface on either side of the change.
+    interfaces: FxHashSet<SmolStr>,
+    /// The first reason found among changed declarations, then widened ones.
     reason: Option<WholeWorkspaceReason>,
 }
 
@@ -207,13 +222,7 @@ impl Seeds {
                         path: change.path.clone(),
                     });
             }
-            let facade = (language == Language::Kotlin)
-                .then(|| {
-                    let file_name = path.rsplit(['/', '\\']).next().unwrap_or(path);
-                    vlie_def::jvm_names::facade_class(&version.tree, file_name)
-                })
-                .flatten()
-                .map(|facade| facade.name);
+            let facade = facade_name(&version.tree, language, path);
             for (declaration, (name, hash)) in
                 declared(&version.tree).iter().zip(version.hashes.iter())
             {
@@ -232,6 +241,9 @@ impl Seeds {
         facade: Option<&SmolStr>,
     ) {
         // A declaration recovered without a name has nothing to spell.
+        if declaration.may_be_interface() && !declaration.name.as_str().is_empty() {
+            self.interfaces.insert(declaration.name.as_str().into());
+        }
         let spellings = declaration.spellings(language, facade);
         self.names
             .extend(spellings.into_iter().filter(|name| !name.is_empty()));
@@ -252,6 +264,8 @@ mod tests {
     use vlie_salsa::TestDb;
 
     use super::*;
+
+    mod widening;
 
     /// A workspace of `files` after `changes`, each a path with its before
     /// and after text, and the paths and the reason the search answers.

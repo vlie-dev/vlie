@@ -196,7 +196,7 @@ pub fn file_word_filter(db: &dyn Db, file: SourceFile) -> Arc<WordFilter> {
 /// Every name `content` spells in `language`, repeats included, without its
 /// backticks, the functions each Kotlin operator or construct can call by
 /// convention, and no name for a language Vlie doesn't analyze.
-fn words(content: &str, language: vlie_salsa::Language) -> Vec<&str> {
+pub(crate) fn words(content: &str, language: vlie_salsa::Language) -> Vec<&str> {
     let mut words = Vec::new();
     let mut previous = SyntaxKind::WHITESPACE;
     for_each_token(content, language, |kind, text| {
