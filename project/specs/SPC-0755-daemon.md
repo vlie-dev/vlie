@@ -58,11 +58,11 @@ command-only root retains its Salsa database, VFS, project model,
 configuration, trust state, and workspace store handle. The attached
 actor supplies the analysis revision for compatible finite calls on that
 root. The process shares immutable JDK and archive caches and a
-daemon-wide content-addressed interner (`vlie_workspace::ContentInterner`)
-partitioned by `(TenantId, RepoGroupId)` for sibling worktrees
-(`REQ-6223`). Repository groups are resolved on daemon-side canonical
-paths (`CanonicalRoot`), and local per-user daemons use
-`TenantId::LOCAL`.
+daemon-wide content-addressed interner
+(`vlie_workspace::ContentInterner`) partitioned by
+`(TenantId, RepoGroupId)` for sibling worktrees (`REQ-6223`). Repository
+groups are resolved on daemon-side canonical paths (`CanonicalRoot`),
+and local per-user daemons use `TenantId::LOCAL`.
 
 ## Which commands use the daemon
 
@@ -663,10 +663,9 @@ same actor with a private workspace and analysis pool. Unconfined
 sessions in the daemon share its fixed analysis workers, their library
 archive memos keyed by content, and the content-addressed interner
 across sibling worktrees in the same `(TenantId, RepoGroupId)` partition
-via
-`WorkspaceActor::hosted_with_sharing`. An editor workspace indexes on
-its disk job through `prepare_sibling_attach_with_progress` (reporting
-`Indexing: N/M files` progress), installs through
+via `WorkspaceActor::hosted_with_sharing`. An editor workspace indexes
+on its disk job through `prepare_sibling_attach_with_progress`
+(reporting `Indexing: N/M files` progress), installs through
 `apply_prepared_attach`, publishes a disk-only `SiblingBase` (and its
 indexed file count and attach delta) in editor-owned slot fields that
 remain intact across finite checks and additional attached editors,
@@ -675,10 +674,10 @@ open-buffer overlays, and releases its interner references on reload or
 shutdown. The memory `vlie/metrics` reports is that of the process that
 serves the language server. The actor owns the database, indexing,
 watcher state, and usage collector. Each connection owns its document
-versions and buffers. When several editors
-hold a file, the latest changed divergent buffer is selected, preferring
-divergent text over text matching disk. Closing one connection releases
-its buffers and retains the remaining editors' buffers.
+versions and buffers. When several editors hold a file, the latest
+changed divergent buffer is selected, preferring divergent text over
+text matching disk. Closing one connection releases its buffers and
+retains the remaining editors' buffers.
 
 A finite check uses selected overlays by default. With `--disk`, the
 writer prepares a private revision containing saved text for diverging
