@@ -24,7 +24,7 @@ pub const CUSTOM_REQUESTS: [&str; 4] = [
 pub const SERVER_REQUESTS: [&str; 1] = [crate::refactor_options::InputRequest::METHOD.as_str()];
 
 /// Version of the editor-facing custom protocol, independent of IPC.
-pub const EDITOR_PROTOCOL: u32 = 5;
+pub const EDITOR_PROTOCOL: u32 = 6;
 
 /// The `experimental` server capability that lists Vlie's protocol extensions.
 pub fn experimental() -> Value {

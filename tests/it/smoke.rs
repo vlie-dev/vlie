@@ -1372,6 +1372,31 @@ fn fmt_organize_imports_organizes_then_formats_java_and_kotlin() {
     assert_eq!(again.status.code(), Some(0), "{again:?}");
 }
 
+/// REQ-3313, REQ-9931: `vlie fmt --organize-imports` adds a missing import
+/// and applies the configured on-demand thresholds.
+#[test]
+fn fmt_organize_imports_applies_the_on_demand_thresholds() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let root = tmp.path();
+    write_imported_classes(root);
+    write_source(
+        root,
+        ".vlie.toml",
+        "[format.java]\non_demand_threshold = 2\n",
+    );
+    let user = write_source(
+        root,
+        "q/User.java",
+        "package q;\n\nimport p.Alpha;\n\nclass User {\n    Alpha a;\n    Beta b;\n}\n",
+    );
+    let out = run_fmt(root, &["--organize-imports"]);
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    assert_eq!(
+        std::fs::read_to_string(&user).unwrap(),
+        "package q;\n\nimport p.*;\n\nclass User {\n    Alpha a;\n    Beta b;\n}\n"
+    );
+}
+
 /// Writes `text` to `root/name`, creating its directories.
 fn write_source(root: &std::path::Path, name: &str, text: &str) -> std::path::PathBuf {
     let path = root.join(name);

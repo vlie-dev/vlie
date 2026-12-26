@@ -5692,7 +5692,8 @@ async fn organize_imports_and_fix_all_are_source_actions() {
             "java",
             java,
             ("A.java", java_user),
-            "import q.Y;\nimport q.Z;\nclass A { Y y; Z z; Helper h; Single s; }\n",
+            // Java also adds the one missing import that has a single candidate.
+            "import p.one.Single;\nimport q.Y;\nimport q.Z;\nclass A { Y y; Z z; Helper h; Single s; }\n",
             "import p.one.Single;\nimport q.Z;\nimport q.Y;\nimport q.Z;\nclass A { Y y; Z z; Helper h; Single s; }\n",
         ),
         (
@@ -5948,6 +5949,28 @@ async fn organize_imports_follows_the_import_settings_of_the_project() {
                 "import q.Z;\n\nimport static q.Y.y;\nclass A { Z z; int v = y; Helper h; }\n",
             ),
             "import static q.Y.y;\n\nimport q.Z;\nclass A { Z z; int v = y; Helper h; }\n",
+        ),
+        // The thresholds collapse both groups. The unused import gives the
+        // file the diagnostic the session waits for.
+        (
+            "java",
+            vec![
+                (
+                    "q/Y.java",
+                    "package q;\npublic class Y { public static int y = 1; }\n",
+                ),
+                ("q/Z.java", "package q;\npublic class Z {}\n"),
+                ("q/W.java", "package q;\npublic class W {}\n"),
+                (
+                    ".vlie.toml",
+                    "[format.java]\non_demand_threshold = 2\nstatic_on_demand_threshold = 1\n",
+                ),
+            ],
+            (
+                "A.java",
+                "import q.W;\nimport q.Y;\nimport q.Z;\n\nimport static q.Y.y;\nclass A { Y a; Z z; int v = y; }\n",
+            ),
+            "import q.*;\n\nimport static q.Y.*;\nclass A { Y a; Z z; int v = y; }\n",
         ),
         (
             "kotlin",

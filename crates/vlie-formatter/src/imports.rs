@@ -8,6 +8,7 @@
 //! agree on import grouping and ordering.
 
 use std::cmp::Ordering;
+use std::num::NonZeroU16;
 
 use vlie_common::{AliasImports, Language, StaticImports};
 
@@ -41,6 +42,11 @@ pub struct ImportLayout {
     pub static_imports: StaticImports,
     /// Where Kotlin aliased imports sort.
     pub alias_imports: AliasImports,
+    /// The number of single-type imports of one package that organize imports
+    /// replaces with an on-demand import; `None` for no threshold.
+    pub on_demand_threshold: Option<NonZeroU16>,
+    /// The same for single-static imports of one type.
+    pub static_on_demand_threshold: Option<NonZeroU16>,
 }
 
 impl ImportLayout {
@@ -50,7 +56,21 @@ impl ImportLayout {
         Self {
             static_imports,
             alias_imports,
+            on_demand_threshold: None,
+            static_on_demand_threshold: None,
         }
+    }
+
+    /// This layout with the Java on-demand thresholds `types` and `statics`.
+    #[must_use]
+    pub const fn with_thresholds(
+        mut self,
+        types: Option<NonZeroU16>,
+        statics: Option<NonZeroU16>,
+    ) -> Self {
+        self.on_demand_threshold = types;
+        self.static_on_demand_threshold = statics;
+        self
     }
 
     /// Compares two imports according to this layout for `language`.

@@ -99,7 +99,7 @@ or `smart-casts`.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-project/src/format.rs, tests/it/smoke.rs]
+- tests: [crates/vlie-project/src/format/tests.rs, tests/it/smoke.rs]
 
 When `.vlie.toml` and `.editorconfig` both set a formatting property,
 the `.vlie.toml` value MUST win.
@@ -155,32 +155,38 @@ displayed at its resolved severity.
 
 - class: functional
 - status: approved
-- revised: 2026-12-23
+- revised: 2026-12-26
 - verification: behavioural
-- tests: [crates/vlie-project/src/format.rs, tests/it/smoke.rs,
+- tests: [crates/vlie-project/src/format/tests.rs, tests/it/smoke.rs,
   crates/vlie-lsp/tests/it/session.rs,
   crates/vlie-service/src/formatting.rs,
   crates/vlie-service/src/imports/tests.rs,
   crates/vlie-service/src/file_moves/tests.rs,
   crates/vlie-service/src/fixes/layout_tests.rs,
-  crates/vlie-formatter/src/imports.rs]
+  crates/vlie-formatter/src/imports.rs,
+  crates/vlie-service/src/imports/rewrite_tests.rs]
 
 `.vlie.toml` MUST accept a shared `[format]` table and `[format.java]`
 and `[format.kotlin]` language tables with `indent_style`,
 `indent_width`, and `line_width`, and import-ordering keys
 `static_imports` (`"last"` or `"first"`, Java) and `alias_imports`
-(`"sorted"` or `"last"`, Kotlin), where the other language's table MUST
-reject each. The formatter MUST resolve each file's settings, per
-property, from the built-in defaults, the editor's request options,
-`.editorconfig`, `[format]`, and the file's language table, each layer
-overriding the previous one, with `.kts` scripts using
-`[format.kotlin]`. A project without the tables MUST keep the default
-layout. Text that code actions generate (quick fixes, add-import,
-organize imports, Fix all, and completion imports) MUST be laid out with
-the same resolved settings of the file it edits, and organize imports,
-add-import, Fix all, completion imports, and file-move import rewrites
-MUST order a file's imports by its resolved import-ordering keys, so
-that organizing a block after any of them changes nothing.
+(`"sorted"` or `"last"`, Kotlin), and the integer thresholds
+`on_demand_threshold` and `static_on_demand_threshold` (`1` to `999`,
+Java), where the other language's table MUST reject each. The formatter
+MUST resolve each file's settings, per property, from the built-in
+defaults, the editor's request options, `.editorconfig`, `[format]`, and
+the file's language table, each layer overriding the previous one, with
+`.kts` scripts using `[format.kotlin]`. A project without the tables
+MUST keep the default layout. Text that code actions generate (quick
+fixes, add-import, organize imports, Fix all, and completion imports)
+MUST be laid out with the same resolved settings of the file it edits,
+and organize imports, add-import, Fix all, completion imports, and
+file-move import rewrites MUST order a file's imports by its resolved
+import-ordering keys, so that organizing a block after any of them
+changes no order. With no on-demand threshold set, organizing after any
+of them MUST change nothing; a configured threshold MAY collapse or
+expand imports when organize imports runs, and running it again MUST
+change nothing.
 
 ## REQ-3314
 
@@ -188,7 +194,7 @@ that organizing a block after any of them changes nothing.
 - status: approved
 - revised: 2026-12-22
 - verification: behavioural
-- tests: [crates/vlie-project/src/format.rs, tests/it/smoke.rs,
+- tests: [crates/vlie-project/src/format/tests.rs, tests/it/smoke.rs,
   crates/vlie-lsp/tests/it/session.rs]
 
 A `[format]` value that is not of the documented type or range, and
@@ -218,10 +224,10 @@ on a newer version.
 - revised: 2026-12-25
 - verification: behavioural
 - tests: [crates/vlie-config/src/lib.rs, crates/vlie-config/src/path.rs,
-  crates/vlie-project/src/config.rs, crates/vlie-project/src/format.rs,
-  tests/it/daemon.rs, tests/it/daemon/management.rs,
-  tests/it/doctor_cli.rs, tests/it/smoke.rs,
-  crates/vlie-lsp/tests/it/session.rs,
+  crates/vlie-project/src/config.rs,
+  crates/vlie-project/src/format/tests.rs, tests/it/daemon.rs,
+  tests/it/daemon/management.rs, tests/it/doctor_cli.rs,
+  tests/it/smoke.rs, crates/vlie-lsp/tests/it/session.rs,
   crates/vlie-workspace/src/freshness.rs]
 
 The user configuration file MUST provide a single daemon table with

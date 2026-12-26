@@ -144,10 +144,12 @@ impl FormatRequest {
             settings.indent_width,
             settings.line_width,
         )
-        .with_imports(ImportLayout::new(
-            settings.static_imports,
-            settings.alias_imports,
-        ))
+        .with_imports(
+            ImportLayout::new(settings.static_imports, settings.alias_imports).with_thresholds(
+                settings.on_demand_threshold,
+                settings.static_on_demand_threshold,
+            ),
+        )
     }
 }
 
@@ -169,6 +171,10 @@ pub(crate) fn import_layout(
     ImportLayout::new(
         overrides.static_imports.unwrap_or_default(),
         overrides.alias_imports.unwrap_or_default(),
+    )
+    .with_thresholds(
+        overrides.on_demand_threshold,
+        overrides.static_on_demand_threshold,
     )
 }
 

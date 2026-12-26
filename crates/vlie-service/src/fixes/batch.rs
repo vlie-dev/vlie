@@ -63,6 +63,8 @@ pub(super) fn compute(
             FixData::OrganizeImports { .. }
             | FixData::FixAll { .. }
             | FixData::AddOverride { .. }
+            | FixData::ExpandOnDemandImport { .. }
+            | FixData::ExpandStaticImport { .. }
             | FixData::Refactoring { .. } => return Err(TransactionError::StaleContent(id)),
         }
     }

@@ -57,7 +57,7 @@ including any stage suffix.
   client version, and renames the directory into storage keyed by
   version and platform. `vlie.server.download: false` disables the
   GitHub fetch and still allows installation from the bundled archive.
-- **Protocol negotiation**: range 2–5. Incompatible candidates produce a
+- **Protocol negotiation**: range 2–6. Incompatible candidates produce a
   warning and resolution continues. The initialize feature lists control
   custom commands and settings. `vlie.info` displays the running
   version, source and daemon. An incompatible initialize protocol stops

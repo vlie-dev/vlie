@@ -40,6 +40,7 @@ class ProtocolGuard(unittest.TestCase):
             (guard.LSP + "resolve.rs", 'found.version == VERSION', 'found.version <= VERSION'),
             (guard.LSP + "resolve.rs", 'serde_json::to_value(self).ok()', 'Some(Value::Null)'),
             (guard.LSP + "uri.rs", '"vlie-lib";', '"vlie-source";'),
+            (guard.SERVICE + "fixes/registry.rs", 'kinds.push(provider.kind())', 'kinds.push(ActionKind::QuickFix)'),
             (guard.SERVICE + "symbol.rs", 'pub key: SmolStr', 'pub key: u64'),
         ]:
             with self.subTest(path=path):
@@ -54,6 +55,17 @@ class ProtocolGuard(unittest.TestCase):
                     changed[self.version_path],
                 )
                 guard.check(self.base, changed)
+
+    def test_every_range_marker_exists(self):
+        # A missing marker silently widens or empties its range. A range
+        # that ends at the test module may run to the end of the file.
+        for path, ranges in guard.RANGES.items():
+            source = self.base[path].split("\n#[cfg(test)]", 1)[0]
+            for start, end in ranges:
+                with self.subTest(path=path, start=start):
+                    self.assertIn(start, source)
+                    if end != "#[cfg(test)]":
+                        self.assertIn(end, source[source.index(start) + len(start):])
 
     def test_new_custom_method_requires_a_bump(self):
         changed = dict(self.base)

@@ -51,7 +51,8 @@ mod unresolved_type;
 
 pub use convention::{ConventionName, is_component_name, operator_functions, operator_tokens};
 pub use import_map::{
-    FileImportMap, declaring_file_name, file_import_map, resolution_diagnostics, set_memo_capacity,
+    FileImportMap, declaring_file_name, file_import_map, import_map_with, resolution_diagnostics,
+    set_memo_capacity,
 };
 pub use receivers::{
     MemberUse, bound_offers_member, class_inherits_member_type, class_on_path,
@@ -63,7 +64,7 @@ pub use receivers::{
 pub use resolve::{
     CapturedLocal, InnerClassSupertypes, UseSite, WrittenSupertypes, capture_scope, capture_site,
     captured_local, enclosing_type_ids, inner_class_supertype_ids, is_inherited, is_inherited_by,
-    is_visible, members_over_type_closure, package_class, resolve_callee_in_body,
+    is_visible, java_file_scope, members_over_type_closure, package_class, resolve_callee_in_body,
     resolve_extension_in_body, resolve_extension_in_body_any, resolve_extension_in_written_scopes,
     resolve_extension_property_in_body, resolve_kotlin_call_in_body, resolve_name_in_body,
     resolve_name_in_body_any, resolve_name_in_class, resolve_path, visible_by_origin,
