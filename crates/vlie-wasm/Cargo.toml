@@ -21,6 +21,9 @@ tracing = { workspace = true }
 wasmparser = { version = "0.264", default-features = false, features = ["std", "component-model"] }
 wasmtime = { version = "52.0.1", default-features = false, features = ["component-model", "cranelift", "runtime", "std"] }
 
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
 [dev-dependencies]
 salsa = "0.28"
 wat = "1"

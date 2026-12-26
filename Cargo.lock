@@ -5146,6 +5146,7 @@ dependencies = [
 name = "vlie-wasm"
 version = "0.0.3-pre-alpha"
 dependencies = [
+ "libc",
  "salsa",
  "scoped-tls-hkt",
  "semver",

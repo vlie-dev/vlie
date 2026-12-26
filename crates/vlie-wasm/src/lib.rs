@@ -31,6 +31,9 @@
 //! | A second load of the same pack deserializes from disk cache without compiling. | a pure data structure or algorithm | REQ-1428 | `tests::cached_pack_deserializes_on_second_load_without_compiling` |
 //! | Changing the engine config hash or wasmtime version misses the cache. | a pure data structure or algorithm | REQ-1428 | `tests::changing_wasmtime_version_or_engine_config_hash_misses_cache` |
 //! | Truncated and tampered cache files fall back to compiling and are replaced. | an error path that no source file can reach | REQ-8816 | `tests::truncated_and_tampered_cache_files_fall_back_to_compiling_and_replace_entry` |
+//! | Unreadable, mismatched, and deserialization-error cache files fall back and are replaced. | an error path that no source file can reach | REQ-8816 | `tests::unreadable_mismatched_and_deserialization_error_cache_entries_fall_back` |
+//! | Unsafe or unwritable cache directories fail closed to source compilation. | an error path that no source file can reach | REQ-8816 | `tests::unsafe_and_unwritable_cache_directories_fail_closed` |
+//! | Concurrent loads never observe partial cache files. | concurrency or cancellation | REQ-1428 | `tests::concurrent_cache_loads_never_observe_partial_files` |
 //! | Refused packs are never cached and symlinks at cache paths are ignored. | an error path that no source file can reach | REQ-8810, REQ-8816 | `tests::refused_pack_is_never_cached_and_symlink_cache_entry_is_ignored` |
 
 mod admission;
@@ -114,6 +117,15 @@ impl WasmHost {
     #[cfg(test)]
     fn with_cache(cache: cache::DiskCache) -> Self {
         Self {
+            cache: Some(cache),
+            ..Self::default()
+        }
+    }
+
+    #[cfg(test)]
+    fn with_engine_and_cache(engine: Engine, cache: cache::DiskCache) -> Self {
+        Self {
+            engine: Some(engine),
             cache: Some(cache),
             ..Self::default()
         }

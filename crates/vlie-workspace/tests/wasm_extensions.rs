@@ -1,6 +1,14 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
+//! Integration tests for WebAssembly packs admitted into workspace databases.
+//!
+//! Category (`REQ-9420`): an error path that no source file can reach.
+//! Workspace discovery reads Starlark manifests rather than binary `.wasm`
+//! packs, so source-only gold fixtures under `tests/diagnostics/` cannot load
+//! a binary WebAssembly component; `J33058 ExtensionFailed` itself has gold
+//! coverage in `tests/diagnostics/java/33-compilation/ExtensionFailed-lombok-tick-budget.java`.
+
 use std::sync::Arc;
 
 use semver::Version;
@@ -181,11 +189,13 @@ fn a_pack_cannot_observe_a_same_named_pack_in_another_workspace() {
     let mut second = TestDb::new();
     let first_root = tempfile::tempdir().unwrap();
     let second_root = tempfile::tempdir().unwrap();
+    let shared_cache = tempfile::tempdir().unwrap();
+    let shared_cache_dir = shared_cache.path().join("wasm");
     let configure = |db: &mut TestDb, root: &std::path::Path, wat: &str| {
         let mut collection = CollectedExtensions {
             host: ExtensionHosts::with_wasm_cache_dir(
                 StarlarkHost::default(),
-                root.join("wasm-cache"),
+                shared_cache_dir.clone(),
             ),
             refused: Vec::new(),
             skipped: Vec::new(),
@@ -217,4 +227,17 @@ fn a_pack_cannot_observe_a_same_named_pack_in_another_workspace() {
     assert!(fails(&first, first_file));
     assert!(!fails(&second, second_file));
     assert!(fails(&first, first_file));
+
+    // Re-admitting the same pack in a third workspace against the shared cache
+    // reuses the cached artifact cleanly and preserves workspace isolation.
+    let mut third = TestDb::new();
+    let third_root = tempfile::tempdir().unwrap();
+    let third_file = configure(&mut third, third_root.path(), "(component)");
+    assert!(!fails(&third, third_file));
+    assert!(fails(&first, first_file));
+    let cached: Vec<_> = std::fs::read_dir(&shared_cache_dir)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .collect();
+    assert_eq!(cached.len(), 2);
 }

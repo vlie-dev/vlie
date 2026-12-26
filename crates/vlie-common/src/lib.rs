@@ -86,8 +86,8 @@ pub use kotlin_testdata::{
 };
 pub use language::Language;
 pub use path::{
-    logical_path, path_from_bytes, replace_root, repo_group_cache_dir, user_cache_dir,
-    user_config_dir,
+    configured_user_cache_dir, logical_path, path_from_bytes, replace_root, repo_group_cache_dir,
+    user_cache_dir, user_config_dir,
 };
 pub use syntax_kind::SyntaxKind;
 pub use undecodable::{Undecodable, UndecodableSequence};

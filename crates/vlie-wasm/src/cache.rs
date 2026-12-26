@@ -5,9 +5,10 @@
 
 use std::fmt::Write as _;
 use std::fs;
-use std::fs::File;
+use std::fs::OpenOptions;
 use std::hash::Hash;
 use std::hash::Hasher;
+use std::io;
 use std::io::Read;
 use std::io::Write;
 use std::path::Path;
@@ -74,21 +75,34 @@ impl DiskCache {
         self.entry_path_for_digest(&digest)
     }
 
+    /// Write a syntactically valid envelope carrying arbitrary payload bytes
+    /// to test deserialization error fallback.
+    #[cfg(test)]
+    pub(crate) fn write_raw_envelope(
+        &self,
+        engine: &Engine,
+        content_hash: &[u8; 32],
+        payload: &[u8],
+    ) -> io::Result<()> {
+        let digest = self.entry_digest(engine, content_hash);
+        let path = self.entry_path_for_digest(&digest);
+        write_atomic(&self.dir, &path, &digest, payload)
+    }
+
     /// Attempt to load and deserialize a compiled component from the cache.
     ///
-    /// Returns `None` if the entry is missing, unreadable, non-regular,
-    /// mismatched, truncated, tampered, or fails deserialization.
+    /// Returns `None` if the cache directory or entry is missing, unreadable,
+    /// non-regular, not private to the current user, mismatched, truncated,
+    /// tampered, or fails deserialization.
     pub(crate) fn load(&self, engine: &Engine, content_hash: &[u8; 32]) -> Option<Component> {
         let digest = self.entry_digest(engine, content_hash);
         let path = self.entry_path_for_digest(&digest);
-        let bytes = read_regular_file(&path)?;
+        let bytes = read_private_regular_file(&self.dir, &path)?;
         let payload = parse_envelope(&bytes, &digest)?;
-        // SAFETY: `Component::deserialize` trusts that its input is a valid
-        // serialized artifact for `engine`. This cache reads only regular files
-        // it wrote under its own key directory whose envelope magic, key digest
-        // (pack content SHA-256, `wasmtime` version, and engine configuration
-        // hash), payload length, and payload SHA-256 all match.
-        match unsafe { Component::deserialize(engine, payload) } {
+        // SAFETY: `payload` comes from an `O_NOFOLLOW`, owner-writable-only file in a verified
+        // owner-writable-only cache dir whose envelope magic, key digest, length, and SHA-256 match.
+        let deserialized = unsafe { Component::deserialize(engine, payload) };
+        match deserialized {
             Ok(component) => Some(component),
             Err(error) => {
                 tracing::debug!(
@@ -103,8 +117,8 @@ impl DiskCache {
 
     /// Serialize `component` and atomically write it into the cache.
     ///
-    /// Failures are logged and ignored so an unwritable cache never prevents a
-    /// valid pack from loading.
+    /// Failures are logged and ignored so an unwritable or unsafe cache
+    /// directory never prevents a valid pack from loading.
     pub(crate) fn store(&self, engine: &Engine, content_hash: &[u8; 32], component: &Component) {
         let payload = match component.serialize() {
             Ok(bytes) => bytes,
@@ -150,10 +164,23 @@ impl DiskCache {
 
 /// Compute a deterministic SHA-256 digest of the engine's compilation
 /// compatibility environment (target triple, Cranelift/ISA flags, tunables,
-/// features, and module version).
+/// features, and module version) together with all host-configured engine
+/// settings.
 pub(crate) fn engine_config_hash(engine: &Engine) -> [u8; 32] {
     let mut hasher = Sha256Hasher(Sha256::new());
     engine.precompile_compatibility_hash().hash(&mut hasher);
+    engine.get_consume_fuel().hash(&mut hasher);
+    engine.get_memory_init_cow().hash(&mut hasher);
+    engine.get_epoch_interruption().hash(&mut hasher);
+    engine
+        .get_cranelift_nan_canonicalization()
+        .hash(&mut hasher);
+    engine.get_relaxed_simd_deterministic().hash(&mut hasher);
+    engine.get_shared_memory().hash(&mut hasher);
+    engine.get_concurrency_support().hash(&mut hasher);
+    engine.get_max_wasm_stack().hash(&mut hasher);
+    engine.get_wasm_backtrace_max_frames().hash(&mut hasher);
+    engine.get_wasm_features().bits().hash(&mut hasher);
     hasher.finalize()
 }
 
@@ -172,7 +199,36 @@ fn compute_entry_digest(
     hasher.finalize().into()
 }
 
-fn read_regular_file(path: &Path) -> Option<Vec<u8>> {
+fn verify_private_cache_dir(dir: &Path) -> bool {
+    let Ok(meta) = fs::symlink_metadata(dir) else {
+        return false;
+    };
+    if !meta.file_type().is_dir() {
+        tracing::debug!(
+            path = %dir.display(),
+            "ignoring non-directory or symlinked WebAssembly cache directory"
+        );
+        return false;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if meta.uid() != current_euid() || (meta.mode() & 0o022) != 0 {
+            tracing::debug!(
+                path = %dir.display(),
+                mode = format_args!("{:o}", meta.mode() & 0o777),
+                "ignoring WebAssembly cache directory writable by group or others"
+            );
+            return false;
+        }
+    }
+    true
+}
+
+fn read_private_regular_file(dir: &Path, path: &Path) -> Option<Vec<u8>> {
+    if !verify_private_cache_dir(dir) {
+        return None;
+    }
     let link_meta = fs::symlink_metadata(path).ok()?;
     if !link_meta.file_type().is_file() {
         tracing::debug!(
@@ -190,10 +246,22 @@ fn read_regular_file(path: &Path) -> Option<Vec<u8>> {
         );
         return None;
     }
-    let file = File::open(path).ok()?;
+    let file = open_no_follow(path).ok()?;
     let file_meta = file.metadata().ok()?;
     if !file_meta.is_file() {
         return None;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        if file_meta.uid() != current_euid() || (file_meta.mode() & 0o022) != 0 {
+            tracing::debug!(
+                path = %path.display(),
+                mode = format_args!("{:o}", file_meta.mode() & 0o777),
+                "ignoring WebAssembly cache entry writable by group or others"
+            );
+            return None;
+        }
     }
     let capacity = usize::try_from(file_meta.len())
         .unwrap_or(0)
@@ -206,6 +274,23 @@ fn read_regular_file(path: &Path) -> Option<Vec<u8>> {
         return None;
     }
     Some(bytes)
+}
+
+fn open_no_follow(path: &Path) -> io::Result<fs::File> {
+    let mut options = OpenOptions::new();
+    options.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        options.custom_flags(libc::O_NOFOLLOW);
+    }
+    options.open(path)
+}
+
+#[cfg(unix)]
+fn current_euid() -> u32 {
+    // SAFETY: `libc::geteuid` is an always-safe POSIX query with no preconditions.
+    unsafe { libc::geteuid() }
 }
 
 fn parse_envelope<'a>(bytes: &'a [u8], expected_digest: &[u8; 32]) -> Option<&'a [u8]> {
@@ -237,8 +322,14 @@ fn write_atomic(
     path: &Path,
     entry_digest: &[u8; 32],
     payload: &[u8],
-) -> std::io::Result<()> {
+) -> io::Result<()> {
     create_cache_dir(dir)?;
+    if !verify_private_cache_dir(dir) {
+        return Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            "WebAssembly cache directory is not private to the current user",
+        ));
+    }
     let mut temporary = NamedTempFile::new_in(dir)?;
     let payload_hash: [u8; 32] = Sha256::digest(payload).into();
     let payload_len = u64::try_from(payload.len()).unwrap_or(u64::MAX);
@@ -252,7 +343,7 @@ fn write_atomic(
     Ok(())
 }
 
-fn create_cache_dir(dir: &Path) -> std::io::Result<()> {
+fn create_cache_dir(dir: &Path) -> io::Result<()> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::DirBuilderExt;

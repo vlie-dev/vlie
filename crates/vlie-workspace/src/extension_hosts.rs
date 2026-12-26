@@ -55,7 +55,17 @@ impl ExtensionHosts {
 
 impl From<StarlarkHost> for ExtensionHosts {
     fn from(starlark: StarlarkHost) -> Self {
-        Self::with_wasm_cache_dir(starlark, vlie_common::user_cache_dir().join("wasm"))
+        match vlie_common::configured_user_cache_dir() {
+            Some(dir) => Self::with_wasm_cache_dir(starlark, dir.join("wasm")),
+            None => {
+                let info = starlark.extensions().to_vec();
+                Self {
+                    starlark,
+                    wasm: WasmHost::default(),
+                    info,
+                }
+            }
+        }
     }
 }
 

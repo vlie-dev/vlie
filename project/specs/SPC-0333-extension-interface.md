@@ -160,33 +160,46 @@ workspace's callers display.
 ### Compiled-pack disk cache
 
 `WasmHost::with_cache_dir` caches compiled WebAssembly components on
-disk; `ExtensionHosts` points it at `<user_cache_dir>/wasm/` (which
-resolves to `$XDG_CACHE_HOME/vlie/wasm`, `%LOCALAPPDATA%\vlie\wasm` or
-`%USERPROFILE%\.cache\vlie\wasm` on Windows, and `$HOME/.cache/vlie/wasm`
-elsewhere).
+disk. `ExtensionHosts` uses `vlie_common::configured_user_cache_dir()`
+joined with `wasm/` (`$XDG_CACHE_HOME/vlie/wasm`, `%LOCALAPPDATA%\vlie\wasm`
+or `%USERPROFILE%\.cache\vlie\wasm` on Windows, and `$HOME/.cache/vlie/wasm`
+elsewhere). Unlike general caches, it does not fall back to the shared
+system temporary directory; when no private user cache root is configured,
+`ExtensionHosts` fails closed to uncached compilation from source.
 
 Each entry is stored at `<key-hex>.cwasm`, where `<key-hex>` is the
 lowercase SHA-256 of the cache domain tag, the pack's pinned SHA-256
-content hash, the `wasmtime` version string, and the SHA-256 of
+content hash, the `wasmtime` version string, and a SHA-256 hash of
 `Engine::precompile_compatibility_hash()` (target triple, Cranelift and
-ISA flags, tunables, enabled WebAssembly features, and module version).
-Changing any engine setting or upgrading `wasmtime` produces a distinct
-key and misses stale artifacts.
+ISA flags, tunables, enabled WebAssembly features, and module version)
+together with all host-configured `Engine` settings (`consume_fuel`,
+`memory_init_cow`, `epoch_interruption`, `cranelift_nan_canonicalization`,
+`relaxed_simd_deterministic`, `shared_memory`, `concurrency_support`,
+`max_wasm_stack`, `wasm_backtrace_max_frames`, and `wasm_features`).
+Changing any of those engine settings or upgrading `wasmtime` produces a
+distinct key and misses stale artifacts.
 
 Each cached file begins with an 80-byte envelope (`VLIECW01` magic,
 32-byte key digest, 32-byte payload SHA-256, and 8-byte little-endian
 payload length) followed by the serialized component bytes from
-`Component::serialize`. On load, the cache checks that the path is a
-regular file (never following symlinks), is at most 64 MiB, and matches
-the expected envelope and payload SHA-256 before calling
+`Component::serialize`. On Unix, newly created cache directories use mode
+`0700` and cache files use mode `0600`; both reads and writes require the
+cache directory to be a non-symlink directory owned by the current
+effective UID with no group or world write bits (`mode & 0o022 == 0`),
+and reads open the entry with `O_NOFOLLOW` and verify that the opened
+descriptor is a regular file owned by the current effective UID with no
+group or world write bits. On all
+platforms, reads verify regular-file type, a 64 MiB cap, and the full
+envelope and payload SHA-256 before calling
 `unsafe { Component::deserialize }`. Deserialized components still pass
 import checking and linker pre-instantiation before admission. A
-missing, unreadable, non-regular, truncated, tampered, or mismatched
-entry falls back to compiling from the verified binary component and
-rewrites the entry atomically by writing a temporary file in the same
-directory and renaming it into place. Refused components are never
-written to the cache, and cache write failures log a warning without
-failing pack admission.
+missing, unreadable, non-regular, unsafe-permission, truncated, tampered,
+mismatched, or undeserializable entry falls back to compiling from the
+verified binary component and, when the cache directory is private and
+writable, rewrites the entry atomically by writing a temporary file in
+the same directory and renaming it into place. Refused components are
+never written to the cache, and cache write failures log a warning
+without failing pack admission.
 
 ## Failure paths
 
@@ -215,5 +228,7 @@ host after its store has been dropped.
 | Every semantic import checks cancellation and returns no answer when unavailable | `crates/vlie-wasm/src/imports.rs`                |
 | Failed packs produce warnings while other extensions continue                    | `crates/vlie-workspace/tests/wasm_extensions.rs` |
 | Second load of a cached pack deserializes without recompiling                    | `crates/vlie-wasm/src/tests.rs`                  |
-| Changing the engine configuration hash or `wasmtime` version misses the cache    | `crates/vlie-wasm/src/tests.rs`                  |
-| Truncated, tampered, or symlinked cache entries fall back and are replaced       | `crates/vlie-wasm/src/tests.rs`                  |
+| Changing an engine setting or `wasmtime` version misses the cache                | `crates/vlie-wasm/src/tests.rs`                  |
+| Truncated, tampered, unreadable, mismatched, or undeserializable entries fall back | `crates/vlie-wasm/src/tests.rs`                  |
+| Unsafe or unwritable cache directories fail closed to source compilation         | `crates/vlie-wasm/src/tests.rs`                  |
+| Concurrent cache loads never observe partial files                               | `crates/vlie-wasm/src/tests.rs`                  |
