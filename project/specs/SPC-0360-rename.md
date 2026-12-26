@@ -257,8 +257,8 @@ flowchart LR
   `false`, `SPC-0770`), rename replaces whole words in documentation,
   ordinary comments and string text, including template parts and text
   blocks, in files with declarations or semantic uses. A textual range
-  shared by multiple rename targets is edited once. Escape sequences
-  and documentation tag names stay intact. Local matches require a
+  shared by multiple rename targets is edited once. Escape sequences and
+  documentation tag names stay intact. Local matches require a
   containing expression in scope, except that parameter bindings also
   update their own callable’s documentation, including `@param name` and
   KDoc `[name]`.
