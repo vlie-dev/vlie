@@ -60,14 +60,17 @@ impl Overlays {
         self.files.is_empty()
     }
 
+    /// Every connection's buffer, the least recently changed first.
     pub(crate) fn snapshot(&self) -> Vec<(PathBuf, Arc<str>)> {
-        self.files
+        let mut buffers: Vec<_> = self
+            .files
             .iter()
-            .flat_map(|(path, buffers)| {
-                buffers
-                    .values()
-                    .map(|buffer| (path.clone(), buffer.text.clone()))
-            })
+            .flat_map(|(path, buffers)| buffers.values().map(move |buffer| (path, buffer)))
+            .collect();
+        buffers.sort_by_key(|(_, buffer)| buffer.changed);
+        buffers
+            .into_iter()
+            .map(|(path, buffer)| (path.clone(), buffer.text.clone()))
             .collect()
     }
 

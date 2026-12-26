@@ -32,7 +32,7 @@ fn daemon_completion_bypasses_a_saturated_check() {
         let root = tempfile::tempdir().unwrap();
         let file = root.path().join(name);
         std::fs::write(&file, text).unwrap();
-        let mut server = Server::start(&|| home.vlie());
+        let mut server = LspClient::start(home.vlie());
         server.initialize(root.path(), &Value::Null);
         server.receive_until(|message| {
             message["method"] == "$/logTrace"
@@ -54,7 +54,7 @@ fn daemon_completion_bypasses_a_saturated_check() {
         }
         editors.push((root, server, uri, position));
     }
-    let completion = |server: &mut Server, uri: &str, position: usize, id: u32| {
+    let completion = |server: &mut LspClient, uri: &str, position: usize, id: u32| {
         let started = Instant::now();
         for attempt in 0..5 {
             let id = id * 10 + attempt;
@@ -206,7 +206,7 @@ fn daemon_completion_bypasses_a_saturated_check() {
     );
     reader.join().unwrap();
     for (_, mut server, _, _) in editors {
-        drop(server.stdin.take());
+        server.close_input();
         assert_eq!(server.exit_code(), 1);
     }
 }

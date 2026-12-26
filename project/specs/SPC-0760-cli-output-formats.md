@@ -277,7 +277,13 @@ result holds. The session carries it unchanged in
 format (`output::text_of_json`) in a corresponding content block. The
 script's own result, which the first block holds, shows a diagnostic
 without `fixes` (`SPC-0330`). Its output bound retains or omits each
-pair as a unit (`REQ-0746`, `SPC-0750`).
+pair as a unit (`REQ-0746`, `SPC-0750`). When an editor holds a file of
+the workspace unsaved, the diagnostics of that file carry `text_source`,
+`overlay` or `disk`, and the last content block holds one line
+`{"file": ..., "text_source": ...}` for each such file, a file without
+diagnostics included (`REQ-0767`). The output bound never omits or cuts
+that block: it omits other items first, and a bound too small for the
+block makes the result an error.
 
 JSON output consists of diagnostic objects and, when workspace
 extensions are skipped for lack of trust, one notice object with

@@ -182,7 +182,7 @@ detailed flag documentation to each subcommand's `--help` output.
 - verification: behavioural
 - tests: [tests/it/daemon.rs, tests/it/daemon/parity.rs,
   tests/it/daemon/ends.rs, tests/it/lsp_process.rs, src/client/relay.rs,
-  tests/it/mcp_process.rs]
+  tests/it/mcp_process.rs, tests/it/daemon_e2e.rs]
 
 For identical input file texts, a command MUST produce the same output
 and exit code whether answered by the `vlied` daemon or executed

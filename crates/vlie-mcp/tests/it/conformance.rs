@@ -80,6 +80,12 @@ impl EvalHost for Fixture {
                 EvalOutcome::success(vec![EvalItem::Text("cancelled".into())])
             }
             "error" => EvalOutcome::error("invalid Starlark"),
+            "disk" => EvalOutcome::success(vec![EvalItem::Result(options.disk.to_string())]),
+            "sources" => EvalOutcome::success(vec![
+                EvalItem::Result("1".into()),
+                diagnostic("A.java", &"long ".repeat(100)),
+            ])
+            .with_text_sources(SOURCES.into()),
             "large-error" => EvalOutcome::error(large_text(true)),
             "large-text" => EvalOutcome::success(vec![EvalItem::Text(large_text(false))]),
             "skipped" => panic!("a cancelled queued call reached the host"),
@@ -110,6 +116,8 @@ impl EvalHost for Fixture {
         })
     }
 }
+
+const SOURCES: &str = "{\"file\":\"Clean.java\",\"text_source\":\"overlay\"}\n";
 
 fn large_text(is_error: bool) -> String {
     if is_error {
@@ -755,4 +763,47 @@ fn evaluator_panic_is_returned_as_a_session_error() {
         ready.recv_timeout(Duration::from_secs(5)).unwrap();
     });
     assert_eq!(result.unwrap_err().kind(), io::ErrorKind::Other);
+}
+
+/// REQ-0767: truncation drops diagnostics and never the record of where the
+/// text of a file without any came from. An answer without room for it is an
+/// error.
+#[test]
+fn bounded_results_keep_the_text_sources_of_clean_files() {
+    let call = |id, limit: u64| {
+        request(
+            id,
+            "tools/call",
+            params(json!({"script":"sources","max_output_bytes":limit})),
+            MODERN,
+        )
+    };
+    let input = [call(1, 512), call(2, 256)];
+    let output = exchange(&Fixture::default(), frames(&input), 2);
+    let limited = &reply(&output, 1)["result"];
+    assert!(limited.to_string().len() <= 512, "{limited}");
+    assert_eq!(limited["truncated"], true, "{limited}");
+    let content = limited["content"].as_array().unwrap();
+    assert_eq!(content[0]["text"], "1");
+    assert_eq!(content.last().unwrap()["text"], SOURCES);
+    let refused = &reply(&output, 2)["result"];
+    assert!(refused.to_string().len() <= 256, "{refused}");
+    assert_eq!(refused["isError"], true, "{refused}");
+}
+
+/// The `disk` argument is off unless given, and is a boolean.
+#[test]
+fn the_disk_argument_defaults_to_false_and_is_a_boolean() {
+    let call = |id, arguments| request(id, "tools/call", params(arguments), MODERN);
+    let input = [
+        call(1, json!({"script":"disk"})),
+        call(2, json!({"script":"disk","disk":true})),
+        call(3, json!({"script":"disk","disk":"true"})),
+    ];
+    let output = exchange(&Fixture::default(), frames(&input), 3);
+    let text = |id| reply(&output, id)["result"]["content"][0]["text"].clone();
+    assert_eq!(text(1), "false");
+    assert_eq!(text(2), "true");
+    assert_eq!(reply(&output, 3)["result"]["isError"], true);
+    assert_eq!(text(3), "disk must be a boolean");
 }

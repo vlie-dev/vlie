@@ -770,7 +770,7 @@ fn run_command(
             }
         }
         Some(Commands::Daemon { .. }) => invocation::refuse(),
-        Some(Commands::Mcp { root }) => mcp::run(&root),
+        Some(Commands::Mcp { root }) => mcp::run(&root, handoff.daemon_process),
         Some(Commands::PanicProbe { caught }) => {
             let _ = std::thread::spawn(move || {
                 if caught {

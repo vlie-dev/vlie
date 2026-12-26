@@ -34,7 +34,7 @@ fn workspace() -> tempfile::TempDir {
 }
 
 fn open(root: &Path) -> ScriptWorkspace {
-    ScriptWorkspace::open(root, None, &AtomicBool::new(false), |warning| {
+    ScriptWorkspace::open(root, None, &[], &AtomicBool::new(false), |warning| {
         panic!("{warning}")
     })
     .expect("the workspace loads")
@@ -123,7 +123,7 @@ fn a_run_cancelled_during_its_diagnostics_leaves_the_workspace_usable() {
 #[test]
 fn a_cancelled_load_gives_no_workspace() {
     let root = workspace();
-    let opened = ScriptWorkspace::open(root.path(), None, &AtomicBool::new(true), |_| {});
+    let opened = ScriptWorkspace::open(root.path(), None, &[], &AtomicBool::new(true), |_| {});
     assert!(matches!(
         opened.map(|_| ()),
         Err(OpenError::Load(vlied::CheckError::Analysis(

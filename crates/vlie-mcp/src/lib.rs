@@ -92,6 +92,8 @@ pub struct EvalOptions {
     pub args: Map<String, Value>,
     /// Whether to skip bringing the project model up to date first.
     pub no_sync: bool,
+    /// Whether to read saved files where an editor holds an unsaved buffer.
+    pub disk: bool,
     /// Whether to verify the result.
     pub verify: bool,
     /// Maximum serialized tool-result bytes, including truncation metadata.
@@ -142,6 +144,7 @@ pub enum EvalItem {
 /// Evaluation output, including correctable script or host errors.
 pub struct EvalOutcome {
     items: Vec<EvalItem>,
+    text_sources: Option<String>,
     is_error: bool,
     log: String,
 }
@@ -151,6 +154,7 @@ impl EvalOutcome {
     pub fn success(items: Vec<EvalItem>) -> Self {
         Self {
             items,
+            text_sources: None,
             is_error: false,
             log: String::new(),
         }
@@ -160,9 +164,19 @@ impl EvalOutcome {
     pub fn error(message: impl Into<String>) -> Self {
         Self {
             items: vec![EvalItem::Text(message.into())],
+            text_sources: None,
             is_error: true,
             log: String::new(),
         }
+    }
+
+    /// Adds where the text the answer reflects came from, as the last block
+    /// of the result. The output bound never omits or cuts it: an answer
+    /// that can't hold it becomes an error (REQ-0767).
+    #[must_use]
+    pub fn with_text_sources(mut self, records: String) -> Self {
+        self.text_sources = Some(records);
+        self
     }
 
     /// Adds what the script printed, which goes to the client's log and

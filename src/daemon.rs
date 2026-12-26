@@ -98,6 +98,14 @@ pub enum Control {
         /// The absolute workspace root.
         root: OsString,
     },
+    /// Report unsaved buffers, path and text, for a worker belonging to this
+    /// daemon.
+    EditorBuffers {
+        /// The parent daemon process.
+        process: u32,
+        /// The absolute workspace root.
+        root: OsString,
+    },
     /// Drop the session for an absolute root.
     Evict(OsString),
     /// Drain the daemon.
@@ -166,6 +174,8 @@ pub enum ControlReply {
     List(Vec<SessionInfo>),
     /// Unsaved buffer paths.
     BufferPaths(Vec<OsString>),
+    /// Unsaved buffers, each a path and its text.
+    EditorBuffers(Vec<(OsString, String)>),
     /// Successful operation.
     Done,
     /// Whether the daemon listens at the address asked about.

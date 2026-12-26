@@ -17,7 +17,12 @@ use rustc_hash::FxHashMap;
 use vlie::daemon::{Call, Control, ControlReply, SessionInfo, SessionKind, Status};
 use vlie_common::scheduler::Lane;
 use vlie_lsp::HostLink;
+use vlie_lsp::session::FoldersRefused;
 use vlied::WorkspaceSession;
+
+/// The most bytes of unsaved buffers one reply carries: below the transport's
+/// frame limit of 8 MiB, with room for the lengths around each.
+const MAX_BUFFER_BYTES: usize = 7 * 1024 * 1024;
 
 /// The variables a session takes a path from as it stands, so a relative one
 /// means a place under the client's working directory. `PATH` holds several.
@@ -65,6 +70,24 @@ pub(super) fn needs_worker_for_sync(root: &Path) -> bool {
         model.freshness,
         Some(vlie_project::sync::Freshness::Stale { .. })
     ) || (matches!(model.model, Ok(None)) && vlie_project::detect_project(root).is_some())
+}
+
+/// The one writer that `editor` and the editors of `slots` have, or `None`
+/// when none of them has one yet. Fails when they have more than one.
+fn writer_of(
+    editor: &LspRoots,
+    slots: &[Arc<WorkspaceSlot>],
+) -> Result<Option<Arc<vlie_lsp::session::WorkspaceActor>>, ()> {
+    let mut writers = editor.attached_actor().into_iter().chain(
+        slots
+            .iter()
+            .filter_map(|slot| slot.editor()?.attached_actor()),
+    );
+    let first = writers.next();
+    match &first {
+        Some(one) if writers.any(|other| !Arc::ptr_eq(one, &other)) => Err(()),
+        _ => Ok(first),
+    }
 }
 
 /// What the daemon's process was started as.
@@ -201,15 +224,9 @@ impl DaemonHost {
         let workspaces = self.workspaces.clone();
         let lsp = self.lsp.clone();
         vlie_lsp::session::SessionEndpoint::new(move |editor, added, removed| {
-            for root in removed {
-                let slot = workspaces.lock().get(&CanonicalRoot(root.clone())).cloned();
-                if let Some(slot) = slot {
-                    slot.editors
-                        .lock()
-                        .retain(|endpoint| !endpoint.ptr_eq(&Arc::downgrade(editor)));
-                }
-            }
             let (slots, actor) = {
+                // Held until every slot lists the editor and the editor has
+                // its writer, so no other attachment sees half of one.
                 let mut workspaces = workspaces.lock();
                 let slots: Vec<_> = added
                     .iter()
@@ -220,26 +237,32 @@ impl DaemonHost {
                             .clone()
                     })
                     .collect();
-                let actor = editor
-                    .attached_actor()
-                    .or_else(|| slots.iter().find_map(|slot| slot.actor.lock().upgrade()))
-                    .or_else(|| {
-                        vlie_lsp::session::WorkspaceActor::hosted(Self::track_link(&lsp))
-                            .inspect_err(|error| {
-                                tracing::warn!(%error, "could not start workspace writer");
-                            })
-                            .ok()
-                    });
+                let actor = writer_of(editor, &slots).map_err(|()| FoldersRefused {
+                    folders: added.to_vec(),
+                })?;
+                for root in removed {
+                    if let Some(slot) = workspaces.get(&CanonicalRoot(root.clone())) {
+                        slot.editors
+                            .lock()
+                            .retain(|endpoint| !endpoint.ptr_eq(&Arc::downgrade(editor)));
+                    }
+                }
+                let actor = actor.or_else(|| {
+                    vlie_lsp::session::WorkspaceActor::hosted(Self::track_link(&lsp))
+                        .inspect_err(|error| {
+                            tracing::warn!(%error, "could not start workspace writer");
+                        })
+                        .ok()
+                });
                 if let Some(actor) = &actor {
+                    editor.set_actor(actor.clone());
                     for slot in &slots {
-                        *slot.actor.lock() = Arc::downgrade(actor);
                         slot.editors.lock().push(Arc::downgrade(editor));
                     }
                 }
                 (slots, actor)
             };
-            if let Some(actor) = actor {
-                editor.set_actor(actor);
+            if actor.is_some() {
                 for slot in slots {
                     // Attachment must never wait on a command that is itself
                     // waiting for an editor turn.
@@ -249,6 +272,7 @@ impl DaemonHost {
                     }
                 }
             }
+            Ok(())
         })
     }
 
@@ -338,6 +362,33 @@ impl DaemonHost {
                             .collect()
                     });
                 ControlReply::BufferPaths(paths)
+            }),
+            Control::EditorBuffers { process, root } => tokio::task::block_in_place(|| {
+                if process != std::process::id() {
+                    return ControlReply::Error("worker belongs to another daemon".into());
+                }
+                let Ok(root) = CanonicalRoot::new(Path::new(&root)) else {
+                    return ControlReply::EditorBuffers(Vec::new());
+                };
+                let slot = self.workspaces.lock().get(&root).cloned();
+                let buffers: Vec<_> = slot
+                    .and_then(|slot| slot.editor())
+                    .map_or_else(Vec::new, |editor| editor.unsaved_buffers())
+                    .into_iter()
+                    .filter(|(path, _)| path.starts_with(root.path()))
+                    .map(|(path, text)| (path.into_os_string(), text.to_string()))
+                    .collect();
+                // One frame holds the reply.
+                let bytes: usize = buffers
+                    .iter()
+                    .map(|(path, text)| path.len() + text.len())
+                    .sum();
+                if bytes > MAX_BUFFER_BYTES {
+                    return ControlReply::Error(format!(
+                        "the unsaved buffers are over {MAX_BUFFER_BYTES} bytes"
+                    ));
+                }
+                ControlReply::EditorBuffers(buffers)
             }),
             Control::Evict(path) => {
                 let path = PathBuf::from(path);
@@ -468,8 +519,8 @@ pub(super) struct WorkspaceSlot {
     // never held while waiting for a session lock or writer turn.
     session: Mutex<WorkspaceSession>,
     metrics: Mutex<SessionMetrics>,
+    /// The editors that serve this root, all with one writer.
     editors: Mutex<Vec<Weak<vlie_lsp::session::SessionEndpoint>>>,
-    actor: Mutex<Weak<vlie_lsp::session::WorkspaceActor>>,
     /// Wait for the previous call on this root before taking a lane permit.
     pub(super) admission: Arc<tokio::sync::Mutex<()>>,
 }
@@ -509,7 +560,6 @@ impl Default for WorkspaceSlot {
             session: Mutex::new(WorkspaceSession::retained()),
             metrics: Mutex::default(),
             editors: Mutex::default(),
-            actor: Mutex::default(),
             admission: Arc::default(),
         }
     }

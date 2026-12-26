@@ -31,9 +31,9 @@ use crate::guard::Update;
 use crate::router::Router;
 use crate::server::ServerState;
 
-pub(crate) use self::flush::flush;
 pub use self::flush::flush_memos;
-use self::flush::set_capacities;
+use self::flush::{budget, set_capacities};
+pub(crate) use self::flush::{flush, size_memos};
 use self::mapped_pages::{FailedRelease, release_open_store_pages};
 
 /// How many `didChange` notifications pass between two sweeps.
@@ -189,15 +189,6 @@ fn is_activity(method: &str) -> bool {
         || method == "workspace/didChangeWatchedFiles")
 }
 
-/// The capacities for a server whose `.vlie.toml` asks for `memo_scale`:
-/// the request threads share one pool, sized as `vlie check` sizes it.
-fn budget(memo_scale: Option<usize>) -> MemoBudget {
-    MemoBudget::Restore {
-        threads: std::thread::available_parallelism().map_or(1, usize::from),
-        scale: memo_scale.unwrap_or(vlie_common::config_defaults::MEMO_SCALE),
-    }
-}
-
 /// The router's hook: the client sent a request or a notification.
 fn activity(state: &mut ServerState, method: &str) {
     if is_activity(method) {
@@ -210,28 +201,6 @@ fn activity(state: &mut ServerState, method: &str) {
 /// A finite workspace call uses memo capacity and restarts the quiet clock.
 pub(crate) fn command_activity(state: &mut ServerState) {
     activity(state, "vlie/command");
-}
-
-/// Size every LRU-bounded query for the configuration in force, at index
-/// install and after a `.vlie.toml` change.
-pub(crate) fn size_memos(state: &mut ServerState) {
-    let analysis = state.project_config().map(|config| config.analysis.clone());
-    let analysis = analysis.as_ref();
-    state.workspace.idle.budget = budget(analysis.and_then(|a| a.memo_scale));
-    let limit = analysis
-        .and_then(|a| a.memory_limit)
-        .unwrap_or(MEMORY_LIMIT_MIB);
-    if limit != state.workspace.idle.memory_limit {
-        state.workspace.idle.memory_limit = limit;
-        state.workspace.idle.failed_page_release = None;
-        state.workspace.idle.pressure_floor = None;
-    }
-    state.workspace.idle.diet_trees = analysis.and_then(|a| a.diet_trees);
-    set_capacities(
-        &mut state.workspace.db,
-        state.workspace.idle.budget,
-        state.workspace.idle.diet_trees,
-    );
 }
 
 /// A `didChange` landed: every 64th sweeps, on the `&mut` the edit holds,

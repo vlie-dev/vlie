@@ -75,7 +75,7 @@ and you can start by hand:
 | `grammars.yml`       | The grammars and editing rules                     |
 | `lsp-budgets.yml`    | Language server latency and editing memory         |
 | `oracle.yml`         | Agreement with the compilers' own diagnostic tests |
-| `platforms.yml`      | Local IPC and the daemon on each operating system  |
+| `platforms.yml`      | Local IPC, the daemon, and end-to-end scenarios    |
 
 Add a check that needs a schedule to `nightly.yml`, as a workflow with
 `workflow_call` and `workflow_dispatch` and no schedule of its own.

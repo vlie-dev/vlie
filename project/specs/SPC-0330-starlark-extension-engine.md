@@ -100,7 +100,9 @@ states:
 Java processor plugins (API `2.0.0`), the bundled Lombok extension,
 manifest validation, and live configuration watching operate across
 `vlie check` and `vlie lsp`. Read-only scripts (script API `0.1.0`) run
-from `vlie run`, `vlie eval`, and MCP's `vlie_eval`.
+from `vlie run`, `vlie eval`, and MCP's `vlie_eval`. A `vlie_eval` run
+reads the unsaved buffers of an attached editor in place of the saved
+files (`SPC-0750`), while `run` and `eval` read the saved files.
 
 ## Scope
 

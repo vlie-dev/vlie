@@ -12,7 +12,7 @@ use vlie_store::Table;
 
 use super::mcp::mcp;
 use super::{Home, assert_checked, check, eventually, is_running, project};
-use crate::lsp_process::{Server, file_uri};
+use vlie_testsuite::{LspClient, file_uri};
 
 fn build_id(client: &Path) -> String {
     let engine = client.with_file_name(format!("vlied{}", std::env::consts::EXE_SUFFIX));
@@ -34,7 +34,7 @@ fn pid(mut command: Command) -> u32 {
         .unwrap()
 }
 
-fn indexed(server: &Server) {
+fn indexed(server: &LspClient) {
     server.receive_until(|message| {
         message["method"] == "$/logTrace"
             && message["params"]["message"]
@@ -43,14 +43,14 @@ fn indexed(server: &Server) {
     });
 }
 
-fn collected(server: &Server) {
+fn collected(server: &LspClient) {
     server.receive_until(|message| {
         message["method"] == "$/logTrace"
             && message["params"]["message"] == "usage collection finished"
     });
 }
 
-fn assert_editor_answers(server: &mut Server) {
+fn assert_editor_answers(server: &mut LspClient) {
     server.send(&json!({"jsonrpc":"2.0","id":7,"method":"vlie/metrics"}));
     let answer = server.receive_until(|message| message["id"] == 7);
     assert_eq!(answer["result"]["availability"], "FullSemantic", "{answer}");
@@ -67,7 +67,7 @@ fn assert_editor_answers(server: &mut Server) {
     );
 }
 
-fn detach(server: &mut Server) {
+fn detach(server: &mut LspClient) {
     server.send(&json!({"jsonrpc":"2.0","id":8,"method":"shutdown"}));
     server.receive_until(|message| message["id"] == 8);
     server.send(&json!({"jsonrpc":"2.0","method":"exit"}));
@@ -209,7 +209,7 @@ fn daemon_upgrade_coexistence() {
         .open(lock_dir.join(format!("{key}.lock")))
         .unwrap();
 
-    let mut editor = Server::start(&old_command);
+    let mut editor = LspClient::start(old_command());
     editor.initialize(&root, &Value::Null);
     indexed(&editor);
     collected(&editor);
@@ -252,7 +252,7 @@ fn daemon_upgrade_coexistence() {
         new_log().matches("runs a command call").count(),
         before_mcp + 1
     );
-    let mut agent_editor = Server::start(&new_command);
+    let mut agent_editor = LspClient::start(new_command());
     agent_editor.initialize(&root, &Value::Null);
     indexed(&agent_editor);
     for server in [&mut editor, &mut agent_editor] {

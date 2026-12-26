@@ -4,14 +4,12 @@
 //! A script's answers beside those of the editor and the command line, and
 //! its cancellation, on the real MCP server.
 
-use std::io::{BufRead as _, BufReader, Write as _};
-use std::path::Path;
-use std::process::{Child, ChildStdin, ChildStdout, Stdio};
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
-use crate::lsp_process::{Server, file_uri};
+use vlie_testsuite::{LspClient, McpClient, file_uri};
+
 use crate::script_cli::{eval, run, stderr, vlie, write};
 
 const JAVA: &str = "package p;
@@ -35,56 +33,6 @@ fn shapes() -> tempfile::TempDir {
     write(root.path(), "src/p/Shape.java", JAVA);
     write(root.path(), "src/q/use.kt", KOTLIN);
     root
-}
-
-/// A `vlie mcp` that is asked one thing at a time.
-struct Mcp {
-    child: Child,
-    stdin: ChildStdin,
-    stdout: BufReader<ChildStdout>,
-}
-
-impl Mcp {
-    fn start(config: &Path, root: &Path) -> Mcp {
-        let mut child = vlie(config)
-            .args(["mcp", "--root"])
-            .arg(root)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::null())
-            .spawn()
-            .unwrap();
-        let stdin = child.stdin.take().unwrap();
-        let stdout = BufReader::new(child.stdout.take().unwrap());
-        Mcp {
-            child,
-            stdin,
-            stdout,
-        }
-    }
-
-    fn send(&mut self, id: Option<u64>, (method, mut params): (&str, Value)) {
-        params["_meta"] = json!({
-            "io.modelcontextprotocol/protocolVersion":"2026-07-28",
-            "io.modelcontextprotocol/clientCapabilities":{},
-        });
-        let mut message = json!({"jsonrpc":"2.0","method":method,"params":params});
-        if let Some(id) = id {
-            message["id"] = json!(id);
-        }
-        writeln!(self.stdin, "{message}").unwrap();
-    }
-
-    fn receive(&mut self) -> Value {
-        let mut line = String::new();
-        self.stdout.read_line(&mut line).unwrap();
-        serde_json::from_str(&line).unwrap()
-    }
-
-    fn finish(mut self) {
-        drop(self.stdin);
-        assert!(self.child.wait().unwrap().success());
-    }
 }
 
 /// REQ-0746: the diagnostics a result holds come as the objects `vlie check
@@ -113,8 +61,9 @@ fn mcp_returns_the_diagnostics_of_a_result_as_the_command_line_prints_them() {
     let lines: Vec<&str> = printed.lines().take(objects.len()).collect();
 
     let code = "{'found': workspace.diagnostics().items}";
-    let mut mcp = Mcp::start(config.path(), root.path());
-    mcp.send(Some(1), eval(json!({"script":code})));
+    let mut mcp = McpClient::start(vlie(config.path()), root.path());
+    let (method, params) = eval(json!({"script":code}));
+    mcp.send(Some(1), method, params);
     let reply = mcp.receive();
     mcp.finish();
     let result = &reply["result"];
@@ -149,9 +98,10 @@ fn a_cancelled_call_ends_and_the_server_answers_the_next() {
         ".vlie.toml",
         "[starlark]\nscript_ticks = 1000000000\nscript_deadline_seconds = 600\n",
     );
-    let mut mcp = Mcp::start(config.path(), root.path());
+    let mut mcp = McpClient::start(vlie(config.path()), root.path());
     let started = Instant::now();
-    mcp.send(Some(1), eval(json!({"script":"workspace.files().total"})));
+    let (method, params) = eval(json!({"script":"workspace.files().total"}));
+    mcp.send(Some(1), method, params);
     assert_eq!(mcp.receive()["result"]["content"][0]["text"], "2\n");
     let one_call = started.elapsed();
 
@@ -161,11 +111,13 @@ fn a_cancelled_call_ends_and_the_server_answers_the_next() {
         workspace.find('p.Shape#area').items[0].refs()
 run()";
     for (id, delay) in [(2, Duration::ZERO), (4, one_call * 2)] {
-        mcp.send(Some(id), eval(json!({"script":endless})));
+        let (method, params) = eval(json!({"script":endless}));
+        mcp.send(Some(id), method, params);
         std::thread::sleep(delay);
         let cancelled = Instant::now();
-        mcp.send(None, ("notifications/cancelled", json!({"requestId":id})));
-        mcp.send(Some(id + 1), eval(json!({"script":"40 + 2"})));
+        mcp.send(None, "notifications/cancelled", json!({"requestId":id}));
+        let (method, params) = eval(json!({"script":"40 + 2"}));
+        mcp.send(Some(id + 1), method, params);
         let reply = mcp.receive();
         assert_eq!(reply["id"], id + 1, "{reply}");
         assert_eq!(reply["result"]["content"][0]["text"], "42\n");
@@ -185,7 +137,7 @@ fn a_script_and_the_language_server_give_the_same_references() {
     let root = root.path().canonicalize().unwrap();
     let uri = file_uri(&root.join("src/p/Shape.java"));
 
-    let mut server = Server::start(&crate::vlie_command);
+    let mut server = LspClient::start(crate::vlie_command());
     server.initialize(&root, &json!(std::process::id()));
     server.send(
         &json!({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{

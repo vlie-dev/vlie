@@ -2,61 +2,23 @@
 //! its own engine process and in the daemon (`SPC-0755`).
 
 use std::io::{BufRead, BufReader, Read, Write};
-use std::process::{Child, ChildStdin, Command, Stdio};
-use std::sync::mpsc::{Receiver, channel};
+use std::process::{Child, Command, Stdio};
+use std::sync::mpsc::channel;
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
+
+use vlie_testsuite::{
+    LspClient, SESSION_BOUND, file_uri, read_message, read_message_body, wait_within,
+};
 
 use crate::daemon::{Home, LOG_FILTER};
 
 mod recovery;
 mod scheduling;
 
-/// The `file:` URI of absolute `path`, with every byte a URI path can't
-/// carry percent-escaped. A Unix path is escaped byte for byte; on Windows the
-/// separator becomes `/`.
-pub(crate) fn file_uri(path: &std::path::Path) -> String {
-    #[cfg(unix)]
-    let bytes = std::os::unix::ffi::OsStrExt::as_bytes(path.as_os_str()).to_vec();
-    #[cfg(windows)]
-    let bytes = path
-        .to_str()
-        .expect("a test path is Unicode")
-        .replace('\\', "/")
-        .into_bytes();
-    let mut uri = String::from("file://");
-    if !bytes.starts_with(b"/") {
-        uri.push('/');
-    }
-    for byte in bytes {
-        match byte {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'/' | b'-' | b'_' | b'.' | b'~' | b':' => {
-                uri.push(char::from(byte));
-            }
-            other => {
-                let _ = std::fmt::Write::write_fmt(&mut uri, format_args!("%{other:02X}"));
-            }
-        }
-    }
-    uri
-}
-
-#[cfg(unix)]
-#[test]
-fn a_file_uri_escapes_the_bytes_of_the_path() {
-    use std::os::unix::ffi::OsStrExt as _;
-
-    let path = std::path::Path::new(std::ffi::OsStr::from_bytes(b"/a b/c\\d\xff%"));
-    assert_eq!(file_uri(path), "file:///a%20b/c%5Cd%FF%25");
-}
-
 /// How long the server has to exit once its client is gone (REQ-9959).
 const EXIT_BOUND: Duration = Duration::from_secs(5);
-
-/// How long a short session may take from start to exit on a loaded
-/// machine, the start and its `initialize` included.
-const SESSION_BOUND: Duration = Duration::from_secs(60);
 
 /// Runs `test` with a `vlie` that serves without a daemon, and with one that
 /// serves in a daemon.
@@ -65,173 +27,6 @@ fn with_and_without_daemon(test: impl Fn(&dyn Fn() -> Command)) {
     let home = Home::new();
     test(&|| home.vlie());
     assert!(home.answered() > 0, "{}", home.log());
-}
-
-/// A started `vlie lsp`, with the messages it writes read on a thread.
-pub(crate) struct Server {
-    child: Child,
-    stdin: Option<ChildStdin>,
-    messages: Receiver<Value>,
-}
-
-impl Server {
-    pub(crate) fn start(vlie: &dyn Fn() -> Command) -> Server {
-        Self::start_with_stderr(vlie, Stdio::null())
-    }
-
-    fn start_with_stderr(vlie: &dyn Fn() -> Command, stderr: Stdio) -> Server {
-        let mut child = vlie()
-            .arg("lsp")
-            .stdin(Stdio::piped())
-            .stdout(Stdio::piped())
-            .stderr(stderr)
-            .spawn()
-            .expect("vlie lsp starts");
-        let stdin = child.stdin.take();
-        let stdout = child.stdout.take().unwrap();
-        let (sender, messages) = channel();
-        std::thread::spawn(move || {
-            let mut reader = BufReader::new(stdout);
-            while let Ok(Some(message)) = read_message(&mut reader) {
-                if sender.send(message).is_err() {
-                    break;
-                }
-            }
-        });
-        Server {
-            child,
-            stdin,
-            messages,
-        }
-    }
-
-    pub(crate) fn send(&mut self, message: &Value) {
-        let body = message.to_string();
-        let stdin = self.stdin.as_mut().unwrap();
-        write!(stdin, "Content-Length: {}\r\n\r\n{body}", body.len()).unwrap();
-        stdin.flush().unwrap();
-    }
-
-    /// Initialize a session on a one-file workspace, with `process_id` as
-    /// the client's process, and start its indexing.
-    pub(crate) fn initialize(&mut self, workspace: &std::path::Path, process_id: &Value) {
-        self.initialize_with_capabilities(workspace, process_id, &json!({}));
-    }
-
-    fn initialize_with_capabilities(
-        &mut self,
-        workspace: &std::path::Path,
-        process_id: &Value,
-        capabilities: &Value,
-    ) {
-        let root = file_uri(workspace);
-        self.send(&json!({
-            "jsonrpc": "2.0", "id": 1, "method": "initialize",
-            "params": {"processId": process_id, "rootUri": root, "capabilities": capabilities, "trace": "messages"}
-        }));
-        let deadline = Instant::now() + Duration::from_secs(60);
-        loop {
-            let message = self
-                .messages
-                .recv_timeout(deadline.saturating_duration_since(Instant::now()))
-                .expect("the server answers initialize");
-            if message["id"] == 1 {
-                assert!(message["result"]["capabilities"].is_object(), "{message}");
-                break;
-            }
-        }
-        self.send(&json!({"jsonrpc": "2.0", "method": "initialized", "params": {}}));
-    }
-
-    pub(crate) fn receive_until(&self, mut matches: impl FnMut(&Value) -> bool) -> Value {
-        let deadline = Instant::now() + SESSION_BOUND;
-        loop {
-            let message = self
-                .messages
-                .recv_timeout(deadline.saturating_duration_since(Instant::now()))
-                .unwrap();
-            if matches(&message) {
-                return message;
-            }
-        }
-    }
-
-    /// The exit code, once the process exits within [`EXIT_BOUND`].
-    pub(crate) fn exit_code(&mut self) -> i32 {
-        wait_within(
-            &mut self.child,
-            EXIT_BOUND,
-            "the server still runs after its client went away,",
-        )
-        .code()
-        .expect("the server exits, not killed")
-    }
-}
-
-/// The next framed message `reader` holds, or `None` where its input ends
-/// between frames. A frame is `Content-Length:` and `Content-Type:` header
-/// lines, a blank line and the JSON body the length counts; any other byte
-/// is an error, so reading to the end accounts for every byte of the input.
-fn read_message(reader: &mut impl BufRead) -> Result<Option<Value>, String> {
-    read_message_body(reader)?
-        .map(|body| {
-            serde_json::from_slice(&body).map_err(|e| format!("a body that isn't JSON: {e}"))
-        })
-        .transpose()
-}
-
-fn read_message_body(reader: &mut impl BufRead) -> Result<Option<Vec<u8>>, String> {
-    let mut length = None;
-    let mut first = true;
-    loop {
-        let mut line = String::new();
-        let read = reader
-            .read_line(&mut line)
-            .map_err(|e| format!("unreadable header: {e}"))?;
-        if read == 0 {
-            if first {
-                return Ok(None);
-            }
-            return Err("the input ends inside a frame's headers".to_owned());
-        }
-        first = false;
-        if line == "\r\n" {
-            break;
-        }
-        let header = line
-            .strip_suffix("\r\n")
-            .ok_or_else(|| format!("a header line without CRLF: {line:?}"))?;
-        if let Some(value) = header.strip_prefix("Content-Length: ") {
-            let value = value
-                .parse::<usize>()
-                .map_err(|e| format!("a bad length {value:?}: {e}"))?;
-            length = Some(value);
-        } else if !header.starts_with("Content-Type: ") {
-            return Err(format!("not a frame header: {line:?}"));
-        }
-    }
-    let length = length.ok_or("a frame without Content-Length")?;
-    let mut body = vec![0; length];
-    reader
-        .read_exact(&mut body)
-        .map_err(|e| format!("a body shorter than its length {length}: {e}"))?;
-    Ok(Some(body))
-}
-
-/// Wait up to `bound` for `child` to exit, killing it and failing with
-/// `still` when it runs past the bound.
-fn wait_within(child: &mut Child, bound: Duration, still: &str) -> std::process::ExitStatus {
-    let deadline = Instant::now() + bound;
-    loop {
-        if let Some(status) = child.try_wait().unwrap() {
-            return status;
-        }
-        if Instant::now() > deadline {
-            let _ = child.kill();
-            panic!("{still} {bound:?} on");
-        }
-        std::thread::sleep(Duration::from_millis(50));
-    }
 }
 
 fn workspace() -> tempfile::TempDir {
@@ -247,7 +42,7 @@ fn editor_protocol_matches_version_in_daemon_and_oneshot() {
         let output = vlie().args(["version", "--json"]).output().unwrap();
         assert!(output.status.success());
         let version: Value = serde_json::from_slice(&output.stdout).unwrap();
-        let mut server = Server::start(vlie);
+        let mut server = LspClient::start(vlie());
         let root = workspace();
         server.send(&json!({
             "jsonrpc": "2.0", "id": 1, "method": "initialize",
@@ -294,8 +89,8 @@ fn lsp_logs_bootstrap_stages() {
         let requested =
             std::path::PathBuf::from(workspace.path().to_str().unwrap().replace('\\', "/"));
         let log = tempfile::NamedTempFile::new().unwrap();
-        let mut server = Server::start_with_stderr(
-            &|| {
+        let mut server = LspClient::start_with_stderr(
+            {
                 let mut command = vlie();
                 command.env("VLIE_LOG", "debug");
                 command
@@ -480,9 +275,9 @@ fn a_routine_warning_is_sent_typed_and_kept_off_stderr() {
 fn the_server_exits_when_its_input_closes() {
     with_and_without_daemon(|vlie| {
         let workspace = workspace();
-        let mut server = Server::start(vlie);
+        let mut server = LspClient::start(vlie());
         server.initialize(workspace.path(), &Value::Null);
-        drop(server.stdin.take());
+        server.close_input();
         assert_eq!(server.exit_code(), 1);
     });
 }
@@ -499,7 +294,7 @@ fn the_server_exits_when_its_client_process_dies() {
             .arg("60")
             .spawn()
             .expect("a stand-in client process starts");
-        let mut server = Server::start(vlie);
+        let mut server = LspClient::start(vlie());
         server.initialize(workspace.path(), &json!(client.id()));
         client.kill().unwrap();
         client.wait().unwrap();
@@ -513,7 +308,7 @@ fn the_server_exits_when_its_client_process_dies() {
 fn a_full_token_answer_has_its_computation_time_traced() {
     for format in ["human", "json"] {
         let workspace = workspace();
-        let mut server = Server::start(&|| {
+        let mut server = LspClient::start({
             let mut vlie = crate::vlie_command();
             vlie.args(["--log-format", format])
                 .env("VLIE_LOG", "warn,vlie_lsp::semantic=debug");
@@ -532,25 +327,24 @@ fn a_full_token_answer_has_its_computation_time_traced() {
         }));
         // The line and the answer travel separately, so either may come first.
         let (mut id, mut traced) = (None, Vec::<String>::new());
-        let deadline = Instant::now() + SESSION_BOUND;
-        let took = loop {
-            let message = server
-                .messages
-                .recv_timeout(deadline.saturating_duration_since(Instant::now()))
-                .unwrap_or_else(|e| panic!("{e}: id {id:?}, traced {traced:?}"));
+        let mut took = None;
+        server.receive_until(|message| {
             if message["method"] == "$/logTrace" {
                 traced.extend(message["params"]["message"].as_str().map(str::to_owned));
             } else if message["id"] == 2 {
                 id = message["result"]["resultId"].as_str().map(str::to_owned);
                 assert!(id.is_some(), "{message}");
             }
-            if let Some(id) = &id {
+            took = id.as_ref().and_then(|id| {
                 let line = format!("DEBUG semantic tokens {id} computed in ");
-                if let Some(took) = traced.iter().find_map(|m| m.strip_prefix(&line)) {
-                    break took.to_owned();
-                }
-            }
-        };
+                traced
+                    .iter()
+                    .find_map(|m| m.strip_prefix(&line))
+                    .map(str::to_owned)
+            });
+            took.is_some()
+        });
+        let took = took.expect("the traced time");
         let micros = took.strip_suffix(" us").expect("microseconds");
         assert!(micros.parse::<u64>().is_ok(), "{took}");
     }
@@ -573,7 +367,7 @@ fn checking_during_an_editor_session_preserves_both_results() {
                 .unwrap()
         };
         let session = |concurrent: bool| {
-            let mut server = Server::start(vlie);
+            let mut server = LspClient::start(vlie());
             server.initialize(&root, &Value::Null);
             server.receive_until(|message| {
                 message["method"] == "$/logTrace"
@@ -623,7 +417,7 @@ fn two_sessions_of_one_daemon_are_apart() {
     std::fs::write(one.path().join("One.java"), "class One {}\n").unwrap();
     std::fs::write(other.path().join("Other.java"), "class Other {}\n").unwrap();
     let start = |workspace: &std::path::Path| {
-        let mut server = Server::start(&|| home.vlie());
+        let mut server = LspClient::start(home.vlie());
         server.initialize(workspace, &Value::Null);
         server.receive_until(|message| {
             message["method"] == "$/logTrace"
@@ -631,7 +425,7 @@ fn two_sessions_of_one_daemon_are_apart() {
         });
         server
     };
-    let names = |server: &mut Server, id: u32| {
+    let names = |server: &mut LspClient, id: u32| {
         server.send(&json!({
             "jsonrpc": "2.0", "id": id, "method": "workspace/symbol", "params": {"query": "O"}
         }));
@@ -647,7 +441,7 @@ fn two_sessions_of_one_daemon_are_apart() {
     assert_eq!(names(&mut second, 2), ["Other"]);
     let workers = crate::daemon::process::children(home.only_daemon());
     assert!(workers.is_empty(), "the daemon itself serves both");
-    drop(first.stdin.take());
+    first.close_input();
     assert_eq!(first.exit_code(), 1);
     assert_eq!(names(&mut second, 3), ["Other"]);
 }
@@ -730,7 +524,7 @@ fn an_invalid_log_filter_is_reported_to_every_client_that_sets_it() {
     invalid(&home, true);
 
     let home = Home::new();
-    let mut plain = Server::start(&|| home.vlie());
+    let mut plain = LspClient::start(home.vlie());
     plain.initialize(workspace().path(), &Value::Null);
     invalid(&home, false);
 }
@@ -788,14 +582,14 @@ fn a_warning_of_a_worker_thread_reaches_its_own_editor_only() {
         assert!(granted.status.success(), "{granted:?}");
     }
     let mut servers = roots.each_ref().map(|root| {
-        let mut server = Server::start(&|| home.vlie());
+        let mut server = LspClient::start(home.vlie());
         server.initialize(root, &Value::Null);
         server
     });
     assert_eq!(sessions(&home), (2, 0), "{}", home.log());
     for (server, root) in servers.iter_mut().zip(&roots) {
         let mut warnings = Vec::new();
-        let mut read_to = |server: &Server, end: &dyn Fn(&Value) -> bool| {
+        let mut read_to = |server: &LspClient, end: &dyn Fn(&Value) -> bool| {
             server.receive_until(|message| {
                 if message["method"] == "window/logMessage" {
                     let text = message["params"]["message"].as_str().unwrap();
@@ -849,14 +643,14 @@ fn an_incomplete_model_warning_reaches_the_editor_once() {
         });
         std::fs::create_dir(root.join(".vlie")).unwrap();
         std::fs::write(root.join(".vlie/project.json"), model.to_string()).unwrap();
-        let mut server = Server::start(&|| {
+        let mut server = LspClient::start({
             let mut command = vlie();
             command.env("VLIE_LOG", LOG_FILTER);
             command
         });
         server.initialize(root, &Value::Null);
         let mut warnings = Vec::new();
-        let mut read_to = |server: &Server, end: &dyn Fn(&Value) -> bool| {
+        let mut read_to = |server: &LspClient, end: &dyn Fn(&Value) -> bool| {
             server.receive_until(|message| {
                 if message["method"] == "window/logMessage"
                     && message["params"]["message"]
@@ -912,7 +706,7 @@ fn daemon_check_reads_editor_overlay_and_explicit_disk() {
     let home = Home::new();
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().canonicalize().unwrap();
-    let mut server = Server::start(&|| home.vlie());
+    let mut server = LspClient::start(home.vlie());
     for (name, saved) in [("A.java", "class A {}"), ("B.kt", "class B")] {
         std::fs::write(root.join(name), saved).unwrap();
     }
@@ -986,24 +780,9 @@ fn editor_and_two_checks_use_one_workspace_slot() {
     let root = dir.path().canonicalize().unwrap();
     // Hold the real process-wide permit so the first collection remains in
     // flight while another editor attaches and both CLI requests start.
-    let command = home.vlie();
-    let cache = command
-        .get_envs()
-        .find_map(|(name, value)| (name == "XDG_CACHE_HOME").then_some(value).flatten())
-        .unwrap();
-    let lock_dir = std::path::Path::new(cache).join("vlie/usage-collection");
-    std::fs::create_dir_all(&lock_dir).unwrap();
-    let key = vlie_common::ContentHash::of_bytes(root.as_os_str().as_encoded_bytes());
-    let permit = std::fs::File::options()
-        .create(true)
-        .truncate(false)
-        .read(true)
-        .write(true)
-        .open(lock_dir.join(format!("{key}.lock")))
-        .unwrap();
-    permit.lock().unwrap();
+    let permit = home.runtime().hold_usage_collection(&root);
 
-    let mut server = Server::start(&|| home.vlie());
+    let mut server = LspClient::start(home.vlie());
     server.initialize(&root, &Value::Null);
     server.receive_until(|message| {
         message["method"] == "$/logTrace"
@@ -1011,7 +790,7 @@ fn editor_and_two_checks_use_one_workspace_slot() {
                 .as_str()
                 .is_some_and(|text| text.starts_with("indexed "))
     });
-    let mut second = Server::start(&|| home.vlie());
+    let mut second = LspClient::start(home.vlie());
     second.initialize(&root, &Value::Null);
     let baseline_started = Instant::now();
     second.send(&json!({"jsonrpc":"2.0","id":6,"method":"vlie/metrics"}));
@@ -1121,13 +900,13 @@ fn two_editors_share_overlay_inputs_and_disk_provenance() {
     let b = root.join("B.kt");
     std::fs::write(&a, "class A {}").unwrap();
     std::fs::write(&b, "class B").unwrap();
-    let mut first = Server::start(&|| home.vlie());
+    let mut first = LspClient::start(home.vlie());
     first.initialize(&root, &Value::Null);
     first.receive_until(|message| {
         message["method"] == "$/logTrace"
             && message["params"]["message"] == "usage collection finished"
     });
-    let mut second = Server::start(&|| home.vlie());
+    let mut second = LspClient::start(home.vlie());
     second.initialize(&root.join("."), &Value::Null);
     for (editor, path, language, buffer) in [
         (&mut first, &a, "java", "class A {"),
@@ -1264,4 +1043,142 @@ fn two_editors_share_overlay_inputs_and_disk_provenance() {
     second.receive_until(|message| message["id"] == 9);
     second.send(&json!({"jsonrpc":"2.0","method":"exit"}));
     assert_eq!(second.exit_code(), 0);
+}
+
+/// Initializes `server` on `folders` and returns the answer.
+fn initialize_folders(server: &mut LspClient, folders: &[&std::path::Path]) -> Value {
+    let folders: Vec<Value> = folders
+        .iter()
+        .map(|folder| json!({"uri": file_uri(folder), "name": "folder"}))
+        .collect();
+    server.send(&json!({"jsonrpc":"2.0","id":1,"method":"initialize",
+        "params":{"processId":null,"capabilities":{},"workspaceFolders":folders}}));
+    let answer = server.receive_until(|message| message["id"] == 1);
+    if answer["error"].is_null() {
+        server.send(&json!({"jsonrpc":"2.0","method":"initialized","params":{}}));
+    }
+    answer
+}
+
+/// REQ-0773: a folder has one writer. Folders that two writers serve can't be
+/// brought together, at `initialize` or later.
+#[test]
+fn folders_of_two_writers_are_not_joined() {
+    let home = Home::new();
+    let (first_dir, second_dir) = (workspace(), workspace());
+    let (a, b) = (
+        first_dir.path().canonicalize().unwrap(),
+        second_dir.path().canonicalize().unwrap(),
+    );
+    let mut first = LspClient::start(home.vlie());
+    assert!(initialize_folders(&mut first, &[&a])["error"].is_null());
+    let mut second = LspClient::start(home.vlie());
+    assert!(initialize_folders(&mut second, &[&b])["error"].is_null());
+
+    let mut both = LspClient::start(home.vlie());
+    let refused = initialize_folders(&mut both, &[&a, &b]);
+    assert!(
+        refused["error"]["message"]
+            .as_str()
+            .is_some_and(|message| message.contains("separate sessions")),
+        "{refused}"
+    );
+
+    second.send(
+        &json!({"jsonrpc":"2.0","method":"workspace/didChangeWorkspaceFolders",
+        "params":{"event":{"added":[{"uri":file_uri(&a),"name":"a"}],"removed":[]}}}),
+    );
+    second.receive_until(|message| {
+        message["method"] == "window/showMessage"
+            && message["params"]["message"]
+                .as_str()
+                .is_some_and(|text| text.contains("separate sessions"))
+    });
+
+    // One writer's folders can still be joined with a folder that has none.
+    let third_dir = workspace();
+    let mut joined = LspClient::start(home.vlie());
+    let c = third_dir.path().canonicalize().unwrap();
+    assert!(initialize_folders(&mut joined, &[&a, &c])["error"].is_null());
+    let sessions = home
+        .vlie()
+        .args(["daemon", "list", "--format", "json"])
+        .output()
+        .unwrap();
+    let sessions: Value = serde_json::from_slice(&sessions.stdout).unwrap();
+    assert_eq!(sessions.as_array().unwrap().len(), 3, "{sessions}");
+}
+
+/// Each editor of a shared workspace is answered in its own spelling of the
+/// folder, whatever the folder order or the alias another one gave.
+#[cfg(unix)]
+#[test]
+fn a_shared_folder_keeps_each_editors_spelling() {
+    let home = Home::new();
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    std::fs::write(root.join("A.java"), "class A { B b; }\n").unwrap();
+    std::fs::write(root.join("B.java"), "class B {}\n").unwrap();
+    let aliases = tempfile::tempdir().unwrap();
+    let alias = aliases.path().canonicalize().unwrap().join("alias");
+    std::os::unix::fs::symlink(&root, &alias).unwrap();
+
+    let mut first = LspClient::start(home.vlie());
+    first.initialize(&root, &Value::Null);
+    let other = workspace();
+    let mut second = LspClient::start(home.vlie());
+    let other = other.path().canonicalize().unwrap();
+    assert!(initialize_folders(&mut second, &[&other, &alias])["error"].is_null());
+
+    for (editor, folder) in [(&mut second, &alias), (&mut first, &root)] {
+        let expected = file_uri(&folder.join("B.java"));
+        // Ask until the workspace is indexed.
+        crate::daemon::eventually("the definition is answered", || {
+            editor.send(
+                &json!({"jsonrpc":"2.0","id":5,"method":"textDocument/definition",
+                "params":{"textDocument":{"uri":file_uri(&folder.join("A.java"))},
+                    "position":{"line":0,"character":10}}}),
+            );
+            let reply =
+                editor.receive_until(|message| message["id"] == 5 && message["method"].is_null());
+            let found = reply["result"].to_string();
+            if !found.contains("B.java") {
+                return false;
+            }
+            assert!(found.contains(&expected), "{found}");
+            true
+        });
+    }
+}
+
+/// A shared workspace keeps the folders it has first, so their first one
+/// still supplies the language version after a connection that lists another
+/// folder first joins.
+#[test]
+fn a_shared_workspace_keeps_its_folder_order() {
+    let home = Home::new();
+    let (old, new) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let (old, new) = (
+        old.path().canonicalize().unwrap(),
+        new.path().canonicalize().unwrap(),
+    );
+    std::fs::write(old.join(".vlie.toml"), "[project]\njava_version = 8\n").unwrap();
+    std::fs::write(new.join("B.java"), "class B { void f() { var x = 1; } }\n").unwrap();
+    let file = file_uri(&new.join("B.java"));
+
+    let mut first = LspClient::start(home.vlie());
+    first.initialize(&old, &Value::Null);
+    let mut second = LspClient::start(home.vlie());
+    assert!(initialize_folders(&mut second, &[&new, &old])["error"].is_null());
+    crate::daemon::eventually("the joined folder is read as Java 8", || {
+        second.send(
+            &json!({"jsonrpc":"2.0","id":5,"method":"textDocument/diagnostic",
+            "params":{"textDocument":{"uri":file}}}),
+        );
+        let reply =
+            second.receive_until(|message| message["id"] == 5 && message["method"].is_null());
+        reply["result"]["items"]
+            .as_array()
+            .is_some_and(|items| items.iter().any(|item| item["code"] == "J27015"))
+    });
 }

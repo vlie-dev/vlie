@@ -408,17 +408,28 @@ pub fn register(router: &mut Router<ServerState>) {
             for root in &removed {
                 crate::sync::remove_folder(state, root);
             }
+            let kept = local.len();
             for folder in &params.event.added {
                 if let Some(path) = path_of(&folder.uri)
                     && !local.contains(&path)
                 {
-                    state.syncs.queue_first_syncs([path.clone()]);
                     local.push(path);
                 }
             }
             state.connection_roots = Some(local.clone());
             state.roots = local;
-            state.publish_roots();
+            if let Err(refused) = state.publish_roots() {
+                // The folders it had stay, without the ones asked for.
+                state.roots.truncate(kept);
+                state.connection_roots = Some(state.roots.clone());
+                crate::window::show_warning(&state.client, refused.to_string());
+                if let Err(refused) = state.publish_roots() {
+                    tracing::warn!("{refused}");
+                }
+            } else {
+                let added = state.roots[kept..].to_vec();
+                state.syncs.queue_first_syncs(added);
+            }
             // An empty folder notification also requests a reload
             // (including newly available source attachments).
             if !state.register_connection() {

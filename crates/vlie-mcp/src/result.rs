@@ -10,10 +10,12 @@ use crate::protocol::complete;
 use crate::{EvalItem, EvalOutcome};
 
 pub(crate) fn bounded(outcome: EvalOutcome, limit: usize, modern: bool) -> Value {
-    let outcome = whole_result(outcome, limit, modern);
+    let mut outcome = whole_result(outcome, limit, modern);
+    let sources = outcome.text_sources.take().map(text_block);
     let mut result = shell(outcome.is_error, modern);
     let base = result.to_string().len();
-    let mut size = base;
+    // Held back from the items, so truncation never reaches it.
+    let mut size = base + sources.as_ref().map_or(0, reserved);
     let mut items = outcome.items.into_iter();
     let mut kept = Vec::new();
     let mut content = Vec::new();
@@ -87,6 +89,7 @@ pub(crate) fn bounded(outcome: EvalOutcome, limit: usize, modern: bool) -> Value
             size -= item_size;
         }
     }
+    content.extend(sources);
     result["content"] = Value::Array(content);
     result["structuredContent"]["diagnostics"] = Value::Array(diagnostics);
     result
@@ -99,10 +102,22 @@ fn shell(is_error: bool, modern: bool) -> Value {
     )
 }
 
-/// `outcome`, or an error that names the size of a script's result that
-/// doesn't fit `limit` whole.
+/// `outcome`, or an error that names the size of a script's result, or of the
+/// text sources, that doesn't fit `limit` whole.
 fn whole_result(outcome: EvalOutcome, limit: usize, modern: bool) -> EvalOutcome {
-    let room = limit.saturating_sub(shell(outcome.is_error, modern).to_string().len());
+    let mut room = limit.saturating_sub(shell(outcome.is_error, modern).to_string().len());
+    if let Some(records) = &outcome.text_sources {
+        let size = reserved(&text_block(records.clone()));
+        // The summary of what was omitted has to fit beside them.
+        let summary = json!({"omittedResults":usize::MAX,"omittedFiles":usize::MAX});
+        if size + summary_size(&summary) > room {
+            return EvalOutcome::error(format!(
+                "the text sources of the unsaved files take {size} bytes, more than \
+                 max_output_bytes leaves"
+            ));
+        }
+        room -= size;
+    }
     let oversized = outcome.items.iter().find_map(|item| match item {
         EvalItem::Result(text) => {
             let size = text_block(text.clone()).to_string().len();
@@ -116,6 +131,11 @@ fn whole_result(outcome: EvalOutcome, limit: usize, modern: bool) -> EvalOutcome
         )),
         None => outcome,
     }
+}
+
+/// The bytes a last content block takes, with the comma before it.
+fn reserved(block: &Value) -> usize {
+    block.to_string().len() + 1
 }
 
 fn text_block(text: String) -> Value {

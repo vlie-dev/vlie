@@ -11,9 +11,11 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+vlie-common = { path = "../vlie-common" }
+serde_json = "1"
+tempfile = "3"
 
 [dev-dependencies]
-vlie-common = { path = "../vlie-common" }
 vlie-parser = { path = "../vlie-parser" }
 vlie-def = { path = "../vlie-def" }
 vlie-hir = { path = "../vlie-hir" }

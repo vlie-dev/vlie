@@ -468,7 +468,9 @@ pass `--root <DIR>`. The hidden command serves MCP revisions
 `2026-07-28` and `2025-11-25`. The tool `vlie_eval` evaluates Starlark
 text or runs a packaged script, the resource `vlie://api` says how to
 explore the script API with `api()`, and `vlie://scripts/<name>` gives a
-packaged script's arguments.
+packaged script's arguments. When an editor attached to the daemon holds
+a file of the workspace unsaved, `vlie_eval` reads the editor's text and
+says so; pass `disk: true` for the saved files.
 
 ## Editor integrations
 

@@ -19,7 +19,7 @@ fn bridge_refresh(message: &Value) -> bool {
 fn daemon_management_reports_and_restarts_open_lsp() {
     let home = Home::new();
     let root = workspace();
-    let mut server = Server::start(&|| home.vlie());
+    let mut server = LspClient::start(home.vlie());
     server.initialize_with_capabilities(root.path(), &Value::Null, &refresh_capabilities());
     server.receive_until(|message| {
         message["method"] == "$/logTrace"
@@ -54,7 +54,7 @@ fn daemon_management_reports_and_restarts_open_lsp() {
     server.receive_until(|message| {
         bridge_refresh(message) && message["method"] == "workspace/diagnostic/refresh"
     });
-    assert!(server.child.try_wait().unwrap().is_none());
+    assert!(!server.has_exited());
     server.send(&json!({"jsonrpc":"2.0","id":9,"method":"shutdown"}));
     server.receive_until(|message| message["id"] == 9);
     server.send(&json!({"jsonrpc":"2.0","method":"exit"}));
@@ -68,7 +68,7 @@ fn daemon_kill_replays_unsaved_document() {
     let home = Home::new();
     let root = workspace();
     std::fs::write(root.path().join("B.kt"), "class B").unwrap();
-    let mut server = Server::start(&|| home.vlie());
+    let mut server = LspClient::start(home.vlie());
     server.initialize_with_capabilities(root.path(), &Value::Null, &refresh_capabilities());
     server.receive_until(|message| {
         message["method"] == "$/logTrace"
@@ -173,8 +173,8 @@ fn daemon_reconnect_exhaustion_exits_with_error() {
     }
     let root = workspace();
     let log = installation.path().join("bridge.log");
-    let mut server = Server::start_with_stderr(
-        &|| home.configured(&client),
+    let mut server = LspClient::start_with_stderr(
+        home.configured(&client),
         Stdio::from(std::fs::File::create(&log).unwrap()),
     );
     server.initialize(root.path(), &Value::Null);
@@ -188,12 +188,9 @@ fn daemon_reconnect_exhaustion_exits_with_error() {
     #[cfg(windows)]
     std::fs::remove_file(engine).unwrap();
     assert_eq!(
-        wait_within(
-            &mut server.child,
-            SESSION_BOUND,
-            "the reconnect limit did not end the bridge"
-        )
-        .code(),
+        server
+            .exit_within(SESSION_BOUND, "the reconnect limit did not end the bridge")
+            .code(),
         Some(1)
     );
     let log = std::fs::read_to_string(log).unwrap();
@@ -230,7 +227,7 @@ fn daemon_pid(home: &Home) -> u32 {
 fn three_crashes_after_successful_replay_end_the_bridge() {
     let home = Home::new();
     let root = workspace();
-    let mut server = Server::start(&|| home.vlie());
+    let mut server = LspClient::start(home.vlie());
     server.initialize_with_capabilities(root.path(), &Value::Null, &refresh_capabilities());
     server.receive_until(|message| {
         message["method"] == "$/logTrace"
@@ -294,7 +291,7 @@ fn editor_survives_a_daemon_drain_with_a_finite_check() {
     let root = workspace();
     let other = workspace();
     let (log, stderr) = bridge_log(other.path());
-    let mut server = Server::start_with_stderr(&|| home.vlie(), stderr);
+    let mut server = LspClient::start_with_stderr(home.vlie(), stderr);
     server.initialize_with_capabilities(root.path(), &Value::Null, &refresh_capabilities());
     let pid = home.only_daemon();
     let mut check = draining_check(&home, other.path());
@@ -304,7 +301,7 @@ fn editor_survives_a_daemon_drain_with_a_finite_check() {
             .contains("waiting for the daemon to drain")
     });
     assert!(crate::daemon::process::is_running(pid));
-    assert!(server.child.try_wait().unwrap().is_none());
+    assert!(!server.has_exited());
     std::fs::write(other.path().join(".vlie-probe-release"), "").unwrap();
     assert!(check.wait().unwrap().success());
     server.receive_until(|message| {
@@ -335,7 +332,7 @@ fn editor_eof_ends_a_bridge_waiting_for_a_drain() {
     let root = workspace();
     let other = workspace();
     let (log, stderr) = bridge_log(other.path());
-    let mut server = Server::start_with_stderr(&|| home.vlie(), stderr);
+    let mut server = LspClient::start_with_stderr(home.vlie(), stderr);
     server.initialize(root.path(), &Value::Null);
     let mut check = draining_check(&home, other.path());
     crate::daemon::eventually("bridge waits for the drain", || {
@@ -343,7 +340,7 @@ fn editor_eof_ends_a_bridge_waiting_for_a_drain() {
             .unwrap()
             .contains("waiting for the daemon to drain")
     });
-    drop(server.stdin.take());
+    server.close_input();
     assert_eq!(server.exit_code(), 1);
     std::fs::write(other.path().join(".vlie-probe-release"), "").unwrap();
     assert!(check.wait().unwrap().success());
@@ -357,7 +354,7 @@ fn editor_pid_death_ends_a_bridge_waiting_for_a_drain() {
     let other = workspace();
     let (log, stderr) = bridge_log(other.path());
     let mut client = Command::new("sleep").arg("60").spawn().unwrap();
-    let mut server = Server::start_with_stderr(&|| home.vlie(), stderr);
+    let mut server = LspClient::start_with_stderr(home.vlie(), stderr);
     server.initialize(root.path(), &json!(client.id()));
     let mut check = draining_check(&home, other.path());
     crate::daemon::eventually("bridge waits for the drain", || {
