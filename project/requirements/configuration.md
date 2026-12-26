@@ -224,10 +224,10 @@ on a newer version.
 - revised: 2026-12-25
 - verification: behavioural
 - tests: [crates/vlie-config/src/lib.rs, crates/vlie-config/src/path.rs,
-  crates/vlie-project/src/config.rs, crates/vlie-project/src/format/tests.rs,
-  tests/it/daemon.rs, tests/it/daemon/management.rs,
-  tests/it/doctor_cli.rs, tests/it/smoke.rs,
-  crates/vlie-lsp/tests/it/session.rs,
+  crates/vlie-project/src/config.rs,
+  crates/vlie-project/src/format/tests.rs, tests/it/daemon.rs,
+  tests/it/daemon/management.rs, tests/it/doctor_cli.rs,
+  tests/it/smoke.rs, crates/vlie-lsp/tests/it/session.rs,
   crates/vlie-workspace/src/freshness.rs]
 
 The user configuration file MUST provide a single daemon table with

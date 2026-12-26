@@ -292,8 +292,8 @@ queries it reads.
   the file's own package, top-level types and implicit imports. It
   resolves targets as `file_import_map` does. Its `diagnostics` are
   empty, it reads no import spans and it counts no import checks.
-- `java_file_scope(db, map, name, namespace)` gives what a simple name of
-  a Java file denotes where no inner scope declares it, under the
+- `java_file_scope(db, map, name, namespace)` gives what a simple name
+  of a Java file denotes where no inner scope declares it, under the
   visibility rules of the map's file: the single imports, else the types
   of the file's package, else every candidate of every on-demand import,
   else the module imports. Unlike name lookup, which stops at the first
@@ -302,8 +302,9 @@ queries it reads.
   look at enclosing classes or bodies.
 
 A lookup at a use passes such a map to `resolve_name_in_body` or
-`resolve_name_in_class`. `resolve_name_in_body` memoizes its scope layers
-only for the file's own map, so a hypothetical map is resolved afresh.
+`resolve_name_in_class`. `resolve_name_in_body` memoizes its scope
+layers only for the file's own map, so a hypothetical map is resolved
+afresh.
 
 ```rust
 #[derive(PartialEq, salsa::SalsaValue)]
