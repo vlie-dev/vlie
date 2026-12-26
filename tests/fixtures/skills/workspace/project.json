@@ -1,0 +1,14 @@
+{
+  "version": 2,
+  "modules": [
+    {
+      "id": ":app",
+      "path": ".",
+      "source_roots": [
+        { "path": "src", "kind": "source", "language": "java" },
+        { "path": "src", "kind": "source", "language": "kotlin" }
+      ],
+      "dependencies": []
+    }
+  ]
+}

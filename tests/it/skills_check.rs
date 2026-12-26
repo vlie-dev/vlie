@@ -8,18 +8,14 @@ use std::ffi::OsStr;
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
-use std::sync::atomic::AtomicBool;
 
 use clap::CommandFactory;
 use clap::error::ErrorKind;
 use pulldown_cmark::{CodeBlockKind, Event, Options, Parser, Tag, TagEnd};
-use vlie_common::{FileId, Language};
-use vlie_salsa::{TestDb, VlieDatabase};
-use vlie_script::{Analysis, Arguments, Attached, Fixes, Invocation, Limits, Script, Snapshot};
+use vlie::cli::Cli;
 use yaml_rust2::YamlLoader;
 
-use crate::cli::Cli;
+use crate::script_cli::{run, stderr, write};
 
 /// Keeps the skill loaded by default short enough to leave room for task context.
 const BODY_LINE_LIMIT: usize = 120;
@@ -104,89 +100,67 @@ impl Report {
     }
 }
 
-/// Supplies a deterministic diagnostic for the Kotlin source in the fixture.
-struct FixtureAnalysis;
-
-impl Analysis for FixtureAnalysis {
-    fn diagnostics(
-        &self,
-        db: &VlieDatabase,
-        files: &[FileId],
-        _: Fixes,
-    ) -> Option<Vec<serde_json::Value>> {
-        Some(
-            files
-                .iter()
-                .filter_map(|&id| {
-                    let file = db.lookup_file(id)?;
-                    (file.path(db) == "/w/src/q/Use.kt").then(|| {
-                        serde_json::json!({
-                            "file": "src/q/Use.kt", "severity": "error", "code": "K1",
-                            "message": "Fixture diagnostic", "fixes": [],
-                            "range": {"start": {"line": 1, "character": 0},
-                                      "end": {"line": 1, "character": 3}},
-                        })
-                    })
-                })
-                .collect(),
-        )
-    }
-
-    fn overlay_diagnostics(
-        &self,
-        overlays: &[(std::path::PathBuf, Arc<str>)],
-        paths: Option<&dyn Fn(&str) -> bool>,
-        _: Arc<vlie_salsa::CallCancellation>,
-    ) -> Result<vlie_script::OverlayDiagnostics, vlie_script::OverlayError> {
-        let mut diagnostics = Vec::new();
-        let mut text_sources = Vec::new();
-        for (path, _) in overlays {
-            let path = path.to_string_lossy().into_owned();
-            text_sources.push((path.clone(), "overlay".to_owned()));
-            if paths.is_none_or(|matches| matches(&path)) {
-                diagnostics.push(serde_json::json!({
-                    "file": path, "severity": "error", "code": "J1",
-                    "message": "Fixture overlay diagnostic", "fixes": [],
-                    "range": {"start": {"line": 0, "character": 0},
-                              "end": {"line": 0, "character": 5}},
-                }));
-            }
-        }
-        Ok(vlie_script::OverlayDiagnostics {
-            diagnostics,
-            text_sources,
-        })
-    }
-}
-
+/// Execute each recipe through the same CLI and engine as a user, on a fresh
+/// copy of the fixture. The test never grants workspace trust or commits edits.
 fn check_starlark(block: &Block, report: &mut Report) {
-    let mut db = TestDb::new();
-    db.add_file_at(
-        "/w/src/p/Shape.java",
-        "package p; class Shape {\n    int area() { return 1; }\n    int twice() { return area() * 2; }\n}",
-        Language::Java,
+    let root = tempfile::tempdir().expect("skill workspace");
+    let config = tempfile::tempdir().expect("skill configuration");
+    let sources = [
+        (
+            ".vlie/project.json",
+            include_str!("../fixtures/skills/workspace/project.json"),
+        ),
+        (
+            "src/p/Shape.java",
+            include_str!("../fixtures/skills/workspace/src/p/Shape.java"),
+        ),
+        (
+            "src/q/Use.kt",
+            include_str!("../fixtures/skills/workspace/src/q/Use.kt"),
+        ),
+        (
+            "src/q/NeedsImport.java",
+            include_str!("../fixtures/skills/workspace/src/q/NeedsImport.java"),
+        ),
+    ];
+    for (path, text) in sources {
+        write(root.path(), path, text);
+    }
+    let output = run(
+        config.path(),
+        root.path(),
+        &[
+            "eval",
+            "--mode",
+            "dry-run",
+            "--verify",
+            "no_new_errors",
+            "--no-sync",
+            "--format",
+            "json",
+            "--",
+            &block.source,
+        ],
     );
-    db.add_file_at(
-        "/w/src/q/Use.kt",
-        "package q\nfun use() = missing()",
-        Language::Kotlin,
-    );
-    db.seal_workspace();
-    let script = Script::text("skill example", block.source.as_str());
-    let invocation = Invocation {
-        script: &script,
-        arguments: Arguments::Text(&[]),
-        limits: Limits::default(),
-        attached: Attached::Nothing,
-    };
-    let output = vlie_script::run(invocation, &AtomicBool::new(false), &mut || Snapshot {
-        db: (*db).clone(),
-        root: "/w".into(),
-        analysis: Arc::new(FixtureAnalysis),
-        scripts: vlie_script::packaged_scripts(Vec::new),
-    });
-    if let Err(error) = output.result {
-        report.error(&block.path, block.line, error);
+    if !output.status.success() {
+        report.error(
+            &block.path,
+            block.line,
+            format_args!(
+                "{}\n{}",
+                stderr(&output),
+                String::from_utf8_lossy(&output.stdout)
+            ),
+        );
+    }
+    for (path, text) in sources {
+        if fs::read_to_string(root.path().join(path)).as_deref().ok() != Some(text) {
+            report.error(
+                &block.path,
+                block.line,
+                format_args!("dry run changed {path}"),
+            );
+        }
     }
 }
 

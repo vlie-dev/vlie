@@ -4515,8 +4515,6 @@ dependencies = [
  "vlie-config",
  "vlie-ipc",
  "vlie-project",
- "vlie-salsa",
- "vlie-script",
  "vlie-store",
  "vlie-testsuite",
  "vlie-workspace",

@@ -1090,7 +1090,7 @@ agents.
 - status: approved
 - revised: 2026-12-26
 - verification: behavioural
-- tests: [src/skills_check.rs, crates/vlie-xtask/src/verify.rs,
+- tests: [tests/it/skills_check.rs, crates/vlie-xtask/src/verify.rs,
   crates/vlie-script/src/skills.rs, crates/vlie-script/tests/it/api.rs,
   tests/it/script_cli.rs, tests/it/agent_page.rs,
   tools/test-release-workflow.py]
