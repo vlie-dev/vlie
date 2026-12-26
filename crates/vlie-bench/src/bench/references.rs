@@ -428,7 +428,7 @@ pub(super) fn run(args: ReferencesArgs) -> Result<()> {
                     for figure in &figures {
                         match figure.unit {
                             Unit::Seconds => {
-                                println!("  {}: {:.2} ms", figure.name, figure.samples[0] * 1000.0)
+                                println!("  {}: {:.2} ms", figure.name, figure.samples[0] * 1000.0);
                             }
                             _ => println!("  {}: {}", figure.name, figure.samples[0]),
                         }

@@ -43,7 +43,7 @@ impl Gate {
         waiting
     }
 
-    fn event(&self, event: Event) {
+    fn event(&self, event: &Event) {
         match event.kind {
             EventKind::WillCheckCancellation => {
                 // The bare router has no background jobs. Only an analysis
@@ -204,7 +204,7 @@ async fn document_requests_retry_across_model_changes() {
                 let filter = Arc::new(CapabilityFilter::new());
                 let mut state = ServerState::new(Client::new(socket, filter.clone()));
                 state.workspace.db =
-                    VlieDatabase::with_event_hook(move |event| observed.event(event));
+                    VlieDatabase::with_event_hook(move |event| observed.event(&event));
                 install(&mut state, &initial_root, false);
                 let mut router = Router::new(state, filter);
                 crate::executor::register(&mut router);
