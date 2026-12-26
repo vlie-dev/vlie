@@ -83,6 +83,10 @@ it("reports remote daemon state without an explicit address and ignores blank se
   expect(serverDescription("1.0.0", "path", "remote")).toBe("Vlie 1.0.0 (path), remote daemon");
   expect(daemonAddress("  ", " host:123 ")).toBe("host:123");
   expect(daemonAddress("  ", "  ")).toBeUndefined();
+  expect(daemonAddress("tcp://editor:1", "tcp://env:2", "tcp://alias:3")).toBe("tcp://editor:1");
+  expect(daemonAddress("", "tcp://env:2", "tcp://alias:3")).toBe("tcp://env:2");
+  expect(daemonAddress("", undefined, "tcp://alias:3")).toBe("tcp://alias:3");
+  expect(daemonAddress("", "", "tcp://alias:3")).toBeUndefined();
 });
 
 it("removes unadvertised custom commands while preserving standard commands", () => {

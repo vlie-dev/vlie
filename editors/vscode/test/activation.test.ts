@@ -10,7 +10,11 @@ const state = vi.hoisted(() => ({
   error: vi.fn(),
   commands: new Map<string, () => unknown>(),
   protocols: [] as number[],
-  clients: [] as { stop: ReturnType<typeof vi.fn>; dispose: ReturnType<typeof vi.fn> }[],
+  clients: [] as {
+    serverOptions: { command: string; args: string[]; options?: { env?: NodeJS.ProcessEnv } };
+    stop: ReturnType<typeof vi.fn>;
+    dispose: ReturnType<typeof vi.fn>;
+  }[],
   settings: new Map<string, unknown>(),
 }));
 vi.mock("vscode", () => {
@@ -58,8 +62,14 @@ vi.mock("vscode-languageclient/node", () => ({
     initializeResult: unknown;
     stop = vi.fn(() => Promise.resolve());
     dispose = vi.fn(() => Promise.resolve());
+    serverOptions: { command: string; args: string[]; options?: { env?: NodeJS.ProcessEnv } };
     private changed: ((event: { newState: number }) => void) | undefined;
-    constructor() {
+    constructor(
+      _id: string,
+      _name: string,
+      serverOptions: { command: string; args: string[]; options?: { env?: NodeJS.ProcessEnv } },
+    ) {
+      this.serverOptions = serverOptions;
       state.clients.push(this);
     }
     onRequest() {}
@@ -82,7 +92,7 @@ vi.mock("vscode-languageclient/node", () => ({
 }));
 vi.mock("../src/server.ts", () => ({
   locateServer: state.lookup,
-  serverEnv: (env: unknown) => env,
+  serverEnv: (env: NodeJS.ProcessEnv) => ({ ...env }),
 }));
 const { activate, deactivate } = await import("../src/extension.ts");
 
@@ -156,4 +166,50 @@ describe("initialize lifecycle", () => {
       expect(state.commands.get("vlie.version")?.()).toBe("Vlie 0.0.2");
     },
   );
+  it("lets vlie.daemon.address override VLIE_DAEMON_ADDRESS and leaves empty settings to the environment", async () => {
+    const previousAddress = process.env.VLIE_DAEMON_ADDRESS;
+    const previousAddr = process.env.VLIE_DAEMON_ADDR;
+    try {
+      process.env.VLIE_DAEMON_ADDRESS = "tcp://env:7450";
+      delete process.env.VLIE_DAEMON_ADDR;
+      state.settings.set("daemon.address", "tcp://editor:7451");
+      state.lookup.mockResolvedValue({ found: found("path", "none"), tried: [] });
+      await activate(context());
+      const overridden = state.clients[0]?.serverOptions.options?.env;
+      expect(overridden?.VLIE_DAEMON_ADDRESS).toBe("tcp://editor:7451");
+      expect(overridden?.VLIE_DAEMON_ADDR).toBe("tcp://editor:7451");
+      expect(state.lookup).toHaveBeenLastCalledWith(
+        expect.objectContaining({ remote: "tcp://editor:7451" }),
+      );
+
+      await deactivate();
+      state.clients.length = 0;
+      state.settings.set("daemon.address", "");
+      await activate(context());
+      const inherited = state.clients[0]?.serverOptions.options?.env;
+      expect(inherited?.VLIE_DAEMON_ADDRESS).toBe("tcp://env:7450");
+      expect(inherited?.VLIE_DAEMON_ADDR).toBeUndefined();
+      expect(state.lookup).toHaveBeenLastCalledWith(
+        expect.objectContaining({ remote: "tcp://env:7450" }),
+      );
+
+      await deactivate();
+      state.clients.length = 0;
+      delete process.env.VLIE_DAEMON_ADDRESS;
+      process.env.VLIE_DAEMON_ADDR = "tcp://alias:7452";
+      state.settings.set("daemon.address", "  ");
+      await activate(context());
+      const alias = state.clients[0]?.serverOptions.options?.env;
+      expect(alias?.VLIE_DAEMON_ADDRESS).toBeUndefined();
+      expect(alias?.VLIE_DAEMON_ADDR).toBe("tcp://alias:7452");
+      expect(state.lookup).toHaveBeenLastCalledWith(
+        expect.objectContaining({ remote: "tcp://alias:7452" }),
+      );
+    } finally {
+      if (previousAddress === undefined) delete process.env.VLIE_DAEMON_ADDRESS;
+      else process.env.VLIE_DAEMON_ADDRESS = previousAddress;
+      if (previousAddr === undefined) delete process.env.VLIE_DAEMON_ADDR;
+      else process.env.VLIE_DAEMON_ADDR = previousAddr;
+    }
+  });
 });

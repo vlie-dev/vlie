@@ -14,9 +14,12 @@ and aqua project pins and then compatible system pairs, preferring a
 running daemon. The matching cached, bundled, or downloaded release is
 the fallback. `vlie.server.source` accepts `auto`, `system`, or
 `bundled`. The extension verifies the exact-tag archive checksum and
-requires the sibling `vlied`. Set `vlie.daemon.address` or
-`VLIE_DAEMON_ADDR` for a remote daemon. `:CocCommand vlie.info` shows
-the running version, source, and daemon.
+requires the sibling `vlied`. Set `vlie.daemon.address` in user settings
+for a remote daemon; a non-empty value overrides `VLIE_DAEMON_ADDRESS`
+and `VLIE_DAEMON_ADDR`, while an empty value leaves
+`VLIE_DAEMON_ADDRESS`, then `VLIE_DAEMON_ADDR`, then `[daemon] address`
+in `config.toml` in charge. `:CocCommand vlie.info` shows the running
+version, source, and daemon.
 
 See
 [editors/vim/README.md](https://github.com/vlie-dev/vlie/blob/main/editors/vim/README.md)

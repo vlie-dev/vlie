@@ -71,8 +71,11 @@ including any stage suffix.
   schema keys answer `workspace/configuration` and are sent on change. A
   wrong-typed value is left out. `vlie.server.path` and
   `vlie.server.env` are read from user settings only, as are source,
-  trusted roots and daemon address. `vlie.sync: "automatic"` takes
-  effect only when the user settings set it.
+  trusted roots and daemon address. A non-empty `vlie.daemon.address`
+  overrides `VLIE_DAEMON_ADDRESS` and `VLIE_DAEMON_ADDR` in the server
+  environment, while an empty value leaves the environment in charge.
+  `vlie.sync: "automatic"` takes effect only when the user settings set
+  it.
 - **Trust**: installation discovery requires every workspace root in the
   user-only list `vlie.server.trustedRoots`. The extension validates
   absolute string entries, resolves filesystem aliases, and compares

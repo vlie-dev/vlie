@@ -78,8 +78,11 @@ resolution policy. Without a trusted root or cached release, configure
 an absolute path or enable downloads. Trust can be declared with the
 `trusted` option or read through a cached release. The editor protocol
 must be 2 through 4; for remote daemons the initialize response
-determines compatibility. Set `daemon.address` or `VLIE_DAEMON_ADDR` to
-select a remote daemon.
+determines compatibility. Set `daemon.address` (or
+`settings.vlie.daemon.address`) to select a remote daemon; a non-empty
+setting overrides `VLIE_DAEMON_ADDRESS` and `VLIE_DAEMON_ADDR`, while an
+empty setting leaves `VLIE_DAEMON_ADDRESS`, then `VLIE_DAEMON_ADDR`,
+then `[daemon] address` in `config.toml` in charge.
 
 ```lua
 require('vlie').setup({

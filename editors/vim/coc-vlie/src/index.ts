@@ -87,12 +87,13 @@ async function startClient(
   const setting = fallback ? undefined : config.inspect<string>("server.path")?.globalValue;
   const environment = config.inspect<Record<string, string>>("server.env")?.globalValue;
   const env = serverEnv(process.env, environment);
-  const address = daemonAddress(
-    config.inspect<unknown>("daemon.address")?.globalValue,
-    env["VLIE_DAEMON_ADDR"],
-  );
-  if (address) env["VLIE_DAEMON_ADDR"] = address;
-  else delete env["VLIE_DAEMON_ADDR"];
+  const configured = daemonAddress(config.inspect<unknown>("daemon.address")?.globalValue);
+  if (configured) {
+    env["VLIE_DAEMON_ADDRESS"] = configured;
+    env["VLIE_DAEMON_ADDR"] = configured;
+  }
+  const address =
+    configured ?? daemonAddress(undefined, env["VLIE_DAEMON_ADDRESS"], env["VLIE_DAEMON_ADDR"]);
   const roots = workspace.folderPaths ?? [];
   const trusted = await trustedWorkspaceRoots(
     roots,

@@ -112,7 +112,9 @@ TypeScript 7.0.
   the fallback. The client accepts a candidate with a sibling engine and
   compatible `version --json` inspection, or a proxy for a configured
   remote daemon. `vlie.server.source` selects the resolution mode and
-  `vlie.daemon.address` selects the remote daemon. Workspace values for
+  `vlie.daemon.address` selects the remote daemon, overriding
+  `VLIE_DAEMON_ADDRESS` and `VLIE_DAEMON_ADDR` when non-empty and
+  leaving the environment in charge when empty. Workspace values for
   both are restricted in Restricted Mode, along with `vlie.server.path`
   and `vlie.server.env`.
 
