@@ -16,6 +16,9 @@ const state = vi.hoisted(() => ({
     dispose: ReturnType<typeof vi.fn>;
   }[],
   settings: new Map<string, unknown>(),
+  features: [] as { fillClientCapabilities(capabilities: object): void }[],
+  requests: new Map<unknown, (params: unknown) => unknown>(),
+  inputBox: vi.fn(),
 }));
 vi.mock("vscode", () => {
   const disposable = () => ({ dispose() {} });
@@ -25,6 +28,7 @@ vi.mock("vscode", () => {
       showWarningMessage: state.warn,
       showErrorMessage: state.error,
       showInformationMessage: vi.fn(),
+      showInputBox: state.inputBox,
     },
     languages: { createLanguageStatusItem: disposable },
     LanguageStatusSeverity: { Error: 1, Information: 0 },
@@ -72,7 +76,12 @@ vi.mock("vscode-languageclient/node", () => ({
       this.serverOptions = serverOptions;
       state.clients.push(this);
     }
-    onRequest() {}
+    registerFeature(feature: { fillClientCapabilities(capabilities: object): void }) {
+      state.features.push(feature);
+    }
+    onRequest(method: unknown, handler: (params: unknown) => unknown) {
+      state.requests.set(method, handler);
+    }
     onNotification() {}
     onDidChangeState(callback: (event: { newState: number }) => void) {
       this.changed = callback;
@@ -123,6 +132,9 @@ beforeEach(async () => {
   state.protocols.length = 0;
   state.commands.clear();
   state.settings.clear();
+  state.features.length = 0;
+  state.requests.clear();
+  state.inputBox.mockReset();
 });
 
 describe("initialize lifecycle", () => {
@@ -139,6 +151,21 @@ describe("initialize lifecycle", () => {
     await state.commands.get("vlie.restartServer")?.();
     expect(state.lookup).toHaveBeenCalledTimes(4);
     expect(state.warn).toHaveBeenCalledOnce();
+  });
+  it("declares vlie/inputRequest and answers or dismisses it", async () => {
+    state.lookup.mockResolvedValue({ found: found("bundled"), tried: [] });
+    await activate(context());
+    const capabilities: { experimental?: unknown } = {};
+    state.features.forEach((feature) => feature.fillClientCapabilities(capabilities));
+    expect(capabilities.experimental).toEqual({ vlieInputRequest: true });
+    const ask = state.requests.get("vlie/inputRequest");
+    const params = { title: "Change", key: "name", label: "New name", default: "Old" };
+    state.inputBox.mockResolvedValueOnce("New").mockResolvedValueOnce(undefined);
+    expect(await ask?.(params)).toBe("New");
+    expect(state.inputBox).toHaveBeenLastCalledWith(
+      expect.objectContaining({ prompt: "New name", value: "Old" }),
+    );
+    expect(await ask?.(params)).toBeNull();
   });
   it("warns once for a skipped candidate across restarts", async () => {
     state.lookup.mockResolvedValue({

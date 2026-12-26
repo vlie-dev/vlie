@@ -19,14 +19,19 @@ pub const CUSTOM_REQUESTS: [&str; 4] = [
     crate::text_search::TextSearchRequest::METHOD.as_str(),
 ];
 
+/// The methods of every custom request the server sends to a client that
+/// declares it, as the `initialize` result lists them.
+pub const SERVER_REQUESTS: [&str; 1] = [crate::refactor_options::InputRequest::METHOD.as_str()];
+
 /// Version of the editor-facing custom protocol, independent of IPC.
-pub const EDITOR_PROTOCOL: u32 = 4;
+pub const EDITOR_PROTOCOL: u32 = 5;
 
 /// The `experimental` server capability that lists Vlie's protocol extensions.
 pub fn experimental() -> Value {
     json!({"vlie": {
         "protocol": EDITOR_PROTOCOL,
         "requests": CUSTOM_REQUESTS,
+        "serverRequests": SERVER_REQUESTS,
         "commands": crate::commands::options().commands,
         "settings": crate::workspace::SETTINGS.map(|setting| format!("vlie.{}", setting.key)),
         "initializationOptions": initialization::keys(),

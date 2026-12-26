@@ -199,7 +199,7 @@ compatible release pair. System and project discovery are disabled in
 untrusted roots.
 
 Candidates are inspected with `vlie version --json` and require the
-sibling engine. The client range is protocol 2 through 4 inclusive.
+sibling engine. The client range is protocol 2 through 5 inclusive.
 Missing, malformed or unsupported protocols are skipped, with an
 incompatibility notice identifying the candidate. A compatible different
 release is accepted. `vlie.daemon.address` (Neovim `daemon.address`),
@@ -307,7 +307,7 @@ file-watcher support invoke `vlie.restart`.
 
 ### Advertised commands (`workspace/executeCommand`)
 
-`executeCommandProvider` advertises seven commands
+`executeCommandProvider` advertises eight commands
 (`crates/vlie-lsp/src/commands.rs`):
 
 | Command                    | Arguments                         | Server behavior                                                                                                                   | Client handling                                                                             |
@@ -318,7 +318,26 @@ file-watcher support invoke `vlie.restart`.
 | `vlie.openBuildFile`       | optional document URI             | Sends `window/showDocument` for the folder's build file (`build.gradle.kts`, `build.gradle`, `pom.xml`, `settings.gradle(.kts)`). | None.                                                                                       |
 | `vlie.explainActionKind`   | code action kind string           | Sends an info `window/showMessage` describing the code action kind.                                                               | None.                                                                                       |
 | `vlie.applyCodeAction`     | resolve data payload              | Resolves the action's edit on the current text and sends `workspace/applyEdit`.                                                   | None.                                                                                       |
+| `vlie.refactorWithOptions` | resolve data payload              | Asks for a refactoring's options, computes its edit and sends `workspace/applyEdit` (`SPC-0370`).                                 | Answer `vlie/inputRequest` and declare `experimental.vlieInputRequest`.                     |
 | `vlie.completion.accepted` | symbol id                         | Records the accepted completion's symbol in the session recency list (`SPC-0300`); writes no database input.                      | Run through `workspace/executeCommand` as a completion item's `command`.                    |
+
+### Refactoring input
+
+A refactoring asks for free text with `vlie/inputRequest` (`SPC-0370`),
+which a client declares it answers with
+`capabilities.experimental.vlieInputRequest: true`. The reply is the
+entered string, or `null` for a dismissed input.
+
+| Client       | Declares the capability and asks with                                   |
+| ------------ | ----------------------------------------------------------------------- |
+| VS Code      | an input box that stays open when it loses focus                        |
+| coc.nvim     | `window.requestInput`; an empty answer dismisses the refactoring        |
+| Neovim       | `vim.fn.input`                                                          |
+| Emacs        | `read-string`, in Eglot through a server class of its own, and lsp-mode |
+| Sublime Text | an input panel (`experimental_capabilities` in the package settings)    |
+
+Zed's extension API and Helix's configuration can't answer a custom
+request, so they declare nothing and get each option's default.
 
 ### Library documents, progress, and protocol extensions
 
@@ -377,9 +396,9 @@ on their editor’s native binary lookup.
 
 - Neovim uses the plugin in `editors/neovim/` ("Neovim plugin" below),
   which resolves and checks the binary itself.
-- Emacs registers Java and Kotlin modes with Eglot and lsp-mode.
-  `vlie-sync` restarts the active client on success, and `vlie-restart`
-  restarts it directly.
+- Emacs registers Java and Kotlin modes with Eglot and lsp-mode, and
+  answers `vlie/inputRequest` in both. `vlie-sync` restarts the active
+  client on success, and `vlie-restart` restarts it directly.
 - Helix loads the Java and Kotlin server entries in `languages.toml`.
   Java formatting uses an external `clang-format` command.
 - Zed loads the `editors/zed/` WebAssembly extension, which starts
@@ -521,14 +540,14 @@ until the user sets `semantic_tokens` or `semanticTokens.enable`.
   ships (`REQ-9965`), verified against `serverInfo.version` and
   `vlie version`.
 - The server exposes the Vlie client protocol under
-  `capabilities.experimental.vlie.protocol` (currently 4). Features are
-  identified by the advertised `requests`, `notifications`, `commands`,
-  `settings`, `initializationOptions`, and `uriSchemes` lists.
-  `vlie version --json` provides the local sibling's protocol, feature
-  lists and daemon state before launch. A remote server's `initialize`
-  result determines its protocol (SPC-0750, REQ-3681). The requirements
-  define the inclusive client compatibility range and feature gating
-  (REQ-9968).
+  `capabilities.experimental.vlie.protocol` (currently 5). Features are
+  identified by the advertised `requests`, `serverRequests`,
+  `notifications`, `commands`, `settings`, `initializationOptions`, and
+  `uriSchemes` lists. `vlie version --json` provides the local sibling's
+  protocol, feature lists and daemon state before launch. A remote
+  server's `initialize` result determines its protocol (SPC-0750,
+  REQ-3681). The requirements define the inclusive client compatibility
+  range and feature gating (REQ-9968).
 - VS Code, coc-vlie and Neovim use the declared editor protocol for
   compatibility. All three gate their custom command and settings
   forwarding on the feature lists in initialize. VS Code and Neovim also
@@ -539,7 +558,13 @@ until the user sets `semantic_tokens` or `semanticTokens.enable`.
   `editors/vim/coc-vlie/test/{lookup,server,protocol,client}.test.ts`,
   `editors/neovim/test/spec/unit.lua`,
   `editors/neovim/test/spec/client.lua`, and
-  `editors/zed/src/resolve.rs`.
+  `editors/zed/src/resolve.rs`. The `vlie/inputRequest` handlers are
+  tested by `editors/vscode/test/{input,activation}.test.ts`,
+  `editors/vim/coc-vlie/test/client.test.ts`,
+  `editors/neovim/test/spec/input.lua`,
+  `editors/emacs/test/vlie-input-test.el` (Eglot and lsp-mode) and
+  `editors/sublime/test/test_client.py`. The Neovim and Emacs tests run
+  the clients against `editors/testing/input_server.py`.
 - Pre-releases carry a stage suffix and go only to a pre-release
   channel. VS Code uses a numeric manifest version and a separate
   pre-release flag. npm uses `next` for suffixed versions and `latest`

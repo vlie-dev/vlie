@@ -19,6 +19,7 @@ parking_lot = { workspace = true }
 rustc-hash = { workspace = true }
 serde = { version = "1", features = ["derive"] }
 serde_json = { workspace = true }
+smol_str = { workspace = true }
 tempfile = "3"
 thiserror = "2"
 tokio = { version = "1", features = ["io-std", "io-util", "macros", "rt-multi-thread", "sync", "time"] }
@@ -41,7 +42,6 @@ salsa = "0.28"
 tracing-subscriber = { workspace = true }
 
 [dev-dependencies]
-smol_str = { workspace = true }
 vlie-hir = { path = "../vlie-hir" }
 zip = { workspace = true }
 

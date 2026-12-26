@@ -16,7 +16,31 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: python3 editors/emacs/test/test_client.py
+      - name: Install Emacs
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends emacs-nox
+      - name: Fetch lsp-mode and its dependencies
+        run: |
+          set -euo pipefail
+          fetch() {
+            git init -q "$RUNNER_TEMP/plugins/$2"
+            git -C "$RUNNER_TEMP/plugins/$2" fetch -q --depth 1 "https://github.com/$1/$2" "$3"
+            git -C "$RUNNER_TEMP/plugins/$2" checkout -q FETCH_HEAD
+          }
+          fetch emacs-lsp lsp-mode a478e03cd1a5dc84ad496234fd57241ff9dca57a
+          fetch magnars dash.el 39d067b9fbb2db65fc7a6938bfb21489ad990cb4
+          fetch magnars s.el 4d7d83122850cf70dc60662a73124f0be41ad186
+          fetch rejeep f.el 931b6d0667fe03e7bf1c6c282d6d8d7006143c52
+          fetch Wilfred ht.el 2eddb85a66508ad607e94fd8384b18feb07a2449
+          fetch Malabarba spinner.el d4647ae87fb0cd24bc9081a3d287c860ff061c21
+          fetch jrblevin markdown-mode 193b61605f44c85d261b8bd82e0a213fd8f1ff32
+          fetch abo-abo hydra 59a2a45a35027948476d1d7751b0f0215b1e61aa
+      - name: Check the client
+        run: |
+          VLIE_TEST_PLUGINS="$RUNNER_TEMP/plugins" VLIE_TEST_REQUIRE=1 \
+            python3 editors/emacs/test/test_client.py
 
   # Not written yet: #2244.
   java:

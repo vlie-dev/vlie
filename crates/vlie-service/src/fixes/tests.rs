@@ -651,7 +651,7 @@ fn a_refactoring_offers_for_the_requested_range() {
 #[test]
 fn the_offered_kinds_are_the_registrys() {
     assert_eq!(
-        offered_kinds(),
+        FixRegistry::default().offered_kinds(),
         [
             ActionKind::QuickFix,
             ActionKind::OrganizeImports,

@@ -77,7 +77,7 @@ Set `server.source` to `auto`, `system` or `bundled` to select the
 resolution policy. Without a trusted root or cached release, configure
 an absolute path or enable downloads. Trust can be declared with the
 `trusted` option or read through a cached release. The editor protocol
-must be 2 through 4; for remote daemons the initialize response
+must be 2 through 5; for remote daemons the initialize response
 determines compatibility. Set `daemon.address` (or
 `settings.vlie.daemon.address`) to select a remote daemon; a non-empty
 setting overrides `VLIE_DAEMON_ADDRESS` and `VLIE_DAEMON_ADDR`, while an

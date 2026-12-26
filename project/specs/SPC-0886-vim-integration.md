@@ -57,7 +57,7 @@ including any stage suffix.
   client version, and renames the directory into storage keyed by
   version and platform. `vlie.server.download: false` disables the
   GitHub fetch and still allows installation from the bundled archive.
-- **Protocol negotiation**: range 2–2. Incompatible candidates produce a
+- **Protocol negotiation**: range 2–5. Incompatible candidates produce a
   warning and resolution continues. The initialize feature lists control
   custom commands and settings. `vlie.info` displays the running
   version, source and daemon. An incompatible initialize protocol stops
@@ -89,6 +89,11 @@ including any stage suffix.
   and `vlie.showOutput` shows its log. The other server commands run as
   `SPC-0880` states.
 
+- **Refactoring input**: the extension declares
+  `experimental.vlieInputRequest` and answers `vlie/inputRequest` with
+  `window.requestInput`. coc.nvim answers an empty string for a
+  dismissed input, so an empty answer ends the refactoring (`SPC-0370`).
+  ALE runs no code action that needs a value.
 - **Semantic highlighting**: the client middleware for `full`,
   `full/delta` and `range` semantic tokens links the highlight groups
   `SPC-0880` states before coc.nvim applies a result. It holds a copy of

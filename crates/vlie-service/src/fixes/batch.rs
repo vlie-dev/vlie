@@ -62,7 +62,8 @@ pub(super) fn compute(
             // Only quick fixes can be part of a diagnostic batch.
             FixData::OrganizeImports { .. }
             | FixData::FixAll { .. }
-            | FixData::AddOverride { .. } => return Err(TransactionError::StaleContent(id)),
+            | FixData::AddOverride { .. }
+            | FixData::Refactoring { .. } => return Err(TransactionError::StaleContent(id)),
         }
     }
     if !add.is_empty() || !remove.is_empty() {

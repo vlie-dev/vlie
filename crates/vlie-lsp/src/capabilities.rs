@@ -64,6 +64,11 @@ pub struct Negotiated {
     pub edit_metadata: bool,
     /// Workspace edits may carry `documentChanges`.
     pub document_changes: bool,
+    /// A workspace edit may carry snippet text edits.
+    pub snippet_edits: bool,
+    /// The client answers `vlie/inputRequest`, as
+    /// `experimental.vlieInputRequest` declares.
+    pub input_request: bool,
     /// The resource operations a workspace edit may carry.
     pub resource_operations: Vec<String>,
     /// The client pulls diagnostics, and never gets a publish.
@@ -190,6 +195,8 @@ impl Negotiated {
             apply_edit: declares(&["workspace", "applyEdit"]),
             edit_metadata: declares(&["workspace", "workspaceEdit", "metadataSupport"]),
             document_changes: declares(&["workspace", "workspaceEdit", "documentChanges"]),
+            snippet_edits: declares(&["workspace", "workspaceEdit", "snippetEditSupport"]),
+            input_request: declares(&["experimental", "vlieInputRequest"]),
             resource_operations: at(
                 capabilities,
                 &["workspace", "workspaceEdit", "resourceOperations"],

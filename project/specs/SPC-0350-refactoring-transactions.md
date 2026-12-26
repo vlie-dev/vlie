@@ -105,6 +105,15 @@ pub struct RefactoringTransaction {
  pub creates: Vec<(String, String)>, // (path, initial_text)
  pub deletes: Vec<FileId>,
  pub moves: Vec<(FileId, String)>, // (file, new_filename_in_same_dir)
+ pub placeholders: Vec<Placeholder>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Placeholder {
+ pub option: SmolStr,
+ pub file: FileId,
+ pub edit: TextRange, // the range of the edit it marks
+ pub span: TextRange, // within that edit's new_text
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -114,6 +123,7 @@ pub enum TransactionError {
  StaleContent(FileId),
  BreaksSyntax(FileId),
  InvalidTarget(String),
+ InvalidOption { key: SmolStr, reason: String },
 }
 ```
 
@@ -136,6 +146,14 @@ Builder and utility methods:
   outside edited ranges reproduce byte-for-byte (`REQ-1442`).
 - `move_file(file, new_name)` records a same-directory file rename (used
   when renaming a top-level Java/Kotlin type).
+- `placeholder(option, file, edit, span)` marks the part of an edit's
+  new text that holds the value of a refactoring option. Validation
+  refuses with `InvalidTarget` a mark that names no edit or lies outside
+  its new text, two marks of one edit that overlap, and marks of one
+  option that hold different values.
+- A transaction may depend on the answers to its action's options
+  (`SPC-0370`): `compute_fix` refuses a missing or unsuitable answer
+  with `InvalidOption` before the producer builds any edit.
 - `is_empty` returns `true` when all `file_edits`, `creates`, `deletes`,
   and `moves` are empty.
 - `TextEdit::overlaps` checks two original ranges in either order. An
@@ -314,6 +332,10 @@ each file's URI and line index across a batch.
   declares `"rename"`, omitted otherwise so text edits still apply under
   `SPC-0360`), and finally `DeleteFile` for `deletes`.
 
+A placeholder of an option the server answered with its default becomes
+a `SnippetTextEdit` for a client that takes one (`SPC-0370`); every
+other edit is a plain `TextEdit`.
+
 ## Failure paths
 
 | Condition                                                             | Returned error / behavior                                                                       |
@@ -323,4 +345,5 @@ each file's URI and line index across a batch.
 | File content hash changed or range out of bounds                      | `TransactionError::StaleContent(file)`; caller retries on fresh revision (`REQ-1437`)           |
 | Patched file has more parse errors than original                      | `TransactionError::BreaksSyntax(file)` (`REQ-1438`)                                             |
 | Transaction touches a generated, library or decompiled file           | `AdmitError::NotWritten { path, origin }` (`REQ-0651`)                                          |
+| Missing or unsuitable answer to a refactoring option                  | `TransactionError::InvalidOption { key, reason }` (`REQ-1440`)                                  |
 | Client lacks `"create"` or `"delete"` resource op                     | `to_workspace_edit` returns `REQUEST_FAILED` and sends no partial edit (`REQ-6047`, `REQ-6048`) |

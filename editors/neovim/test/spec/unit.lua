@@ -90,12 +90,13 @@ H.case('editor protocol is inclusive and feature lists gate individual names', f
   H.eq(server.compatible(2), true)
   H.eq(server.compatible(3), true)
   H.eq(server.compatible(4), true)
-  H.eq(server.compatible(5), false)
+  H.eq(server.compatible(5), true)
+  H.eq(server.compatible(6), false)
   H.eq(server.compatible('2'), false)
   H.eq(server.compatible(1), false)
   H.eq(server.compatible(3, 2, 4), true)
   H.eq(server.compatible(4, 2, 4), true)
-  for _, list in ipairs({'commands', 'requests', 'notifications', 'settings', 'initializationOptions', 'uriSchemes'}) do
+  for _, list in ipairs({'commands', 'requests', 'serverRequests', 'notifications', 'settings', 'initializationOptions', 'uriSchemes'}) do
     assert(server.has({[list] = {'enabled'}}, list, 'enabled'))
     assert(not server.has({[list] = {'enabled'}}, list, 'missing'))
     assert(not server.has({}, list, 'enabled'))

@@ -55,6 +55,7 @@ fn editor_protocol_matches_version_in_daemon_and_oneshot() {
         assert_eq!(*advertised, version["editor_features"]);
         for list in [
             "requests",
+            "serverRequests",
             "notifications",
             "commands",
             "settings",

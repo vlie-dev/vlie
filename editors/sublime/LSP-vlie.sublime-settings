@@ -2,6 +2,7 @@
     "command": ["vlie", "lsp"],
     "selector": "source.java | source.kotlin",
     "enabled": true,
+    "experimental_capabilities": {"vlieInputRequest": true},
     "semantic_tokens": {
         "label": "entity.name.label.lsp",
         "variable.smartCast": "entity.name.type.lsp",

@@ -361,6 +361,7 @@ impl<'view, 'db> Prepare<'view, 'db> {
                 )
             }
             FixData::AddOverride { .. }
+            | FixData::Refactoring { .. }
             | FixData::OrganizeImports { .. }
             | FixData::FixAll { .. } => return None,
         };

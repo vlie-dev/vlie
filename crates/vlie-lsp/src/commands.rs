@@ -60,6 +60,10 @@ static COMMANDS: &[Command] = &[
         run: crate::actions::apply,
     },
     Command {
+        name: crate::refactor_options::REFACTOR_WITH_OPTIONS,
+        run: crate::refactor_options::run,
+    },
+    Command {
         name: crate::recency::ACCEPTED,
         run: completion_accepted,
     },
@@ -88,7 +92,7 @@ fn explain_action_kind(state: &mut ServerState, arguments: &[Value]) -> Ran {
     let Some(explained) = arguments
         .first()
         .and_then(Value::as_str)
-        .and_then(crate::actions::explain)
+        .and_then(|name| crate::actions::explain(state.fixes, name))
     else {
         return done(Err(ResponseError::new(
             ErrorCode::INVALID_PARAMS,

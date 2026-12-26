@@ -3,8 +3,12 @@
 
 //! Resolve code actions against the current compilation and file.
 
+use std::borrow::Cow;
+
 use vlie_salsa::{Db, SourceFile};
 
+use super::options::checked;
+use super::registry::declared_options;
 use super::{FixData, FixProvider, LanguageLevel, PROVIDERS, quick, supports};
 use crate::formatting::FormatOptions;
 use crate::transaction::{RefactoringTransaction, TransactionError};
@@ -38,10 +42,16 @@ pub(super) fn compute_with(
         }
         return quick::compute(db, file, data, options);
     }
+    let mut data = Cow::Borrowed(data);
+    let declared = declared_options(providers, db, file, &data);
+    if let Some(answers) = data.answers() {
+        let answers = checked(db, file, &declared, answers)?;
+        data.to_mut().set_answers(answers);
+    }
     providers
         .iter()
         .filter(|provider| supports(**provider, file.language(db), level))
-        .find_map(|provider| provider.compute(providers, db, file, data, options))
+        .find_map(|provider| provider.compute(providers, db, file, &data, options))
         .unwrap_or_else(|| Err(stale()))
 }
 
