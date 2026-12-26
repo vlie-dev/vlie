@@ -2,7 +2,7 @@
 id: SPC-0760
 artifact: spec
 status: live
-revised: 2026-12-25
+revised: 2026-12-26
 states:
   [
     REQ-3212,
@@ -179,7 +179,7 @@ dispatched by `vlied::output::render` (`crates/vlied/src/output.rs`) on
   formats (`compact`, `json`, `sarif`, `agent`) keep their diagnostic
   schemas stable across minor versions, guarded by exact field-key
   snapshot tests in `crates/vlied/src/output/tests.rs` and
-  `crates/vlied/src/agent.rs`.
+  `crates/vlied/src/agent/tests.rs`.
 
 ### `text` (default)
 
@@ -357,8 +357,16 @@ agent-context fields (all CST byte ranges encoded as `[start, end]`):
   KotlinScript are parsed; Groovy, Scala, Clojure, and Unknown yield
   `null`).
 - `enclosing_scope`: `{ name, kind, range }` of the nearest enclosing
-  `METHOD_DECL`, `CLASS_DECL`, `INTERFACE_DECL`, `KT_FUN_DECL`,
-  `KT_CLASS_DECL`, or `KT_OBJECT_DECL` ancestor, or `null`.
+  named declaration ancestor among `METHOD_DECL`, `CLASS_DECL`,
+  `INTERFACE_DECL`, `RECORD_DECL`, `ENUM_DECL`, `CONSTRUCTOR_DECL`,
+  `ANNOTATION_DECL`, `KT_FUN_DECL`, `KT_CLASS_DECL`, `KT_OBJECT_DECL`,
+  `KT_PROPERTY_DECL`, `KT_PRIMARY_CONSTRUCTOR`, and
+  `KT_SECONDARY_CONSTRUCTOR`, or `null` when none encloses `range`.
+  `KT_PRIMARY_CONSTRUCTOR` and `KT_SECONDARY_CONSTRUCTOR` report the
+  name `"constructor"`; an unnamed `companion` `KT_OBJECT_DECL` reports
+  `"Companion"`; any other scope node without a name (such as a
+  destructuring `KT_PROPERTY_DECL`) is skipped so the walk continues to
+  the next enclosing scope.
 - `expected_tokens`: array of `SyntaxKind` names from
   `diagnostic.context.expected_tokens`; populated at four Kotlin
   prefix-expression parser sites

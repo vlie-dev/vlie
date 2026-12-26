@@ -805,10 +805,10 @@ paths and a `message`. Consumers MUST recognize the notice by the
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-26
 - verification: behavioural
-- tests: [crates/vlied/src/output/tests.rs, crates/vlied/src/agent.rs,
-  tests/it/smoke.rs]
+- tests: [crates/vlied/src/output/tests.rs,
+  crates/vlied/src/agent/tests.rs, tests/it/smoke.rs]
 
 The `json` output format MUST express `range` as 0-indexed line and
 character offsets, following the LSP convention.
@@ -852,9 +852,9 @@ or as `<stdin>` in stdin mode.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-26
 - verification: behavioural
-- tests: [crates/vlied/src/agent.rs, tests/it/smoke.rs]
+- tests: [crates/vlied/src/agent/tests.rs, tests/it/smoke.rs]
 
 Every line of the `agent` output format MUST carry
 `"schema_version": 1`, so a consumer can detect a breaking change
@@ -864,9 +864,9 @@ without an out-of-band contract.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-26
 - verification: behavioural
-- tests: [crates/vlied/src/agent.rs]
+- tests: [crates/vlied/src/agent/tests.rs]
 
 The `agent` format's `partial_ast` MUST stop recursing at 8 levels and
 mark a node at the cap with `"truncated": true` and no children.
@@ -981,10 +981,10 @@ severity `error` to level `error`, `warning` to `warning`, and both
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-26
 - verification: behavioural
-- tests: [crates/vlied/src/output/tests.rs, crates/vlied/src/agent.rs,
-  tests/it/smoke.rs]
+- tests: [crates/vlied/src/output/tests.rs,
+  crates/vlied/src/agent/tests.rs, tests/it/smoke.rs]
 
 `vlie check --format agent` MUST write the `agent` output format, one
 JSON object per diagnostic carrying `partial_ast`, `enclosing_scope`,
