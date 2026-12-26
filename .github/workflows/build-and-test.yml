@@ -240,9 +240,11 @@ jobs:
       - &set-kotlin-stdlib
         name: Set the Kotlin standard library path
         run: |
-          echo "KOTLIN_STDLIB=$RUNNER_TEMP/kotlin/kotlin-stdlib.jar" >> "$GITHUB_ENV"
-          echo "KOTLINX_COROUTINES_JAR=$RUNNER_TEMP/kotlin/kotlinx-coroutines-core-jvm.jar" >> "$GITHUB_ENV"
-          echo "KOTLINX_SERIALIZATION_JAR=$RUNNER_TEMP/kotlin/kotlinx-serialization-core-jvm.jar" >> "$GITHUB_ENV"
+          {
+            echo "KOTLIN_STDLIB=$RUNNER_TEMP/kotlin/kotlin-stdlib.jar"
+            echo "KOTLINX_COROUTINES_JAR=$RUNNER_TEMP/kotlin/kotlinx-coroutines-core-jvm.jar"
+            echo "KOTLINX_SERIALIZATION_JAR=$RUNNER_TEMP/kotlin/kotlinx-serialization-core-jvm.jar"
+          } >> "$GITHUB_ENV"
       # The sync tests run real Gradle and Maven builds and fail when either is
       # missing.
       - name: Install Gradle, Maven and nextest

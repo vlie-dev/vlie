@@ -672,26 +672,34 @@ The manifest fuzz job in `build-and-test.yml` pins `nightly-2026-12-23`
 for sanitizer instrumentation alongside the stable toolchain and
 installs `cargo-fuzz` from `mise.toml`.
 
+`mise run lint-workflows` runs `actionlint`, with `shellcheck` on `run:`
+scripts, over every file in `.github/workflows/`, at the versions
+`mise.toml` pins (REQ-9465). The static checks job of `policies.yml`
+runs it, so the required `CI` check fails on a workflow that does not
+parse. `.github/actionlint.yaml` allows the `if: false` of the editor
+placeholder jobs.
+
 Local verification runs through tiered `mise` tasks backed by
 `cargo xtask verify` (`mise run verify-fast` for inner-loop crate and
 affected gold checks, `mise run verify` before commits, and
 `mise run verify-push` for full CI-parity local checks), alongside
-`mise run gate` (formatting, Clippy, `cargo xtask codegen --check`,
-rustdoc, build, and Markdown checks), `mise run test` (full workspace
-tests, doctests, layer tests, and the diagnostics gold suite,
-`SPC-0790`), and `mise run worktree-seed` (copy-on-write `target/debug`
-seeding across parallel worktrees). `verify` and `verify-push` fail
-before any step when `PATH` lacks a tool that an applicable check needs,
-and skip only checks that do not apply. The tiers scope their checks to
-the worktree's uncommitted paths and the commits `HEAD` adds to the main
-line, measured from the newer of its merge bases with `main` and
-`origin/main` (`crates/vlie-xtask/src/verify/changes.rs`), so work
-merged into `origin/main` after the local `main` was last updated never
-counts as the branch's change; `--base <rev>` measures from `rev`
-instead, and without git or a main line every check runs. The verifier’s
-changed-path tests construct temporary Git repositories with their own
-identity, excluding inherited system, global, and command-scoped Git
-configuration when building the fixture history.
+`mise run gate` (formatting, Clippy, `cargo xtask codegen --check`, the
+workflow lint, rustdoc, build, and Markdown checks), `mise run test`
+(full workspace tests, doctests, layer tests, and the diagnostics gold
+suite, `SPC-0790`), and `mise run worktree-seed` (copy-on-write
+`target/debug` seeding across parallel worktrees). `verify` and
+`verify-push` fail before any step when `PATH` lacks a tool that an
+applicable check needs, and skip only checks that do not apply. The
+tiers scope their checks to the worktree's uncommitted paths and the
+commits `HEAD` adds to the main line, measured from the newer of its
+merge bases with `main` and `origin/main`
+(`crates/vlie-xtask/src/verify/changes.rs`), so work merged into
+`origin/main` after the local `main` was last updated never counts as
+the branch's change; `--base <rev>` measures from `rev` instead, and
+without git or a main line every check runs. The verifier’s changed-path
+tests construct temporary Git repositories with their own identity,
+excluding inherited system, global, and command-scoped Git configuration
+when building the fixture history.
 
 Changes under `skills/` select the script host for embedded skill
 ranking tests. Changes under `skills/` and `tests/fixtures/skills/`

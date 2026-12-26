@@ -159,8 +159,9 @@ jobs:
             export MISE_JAVA_VERSION=zulu-25.38.201.0
           fi
           mise install java maven gradle
-          echo "JAVA_HOME=$(mise where java)" >> "$GITHUB_ENV"
-          export JAVA_HOME=$(mise where java)
+          JAVA_HOME=$(mise where java)
+          export JAVA_HOME
+          echo "JAVA_HOME=$JAVA_HOME" >> "$GITHUB_ENV"
           cargo build --locked --release -p vlie-corpus --target "$TARGET"
           for project in pmd vavr jackson-databind; do
             "target/$TARGET/release/vlie-corpus" check-corpus --project "$project" --prepare

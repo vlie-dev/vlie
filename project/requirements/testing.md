@@ -1097,6 +1097,20 @@ An inventory that no check reads goes stale on the first test rename,
 and a crate whose unit tests have no recorded purpose invites tests
 outside the `REQ-9420` categories.
 
+## REQ-9465
+
+- class: functional
+- status: approved
+- revised: 2026-12-26
+- verification: behavioural
+- tests: [.github/workflows/policies.yml]
+
+The required CI MUST fail when a file in `.github/workflows/` does not
+parse as a workflow.
+
+Some workflows run only at night or for a release, so a pull request
+that breaks one would otherwise stay green.
+
 ## REQ-9989
 
 - class: functional
