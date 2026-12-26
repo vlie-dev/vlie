@@ -5,6 +5,7 @@
 //! embedded Agent Skills (`REQ-6225`, `REQ-6226`).
 
 use std::collections::BTreeMap;
+use std::collections::BTreeSet;
 use std::fmt::Write as _;
 use std::path::Component;
 use std::path::Path;
@@ -50,6 +51,10 @@ pub struct SkillsManifest {
     pub version: String,
     /// Map from relative POSIX path to its recorded digest and version.
     pub files: BTreeMap<String, ManifestFileEntry>,
+    /// Identifiers of the agents the skills were set up for. The files stay
+    /// while one of them remains.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub agents: BTreeSet<String>,
 }
 
 /// Returns the manifest path `<dir>/.vlie-skills.manifest.json`.
@@ -100,10 +105,15 @@ pub fn read_manifest(dir: &Path) -> Result<Option<SkillsManifest>, SkillsError> 
 
 pub(super) fn write_manifest(dir: &Path, manifest: &SkillsManifest) -> Result<(), SkillsError> {
     let path = manifest_path(dir);
+    atomic_write_manifest_file(dir, &path, render_manifest(manifest).as_bytes())
+}
+
+/// The text of the manifest file.
+pub(super) fn render_manifest(manifest: &SkillsManifest) -> String {
     let mut json =
         serde_json::to_string_pretty(manifest).expect("invariant: SkillsManifest serializes");
     json.push('\n');
-    atomic_write_manifest_file(dir, &path, json.as_bytes())
+    json
 }
 
 /// Validates that `rel_path` is a portable, confined relative POSIX path.

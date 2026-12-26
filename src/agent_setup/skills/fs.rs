@@ -22,7 +22,7 @@ use super::SkillsError;
 use super::manifest::sha256_hex;
 
 /// Advisory lock file serializing mutating skill operations within one directory.
-pub(super) const LOCK_FILE_NAME: &str = ".vlie-skills.lock";
+pub const LOCK_FILE_NAME: &str = ".vlie-skills.lock";
 
 /// Runs `f` while holding an exclusive per-directory advisory lock on
 /// `<dir>/.vlie-skills.lock`.
@@ -95,6 +95,22 @@ pub(super) enum ReplaceOutcome {
     ModifiedLocally,
     /// Untouched (or forced) tracked file was atomically replaced.
     Replaced,
+}
+
+/// What replacing `current` with `payload` does to a tracked file whose
+/// recorded digest is `expected_sha256` (`None` to overwrite any content).
+pub(super) fn classify_replacement(
+    current: &[u8],
+    expected_sha256: Option<&str>,
+    payload: &[u8],
+) -> ReplaceOutcome {
+    if current == payload {
+        ReplaceOutcome::AlreadyMatches
+    } else if expected_sha256.is_some_and(|expected| sha256_hex(current) != expected) {
+        ReplaceOutcome::ModifiedLocally
+    } else {
+        ReplaceOutcome::Replaced
+    }
 }
 
 /// Resolves `rel_path` under `root`, verifying that every existing intermediate
@@ -300,14 +316,9 @@ where
             source,
         })?;
 
-    if current_bytes == payload {
-        return Ok(ReplaceOutcome::AlreadyMatches);
-    }
-
-    if let Some(expected) = expected_sha256
-        && sha256_hex(&current_bytes) != expected
-    {
-        return Ok(ReplaceOutcome::ModifiedLocally);
+    let outcome = classify_replacement(&current_bytes, expected_sha256, payload);
+    if outcome != ReplaceOutcome::Replaced {
+        return Ok(outcome);
     }
 
     let parent = parent_dir(&target);

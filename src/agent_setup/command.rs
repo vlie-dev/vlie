@@ -1,0 +1,285 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! `vlie agent` (`REQ-6225`, `SPC-0750`): detection, the preview of every
+//! change, the confirmation and the apply step, over the agent adapters, the
+//! configuration patcher and the skills installer.
+
+mod entry;
+mod plan;
+mod report;
+
+use std::io;
+use std::io::BufRead;
+use std::io::Write;
+use std::path::PathBuf;
+
+use self::plan::Plan;
+use self::plan::plan;
+use self::report::detect;
+use self::report::status;
+use super::agents;
+use super::agents::AgentAdapter;
+use super::agents::HostEnv;
+use super::agents::Scope;
+use crate::cli::AgentApply;
+use crate::cli::AgentCommand;
+use crate::cli::AgentScope;
+use crate::cli::AgentTarget;
+
+/// The `--agent` value that names every supported agent.
+pub const ALL_AGENTS: &str = "all";
+
+/// The exit code of a run that did what it was asked.
+const DONE: i32 = 0;
+/// The exit code of `status` when something needs attention.
+const UNHEALTHY: i32 = 1;
+/// The exit code of a refusal or a failed run (`REQ-0729`).
+const REFUSED: i32 = 2;
+
+/// The machine and project an agent command works on.
+#[derive(Clone, Debug)]
+pub struct Host {
+    /// Home directories and `PATH`.
+    pub env: HostEnv,
+    /// The root of `--scope project`.
+    pub project_root: PathBuf,
+}
+
+/// The streams an agent command talks through.
+pub struct Console<'a> {
+    /// Where the answer to the confirmation question is read.
+    pub input: &'a mut dyn BufRead,
+    /// Whether `input` is a terminal someone can answer at.
+    pub interactive: bool,
+    /// Previews and reports.
+    pub output: &'a mut dyn Write,
+    /// Questions, warnings and errors.
+    pub errors: &'a mut dyn Write,
+}
+
+/// Runs `command` and returns its exit code.
+pub fn run(command: &AgentCommand, host: &Host, console: &mut Console<'_>) -> i32 {
+    let ran = match command {
+        AgentCommand::Detect => detect(host, console),
+        AgentCommand::Status { target } => status(host, target, console),
+        AgentCommand::Setup {
+            target,
+            skills_only,
+            mcp_only,
+            apply,
+        } => {
+            let parts = Parts {
+                mcp: !skills_only,
+                skills: !mcp_only,
+            };
+            change(host, &Request::setup(host, target, parts), *apply, console)
+        }
+        AgentCommand::Update {
+            target,
+            force,
+            apply,
+        } => change(
+            host,
+            &Request::installed(target, Action::Update { force: *force }),
+            *apply,
+            console,
+        ),
+        AgentCommand::Uninstall { target, apply } => change(
+            host,
+            &Request::installed(target, Action::Uninstall),
+            *apply,
+            console,
+        ),
+    };
+    // A closed stream leaves nothing to report the failure to.
+    ran.unwrap_or(REFUSED)
+}
+
+#[derive(Copy, Clone)]
+struct Parts {
+    mcp: bool,
+    skills: bool,
+}
+
+#[derive(Copy, Clone)]
+enum Action {
+    Setup(Parts),
+    Update { force: bool },
+    Uninstall,
+}
+
+struct Request {
+    agents: Vec<&'static AgentAdapter>,
+    /// Whether `--agent` named one agent, so `uninstall` releases only its
+    /// hold on shared skills.
+    named: bool,
+    scope: Scope,
+    action: Action,
+}
+
+impl Request {
+    /// `setup` acts on the detected agents unless `--agent` names some.
+    fn setup(host: &Host, target: &AgentTarget, parts: Parts) -> Self {
+        let agents = match &target.agent {
+            Some(name) => named(name),
+            None => agents::detect_all(&host.env),
+        };
+        Self {
+            agents,
+            named: true,
+            scope: scope_of(target),
+            action: Action::Setup(parts),
+        }
+    }
+
+    /// `update` and `uninstall` act on whatever is installed, whether or not
+    /// its agent is still detected.
+    fn installed(target: &AgentTarget, action: Action) -> Self {
+        let name = target.agent.as_deref().unwrap_or(ALL_AGENTS);
+        Self {
+            agents: named(name),
+            named: !name.eq_ignore_ascii_case(ALL_AGENTS),
+            scope: scope_of(target),
+            action,
+        }
+    }
+}
+
+fn named(name: &str) -> Vec<&'static AgentAdapter> {
+    if name.eq_ignore_ascii_case(ALL_AGENTS) {
+        agents::all().iter().collect()
+    } else {
+        agents::find(name).into_iter().collect()
+    }
+}
+
+fn scope_of(target: &AgentTarget) -> Scope {
+    match target.scope {
+        Some(AgentScope::Project) => Scope::Project,
+        Some(AgentScope::User) | None => Scope::User,
+    }
+}
+
+/// A skills directory and the agents among the requested ones that read it.
+struct SkillsDir {
+    path: PathBuf,
+    agents: Vec<&'static str>,
+}
+
+fn skills_dirs(host: &Host, agents: &[&'static AgentAdapter], scope: Scope) -> Vec<SkillsDir> {
+    let mut dirs: Vec<SkillsDir> = Vec::new();
+    for agent in agents {
+        let Some(path) = agent.skills_dir(scope, &host.env, Some(&host.project_root)) else {
+            continue;
+        };
+        match dirs.iter_mut().find(|dir| dir.path == path) {
+            Some(dir) => dir.agents.push(agent.id),
+            None => dirs.push(SkillsDir {
+                path,
+                agents: vec![agent.id],
+            }),
+        }
+    }
+    dirs
+}
+
+/// Previews `request`, asks for confirmation and applies it.
+fn change(
+    host: &Host,
+    request: &Request,
+    apply: AgentApply,
+    console: &mut Console<'_>,
+) -> io::Result<i32> {
+    if request.agents.is_empty() {
+        writeln!(
+            console.output,
+            "No coding agent detected. Name one with --agent."
+        )?;
+    }
+    let Plan {
+        steps,
+        records,
+        notes,
+        mut errors,
+    } = match plan(host, request) {
+        Ok(plan) => plan,
+        Err(error) => {
+            writeln!(console.errors, "vlie: {error}")?;
+            return Ok(REFUSED);
+        }
+    };
+    for note in &notes {
+        writeln!(console.errors, "{note}")?;
+    }
+    for step in &steps {
+        for warning in step.warnings() {
+            writeln!(console.errors, "warning: {warning}")?;
+        }
+        write!(console.output, "{}", step.preview())?;
+    }
+    write!(console.output, "{}", records.preview(&steps))?;
+    for error in &errors {
+        writeln!(console.errors, "vlie: {error}")?;
+    }
+    let finished = if errors.is_empty() { DONE } else { REFUSED };
+    if steps.is_empty() {
+        writeln!(console.output, "Nothing to change.")?;
+    } else {
+        writeln!(console.output, "{}", records.summary(&steps))?;
+    }
+    if apply.dry_run {
+        return Ok(finished);
+    }
+    if !apply.yes && !console.interactive {
+        writeln!(
+            console.errors,
+            "vlie: nothing was changed: stdin isn't a terminal, so pass --yes to apply"
+        )?;
+        return Ok(REFUSED);
+    }
+    if steps.is_empty() {
+        return Ok(finished);
+    }
+    console.output.flush()?;
+    if !apply.yes && !confirmed(console)? {
+        writeln!(console.errors, "vlie: nothing was changed")?;
+        return Ok(REFUSED);
+    }
+
+    let mut records = records;
+    let mut applied = 0;
+    for step in &steps {
+        match step.apply(&mut records) {
+            Ok(warnings) => {
+                applied += 1;
+                for warning in warnings {
+                    writeln!(console.errors, "warning: {warning}")?;
+                }
+            }
+            Err(error) => errors.push(error),
+        }
+    }
+    for error in &errors {
+        writeln!(console.errors, "vlie: {error}")?;
+    }
+    writeln!(console.output, "Applied {applied} of {}.", steps.len())?;
+    if matches!(request.action, Action::Setup(parts) if parts.mcp)
+        && host.env.find_executable("vlie").is_none()
+    {
+        writeln!(
+            console.errors,
+            "warning: `vlie` isn't on PATH, so an agent can't start it"
+        )?;
+    }
+    Ok(if errors.is_empty() { DONE } else { REFUSED })
+}
+
+fn confirmed(console: &mut Console<'_>) -> io::Result<bool> {
+    write!(console.errors, "Apply these changes? [y/N] ")?;
+    console.errors.flush()?;
+    let mut answer = String::new();
+    console.input.read_line(&mut answer)?;
+    let answer = answer.trim();
+    Ok(answer.eq_ignore_ascii_case("y") || answer.eq_ignore_ascii_case("yes"))
+}

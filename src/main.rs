@@ -3,8 +3,8 @@
 
 //! The thin `vlie` client (`SPC-0750`): it parses the command line and answers
 //! help and `vlie version` itself. It sends `check`, `fmt`, `sync`, `trust`
-//! and `lsp` to the user's daemon (`SPC-0755`), handles `daemon` locally,
-//! and runs every other command,
+//! and `lsp` to the user's daemon (`SPC-0755`), handles `daemon` and `agent`
+//! locally, and runs every other command,
 //! or any the caller keeps from the daemon, as its sibling `vlied --oneshot`.
 
 mod client;
@@ -13,7 +13,9 @@ mod engine;
 use std::ffi::OsString;
 use std::io::{IsTerminal as _, Write as _};
 
-use vlie::cli::{Commands, LogFormat, OutputFormat};
+use vlie::agent_setup::agents::HostEnv;
+use vlie::agent_setup::command::{self, Console, Host};
+use vlie::cli::{AgentCommand, Commands, LogFormat, OutputFormat};
 use vlie::terminal::TerminalState;
 
 use crate::client::Forwarding;
@@ -101,6 +103,7 @@ fn run(args: &[OsString]) -> i32 {
                 vlie::cli::print_version(false, None, "unknown");
             }
         }
+        Some(Commands::Agent { command }) => return run_agent(&command),
         Some(Commands::Daemon { command }) => {
             let token_file = cli.token_file.as_deref();
             let elsewhere = client::address(cli.daemon_addr.as_deref()).is_some();
@@ -119,6 +122,36 @@ fn run(args: &[OsString]) -> i32 {
         }
     }
     0
+}
+
+/// Run `vlie agent` on the process's environment and standard streams.
+fn run_agent(command: &AgentCommand) -> i32 {
+    let project_root = match std::env::current_dir() {
+        Ok(directory) => directory,
+        Err(error) => {
+            let _ = writeln!(
+                std::io::stderr(),
+                "vlie: cannot read the current directory: {error}"
+            );
+            return 2;
+        }
+    };
+    let host = Host {
+        env: HostEnv::from_process(),
+        project_root,
+    };
+    let stdin = std::io::stdin();
+    let interactive = stdin.is_terminal();
+    command::run(
+        command,
+        &host,
+        &mut Console {
+            input: &mut stdin.lock(),
+            interactive,
+            output: &mut std::io::stdout().lock(),
+            errors: &mut std::io::stderr(),
+        },
+    )
 }
 
 /// Install the subscriber for a command executed by the thin client.
