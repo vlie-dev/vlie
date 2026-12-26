@@ -49,7 +49,7 @@ fn resolved(
         for (label, destination) in labels.iter_mut().zip(&found.destinations) {
             let location = destination
                 .as_ref()
-                .and_then(|d| cx.location(d).ok())
+                .and_then(|d| cx.location(d).ok().flatten())
                 .and_then(|l| serde_json::to_value(l).ok());
             if let Some(location) = location {
                 label["location"] = location;

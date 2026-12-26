@@ -146,7 +146,8 @@ pub fn is_workspace_trusted(root: &Path) -> bool {
 /// Like [`is_workspace_trusted`], using an explicit per-user `config_dir`
 /// instead of reading environment variables.
 pub fn is_workspace_trusted_in(root: &Path, config_dir: Option<&Path>) -> bool {
-    inspect_workspace_trust(root, config_dir).is_ok_and(|(_, trusted)| trusted)
+    !vlie_common::filesystem::is_confined()
+        && inspect_workspace_trust(root, config_dir).is_ok_and(|(_, trusted)| trusted)
 }
 
 /// Return the resolved trust-list path and whether it trusts this workspace.

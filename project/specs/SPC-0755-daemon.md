@@ -51,26 +51,27 @@ themselves and the client's other duties are in
 [SPC-0750](SPC-0750-cli-command-surface.md). The language server is in
 [SPC-0260](SPC-0260-lsp-server.md).
 
-The daemon indexes workspace slots by canonical workspace root. Each
-slot holds a retained command session, the shared workspace actor for
-attached editors, and their connection endpoints. A command-only root
-retains its Salsa database, VFS, project model, configuration, trust
-state, and workspace store handle. The attached actor supplies the
-analysis revision for compatible finite calls on that root. The process
-shares immutable JDK and archive caches and a daemon-wide
-content-addressed interner (`vlie_workspace::ContentInterner`)
-partitioned by `(TenantId, RepoGroupId)` for sibling worktrees
-(`REQ-6223`). Repository groups are resolved on daemon-side canonical
-paths (`CanonicalRoot`), and local per-user daemons use
-`TenantId::LOCAL`.
+For unconfined calls, the daemon indexes workspace slots by canonical
+workspace root. Each slot holds a retained command session, the shared
+workspace actor for attached editors, and their connection endpoints. A
+command-only root retains its Salsa database, VFS, project model,
+configuration, trust state, and workspace store handle. The attached
+actor supplies the analysis revision for compatible finite calls on that
+root. The process shares immutable JDK and archive caches and a
+daemon-wide content-addressed interner
+(`vlie_workspace::ContentInterner`) partitioned by
+`(TenantId, RepoGroupId)` for sibling worktrees (`REQ-6223`). Repository
+groups are resolved on daemon-side canonical paths (`CanonicalRoot`),
+and local per-user daemons use `TenantId::LOCAL`.
 
 ## Which commands use the daemon
 
 `vlie check`, `run`, `eval`, `fmt`, `sync`, `trust`, `lsp`, and the
 hidden `bench query` and `mcp` go through the daemon. Help, `version`,
 `lsp --settings-schema`, `init`, `doctor`, `bench workspace`, and usage
-errors neither use nor start one. A `vlie_eval` call of `mcp` asks the
-daemon that runs it for unsaved editor buffers (`SPC-0750`).
+errors neither use nor start one. An unconfined `vlie_eval` call of
+`mcp` asks the daemon that runs it for unsaved editor buffers
+(`SPC-0750`).
 
 A caller opts out of automatic forwarding in any of these ways, and the
 command then runs as `vlied --oneshot` and starts no daemon
@@ -89,11 +90,12 @@ or can't start the call, `vlie` prints
 `vlie: running without the daemon, which is unavailable: <reason>` on
 stderr and runs the command as `vlied --oneshot`. `--quiet` drops the
 line. It does this only while nothing of the call has run and none of
-its input has been read. A client carrying a non-editor call whose
-daemon ends reports that, names the daemon's log, and exits `2`. It does
-not repeat the call, because the command may have done part of its work.
-An established editor session recovers as described under Language
-server sessions.
+its input has been read. A mapped call requires a reachable daemon, and
+a root policy refusal ends the call with an error. A client carrying a
+non-editor call whose daemon ends reports that, names the daemon's log,
+and exits `2`. It does not repeat the call, because the command may have
+done part of its work. An established editor session recovers as
+described under Language server sessions.
 
 ## Upgrade coexistence
 
@@ -224,11 +226,13 @@ text. The message of a panic goes to the client of the session alone.
 ## Addresses
 
 `vlied --background` and `vlied --foreground` take `--listen <addr>`,
-with `--token-file <path>` for its token.
-`vlie daemon start --listen <addr>` passes both to the engine. The
-daemon serves that address and its local endpoint, so the host's own
-commands and remote ones share one daemon and its sessions. The idle
-time counts clients of both.
+with `--token-file <path>` for its token. They also take repeatable
+`--allow-root <dir>`, `--token-root <dir>` and
+`--allow-library-root <dir>` options. `vlie daemon start` passes these
+options to the engine. The daemon serves that address and its local
+endpoint, so the host's own commands and remote ones share one daemon.
+Compatible unconfined calls also share retained workspace sessions. The
+idle time counts clients of both.
 
 An address has one of three forms:
 
@@ -241,9 +245,9 @@ An address has one of three forms:
 
 A daemon of the build that already runs without the address doesn't take
 it on: the start fails and says to run `vlie daemon stop` first. When
-that daemon itself listens at the address with the same token, the start
-succeeds. The engine asks it over its local endpoint, because another
-daemon may answer the address.
+that daemon itself listens at the address with the same token and root
+policy, the start succeeds. The engine asks it over its local endpoint,
+because another daemon may answer the address.
 
 A client with an address set, by `--daemon-addr`, else by
 `VLIE_DAEMON_ADDRESS`, else by its alias `VLIE_DAEMON_ADDR`, else by
@@ -265,9 +269,70 @@ without an answer. TCP is not encrypted.
 A call that arrives at an address may come from another file system, so
 it runs with the daemon's own engine, environment, and umask. The client
 sends no environment, and reports its standard output as no terminal
-when it sets `NO_COLOR`. The client's working directory must exist at
-the same path for the daemon, or the call doesn't start. Administration
-requests are refused there.
+when it sets `NO_COLOR`. An unconfined call's working directory must
+exist in the daemon's filesystem. A confined call resolves its selected
+workspace and relative arguments from the client's working directory
+through the path map. Administration requests are refused there.
+
+### Path mapping and root grants
+
+A client declares its filesystem mapping when it attaches, from the
+repeatable `--path-map <client_root>:<daemon_root>` flags or, when no
+flag is given, the semicolon-separated `VLIE_PATH_MAP` variable. The two
+roots are absolute directories. The daemon canonicalizes its root and
+rejects malformed or duplicate declarations. Client roots may use POSIX
+absolute syntax on a Windows daemon. The daemon lexically normalizes
+client paths before selecting the longest matching path-component
+prefix, then resolves daemon-side symlinks. The longest matching prefix
+also wins in the reverse direction. With a nonempty map, an absolute
+client path outside it is reported as unmapped.
+
+Repeatable `--allow-root` options grant workspace admission under the
+canonical daemon-side directories they name. `--token-root` scopes the
+configured TCP bearer token to its own canonical roots. If both lists
+are nonempty, an addressed attachment must satisfy both. The daemon
+admits external mapped library directories only under the
+administrator's `--allow-library-root` grants when workspace admission
+is restricted. Libraries grant reads. Each confined call has one
+canonical workspace root and accepts request paths under that root or
+its authorized mapped library directories, after resolving symlinks.
+Writes and LSP workspace folder attachments must stay under the
+workspace root. Access to an outside path or an unresolved symlink is
+refused.
+
+The attached root is the command's workspace argument, or the client's
+working directory for LSP and formatting. The daemon uses its existing
+worker boundary for an attachment with an explicit map or workspace root
+policy. It passes the validated scope to the worker, which checks model
+and configuration paths and request-derived filesystem reads and writes
+at their access boundaries. The worker operates on daemon-side paths and
+uses native filesystem watching. Its workspace state cannot be reused by
+an attachment with different grants. Confined calls accept analysis
+(`check`, `run`, `eval`, `lsp`), formatter and query requests. They read
+the project model produced in the client's container, skip automatic
+build sync, and treat the workspace as untrusted for build and extension
+execution. Explicit `sync`, `trust`, `mcp`, internal session probes, and
+`fmt --changed-since` (which invokes Git) are refused. Formatter project
+and configuration discovery stop at the attached workspace root.
+Unconfined addressed calls retain the existing host environment and
+launch rules.
+
+The CLI keeps workspace-relative paths relative to the attached root,
+and translates absolute daemon paths in diagnostic, navigation, edit and
+log output, including colored messages and paths adjacent to sentence
+punctuation. Structured JSON records and multi-line SARIF documents
+retain source text and edit replacement text verbatim. Output files
+written by `check` carry the client's paths too. For LSP the daemon
+assembles complete `Content-Length` frames even when an IPC chunk ends
+inside a header or body. It maps file URIs in both message values and
+object keys, including workspace edit maps, and recomputes the frame
+length. Legacy initialization `rootPath` is mapped. The scoped transport
+uses the connection to monitor the client and clears
+`initialize.processId`, because a container's process ID belongs to its
+own process namespace. A malformed or unauthorized path terminates the
+confined LSP session with an error. Virtual `vlie-lib:` URIs retain
+their library document identity. A confined client without
+`workspace.textDocumentContent` receives no library cache location.
 
 ## Idle exit
 
@@ -366,20 +431,22 @@ One connection carries one call. The client sends a request whose method
 is `command`, `lsp`, or `lsp-reconnect` and whose payload
 (`vlie::daemon::Call`) holds a unique correlation identifier
 (`RequestId`), the client's process ID, the path of the engine beside
-the client, the arguments after the program name, the working directory,
-the environment without `VLIE_DAEMON_TOKEN`, the umask on Unix, whether
-standard output is a terminal, and whether standard output and standard
-error are the same file. Arguments, paths, and variables needn't be
-Unicode. A string that is Unicode travels as text, which either kind of
-platform reads; one that isn't keeps its platform's bytes or code units.
+the client, the arguments after the program name, the declared path
+mappings, the working directory, the environment without
+`VLIE_DAEMON_TOKEN`, the umask on Unix, whether standard output is a
+terminal, and whether standard output and standard error are the same
+file. Arguments, paths, and variables needn't be Unicode. A string that
+is Unicode travels as text, which either kind of platform reads; one
+that isn't keeps its platform's bytes or code units.
 
 - **Output.** The daemon sends standard output and standard error as
   stream chunks of at most 64 KiB and the client writes each as it
   arrives. The LSP bridge buffers complete stdout messages before
   writing them to its editor. When the client's two streams are one
   file, as after `2>&1`, the call writes both into one stream, so its
-  lines keep their order. A client that stops reading stops the call, as
-  a full pipe does.
+  lines keep their order. A confined LSP session retains separate
+  streams for message framing. A client that stops reading stops the
+  call, as a full pipe does.
 - **Input.** The client reads its standard input only for `fmt --stdin`,
   `mcp`, and `lsp`, so input that belongs to a surrounding script stays
   there. For any other command it sends the end of the stream at once.
@@ -390,14 +457,16 @@ platform reads; one that isn't keeps its platform's bytes or code units.
   the daemon, and the daemon always reads the connection, so an
   interrupt or a lost client reaches it while the call reads nothing.
 - **End.** The response (`vlie::daemon::Outcome`) is the call's exit
-  code, the signal that ended it, the reason it never started, or a
-  request to reconnect an editor during a daemon drain. Every step of a
-  start that can fail comes before the call's process or thread exists,
-  so an unstarted outcome means that nothing ran. The client exits with
-  that code, or ends itself by that signal. The daemon sends the
-  response once the call's output has ended, or has been silent for a
-  second after the call ended, because a process the call left behind
-  can hold the stream open.
+  code, the signal that ended it, the reason it never started, a root
+  policy refusal, or a request to reconnect an editor during a daemon
+  drain. A policy refusal is final and never triggers standalone
+  fallback or reconnect. Every step of a start that can fail comes
+  before the call's process or thread exists, so an unstarted outcome
+  means that nothing ran. The client exits with that code, or ends
+  itself by that signal. The daemon sends the response once the call's
+  output has ended, or has been silent for a second after the call
+  ended, because a process the call left behind can hold the stream
+  open.
 - **Interrupts.** Ctrl+C in the client sends a cancellation, which
   interrupts the call. Its end then reaches the client as any other:
   `check --watch` exits `0`, and other commands end by `SIGINT` on Unix
@@ -578,11 +647,11 @@ client starts no daemon. Exhaustion reports the daemon's log path. The
 replacement daemon counts admitted reconnect calls in its status and
 logs them.
 
-The daemon serves the session itself with `vlie_lsp::serve_scoped`: a
-connection-local protocol state on the daemon's shared transport
-runtime. Attached connections on a canonical root submit handler turns
-to one workspace actor on an analysis-sized stack
-(`vlie_common::depth::stack_size`). Each turn carries the caller's
+The daemon serves a compatible unconfined session itself with
+`vlie_lsp::serve_scoped`: a connection-local protocol state on the
+daemon's shared transport runtime. Attached connections on a canonical
+root submit handler turns to one workspace actor on an analysis-sized
+stack (`vlie_common::depth::stack_size`). Each turn carries the caller's
 scheduler, background admission, logging context, and session task
 lifetime. A folder has one writer. A connection whose folders, with
 those it already has, are served by two writers is refused them, because
@@ -590,24 +659,25 @@ two workspaces can't be merged while they serve: `initialize` fails with
 `RequestFailed` and names the folders, and a
 `workspace/didChangeWorkspaceFolders` that adds them shows a warning and
 leaves the connection with the folders it had. Standalone LSP uses the
-same actor with a private workspace and analysis pool. Daemon sessions
-share the fixed analysis workers, their library archive memos keyed by
-content, and the content-addressed interner across sibling worktrees in
-the same `(TenantId, RepoGroupId)` partition via
-`WorkspaceActor::hosted_with_sharing`. An editor workspace indexes on
-its disk job through `prepare_sibling_attach_with_progress` (reporting
-`Indexing: N/M files` progress), installs through
+same actor with a private workspace and analysis pool. Unconfined
+sessions in the daemon share its fixed analysis workers, their library
+archive memos keyed by content, and the content-addressed interner
+across sibling worktrees in the same `(TenantId, RepoGroupId)` partition
+via `WorkspaceActor::hosted_with_sharing`. An editor workspace indexes
+on its disk job through `prepare_sibling_attach_with_progress`
+(reporting `Indexing: N/M files` progress), installs through
 `apply_prepared_attach`, publishes a disk-only `SiblingBase` (and its
 indexed file count and attach delta) in editor-owned slot fields that
 remain intact across finite checks and additional attached editors,
 refreshes that base after post-bootstrap disk updates without exposing
 open-buffer overlays, and releases its interner references on reload or
-shutdown. The memory `vlie/metrics` reports is the daemon's. The actor
-owns the database, indexing, watcher state, and usage collector. Each
-connection owns its document versions and buffers. When several editors
-hold a file, the latest changed divergent buffer is selected, preferring
-divergent text over text matching disk. Closing one connection releases
-its buffers and retains the remaining editors' buffers.
+shutdown. The memory `vlie/metrics` reports is that of the process that
+serves the language server. The actor owns the database, indexing,
+watcher state, and usage collector. Each connection owns its document
+versions and buffers. When several editors hold a file, the latest
+changed divergent buffer is selected, preferring divergent text over
+text matching disk. Closing one connection releases its buffers and
+retains the remaining editors' buffers.
 
 A finite check uses selected overlays by default. With `--disk`, the
 writer prepares a private revision containing saved text for diverging
@@ -864,7 +934,7 @@ refusal for the protocol is reported with both ranges. A client drops a
 connection accepted at a version outside its own range. The layouts of
 these two frames are the same at every version. The local endpoint
 requires an equal build ID; an address doesn't compare it. This build
-speaks version 5 only. `ipc_protocol_version` versions the channel
+speaks version 6 only. `ipc_protocol_version` versions the channel
 between `vlie` and `vlied`. It is independent of the editor protocol in
 the LSP `initialize` response (SPC-0260).
 

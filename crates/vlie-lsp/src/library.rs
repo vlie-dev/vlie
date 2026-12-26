@@ -7,8 +7,8 @@
 //!
 //! A client that declares `workspace.textDocumentContent` gets a
 //! `vlie-lib:` URI and fetches the read-only text from the server. Any
-//! other client gets the `file:` URI of a copy written under the user cache
-//! directory, so navigation still opens something.
+//! other unconfined client gets the `file:` URI of a copy written under the user
+//! cache directory. A confined attachment omits locations it cannot serve.
 
 use std::io::Write as _;
 use std::ops::ControlFlow;
@@ -46,11 +46,19 @@ impl LibraryUris {
         LibraryUris { content, extracted }
     }
 
-    /// The URI the client opens `document` by, or `None` when its copy
-    /// can't be written.
+    /// Whether this client can name library documents within its session's grants.
+    pub(crate) fn locations_available(&self) -> bool {
+        self.content || !vlie_common::filesystem::is_confined()
+    }
+
+    /// The URI the client opens `document` by, or `None` when a cache copy
+    /// is unavailable or disallowed by worker confinement.
     pub fn uri(&self, document: &LibraryDocument) -> Option<Uri> {
         if self.content {
             return Some(uri::library(&document.path()));
+        }
+        if !self.locations_available() {
+            return None;
         }
         extract(&self.extracted, document).map(|path| uri::from_path(&path))
     }

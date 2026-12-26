@@ -78,6 +78,7 @@ impl RuntimeDir {
             .env_remove("VLIE_DAEMON_LOG_LEVEL")
             .env_remove("VLIE_DAEMON_ADDR")
             .env_remove("VLIE_DAEMON_TOKEN")
+            .env_remove("VLIE_PATH_MAP")
             .env_remove("VLIE_DAEMON_IDLE_SECS")
             // A loaded machine's own memory pressure must not end a test's
             // daemon, so the file it watches is one only a test writes.

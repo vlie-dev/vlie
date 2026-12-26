@@ -9,15 +9,17 @@ use std::path::PathBuf;
 use vlie::handoff::Handoff;
 
 use crate::BUILD_ID;
-use crate::daemon::{Listen, RELAY_ARG, SERVE_ARG};
+use crate::daemon::{Listen, RELAY_ARG, RootPolicy, SERVE_ARG};
 use crate::streams::{emit, report};
 
 /// The engine's own line when it is started without a command to run.
 const USAGE: &str = concat!(
     "usage: vlied --oneshot <command> ... | ",
-    "vlied --background [--listen <addr> [--token-file <path>]] | ",
+    "vlied --background [--listen <addr> [--token-file <path>]] ",
+    "[--allow-root <dir>] [--token-root <dir>] [--allow-library-root <dir>] | ",
     "vlied --foreground [--verbose] [--log-format json] ",
-    "[--listen <addr> [--token-file <path>]] | ",
+    "[--listen <addr> [--token-file <path>]] ",
+    "[--allow-root <dir>] [--token-root <dir>] [--allow-library-root <dir>] | ",
     "vlied --build-id | vlied --editor-protocol"
 );
 
@@ -118,8 +120,8 @@ impl Invocation {
     }
 }
 
-/// What the arguments of a daemon ask of it: `--listen` and `--token-file`,
-/// and `--verbose` and `--log-format` of one in the foreground.
+/// Parse the daemon listener address, bearer-token file, root grants, and
+/// foreground log settings.
 fn options(
     args: &mut Vec<OsString>,
     foreground: bool,
@@ -129,8 +131,19 @@ fn options(
     let mut log_format = LogFormat::Human;
     let mut address = None;
     let mut token_file = None;
+    let mut roots = RootPolicy::default();
     let mut args = args.drain(..);
     while let Some(flag) = args.next() {
+        let root_list = match flag.to_str() {
+            Some("--allow-root") => Some(&mut roots.allow),
+            Some("--token-root") => Some(&mut roots.token),
+            Some("--allow-library-root") => Some(&mut roots.libraries),
+            _ => None,
+        };
+        if let Some(root_list) = root_list {
+            root_list.push(PathBuf::from(args.next().ok_or_else(refuse)?));
+            continue;
+        }
         let slot = match flag.to_str() {
             Some("--verbose") if foreground && !verbose => {
                 verbose = true;
@@ -152,14 +165,13 @@ fn options(
         }
         *slot = Some(args.next().ok_or_else(refuse)?);
     }
-    let Some(address) = address else {
-        return if token_file.is_none() {
-            Ok((None, verbose, log_format))
-        } else {
-            Err(refuse())
-        };
-    };
-    Listen::new(&address, token_file.as_deref())
+    if address.is_none() && token_file.is_some() {
+        return Err(refuse());
+    }
+    if address.is_none() && roots == RootPolicy::default() {
+        return Ok((None, verbose, log_format));
+    }
+    Listen::new(address.as_deref(), token_file.as_deref(), roots)
         .map(|listen| (Some(listen), verbose, log_format))
         .map_err(|reason| {
             report(format_args!("vlied: the daemon didn't start: {reason}"));

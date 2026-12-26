@@ -32,7 +32,7 @@ The bundled pair remains available as a fallback in `auto` mode. Set
 `vlie.daemon.address` or `VLIE_DAEMON_ADDR` to use a remote daemon. The
 language status detail and **Vlie: Show Version** display the running
 server's release, source, and daemon. Compatibility follows editor
-protocols 2 and 3 rather than the release version.
+protocols 2 through 4 rather than the release version.
 
 ## Semantic highlighting
 

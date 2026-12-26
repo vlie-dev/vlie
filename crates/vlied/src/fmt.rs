@@ -201,6 +201,7 @@ fn run_fmt_with<R: std::io::Read>(
             );
         } else if !options.check {
             let bytes = content.encode(&printed.code).map_err(io_error)?;
+            vlie_common::filesystem::check_workspace(&path).map_err(io_error)?;
             std::fs::write(&path, bytes).map_err(io_error)?;
         }
         outcome.files_changed.push(path);
@@ -366,12 +367,16 @@ fn discover_targets(
 // A synced model can describe multiple build modules, each with its own
 // build file. Prefer the model over convention detection inside a module.
 fn owning_project(dir: &Path) -> Option<&Path> {
-    dir.ancestors()
-        .find(|p| p.join(".vlie/project.json").is_file())
-        .or_else(|| {
-            dir.ancestors()
-                .find(|p| vlie_project::detect_project(p).is_some())
+    let ancestors = || {
+        dir.ancestors()
+            .take_while(|path| vlie_common::filesystem::check_workspace(path).is_ok())
+    };
+    ancestors()
+        .find(|p| {
+            let model = p.join(".vlie/project.json");
+            vlie_common::filesystem::check_workspace(&model).is_ok() && model.is_file()
         })
+        .or_else(|| ancestors().find(|p| vlie_project::detect_project(p).is_some()))
 }
 
 struct ExpandedOperand {

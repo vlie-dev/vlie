@@ -14,28 +14,82 @@ use vlie_ipc::{Address, Endpoint, Incoming, Listener, Message, Token};
 
 /// Where a daemon listens besides its local endpoint.
 pub(crate) struct Listen {
-    address: Address,
+    address: Option<Address>,
     /// Absolute, because the daemon runs in another directory.
     token_file: Option<PathBuf>,
     token: Option<Token>,
+    pub(super) roots: RootPolicy,
+}
+
+/// The daemon administrator's filesystem grants.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(crate) struct RootPolicy {
+    pub(crate) allow: Vec<PathBuf>,
+    pub(crate) token: Vec<PathBuf>,
+    pub(crate) libraries: Vec<PathBuf>,
+}
+
+impl RootPolicy {
+    fn canonicalize(&mut self) -> io::Result<()> {
+        for roots in [&mut self.allow, &mut self.token, &mut self.libraries] {
+            for root in roots.iter_mut() {
+                *root = root.canonicalize()?;
+                if !root.is_dir() {
+                    return Err(io::Error::other(format!(
+                        "{} is not a directory",
+                        root.display()
+                    )));
+                }
+            }
+            roots.sort();
+            roots.dedup();
+        }
+        Ok(())
+    }
+
+    pub(super) fn request(&self, address: Option<String>) -> Control {
+        let paths = |roots: &[PathBuf]| {
+            roots
+                .iter()
+                .map(|root| root.as_os_str().to_owned())
+                .collect()
+        };
+        Control::Serves {
+            address,
+            allow_roots: paths(&self.allow),
+            token_roots: paths(&self.token),
+            library_roots: paths(&self.libraries),
+        }
+    }
 }
 
 impl Listen {
     /// Reads `--listen` and `--token-file`, or says why no daemon can listen
     /// that way.
-    pub(crate) fn new(address: &OsStr, token_file: Option<&OsStr>) -> Result<Self, String> {
-        let address: Address = address
-            .to_string_lossy()
-            .parse()
+    pub(crate) fn new(
+        address: Option<&OsStr>,
+        token_file: Option<&OsStr>,
+        mut roots: RootPolicy,
+    ) -> Result<Self, String> {
+        let address: Option<Address> = address
+            .map(|address| address.to_string_lossy().parse())
+            .transpose()
             .map_err(|e: vlie_ipc::InvalidAddress| e.to_string())?;
+        roots.canonicalize().map_err(|error| error.to_string())?;
+        if !roots.token.is_empty() && !matches!(address, Some(Address::Tcp { .. })) {
+            return Err("--token-root requires a TCP listener".into());
+        }
+        if token_file.is_some() && address.is_none() {
+            return Err("--token-file requires --listen".into());
+        }
         let token_file = token_file
             .map(std::path::absolute)
             .transpose()
             .map_err(|e| e.to_string())?;
         let token = vlie::daemon::token(token_file.as_deref()).map_err(|e| e.to_string())?;
-        if matches!(address, Address::Tcp { .. }) && token.is_none() {
+        if matches!(address, Some(Address::Tcp { .. })) && token.is_none() {
             return Err(format!(
-                "listening at {address} needs a token in {} or --token-file",
+                "listening at a TCP address needs a token in {} or --token-file",
                 vlie::daemon::TOKEN_VAR
             ));
         }
@@ -43,40 +97,64 @@ impl Listen {
             address,
             token_file,
             token,
+            roots,
         })
     }
 
     /// The arguments that hand this to another engine process.
     pub(super) fn to_args(&self) -> Vec<OsString> {
-        let mut args = vec!["--listen".into(), self.address.to_string().into()];
+        let mut args = Vec::new();
+        if let Some(address) = &self.address {
+            args.extend(["--listen".into(), address.to_string().into()]);
+        }
+        for (flag, roots) in [
+            ("--allow-root", &self.roots.allow),
+            ("--token-root", &self.roots.token),
+            ("--allow-library-root", &self.roots.libraries),
+        ] {
+            for root in roots {
+                args.extend([flag.into(), root.as_os_str().to_owned()]);
+            }
+        }
         if let Some(file) = &self.token_file {
             args.extend(["--token-file".into(), file.clone().into_os_string()]);
         }
         args
     }
 
-    pub(super) fn address(&self) -> &Address {
-        &self.address
+    pub(super) fn address(&self) -> Option<&Address> {
+        self.address.as_ref()
     }
 
-    pub(super) async fn bind(&self) -> io::Result<Listener> {
-        Listener::bind_at(&self.address, self.token.clone())
+    pub(super) async fn bind(&self) -> io::Result<Option<Listener>> {
+        let Some(address) = &self.address else {
+            return Ok(None);
+        };
+        Listener::bind_at(address, self.token.clone())
             .await
-            .map_err(|e| io::Error::new(e.kind(), format!("{}: {e}", self.address)))
+            .map(Some)
+            .map_err(|e| io::Error::new(e.kind(), format!("{address}: {e}")))
     }
 
     /// Whether the daemon behind `endpoint` serves the address with this
     /// token. Another daemon may answer the address, so that one is asked.
     pub(super) async fn is_served_by(&self, endpoint: &Endpoint) -> bool {
-        matches!(self.ask(endpoint).await, Ok(ControlReply::Serves(true)))
-            && vlie_ipc::connect_at(&self.address, crate::BUILD_ID, self.token.as_ref())
+        if !matches!(self.ask(endpoint).await, Ok(ControlReply::Serves(true))) {
+            return false;
+        }
+        match &self.address {
+            Some(address) => vlie_ipc::connect_at(address, crate::BUILD_ID, self.token.as_ref())
                 .await
-                .is_ok()
+                .is_ok(),
+            None => true,
+        }
     }
 
     async fn ask(&self, endpoint: &Endpoint) -> Result<ControlReply, vlie_ipc::Error> {
         let mut channel = endpoint.connect().await?;
-        let request = Control::Serves(self.address.to_string());
+        let request = self
+            .roots
+            .request(self.address.as_ref().map(ToString::to_string));
         channel
             .send(&Message::Request {
                 id: vlie::daemon::CALL_ID,
@@ -92,11 +170,10 @@ impl Listen {
 
     /// Why a running daemon without this address can't take it on.
     pub(super) fn taken(&self) -> io::Error {
-        io::Error::other(format!(
-            "a daemon already runs without {} or with another token; \
+        io::Error::other(
+            "a daemon already runs with a different address, token, or root policy; \
              stop it with `vlie daemon stop` first",
-            self.address
-        ))
+        )
     }
 }
 

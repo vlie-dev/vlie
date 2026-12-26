@@ -661,7 +661,9 @@ changes.
   `{"sourceRoot": "file:///w/src"}`), and an optional `limit`. The
   defaults are the workspace and 1,000 matches. The server caps the
   limit at 10,000 and returns locations in search order. Invalid
-  patterns and invalid source root URIs give `InvalidParams`.
+  patterns and invalid source root URIs give `InvalidParams`. For a
+  confined client without library document support, library locations
+  are omitted (SPC-0280).
 
 A library text hit must have a valid document path and a matching binary
 name in the archive's class index before it counts toward the limit.

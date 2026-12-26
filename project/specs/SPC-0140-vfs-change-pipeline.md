@@ -95,6 +95,14 @@ pub fn apply_vfs_changes<D: Db>(db: &mut D, changes: &[VfsChange]);
 
 ## Behaviour
 
+A confined daemon worker receives only daemon-side paths (`SPC-0755`).
+The common filesystem scope checks the canonical target immediately
+before `DiskReader` or `read_bytes` opens a regular file and before
+`Vfs::read_for_edit` reads a file for editing. A read may use the
+workspace or a granted library directory; an edit must remain within the
+workspace. Symlink targets outside the scope return a filesystem error.
+The watcher operates on the native filesystem paths.
+
 ### Content sources and multi-compilation views
 
 | Source              | Durability | Changed by                                         |

@@ -8,6 +8,7 @@
 
 use crate::convention::{SourceRootEntry, detect_source_roots};
 use std::path::{Path, PathBuf};
+use vlie_common::filesystem::check_workspace;
 
 pub use vlie_common::{JavaVersion, KotlinVersion};
 
@@ -88,7 +89,9 @@ struct DetectedVersions {
 fn detect_versions(module_root: &Path) -> DetectedVersions {
     for filename in &["build.gradle.kts", "build.gradle"] {
         let build_file = module_root.join(filename);
-        if let Ok(contents) = std::fs::read_to_string(&build_file) {
+        if let Ok(contents) =
+            check_workspace(&build_file).and_then(|()| std::fs::read_to_string(&build_file))
+        {
             let versions = DetectedVersions {
                 java: parse_java_version_from_gradle(&contents),
                 kotlin: parse_kotlin_version_from_gradle(&contents),
@@ -98,7 +101,8 @@ fn detect_versions(module_root: &Path) -> DetectedVersions {
             }
         }
     }
-    if let Ok(contents) = std::fs::read_to_string(module_root.join("pom.xml")) {
+    let pom = module_root.join("pom.xml");
+    if let Ok(contents) = check_workspace(&pom).and_then(|()| std::fs::read_to_string(&pom)) {
         let versions = DetectedVersions {
             java: parse_java_version_from_maven(&contents),
             kotlin: parse_kotlin_version_from_maven(&contents),
@@ -202,6 +206,7 @@ fn parse_kotlin_version_from_maven(contents: &str) -> Option<KotlinVersion> {
 ///
 /// Returns `None` if no recognized build system is found.
 pub fn detect_project(workspace_root: &Path) -> Option<ConventionModel> {
+    check_workspace(workspace_root).ok()?;
     let span = tracing::debug_span!(
         "detect_project",
         stage = "project_detection",
@@ -220,13 +225,13 @@ pub fn detect_project(workspace_root: &Path) -> Option<ConventionModel> {
 }
 
 fn detect_build_system(root: &Path) -> Option<DetectedBuildSystem> {
-    if root.join("build.gradle.kts").exists()
-        || root.join("build.gradle").exists()
-        || root.join("settings.gradle.kts").exists()
-        || root.join("settings.gradle").exists()
+    if descriptor_exists(root, "build.gradle.kts")
+        || descriptor_exists(root, "build.gradle")
+        || descriptor_exists(root, "settings.gradle.kts")
+        || descriptor_exists(root, "settings.gradle")
     {
         Some(DetectedBuildSystem::Gradle)
-    } else if root.join("pom.xml").exists() {
+    } else if descriptor_exists(root, "pom.xml") {
         Some(DetectedBuildSystem::Maven)
     } else {
         None
@@ -241,10 +246,15 @@ fn detect_modules(root: &Path, build_system: DetectedBuildSystem) -> Vec<Convent
     }
 }
 
+fn descriptor_exists(root: &Path, name: &str) -> bool {
+    let path = root.join(name);
+    check_workspace(&path).is_ok() && path.exists()
+}
+
 fn has_build_file(path: &Path) -> bool {
-    path.join("build.gradle").exists()
-        || path.join("build.gradle.kts").exists()
-        || path.join("pom.xml").exists()
+    descriptor_exists(path, "build.gradle")
+        || descriptor_exists(path, "build.gradle.kts")
+        || descriptor_exists(path, "pom.xml")
 }
 
 fn detect_gradle_modules(root: &Path) -> Vec<ConventionModule> {
@@ -252,7 +262,7 @@ fn detect_gradle_modules(root: &Path) -> Vec<ConventionModule> {
     if let Ok(entries) = std::fs::read_dir(root) {
         for entry in entries.flatten() {
             let path = entry.path();
-            if path.is_dir() && has_build_file(&path) {
+            if check_workspace(&path).is_ok() && path.is_dir() && has_build_file(&path) {
                 modules.push(ConventionModule::from_conventions(&path));
             }
         }
@@ -265,7 +275,10 @@ fn detect_maven_modules(root: &Path) -> Vec<ConventionModule> {
     if let Ok(entries) = std::fs::read_dir(root) {
         for entry in entries.flatten() {
             let path = entry.path();
-            if path.is_dir() && path.join("pom.xml").exists() {
+            if check_workspace(&path).is_ok()
+                && path.is_dir()
+                && descriptor_exists(&path, "pom.xml")
+            {
                 modules.push(ConventionModule::from_conventions(&path));
             }
         }

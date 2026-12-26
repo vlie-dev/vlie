@@ -242,6 +242,9 @@ fn end_of(outcome: Outcome, forwarding: Forwarding) -> End {
         Outcome::ReconnectLsp => {
             End::Failed("vlie: the daemon stopped the language server session".into())
         }
+        Outcome::Refused(reason) => {
+            End::Failed(format!("vlie: the daemon refused the command: {reason}"))
+        }
     }
 }
 

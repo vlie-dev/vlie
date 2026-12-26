@@ -358,6 +358,7 @@ fn the_daemon_refuses_at_its_address_what_it_cannot_serve() {
         client_pid: std::process::id(),
         engine: OsString::new(),
         args: vec!["check".into()],
+        path_map: Vec::new(),
         directory: missing.into_os_string(),
         environment: Vec::new(),
         umask: None,
@@ -369,11 +370,22 @@ fn the_daemon_refuses_at_its_address_what_it_cannot_serve() {
         matches!(&outcome, Outcome::Unstarted(reason) if reason.contains("doesn't exist")),
         "{outcome:?}"
     );
-    let reply: ControlReply = request(&address, CONTROL_METHOD, &Control::Stop);
-    assert!(
-        matches!(&reply, ControlReply::Error(reason) if reason.contains("unavailable")),
-        "{reply:?}"
-    );
+    for control in [
+        Control::Stop,
+        Control::Trace {
+            output: host.dir.path().join("trace.json").into_os_string(),
+        },
+        Control::EditorBuffers {
+            process: daemon,
+            root: host.dir.path().as_os_str().to_owned(),
+        },
+    ] {
+        let reply: ControlReply = request(&address, CONTROL_METHOD, &control);
+        assert!(
+            matches!(&reply, ControlReply::Error(reason) if reason.contains("unavailable")),
+            "{control:?}: {reply:?}"
+        );
+    }
     assert_checked_at(&address);
     assert_eq!(host.only_daemon(), daemon);
 }
@@ -444,22 +456,37 @@ fn a_client_at_the_address_holds_off_the_idle_exit() {
 /// A daemon attached to the terminal listens too.
 #[test]
 fn a_foreground_daemon_serves_its_address() {
-    foreground_daemon_serves_its_address("human");
+    foreground_daemon_serves_its_address("human", false);
 }
 
 #[test]
 fn a_json_foreground_daemon_serves_its_address() {
-    foreground_daemon_serves_its_address("json");
+    foreground_daemon_serves_its_address("json", false);
 }
 
-fn foreground_daemon_serves_its_address(format: &str) {
+/// A foreground daemon accepts JSON logging together with root grants.
+#[test]
+fn a_json_foreground_daemon_enforces_its_root_grants() {
+    foreground_daemon_serves_its_address("json", true);
+}
+
+fn foreground_daemon_serves_its_address(format: &str, scoped: bool) {
     let host = Home::new();
+    let allowed = project();
     let address = unused_address();
-    let mut foreground = host
-        .vlie()
+    let mut command = host.vlie();
+    command
         .env("VLIE_DAEMON_TOKEN", TOKEN)
         .args(["daemon", "start", "--foreground", "--listen", &address])
-        .args(["--log-format", format])
+        .args(["--log-format", format]);
+    if scoped {
+        command
+            .arg("--allow-root")
+            .arg(allowed.path())
+            .arg("--token-root")
+            .arg(allowed.path());
+    }
+    let mut foreground = command
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
         .spawn()
@@ -476,7 +503,19 @@ fn foreground_daemon_serves_its_address(format: &str) {
         assert!(record["level"].is_string(), "{line}");
         assert!(record["fields"].is_object(), "{line}");
     }
-    assert_checked_at(&address);
+    let (_home, mut vlie) = client(&address, TOKEN);
+    vlie.current_dir(allowed.path());
+    assert_checked(&check(vlie, allowed.path()));
+    if scoped {
+        let outside = project();
+        let (_home, vlie) = client(&address, TOKEN);
+        let refused = check(vlie, outside.path());
+        assert_eq!(refused.status.code(), Some(2), "{refused:?}");
+        assert!(
+            stderr(&refused).contains("outside the allowed roots"),
+            "{refused:?}"
+        );
+    }
     let stopped = host
         .vlie()
         .args(["daemon", "stop"])
@@ -523,3 +562,5 @@ fn request<T: DeserializeOwned>(address: &str, method: &str, payload: &impl Seri
         }
     })
 }
+
+mod mapped;

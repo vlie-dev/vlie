@@ -21,7 +21,7 @@ pub struct Cli {
     #[arg(long, short = 'f', value_enum, default_value = "text", global = true)]
     pub format: OutputFormat,
 
-    /// Stderr log format.
+    /// Stderr logs.
     #[arg(
         long,
         value_name = "FORMAT",
@@ -35,7 +35,7 @@ pub struct Cli {
     #[arg(long, value_name = "PATH", global = true)]
     pub config: Option<PathBuf>,
 
-    /// Color output.
+    /// Color.
     #[arg(long, value_enum, default_value = "auto", global = true)]
     pub color: ColorChoice,
 
@@ -43,19 +43,23 @@ pub struct Cli {
     #[arg(long, short = 'q', global = true, conflicts_with = "verbose")]
     pub quiet: bool,
 
-    /// Info logs and build output.
+    /// Info logs, build output.
     #[arg(long, short = 'v', global = true)]
     pub verbose: bool,
 
-    /// Run without daemon.
+    /// Bypass daemon.
     #[arg(long, global = true)]
     pub no_daemon: bool,
 
-    /// Daemon to use; start none.
+    /// Daemon address.
     #[arg(long, value_name = "ADDR", global = true)]
     pub daemon_addr: Option<String>,
 
-    /// Token of a tcp:// daemon.
+    /// Map client:daemon roots.
+    #[arg(long, value_name = "MAP", global = true)]
+    pub path_map: Vec<String>,
+
+    /// TCP bearer token.
     #[arg(long, value_name = "PATH", global = true)]
     pub token_file: Option<PathBuf>,
 
@@ -122,7 +126,7 @@ pub enum Commands {
         #[arg(long)]
         kotlin: bool,
     },
-    /// Manage workspace trust.
+    /// Workspace trust.
     Trust {
         /// Revoke trust for DIR (default: current directory).
         #[arg(long, value_name = "DIR", num_args = 0..=1, default_missing_value = ".")]
@@ -221,7 +225,7 @@ pub enum Commands {
         #[command(flatten)]
         workspace: ScriptWorkspace,
     },
-    /// Format Java and Kotlin files.
+    /// Format Java/Kotlin.
     Fmt {
         /// Files, directories, or glob patterns to format (default: current directory).
         paths: Vec<PathBuf>,
@@ -307,6 +311,15 @@ pub enum DaemonCommand {
         /// containers; a tcp:// address needs a token.
         #[arg(long, value_name = "ADDR")]
         listen: Option<String>,
+        /// Serve only workspaces under this daemon-side directory (repeatable).
+        #[arg(long = "allow-root", value_name = "DIR")]
+        allow_roots: Vec<PathBuf>,
+        /// Restrict the TCP bearer token to workspaces under this directory.
+        #[arg(long = "token-root", value_name = "DIR")]
+        token_roots: Vec<PathBuf>,
+        /// Allow mapped library paths under this daemon-side directory.
+        #[arg(long = "allow-library-root", value_name = "DIR")]
+        library_roots: Vec<PathBuf>,
     },
     /// Report daemon resources and clients.
     Status,
@@ -575,6 +588,9 @@ fn validate(cli: &Cli) -> Result<(), &'static str> {
     }
     if cli.no_daemon && cli.daemon_addr.is_some() {
         return Err("the argument '--daemon-addr' cannot be used with '--no-daemon'");
+    }
+    if cli.no_daemon && !cli.path_map.is_empty() {
+        return Err("the argument '--path-map' cannot be used with '--no-daemon'");
     }
     if matches!(cli.command, Some(Commands::Doctor { .. }))
         && !matches!(cli.format, OutputFormat::Text | OutputFormat::Json)

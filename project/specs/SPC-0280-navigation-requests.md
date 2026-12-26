@@ -348,16 +348,18 @@ one symbol and read `symbol_at`, its first:
   scheme and serves read-only text from `workspace/textDocumentContent`.
   Serving `vlie-lib:` rather than always-extracted `file:` copies
   ensures editors treat library views as read-only instead of letting
-  users make ineffective edits to cached files; clients without
-  `workspace.textDocumentContent` receive a fallback `file:` URI
+  users make ineffective edits to cached files. Unconfined clients
+  without `workspace.textDocumentContent` receive a fallback `file:` URI
   pointing to a read-only copy extracted atomically via temporary file +
   rename under `$XDG_CACHE_HOME/vlie/library` (or
-  `~/.cache/vlie/library`). `parse_document_path` rejects non-hex
-  archive hashes, a release suffix that isn't a number, a source set
-  suffix that is empty or holds characters other than ASCII letters,
-  digits and `_`, and unsafe path segments (empty segments, `.`, `..`,
-  or any segment containing `.`, `\`, or `\0`). Debugger source mapping
-  is out of scope and owned by the debugger adapter.
+  `~/.cache/vlie/library`). For confined attachments without that
+  capability, library locations are omitted and no cache copy is
+  extracted. `parse_document_path` rejects non-hex archive hashes, a
+  release suffix that isn't a number, a source set suffix that is empty
+  or holds characters other than ASCII letters, digits and `_`, and
+  unsafe path segments (empty segments, `.`, `..`, or any segment
+  containing `.`, `\`, or `\0`). Debugger source mapping is out of scope
+  and owned by the debugger adapter.
 - **Source vs. rendered stub**: Prefers source from the build model's
   `JarEntry.sources`, `<name>-sources.jar` beside the binary JAR, or the
   JDK's `lib/src.zip` (module-prefixed for runtime image / `ct.sym`
@@ -438,9 +440,10 @@ one symbol and read `symbol_at`, its first:
   (never by string concatenation in handlers), and location conversion
   lives in `vlie-lsp` rather than `vlie-service` because `vlie-service`
   is unaware of URIs and the negotiated position encoding. Unconvertible
-  targets return an LSP error rather than being silently dropped.
-  Semantic token positions encode relative deltas and do not go through
-  `Converter`.
+  targets return an LSP error. When a confined client lacks library
+  content support, the converter omits library locations while retaining
+  workspace locations. Semantic token positions encode relative deltas
+  and do not go through `Converter`.
 
 ## Failure paths
 

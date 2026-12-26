@@ -64,6 +64,12 @@ in SPC-0140.
 
 ## Boundary
 
+For a confined attachment (`SPC-0755`), project model loading supplies
+canonical daemon-side paths for discovery and classpath scanning.
+Manifest classpath traversal skips entries outside the filesystem grants
+and reports the refused path. Starlark source-file reads check the same
+filesystem scope before opening a file.
+
 `vlie-workspace` sits as the bridge layer above `vlie-vfs`,
 `vlie-salsa`, and `vlie-project` so `vlie-vfs` and `vlie-salsa` remain
 independent (REQ-1000). It exposes a two-phase scan-and-apply pipeline

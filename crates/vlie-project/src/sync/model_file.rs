@@ -12,6 +12,7 @@ use thiserror::Error;
 use super::config::{PROJECT_CONFIG_VERSION, ProjectConfig};
 use super::options::SyncError;
 use super::refinement::ModelViolation;
+use crate::path_map::SessionPaths;
 
 static PROJECT_CONFIG_TMP_SEQ: AtomicU64 = AtomicU64::new(0);
 
@@ -212,6 +213,18 @@ pub(super) fn load_project_config_with<T>(
     parse: impl FnOnce(&[u8]) -> Result<T, ModelError>,
 ) -> Result<Option<T>, ProjectConfigError> {
     let path = root.join(PROJECT_CONFIG_PATH);
+    let session = SessionPaths::in_worker().map_err(|reason| ProjectConfigError::Unreadable {
+        path: path.clone(),
+        reason,
+    })?;
+    if let Some(session) = session {
+        session
+            .check_workspace(&path)
+            .map_err(|reason| ProjectConfigError::Unreadable {
+                path: path.clone(),
+                reason,
+            })?;
+    }
     let contents = match std::fs::read_to_string(&path) {
         Ok(contents) => contents,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
@@ -222,6 +235,7 @@ pub(super) fn load_project_config_with<T>(
         .map_err(|error| match error {
             ModelError::Json(reason) => ProjectConfigError::Malformed { path, reason },
             ModelError::Invalid(reason) => ProjectConfigError::InvalidModel { path, reason },
+            ModelError::Path(reason) => ProjectConfigError::Unreadable { path, reason },
         })
 }
 
@@ -231,6 +245,8 @@ pub(super) enum ModelError {
     Json(#[from] serde_json::Error),
     #[error("{0}")]
     Invalid(ModelViolation),
+    #[error(transparent)]
+    Path(#[from] std::io::Error),
 }
 
 /// Read a model from either the build or the persistent project file.
@@ -287,6 +303,9 @@ pub(super) fn read_model_at(
         config.version = PROJECT_CONFIG_VERSION;
     }
     if let Some(root) = root {
+        if let Some(session) = SessionPaths::in_worker()? {
+            translate_model(&mut config, root, session)?;
+        }
         config.relativize_sources(root);
     }
     super::refinement::validate(&config).map_err(ModelError::Invalid)?;
@@ -308,4 +327,207 @@ fn release_argument(args: &[String]) -> Option<u8> {
         }
     }
     level
+}
+
+/// Interpret each model path in the filesystem that produced the model.
+fn translate_model(
+    config: &mut ProjectConfig,
+    root: &Path,
+    session: &SessionPaths,
+) -> std::io::Result<()> {
+    for path in config.path_fields_mut() {
+        *path = session
+            .model_target(root, Path::new(path))?
+            .to_string_lossy()
+            .into_owned();
+    }
+    let source = |path: &mut String| -> std::io::Result<()> {
+        let target = session.model_target(root, Path::new(path))?;
+        session.check_workspace(&target)?;
+        let relative = target.strip_prefix(root).map_err(std::io::Error::other)?;
+        *path = if relative.as_os_str().is_empty() {
+            ".".into()
+        } else {
+            relative.to_string_lossy().into_owned()
+        };
+        Ok(())
+    };
+    for module in &mut config.modules {
+        if let Some(path) = &mut module.path {
+            source(path)?;
+        }
+        let module_dir = root.join(module.path.as_deref().unwrap_or("."));
+        if let Some(compiler) = &mut module.compiler {
+            translate_compiler_paths(&mut compiler.java_compiler_args, &module_dir, session)?;
+            translate_compiler_paths(&mut compiler.kotlin_compiler_args, &module_dir, session)?;
+        }
+        for compilation in &mut module.compilations {
+            if let Some(args) = &mut compilation.java_compiler_args {
+                translate_compiler_paths(args, &module_dir, session)?;
+            }
+            if let Some(args) = &mut compilation.kotlin_compiler_args {
+                translate_compiler_paths(args, &module_dir, session)?;
+            }
+        }
+        for path in module
+            .source_roots
+            .iter_mut()
+            .map(|source| &mut source.path)
+            .chain(
+                module
+                    .compilations
+                    .iter_mut()
+                    .flat_map(|compilation| &mut compilation.source_roots),
+            )
+        {
+            source(path)?;
+        }
+    }
+    for path in config
+        .included_builds
+        .iter_mut()
+        .chain(config.failed_builds.iter_mut().map(|build| &mut build.path))
+    {
+        source(path)?;
+    }
+    if let Some(files) = &mut config.build_files {
+        let previous = std::mem::take(files);
+        for (path, hash) in previous {
+            let target = session.model_target(root, Path::new(&path))?;
+            let path = match target.strip_prefix(root) {
+                Ok(relative) => relative
+                    .to_string_lossy()
+                    .replace(std::path::MAIN_SEPARATOR, "/"),
+                Err(_) => target.to_string_lossy().into_owned(),
+            };
+            files.insert(path, hash);
+        }
+    }
+    Ok(())
+}
+
+/// Translate the compiler options whose values Vlie interprets as filesystem paths.
+fn translate_compiler_paths(
+    args: &mut [String],
+    module: &Path,
+    session: &SessionPaths,
+) -> std::io::Result<()> {
+    fn mapped_list(value: &str, module: &Path, session: &SessionPaths) -> std::io::Result<String> {
+        let paths = std::env::split_paths(value)
+            .filter(|path| !path.as_os_str().is_empty())
+            .map(|path| session.model_target(module, &path))
+            .collect::<std::io::Result<Vec<_>>>()?;
+        std::env::join_paths(paths)
+            .map_err(std::io::Error::other)
+            .map(|paths| paths.to_string_lossy().into_owned())
+    }
+    let path_option = |name: &str| {
+        matches!(
+            name,
+            "--module-path"
+                | "-p"
+                | "--class-path"
+                | "-classpath"
+                | "-cp"
+                | "--boot-class-path"
+                | "-bootclasspath"
+                | "--source-path"
+                | "-sourcepath"
+                | "--processor-path"
+                | "-processorpath"
+                | "--processor-module-path"
+                | "--module-source-path"
+                | "--patch-module"
+                | "--system"
+                | "-Xplugin"
+        )
+    };
+    let translate = |name: &str, value: &str| -> std::io::Result<String> {
+        if name == "--system" && value == "none" {
+            return Ok(value.to_owned());
+        }
+        if (name == "--patch-module" || name == "--module-source-path")
+            && let Some((module_name, paths)) = value.split_once('=')
+        {
+            return Ok(format!(
+                "{module_name}={}",
+                mapped_list(paths, module, session)?
+            ));
+        }
+        mapped_list(value, module, session)
+    };
+    let mut words = args.iter_mut();
+    while let Some(word) = words.next() {
+        if let Some(value) = word.strip_prefix("-Xbootclasspath:") {
+            *word = format!("-Xbootclasspath:{}", mapped_list(value, module, session)?);
+        } else if let Some((name, value)) = word.split_once('=')
+            && path_option(name)
+        {
+            *word = format!("{name}={}", translate(name, value)?);
+        } else if path_option(word)
+            && let Some(value) = words.next()
+        {
+            *value = translate(word, value)?;
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod mapped_tests {
+    use super::*;
+    use crate::path_map::PathMap;
+
+    #[test]
+    fn maps_container_model_source_roots_and_classpath() {
+        let workspace = tempfile::tempdir().unwrap();
+        let cache = tempfile::tempdir().unwrap();
+        let client_root = if cfg!(windows) {
+            r"C:\workspace"
+        } else {
+            "/workspace"
+        };
+        let client_cache = if cfg!(windows) { r"C:\cache" } else { "/cache" };
+        let map = PathMap::new(&[
+            format!("{client_root}:{}", workspace.path().display()),
+            format!("{client_cache}:{}", cache.path().display()),
+        ])
+        .unwrap();
+        let root = workspace.path().canonicalize().unwrap();
+        let library = cache.path().canonicalize().unwrap();
+        let session = SessionPaths::attach(
+            map,
+            PathBuf::from(client_root),
+            Path::new("."),
+            std::slice::from_ref(&root),
+            std::slice::from_ref(&library),
+        )
+        .unwrap();
+        let jar = library.join("example.jar");
+        std::fs::write(&jar, b"archive").unwrap();
+        let mut model: ProjectConfig = serde_json::from_value(serde_json::json!({
+            "version": PROJECT_CONFIG_VERSION,
+            "modules": [{"id": "app", "source_roots": [{"path": format!("{client_root}/src"), "kind": "main", "language": "java"}], "dependencies": [{"id": "example:example:1", "group": "example", "artifact": "example", "version": "1", "scope": "compile", "path": format!("{client_cache}/example.jar")}]}]
+        })).unwrap();
+        model.build_files = Some(std::collections::BTreeMap::from([(
+            format!("{client_root}/src/build.gradle"),
+            "hash".to_owned(),
+        )]));
+        translate_model(&mut model, &root, &session).unwrap();
+        assert_eq!(
+            model
+                .build_files
+                .as_ref()
+                .unwrap()
+                .get("src/build.gradle")
+                .map(String::as_str),
+            Some("hash")
+        );
+        assert_eq!(model.modules[0].source_roots[0].path, "src");
+        assert_eq!(model.modules[0].dependencies[0].path, jar.to_string_lossy());
+        let resolved = crate::resolve_classpath(&model);
+        assert_eq!(resolved.jars[0].path, jar);
+        model.modules[0].dependencies[0].path = format!("{client_root}2/example.jar");
+        assert!(translate_model(&mut model, &root, &session).is_err());
+    }
 }

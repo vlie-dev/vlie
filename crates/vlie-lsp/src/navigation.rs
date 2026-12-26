@@ -44,24 +44,19 @@ impl Targets {
         origin: Range,
         links: bool,
     ) -> Result<Option<Self>, ResponseError> {
-        if destinations.is_empty() {
-            return Ok(None);
-        }
-        Ok(Some(if links {
-            Targets::Links(
-                destinations
-                    .iter()
-                    .map(|d| cx.link(d, origin))
-                    .collect::<Result<_, _>>()?,
-            )
+        if links {
+            let links = destinations
+                .iter()
+                .filter_map(|d| cx.link(d, origin).transpose())
+                .collect::<Result<Vec<_>, _>>()?;
+            Ok((!links.is_empty()).then_some(Targets::Links(links)))
         } else {
-            Targets::Locations(
-                destinations
-                    .iter()
-                    .map(|d| cx.location(d))
-                    .collect::<Result<_, _>>()?,
-            )
-        }))
+            let locations = destinations
+                .iter()
+                .filter_map(|d| cx.location(d).transpose())
+                .collect::<Result<Vec<_>, _>>()?;
+            Ok((!locations.is_empty()).then_some(Targets::Locations(locations)))
+        }
     }
 }
 
@@ -168,7 +163,8 @@ impl<'a> ReferenceSink<'a> {
     /// Take a library declaration.
     fn library(&mut self, destination: &Destination) {
         match self.cx.location(destination) {
-            Ok(location) => self.take(vec![location]),
+            Ok(Some(location)) => self.take(vec![location]),
+            Ok(None) => {}
             Err(error) => {
                 self.failed.get_or_insert(error);
             }

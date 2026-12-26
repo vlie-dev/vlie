@@ -77,9 +77,9 @@ Set `server.source` to `auto`, `system` or `bundled` to select the
 resolution policy. Without a trusted root or cached release, configure
 an absolute path or enable downloads. Trust can be declared with the
 `trusted` option or read through a cached release. The editor protocol
-must be 2 or 3; for remote daemons the initialize response determines
-compatibility. Set `daemon.address` or `VLIE_DAEMON_ADDR` to select a
-remote daemon.
+must be 2 through 4; for remote daemons the initialize response
+determines compatibility. Set `daemon.address` or `VLIE_DAEMON_ADDR` to
+select a remote daemon.
 
 ```lua
 require('vlie').setup({

@@ -28,7 +28,13 @@ pub fn editorconfig_overrides(path: &Path) -> FormatOverrides {
     let path = normalize_path(path);
     let mut files: Vec<(PathBuf, String)> = Vec::new();
     for dir in path.ancestors().skip(1) {
-        let Ok(text) = fs::read_to_string(dir.join(EDITORCONFIG_FILE_NAME)) else {
+        if vlie_common::filesystem::check_workspace(dir).is_err() {
+            break;
+        }
+        let config = dir.join(EDITORCONFIG_FILE_NAME);
+        let Ok(text) = vlie_common::filesystem::check_workspace(&config)
+            .and_then(|()| fs::read_to_string(&config))
+        else {
             continue;
         };
         let root = is_root(&text);

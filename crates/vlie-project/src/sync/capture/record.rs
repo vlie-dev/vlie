@@ -171,7 +171,43 @@ pub(in crate::sync) fn discard_captured(root: &Path) -> std::io::Result<()> {
 /// The captured diagnostics of the project at `root`, when its last sync
 /// wrote any and the file reads as the current format.
 pub fn load_captured(root: &Path) -> Option<CapturedModel> {
-    let text = std::fs::read_to_string(root.join(".vlie").join(CAPTURED_FILE)).ok()?;
-    let model: CapturedModel = serde_json::from_str(&text).ok()?;
+    let path = root.join(".vlie").join(CAPTURED_FILE);
+    vlie_common::filesystem::check_workspace(&path).ok()?;
+    let text = std::fs::read_to_string(path).ok()?;
+    let mut model: CapturedModel = serde_json::from_str(&text).ok()?;
+    if let Some(session) = crate::path_map::SessionPaths::in_worker().ok()? {
+        for compilation in &mut model.compilations {
+            for path in compilation
+                .output
+                .iter_mut()
+                .chain(
+                    compilation
+                        .diagnostics
+                        .iter_mut()
+                        .filter_map(|diagnostic| diagnostic.file.as_mut()),
+                )
+                .chain(
+                    compilation
+                        .generated
+                        .iter_mut()
+                        .map(|class| &mut class.file),
+                )
+            {
+                let translated = session
+                    .model_target(root, Path::new(path))
+                    .and_then(|target| {
+                        session.check_workspace(&target)?;
+                        Ok(target)
+                    });
+                match translated {
+                    Ok(target) => *path = target.to_string_lossy().into_owned(),
+                    Err(error) => {
+                        tracing::warn!(%error, "captured project data contains an unauthorized path");
+                        return None;
+                    }
+                }
+            }
+        }
+    }
     (model.version == CAPTURED_VERSION).then_some(model)
 }

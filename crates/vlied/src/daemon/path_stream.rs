@@ -1,0 +1,310 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! Translate complete LSP messages at the daemon session boundary. IPC chunks can split either
+//! a header or a JSON body, and workspace edits can put file URIs in object keys.
+
+use std::io;
+use std::path::Path;
+use std::sync::Arc;
+
+use serde_json::Value;
+use vlie_project::path_map::SessionPaths;
+
+/// The maximum buffered LSP message, including large document contents.
+const MAX_MESSAGE: usize = 64 * 1024 * 1024;
+/// Headers contain only metadata and must remain small.
+const MAX_HEADER: usize = 8 * 1024;
+
+#[derive(Copy, Clone)]
+pub(super) enum Direction {
+    Incoming,
+    Outgoing,
+}
+
+/// A stream that may be split anywhere, including in the middle of a URI's UTF-8 bytes.
+pub(super) struct LspStream {
+    paths: Arc<SessionPaths>,
+    direction: Direction,
+    buffer: Vec<u8>,
+}
+
+impl LspStream {
+    pub(super) fn new(paths: Arc<SessionPaths>, direction: Direction) -> Self {
+        Self {
+            paths,
+            direction,
+            buffer: Vec::new(),
+        }
+    }
+
+    pub(super) fn push(&mut self, bytes: &[u8]) -> io::Result<Vec<Vec<u8>>> {
+        self.buffer.extend_from_slice(bytes);
+        let mut frames = Vec::new();
+        loop {
+            let Some(header_end) = self
+                .buffer
+                .windows(4)
+                .position(|bytes| bytes == b"\r\n\r\n")
+            else {
+                if self.buffer.len() > MAX_HEADER {
+                    return Err(invalid("LSP header is too large"));
+                }
+                break;
+            };
+            if header_end > MAX_HEADER {
+                return Err(invalid("LSP header is too large"));
+            }
+            let header =
+                std::str::from_utf8(&self.buffer[..header_end]).map_err(io::Error::other)?;
+            let mut lengths = header.lines().filter_map(|line| {
+                let (name, value) = line.split_once(':')?;
+                name.eq_ignore_ascii_case("Content-Length")
+                    .then_some(value.trim())
+            });
+            let length = lengths
+                .next()
+                .and_then(|length| length.parse::<usize>().ok())
+                .ok_or_else(|| invalid("invalid LSP Content-Length"))?;
+            if lengths.next().is_some() || length > MAX_MESSAGE {
+                return Err(invalid("invalid LSP Content-Length"));
+            }
+            let start = header_end + 4;
+            let end = start + length;
+            if self.buffer.len() < end {
+                break;
+            }
+            let mut message: Value =
+                serde_json::from_slice(&self.buffer[start..end]).map_err(io::Error::other)?;
+            translate_message(&mut message, &self.paths, self.direction)?;
+            let body = serde_json::to_vec(&message).map_err(io::Error::other)?;
+            let mut frame = format!("Content-Length: {}\r\n\r\n", body.len()).into_bytes();
+            frame.extend(body);
+            frames.push(frame);
+            self.buffer.drain(..end);
+        }
+        Ok(frames)
+    }
+
+    pub(super) fn finish(&self) -> io::Result<()> {
+        if self.buffer.is_empty() {
+            Ok(())
+        } else {
+            Err(invalid("truncated LSP message"))
+        }
+    }
+}
+
+/// A CLI stream containing path-bearing text, buffered until a line is complete.
+pub(super) struct DisplayStream {
+    paths: Arc<SessionPaths>,
+    pending: Vec<u8>,
+}
+
+impl DisplayStream {
+    pub(super) fn new(paths: Arc<SessionPaths>) -> Self {
+        Self {
+            paths,
+            pending: Vec::new(),
+        }
+    }
+
+    pub(super) fn push(&mut self, bytes: &[u8]) -> io::Result<Vec<Vec<u8>>> {
+        self.pending.extend_from_slice(bytes);
+        let mut lines = Vec::new();
+        if let Some(end) = self.pending.iter().rposition(|byte| *byte == b'\n') {
+            let text = std::str::from_utf8(&self.pending[..=end]).map_err(io::Error::other)?;
+            let (translated, consumed) =
+                vlied::output::path_translation::translate_available(text, self.paths.map());
+            if consumed != 0 {
+                lines.push(translated.into_bytes());
+                self.pending.drain(..consumed);
+            }
+        }
+        if self.pending.len() > MAX_MESSAGE {
+            return Err(invalid("CLI output record is too large"));
+        }
+        Ok(lines)
+    }
+
+    pub(super) fn finish(self) -> io::Result<Vec<u8>> {
+        let text = std::str::from_utf8(&self.pending).map_err(io::Error::other)?;
+        Ok(vlied::output::path_translation::translate(text, self.paths.map()).into_bytes())
+    }
+}
+
+fn translate_message(
+    message: &mut Value,
+    paths: &SessionPaths,
+    direction: Direction,
+) -> io::Result<()> {
+    let workspace = matches!(direction, Direction::Incoming)
+        && matches!(
+            message.get("method").and_then(Value::as_str),
+            Some("initialize" | "workspace/didChangeWorkspaceFolders")
+        );
+    if matches!(direction, Direction::Incoming)
+        && message.get("method").and_then(Value::as_str) == Some("initialize")
+    {
+        // A container's process ID belongs to its own process namespace. The daemon monitors
+        // the connection and closes the worker when the proxy leaves.
+        if let Some(params) = message.get_mut("params").and_then(Value::as_object_mut) {
+            params.insert("processId".into(), Value::Null);
+        }
+    }
+    translate_value(message, paths, direction, workspace)
+}
+
+fn translate_value(
+    value: &mut Value,
+    paths: &SessionPaths,
+    direction: Direction,
+    workspace: bool,
+) -> io::Result<()> {
+    match value {
+        Value::String(text) => {
+            if text.starts_with("file:") {
+                *text = translate_uri(text, paths, direction, workspace)?;
+            }
+        }
+        Value::Array(values) => {
+            for value in values {
+                translate_value(value, paths, direction, workspace)?;
+            }
+        }
+        Value::Object(object) => {
+            let previous = std::mem::take(object);
+            for (key, mut value) in previous {
+                let key = if key.starts_with("file:") {
+                    translate_uri(&key, paths, direction, workspace)?
+                } else {
+                    key
+                };
+                if key == "rootPath" && workspace {
+                    if let Some(path) = value.as_str() {
+                        let path = paths.client_target(Path::new(path))?;
+                        paths.check_workspace(&path)?;
+                        value = Value::String(path.to_string_lossy().into_owned());
+                    }
+                } else if !matches!(
+                    key.as_str(),
+                    "text"
+                        | "newText"
+                        | "insertText"
+                        | "message"
+                        | "documentation"
+                        | "label"
+                        | "detail"
+                ) {
+                    translate_value(&mut value, paths, direction, workspace)?;
+                }
+                if object.insert(key, value).is_some() {
+                    return Err(invalid("path mapping produced duplicate LSP object keys"));
+                }
+            }
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+fn translate_uri(
+    uri: &str,
+    paths: &SessionPaths,
+    direction: Direction,
+    workspace: bool,
+) -> io::Result<String> {
+    let uri = uri.into();
+    let path = match direction {
+        Direction::Incoming => vlie_lsp::uri::to_client_path(&uri),
+        Direction::Outgoing => vlie_lsp::uri::to_path(&uri),
+    }
+    .ok_or_else(|| invalid("invalid file URI"))?;
+    let translated = match direction {
+        Direction::Incoming => {
+            let target = paths.client_target(&path)?;
+            if workspace {
+                paths.check_workspace(&target)?;
+            }
+            target
+        }
+        Direction::Outgoing => {
+            paths.check_target(&path)?;
+            paths.map().to_client(&path)?
+        }
+    };
+    Ok(vlie_lsp::uri::from_path(&translated).0)
+}
+
+fn invalid(message: &str) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, message)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use vlie_project::path_map::PathMap;
+
+    #[test]
+    fn translates_fragmented_messages_and_edit_keys() {
+        let directory = tempfile::tempdir().unwrap();
+        let daemon = directory.path().canonicalize().unwrap();
+        let client = if cfg!(windows) {
+            Path::new(r"C:\workspace")
+        } else {
+            Path::new("/workspace")
+        };
+        let map = PathMap::new(&[format!("{}:{}", client.display(), daemon.display())]).unwrap();
+        let paths = Arc::new(
+            SessionPaths::attach(map, client.to_path_buf(), Path::new("."), &[], &[]).unwrap(),
+        );
+        let client_uri = vlie_lsp::uri::from_path(&client.join("A b.java")).0;
+        let daemon_uri = vlie_lsp::uri::from_path(&daemon.join("A b.java")).0;
+        let value = serde_json::json!({"result": {"changes": {(client_uri.clone()): []}, "uri": client_uri}});
+        let body = serde_json::to_vec(&value).unwrap();
+        let mut input = format!("Content-Length: {}\r\n\r\n", body.len()).into_bytes();
+        input.extend(body);
+        let mut stream = LspStream::new(paths.clone(), Direction::Incoming);
+        let mut frames = Vec::new();
+        for chunk in input.chunks(3) {
+            frames.extend(stream.push(chunk).unwrap());
+        }
+        stream.finish().unwrap();
+        assert_eq!(frames.len(), 1);
+        let frame = String::from_utf8(frames.pop().unwrap()).unwrap();
+        let decoded: Value = serde_json::from_str(frame.split_once("\r\n\r\n").unwrap().1).unwrap();
+        assert_eq!(decoded["result"]["uri"], daemon_uri);
+        assert!(decoded["result"]["changes"].get(&daemon_uri).is_some());
+        let mut stream = LspStream::new(paths, Direction::Outgoing);
+        let reverse = stream.push(frame.as_bytes()).unwrap();
+        let reverse = String::from_utf8(reverse.into_iter().next().unwrap()).unwrap();
+        let decoded: Value =
+            serde_json::from_str(reverse.split_once("\r\n\r\n").unwrap().1).unwrap();
+        assert_eq!(decoded, value);
+    }
+
+    #[test]
+    fn display_stream_keeps_multiline_edits_together() {
+        let directory = tempfile::tempdir().unwrap();
+        let daemon = directory.path().canonicalize().unwrap();
+        let client = Path::new("/workspace");
+        let map = PathMap::new(&[format!("{}:{}", client.display(), daemon.display())]).unwrap();
+        let paths = Arc::new(
+            SessionPaths::attach(map, client.to_path_buf(), Path::new("."), &[], &[]).unwrap(),
+        );
+        let path = daemon.join("A.java").to_string_lossy().replace('\\', "/");
+        let input = serde_json::json!({"file": path, "newText": path});
+        let body = format!("{}\n", serde_json::to_string_pretty(&input).unwrap());
+        let mut stream = DisplayStream::new(paths);
+        let mut output = Vec::new();
+        for chunk in body.as_bytes().chunks(3) {
+            for bytes in stream.push(chunk).unwrap() {
+                output.extend(bytes);
+            }
+        }
+        output.extend(stream.finish().unwrap());
+        let value: Value = serde_json::from_slice(&output).unwrap();
+        assert_eq!(value["file"], "/workspace/A.java");
+        assert_eq!(value["newText"], path);
+    }
+}

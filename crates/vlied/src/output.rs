@@ -8,6 +8,8 @@
 //!
 //! Schemas follow `project/specs/SPC-0760-cli-output-formats.md`.
 
+pub mod path_translation;
+
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 

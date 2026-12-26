@@ -31,6 +31,7 @@ pub mod counters;
 pub mod depth;
 mod diagnostics;
 mod file_id;
+pub mod filesystem;
 mod fixture;
 mod generated;
 mod import_order;

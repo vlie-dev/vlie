@@ -97,6 +97,24 @@ SPC-0140.
 
 ## Boundary
 
+A confined daemon worker loads the client-written `.vlie/project.json`
+through the session's checked path map (`SPC-0755`). The loader
+translates absolute source roots before making them workspace-relative.
+It translates module directories, compilation output directories, Java
+toolchain homes, inline and pooled dependency archives and source
+archives, path-bearing compiler options, included build paths, and
+build-file fingerprints. Build-file targets inside the workspace use
+workspace-relative keys with slash separators. Relative model paths
+resolve against the model root (compiler path options against their
+module directory). The daemon reports an unmapped or unauthorized path
+as a model load error before resolving the classpath. Captured source
+and generated class paths use the same policy. The worker's model and
+configuration reads resolve symlinks inside the attached workspace, and
+configuration lookup stops at its root. Convention discovery skips build
+descriptors, modules, and source roots whose resolved paths leave the
+workspace. Confined attachments deny build sync and treat repository
+extensions as untrusted.
+
 ### Resolution tiers
 
 | Tier                         | Source                                   | Startup cost | Accuracy                                                               |

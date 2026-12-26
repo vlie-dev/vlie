@@ -89,7 +89,8 @@ H.case('editor protocol is inclusive and feature lists gate individual names', f
   local server = require('vlie.server')
   H.eq(server.compatible(2), true)
   H.eq(server.compatible(3), true)
-  H.eq(server.compatible(4), false)
+  H.eq(server.compatible(4), true)
+  H.eq(server.compatible(5), false)
   H.eq(server.compatible('2'), false)
   H.eq(server.compatible(1), false)
   H.eq(server.compatible(3, 2, 4), true)
@@ -394,7 +395,7 @@ H.case('trusted pins and running daemons outrank a bundled release', function()
   local server = require('vlie.server')
   local root = H.project('pinned', {['mise.toml'] = 'vlie = "9.0.0"', ['aqua.yaml'] = 'vlie'})
   local pinned = fixture(H.work .. '/pinned-bin', '9.0.0', 2)
-  local shared = fixture(H.work .. '/shared-bin', '8.0.0', 2, 'local')
+  local shared = fixture(H.work .. '/shared-bin', '8.0.0', 4, 'local')
   local download = fixture(server.download_dir(), require('vlie.version'), 2)
   local old_which, old_candidates = server.which, server.system_candidates
   server.which = function(tool, cwd) if cwd == root then return pinned end end

@@ -101,6 +101,7 @@ pub(super) struct DaemonHost {
     /// The `--listen` address, as it prints.
     pub(super) listens_at: Option<String>,
     pub(super) scheduler: vlie_common::scheduler::Scheduler,
+    pub(super) roots: super::listen::RootPolicy,
     pub(super) stopping: tokio::sync::watch::Sender<bool>,
     /// Set once the system has warned of memory pressure.
     pub(super) pressed: tokio::sync::watch::Sender<bool>,
@@ -158,6 +159,7 @@ impl DaemonHost {
             log_notice,
             log: None,
             listens_at: None,
+            roots: Default::default(),
         })
     }
 
@@ -606,8 +608,24 @@ impl DaemonHost {
                 vlie_common::memory::purge();
                 ControlReply::Done
             }
-            Control::Serves(address) => {
-                ControlReply::Serves(self.listens_at.as_ref() == Some(&address))
+            Control::Serves {
+                address,
+                allow_roots,
+                token_roots,
+                library_roots,
+            } => {
+                let same = |roots: &[PathBuf], requested: &[OsString]| {
+                    roots
+                        .iter()
+                        .map(|path| path.as_os_str())
+                        .eq(requested.iter().map(OsString::as_os_str))
+                };
+                ControlReply::Serves(
+                    self.listens_at == address
+                        && same(&self.roots.allow, &allow_roots)
+                        && same(&self.roots.token, &token_roots)
+                        && same(&self.roots.libraries, &library_roots),
+                )
             }
             Control::Stop => {
                 self.stopping.send_replace(true);
@@ -1261,6 +1279,7 @@ mod tests {
             client_pid: std::process::id(),
             engine: OsString::new(),
             args: vec!["check".into()],
+            path_map: Vec::new(),
             directory: directory.into(),
             environment: Vec::new(),
             umask: None,

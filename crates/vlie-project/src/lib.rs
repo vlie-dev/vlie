@@ -25,6 +25,7 @@ pub mod config;
 pub mod convention;
 pub mod detector;
 pub mod format;
+pub mod path_map;
 mod repo_group;
 pub mod resolve;
 pub mod sync;

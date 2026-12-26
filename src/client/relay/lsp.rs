@@ -174,6 +174,9 @@ impl Bridge {
                 }
                 CallEnd::Outcome(Outcome::Unstarted(reason)) | CallEnd::Lost(reason) => reason,
                 CallEnd::Outcome(Outcome::ReconnectLsp) => "the daemon is stopping".to_owned(),
+                CallEnd::Outcome(Outcome::Refused(reason)) => {
+                    return end_of(Outcome::Refused(reason), context.forwarding);
+                }
                 CallEnd::Outcome(outcome)
                     if !self.failures.replaying() || self.mirror.closing || self.eof =>
                 {

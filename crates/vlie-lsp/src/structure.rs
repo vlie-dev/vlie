@@ -395,7 +395,7 @@ pub(crate) fn destination_uri(
     converter: &mut Converter<'_>,
     destination: &vlie_service::Destination,
 ) -> Option<String> {
-    let location = converter.location(destination).ok()?;
+    let location = converter.location(destination).ok()??;
     let start = location.range.start;
     Some(format!(
         "{}#L{},{}",

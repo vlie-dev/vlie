@@ -2869,11 +2869,15 @@ fn missing_manifest_class_path(class_path: &[PathBuf]) -> Vec<PathBuf> {
     let mut next: Vec<PathBuf> = class_path.iter().rev().cloned().collect();
     let mut missing = Vec::new();
     while let Some(archive) = next.pop() {
-        if !archive.is_file() {
+        if vlie_common::filesystem::check_read(&archive).is_err() || !archive.is_file() {
             continue;
         }
         let mut found = Vec::new();
         for entry in vlie_stubs::manifest_class_path(&archive) {
+            if vlie_common::filesystem::check_read(&entry).is_err() {
+                tracing::warn!(path = %entry.display(), "manifest classpath entry is outside the authorized roots");
+                continue;
+            }
             if !seen.insert(entry.clone()) {
                 continue;
             }

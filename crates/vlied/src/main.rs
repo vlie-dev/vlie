@@ -98,13 +98,37 @@ fn main() {
         vlie::daemon::set_umask(umask);
     }
     vlie_common::memory::set_purge(allocator::purge);
-    let invocation = match vlie::cli::parse(&args, terminal_state(&handoff)) {
+    let mut invocation = match vlie::cli::parse(&args, terminal_state(&handoff)) {
         Ok(invocation) => invocation,
         Err(code) => std::process::exit(code),
     };
     if invocation.cli.command.is_none() {
         std::process::exit(invocation::refuse());
     }
+    let startup_failure = if matches!(invocation.cli.command, Some(Commands::Lsp { .. })) {
+        1
+    } else {
+        2
+    };
+    // Logging names the workspace from the invocation, so install the
+    // worker's scope and translate its paths before initializing the log.
+    let session_paths = match vlie_project::path_map::SessionPaths::in_worker() {
+        Ok(Some(paths)) => {
+            if let Err(error) = paths
+                .install()
+                .and_then(|()| daemon::translate_cli(&mut invocation.cli, paths))
+            {
+                project_cli::report_failure(error);
+                std::process::exit(startup_failure);
+            }
+            Some(paths)
+        }
+        Ok(None) => None,
+        Err(error) => {
+            project_cli::report_failure(error);
+            std::process::exit(startup_failure);
+        }
+    };
     let mode = if matches!(invocation.cli.command, Some(Commands::Lsp { .. })) {
         logging::LogMode::Lsp
     } else {
@@ -117,7 +141,15 @@ fn main() {
     logging::stack_warning();
     let spawned = std::thread::Builder::new()
         .stack_size(stack)
-        .spawn(move || run_command(&args, &handoff, invocation, None));
+        .spawn(move || {
+            if let Some(paths) = session_paths
+                && let Err(error) = vlie_project::load_project_config(paths.root())
+            {
+                project_cli::report_failure(error);
+                return startup_failure;
+            }
+            run_command(&args, &handoff, invocation, None)
+        });
     let worker = match spawned {
         Ok(worker) => worker,
         Err(e) => {
@@ -657,7 +689,13 @@ fn run_command(
             );
             match output {
                 Some(path) => {
-                    if let Err(e) = std::fs::write(&path, rendered.as_bytes()) {
+                    let rendered = match vlied::output::path_translation::in_worker(&rendered) {
+                        Ok(rendered) => rendered,
+                        Err(error) => return project_cli::report_failure(error),
+                    };
+                    if let Err(e) = vlie_common::filesystem::check_workspace(&path)
+                        .and_then(|()| std::fs::write(&path, rendered.as_bytes()))
+                    {
                         report(format_args!(
                             "Error: could not write output to {}: {e}",
                             path.display()

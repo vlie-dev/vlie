@@ -165,6 +165,7 @@ fn read_regular_file(path: &Path) -> Result<String, String> {
 pub fn read_source_file(path: &Path) -> Result<String, String> {
     let unreadable = |e: std::io::Error| format!("can't read {}: {e}", path.display());
     // A pipe blocks the open itself, so the kind is checked before it.
+    vlie_common::filesystem::check_read(path).map_err(unreadable)?;
     if !std::fs::metadata(path).map_err(unreadable)?.is_file() {
         return Err(format!("{} isn't a regular file", path.display()));
     }

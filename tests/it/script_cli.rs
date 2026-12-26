@@ -90,7 +90,7 @@ fn class_file(name: &str, interface: Option<&str>) -> Vec<u8> {
     class
 }
 
-fn write_jar(path: &Path, classes: &[(&str, Option<&str>)]) {
+pub(crate) fn write_jar(path: &Path, classes: &[(&str, Option<&str>)]) {
     fs::create_dir_all(path.parent().unwrap()).unwrap();
     let mut jar = zip::ZipWriter::new(fs::File::create(path).unwrap());
     let options = zip::write::SimpleFileOptions::default();

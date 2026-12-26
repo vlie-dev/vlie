@@ -402,10 +402,12 @@ pub fn parse(content: &str, path: &Path) -> Result<Config, ConfigError> {
 
 /// Reads and parses `.vlie.toml` at `path`.
 pub fn load(path: &Path) -> Result<Config, ConfigError> {
-    let content = fs::read_to_string(path).map_err(|source| ConfigError::Io {
-        path: path.to_path_buf(),
-        source,
-    })?;
+    let content = vlie_common::filesystem::check_workspace(path)
+        .and_then(|()| fs::read_to_string(path))
+        .map_err(|source| ConfigError::Io {
+            path: path.to_path_buf(),
+            source,
+        })?;
     parse(&content, path)
 }
 
@@ -415,6 +417,9 @@ pub fn load(path: &Path) -> Result<Config, ConfigError> {
 pub fn find_config_file(start_dir: &Path) -> Option<PathBuf> {
     let mut dir = Some(start_dir);
     while let Some(d) = dir {
+        if vlie_common::filesystem::check_workspace(d).is_err() {
+            break;
+        }
         let candidate = d.join(CONFIG_FILE_NAME);
         if candidate.is_file() {
             return Some(candidate);

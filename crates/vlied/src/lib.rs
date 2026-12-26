@@ -1749,12 +1749,13 @@ fn emit_watch_output(
     stdout: &mut dyn std::io::Write,
 ) -> Result<(), WatchError> {
     match output_path {
-        Some(path) => {
-            std::fs::write(path, rendered.as_bytes()).map_err(|source| WatchError::Output {
+        Some(path) => vlie_common::filesystem::check_workspace(path)
+            .and_then(|()| output::path_translation::in_worker(rendered))
+            .and_then(|rendered| std::fs::write(path, rendered.as_bytes()))
+            .map_err(|source| WatchError::Output {
                 path: path.to_path_buf(),
                 source,
-            })
-        }
+            }),
         None => {
             write!(stdout, "{rendered}")?;
             stdout.flush()?;

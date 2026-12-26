@@ -237,11 +237,15 @@ same address:
 
 ```sh
 # Where the daemon runs:
-vlie daemon start --listen tcp://0.0.0.0:7450 --token-file ~/.vlie-token
+vlie daemon start --listen tcp://0.0.0.0:7450 --token-file ~/.vlie-token \
+  --allow-root /worktrees --token-root /worktrees/wt1 \
+  --allow-library-root /home/build/.m2
 
 # In the container:
 export VLIE_DAEMON_ADDRESS=tcp://host.docker.internal:7450
 export VLIE_DAEMON_TOKEN="$(cat /run/secrets/vlie-token)"
+export VLIE_PATH_MAP='/workspace:/worktrees/wt1;/home/container/.m2:/home/build/.m2'
+cd /workspace
 vlie check
 ```
 
@@ -254,11 +258,19 @@ set, `vlie` never starts a daemon or runs a command itself: a daemon it
 can't reach is an error. The two may be different Vlie builds that share
 a protocol version.
 
-The workspace must have the same path on both sides. The daemon runs the
-command with its own environment and toolchains. TCP needs a token and
-is not encrypted, so keep it on the loopback or a container network. The
-daemon leaves after its idle time like any other; raise
-`VLIE_DAEMON_IDLE_SECS` to keep it.
+When the workspace has different paths on each side, declare one or more
+`--path-map CLIENT_ROOT:DAEMON_ROOT` options (or a semicolon-separated
+`VLIE_PATH_MAP`). The daemon translates CLI paths, project model paths,
+and LSP file URIs. The daemon administrator can repeat `--allow-root` to
+limit workspace admission, `--token-root` to limit the TCP token, and
+`--allow-library-root` to admit mapped dependency caches outside the
+workspace. A confined attachment reads a model prepared inside the
+container, runs analysis and formatting within its own workspace, and
+refuses build execution, trust changes, and `fmt --changed-since`. The
+daemon runs the command with its own environment and toolchains. TCP
+needs a token and is not encrypted, so keep it on the loopback or a
+container network. The daemon leaves after its idle time like any other;
+raise `VLIE_DAEMON_IDLE_SECS` to keep it.
 
 A release's notes list each Windows platform as `signed` or `unsigned`.
 For a `signed` `win32` archive, download its `.sha256` file beside it
