@@ -396,116 +396,150 @@ fn enclosing_scope_at(
     value["enclosing_scope"].clone()
 }
 
+fn assert_enclosing_scope(
+    path: &str,
+    source: &str,
+    language: Language,
+    needle: &str,
+    expected_kind: &str,
+    expected_name: &str,
+    expected_decl: &str,
+) {
+    let scope = enclosing_scope_at(path, source, language, needle);
+    assert_eq!(scope["kind"], expected_kind);
+    assert_eq!(scope["name"], expected_name);
+    let range = scope["range"].as_array().expect("scope range array");
+    let start = range[0].as_u64().expect("range start") as usize;
+    let end = range[1].as_u64().expect("range end") as usize;
+    assert_eq!(
+        source[start..end].trim(),
+        expected_decl,
+        "scope range for {expected_kind} `{expected_name}` should cover `{expected_decl}`"
+    );
+}
+
 #[test]
 fn enclosing_scope_covers_java_records_enums_constructors_and_annotations() {
-    let record_scope = enclosing_scope_at(
+    assert_enclosing_scope(
         "src/Point.java",
         "record Point(int x, int y) { int bad = missing; }\n",
         Language::Java,
         "missing",
+        "RECORD_DECL",
+        "Point",
+        "record Point(int x, int y) { int bad = missing; }",
     );
-    assert_eq!(record_scope["kind"], "RECORD_DECL");
-    assert_eq!(record_scope["name"], "Point");
 
-    let enum_scope = enclosing_scope_at(
+    assert_enclosing_scope(
         "src/Color.java",
         "enum Color { RED; int bad = missing; }\n",
         Language::Java,
         "missing",
+        "ENUM_DECL",
+        "Color",
+        "enum Color { RED; int bad = missing; }",
     );
-    assert_eq!(enum_scope["kind"], "ENUM_DECL");
-    assert_eq!(enum_scope["name"], "Color");
 
-    let ctor_scope = enclosing_scope_at(
+    assert_enclosing_scope(
         "src/Box.java",
         "class Box { Box() { missing(); } }\n",
         Language::Java,
         "missing",
+        "CONSTRUCTOR_DECL",
+        "Box",
+        "Box() { missing(); }",
     );
-    assert_eq!(ctor_scope["kind"], "CONSTRUCTOR_DECL");
-    assert_eq!(ctor_scope["name"], "Box");
 
-    let anno_scope = enclosing_scope_at(
+    assert_enclosing_scope(
         "src/MyAnno.java",
         "@interface MyAnno { int X = missing; }\n",
         Language::Java,
         "missing",
+        "ANNOTATION_DECL",
+        "MyAnno",
+        "@interface MyAnno { int X = missing; }",
     );
-    assert_eq!(anno_scope["kind"], "ANNOTATION_DECL");
-    assert_eq!(anno_scope["name"], "MyAnno");
 }
 
 #[test]
 fn enclosing_scope_covers_kotlin_properties_constructors_companions_and_destructuring() {
-    let prop_scope = enclosing_scope_at(
+    assert_enclosing_scope(
         "src/Props.kt",
         "class C { val answer = missing }\n",
         Language::Kotlin,
         "missing",
+        "KT_PROPERTY_DECL",
+        "answer",
+        "val answer = missing",
     );
-    assert_eq!(prop_scope["kind"], "KT_PROPERTY_DECL");
-    assert_eq!(prop_scope["name"], "answer");
 
-    let top_level_prop = enclosing_scope_at(
+    assert_enclosing_scope(
         "src/TopProp.kt",
         "val top = missing\n",
         Language::Kotlin,
         "missing",
+        "KT_PROPERTY_DECL",
+        "top",
+        "val top = missing",
     );
-    assert_eq!(top_level_prop["kind"], "KT_PROPERTY_DECL");
-    assert_eq!(top_level_prop["name"], "top");
 
-    let primary_ctor_scope = enclosing_scope_at(
+    assert_enclosing_scope(
         "src/Primary.kt",
         "class C(val x: Int = missing)\n",
         Language::Kotlin,
         "missing",
+        "KT_PRIMARY_CONSTRUCTOR",
+        "constructor",
+        "(val x: Int = missing)",
     );
-    assert_eq!(primary_ctor_scope["kind"], "KT_PRIMARY_CONSTRUCTOR");
-    assert_eq!(primary_ctor_scope["name"], "constructor");
 
-    let secondary_ctor_scope = enclosing_scope_at(
+    assert_enclosing_scope(
         "src/Secondary.kt",
         "class C { constructor(x: Int) { missing() } }\n",
         Language::Kotlin,
         "missing",
+        "KT_SECONDARY_CONSTRUCTOR",
+        "constructor",
+        "constructor(x: Int) { missing() }",
     );
-    assert_eq!(secondary_ctor_scope["kind"], "KT_SECONDARY_CONSTRUCTOR");
-    assert_eq!(secondary_ctor_scope["name"], "constructor");
 
-    let unnamed_companion = enclosing_scope_at(
+    assert_enclosing_scope(
         "src/Companion.kt",
         "class C { companion object { init { missing() } } }\n",
         Language::Kotlin,
         "missing",
+        "KT_OBJECT_DECL",
+        "Companion",
+        "companion object { init { missing() } }",
     );
-    assert_eq!(unnamed_companion["kind"], "KT_OBJECT_DECL");
-    assert_eq!(unnamed_companion["name"], "Companion");
 
-    let named_companion = enclosing_scope_at(
+    assert_enclosing_scope(
         "src/NamedCompanion.kt",
         "class C { companion object Factory { init { missing() } } }\n",
         Language::Kotlin,
         "missing",
+        "KT_OBJECT_DECL",
+        "Factory",
+        "companion object Factory { init { missing() } }",
     );
-    assert_eq!(named_companion["kind"], "KT_OBJECT_DECL");
-    assert_eq!(named_companion["name"], "Factory");
 
-    let unnamed_object = enclosing_scope_at(
+    assert_enclosing_scope(
         "src/UnnamedObj.kt",
         "class C { object { init { missing() } } }\n",
         Language::Kotlin,
         "missing",
+        "KT_CLASS_DECL",
+        "C",
+        "class C { object { init { missing() } } }",
     );
-    assert_eq!(unnamed_object["kind"], "KT_CLASS_DECL");
-    assert_eq!(unnamed_object["name"], "C");
 
-    let destructuring_scope = enclosing_scope_at(
+    assert_enclosing_scope(
         "src/Destruct.kt",
         "class C { fun decode() { val (a, b) = missing } }\n",
         Language::Kotlin,
         "missing",
+        "KT_FUN_DECL",
+        "decode",
+        "fun decode() { val (a, b) = missing }",
     );
-    assert_eq!(destructuring_scope["kind"], "KT_FUN_DECL");
-    assert_eq!(destructuring_scope["name"], "decode");
 }
