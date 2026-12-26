@@ -2999,7 +2999,7 @@ mod tests {
     #[test]
     fn a_nested_build_runs_on_the_projects_wrapper() {
         let tmp = tempfile::TempDir::new().unwrap();
-        let outside = tmp.path().canonicalize().unwrap();
+        let outside = crate::sync::build_inputs::resolved(tmp.path());
         let project = outside.join("project");
         let nested = project.join("build-tools-internal");
         std::fs::create_dir_all(&nested).unwrap();

@@ -143,6 +143,7 @@ pub(super) fn extract(root: &Path, options: &SyncOptions) -> Result<Extracted, S
     for project in &mut reactor {
         project.dir = super::build_inputs::resolved(&project.dir);
         project.build_dir = super::build_inputs::resolved(&project.build_dir);
+        project.paths_resolved = true;
     }
     reactor.retain(|project| project.dir.starts_with(root));
 

@@ -184,6 +184,9 @@ pub(super) struct ReactorProject {
     pub(super) coordinates: (String, String, String),
     pub(super) dir: PathBuf,
     pub(super) build_dir: PathBuf,
+    /// Whether `dir` and `build_dir` were already normalized via
+    /// `build_inputs::resolved` by `maven::extract`.
+    pub(super) paths_resolved: bool,
     pub(super) roots: Vec<SourceRootConfig>,
     pub(super) level: JavaLevel,
     pub(super) test_level: JavaLevel,
@@ -284,6 +287,7 @@ fn reactor_project(project: roxmltree::Node) -> Option<ReactorProject> {
         unpacked_archives,
         dir,
         build_dir,
+        paths_resolved: false,
         roots,
         level,
         test_level,
@@ -653,7 +657,11 @@ pub(super) fn reactor_member(
         .or_else(|| {
             let resolved_entry = super::super::build_inputs::resolved(entry);
             reactor.iter().position(|p| {
-                resolved_entry.starts_with(super::super::build_inputs::resolved(&p.build_dir))
+                if p.paths_resolved {
+                    resolved_entry.starts_with(&p.build_dir)
+                } else {
+                    resolved_entry.starts_with(super::super::build_inputs::resolved(&p.build_dir))
+                }
             })
         })?;
     Some((index, compilation))

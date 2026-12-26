@@ -1782,6 +1782,7 @@ mod tests {
 
         let real = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(real.path().join("src/main/java")).unwrap();
+        std::fs::create_dir_all(real.path().join("src/main/kotlin")).unwrap();
         let alias_parent = tempfile::tempdir().unwrap();
         let alias = alias_parent.path().join("alias");
         symlink(real.path(), &alias).unwrap();
@@ -1793,11 +1794,16 @@ mod tests {
                 "path": ".",
                 "source_roots": [
                     {"path": alias.join("src/main/java").to_string_lossy(), "kind": "source", "language": "java"},
-                    {"path": alias.join("src/test/java").to_string_lossy(), "kind": "test", "language": "java"}
+                    {"path": alias.join("src/main/kotlin").to_string_lossy(), "kind": "source", "language": "kotlin"},
+                    {"path": alias.join("src/test/java").to_string_lossy(), "kind": "test", "language": "java"},
+                    {"path": alias.join("src/test/kotlin").to_string_lossy(), "kind": "test", "language": "kotlin"}
                 ],
                 "compilations": [{
                     "name": "test",
-                    "source_roots": [alias.join("src/test/java").to_string_lossy()],
+                    "source_roots": [
+                        alias.join("src/test/java").to_string_lossy(),
+                        alias.join("src/test/kotlin").to_string_lossy()
+                    ],
                     "scopes": ["compile", "test"]
                 }]
             }]
@@ -1806,10 +1812,67 @@ mod tests {
 
         config.relativize_sources(real.path());
         assert_eq!(config.modules[0].source_roots[0].path, "src/main/java");
-        assert_eq!(config.modules[0].source_roots[1].path, "src/test/java");
+        assert_eq!(config.modules[0].source_roots[1].path, "src/main/kotlin");
+        assert_eq!(config.modules[0].source_roots[2].path, "src/test/java");
+        assert_eq!(config.modules[0].source_roots[3].path, "src/test/kotlin");
         assert_eq!(
             config.modules[0].compilations[0].source_roots,
-            ["src/test/java"]
+            ["src/test/java", "src/test/kotlin"]
         );
+    }
+
+    #[test]
+    fn relativize_sources_resolves_existing_and_missing_java_and_kotlin_roots_across_verbatim_and_ordinary_paths()
+     {
+        let tmp = tempfile::tempdir().unwrap();
+        let canonical = tmp.path().canonicalize().unwrap();
+        let ordinary = crate::trust::strip_verbatim_prefix(&canonical);
+        std::fs::create_dir_all(ordinary.join("src/main/java")).unwrap();
+        std::fs::create_dir_all(ordinary.join("src/main/kotlin")).unwrap();
+
+        for (root, candidate_base) in [(&canonical, &ordinary), (&ordinary, &canonical)] {
+            let mut config: ProjectConfig = serde_json::from_value(serde_json::json!({
+                "version": PROJECT_CONFIG_VERSION,
+                "modules": [{
+                    "id": ":root",
+                    "path": ".",
+                    "source_roots": [
+                        {"path": candidate_base.join("src/main/java").to_string_lossy(), "kind": "source", "language": "java"},
+                        {"path": candidate_base.join("src/main/kotlin").to_string_lossy(), "kind": "source", "language": "kotlin"},
+                        {"path": candidate_base.join("src/test/java").to_string_lossy(), "kind": "test", "language": "java"},
+                        {"path": candidate_base.join("src/test/kotlin").to_string_lossy(), "kind": "test", "language": "kotlin"}
+                    ],
+                    "compilations": [{
+                        "name": "test",
+                        "source_roots": [
+                            candidate_base.join("src/test/java").to_string_lossy(),
+                            candidate_base.join("src/test/kotlin").to_string_lossy()
+                        ],
+                        "scopes": ["compile", "test"]
+                    }]
+                }]
+            }))
+            .unwrap();
+            config.relativize_sources(root);
+            assert_eq!(
+                config.modules[0]
+                    .source_roots
+                    .iter()
+                    .map(|r| r.path.as_str())
+                    .collect::<Vec<_>>(),
+                [
+                    "src/main/java",
+                    "src/main/kotlin",
+                    "src/test/java",
+                    "src/test/kotlin"
+                ],
+                "root: {root:?}, candidate_base: {candidate_base:?}"
+            );
+            assert_eq!(
+                config.modules[0].compilations[0].source_roots,
+                ["src/test/java", "src/test/kotlin"],
+                "root: {root:?}, candidate_base: {candidate_base:?}"
+            );
+        }
     }
 }

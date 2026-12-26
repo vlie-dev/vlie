@@ -366,7 +366,7 @@ fn a_compilation_left_without_roots_is_replaced_by_the_outer_one() {
 #[test]
 fn a_script_naming_an_outer_build_directory_asks_for_its_jar() {
     let tmp = tempfile::TempDir::new().unwrap();
-    let root = tmp.path().canonicalize().unwrap();
+    let root = crate::sync::build_inputs::resolved(tmp.path());
     let nested_dir = root.join("tools/plugin");
     std::fs::create_dir_all(nested_dir.join("sub")).unwrap();
     std::fs::write(

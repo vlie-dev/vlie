@@ -93,14 +93,10 @@ pub fn from_path(path: &Path) -> Uri {
     };
     let text = stripped.replace('\\', "/");
     let mut uri = String::from("file://");
-    if let Some(unc) = text.strip_prefix("//") {
-        escape_into(&mut uri, unc);
-    } else {
-        if !text.starts_with('/') {
-            uri.push('/');
-        }
-        escape_into(&mut uri, &text);
+    if !text.starts_with('/') {
+        uri.push('/');
     }
+    escape_into(&mut uri, &text);
     Uri(uri)
 }
 
@@ -233,13 +229,31 @@ mod tests {
 
     #[test]
     fn from_path_strips_windows_verbatim_prefixes() {
+        let drive_ordinary = from_path(Path::new(r"C:\Users\dev\App.java"));
+        let drive_verbatim = from_path(Path::new(r"\\?\C:\Users\dev\App.java"));
+        assert_eq!(drive_ordinary.0, "file:///C:/Users/dev/App.java");
+        assert_eq!(drive_verbatim, drive_ordinary);
+        assert!(to_client_path(&drive_verbatim).is_some());
+
+        let unc_ordinary = from_path(Path::new(r"\\server\share\App.java"));
+        let unc_verbatim = from_path(Path::new(r"\\?\UNC\server\share\App.java"));
+        assert_eq!(unc_ordinary.0, "file:////server/share/App.java");
+        assert_eq!(unc_verbatim, unc_ordinary);
         assert_eq!(
-            from_path(Path::new(r"\\?\C:\Users\dev\App.java")).0,
-            "file:///C:/Users/dev/App.java"
+            to_client_path(&unc_verbatim).as_deref(),
+            Some(Path::new("//server/share/App.java"))
         );
-        assert_eq!(
-            from_path(Path::new(r"\\?\UNC\server\share\App.java")).0,
-            "file://server/share/App.java"
-        );
+
+        #[cfg(windows)]
+        {
+            assert_eq!(
+                to_path(&drive_verbatim).as_deref(),
+                Some(Path::new("C:/Users/dev/App.java"))
+            );
+            assert_eq!(
+                to_path(&unc_verbatim).as_deref(),
+                Some(Path::new(r"\\server\share\App.java"))
+            );
+        }
     }
 }
