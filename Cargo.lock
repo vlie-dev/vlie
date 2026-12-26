@@ -4976,6 +4976,7 @@ dependencies = [
  "smol_str",
  "starlark",
  "thiserror",
+ "vlie-analysis",
  "vlie-common",
  "vlie-def",
  "vlie-ext-abi",
@@ -4985,6 +4986,8 @@ dependencies = [
  "vlie-service",
  "vlie-starlark",
  "vlie-stubs",
+ "vlie-vfs",
+ "vlie-workspace",
  "yaml-rust2",
 ]
 

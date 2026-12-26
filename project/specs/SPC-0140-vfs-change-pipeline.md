@@ -133,19 +133,22 @@ The watcher operates on the native filesystem paths.
   compilations (for example KMP `commonMain` or shared source roots,
   `SPC-0160`), `Vfs::add_view` allocates secondary view `FileId`s that
   share the primary file's path, content, and overlay (`file_of` /
-  `ids_of`). `Vfs::mark_deleted` marks an entry `FileContent::Deleted`
-  and clears its `hash` (`ContentHash::UNKNOWN`), `disk_mtime`, and
-  `undecodable` record while keeping its `path_interner` and
-  `id_to_path` slots intact. Non-overlaid deleted entries
-  (`Vfs::is_deleted`) are excluded from `all_files`, `file_count`, and
-  `snapshot_for_scanner`. `Vfs::notify_disk_change` emits a
-  `ChangeEvent::Disk` without mutating VFS deletion state; deletion
-  state transitions and duplicate-deletion deduplication occur at a
-  single boundary (`ChangePipeline::validate_disk_event`, and
-  `vlie-lsp`'s `sync_source` when bypassing `ChangePipeline`).
-  Recreating a deleted file with identical bytes reuses its `FileId`
-  without false content-hash deduplication (with a `Modified` event on a
-  deleted entry upgraded to `ChangeKind::Created`).
+  `ids_of`). VFS clones share the allocator for fresh file and view IDs,
+  so a temporary file table cannot allocate an ID that the live table
+  later allocates in the same database. `Vfs::mark_deleted` marks an
+  entry `FileContent::Deleted` and clears its `hash`
+  (`ContentHash::UNKNOWN`), `disk_mtime`, and `undecodable` record while
+  keeping its `path_interner` and `id_to_path` slots intact.
+  Non-overlaid deleted entries (`Vfs::is_deleted`) are excluded from
+  `all_files`, `file_count`, and `snapshot_for_scanner`.
+  `Vfs::notify_disk_change` emits a `ChangeEvent::Disk` without mutating
+  VFS deletion state; deletion state transitions and duplicate-deletion
+  deduplication occur at a single boundary
+  (`ChangePipeline::validate_disk_event`, and `vlie-lsp`'s `sync_source`
+  when bypassing `ChangePipeline`). Recreating a deleted file with
+  identical bytes reuses its `FileId` without false content-hash
+  deduplication (with a `Modified` event on a deleted entry upgraded to
+  `ChangeKind::Created`).
 - **Max file size**: `Vfs` defaults to `DEFAULT_MAX_FILE_SIZE = 16 MiB`
   (`FileContent::TooLarge`).
 

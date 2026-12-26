@@ -265,11 +265,13 @@ Key structural properties of the workspace graph:
 - Per-file symbol, word-filter, trigram, declaration-hash, subtype-edge,
   and usage indexes live in `vlie-service` as Salsa queries backed by
   `vlie-store` (`SPC-0270`).
-- `vlie-script` sits above `vlie-service` and below `vlied`. It takes
-  diagnostics from its caller through the `Analysis` trait, so it has no
-  direct dependency on `vlie-analysis`. Its service dependency links
-  analysis transitively. `vlie-mcp` has no direct analysis dependency;
-  `vlied` connects the two.
+- `vlie-script` sits above `vlie-service`, `vlie-workspace`, and
+  `vlie-analysis`, and below `vlied`. It takes diagnostics for the read
+  API from its caller through the `Analysis` trait. Its semantic gate
+  uses the analysis driver and service diagnostic reporting on revisions
+  of an owned database, with temporary source staging provided by
+  `vlie-workspace` (SPC-0350). `vlie-mcp` has no direct analysis
+  dependency; `vlied` connects the two.
 - `vlie-def` and `vlie-salsa` depend on `vlie-ext-abi` for the extension
   host contract and structural identities. `vlie-service` uses the
   structural descriptors and qualified-name candidates for usage index
@@ -322,7 +324,7 @@ declared in `Cargo.toml`. A plain `cargo build` builds `vlie` and
 | `vlie-workspace` | Workspace bootstrap, source-root and classpath scanning, `.vlie.toml` and extension application, script discovery, Git source scopes, and VFS-to-Salsa change application                                                                                                                                                               |
 | `vlie-formatter` | Salsa-free `FormatElement` IR, lossless comment attachment, language-agnostic Wadler-Lindig printer, Java/Kotlin CST frontends, range slicing, and canonical import layout                                                                                                                                                              |
 | `vlie-service`   | Protocol-agnostic diagnostic reporting, IDE features (completion, hover, signature help, navigation, references, rename, hierarchy, hints, fixes, transactions) and indexes                                                                                                                                                             |
-| `vlie-script`    | Script host: the `workspace` API over a Salsa snapshot, its stability table, run budgets, cancellation with one restart, and result rendering (`SPC-0330`)                                                                                                                                                                              |
+| `vlie-script`    | Script host: the `workspace` API over a Salsa snapshot, its stability table, run budgets, cancellation with one restart, result rendering (`SPC-0330`), and the owned-workspace semantic gate (`SPC-0350`)                                                                                                                              |
 | `vlie-lsp`       | LSP 3.18.0 stdio server (`async-lsp` + `gen-lsp-types`), 7-layer middleware stack, typed router, capability filter, progressive feature registration                                                                                                                                                                                    |
 | `vlie-mcp`       | MCP framing, discovery, validation, cancellation, progress, logging, change notifications, and bounded results. The `EvalHost` boundary supplies evaluation, the packaged scripts, and API text. Workspace dependencies stop at `vlie-common`.                                                                                          |
 | `vlie-gold`      | Unified gold test output format, fixture headers, and JDK/Kotlin stdlib harness wiring                                                                                                                                                                                                                                                  |

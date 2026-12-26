@@ -131,3 +131,54 @@ fn a_cancelled_load_gives_no_workspace() {
         )))
     ));
 }
+
+#[test]
+fn transform_semantic_gate_refuses_dependent_errors_and_restores_workspace() {
+    let root = workspace();
+    // Missing-name diagnostics require a complete project model.
+    std::fs::create_dir(root.path().join(".vlie")).unwrap();
+    std::fs::write(
+        root.path().join(".vlie/project.json"),
+        r#"{"version": 2, "modules": [{"id": ":app", "path": ".",
+            "source_roots": [{"path": "p", "kind": "source", "language": "java"}],
+            "dependencies": []}]}"#,
+    )
+    .unwrap();
+    std::fs::write(
+        root.path().join("p/A.java"),
+        "package p; public class A { public static int value() { return 1; } }",
+    )
+    .unwrap();
+    std::fs::write(
+        root.path().join("p/B.java"),
+        "package p; class B { int use() { return A.value(); } }",
+    )
+    .unwrap();
+    std::fs::write(
+        root.path().join("p/C.kt"),
+        "package p\nfun use() = A.value()\n",
+    )
+    .unwrap();
+    let loaded = open(root.path());
+    let error = run(
+        &loaded,
+        "ctx.edits.replace(ctx.find('p.A#value').items[0].location, 'gone')\nctx.edits",
+        &AtomicBool::new(false),
+    )
+    .result
+    .unwrap_err()
+    .to_string();
+    assert!(error.contains("B.java"), "{error}");
+    assert!(error.contains("C.kt"), "{error}");
+    assert!(error.contains("value"), "{error}");
+    let clean = run(
+        &loaded,
+        "ctx.edits.rename(ctx.find('p.A#value').items[0], 'gone')\nctx.edits",
+        &AtomicBool::new(false),
+    );
+    assert!(clean.result.unwrap().transaction.is_some());
+    assert_eq!(
+        std::fs::read_to_string(root.path().join("p/A.java")).unwrap(),
+        "package p; public class A { public static int value() { return 1; } }"
+    );
+}

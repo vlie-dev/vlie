@@ -107,8 +107,9 @@ flowchart LR
   same functions as `vlie-lsp`, on the snapshot its caller supplies, so
   a script reads what the editor shows for the same state. Its edit
   primitives invoke the same rename, file-move, and import services and
-  return their merged transaction (SPC-0350). `vlie-service` has no
-  dependency on `vlie-script`.
+  return their merged transaction (SPC-0350). The script semantic gate
+  uses the dependent search and diagnostic reporting in this layer.
+  `vlie-service` has no dependency on `vlie-script`.
 - **Diagnostic reporting**: `vlie-service` sits above `vlie-analysis`
   and consumes its reports. It also reads the effectively-final Java
   local flow fact from `vlie-cfg` for semantic tokens (`SPC-0320`). CLI

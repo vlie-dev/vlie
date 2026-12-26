@@ -121,6 +121,26 @@ files, modules, compilations, and classpath entries cleanly.
 
 ## Behaviour
 
+### Temporary source revisions
+
+`with_temporary_sources` in `vlie-workspace::placement` accepts an
+exclusively owned `VlieDatabase`, a file table, a `SourceLayout`, and
+proposed text, path, create, and delete changes. It places text overlays
+in a clone of the file table, installs those texts in every compilation
+view of each edited file and updates moved paths. It places created
+files through `apply_validated_changes`, adds them to workspace
+membership for the trial, and removes deleted members. The callback
+reads the trial database and receives the IDs of created views.
+
+The workspace bridge saves the original source inputs and placement
+records before mutation. On return or unwind it restores the original
+source handles, texts, paths, content hashes, durability, decoding and
+cached-artifact handles, workspace membership, and placement inputs. It
+removes the temporary created inputs and discards the cloned file table.
+No on-disk text is consulted for restoration, so preexisting editor and
+Git-ref overlays retain their snapshot contents. The semantic gate uses
+this operation (SPC-0350).
+
 Bootstrap walks each compilation’s `kmp_depends_on` graph and includes
 inherited source roots once. Shared files have a view in the declaring
 source set and each refining compilation. A refining view reads the file

@@ -861,7 +861,10 @@ as one line of JSON. What the script prints, warnings and errors go to
 stderr (`REQ-0790`), so a run without a result leaves stdout empty. The
 global `--format` doesn't change the result. A returned transform edit
 set has a validated transaction in the host result and JSON `null` as
-its text. These commands do not write the transaction.
+its text. When the CLI owns the database, the semantic gate checks the
+merged transaction and refuses it with a list of any newly introduced
+error-level diagnostics in touched, created, and dependent files
+(SPC-0350). These commands do not write the transaction.
 
 ### `vlie fmt [OPTIONS] [PATHS]...`
 

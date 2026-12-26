@@ -71,7 +71,8 @@ pub use interner::{
 pub use freshness::{ArchiveStamp, BootstrapFingerprint, BootstrapSettings};
 pub use git_scope::{GitChange, GitChangeKind, GitChangeScope, GitFallback, GitRefDelta, GitScope};
 pub use placement::{
-    Discovery, add_text_file, discover_sources, place_arrivals, reconcile_membership,
+    Discovery, TemporarySource, TemporarySourceError, add_text_file, discover_sources,
+    place_arrivals, reconcile_membership, with_temporary_sources,
 };
 pub use ref_overlay::{
     RefOverlayReport, SharedWorkingFile, WorkingTreeSnapshot, bootstrap_ref_overlay,

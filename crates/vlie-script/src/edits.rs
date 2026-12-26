@@ -29,6 +29,8 @@ use crate::place::LocationValue;
 use crate::run::{Run, refuse};
 
 mod merge;
+mod semantic;
+pub use semantic::SemanticGate;
 
 /// One primitive's complete answer and the name used in overlap errors.
 #[derive(Debug)]

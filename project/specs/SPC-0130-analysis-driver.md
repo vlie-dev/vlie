@@ -2,7 +2,7 @@
 id: SPC-0130
 artifact: spec
 status: live
-revised: 2026-12-25
+revised: 2026-12-26
 states:
   [
     REQ-1075,
@@ -133,8 +133,10 @@ pub struct Resumed<D> {
   safely.
 - `vlie check` calls `diagnostics_for_costed` when the workspace store
   is available and `diagnostics_for` otherwise; `Session::diagnostics`
-  calls `diagnostics_for`. The LSP runs push publish, closed-file ticks
-  and the streamed workspace pull on `diagnostics_resuming` with
+  calls `diagnostics_for`. The script semantic gate calls
+  `diagnostics_for` on the baseline and trial revisions of its owned
+  workspace (SPC-0350). The LSP runs push publish, closed-file ticks and
+  the streamed workspace pull on `diagnostics_resuming` with
   `Schedule::PriorityFirst` (the active document first, then the other
   open documents), with snapshots its executor grants (`SPC-0260`), and
   analyzes one document's views for a document pull or warm-up through

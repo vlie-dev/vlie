@@ -540,3 +540,18 @@ fn remove_overlay_too_large_clears_hash_and_recovers_when_shrunk() {
     assert_eq!(vfs.content(id).as_ref(), small);
     assert_eq!(vfs.content_hash(id), vlie_common::ContentHash::of(small));
 }
+
+#[test]
+fn a_temporary_clone_never_reuses_ids_of_the_live_vfs() {
+    let mut live = Vfs::new();
+    let old = live.intern_file("A.java", FileLanguage::Java);
+    let mut trial = live.clone();
+    let added = trial.intern_file("Trial.java", FileLanguage::Java);
+    let view = trial.add_view(added);
+    drop(trial);
+    let later = live.intern_file("Later.java", FileLanguage::Java);
+    assert_ne!(later, old);
+    assert_ne!(later, added);
+    assert_ne!(later, view);
+    assert!(live.lookup(std::path::Path::new("Trial.java")).is_none());
+}

@@ -104,6 +104,17 @@ impl LiveWorkspace {
         }
     }
 
+    /// Runs a write turn on the revision the evaluator read, if it is still
+    /// current. No other snapshot or disk update can start during the turn.
+    pub(super) fn on_revision<R>(
+        &self,
+        expected: &Arc<Vfs>,
+        work: impl FnOnce(&mut Revision) -> R,
+    ) -> Option<R> {
+        let mut current = self.current.lock();
+        Arc::ptr_eq(expected, &current.vfs).then(|| work(&mut current))
+    }
+
     /// The current state. Waits for an edit that is being applied, which in
     /// turn waits until every earlier snapshot is dropped.
     pub(super) fn revision(&self) -> Revision {
