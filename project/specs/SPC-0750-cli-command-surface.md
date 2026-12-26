@@ -2,7 +2,7 @@
 id: SPC-0750
 artifact: spec
 status: live
-revised: 2026-12-25
+revised: 2026-12-26
 states:
   [
     REQ-1985,
@@ -348,7 +348,7 @@ Global options on `Cli` are accepted before or after any subcommand
 | `--format <FORMAT>`     | `-f`  | `text`  | Select output format: `text`, `compact`, `json`, `sarif`, `agent`, `github`, or `gitlab` (`OutputFormat` in `src/cli.rs`, rendered by `crates/vlied/src/output.rs`); also enables JSON output for `vlie version`.                                                                                                                                                                                                                                                |
 | `--config <PATH>`       |       | auto    | Explicit `.vlie.toml` path; when omitted, `vlie check` searches upward from `PROJECT_DIR`.                                                                                                                                                                                                                                                                                                                                                                       |
 | `--color <COLOR>`       |       | `auto`  | Color decision for every command: `auto` colors when stdout is a terminal, `always` forces color, `never` forbids it. A non-empty `NO_COLOR` acts as `never` under `auto`. Decided in `src/cli.rs` from `vlie::terminal::TerminalState`, once in each of the two processes and alike (the daemon tells its worker whether the client's stdout is a terminal), before clap renders anything, so help and command output share one decision, which is passed down. |
-| `--quiet`               | `-q`  | off     | Suppress non-error progress, timing, worker-count, and summary lines on stderr in `check` and `sync` while keeping errors on stderr, and the `Created .vlie.toml` line of `init` on stdout. Conflicts with `-v`.                                                                                                                                                                                                                                                 |
+| `--quiet`               | `-q`  | off     | Suppress non-error progress, timing, worker-count, and summary lines on stderr in `check` and `sync` while keeping errors on stderr, and the `Created .vlie.toml` line of `init` on stdout. Conflicts with `-v`. The line that counts what `--limit` left out stays.                                                                                                                                                                                             |
 | `--no-daemon`           |       | off     | Run the command without the background daemon, and start none (`REQ-0762`, `SPC-0755`).                                                                                                                                                                                                                                                                                                                                                                          |
 | `--daemon-addr`         |       | unset   | Send the forwarded commands to the daemon at `unix://`, `npipe://` or `tcp://` address `<ADDR>`, and start none. Overrides the address variables; conflicts with `--no-daemon` (`SPC-0755`).                                                                                                                                                                                                                                                                     |
 | `--path-map`            |       | unset   | Repeatable `CLIENT_ROOT:DAEMON_ROOT` path mapping for a daemon attachment. Replaces `VLIE_PATH_MAP`; requires forwarding and conflicts with `--no-daemon` or effective configuration that disables forwarding (`SPC-0755`).                                                                                                                                                                                                                                      |
@@ -412,16 +412,17 @@ with `Error:` on stderr before any sync or analysis, except under
 `--dump-cst`, which reads only `--file`), plus the global `--format`,
 `--config`, `--color`, `--quiet`, and `--verbose` options.
 
-| Option                      | Short | Default | Current behavior                                                                                                                                                                                                 |
-| --------------------------- | ----- | ------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--watch`                   | `-w`  | off     | Run an initial full check, watch discovered source roots with `NativeWatcher`, and re-check affected files until Ctrl+C. Honors `--jobs`, `--file`, and `--min-severity`; conflicts with `--fail-on` (exit `2`). |
-| `--output <FILE>`           | `-o`  | stdout  | Write formatted diagnostic output to `<FILE>`, without ANSI color unless `--color always` is given, and leave stdout empty; exit `2` with `Error:` on stderr if writing fails.                                   |
-| `--no-sync`                 |       | off     | Skip automatic sync and the missing-model hint. Use the synced model if available (`REQ-0678`).                                                                                                                  |
-| `--jobs <N>`                | `-j`  | auto    | Maximum analysis jobs (`0` auto-detects; `1` runs serial path). In the daemon this caps the session's share of its batch lane. Overrides `VLIE_JOBS` and `[analysis].jobs` (`REQ-3205`–`REQ-3208`).              |
-| `--file <PATH>`             |       | none    | Index the full workspace so dependencies resolve, then analyze only the matching file (`REQ-3210`).                                                                                                              |
-| `--min-severity <SEVERITY>` |       | none    | Drop diagnostics below `error`, `warning`, `information`, or `hint` before formatting; stages also skip checks below this floor (`REQ-3211`).                                                                    |
-| `--fail-on <SEVERITY>`      |       | `error` | Exit `1` when any reported diagnostic is at or above `error`, `warning`, `information`, or `hint` (`REQ-3224`). Rejected with `--watch`, which never exits on a threshold.                                       |
-| `--dump-cst`                |       | off     | Requires `--file`. Print the file's CST as JSON and exit `0`, running no analysis (`REQ-3220`). Conflicts with `--watch`, `--output`, `--min-severity`, and `--fail-on`.                                         |
+| Option                      | Short | Default    | Current behavior                                                                                                                                                                                                            |
+| --------------------------- | ----- | ---------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--watch`                   | `-w`  | off        | Run an initial full check, watch discovered source roots with `NativeWatcher`, and re-check affected files until Ctrl+C. Honors `--jobs`, `--file`, `--min-severity`, and `--limit`; conflicts with `--fail-on` (exit `2`). |
+| `--output <FILE>`           | `-o`  | stdout     | Write formatted diagnostic output to `<FILE>`, without ANSI color unless `--color always` is given, and leave stdout empty; exit `2` with `Error:` on stderr if writing fails.                                              |
+| `--no-sync`                 |       | off        | Skip automatic sync and the missing-model hint. Use the synced model if available (`REQ-0678`).                                                                                                                             |
+| `--jobs <N>`                | `-j`  | auto       | Maximum analysis jobs (`0` auto-detects; `1` runs serial path). In the daemon this caps the session's share of its batch lane. Overrides `VLIE_JOBS` and `[analysis].jobs` (`REQ-3205`–`REQ-3208`).                         |
+| `--file <PATH>`             |       | none       | Index the full workspace so dependencies resolve, then analyze only the matching file (`REQ-3210`).                                                                                                                         |
+| `--min-severity <SEVERITY>` |       | none       | Drop diagnostics below `error`, `warning`, `information`, or `hint` before formatting; stages also skip checks below this floor (`REQ-3211`).                                                                               |
+| `--limit <N>`               |       | per format | Print at most `N` diagnostics, the most severe first to be kept; `0` prints all. Without it, `text`, `compact`, `json`, and `agent` stop at 50 and `sarif`, `github`, and `gitlab` are whole (`SPC-0760`, `REQ-0727`).      |
+| `--fail-on <SEVERITY>`      |       | `error`    | Exit `1` when any reported diagnostic is at or above `error`, `warning`, `information`, or `hint` (`REQ-3224`). Rejected with `--watch`, which never exits on a threshold.                                                  |
+| `--dump-cst`                |       | off        | Requires `--file`. Print the file's CST as JSON and exit `0`, running no analysis (`REQ-3220`). Conflicts with `--watch`, `--output`, `--min-severity`, `--limit`, and `--fail-on`.                                         |
 
 A compatible finite daemon check on an editor workspace reads the editor
 buffer when one exists. `--disk` selects saved text for the analysis
@@ -604,11 +605,12 @@ configuration as `vlie check` does, then analyzes the working set. A
 native watcher and a periodic scanner submit disk events to the same
 debounced pipeline. Each affected file receives full diagnostics, and
 changes to declarations or workspace membership recheck dependents. Each
-report honors `--format`, `--output`, and `--quiet`. `--min-severity`
-sets the diagnostics floor, `--jobs` sets the worker count (over
-`VLIE_JOBS` and `[analysis].jobs`), and `--file` limits the initial
-check and every batch to that file while the workspace stays fully
-indexed. Ctrl+C stops the watcher and scanner and exits the check.
+report honors `--format`, `--output`, `--quiet`, and `--limit`, which
+cuts each report by itself (`SPC-0760`). `--min-severity` sets the
+diagnostics floor, `--jobs` sets the worker count (over `VLIE_JOBS` and
+`[analysis].jobs`), and `--file` limits the initial check and every
+batch to that file while the workspace stays fully indexed. Ctrl+C stops
+the watcher and scanner and exits the check.
 
 ### `vlie run [OPTIONS] <NAME|PATH>` and `vlie eval [OPTIONS] <CODE>`
 

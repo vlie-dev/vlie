@@ -103,6 +103,7 @@ edited files on disk when a candidate change introduces errors.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [tests/it/check_limit.rs]
 
 A command's exit code MUST reflect every diagnostic found at or above
 the configured failure threshold, including diagnostics omitted from
@@ -268,6 +269,8 @@ or Kotlin reach the same declaration.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [tests/it/check_limit.rs,
+  crates/vlied/src/output/limit/tests.rs]
 - imposed: the owner's instruction of 2026-12-06
 
 Every command that lists results MUST cap its output at 50 results by
@@ -289,6 +292,8 @@ command's exit code.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [tests/it/check_limit.rs,
+  crates/vlied/src/output/limit/tests.rs]
 - imposed: the owner's instruction of 2026-12-06
 
 When a result limit truncates a list of diagnostics, the retained
@@ -328,7 +333,8 @@ they MUST NOT have to parse text output to distinguish these outcomes.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-mcp/tests/it/conformance.rs]
+- tests: [crates/vlie-mcp/tests/it/conformance.rs,
+  tests/it/check_limit.rs, crates/vlied/src/output/limit/tests.rs]
 - imposed: the owner's instruction of 2026-12-06
 
 When a result limit or size bound omits results, the CLI command or MCP

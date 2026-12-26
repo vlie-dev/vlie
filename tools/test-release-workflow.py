@@ -250,8 +250,8 @@ if mode != f"no-daemon-{sys.argv[1]}":
         daemon.write(f"vlied: started process=1\nvlied: a worker runs a {method} call\n"
                      "vlied: stopped, as no client is connected\n")
 if sys.argv[1] == "check":
-    assert sys.argv[2:5] == ["--no-sync", "--format", "json"]
-    assert Path(sys.argv[5]).resolve() == Path.cwd()
+    assert sys.argv[2:7] == ["--no-sync", "--format", "json", "--limit", "0"]
+    assert Path(sys.argv[7]).resolve() == Path.cwd()
     for name, code in codes.items():
         assert Path(name).is_file()
         if mode != "missing-cli" or name != "KotlinSmoke.kt":

@@ -8,6 +8,7 @@
 mod agent_page;
 mod build_id;
 mod check_cli;
+mod check_limit;
 mod daemon;
 mod daemon_e2e;
 mod doctor_cli;

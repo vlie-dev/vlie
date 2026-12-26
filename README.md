@@ -321,6 +321,12 @@ When the language server opens a Maven or Gradle folder that was never
 synced, it asks to sync it. With `vlie.sync` set to `"automatic"`, a
 trusted folder syncs at once.
 
+`vlie check` lists at most 50 diagnostics, keeping the most severe, and
+says on stderr how many it left out. Pass `--limit <N>` for another
+bound, or `--limit 0` to list them all. SARIF, GitHub Actions and GitLab
+Code Quality output is whole unless you pass `--limit`. The exit code
+counts every diagnostic either way.
+
 `vlie check --dump-cst --file A.java` prints the file's syntax tree as
 JSON (node kinds and byte ranges) without running analysis.
 

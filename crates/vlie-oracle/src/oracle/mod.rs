@@ -642,9 +642,8 @@ fn run_vlie(
     let results: Vec<Result<Vec<ToolDiagnostic>>> = projects
         .par_iter()
         .map(|project| {
-            let mut command = Command::new(vlie);
+            let mut command = check_command(vlie);
             command
-                .args(["check", "--format", "json", "--min-severity", "warning"])
                 .args(["--jobs", jobs])
                 .arg("--config")
                 .arg(project.dir.join(".vlie.toml"))
@@ -674,6 +673,16 @@ fn run_vlie(
         diagnostics.extend(result?);
     }
     Ok(diagnostics)
+}
+
+/// The `vlie check` every oracle mode compares with its compiler: errors and
+/// warnings as JSON. `--limit 0` lists them all, because a diagnostic cut
+/// from the list would read as one `vlie` doesn't report.
+fn check_command(vlie: &Path) -> Command {
+    let mut command = Command::new(vlie);
+    command.args(["check", "--format", "json"]);
+    command.args(["--min-severity", "warning", "--limit", "0"]);
+    command
 }
 
 fn tool_version(tool: &str, args: &[&str]) -> String {

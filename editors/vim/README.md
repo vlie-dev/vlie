@@ -130,6 +130,9 @@ let g:ale_linters = {'java': ['vlie_lsp'], 'kotlin': ['vlie_lsp']}
 | `g:ale_vlie_settings`      | `{}`     | Server settings, such as `{'formatOnSave': v:true}`. |
 | `g:ale_vlie_telemetry`     | `0`      | Send telemetry events in the `vlie_lsp` mode.        |
 
+The linter runs `vlie check` with `--limit 0`, so no diagnostic of the
+file is left out. A `--limit` in `g:ale_vlie_check_options` replaces it.
+
 ## Trust and project sync
 
 A project sync runs the project's build, so the server syncs only

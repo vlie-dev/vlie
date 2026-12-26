@@ -451,6 +451,7 @@ fn run_command(
             jobs,
             file,
             min_severity,
+            limit,
             disk,
             fail_on,
             dump_cst,
@@ -513,6 +514,7 @@ fn run_command(
                     Err(e) => return project_cli::report_sync_failure(&e),
                 };
 
+            let limit = vlied::output::limit::result_limit(limit, format);
             let phases = std::env::var_os("VLIE_PHASES").is_some();
             if watch {
                 let watch_options = vlied::WatchOptions {
@@ -525,6 +527,7 @@ fn run_command(
                     jobs,
                     only: file.as_deref(),
                     min_severity: min_severity.map(severity),
+                    limit,
                     stale_build_files: sync_outcome.stale_build_files(),
                 };
                 let mut stdout = std::io::stdout();
@@ -679,6 +682,12 @@ fn run_command(
                 }
             }
 
+            // The exit code counts every diagnostic, so it is read before the
+            // limit cuts the list (REQ-0670).
+            let threshold = severity(fail_on);
+            let failed = outcome.diagnostics.iter().any(|d| d.severity <= threshold);
+            let omitted = vlied::output::limit::cut(&mut outcome.diagnostics, limit);
+
             let rendered = vlied::output::render_check(
                 format,
                 &outcome.diagnostics,
@@ -710,12 +719,11 @@ fn run_command(
                 }
             }
 
-            let threshold = severity(fail_on);
-            if outcome.diagnostics.iter().any(|d| d.severity <= threshold) {
-                1
-            } else {
-                0
+            // Reported data was left out, so `--quiet` keeps this line.
+            if let Some(omitted) = omitted {
+                report(format_args!("{omitted}"));
             }
+            i32::from(failed)
         }
         Some(Commands::Run {
             script,
@@ -960,6 +968,7 @@ mod tests {
             jobs: None,
             only: None,
             min_severity: None,
+            limit: None,
         };
 
         let mut stderr = Vec::new();

@@ -8,6 +8,7 @@
 //!
 //! Schemas follow `project/specs/SPC-0760-cli-output-formats.md`.
 
+pub mod limit;
 pub mod path_translation;
 
 use std::fmt::Write as _;

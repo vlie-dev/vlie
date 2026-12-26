@@ -66,6 +66,7 @@ pub enum WatchError {
 /// searches upward from `project_dir`. Each batch's diagnostics, a batch
 /// that only removes files included, are rendered via `format` (`color`
 /// applies only to [`vlie::cli::OutputFormat::Text`]) and flushed to stdout.
+/// `options.limit` cuts each batch, and `stderr` says what it left out.
 ///
 /// When only one of the native watcher and the background scanner starts,
 /// the watch runs on it alone and says so on stderr.
@@ -130,6 +131,7 @@ pub fn run_check_watch(
         return Ok(());
     }
 
+    let omitted = crate::output::limit::cut(&mut initial, options.limit);
     emit_watch_output(
         &crate::output::render_check(
             options.format,
@@ -143,6 +145,9 @@ pub fn run_check_watch(
         options.output_path,
         stdout,
     )?;
+    if let Some(omitted) = omitted {
+        writeln!(stderr, "{omitted}")?;
+    }
     if !options.quiet {
         writeln!(
             stderr,
@@ -167,9 +172,10 @@ pub fn run_check_watch(
         // A batch that only removes files still renders, so a consumer
         // reading each batch's report, as SARIF ones do, sees the removed
         // files' diagnostics gone.
-        let Some(diagnostics) = session.check(&batch.affected, &interrupted)? else {
+        let Some(mut diagnostics) = session.check(&batch.affected, &interrupted)? else {
             break;
         };
+        let omitted = crate::output::limit::cut(&mut diagnostics, options.limit);
         emit_watch_output(
             &crate::output::render_check(
                 options.format,
@@ -183,6 +189,9 @@ pub fn run_check_watch(
             options.output_path,
             stdout,
         )?;
+        if let Some(omitted) = omitted {
+            writeln!(stderr, "{omitted}")?;
+        }
         if options.quiet {
             continue;
         }
@@ -332,6 +341,7 @@ mod tests {
                 jobs,
                 only: None,
                 min_severity: None,
+                limit: None,
             };
             load_for_watch(tmp.path(), &options, &mut |_| {})
                 .unwrap()

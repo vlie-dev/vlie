@@ -27,7 +27,7 @@ SERVER_CANCELLED = -32802
 
 def check_project(binary, project):
     result = subprocess.run(
-        [binary, "check", "--no-sync", "--format", "json", str(project)],
+        [binary, "check", "--no-sync", "--format", "json", "--limit", "0", str(project)],
         cwd=project, capture_output=True, timeout=TIMEOUT,
     )
     if result.returncode != 1:
