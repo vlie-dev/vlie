@@ -15,7 +15,21 @@ use crate::usage::UsageError;
 
 /// The parsed `vlie` command line.
 #[derive(Parser)]
-#[command(name = "vlie", about = "Vlie — JVM semantic platform", version)]
+#[command(
+    name = "vlie",
+    about = "Vlie — JVM semantic platform",
+    version,
+    help_template = concat!(
+        "{about}\n\n{usage-heading} {usage}\n\n{subcommands}\n\nGlobal options:\n",
+        "  -f, --format FORMAT    --log-format FORMAT\n",
+        "  --config PATH          --color WHEN\n",
+        "  -q, --quiet            -v, --verbose\n",
+        "  --no-daemon            --daemon-addr ADDR\n",
+        "  --path-map MAP         --token-file PATH\n",
+        "  -h, --help             -V, --version\n",
+        "\nSee vlie <command> --help for details.\n"
+    )
+)]
 pub struct Cli {
     /// Output format.
     #[arg(long, short = 'f', value_enum, default_value = "text", global = true)]
@@ -252,6 +266,32 @@ pub enum Commands {
         #[command(flatten)]
         workspace: ScriptWorkspace,
     },
+    /// Find a definition.
+    Def(NavigationArgs),
+    /// Find a type definition.
+    TypeDef(NavigationArgs),
+    /// Find implementations.
+    Impls(NavigationArgs),
+    /// Find references.
+    Refs(NavigationArgs),
+    /// Explore a hierarchy.
+    #[command(group(clap::ArgGroup::new("kind").required(true).args(["call", "type_hierarchy"])))]
+    Hierarchy {
+        #[command(flatten)]
+        query: NavigationArgs,
+        /// Call hierarchy.
+        #[arg(long)]
+        call: bool,
+        /// Type hierarchy.
+        #[arg(long = "type")]
+        type_hierarchy: bool,
+        /// Incoming calls or subtypes.
+        #[arg(long = "in", conflicts_with = "outgoing")]
+        incoming: bool,
+        /// Outgoing calls or supertypes (default).
+        #[arg(long = "out")]
+        outgoing: bool,
+    },
     /// Format Java/Kotlin.
     Fmt {
         /// Files, directories, or glob patterns to format (default: current directory).
@@ -409,6 +449,39 @@ pub enum SessionProbe {
     Drain,
     /// Fill the session's batch admission and wait for a release file.
     Saturate,
+}
+
+/// Arguments shared by the semantic navigation commands.
+#[derive(clap::Args)]
+pub struct NavigationArgs {
+    /// Declaration target: position, qualified name, file/name or simple name.
+    pub target: String,
+    /// Maximum results (default 50, 0 for all).
+    #[arg(long)]
+    pub limit: Option<usize>,
+    #[command(flatten)]
+    pub workspace: ScriptWorkspace,
+}
+
+/// The semantic navigation service to invoke.
+#[derive(Copy, Clone, Debug)]
+pub enum NavigationOperation {
+    /// Declaration.
+    Definition,
+    /// Type of a declaration.
+    TypeDefinition,
+    /// Implementations.
+    Implementations,
+    /// References.
+    References,
+    /// Incoming calls.
+    IncomingCalls,
+    /// Outgoing calls.
+    OutgoingCalls,
+    /// Subtypes.
+    Subtypes,
+    /// Supertypes.
+    Supertypes,
 }
 
 /// The workspace `vlie run` and `vlie eval` read.

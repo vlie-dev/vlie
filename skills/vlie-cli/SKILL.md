@@ -109,6 +109,11 @@ before subsequent errors, then run `check` again.
 
 ## Questions about the code
 
+Use `vlie def`, `type-def`, `impls`, `refs` and `hierarchy` with a
+target like `p.Shape#area` or a workspace-relative source position.
+Reuse canonical targets in output to refine queries, including ambiguous
+ones.
+
 `vlie eval` evaluates Starlark over the workspace and prints the value
 as JSON: declarations, references, callers, types and diagnostics.
 `vlie run` does so for a packaged script or a `.star` file. To learn

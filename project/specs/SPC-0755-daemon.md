@@ -35,7 +35,7 @@ states:
 
 | Field         | Value                                                                                                                                                                                                                                                                                                             |
 | ------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| State         | Implemented for `check`, `run`, `eval`, `fmt`, `sync`, `trust`, `mcp`, and `lsp`, with explicit lifecycle and inspection commands                                                                                                                                                                                 |
+| State         | Implemented for `check`, `def`, `type-def`, `impls`, `refs`, `hierarchy`, `run`, `eval`, `fmt`, `sync`, `trust`, `mcp`, and `lsp`, with explicit lifecycle and inspection commands                                                                                                                                |
 | Owning crates | `vlie-ipc` (transport), the root `vlie` package (`src/client.rs`, `src/client/`, `src/daemon.rs`, `src/handoff.rs`), `vlied` (`crates/vlied/src/daemon.rs`, `crates/vlied/src/daemon/`), `vlie-lsp` (`serve_scoped`, `logging.rs`), `vlie-config` (the user configuration), and `vlie-project` (`user_config.rs`) |
 
 ## Scope
@@ -66,12 +66,15 @@ and local per-user daemons use `TenantId::LOCAL`.
 
 ## Which commands use the daemon
 
-`vlie check`, `run`, `eval`, `fmt`, `sync`, `trust`, `lsp`, and the
-hidden `bench query` and `mcp` go through the daemon. Help, `version`,
-`lsp --settings-schema`, `init`, `doctor`, `bench workspace`, and usage
-errors neither use nor start one. An unconfined `vlie_eval` call of
-`mcp` reads the workspace the daemon holds for its root, an attached
-editor's unsaved buffers included (`SPC-0750`).
+`vlie check`, `def`, `type-def`, `impls`, `refs`, `hierarchy`, `run`,
+`eval`, `fmt`, `sync`, `trust`, `lsp`, and the hidden `bench query` and
+`mcp` go through the daemon. Help, `version`, `lsp --settings-schema`,
+`init`, `doctor`, `bench workspace`, and usage errors neither use nor
+start one. An unconfined `vlie_eval` call of `mcp` reads the workspace
+the daemon holds for its root, an attached editor's unsaved buffers
+included (`SPC-0750`). Navigation commands read saved files through the
+root session, taking a disk snapshot of an attached editor workspace and
+identifying divergent editor buffers on stderr.
 
 A caller opts out of automatic forwarding in any of these ways, and the
 command then runs as `vlied --oneshot` and starts no daemon
@@ -319,25 +322,27 @@ and configuration discovery stop at the attached workspace root.
 Unconfined addressed calls retain the existing host environment and
 launch rules.
 
-The CLI keeps workspace-relative paths relative to the attached root,
-and translates absolute daemon paths in diagnostic, navigation, edit and
-log output, including colored messages and paths adjacent to sentence
-punctuation. Structured JSON records, SARIF documents, and GitLab Code
-Quality arrays retain source text and edit replacement text verbatim,
-including the compact JSON lines of SARIF and GitLab watches. Output
-files written by `check` carry the client's paths too. A confined worker
-validates both the report path and its parent directory before atomic
-replacement. For LSP the daemon assembles complete `Content-Length`
-frames even when an IPC chunk ends inside a header or body. It maps file
-URIs in both message values and object keys, including workspace edit
-maps, and recomputes the frame length. Legacy initialization `rootPath`
-is mapped. The scoped transport uses the connection to monitor the
-client and clears `initialize.processId`, because a container's process
-ID belongs to its own process namespace. A malformed or unauthorized
-path terminates the confined LSP session with an error. Virtual
-`vlie-lib:` URIs retain their library document identity. A confined
-client without `workspace.textDocumentContent` receives no library cache
-location.
+Navigation path-qualified targets are resolved relative to the attached
+root, with client absolute paths mapped and checked against the
+workspace boundary. The CLI keeps workspace-relative paths relative to
+the attached root, and translates absolute daemon paths in diagnostic,
+navigation, edit and log output, including colored messages and paths
+adjacent to sentence punctuation. Structured JSON records, SARIF
+documents, and GitLab Code Quality arrays retain source text and edit
+replacement text verbatim, including the compact JSON lines of SARIF and
+GitLab watches. Output files written by `check` carry the client's paths
+too. A confined worker validates both the report path and its parent
+directory before atomic replacement. For LSP the daemon assembles
+complete `Content-Length` frames even when an IPC chunk ends inside a
+header or body. It maps file URIs in both message values and object
+keys, including workspace edit maps, and recomputes the frame length.
+Legacy initialization `rootPath` is mapped. The scoped transport uses
+the connection to monitor the client and clears `initialize.processId`,
+because a container's process ID belongs to its own process namespace. A
+malformed or unauthorized path terminates the confined LSP session with
+an error. Virtual `vlie-lib:` URIs retain their library document
+identity. A confined client without `workspace.textDocumentContent`
+receives no library cache location.
 
 ## Idle exit
 
@@ -494,15 +499,15 @@ that isn't keeps its platform's bytes or code units.
 ### Commands
 
 `DaemonHost` owns the session map, the content-addressed interner, and
-the root-removal watcher (`RootWatcher`). A finite `check` or
-`bench query` whose launch matches the daemon takes a session for its
-canonical root. When a trusted workspace has no current
-`.vlie/project.json` or its build files are stale, `vlied` first tries
-in-process build-fingerprint template reuse
-(`vlie_project::sync::try_reuse_template`); a template hit materializes
-`.vlie/project.json` without running Maven or Gradle and proceeds
-in-process, while a miss delegates to a worker sync process for that
-worktree alone (`REQ-6223`).
+the root-removal watcher (`RootWatcher`). A finite `check`,
+`bench query`, `def`, `type-def`, `impls`, `refs` or `hierarchy` whose
+launch matches the daemon takes a session for its canonical root. When a
+trusted workspace has no current `.vlie/project.json` or its build files
+are stale, `vlied` first tries in-process build-fingerprint template
+reuse (`vlie_project::sync::try_reuse_template`); a template hit
+materializes `.vlie/project.json` without running Maven or Gradle and
+proceeds in-process, while a miss delegates to a worker sync process for
+that worktree alone (`REQ-6223`).
 
 When a worktree loads into a `(TenantId, RepoGroupId)` partition that
 already has a warm sibling, it attaches via
@@ -539,24 +544,25 @@ submits admission and refresh turns through a live endpoint. It verifies
 filesystem and bootstrap inputs off the writer, then admits a snapshot
 only if the revision still matches. If indexing failed, the endpoint
 closed, or the configuration or trust decision differs, the command uses
-the command-only disk session and reports disk provenance for divergent
-editor buffers. A stale bootstrap is reloaded before a shared revision
-becomes available. The analysis worker releases the writer between turns
-and checks snapshots in waves. The writer sweeps between waves after
-outstanding snapshots finish. That sweep changes no input and keeps the
-revision, so a background usage collection that holds no snapshot
-meanwhile goes on (`SPC-0260`). A changed revision causes the command to
-retry. Disk or severity overrides use an independent revision and
-restore editor inputs before the next turn. A check that needs a build
-invocation, a watch, a CST dump, a process-wide instrumentation run, and
-commands requiring a separate process use worker processes. Matching
-`run` and `eval` calls first explore the script on the interactive lane.
-A script that needs a semantic workspace acquires a batch permit and
-loads its own workspace before evaluation. Scripts that need automatic
-external build synchronization use the worker process path. A launch
-mismatch also uses a worker with the client's engine, environment,
-directory and umask (`REQ-0768`). Resource limits and scheduling
-priority are the daemon's.
+a disk session and reports disk provenance for divergent editor buffers.
+Navigation fallback loads are temporary and do not retain a duplicate
+workspace while the editor is attached. A stale bootstrap is reloaded
+before a shared revision becomes available. The analysis worker releases
+the writer between turns and checks snapshots in waves. The writer
+sweeps between waves after outstanding snapshots finish. That sweep
+changes no input and keeps the revision, so a background usage
+collection that holds no snapshot meanwhile goes on (`SPC-0260`). A
+changed revision causes the command to retry. Disk or severity overrides
+use an independent revision and restore editor inputs before the next
+turn. A check that needs a build invocation, a watch, a CST dump, a
+process-wide instrumentation run, and commands requiring a separate
+process use worker processes. Matching `run` and `eval` calls first
+explore the script on the interactive lane. A script that needs a
+semantic workspace acquires a batch permit and loads its own workspace
+before evaluation. Scripts that need automatic external build
+synchronization use the worker process path. A launch mismatch also uses
+a worker with the client's engine, environment, directory and umask
+(`REQ-0768`). Resource limits and scheduling priority are the daemon's.
 
 A command-only session reuses valid Salsa inputs and memos until it is
 hibernated or evicted, an editor attaches, or the daemon ends. Editor

@@ -51,6 +51,7 @@ states:
 This specification defines the diagnostic output formats emitted by
 `vlie check --format <FORMAT>` (`-f`), including their schemas, sorting,
 severity vocabulary, compilation labels, and stdout/stderr separation.
+Navigation location records and their result limits live in `SPC-0750`.
 Subcommands, flags, and exit codes live in `SPC-0750`; severity
 configuration rules live in `SPC-0230` and `SPC-0770`. Which output
 fields may change between releases is set by `SPC-0785`.
@@ -148,7 +149,8 @@ dispatched by `vlied::output::render` (`crates/vlied/src/output.rs`) on
   GitHub escaping property-reserved characters (`%`, `\r`, `\n`, `:`,
   `,`) in `<path>`. Provenance records remain present with `--quiet` and
   are sorted by path. Disk fallback and each worker watch batch report
-  the divergent paths using `disk`.
+  the divergent paths using `disk`. Navigation commands identify
+  divergent files on stderr (SPC-0750).
 - **Severity vocabulary**: All formats share the four-level LSP
   vocabulary `error`, `warning`, `information`, and `hint`
   (`severity_plain_label` in `crates/vlied/src/output.rs`), matching

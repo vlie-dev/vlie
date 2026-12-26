@@ -199,8 +199,10 @@ of each candidate. `canonical_target` selects a unique qualified source
 name or library binary name, adding a parameter list or member-kind
 selector as needed. Source declarations can fall back to a
 file-qualified name or position when their qualified name is ambiguous.
-If no supported spelling resolves uniquely, the service returns
-`TargetError::Unnameable` (REQ-0723–REQ-0726).
+An anonymous class has a canonical position at the opening keyword of
+its construction expression. Its supertype reference retains its own
+identity. If no supported spelling resolves uniquely, the service
+returns `TargetError::Unnameable` (REQ-0723–REQ-0726).
 
 ### Availability gating
 

@@ -60,6 +60,12 @@ by `crates/vlie-testsuite/tests/layers.rs`.
 
 ## Behaviour
 
+The terminal commands `def`, `type-def`, `impls` and `hierarchy` expose
+the same declaration, implementation and hierarchy services through the
+target grammar (SPC-0220) and CLI location format (SPC-0750). Anonymous
+implementations preserve the construction expression's declaration
+identity even when their displayed location focuses on the supertype.
+
 ### LSP surface and availability
 
 | Feature               | LSP method(s)                                                                                     | Registration level | Backing service entry point(s)                                      |

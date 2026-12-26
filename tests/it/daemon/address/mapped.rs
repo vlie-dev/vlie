@@ -590,3 +590,39 @@ fn mapped_lsp_invalid_model_exits_one() {
     });
     assert_eq!(server.exit_code(), 1);
 }
+
+#[test]
+fn mapped_navigation_translates_and_confines_targets() {
+    let host = Home::new();
+    let project_a = project();
+    let project_b = project();
+    let container = tempfile::tempdir().unwrap();
+    let client_root = container.path().canonicalize().unwrap();
+    let root_a = project_a.path().canonicalize().unwrap();
+    let root_b = project_b.path().canonicalize().unwrap();
+    let address = scoped_listener(&host, &root_a, &root_b, None);
+    let mapping = format!("{}:{}", client_root.display(), root_a.display());
+    let run = |target: &str| {
+        let (_client, mut command) = client(&address, TOKEN);
+        command
+            .current_dir(&client_root)
+            .env("VLIE_PATH_MAP", &mapping)
+            .args(["def", target, "--format", "json"])
+            .output()
+            .expect("mapped navigation")
+    };
+    let expected = run("A.java::A");
+    assert!(expected.status.success(), "{expected:?}");
+    for target in [
+        format!("{}::A", client_root.join("A.java").display()),
+        format!("{}:1:9", client_root.join("A.java").display()),
+        "A.java::A".to_owned(),
+    ] {
+        let output = run(&target);
+        assert_eq!(output.status, expected.status, "{target}: {output:?}");
+        assert_eq!(output.stdout, expected.stdout, "{target}");
+    }
+    let outside = run(&format!("{}::A", root_b.join("A.java").display()));
+    assert_eq!(outside.status.code(), Some(2), "{outside:?}");
+    assert!(outside.stdout.is_empty(), "{outside:?}");
+}
