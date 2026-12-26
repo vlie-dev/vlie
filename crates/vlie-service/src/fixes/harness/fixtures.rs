@@ -100,6 +100,28 @@ class Helper
     ),
     quick(
         ADD_IMPORT,
+        "Callables.kt",
+        "// ===== file: q/Callables.kt =====
+package q
+
+class User(val count: myAlias) {
+    fun run(text: String) {
+        helper()
+        val x = flag
+        text.shout()
+    }
+}
+// ===== file: p/Api.kt =====
+package p
+
+typealias myAlias = Int
+fun helper() {}
+val flag: Boolean = true
+fun String.shout(): String = this
+",
+    ),
+    quick(
+        ADD_IMPORT,
         "User.kts",
         "// ===== file: q/User.kts =====
 val helper: Helper? = null

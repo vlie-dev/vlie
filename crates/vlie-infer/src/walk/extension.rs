@@ -420,6 +420,256 @@ pub fn extensions_accepting<'db>(
         .collect()
 }
 
+/// The implicit receivers in scope at `scope` of `func`, innermost first:
+/// enclosing lambda receivers, the enclosing extension declaration's receiver,
+/// enclosing classes that have an instance (`inner` classes, not plain nested
+/// classes) with their identity type arguments and companions, and receivers
+/// around local or anonymous classes.
+pub fn implicit_receivers_at<'db>(
+    db: &'db dyn Db,
+    func: FunctionLoc<'db>,
+    scope: vlie_hir::ScopeIdx<'db>,
+) -> Vec<Type<'db>> {
+    let Some(file) = db.lookup_file(func.file(db)) else {
+        return Vec::new();
+    };
+    let body = vlie_hir::function_body(db, func);
+    let inferred = crate::inference_cyclic(db, func);
+    let ctx = InferenceContext::new(
+        db,
+        func,
+        body.clone(),
+        vlie_resolve::file_import_map(db, file),
+    );
+    let mut receivers: Vec<Type<'db>> = body
+        .scopes
+        .lambda_scopes(scope)
+        .filter_map(|s| inferred.lambda_receiver(s))
+        .collect();
+    receivers.extend(super::receivers::extension_type(&ctx, None));
+    if super::receivers::is_in_class(&ctx) {
+        for class in kotlin_implicit_class_receivers(&ctx) {
+            receivers.push(class);
+            receivers.extend(super::receivers::companions_of(&ctx, class));
+        }
+    }
+    receivers.extend(super::receivers::receivers_around_class(&ctx));
+    receivers.retain(|ty| !ty.has_error(db));
+    receivers
+}
+
+/// The enclosing class instance receivers in scope for `ctx.func`, stopping
+/// at any non-`inner` nested class (which has no outer class instance in
+/// Kotlin) while preserving each class's identity type parameters.
+fn kotlin_implicit_class_receivers<'db>(ctx: &InferenceContext<'db>) -> Vec<Type<'db>> {
+    let all = super::resolve::implicit_receiver_candidates(ctx);
+    let mut out = Vec::with_capacity(all.len());
+    for class in all {
+        out.push(class);
+        let TypeKind::Applied { base, .. } = class.kind(ctx.db) else {
+            break;
+        };
+        if !ctx
+            .type_decl(*base)
+            .modifiers(ctx.db)
+            .contains(vlie_def::Modifiers::INNER)
+        {
+            break;
+        }
+    }
+    out
+}
+
+/// Which top-level `candidates` can resolve the call expression `call` in
+/// `func`, one answer for each in their order.
+///
+/// When `receiver` is `Some`, each candidate is checked as an extension on
+/// that receiver (receiver compatibility plus call-argument applicability for
+/// functions, or invokability for properties). When `receiver` is `None`, each
+/// candidate is checked as a non-extension top-level function (argument
+/// applicability) or top-level property (invokability).
+pub fn callables_applicable_to_call<'db>(
+    db: &'db dyn Db,
+    func: FunctionLoc<'db>,
+    call: ExprId<'db>,
+    receiver: Option<Type<'db>>,
+    candidates: &[(MemberId<'db>, ExtensionKind)],
+) -> Vec<bool> {
+    let Some(file) = db.lookup_file(func.file(db)) else {
+        return vec![false; candidates.len()];
+    };
+    let body = vlie_hir::function_body(db, func);
+    let call = match &body.body.exprs[call] {
+        vlie_hir::Expr::SafeCall { call, .. } => *call,
+        _ => call,
+    };
+    let vlie_hir::Expr::Call {
+        args, type_args, ..
+    } = &body.body.exprs[call]
+    else {
+        return match receiver {
+            Some(ty) => extensions_accepting(db, func, ty, candidates),
+            None => vec![true; candidates.len()],
+        };
+    };
+    let inferred = crate::inference_cyclic(db, func);
+    let arg_tys: Vec<InferTy<'db>> = args
+        .iter()
+        .map(|&arg| {
+            InferTy::Resolved(
+                inferred
+                    .expr_types
+                    .get(arg)
+                    .unwrap_or_else(|| Type::new_error(db)),
+            )
+        })
+        .collect();
+    let ctx = InferenceContext::new(
+        db,
+        func,
+        body.clone(),
+        vlie_resolve::file_import_map(db, file),
+    );
+    let explicit_type_args =
+        super::overload::explicit_type_arg_types(&ctx, type_args, ctx.expr_position(call));
+    candidates
+        .iter()
+        .map(|&(member, kind)| {
+            callable_applicable(
+                &ctx,
+                call,
+                args,
+                &arg_tys,
+                &explicit_type_args,
+                receiver,
+                member,
+                kind,
+            )
+        })
+        .collect()
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "shares precomputed call arguments, types, and explicit type args across candidates"
+)]
+fn callable_applicable<'db>(
+    ctx: &InferenceContext<'db>,
+    call: ExprId<'db>,
+    args: &[ExprId<'db>],
+    arg_tys: &[InferTy<'db>],
+    explicit_type_args: &[Type<'db>],
+    receiver: Option<Type<'db>>,
+    member: MemberId<'db>,
+    kind: ExtensionKind,
+) -> bool {
+    match kind {
+        ExtensionKind::Function => {
+            let fn_name = match member.owner.origin(ctx.db) {
+                DeclOrigin::Source(file)
+                    if ctx.type_decl(member.owner).is_kotlin_file_facade(ctx.db) =>
+                {
+                    ResolvedName::TopLevelFn {
+                        file,
+                        item_index: member.index,
+                    }
+                }
+                _ => ResolvedName::Member {
+                    owner: member.owner,
+                    member_index: member.index,
+                },
+            };
+            let mut cand = if let Some(recv_ty) = receiver {
+                let Some(ext) = Candidate::extension_function(ctx, &fn_name) else {
+                    return false;
+                };
+                if super::delegate::receiver_solution(ctx, &ext, recv_ty).is_none() {
+                    return false;
+                }
+                let Some(cand) = candidate(ctx, call, &fn_name) else {
+                    return false;
+                };
+                cand
+            } else {
+                let Some(cand) = Candidate::of(ctx, &fn_name, Site::Declared) else {
+                    return false;
+                };
+                cand
+            };
+            super::kotlin_call::apply_argument_mapping(ctx, &mut cand, call, args);
+            let selection = KotlinSelection::of_candidates(
+                ctx,
+                vec![cand],
+                call,
+                arg_tys,
+                args,
+                explicit_type_args,
+            );
+            selection.applicable_candidate().is_some()
+        }
+        ExtensionKind::Property => {
+            let prop_ty = if let Some(recv_ty) = receiver {
+                let name = ResolvedName::Member {
+                    owner: member.owner,
+                    member_index: member.index,
+                };
+                let Some(ext) = Candidate::extension_property(ctx, &name) else {
+                    return false;
+                };
+                if super::delegate::receiver_solution(ctx, &ext, recv_ty).is_none() {
+                    return false;
+                }
+                ext.result.probe()
+            } else {
+                let Some(ty) = top_level_property_type(ctx, member) else {
+                    return false;
+                };
+                ty
+            };
+            !super::call::value_not_invokable(ctx, call, &InferTy::Resolved(prop_ty))
+        }
+    }
+}
+
+/// The declared type of a non-extension top-level Kotlin property, or `None`
+/// when it cannot be read.
+fn top_level_property_type<'db>(
+    ctx: &InferenceContext<'db>,
+    member: MemberId<'db>,
+) -> Option<Type<'db>> {
+    let db = ctx.db;
+    match member.owner.origin(db) {
+        DeclOrigin::Source(file) => {
+            let src = db.lookup_file(file)?;
+            let tree = ctx.declarations(src);
+            let Item::Property(prop) = tree.items.get(member.index as usize)? else {
+                return None;
+            };
+            if let Some(type_ref) = &prop.type_ref {
+                let imports = vlie_resolve::file_import_map(db, src);
+                return Some(crate::context::resolve_type_ref_impl(
+                    db, &imports, type_ref,
+                ));
+            }
+            let loc =
+                FunctionLoc::of_member(db, file, vlie_def::ItemLoc::top_level(member.index), 0);
+            crate::property_type_from_body(db, loc)
+        }
+        DeclOrigin::Bytecode => {
+            let decl = ctx.type_decl(member.owner);
+            let type_ref = decl
+                .kotlin_return_type(member.index)
+                .or_else(|| decl.member_type_ref(db, member.index))?;
+            Some(crate::context::resolve_type_ref_impl(
+                db,
+                ctx.fim(),
+                &type_ref,
+            ))
+        }
+        _ => None,
+    }
+}
+
 /// What a top-level extension declares.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub enum ExtensionKind {

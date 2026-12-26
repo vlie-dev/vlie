@@ -17,6 +17,7 @@ use vlie_salsa::{Db, SourceFile};
 
 mod batch;
 mod compute;
+mod import;
 mod level;
 mod organize;
 mod quick;
@@ -30,7 +31,6 @@ use organize::removable_imports;
 pub use quick::{QuickFixContext, resolve_quick_fixes};
 
 use crate::formatting::{FormatOptions, ImportLayout};
-use crate::importable;
 use crate::imports::ImportBlock;
 use crate::symbol::SymbolId;
 use crate::transaction::{RefactoringTransaction, TransactionError};
@@ -512,16 +512,35 @@ impl FixProvider for AddImport {
         let Some(name) = diagnostic.args.first().filter(|name| !name.contains('.')) else {
             return Vec::new();
         };
+        let (db, file) = context.file();
+        let qualify_range = {
+            let content = file.content(db);
+            let start: usize = diagnostic.range.start().into();
+            let end: usize = diagnostic.range.end().into();
+            if content.get(start..end) == Some(name.as_str()) {
+                diagnostic.range
+            } else if content
+                .get(start..end)
+                .is_some_and(|slice| slice.starts_with(name.as_str()))
+            {
+                TextRange::new(
+                    diagnostic.range.start(),
+                    diagnostic.range.start() + rowan::TextSize::of(name.as_str()),
+                )
+            } else {
+                diagnostic.range
+            }
+        };
         context
-            .choices(name)
+            .choices(diagnostic, name)
             .iter()
             .map(|(fqn, qualify)| {
                 if *qualify {
                     let title = format!("Qualify as '{fqn}'");
                     let fix = FixData::QualifyName {
                         fqn: fqn.clone(),
-                        start: diagnostic.range.start().into(),
-                        end: diagnostic.range.end().into(),
+                        start: qualify_range.start().into(),
+                        end: qualify_range.end().into(),
                     };
                     (title, fix)
                 } else {
@@ -661,49 +680,24 @@ impl FixProvider for FixAll {
     }
 }
 
-/// The qualified names of the types named `name` that `file` can import,
-/// top-level and member types (REQ-9334), in the workspace and on the
-/// classpath, sorted and without repeats. A top-level type of `file`'s own
-/// package needs no import, and a type of the unnamed package can't have
-/// one (JLS 7.5).
+/// The qualified names of the types named `name` that `file` can import.
+#[cfg(test)]
 fn import_candidates(db: &dyn Db, file: SourceFile, name: &str) -> Vec<SmolStr> {
-    let own_package = crate::navigation::file_package(db, file);
-    let mut found: Vec<SmolStr> = Vec::new();
-    for symbol in crate::workspace_symbols::workspace_types(db) {
-        if symbol.name != name {
-            continue;
-        }
-        let Some(source) = db.lookup_file(symbol.file) else {
-            continue;
-        };
-        // A top-level type's container is its package.
-        let package = crate::navigation::file_package(db, source);
-        let top_level = symbol.container == package;
-        if package.is_empty()
-            || (top_level && package == own_package)
-            || !importable::workspace_type_is_importable(db, file, symbol, &package)
-        {
-            continue;
-        }
-        found.push(format!("{}.{name}", symbol.container).into());
-    }
-    let classpath = importable::classpath_types(db);
-    let start = classpath.partition_point(|ty| ty.simple.as_str() < name);
-    for ty in classpath[start..].iter().take_while(|ty| ty.simple == name) {
-        if ty.package.is_empty() || (ty.is_top_level() && ty.package == own_package) {
-            continue;
-        }
-        if importable::classpath_type_is_nameable(db, file, &ty.fqn) {
-            found.push(ty.fqn.clone());
-        }
-    }
-    found.sort();
-    found.dedup();
-    found
+    let kind = if file.language(db).is_kotlin() {
+        DiagnosticKind::KUnresolvedTypeRef
+    } else {
+        DiagnosticKind::UnresolvedTypeRef
+    };
+    import::import_candidates(db, file, None, kind, TextRange::default(), name)
+        .into_iter()
+        .map(|candidate| candidate.fqn)
+        .collect()
 }
 
 #[cfg(test)]
 mod harness;
+#[cfg(test)]
+mod import_tests;
 #[cfg(test)]
 mod layout_tests;
 #[cfg(test)]

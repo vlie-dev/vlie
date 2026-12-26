@@ -63,7 +63,10 @@ pub(crate) use checked::check_exceptions;
 pub(crate) use deprecation::check_deprecated_uses;
 pub(crate) use dsl_scope::check_dsl_scopes;
 pub(crate) use entry::walk_body;
-pub use extension::{ExtensionKind, ExtensionOverload, extension_overloads, extensions_accepting};
+pub use extension::{
+    ExtensionKind, ExtensionOverload, callables_applicable_to_call, extension_overloads,
+    extensions_accepting, implicit_receivers_at,
+};
 pub(crate) use final_fields::check_final_field_assignments;
 pub(crate) use func::{ReferenceSite, ReferencedMethod};
 pub(crate) use guard_assign::check_guard_assignments;

@@ -2,7 +2,7 @@
 id: SPC-1570
 artifact: spec
 status: live
-revised: 2026-12-24
+revised: 2026-12-26
 states:
   [
     REQ-5851,
@@ -84,13 +84,12 @@ registered in `kind.rs` without an emission site.
   between type position (`K06001`, semantic analysis) and use site
   (`K06004`, inference walk), unifying callee, bare name, qualifier
   segment, and property/field under `K06004` while keeping extension and
-  annotation categories out of this pass. This split holds while
-  distinct messages, hints, or quick fixes justify separate codes
-  (`vlie-service/src/fixes.rs` `AddImport` handles `K06001` and `K06004`
-  identically while their messages differ); if the quick-fix and hint
-  layers treat both identically, the split collapses, and if extension
-  or annotation resolution needs no separate code, those categories fold
-  into `K06004`.
+  annotation categories out of this pass. This split drives distinct
+  messages and per-code quick-fix candidates: `vlie-service` `AddImport`
+  offers types and typealiases only for `K06001`, and also offers
+  top-level functions, properties, and receiver-compatible extensions
+  for `K06004` (`SPC-0370`). If extension or annotation resolution needs
+  no separate code, those categories stay in `K06004`.
 - **Absorbing error recovery**: Every condition yields an absorbing
   poison (`ResolvedName::Error`, `PathResolution::Unresolved`,
   `TypeKind::Error`), so one root cause produces one diagnostic and

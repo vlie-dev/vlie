@@ -2,7 +2,7 @@
 id: SPC-0600
 artifact: spec
 status: live
-revised: 2026-12-24
+revised: 2026-12-26
 states:
   [
     REQ-5723,
@@ -121,8 +121,10 @@ construction lives in `vlie-hir`, and project-module graph diagnostics
 live in `vlie-analysis`. Typo suggestions and missing-import quick-fix
 suggestions live outside `vlie-resolve` in the service layer, code
 actions, and symbol index (`REQ-1287`, `REQ-3422`; `AddImport` quick
-fixes for Java and Kotlin types are implemented in
-`crates/vlie-service/src/fixes.rs`, `SPC-0370`).
+fixes for Java and Kotlin types and Kotlin top-level functions,
+properties, extensions, and typealiases are implemented in
+`crates/vlie-service/src/fixes.rs` and
+`crates/vlie-service/src/fixes/import.rs`, `SPC-0370`).
 
 ## Boundary
 

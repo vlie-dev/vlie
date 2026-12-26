@@ -417,9 +417,13 @@ pub(super) fn solve_receiver<'db>(
         return None;
     }
     let Some(OwnTypeParams { owner, bounds, .. }) = own else {
-        return SubtypeChecker::new(ctx.db, ctx.view)
-            .is_subtype(receiver, formal)
-            .then(Vec::new);
+        return SubtypeChecker::with_rigid(
+            ctx.db,
+            ctx.view,
+            super::resolve::rigid_type_param_owners(ctx).clone(),
+        )
+        .is_subtype(receiver, formal)
+        .then(Vec::new);
     };
     let solution = super::solve::solve(
         ctx,
