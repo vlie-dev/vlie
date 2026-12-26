@@ -166,6 +166,7 @@ impl VlieDatabase {
             self.active_extensions().clone(),
             None,
             self.rename_options(),
+            self.extract_local_options(),
         )
         .durability(Durability::HIGH)
         .new(db);
@@ -326,6 +327,12 @@ mod tests {
             rename_in_strings_and_comments: true,
         };
         db.set_rename_options(rename_options);
+        let extract_options = vlie_common::config_defaults::ExtractLocalOptions {
+            replace_all_occurrences: true,
+            declare_final: false,
+            use_var: false,
+        };
+        db.set_extract_local_options(extract_options);
         db.set_classpath(ClasspathInput::new(&db, Arc::from([])));
         db.set_project_config(ProjectConfig::new(
             &db,
@@ -414,6 +421,7 @@ mod tests {
         assert!(n.workspace_handle().is_some());
         assert!(n.language_versions().is_some());
         assert_eq!(n.rename_options(), rename_options);
+        assert_eq!(n.extract_local_options(), extract_options);
         let assignments = n.module_assignments().unwrap();
         assert_eq!(assignments.by_file(n).get(&file), Some(&module));
         assert_eq!(assignments.declared_modules(n).get(&module), Some(&module));

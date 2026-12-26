@@ -414,6 +414,14 @@ into `vlie_hir::InferenceResult`:
 | `FloatLiteral`      | Always `Float`                                                                                              |
 | `DoubleLiteral`     | Expected type if floating (`float`, `double`), else `Double` (defaults to `Double` at fixup)                |
 
+For an untyped Kotlin integer constant in a concrete integer context,
+`InferenceResult::contextual_integer_type` records the context's
+compatible non-null type when it differs from the constant's standalone
+type. This sparse side table lets range refactorings preserve numeric
+conversions when moving a constant to an initializer. The walk's untyped
+constants and the ordinary expression-type table retain their inference
+semantics.
+
 During fixup:
 
 - `substitute_solved_infer_vars` resolves any remaining

@@ -181,3 +181,86 @@ async fn override_command_marks_the_workspace_edit_as_a_refactoring() {
         "@Override\n    "
     );
 }
+
+#[tokio::test]
+async fn extract_local_is_refused_after_selection_changes() {
+    let source = "import p.Helper;\nclass A { int f() { return 12 + 30; } }\n";
+    let mut session = ActionSession::open(
+        "java",
+        &[HELPER],
+        ("A.java", source),
+        serde_json::from_str(RESOLVING).unwrap(),
+    )
+    .await;
+    let start = position(source, "12 + 30");
+    let end = json!({"line": start["line"], "character": start["character"].as_u64().unwrap() + 7});
+    let params = json!({
+        "textDocument": {"uri": session.uri},
+        "range": {"start": start, "end": end},
+        "context": {"diagnostics": [], "only": ["refactor.extract"]}
+    });
+    let listed = session
+        .client
+        .request(2, "textDocument/codeAction", params)
+        .await;
+    let action = action_titled(&listed, "Extract to local variable");
+    assert_eq!(action["kind"], "refactor.extract");
+    assert!(
+        session
+            .applied(3, &action)
+            .await
+            .contains("final int value = 12 + 30;")
+    );
+    change(&mut session, 2, &source.replace("12 + 30", "13 + 30")).await;
+    let refused = session
+        .client
+        .request(4, "codeAction/resolve", action)
+        .await;
+    assert_eq!(refused["error"]["code"], -32801, "{refused}");
+    let shutdown = session.client.request(5, "shutdown", Value::Null).await;
+    assert!(shutdown.get("error").is_none(), "{shutdown}");
+    session.client.notify("exit", Value::Null).await;
+    assert_eq!(session._server.await.unwrap(), 0);
+}
+
+#[tokio::test]
+async fn extract_local_command_marks_the_workspace_edit_as_a_refactoring() {
+    let source = "import p.Helper;\nclass A { int f() { return 12 + 30; } }\n";
+    let capabilities = json!({
+        "workspace": {"applyEdit": true, "workspaceEdit": {"metadataSupport": true}},
+        "textDocument": {"codeAction": {"codeActionLiteralSupport": {
+            "codeActionKind": {"valueSet": ["refactor.extract"]}
+        }}}
+    });
+    let mut session =
+        ActionSession::open_as("java", &[HELPER], ("A.java", source), capabilities).await;
+    let listed = session
+        .list(2, position(source, "12 + 30"), Some(&["refactor.extract"]))
+        .await;
+    let action = action_titled(&listed, "Extract to local variable");
+    let command = &action["command"];
+    session
+        .client
+        .answers
+        .push(("workspace/applyEdit".to_owned(), json!({"applied": true})));
+    let ran = session
+        .client
+        .request(
+            3,
+            "workspace/executeCommand",
+            json!({"command": command["command"], "arguments": command["arguments"]}),
+        )
+        .await;
+    assert!(ran.get("error").is_none(), "{ran}");
+    let applied = session
+        .client
+        .skipped
+        .iter()
+        .find(|m| m["method"] == "workspace/applyEdit")
+        .unwrap();
+    assert_eq!(applied["params"]["metadata"]["isRefactoring"], true);
+    let shutdown = session.client.request(4, "shutdown", Value::Null).await;
+    assert!(shutdown.get("error").is_none(), "{shutdown}");
+    session.client.notify("exit", Value::Null).await;
+    assert_eq!(session._server.await.unwrap(), 0);
+}

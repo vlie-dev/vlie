@@ -62,6 +62,7 @@ pub(super) fn compute(
             // Only quick fixes can be part of a diagnostic batch.
             FixData::OrganizeImports { .. }
             | FixData::FixAll { .. }
+            | FixData::ExtractLocal { .. }
             | FixData::AddOverride { .. }
             | FixData::ExpandOnDemandImport { .. }
             | FixData::ExpandStaticImport { .. }

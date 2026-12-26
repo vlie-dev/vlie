@@ -193,6 +193,19 @@ mod tests {
             refactor.rename.rename_in_strings_and_comments,
             Some(rename.rename_in_strings_and_comments)
         );
+        let extract = defaults::ExtractLocalOptions::default();
+        assert_eq!(
+            refactor.extract_local_variable.replace_all_occurrences,
+            Some(extract.replace_all_occurrences)
+        );
+        assert_eq!(
+            refactor.extract_local_variable.declare_final,
+            Some(extract.declare_final)
+        );
+        assert_eq!(
+            refactor.extract_local_variable.use_var,
+            Some(extract.use_var)
+        );
         assert!(
             !daemon_ignored,
             "the workspace template must omit daemon settings"

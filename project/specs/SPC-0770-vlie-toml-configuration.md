@@ -38,7 +38,7 @@ states:
 
 | Field          | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| State          | **Live** — top-level `schema_version`, `[project]` (language versions), `[lint]` (`enabled`, `generated`, `severity`, `categories`, `rules`), `[analysis]` (`jobs`, `memo_scale`, `diet_trees`), `[extensions]` (`enable`, `disable`), `[starlark]` (`rule_dirs`, `script_ticks`, `script_heap_mb`, `script_deadline_seconds`), `[refactor.rename]` (`rename_accessors`, `rename_in_strings_and_comments`), and `[format]` with `[format.java]` and `[format.kotlin]` are parsed and applied. The user file supplies the shared daemon configuration.                                                                                                |
+| State          | **Live** — top-level `schema_version`, `[project]` (language versions), `[lint]` (`enabled`, `generated`, `severity`, `categories`, `rules`), `[analysis]` (`jobs`, `memo_scale`, `diet_trees`), `[extensions]` (`enable`, `disable`), `[starlark]` (`rule_dirs`, `script_ticks`, `script_heap_mb`, `script_deadline_seconds`), `[refactor.rename]` (`rename_accessors`, `rename_in_strings_and_comments`), `[refactor.extract_local_variable]` (`replace_all_occurrences`, `declare_final`, `use_var`), and `[format]` with `[format.java]` and `[format.kotlin]` are parsed and applied. The user file supplies the shared daemon configuration.   |
 | Owning modules | `crates/vlie-config/src/lib.rs` (user configuration), `crates/vlie-project/src/config.rs`, `config/refactor.rs`, and `config/starlark.rs` (Salsa-free parser and lookup), `crates/vlie-project/src/format.rs` (`[format]` schema and per-file resolver) and `crates/vlie-project/src/format/editorconfig.rs` (`.editorconfig` reader), `crates/vlie-workspace/src/config.rs` & `extensions.rs` (Salsa application), `crates/vlie-common/src/diagnostics/severity.rs` (resolution rules), `crates/vlied/src/lib.rs` (CLI consumer), and `crates/vlie-lsp/src/server.rs`, `workspace.rs`, `delivery.rs`, and `idle.rs` (LSP consumer and live reload). |
 
 ## Scope
@@ -125,10 +125,11 @@ Configuration loading follows a strict two-layer split (`REQ-3310`):
   or Maven (`REQ-3311`, `SPC-0180`). Unset fields revert to built-in
   defaults so reloading a changed config drops removed overrides
   (`REQ-9950`).
-- `apply_rename_options` resolves `[refactor.rename]` into
-  workspace-wide `RenameOptions` in the Salsa database. Removed settings
-  revert to their built-in defaults. Reapplying equal rename options
-  leaves the Salsa revision unchanged.
+- `apply_refactor_options` resolves `[refactor.rename]` and
+  `[refactor.extract_local_variable]` into workspace-wide
+  `RenameOptions` and `ExtractLocalOptions` in the Salsa database.
+  Removed settings revert to their built-in defaults. Reapplying equal
+  options leaves the Salsa revision unchanged.
 - `diagnostics_config` translates `[lint]` (including `generated`, as
   `DiagnosticsConfig::lint_generated`) plus an optional CLI
   `min_severity` into a `DiagnosticsConfig` Salsa input.
@@ -286,6 +287,17 @@ these options (`SPC-0360`).
 | -------------------------------- | ------ | ------- | ---------------------------------------------------------------------------------------------------------------- |
 | `rename_accessors`               | `bool` | `true`  | A Java field rename also renames its trivial getter and setter, including override families.                     |
 | `rename_in_strings_and_comments` | `bool` | `false` | Rename whole-word occurrences in string literals and comments of the files participating in the semantic rename. |
+
+#### `[refactor.extract_local_variable]`
+
+The first workspace folder supplies the options for extracting a local
+variable in Java, Kotlin, and Kotlin scripts (`SPC-0370`).
+
+| Key                       | Type   | Default | Behavior                                                                             |
+| ------------------------- | ------ | ------- | ------------------------------------------------------------------------------------ |
+| `replace_all_occurrences` | `bool` | `false` | Replace equivalent safe expressions in the block by default.                         |
+| `declare_final`           | `bool` | `true`  | Declare the generated Java local final.                                              |
+| `use_var`                 | `bool` | `true`  | Permit Java var when an explicit type cannot be written and the release supports it. |
 
 #### `[format]`
 

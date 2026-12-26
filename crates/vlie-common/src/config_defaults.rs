@@ -55,3 +55,24 @@ impl Default for RenameOptions {
         }
     }
 }
+
+/// Workspace-wide options for extract local variable.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+pub struct ExtractLocalOptions {
+    /// Replace all safe equivalent occurrences by default.
+    pub replace_all_occurrences: bool,
+    /// Declare Java locals final.
+    pub declare_final: bool,
+    /// Permit Java var when an explicit type cannot be written.
+    pub use_var: bool,
+}
+
+impl Default for ExtractLocalOptions {
+    fn default() -> Self {
+        Self {
+            replace_all_occurrences: false,
+            declare_final: true,
+            use_var: true,
+        }
+    }
+}

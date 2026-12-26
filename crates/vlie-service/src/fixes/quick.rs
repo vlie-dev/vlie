@@ -362,6 +362,7 @@ impl<'view, 'db> Prepare<'view, 'db> {
             }
             FixData::AddOverride { .. }
             | FixData::Refactoring { .. }
+            | FixData::ExtractLocal { .. }
             | FixData::OrganizeImports { .. }
             | FixData::ExpandOnDemandImport { .. }
             | FixData::ExpandStaticImport { .. }

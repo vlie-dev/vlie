@@ -15,7 +15,7 @@ project's mise or aqua pin (`mise which vlie` or `aqua which vlie`),
 then look on PATH and in the package manager's installation directory.
 Check `vlie version --json` for the supported editor protocol and daemon
 state, and choose a compatible pair with a running daemon when several
-system installations qualify. The current editor protocol is 6. If no
+system installations qualify. The current editor protocol is 7. If no
 compatible system pair exists, install the archive for the integration's
 corresponding release tag. Every installation needs the sibling `vlied`.
 

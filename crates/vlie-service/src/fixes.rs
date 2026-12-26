@@ -164,6 +164,18 @@ pub enum FixData {
         #[serde(default, skip_serializing_if = "Answers::is_empty")]
         options: Answers,
     },
+    /// Extract the expression at the anchored range into a local variable.
+    ExtractLocal {
+        /// First byte of the expression.
+        start: u32,
+        /// Offset past the expression.
+        end: u32,
+        /// Hash of the selected source text.
+        expression_hash: vlie_common::ContentHash,
+        /// Whether to replace equivalent occurrences too.
+        #[serde(default)]
+        replace_all_occurrences: bool,
+    },
     /// Apply `fixes`, each its diagnostic's only fix, as one transaction.
     FixAll {
         /// The fixes, in their diagnostics' order.
@@ -183,6 +195,7 @@ impl FixData {
             | FixData::ExpandOnDemandImport { .. }
             | FixData::ExpandStaticImport { .. } => ActionKind::Rewrite,
             FixData::Refactoring { kind, .. } => *kind,
+            FixData::ExtractLocal { .. } => ActionKind::Extract,
             FixData::OrganizeImports { .. } => ActionKind::OrganizeImports,
             FixData::FixAll { .. } => ActionKind::FixAll,
         }
@@ -370,6 +383,7 @@ static PROVIDERS: &[&dyn FixProvider] = &[
     &crate::replace_text::ReplaceText,
     &crate::imports::expand::ExpandOnDemandImport,
     &crate::imports::expand::ExpandStaticImport,
+    &crate::refactor::ExtractLocal,
 ];
 
 /// The ranges of the imports the unused-import diagnostics of `shown`

@@ -9,6 +9,9 @@ pub struct RefactorSection {
     /// The `[refactor.rename]` table.
     #[serde(default)]
     pub rename: RenameSection,
+    /// The `[refactor.extract_local_variable]` table.
+    #[serde(default)]
+    pub extract_local_variable: ExtractLocalSection,
 }
 
 /// The optional overrides in `[refactor.rename]`.
@@ -29,6 +32,31 @@ impl RenameSection {
             rename_in_strings_and_comments: self
                 .rename_in_strings_and_comments
                 .unwrap_or(defaults.rename_in_strings_and_comments),
+        }
+    }
+}
+
+/// Optional extract-local settings.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+pub struct ExtractLocalSection {
+    /// Replace all safe occurrences.
+    pub replace_all_occurrences: Option<bool>,
+    /// Declare Java locals final.
+    pub declare_final: Option<bool>,
+    /// Permit var for types that cannot be written explicitly.
+    pub use_var: Option<bool>,
+}
+
+impl ExtractLocalSection {
+    /// Resolve unset settings to defaults.
+    pub fn options(&self) -> vlie_common::config_defaults::ExtractLocalOptions {
+        let defaults = vlie_common::config_defaults::ExtractLocalOptions::default();
+        vlie_common::config_defaults::ExtractLocalOptions {
+            replace_all_occurrences: self
+                .replace_all_occurrences
+                .unwrap_or(defaults.replace_all_occurrences),
+            declare_final: self.declare_final.unwrap_or(defaults.declare_final),
+            use_var: self.use_var.unwrap_or(defaults.use_var),
         }
     }
 }

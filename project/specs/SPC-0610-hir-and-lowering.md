@@ -162,6 +162,11 @@ pub struct FunctionLoc {
   constant creation (`REQ-9313`, `vlie_hir::is_enum_constant`); a
   top-level function, or the value of a top-level Kotlin property, is
   member 0 of itself.
+- **Script statements** (`BodyOwner::Script`, `FunctionLoc::script`):
+  The file-scope body (`item_loc: None`) of a Kotlin script's executable
+  top-level statements. Declarations retain their own item-tree bodies.
+  The service uses this body for on-demand statement inference and
+  cursor lookup; it is outside `file_functions`' diagnostic enumeration.
 - **Implicit default constructors** (`BodyOwner::DefaultConstructor`):
   Addresses a Java class's implicit default constructor (`super`)
   without colliding with declared or plugin-synthesized members.
@@ -497,12 +502,14 @@ using an explicit worklist without risking stack overflow.
    methods, fields, initializers, local default constructors).
 2. `func.annotated(db)` -> `lower_annotation_body` (annotation
    element-value bodies).
-3. `BodyOwner::DefaultConstructor` ->
+3. `BodyOwner::Script` -> executable Kotlin script statements in a
+   synthetic HIR block, retaining each statement's CST source pointer.
+4. `BodyOwner::DefaultConstructor` ->
    `lower_java::lower_default_constructor`.
-4. `BodyOwner::ClassInit` -> the Kotlin class initialization lowering,
+5. `BodyOwner::ClassInit` -> the Kotlin class initialization lowering,
    over `class_init_parts` with the primary constructor's parameters.
    `BodyOwner::Accessor` -> the accessor's own lowering.
-5. Otherwise resolves the `ItemTree` member/top-level function via
+6. Otherwise resolves the `ItemTree` member/top-level function via
    `DeclarationNodeTable::get`, creates `LoweringCtx`, and dispatches to
    `lower_java` (methods, constructors, initializers, field
    initializers, enum constants) or `lower_kotlin` (both
@@ -932,12 +939,12 @@ either rejected by syntax or semantic checks or fixed as a lowering bug.
 ### `BodyOwner`, `body_sites`, and split inference dispatch
 
 - **`FunctionLoc` and `BodyOwner`:** `FunctionLoc` stores
-  `item_loc: Option<ItemLoc>` (`None` for file-scope annotation bodies)
-  and `owner: BodyOwner` (`Member(u32)`, `DefaultConstructor`,
-  `ClassInit`, `Accessor { property, setter }`, or
-  `Annotations(Annotated)`). `DeclOrigin::Anonymous` and
-  `DeclOrigin::Local` carry `owner` alongside `top_level`, `nesting`,
-  and `inner`.
+  `item_loc: Option<ItemLoc>` (`None` for file-scope annotation and
+  script statement bodies) and `owner: BodyOwner` (`Member(u32)`,
+  `Script`, `DefaultConstructor`, `ClassInit`,
+  `Accessor { property, setter }`, or `Annotations(Annotated)`).
+  `DeclOrigin::Anonymous` and `DeclOrigin::Local` carry `owner`
+  alongside `top_level`, `nesting`, and `inner`.
 - **`body_sites`:** A separate Salsa tracked query, for every address
   including a class initialization, records `BodySites::java` and
   `BodySites::kotlin` (owned diagnostic ranges, offsets, names, type

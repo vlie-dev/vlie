@@ -41,6 +41,24 @@ const ADD_OVERRIDE: fn() -> &'static str = type_name::<AddOverride>;
 const REPLACE_TEXT: fn() -> &'static str = type_name::<ReplaceText>;
 
 pub(super) const FIXTURES: &[Fixture] = &[
+    Fixture {
+        provider: type_name::<crate::refactor::ExtractLocal>,
+        name: "Extract.java",
+        source: "class Extract { int f() { int x = 12; return 12 + 30; } }",
+        trigger: Trigger::Cursor("12;"),
+    },
+    Fixture {
+        provider: type_name::<crate::refactor::ExtractLocal>,
+        name: "Extract.kt",
+        source: "fun f(): Int { return 12 + 30 }",
+        trigger: Trigger::Cursor("12 + 30"),
+    },
+    Fixture {
+        provider: type_name::<crate::refactor::ExtractLocal>,
+        name: "Extract.kts",
+        source: "fun f(): Int { return 12 + 30 }",
+        trigger: Trigger::Cursor("12 + 30"),
+    },
     quick(
         ADD_IMPORT,
         "User.java",

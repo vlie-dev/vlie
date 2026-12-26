@@ -75,6 +75,14 @@ fn lower_impl<'db>(
     let language = source_file.language(db);
 
     let cst_root = full_cst(db, source_file).cst();
+    if func.owner(db) == crate::BodyOwner::Script {
+        if language != Language::KotlinScript || func.item_loc(db).is_some() {
+            return None;
+        }
+        let mut ctx = LoweringCtx::new(db, func);
+        let body = lower_kotlin::lower_script_statements(&mut ctx, &cst_root);
+        return Some(Arc::new(ctx.finish(Box::new([]), Some(body))));
+    }
     let tree = item_tree(db, source_file).clone();
 
     let item_loc = func.item_loc(db)?;
@@ -89,7 +97,7 @@ fn lower_impl<'db>(
         }
         // An annotation body outside an inner class went to
         // `lower_annotation_body` above, so no such owner reaches here.
-        crate::BodyOwner::Annotations(_) => return None,
+        crate::BodyOwner::Annotations(_) | crate::BodyOwner::Script => return None,
         crate::BodyOwner::DefaultConstructor => {
             return lower_default_constructor(db, func, source_file, &cst_root, &tree, item_loc);
         }

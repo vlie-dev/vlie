@@ -1371,6 +1371,32 @@ mod tests {
     }
 
     #[test]
+    fn kotlin_integer_constant_preserves_its_concrete_context() {
+        let (mut db, file) = TestDb::single_kotlin("fun f(): Long { return 12 }");
+        db.seal_workspace();
+        let func = func_loc(db.db(), file);
+        let lowered = vlie_hir::function_body(db.db(), func);
+        let expr = lowered
+            .source_map
+            .expr_map
+            .iter()
+            .find(|(ptr, _)| ptr.kind == vlie_common::SyntaxKind::KT_LITERAL_EXPR)
+            .map(|(_, expr)| *expr)
+            .unwrap();
+        let result = inference(db.db(), func);
+        let ty = result.contextual_integer_type(expr).unwrap();
+        assert!(ty.is_bare(db.db(), vlie_salsa::WellKnownType::KotlinLong));
+        assert_eq!(ty.nullability(db.db()), vlie_types::Nullability::NotNull);
+        assert!(
+            result
+                .expr_types
+                .get(expr)
+                .unwrap()
+                .is_bare(db.db(), vlie_salsa::WellKnownType::KotlinInt)
+        );
+    }
+
+    #[test]
     fn a_kotlin_body_with_a_declared_return_type_is_acyclic() {
         let (mut db, sf) = TestDb::single_kotlin("fun m(): Int { return 42 }");
         db.seal_workspace();

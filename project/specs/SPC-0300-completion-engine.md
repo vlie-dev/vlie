@@ -344,8 +344,9 @@ Each `Context` gathers candidates from the database:
    `vlie_service::set_memo_capacity`), whose entries are the top-level
    functions, members, Kotlin class initialization steps (each
    initializer and `init` block, addressed by
-   `FunctionLoc::class_init`), and annotation bodies of the file, sorted
-   by start. It takes the innermost syntax ancestor of the cursor whose
+   `FunctionLoc::class_init`), annotation bodies of the file, and the
+   file-scope executable statement body of a Kotlin script, sorted by
+   start. It takes the innermost syntax ancestor of the cursor whose
    range is a body's declaration range and, in Java, descends into the
    member of a local or anonymous class holding the cursor. A Kotlin
    class initialization body answers only within a property initializer

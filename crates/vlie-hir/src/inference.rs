@@ -300,6 +300,9 @@ pub struct SolvedTypeArgs<'db> {
 /// record patterns pay 8 bytes inline and zero heap allocations (ADR-0774).
 #[derive(Clone, PartialEq)]
 pub struct InferenceExtras<'db> {
+    /// A Kotlin untyped integer constant's concrete contextual type, when
+    /// it differs from the constant's default standalone type.
+    pub contextual_integer_types: SparseMap<ExprId<'db>, Type<'db>>,
     /// The type arguments inferred for each generic call, with the owner of
     /// the type parameters they instantiate.
     pub method_type_args: SparseMap<ExprId<'db>, SolvedTypeArgs<'db>>,
@@ -473,7 +476,8 @@ pub enum CompoundAssignOperator {
 impl<'db> InferenceExtras<'db> {
     /// Returns `true` when every rare table is empty.
     pub fn is_empty(&self) -> bool {
-        self.method_type_args.is_empty()
+        self.contextual_integer_types.is_empty()
+            && self.method_type_args.is_empty()
             && self.call_candidates.is_empty()
             && self.method_ref_resolutions.is_empty()
             && self.constructor_resolutions.is_empty()
@@ -562,6 +566,16 @@ impl<'db> InferenceResult<'db> {
     #[inline]
     pub fn has_extras(&self) -> bool {
         self.extras.is_some()
+    }
+
+    /// The concrete integer type the context gives an untyped Kotlin
+    /// constant, when it differs from its standalone type.
+    pub fn contextual_integer_type(&self, expr: ExprId<'db>) -> Option<Type<'db>> {
+        self.extras
+            .as_deref()?
+            .contextual_integer_types
+            .get(expr)
+            .copied()
     }
 
     /// Returns the type arguments inferred for the generic call `expr`.

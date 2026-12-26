@@ -40,9 +40,10 @@ pub fn apply_language_versions<D: Db>(db: &mut D, config: &Config) {
     db.set_language_versions(LanguageVersions::new(db, overrides, default));
 }
 
-/// Apply the workspace-wide symbol rename options.
-pub fn apply_rename_options<D: Db>(db: &mut D, config: &Config) {
+/// Apply workspace-wide refactoring options.
+pub fn apply_refactor_options<D: Db>(db: &mut D, config: &Config) {
     db.set_rename_options(config.refactor.rename.options());
+    db.set_extract_local_options(config.refactor.extract_local_variable.options());
 }
 
 /// Builds a [`DiagnosticsConfig`] from `config`'s `[lint]` table.
@@ -210,11 +211,26 @@ mod tests {
             std::path::Path::new(".vlie.toml"),
         )
         .unwrap();
-        apply_rename_options(&mut db, &config);
+        apply_refactor_options(&mut db, &config);
         assert!(!db.rename_options().rename_accessors);
         assert!(db.rename_options().rename_in_strings_and_comments);
-        apply_rename_options(&mut db, &Config::default());
+        apply_refactor_options(&mut db, &Config::default());
         assert_eq!(db.rename_options(), Default::default());
+    }
+
+    #[test]
+    fn extract_local_options_reload_and_reset() {
+        let mut db = VlieDatabase::new();
+        let config = vlie_project::parse(
+            "[refactor.extract_local_variable]\nreplace_all_occurrences = true\ndeclare_final = false\nuse_var = false",
+            std::path::Path::new(".vlie.toml"),
+        ).unwrap();
+        apply_refactor_options(&mut db, &config);
+        assert!(db.extract_local_options().replace_all_occurrences);
+        assert!(!db.extract_local_options().declare_final);
+        assert!(!db.extract_local_options().use_var);
+        apply_refactor_options(&mut db, &Config::default());
+        assert_eq!(db.extract_local_options(), Default::default());
     }
 
     /// REQ-9950: a configuration applied after another replaces its
