@@ -632,11 +632,13 @@ script offer neither. The service also exposes
 `change_signature::add_default_parameter`, which takes a Kotlin
 function's `SymbolId`, the insertion index, and a complete typed
 parameter declaration with its default. It returns a validated
-transaction. Insertion checks its input before computing edits:
+transaction. The script call `tx.add_parameter` (`SPC-0330`) runs it.
+Insertion checks its input before computing edits:
 
 | `Refusal`            | Invalid insertion input                                              |
 | -------------------- | -------------------------------------------------------------------- |
-| `ArgumentMismatch`   | A Java function or an index outside the Kotlin parameter list.       |
+| `NotKotlin`          | A Java method.                                                       |
+| `ParameterPosition`  | An index past the end of the parameter list.                         |
 | `DuplicateParameter` | A name already declared by a parameter of the function.              |
 | `SyntaxError`        | Malformed parameter source, a missing type, or a `vararg` parameter. |
 | `MissingDefault`     | A typed parameter without a default expression.                      |
@@ -813,7 +815,9 @@ The provider declares seven options (`option_specs`), keyed in
 `FixData::ChangeSignature::options` (`BTreeMap<SmolStr, SmolStr>`) and
 defaulting to the current declaration
 (`ChangeSignatureOptions::from_answers` parses the option map into the
-typed option struct):
+typed option struct). `change_signature_with_answers` takes the same map
+and is the entry point of the provider and of the script call
+`tx.change_signature` (`SPC-0330`):
 
 | Key                        | Meaning and syntax                                                                                                                                                                                                                                                                                                                                                                                             |
 | -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

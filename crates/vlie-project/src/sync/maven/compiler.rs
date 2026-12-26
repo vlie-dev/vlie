@@ -107,6 +107,10 @@ pub(super) fn parse_project_model(
 
     let mut main_roots: Vec<SourceRootConfig> = Vec::new();
     let mut test_roots: Vec<SourceRootConfig> = Vec::new();
+    let build_dir = child_text(build, "directory").map_or_else(
+        || module_root.join("target"),
+        |path| normalize_pom_path(&path),
+    );
     if let Some(path) = child_text(build, "sourceDirectory") {
         main_roots.push(source_root_config(&path, "source"));
     }
@@ -200,7 +204,11 @@ pub(super) fn parse_project_model(
                 } else {
                     &mut main_roots
                 };
-                target.push(source_root_config_impl(&path, kind, true));
+                // A generator writes below the build directory. Any other
+                // added directory holds sources someone wrote, such as
+                // `src/main/kotlin`.
+                let generated = normalize_pom_path(&path).starts_with(&build_dir);
+                target.push(source_root_config_impl(&path, kind, generated));
             }
         }
     }
@@ -685,7 +693,8 @@ mod tests {
               </plugin>
               <plugin><artifactId>build-helper-maven-plugin</artifactId><executions>
                 <execution><goals><goal>add-test-source</goal></goals>
-                  <configuration><sources><source>benchmark</source></sources></configuration>
+                  <configuration><sources><source>benchmark</source>
+                    <source>target/gen</source></sources></configuration>
                     </execution>
               </executions></plugin>
             </plugins>
@@ -693,7 +702,14 @@ mod tests {
         let (main, test, _) = parse_effective_pom_model(xml, Path::new("/r")).unwrap();
         assert_eq!(main[0].excludes, ["module-info.java"]);
         assert_eq!(test[0].excludes, ["**/gwt/**"]);
-        assert!(test.iter().any(|r| r.path == "/r/benchmark" && r.generated));
+        assert!(
+            test.iter()
+                .any(|r| r.path == "/r/benchmark" && !r.generated)
+        );
+        assert!(
+            test.iter()
+                .any(|r| r.path == "/r/target/gen" && r.generated)
+        );
     }
 
     #[test]

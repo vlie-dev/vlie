@@ -198,6 +198,7 @@ fn parses_build_helper_maven_plugin_extra_source_roots() {
     let xml = r#"<?xml version="1.0" encoding="UTF-8"?>
         <project xmlns="http://maven.apache.org/POM/4.0.0">
           <build>
+            <directory>/repo/guava-tests/target</directory>
             <sourceDirectory>/repo/guava-tests/src</sourceDirectory>
             <testSourceDirectory>/repo/guava-tests/test</testSourceDirectory>
             <plugins>
@@ -218,6 +219,7 @@ fn parses_build_helper_maven_plugin_extra_source_roots() {
                     <configuration>
                       <sources>
                         <source>benchmark</source>
+                        <source>/repo/guava-tests/target/stubs</source>
                       </sources>
                     </configuration>
                   </execution>
@@ -228,21 +230,19 @@ fn parses_build_helper_maven_plugin_extra_source_roots() {
         </project>"#;
     let (main, test, _) = parse_effective_pom_model(xml, Path::new("/repo/guava-tests")).unwrap();
     assert_eq!(main.len(), 1);
-    assert_eq!(test.len(), 2);
-    assert!(test.iter().any(|r| r.path == "/repo/guava-tests/test"));
-    assert!(test.iter().any(|r| r.path == "/repo/guava-tests/benchmark"));
-    // The plain `testSourceDirectory` root is hand-written; the
-    // `build-helper-maven-plugin`-added one is a source generator's own
-    // output directory — only the latter should be flagged `generated`.
-    assert!(
-        test.iter()
-            .find(|r| r.path == "/repo/guava-tests/test")
-            .is_some_and(|r| !r.generated)
-    );
-    assert!(
-        test.iter()
-            .find(|r| r.path == "/repo/guava-tests/benchmark")
-            .is_some_and(|r| r.generated)
+    // Only the directory below the build directory holds a generator's output
+    // (REQ-1134). `benchmark` is as hand-written as `testSourceDirectory`.
+    let roots: Vec<_> = test
+        .iter()
+        .map(|r| (r.path.as_str(), r.generated))
+        .collect();
+    assert_eq!(
+        roots,
+        [
+            ("/repo/guava-tests/test", false),
+            ("/repo/guava-tests/benchmark", false),
+            ("/repo/guava-tests/target/stubs", true),
+        ]
     );
 }
 

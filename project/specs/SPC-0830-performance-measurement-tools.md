@@ -100,6 +100,7 @@ by `crates/vlie-testsuite/tests/layers.rs`.
 | `VLIE_MEMORY=1`                                        | `vlie-salsa::memo_usage`, `crates/vlied/src/main.rs`                            | Salsa memo count and inline + metadata byte floor after analysis                                                                                                                                                                       |
 | `VLIE_TIMINGS=1` / `<path>`                            | `crates/vlied/src/main.rs`, `crates/vlied/src/lib.rs`                           | Per-file wall time, line count, and body count as a concentration summary on stderr or JSON lines at `<path>`                                                                                                                          |
 | `VLIE_ALLOC_STATS=1`                                   | `vlie-common::alloc_stats`, `crates/vlied/src/main.rs`                          | Process allocation totals and per-thread attributed spans (18 `Phase` variants declared; 13 instrumented) when built with `--features alloc-stats`                                                                                     |
+| `cargo xtask bench api-change`                         | `vlie-bench/src/bench/api_change.rs`, `vlie-bench/src/bench/api_change/text.rs` | One Java API change in three mixed corpus projects, as a verified transaction and as text edits: compiler errors, tool calls, bytes exchanged, files changed, and edit time (`REQ-1418`)                                               |
 | `cargo xtask bench attach`                             | `vlie-bench/src/bench/attach.rs`                                                | Warm-daemon sibling worktree attach on a generated 10,000-file pair with 10 changes (`--files`, `--changes`, `--scaling`): time to first diagnostics against the 200 ms budget and daemon RSS delta                                    |
 | `cargo xtask bench check`                              | `vlie-bench/src/bench/check.rs`                                                 | Repeated `vlie check` runs on the five-project probe set (min, spread, peak RSS, memo bytes, stub cache size, and `--jobs 1` phase breakdown)                                                                                          |
 | `cargo xtask bench daemon`                             | `vlie-bench/src/bench/daemon.rs`                                                | Cold-process and warm-daemon wall-time minima and spread for a one-file check, references, rename preview, and workspace symbol search on the five-project probe set                                                                   |
@@ -947,6 +948,32 @@ groups of 2,048 files and sweeps transient syntax trees between groups.
   empty full answer, a delta without edits, a missing result id or a
   computation time that does not arrive within 10 s fails the session.
   Writes `target/bench/<revision>-<label>.json`.
+- **`bench api-change`:** Makes one Java API change per project in
+  copies of three mixed corpus checkouts (`REQ-1418`): `awaitility` (a
+  renamed method with a further parameter, called from both languages),
+  `logbook` (the same for a method that both languages override), and
+  `jdbi` (a renamed method that both languages override and a method
+  reference names). `--project` selects one. The copy lies under
+  `target/bench/`, so its build runs with the tools `mise.toml` pins,
+  and the checkout stays as downloaded. For each project it compiles
+  main and test sources with `mvn clean test-compile`, syncs the model,
+  commits the change with one `vlie eval --verify no_new_errors` process
+  that starts with an empty cache, and compiles again. It then restores
+  the sources, makes the change by its text, and compiles a third time.
+  The text edits follow a fixed policy that stands for an agent with
+  search and edit tools: one search for the method's name, then one read
+  and one edit of each file with a whole-word match. A match with an
+  argument list gains the parameter or the argument, and any other match
+  only the new name. The policy repairs nothing after the compile, so
+  its tool calls and bytes are a lower bound, and its edit time holds no
+  time of a model. The figures are the distinct compiler errors, tool
+  calls, bytes sent and received, files changed, files the text edits
+  missed, unrelated files they changed, files that differ from the
+  transaction's result, and edit time. A module whose dependency fails
+  isn't compiled, so an error count above zero is a lower bound. The run
+  fails when a project doesn't compile before the change, or when javac
+  or kotlinc rejects the transaction. It needs the network, a JDK and
+  Maven. Writes `target/bench/<revision>-<label>.json`.
 - **`bench compare <base> <change>`:** Loads two JSON records of the
   same `kind`, records every condition (`revision`, `profile`,
   `machine`, `jobs`, `cache`, `REQ-3920`), and warns if conditions

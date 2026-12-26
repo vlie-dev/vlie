@@ -3,27 +3,37 @@
 
 //! Inline and packaged evaluation's transaction facade over the edit set.
 
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
 
 use allocative::Allocative;
 use rowan::{TextRange, TextSize};
+use smol_str::SmolStr;
 use starlark::any::ProvidesStaticType;
 use starlark::environment::{Methods, MethodsBuilder, MethodsStatic};
 use starlark::eval::Evaluator;
 use starlark::values::list_or_tuple::UnpackListOrTuple;
-use starlark::values::none::NoneType;
+use starlark::values::none::{NoneOr, NoneType};
 use starlark::values::{NoSerialize, StarlarkValue, Value, starlark_value};
 use starlark::{starlark_module, starlark_simple_value};
 use vlie_salsa::{Db as _, SourceFile, VlieDatabase};
+use vlie_service::Destination;
 use vlie_service::file_moves::{FileMove, moved_files};
-use vlie_service::transaction::RefactoringTransaction;
+use vlie_service::refactor::change_signature::add_default_parameter;
+use vlie_service::refactor::signature::{
+    OPT_ACCESS, OPT_KEEP_DELEGATING_OVERLOAD, OPT_KEEP_SIDE_EFFECTS, OPT_NAME, OPT_PARAMETERS,
+    OPT_RETURN_TYPE, OPT_THROWS, change_signature_with_answers,
+};
+use vlie_service::symbol::SymbolId;
+use vlie_service::transaction::{RefactoringTransaction, TransactionError};
 use vlie_starlark::Stability;
 
 use super::{EditsValue, method, param, rename_declaration};
 use crate::api::{LIMIT, Me, Method, PAGED, Param, Pass, Type};
 use crate::declaration::DeclarationValue;
 use crate::diagnostic::DiagnosticValue;
+use crate::key::Key;
 use crate::paged::{Limit, Page};
 use crate::run::{Run, refuse};
 
@@ -125,6 +135,53 @@ impl TransactionValue {
             }
             Ok(tx)
         })
+    }
+
+    /// Stages what `change` makes of the one function `target` selects, given
+    /// the function's file and identity. `wanted` names what `change` accepts,
+    /// for the refusal of another declaration.
+    fn change_function(
+        &self,
+        operation: &str,
+        target: &str,
+        wanted: &str,
+        change: impl FnOnce(
+            &VlieDatabase,
+            SourceFile,
+            &SymbolId,
+        ) -> Result<RefactoringTransaction, TransactionError>,
+    ) -> starlark::Result<NoneType> {
+        self.stage(format!("{operation}({target})"), |db| {
+            let symbol = self.declaration(db, target)?.symbol(db);
+            let symbol = symbol.ok_or("the declaration is gone")?;
+            let (Some(Destination::Workspace(place)), Some(id)) = (
+                vlie_service::destination(db, None, &symbol),
+                SymbolId::of(db, &symbol),
+            ) else {
+                return Err("target is declared outside the workspace".to_owned());
+            };
+            let file = db.lookup_file(place.file).ok_or("the file is gone")?;
+            let mut tx = change(db, file, &id).map_err(|error| match error {
+                // The target comes from this same snapshot, so it can't be
+                // stale: it is another kind of declaration.
+                TransactionError::StaleContent(_) => format!("target must be {wanted}"),
+                error => error.to_string(),
+            })?;
+            // Scripts stage edits to the physical file, identified by its
+            // declaring view.
+            for edit in &mut tx.file_edits {
+                edit.file = vlie_salsa::declaring_file(db, edit.file);
+            }
+            Ok(tx)
+        })
+    }
+
+    /// The one declaration `target` selects.
+    fn declaration(&self, db: &VlieDatabase, target: &str) -> Result<Key, String> {
+        match <[Key; 1]>::try_from(crate::key::find(&self.run, db, target)?) {
+            Ok([key]) => Ok(key),
+            Err(_) => Err("target must select exactly one declaration".to_owned()),
+        }
     }
 
     fn postprocess(&self, paths: &[&str], format: bool) -> starlark::Result<NoneType> {
@@ -287,12 +344,76 @@ pub(crate) fn tx_methods(builder: &mut MethodsBuilder) {
     ) -> starlark::Result<NoneType> {
         this.run.enter("tx.rename_symbol", eval)?;
         this.stage(format!("rename_symbol({target})"), |db| {
-            let keys = crate::key::find(&this.run, db, target)?;
-            let [key] = keys.as_slice() else {
-                return Err("target must select exactly one declaration".to_owned());
-            };
-            let declaration = DeclarationValue::on_base(&this.run, key.clone());
+            let key = this.declaration(db, target)?;
+            let declaration = DeclarationValue::on_base(&this.run, key);
             rename_declaration(db, &declaration, new_name)
+        })
+    }
+
+    /// Change the signature of a Java method or constructor, of everything in
+    /// its override family, and of every Java and Kotlin call.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "each argument is an option a script passes by name"
+    )]
+    fn change_signature<'v>(
+        this: Me<'v, TransactionValue>,
+        #[starlark(require = pos)] target: &str,
+        #[starlark(require = named, default = NoneOr::None)] name: NoneOr<&str>,
+        #[starlark(require = named, default = NoneOr::None)] return_type: NoneOr<&str>,
+        #[starlark(require = named, default = NoneOr::None)] access: NoneOr<&str>,
+        #[starlark(require = named, default = NoneOr::None)] parameters: NoneOr<
+            UnpackListOrTuple<&'v str>,
+        >,
+        #[starlark(require = named, default = NoneOr::None)] throws: NoneOr<
+            UnpackListOrTuple<&'v str>,
+        >,
+        #[starlark(require = named, default = false)] keep_delegating_overload: bool,
+        #[starlark(require = named, default = "keep")] side_effects: &str,
+        eval: &mut Evaluator<'v, '_, '_>,
+    ) -> starlark::Result<NoneType> {
+        this.run.enter("tx.change_signature", eval)?;
+        let joined = |list: NoneOr<UnpackListOrTuple<&str>>| {
+            list.into_option().map(|list| list.items.join(", "))
+        };
+        let overload = keep_delegating_overload.then(|| "true".to_owned());
+        let answers: BTreeMap<SmolStr, SmolStr> = [
+            (OPT_NAME, name.into_option().map(str::to_owned)),
+            (
+                OPT_RETURN_TYPE,
+                return_type.into_option().map(str::to_owned),
+            ),
+            (OPT_ACCESS, access.into_option().map(str::to_owned)),
+            (OPT_PARAMETERS, joined(parameters)),
+            (OPT_THROWS, joined(throws)),
+            (OPT_KEEP_DELEGATING_OVERLOAD, overload),
+            (OPT_KEEP_SIDE_EFFECTS, Some(side_effects.to_owned())),
+        ]
+        .into_iter()
+        .filter_map(|(key, value)| Some((SmolStr::new_static(key), value?.into())))
+        .collect();
+        let wanted = "a Java method or constructor";
+        this.change_function("change_signature", target, wanted, |db, file, id| {
+            let format = this.run.analysis().format_options(db, file.file_id(db));
+            change_signature_with_answers(db, file, id, &answers, &format)
+        })
+    }
+
+    /// Insert a defaulted parameter in a Kotlin function and update the Java
+    /// calls that need its value.
+    fn add_parameter<'v>(
+        this: Me<'v, TransactionValue>,
+        #[starlark(require = pos)] target: &str,
+        #[starlark(require = pos)] index: i32,
+        #[starlark(require = pos)] parameter: &str,
+        eval: &mut Evaluator<'v, '_, '_>,
+    ) -> starlark::Result<NoneType> {
+        this.run.enter("tx.add_parameter", eval)?;
+        let index = usize::try_from(index)
+            .map_err(|_| refuse("add_parameter: `index` is negative".to_owned()))?;
+        let wanted = "a function";
+        this.change_function("add_parameter", target, wanted, |db, file, id| {
+            add_default_parameter(db, file, id, index, parameter)
         })
     }
 
@@ -371,7 +492,20 @@ const OFFSET: Param = param(
     "A UTF-8 byte offset in the original snapshot before staging.",
 );
 const TEXT: Param = param("text", "str", "Replacement text.");
+const TARGET: Param = param("target", "str", "A unique declaration target.");
 const PATHS: Param = param("paths", "list[str]", "Existing snapshot source paths.");
+/// An option of `tx.change_signature`, which keeps what the declaration has
+/// when the script passes none.
+const fn option(name: &'static str, ty: &'static str, doc: &'static str) -> Param {
+    Param {
+        name,
+        ty,
+        default: Some("None"),
+        passed: Pass::Named,
+        doc,
+    }
+}
+
 const UPDATE: Param = Param {
     name: "update_references",
     ty: "bool",
@@ -435,12 +569,66 @@ pub(crate) const TX: Type = Type {
         ),
         method(
             "rename_symbol",
-            &[
-                param("target", "str", "A unique declaration target."),
-                param("new_name", "str", "The new name."),
-            ],
+            &[TARGET, param("new_name", "str", "The new name.")],
             "Rename a declaration and its references.",
             "tx.rename_symbol('p.Shape#area', 'surface')",
+        ),
+        method(
+            "change_signature",
+            &[
+                TARGET,
+                option("name", "None | str", "New method name."),
+                option("return_type", "None | str", "New return type, or `void`."),
+                option(
+                    "access",
+                    "None | str",
+                    "`public`, `protected`, `package` or `private`.",
+                ),
+                option(
+                    "parameters",
+                    "None | list[str] | tuple[str, ...]",
+                    "The whole new list. `#0` keeps an old parameter by index, `#0 :name` \
+                     renames it, `#0 Type name` retypes it, and `Type name = value` adds one \
+                     with the argument every call passes. One left out is removed.",
+                ),
+                option(
+                    "throws",
+                    "None | list[str] | tuple[str, ...]",
+                    "The whole new exception list.",
+                ),
+                Param {
+                    name: "keep_delegating_overload",
+                    ty: "bool",
+                    default: Some("False"),
+                    passed: Pass::Named,
+                    doc: "Keep the old signature as an overload and leave its uses alone.",
+                },
+                Param {
+                    name: "side_effects",
+                    ty: "str",
+                    default: Some("\"keep\""),
+                    passed: Pass::Named,
+                    doc: "What becomes of a removed argument with side effects: `keep` it as a \
+                          statement, `drop` it, or `refuse`.",
+                },
+            ],
+            "Change a Java method or constructor with its overrides and every Java and Kotlin \
+             call.",
+            "tx.change_signature('p.Shape#area', parameters=['#0', 'int times = 1'])",
+        ),
+        method(
+            "add_parameter",
+            &[
+                TARGET,
+                param("index", "int", "Zero-based position of the new parameter."),
+                param(
+                    "parameter",
+                    "str",
+                    "A Kotlin parameter with its type and default value.",
+                ),
+            ],
+            "Add a defaulted parameter to a Kotlin function and update its Java calls.",
+            "tx.add_parameter('q.caller', 0, 'side: Int = 1')",
         ),
         method(
             "apply_fix",
