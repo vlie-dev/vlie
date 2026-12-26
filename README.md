@@ -60,6 +60,11 @@ change a Java method or a Kotlin function together with every Java and
 Kotlin call. A removed argument with side effects becomes a statement
 before its call. Vlie refuses the action when it can't keep what the
 program does, such as for a method reference or an overridden method.
+Kotlin parameter moves and removals preserve named arguments and default
+values of retained parameters, and update Java callers of
+`@JvmOverloads` functions. The service supports inserting defaulted
+Kotlin parameters while preserving Kotlin argument bindings and
+supplying constant defaults to Java callers when needed.
 
 Hover, signature help, and generated library documents share declaration
 formatting. Kotlin signatures display platform nullability, mutable

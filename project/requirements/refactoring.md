@@ -405,7 +405,8 @@ VFS; it returns a `WorkspaceEdit` that the client applies.
   crates/vlie-service/src/transaction/placeholder.rs,
   crates/vlie-service/src/refactor/types/tests.rs,
   crates/vlie-service/src/refactor/extract/tests.rs,
-  crates/vlie-service/src/refactor/change_signature/tests/refusals.rs]
+  crates/vlie-service/src/refactor/change_signature/tests/refusals.rs,
+  crates/vlie-service/src/refactor/change_signature/tests/defaults.rs]
 
 A refactoring MUST detect conflicts before it computes any edit.
 

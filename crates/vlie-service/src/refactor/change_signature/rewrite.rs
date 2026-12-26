@@ -24,7 +24,7 @@ use crate::transaction::{RefactoringTransaction, TransactionError};
 /// Make `change` to `declaration` and to its calls.
 pub(super) fn rewrite(
     declaration: &Declaration<'_>,
-    change: Change,
+    change: Change<'_>,
     label: String,
 ) -> Result<RefactoringTransaction, TransactionError> {
     let db = declaration.db;
@@ -62,7 +62,7 @@ pub(super) fn rewrite(
 
 fn file_edits(
     declaration: &Declaration<'_>,
-    change: Change,
+    change: Change<'_>,
     file: FileId,
     names: &[TextRange],
 ) -> Result<Vec<(TextRange, String)>, TransactionError> {
@@ -87,7 +87,7 @@ fn file_edits(
                 .covering_element(*range)
                 .into_token()
                 .ok_or(Refusal::NotACall)?;
-            Call::at(&name, declaration)
+            Call::at(&name, declaration, &evaluation)
         })
         .collect::<Result<Vec<_>, _>>()?;
     if calls.iter().any(|call| {
@@ -121,6 +121,7 @@ fn file_edits(
         match change {
             Change::Remove(index) => site.remove(index)?,
             Change::Swap(left) => site.swap(left)?,
+            Change::Add(added) => site.add(added)?,
         }
     }
     if file == declaration.file.file_id(db) {
@@ -132,7 +133,7 @@ fn file_edits(
 /// The edits of the declaration.
 fn declare(
     declaration: &Declaration<'_>,
-    change: Change,
+    change: Change<'_>,
     source: &str,
     edits: &mut Edits,
 ) -> Result<(), Refusal> {
@@ -154,6 +155,9 @@ fn declare(
                 return Err(Refusal::SyntaxError);
             }
             edits.swap(source, &list.swaps(left));
+        }
+        Change::Add(added) => {
+            list.insert_at(edits, added.index, &added.source);
         }
     }
     Ok(())
@@ -213,6 +217,9 @@ impl Site<'_, '_> {
     fn remove(&mut self, index: usize) -> Result<(), Refusal> {
         let call = self.call;
         let removed: Vec<&Argument> = call.of(index).collect();
+        if removed.is_empty() && self.declaration.default_effects(index).matter() {
+            return Err(Refusal::DefaultEffect);
+        }
         conflicts::overload(
             self.evaluation,
             self.declaration,
@@ -248,6 +255,143 @@ impl Site<'_, '_> {
         Ok(())
     }
 
+    fn add(&mut self, added: &super::defaults::AddedParameter) -> Result<(), Refusal> {
+        if self.is_kotlin() {
+            let parameters = super::call::parameters_after_add(self.declaration, added);
+            let mapped = self
+                .call
+                .kotlin_mapping(&parameters)
+                .ok_or(Refusal::ArgumentMismatch)?;
+            let variadic = parameters.iter().position(|parameter| parameter.is_vararg);
+            for (argument, mapped) in self.call.arguments.iter().zip(mapped) {
+                let old = argument.parameter.ok_or(Refusal::ArgumentMismatch)?;
+                let expected = old + usize::from(old >= added.index);
+                if mapped.or(variadic) != Some(expected) {
+                    return Err(Refusal::ArgumentMismatch);
+                }
+            }
+            return conflicts::overload(
+                self.evaluation,
+                self.declaration,
+                self.call,
+                self.call.arguments.len(),
+            );
+        }
+        self.add_java(added)
+    }
+
+    fn add_java(&mut self, added: &super::defaults::AddedParameter) -> Result<(), Refusal> {
+        let count = self.declaration.parameters.len();
+        // The added parameter uses the next unused identity. Choose the
+        // shortest generated overload retaining every supplied argument.
+        let mut target: Vec<_> = (0..count).collect();
+        target.insert(added.index, count);
+        if self.declaration.jvm_overloads() {
+            while let Some(position) = target
+                .iter()
+                .rposition(|&index| index == count || self.declaration.has_default(index))
+            {
+                if self.call.of(target[position]).next().is_some() {
+                    break;
+                }
+                target.remove(position);
+            }
+        }
+        let missing: Vec<_> = target
+            .iter()
+            .copied()
+            .filter(|&index| {
+                (index == count || !self.declaration.is_vararg(index))
+                    && self.call.of(index).next().is_none()
+            })
+            .collect();
+        conflicts::overload(
+            self.evaluation,
+            self.declaration,
+            self.call,
+            self.call.arguments.len() + missing.len(),
+        )?;
+        let list = self.list.as_ref().ok_or(Refusal::SyntaxError)?;
+        for index in missing {
+            if index == count
+                && added.index == count
+                && count > 0
+                && self.declaration.is_vararg(count - 1)
+            {
+                return Err(Refusal::Vararg);
+            }
+            let value = if index == count {
+                added.java_value.clone()
+            } else {
+                super::defaults::existing_java_default(self.declaration, index)
+            }
+            .ok_or(Refusal::DefaultValue)?;
+            let position = target
+                .iter()
+                .position(|&parameter| parameter == index)
+                .ok_or(Refusal::ArgumentMismatch)?;
+            let next = self
+                .call
+                .arguments
+                .iter()
+                .find(|argument| {
+                    argument
+                        .parameter
+                        .is_some_and(|parameter| target[position + 1..].contains(&parameter))
+                })
+                .and_then(|argument| argument.position);
+            let end = list.len()
+                - usize::from(
+                    self.declaration
+                        .item
+                        .modifiers
+                        .contains(vlie_def::Modifiers::SUSPEND),
+                );
+            list.insert_at(self.edits, next.unwrap_or(end), &value);
+        }
+        Ok(())
+    }
+
+    fn swap_omitted(&mut self, left: usize) -> Result<(), Refusal> {
+        if self.call.of(left).next().is_none()
+            && self.call.of(left + 1).next().is_none()
+            && self
+                .declaration
+                .default_effects(left)
+                .order_matters(self.declaration.default_effects(left + 1))
+        {
+            return Err(Refusal::EvaluationOrder);
+        }
+        if self.is_kotlin() {
+            self.name_from(left)?;
+            if let Some(second) = self.call.of(left + 1).next() {
+                self.unwrap_lambda(second, left + 1)?;
+            }
+            return Ok(());
+        }
+        // If a Java overload provided only the left default of the pair,
+        // moving it right makes the omitted right default part of that
+        // overload. Pass that default explicitly instead.
+        if self.declaration.has_default(left)
+            && self.declaration.has_default(left + 1)
+            && let Some(first) = self.call.of(left).next()
+        {
+            let value = super::defaults::existing_java_default(self.declaration, left + 1)
+                .ok_or(Refusal::DefaultValue)?;
+            conflicts::overload(
+                self.evaluation,
+                self.declaration,
+                self.call,
+                self.call.arguments.len() + 1,
+            )?;
+            let position = first.position.ok_or(Refusal::ArgumentMismatch)?;
+            let list = self.list.as_ref().ok_or(Refusal::SyntaxError)?;
+            self.edits
+                .insert(list.item(position).start(), &format!("{value}, "));
+        }
+        Ok(())
+    }
+
     fn swap(&mut self, left: usize) -> Result<(), Refusal> {
         let call = self.call;
         conflicts::overload(
@@ -257,7 +401,7 @@ impl Site<'_, '_> {
             call.arguments.len(),
         )?;
         let (Some(first), Some(second)) = (call.of(left).next(), call.of(left + 1).next()) else {
-            return Err(Refusal::ArgumentMismatch);
+            return self.swap_omitted(left);
         };
         if first.name.is_some() || second.name.is_some() {
             self.name_from(left)?;
@@ -317,10 +461,16 @@ impl Site<'_, '_> {
             return Ok(());
         }
         let name = self.declaration.name(index).ok_or(Refusal::SyntaxError)?;
-        let at = self.list.as_ref().ok_or(Refusal::SyntaxError)?.end();
-        let lambda = self.take_lambda()?;
-        self.edits
-            .insert(at, &format!(", {} = {lambda}", name.text()));
+        let range = hoist::trailing_range(self.call).ok_or(Refusal::SyntaxError)?;
+        let lambda = self.edits.text(self.source(), range).trim().to_owned();
+        if let Some(list) = self.list.as_ref() {
+            self.edits.replace(range, "");
+            list.append(self.edits, &format!("{} = {lambda}", name.text()));
+        } else {
+            // The trailing range starts after any explicit type arguments.
+            self.edits
+                .replace(range, format!("({} = {lambda})", name.text()));
+        }
         Ok(())
     }
 

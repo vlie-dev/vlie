@@ -62,12 +62,6 @@ fn a_fixed_signature_offers_nothing() {
             "open class B { open fun f(a: Int, b: Int) {} }\nclass C : B() { override fun f(a: Int, b: Int) {} }",
             "a: ",
         ),
-        ("a.kt", "fun f(a: Int, b: Int = 1) {}", "a: "),
-        (
-            "a.kt",
-            "class A { @JvmOverloads fun f(a: Int, b: Int) {} }",
-            "a: ",
-        ),
         (
             "a.kt",
             "class A { operator fun plus(a: Int) = this }",

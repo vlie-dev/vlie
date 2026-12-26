@@ -9,6 +9,7 @@ use vlie_gold::GoldWriter;
 
 use super::*;
 
+mod defaults;
 mod layout;
 mod moves;
 mod refusals;
@@ -60,6 +61,11 @@ fn applied(name: &str, source: &str, at: &str, title: &str) -> Result<String, Tr
     let db = workspace.test_db().db();
     let file = workspace.source_file(0);
     let edit = crate::fixes::compute_fix(db, file, data, &FormatOptions::default())?;
+    Ok(edited(&workspace, &edit))
+}
+
+fn edited(workspace: &GoldWriter, edit: &RefactoringTransaction) -> String {
+    let db = workspace.test_db().db();
     let mut files = Vec::new();
     for index in 0..workspace.files().len() {
         let source = workspace.source_file(index);
@@ -77,11 +83,11 @@ fn applied(name: &str, source: &str, at: &str, title: &str) -> Result<String, Tr
             files.push(format!("// file: {}\n{text}", source.path(db)));
         }
     }
-    Ok(files
+    files
         .iter()
         .map(|file| file.trim_end())
         .collect::<Vec<_>>()
-        .join("\n"))
+        .join("\n")
 }
 
 #[track_caller]
