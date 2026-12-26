@@ -996,22 +996,21 @@ fn eval_and_mcp_no_new_errors_rolls_back_name_swap_with_both_errors() {
 
     // 1. `vlie eval` without a daemon (`commit` + `dry-run` under `no_new_errors`).
     for mode in ["dry-run", "commit"] {
-        let output = run(
-            config.path(),
-            root.path(),
-            &[
-                "eval",
-                "--mode",
-                mode,
-                "--verify",
-                "no_new_errors",
-                "--allow-dirty",
-                "--no-sync",
-                "--format",
-                "json",
-                &script,
-            ],
-        );
+        let mut args = vec![
+            "eval",
+            "--mode",
+            mode,
+            "--verify",
+            "no_new_errors",
+            "--no-sync",
+            "--format",
+            "json",
+        ];
+        if mode == "commit" {
+            args.push("--allow-dirty");
+        }
+        args.push(&script);
+        let output = run(config.path(), root.path(), &args);
         assert_eq!(
             output.status.code(),
             Some(2),
