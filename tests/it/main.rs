@@ -6,6 +6,7 @@
 //! workspace.
 
 mod agent_page;
+mod agent_setup_agents;
 mod agent_setup_patch;
 mod build_id;
 mod check_cli;

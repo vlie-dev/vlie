@@ -1,0 +1,15 @@
+# Continue configuration
+name: Local Config
+version: 1.0.0
+schema: v1
+mcpServers:
+  # Existing server kept verbatim
+  - name: filesystem
+    command: npx
+    args:
+      - -y
+      - fs-mcp
+  - args:
+      - mcp
+    command: vlie
+    name: vlie

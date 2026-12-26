@@ -1,0 +1,13 @@
+{
+  "amp.theme": "system",
+  "amp.mcpServers": {
+    "filesystem": {
+      "command": "npx",
+      "args": ["-y", "fs-mcp"]
+    },
+    "vlie": {
+      "args": ["mcp"],
+      "command": "vlie"
+    }
+  }
+}

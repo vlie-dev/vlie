@@ -1,0 +1,13 @@
+{
+  "numStartups": 12,
+  "mcpServers": {
+    "filesystem": {
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-filesystem", "/tmp"]
+    },
+    "vlie": {
+      "args": ["mcp"],
+      "command": "vlie"
+    }
+  }
+}

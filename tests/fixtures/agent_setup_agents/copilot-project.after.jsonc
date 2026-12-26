@@ -1,0 +1,16 @@
+// Workspace VS Code MCP configuration
+{
+  "servers": {
+    // Existing workspace server
+    "filesystem": {
+      "type": "stdio",
+      "command": "npx",
+      "args": ["-y", "fs-mcp"]
+    },
+    "vlie": {
+      "args": ["mcp"],
+      "command": "vlie",
+      "type": "stdio"
+    }
+  }
+}

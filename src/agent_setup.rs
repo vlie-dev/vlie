@@ -3,4 +3,5 @@
 
 //! Agent setup support for configuring AI coding agents (`REQ-6225`).
 
+pub mod agents;
 pub mod patch;

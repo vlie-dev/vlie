@@ -1235,9 +1235,17 @@ The root `vlie` library provides a format-preserving configuration
 patcher in `vlie::agent_setup::patch` (`REQ-6225`). It edits JSON
 (strict RFC 8259), JSONC (comments and trailing commas), TOML, and YAML
 1.2 documents through one interface (`Format`, `PatchResult`,
-`FilePatchResult`, `read`, `upsert`, `remove`, `unified_diff`, and
+`FilePatchResult`, `read`, `upsert`, `remove`, `read_segments`,
+`upsert_segments`, `remove_segments`, `read_yaml_named_seq`,
+`upsert_yaml_named_seq`, `remove_yaml_named_seq`, `unified_diff`, and
 `apply_file`) backed by `jsonc-parser`, `toml_edit`, `oneyaml`, and
-`similar`.
+`similar`. The `*_segments` entry points and
+`PatchOp::{UpsertSegments, RemoveSegments}` match each path segment
+verbatim so keys containing literal dots (such as Amp's
+`amp.mcpServers`) patch without splitting on `.`. The `*_yaml_named_seq`
+entry points and `PatchOp::{UpsertYamlNamedSeq, RemoveYamlNamedSeq}`
+patch a named mapping item inside a YAML sequence while preserving
+comments and unrelated elements.
 
 - `read` resolves a dotted key path (`a.b.c`) into a
   `serde_json::Value`, returning `Ok(None)` when the document is empty
@@ -1272,6 +1280,45 @@ patcher in `vlie::agent_setup::patch` (`REQ-6225`). It edits JSON
   preserves existing file permissions, syncs the temporary file in the
   same directory, and atomically renames it over the target so an
   interrupted write leaves the original file intact.
+
+### Agent configuration adapters
+
+The root `vlie` library provides a table-driven coding-agent registry in
+`vlie::agent_setup::agents` (`REQ-6225`). `AGENTS` defines 15 static
+`AgentAdapter` rows in `src/agent_setup/agents/registry.rs` (`all()`,
+`find(id)` with ASCII case-insensitive lookup, and `detect_all(&env)`)
+sharing one generic implementation in `src/agent_setup/agents.rs`:
+
+- **Environment and OS path resolution:** `Scope::{User, Project}`,
+  `TargetOs::{Linux, MacOs, Windows}`, and `HostEnv` resolve user-level
+  paths through `UserPathKind::{Home, XdgOrAppData, PlatformSpecific}`
+  and `UserMcpPath::{Fixed, FirstExistingOrDefault}` (honoring
+  `XDG_CONFIG_HOME` on Unix, `APPDATA` on Windows, and matching the
+  installed variant when an agent supports a legacy and a current user
+  location), and project-local paths relative to a workspace root. Three
+  adapters are user-scope MCP only (`mcp_target(Scope::Project)` returns
+  `None` and file operations return `AdapterError::UnsupportedScope`).
+- **Detection:** `detect(&env)` checks each adapter's configured
+  user-level config paths and executable names on `env.path_dirs`,
+  requiring execute permissions on Unix and checking
+  `.exe`/`.cmd`/`.bat` suffixes on Windows.
+- **Entry shapes and patching:** `McpServerSpec` renders through
+  `EntryShape::{Standard, TypedLocal, TypedStdio, CommandArrayLocal, GooseExtension, ContinueServer}`
+  so each agent receives its expected schema (`command`, `args`, and
+  optional `env`; typed `local`/`stdio`; combined command array with
+  `environment`; `cmd`, `args`, `enabled`, and `envs`; or named Continue
+  YAML sequence entry). `patch_mcp`, `unpatch_mcp`, `read_mcp_doc`,
+  `patch_mcp_doc`, and `unpatch_mcp_doc` delegate to
+  `vlie::agent_setup::patch` through
+  `PatchStrategy::{KeySegments, YamlNamedSequence}` (supporting
+  literal-dot keys such as `amp.mcpServers`, YAML named sequences, and
+  required metadata defaults when creating a new standalone Continue
+  project file).
+- **Skills directory resolution:**
+  `skills_dir(scope, env, project_root)` resolves each agent's user and
+  project skills directories; the 12 agents that use the shared
+  project-scope `.agents/skills` convention resolve to the same
+  directory so skills are installed once.
 
 ### Release archives
 

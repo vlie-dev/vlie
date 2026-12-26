@@ -1,0 +1,10 @@
+// Cline MCP settings
+{
+  "mcpServers": {
+    // Unrelated server preserved
+    "filesystem": {
+      "command": "npx",
+      "args": ["-y", "fs-mcp"]
+    }
+  }
+}
