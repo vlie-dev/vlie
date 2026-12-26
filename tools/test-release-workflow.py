@@ -126,6 +126,11 @@ class Versions(unittest.TestCase):
             "editors/zed/Cargo.lock": '[[package]]\nname = "vlie-zed"\nversion = "0.0.1"\n',
             "editors/zed/extension.toml": 'version = "0.0.1"\n',
             "editors/neovim/lua/vlie/version.lua": "return '0.0.1'\n",
+            "skills/vlie-cli/SKILL.md": (
+                "---\nname: vlie-cli\nvlie-skill-version: 0.0.1\n---\n\n"
+                "Body mentioning vlie-skill-version: 0.0.1 stays untouched.\n"
+            ),
+            "skills/vlie-mcp/SKILL.md": "---\nname: vlie-mcp\nvlie-skill-version: \"0.0.1\"\n---\n\nBody.\n",
         })
         full = "0.0.2-pre-alpha"
         with self.release_repo(["v0.0.1"], files) as root:
@@ -146,7 +151,21 @@ class Versions(unittest.TestCase):
                 self.assertIn(f'version = "{full}"', (root / name).read_text(), name)
             self.assertIn(f"return '{full}'",
                           (root / "editors/neovim/lua/vlie/version.lua").read_text())
+            cli_skill = (root / "skills/vlie-cli/SKILL.md").read_text()
+            self.assertIn(f"vlie-skill-version: {full}\n---", cli_skill)
+            self.assertIn("Body mentioning vlie-skill-version: 0.0.1 stays untouched.", cli_skill)
+            self.assertIn(
+                f"vlie-skill-version: {full}\n---",
+                (root / "skills/vlie-mcp/SKILL.md").read_text(),
+            )
             self.assertIn(f"## [{full}]", (root / "CHANGELOG.md").read_text())
+
+    def test_update_skill_version_rejects_missing_frontmatter_or_field(self):
+        update_skill_version = RELEASE["update_skill_version"]
+        with self.assertRaisesRegex(ValueError, "no YAML frontmatter"):
+            update_skill_version("skills/a/SKILL.md", "# No frontmatter\n", "0.0.2-pre-alpha")
+        with self.assertRaisesRegex(ValueError, "no vlie-skill-version"):
+            update_skill_version("skills/a/SKILL.md", "---\nname: a\n---\n\nBody.\n", "0.0.2-pre-alpha")
 
     def test_release_workflow_tag_check_allows_reruns_but_rejects_reuse(self):
         for tags, status in (

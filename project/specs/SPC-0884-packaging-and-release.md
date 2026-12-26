@@ -172,8 +172,9 @@ the presence of a suffix.
 The command prints the dated `## [<version>] - YYYY-MM-DD` changelog
 entry by default. `--apply` requires a clean working tree, inserts the
 entry below Unreleased, and updates the versions in workspace, editor,
-and grammar manifests, the Neovim plugin's `lua/vlie/version.lua`, and
-their release lockfiles.
+and grammar manifests, the Neovim plugin's `lua/vlie/version.lua`,
+`vlie-skill-version` in every `skills/*/SKILL.md`, and their release
+lockfiles.
 
 ### Release job hosts
 

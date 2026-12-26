@@ -175,7 +175,7 @@ fn read_entries(path: &Path) -> io::Result<Vec<fs::DirEntry>> {
     Ok(entries)
 }
 
-fn check_skills(root: &Path) -> io::Result<Report> {
+fn check_skills(root: &Path, expected_version: &str) -> io::Result<Report> {
     let mut report = Report::default();
     let mut blocks = BTreeMap::new();
     let page = root.join("README.md");
@@ -190,8 +190,13 @@ fn check_skills(root: &Path) -> io::Result<Report> {
         let skill_path = directory.join("SKILL.md");
         if skill_path.try_exists()? {
             let source = fs::read_to_string(&skill_path)?;
-            let (body, first_line) =
-                check_frontmatter(&skill_path, &skill.file_name(), &source, &mut report);
+            let (body, first_line) = check_frontmatter(
+                &skill_path,
+                &skill.file_name(),
+                &source,
+                expected_version,
+                &mut report,
+            );
             check_reference_lists(&skill_path, body, first_line, &mut report);
             collect_blocks(&skill_path, body, first_line, &mut blocks);
         }
@@ -218,6 +223,7 @@ fn check_frontmatter<'a>(
     path: &Path,
     directory: &OsStr,
     source: &'a str,
+    expected_version: &str,
     report: &mut Report,
 ) -> (&'a str, usize) {
     let mut lines = source.split_inclusive('\n');
@@ -228,7 +234,13 @@ fn check_frontmatter<'a>(
     let mut offset = opening.len();
     for (index, line) in lines.enumerate() {
         if line.trim_end() == "---" {
-            check_metadata(path, directory, &source[opening.len()..offset], report);
+            check_metadata(
+                path,
+                directory,
+                &source[opening.len()..offset],
+                expected_version,
+                report,
+            );
             let body = &source[offset + line.len()..];
             let first_line = index + 3;
             if body.lines().count() > BODY_LINE_LIMIT {
@@ -247,7 +259,13 @@ fn check_frontmatter<'a>(
     (source, 1)
 }
 
-fn check_metadata(path: &Path, directory: &OsStr, yaml: &str, report: &mut Report) {
+fn check_metadata(
+    path: &Path,
+    directory: &OsStr,
+    yaml: &str,
+    expected_version: &str,
+    report: &mut Report,
+) {
     let documents = match YamlLoader::load_from_str(yaml) {
         Ok(documents) => documents,
         Err(error) => {
@@ -296,6 +314,14 @@ fn check_metadata(path: &Path, directory: &OsStr, yaml: &str, report: &mut Repor
         || version.as_str().is_some_and(|v| v.trim().is_empty())
     {
         report.error(path, 1, "frontmatter is missing `vlie-skill-version`");
+    } else if version.as_str() != Some(expected_version) {
+        report.error(
+            path,
+            1,
+            format_args!(
+                "frontmatter `vlie-skill-version` must match workspace version `{expected_version}`"
+            ),
+        );
     }
 }
 
@@ -504,7 +530,8 @@ fn collect_blocks(
 #[test]
 fn repository_agent_skills_follow_the_contract() {
     let root = Path::new("skills");
-    let report = check_skills(root).unwrap_or_else(|error| panic!("{}: {error}", root.display()));
+    let report = check_skills(root, env!("CARGO_PKG_VERSION"))
+        .unwrap_or_else(|error| panic!("{}: {error}", root.display()));
     assert!(report.errors.is_empty(), "\n{}", report.errors.join("\n"));
 }
 
@@ -515,7 +542,13 @@ fn shipped_skill_bodies_are_at_most_120_lines() {
         let path = PathBuf::from("skills").join(name).join("SKILL.md");
         let source = fs::read_to_string(&path).unwrap();
         let mut report = Report::default();
-        let (body, _) = check_frontmatter(&path, OsStr::new(name), &source, &mut report);
+        let (body, _) = check_frontmatter(
+            &path,
+            OsStr::new(name),
+            &source,
+            env!("CARGO_PKG_VERSION"),
+            &mut report,
+        );
         assert!(report.errors.is_empty(), "{:?}", report.errors);
         assert!(
             body.lines().count() <= 120,
@@ -527,14 +560,14 @@ fn shipped_skill_bodies_are_at_most_120_lines() {
 
 #[test]
 fn valid_fixture_skills_pass() {
-    let report = check_skills(Path::new("tests/fixtures/skills/valid")).unwrap();
+    let report = check_skills(Path::new("tests/fixtures/skills/valid"), "0.0.1").unwrap();
     assert!(report.errors.is_empty(), "{:?}", report.errors);
 }
 
 #[test]
 fn invalid_fixture_skills_report_file_and_line() {
     let root = Path::new("tests/fixtures/skills/invalid");
-    let report = check_skills(root).unwrap();
+    let report = check_skills(root, "0.0.1").unwrap();
     let expected = [
         ("long-description/SKILL.md", 1, "under 60 words"),
         (
@@ -555,6 +588,11 @@ fn invalid_fixture_skills_report_file_and_line() {
             "invalid shell quoting",
         ),
         ("wrong-name/SKILL.md", 1, "must match directory"),
+        (
+            "wrong-version/SKILL.md",
+            1,
+            "must match workspace version `0.0.1`",
+        ),
         (
             "unknown-flag/references/commands.md",
             9,
@@ -581,7 +619,7 @@ fn invalid_fixture_skills_report_file_and_line() {
 #[test]
 fn accepts_the_maximum_body_and_description_sizes() {
     let source = format!(
-        "---\nname: example\ndescription: {}\nkeywords: [example]\nvlie-skill-version: 1\n---\n{}",
+        "---\nname: example\ndescription: {}\nkeywords: [example]\nvlie-skill-version: 0.0.1\n---\n{}",
         ["word"; DESCRIPTION_WORD_LIMIT - 1].join(" "),
         "Body line\n".repeat(BODY_LINE_LIMIT),
     );
@@ -590,6 +628,7 @@ fn accepts_the_maximum_body_and_description_sizes() {
         Path::new("example/SKILL.md"),
         OsStr::new("example"),
         &source,
+        "0.0.1",
         &mut report,
     );
     assert_eq!(body.lines().count(), BODY_LINE_LIMIT);
@@ -601,8 +640,9 @@ fn accepts_the_maximum_body_and_description_sizes() {
 fn missing_keywords_and_reference_inventories_are_rejected() {
     let mut report = Report::default();
     let path = Path::new("example/SKILL.md");
-    let source = "---\nname: example\ndescription: example\nvlie-skill-version: 1\n---\n## Flags\n## Type definitions\n`find(target) -> Page`\n";
-    let (body, first_line) = check_frontmatter(path, OsStr::new("example"), source, &mut report);
+    let source = "---\nname: example\ndescription: example\nvlie-skill-version: 0.0.1\n---\n## Flags\n## Type definitions\n`find(target) -> Page`\n";
+    let (body, first_line) =
+        check_frontmatter(path, OsStr::new("example"), source, "0.0.1", &mut report);
     check_reference_lists(path, body, first_line, &mut report);
     assert_eq!(report.errors.len(), 4, "{:?}", report.errors);
 }

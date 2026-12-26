@@ -109,6 +109,21 @@ def draft(previous_tag, existing):
     ]))
 
 
+def update_skill_version(path, text, version):
+    match = re.match(r"^(---\r?\n)(.*?\r?\n)(---(?:\r?\n|$))", text, re.S)
+    if not match:
+        raise ValueError(f"{path} has no YAML frontmatter")
+    frontmatter, count = re.subn(
+        r"(?m)^(vlie-skill-version:)[ \t]*[^\r\n]*$",
+        rf"\g<1> {version}",
+        match.group(2),
+        count=1,
+    )
+    if count != 1:
+        raise ValueError(f"{path} has no vlie-skill-version in frontmatter")
+    return f"{match.group(1)}{frontmatter}{match.group(3)}{text[match.end():]}"
+
+
 def prepare(apply, bump, explicit, channel):
     versions = list(tagged_versions(git("tag", "--list", "v*").splitlines()))
     latest = max(versions, key=lambda version: version.order, default=None)
@@ -178,6 +193,11 @@ def prepare(apply, bump, explicit, channel):
         updated[path] = re.sub(pattern, rf"\g<1>{version}\2", path.read_text(), count=1)
     plugin = ROOT / "editors/neovim/lua/vlie/version.lua"
     updated[plugin] = re.sub(r"(?m)^(return ')[^']+(')", rf"\g<1>{version}\2", plugin.read_text(), count=1)
+    skills = sorted((ROOT / "skills").glob("*/SKILL.md"))
+    if not skills:
+        raise ValueError("No skills/*/SKILL.md files found")
+    for path in skills:
+        updated[path] = update_skill_version(path.relative_to(ROOT), path.read_text(), version)
     updated[CHANGELOG] = f"{prefix}{marker}\n\n{entry}\n{separator}{history}".rstrip() + "\n"
     for path, text in updated.items():
         path.write_text(text)
