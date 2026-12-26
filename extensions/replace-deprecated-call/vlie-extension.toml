@@ -1,0 +1,21 @@
+[extension]
+id = "replace-deprecated-call"
+version = "0.1.0"
+api = ">=2.0, <3.0"
+script_api = ">=0.1.0, <0.2.0"
+kinds = ["transform"]
+description = "Replace calls to a deprecated method with its replacement."
+
+[transform]
+entry = "replace_deprecated_call.star"
+name = "replace-deprecated-call"
+description = "Replace resolved calls to a deprecated method in Java and Kotlin."
+applies_to = ["**"]
+
+[transform.args.target]
+type = "target"
+description = "Qualified target of the deprecated method."
+
+[transform.args.replacement]
+type = "string"
+description = "Name of the replacement method."

@@ -736,3 +736,99 @@ fn mapped_navigation_translates_and_confines_targets() {
         assert!(output.stdout.is_empty(), "{args:?}: {output:?}");
     }
 }
+
+/// The mapped transform can preview and apply within its scope; an outside
+/// report destination or workspace is refused before any source changes.
+#[cfg(unix)]
+#[test]
+fn mapped_transform_confines_diff_and_apply() {
+    let host = Home::new();
+    let project = tempfile::tempdir().unwrap();
+    let other = tempfile::tempdir().unwrap();
+    let container = tempfile::tempdir().unwrap();
+    let root = project.path().canonicalize().unwrap();
+    let outside = other.path().canonicalize().unwrap();
+    let client_root = container.path().canonicalize().unwrap();
+    let original = "class A { @Deprecated static int old() { return 1; } static int replacement() { return 2; } int use() { return old(); } }\n";
+    std::fs::create_dir(root.join(".vlie")).unwrap();
+    std::fs::create_dir(root.join("src")).unwrap();
+    std::fs::write(root.join("src/A.java"), original).unwrap();
+    std::fs::write(outside.join("A.java"), original).unwrap();
+    crate::script_cli::write_jar(
+        &root.join("annotations.jar"),
+        &[
+            ("java/lang/Object", None),
+            ("java/lang/annotation/Annotation", None),
+            (
+                "java/lang/Deprecated",
+                Some("java/lang/annotation/Annotation"),
+            ),
+        ],
+    );
+    let model = serde_json::json!({"version":3,"modules":[{"id":"main","source_roots":[{"path":"src","kind":"source","language":"java"}],"dependencies":[{"id":"test:annotations:1","group":"test","artifact":"annotations","version":"1","path":"annotations.jar","scope":"compile"}]}]});
+    std::fs::write(root.join(".vlie/project.json"), model.to_string()).unwrap();
+    std::os::unix::fs::symlink(&outside, root.join("outside")).unwrap();
+    let address = scoped_listener(&host, &root, &outside, None);
+    let mapping = format!("{}:{}", client_root.display(), root.display());
+    let run = |extra: &[&str]| {
+        let (_client, mut command) = client(&address, TOKEN);
+        command
+            .current_dir(&client_root)
+            .env("VLIE_PATH_MAP", &mapping)
+            .args([
+                "run",
+                "replace-deprecated-call",
+                "--arg",
+                "target=A#old",
+                "--arg",
+                "replacement=replacement",
+            ])
+            .args(extra)
+            .output()
+            .unwrap()
+    };
+    for destination in [
+        outside.join("preview.patch"),
+        client_root.join("outside/preview.patch"),
+    ] {
+        let refused = run(&["--diff", destination.to_str().unwrap()]);
+        assert_eq!(refused.status.code(), Some(2), "{refused:?}");
+        assert!(stderr(&refused).contains("refused"), "{refused:?}");
+        assert!(!outside.join("preview.patch").exists());
+    }
+    for destination in [&outside, &client_root.join("outside")] {
+        let refused = run(&[
+            "--apply",
+            "--allow-dirty",
+            "--root",
+            destination.to_str().unwrap(),
+        ]);
+        assert_eq!(refused.status.code(), Some(2), "{refused:?}");
+        assert!(stderr(&refused).contains("refused"), "{refused:?}");
+        assert_eq!(
+            std::fs::read_to_string(outside.join("A.java")).unwrap(),
+            original
+        );
+    }
+    let preview = run(&["--diff", "preview.patch"]);
+    assert!(preview.status.success(), "{preview:?}\n{}", host.log());
+    assert!(
+        std::fs::read_to_string(root.join("preview.patch"))
+            .unwrap()
+            .contains("return replacement();")
+    );
+    assert_eq!(
+        std::fs::read_to_string(root.join("src/A.java")).unwrap(),
+        original
+    );
+    let applied = run(&["--apply", "--allow-dirty"]);
+    assert!(applied.status.success(), "{applied:?}\n{}", host.log());
+    assert_eq!(
+        std::fs::read_to_string(root.join("src/A.java")).unwrap(),
+        original.replace("return old();", "return replacement();")
+    );
+    assert_eq!(
+        std::fs::read_to_string(outside.join("A.java")).unwrap(),
+        original
+    );
+}

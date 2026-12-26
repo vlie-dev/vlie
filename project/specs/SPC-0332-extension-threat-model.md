@@ -27,7 +27,7 @@ states:
 
 | Aspect               | Current state                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state | **Implemented** for Starlark processor plugins, read-only scripts, file-filtered transforms, and admitted WebAssembly components; library discovery and sandboxed loading exist for repository rule files (`vlie check` and `vlie lsp` do not run them)                                                                                                                                                                                            |
+| Implementation state | **Implemented** for Starlark processor plugins, read-only scripts, file-filtered transforms with explicit host-controlled application, and admitted WebAssembly components; library discovery and sandboxed loading exist for repository rule files (`vlie check` and `vlie lsp` do not run them)                                                                                                                                                  |
 | Owning crates        | `crates/vlie-starlark` (sandbox, rule evaluation), `crates/vlie-wasm` (component admission and runtime), `crates/vlie-def/src/extensions.rs` (query boundary and failure), `crates/vlie-workspace/src/extensions.rs` (discovery and configuration reads), `crates/vlie-workspace/src/rules.rs` (repository rule discovery), `crates/vlie-workspace/src/scripts.rs` (script discovery), `crates/vlie-script` (script host), `extensions/` (bundled) |
 
 ## Scope
@@ -140,6 +140,19 @@ These rules differ:
 | A repository's script doesn't run before the user trusts the workspace (`REQ-0792`)         | `collect_scripts` skips an untrusted workspace's directories unread; `vlie run` refuses a `.star` file inside one                                                                                                                                                                                                                                                                   | `tests/it/script_cli.rs`                                                                               |
 | Exploring the API reaches no workspace and names no script of an untrusted one (`REQ-0792`) | A script that only calls `api` or `skills` runs over an empty database and ends at its first read; `list_scripts` reads manifests alone and skips an untrusted workspace's directories unread                                                                                                                                                                                       | `crates/vlie-script/tests/it/api.rs`, `crates/vlie-workspace/src/scripts.rs`, `tests/it/script_cli.rs` |
 | A script a repository ships can't pose as a bundled one                                     | A project script that takes a bundled script's name is refused, unless its extension replaces the bundled one by `id`, which needs trust                                                                                                                                                                                                                                            | `crates/vlie-workspace/src/scripts.rs`                                                                 |
+
+A returned transform transaction gives the caller edits as data. The CLI
+previews the diff by default and changes source files only when its
+caller supplies `--apply` (`REQ-0644`, `REQ-0667`). The host admits
+written source, runs the semantic gate, and passes the validated
+physical transaction to the atomic writer. That writer enforces disk
+hashes, the dirty-file guard and the unsaved-buffer refusal
+(`SPC-0350`). Only the caller can request a complete diff file using
+`--diff` or waive the dirty-file guard with `--allow-dirty`. Confined
+workers check the report destination and transaction paths against the
+workspace scope. The tests in `tests/it/script_cli/transform.rs`,
+`tests/it/unsaved_buffers.rs`, `tests/it/daemon/address/mapped.rs`, and
+`crates/vlied/tests/it/script.rs` exercise these boundaries.
 
 The skill catalog read by `skills()` is built solely from embedded Vlie
 documents. Listing, reading and searching skills never consults

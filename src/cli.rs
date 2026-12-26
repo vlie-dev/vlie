@@ -298,7 +298,7 @@ pub enum Commands {
     /// Run Starlark script.
     #[command(
         long_about = "Run a Starlark script over the workspace: a packaged one by its name, or a `.star` file. \
-                            The result goes to stdout as JSON and `print` to stderr."
+                            Transforms preview a unified diff by default; other results go to stdout as JSON. `print` goes to stderr."
     )]
     Run {
         /// A packaged script's name, or the path of a `.star` file.
@@ -311,6 +311,9 @@ pub enum Commands {
 
         #[command(flatten)]
         workspace: ScriptWorkspace,
+
+        #[command(flatten)]
+        transform: TransformOptions,
     },
     /// Evaluate Starlark text.
     #[command(
@@ -636,6 +639,20 @@ pub enum NavigationOperation {
     Subtypes,
     /// Supertypes.
     Supertypes,
+}
+
+/// How `vlie run` reports or applies a returned edit set.
+#[derive(clap::Args, Default)]
+pub struct TransformOptions {
+    /// Apply the validated edits atomically.
+    #[arg(long, conflicts_with = "base")]
+    pub apply: bool,
+    /// Write the complete preview to this file instead of stdout.
+    #[arg(long, value_name = "FILE", conflicts_with = "apply")]
+    pub diff: Option<PathBuf>,
+    /// Permit edits to dirty files and workspaces without Git.
+    #[arg(long, requires = "apply")]
+    pub allow_dirty: bool,
 }
 
 /// The workspace `vlie run`, `vlie eval` and `vlie rename` read.

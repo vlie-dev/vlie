@@ -182,3 +182,62 @@ fn transform_semantic_gate_refuses_dependent_errors_and_restores_workspace() {
         "package p; public class A { public static int value() { return 1; } }"
     );
 }
+
+/// The writer checks the exact snapshot the preview and semantic gate read,
+/// even if an external process changes the disk before the write turn ends.
+#[test]
+fn transform_refuses_disk_changes_after_preview() {
+    use vlie_workspace::write::WriteOptions;
+    use vlied::script::ScriptCall;
+    use vlied::transaction::{render_unified_diff, to_write_batch_with_reader, write_batch};
+
+    let root = workspace();
+    let java = root.path().join("p/A.java");
+    let kotlin = root.path().join("p/B.kt");
+    let original = "package p;\nclass Old {}\n";
+    let changed = "package p;\nclass Old {} // external edit\n";
+    let kt = "package p\nclass B\n";
+    std::fs::write(&kotlin, kt).unwrap();
+    let loaded = open(root.path());
+    let script = Script::text(
+        "inline",
+        "ctx.edits.rename(ctx.find('p.Old').items[0], 'New')\nctx.edits.rename(ctx.find('p.B').items[0], 'NewB')\nctx.edits",
+    );
+    let cancelled = AtomicBool::new(false);
+    let result = loaded.run_with_transaction(
+        ScriptCall {
+            script: &script,
+            arguments: Arguments::Json(&Map::new()),
+            ticks: None,
+            attached: Attached::Nothing,
+            cancelled: &cancelled,
+        },
+        |db, vfs, tx, _| {
+            let diff = render_unified_diff(db, tx, Some(root.path())).unwrap();
+            assert!(diff.contains("A.java") && diff.contains("B.kt"), "{diff}");
+            assert_eq!(std::fs::read_to_string(&java).unwrap(), original);
+            std::fs::write(&java, changed).unwrap();
+            let batch = to_write_batch_with_reader(db, tx, &vfs.disk_reader()).unwrap();
+            let error = write_batch(
+                root.path(),
+                &batch,
+                &WriteOptions {
+                    allow_dirty: true,
+                    ..WriteOptions::default()
+                },
+            )
+            .unwrap_err();
+            assert!(
+                matches!(
+                    error,
+                    vlie_workspace::write::WriteError::HashMismatch { .. }
+                ),
+                "{error}"
+            );
+            Err(ScriptError::Raised(error.to_string()))
+        },
+    );
+    assert!(result.result.is_err());
+    assert_eq!(std::fs::read_to_string(&java).unwrap(), changed);
+    assert_eq!(std::fs::read_to_string(&kotlin).unwrap(), kt);
+}

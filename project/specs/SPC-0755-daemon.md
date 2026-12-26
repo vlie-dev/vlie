@@ -573,7 +573,11 @@ process-wide instrumentation run, and commands requiring a separate
 process use worker processes. Matching `run` and `eval` calls first
 explore the script on the interactive lane. A script that needs a
 semantic workspace acquires a batch permit and loads its own workspace
-before evaluation. Scripts that need automatic external build
+before evaluation. The host consumes a transform's validated physical
+transaction within that workspace's write turn, publishing the diff or
+applying the edits with the shared atomic writer as `vlie run` requests
+(`SPC-0750`, `SPC-0350`). A relative diff destination belongs to the
+caller's directory. Scripts that need automatic external build
 synchronization use the worker process path. A launch mismatch also uses
 a worker with the client's engine, environment, directory and umask
 (`REQ-0768`). Resource limits and scheduling priority are the daemon's.

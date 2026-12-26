@@ -42,22 +42,23 @@ pub struct SemanticGate<'a> {
 }
 
 impl SemanticGate<'_> {
-    /// Refuses new error-level diagnostics in the touched or dependent files.
-    /// The trial revision is removed before the gate returns, including on
-    /// cancellation or unwind.
+    /// Returns the admitted physical transaction whose trial revision passed
+    /// the semantic gate. Callers must use this transaction for disk writes
+    /// so multiple compilation views of a file become one edit. The trial
+    /// revision is removed before the gate returns.
     ///
     /// # Errors
-    /// Returns a script error listing every introduced error, or when the
-    /// transaction or analysis cannot be validated.
+    /// Refuses new error-level diagnostics in touched or dependent files, or
+    /// a transaction or analysis that cannot be validated.
     ///
     /// # Panics
     /// Propagates unexpected analysis panics after restoring the workspace.
-    pub fn validate(
+    pub fn validate_for_write(
         &self,
         db: &mut VlieDatabase,
         tx: &RefactoringTransaction,
         cancelled: &AtomicBool,
-    ) -> Result<(), ScriptError> {
+    ) -> Result<RefactoringTransaction, ScriptError> {
         let deadline = self.deadline;
         let stop = || {
             if cancelled.load(Ordering::Acquire) {
@@ -77,7 +78,7 @@ impl SemanticGate<'_> {
             return Err(error);
         }
         if tx.is_empty() {
-            return Ok(());
+            return Ok(tx.clone());
         }
         let call = Arc::new(CallCancellation::default());
         watched(
@@ -105,8 +106,8 @@ impl SemanticGate<'_> {
         db: &mut VlieDatabase,
         tx: &RefactoringTransaction,
         call: &Arc<CallCancellation>,
-    ) -> Result<(), ScriptError> {
-        let (staged, mut files, baseline) = read(db, call, |db| {
+    ) -> Result<RefactoringTransaction, ScriptError> {
+        let (tx, staged, mut files, baseline) = read(db, call, |db| {
             // Validate against the same snapshot before computing any trial text.
             let tx = self.physical_transaction(db, tx)?;
             let Changes {
@@ -123,7 +124,7 @@ impl SemanticGate<'_> {
                 files.extend(dependents.files);
             }
             let baseline = self.diagnostics(db, &files, Some(&tx))?;
-            Ok((staged, files, baseline))
+            Ok((tx, staged, files, baseline))
         })?;
         let after = with_temporary_sources(db, self.vfs, self.layout, &staged, |db, created| {
             files.extend(created.iter().copied());
@@ -148,7 +149,7 @@ impl SemanticGate<'_> {
         // Compilation views may report the same error at the same place.
         added.dedup();
         if added.is_empty() {
-            Ok(())
+            Ok(tx)
         } else {
             Err(ScriptError::Raised(format!(
                 "transform introduces error-level diagnostics:\n{}",

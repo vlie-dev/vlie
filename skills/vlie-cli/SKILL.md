@@ -138,6 +138,6 @@ vlie fmt "<changed file>"
 See [Exit codes](references/exit-codes.md) for interpreting command
 results.
 
-## Limits
+## Transforms
 
-No command fixes or refactors code: use your other tools for that.
+Transforms preview diffs. Use `--apply` on the user's request.

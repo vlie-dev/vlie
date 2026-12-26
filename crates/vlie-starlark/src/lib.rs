@@ -58,10 +58,18 @@ pub const BUNDLED: &[BundledSource] = &[BundledSource {
 
 /// The bundled scripts' sources, in a fixed order. They are apart from
 /// [`BUNDLED`] because no analysis loads them.
-pub const BUNDLED_SCRIPTS: &[BundledSource] = &[BundledSource {
-    manifest: include_str!("../../../extensions/deprecated-callers/vlie-extension.toml"),
-    entry: include_str!("../../../extensions/deprecated-callers/deprecated_callers.star"),
-}];
+pub const BUNDLED_SCRIPTS: &[BundledSource] = &[
+    BundledSource {
+        manifest: include_str!("../../../extensions/deprecated-callers/vlie-extension.toml"),
+        entry: include_str!("../../../extensions/deprecated-callers/deprecated_callers.star"),
+    },
+    BundledSource {
+        manifest: include_str!("../../../extensions/replace-deprecated-call/vlie-extension.toml"),
+        entry: include_str!(
+            "../../../extensions/replace-deprecated-call/replace_deprecated_call.star"
+        ),
+    },
+];
 
 /// Every bundled extension that loads, in [`BUNDLED`]'s order. One that
 /// fails is left out and logged; this crate's tests load each, so a broken
