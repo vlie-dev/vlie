@@ -1,0 +1,286 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! Recovery operations (`restore` and `discard`) for interrupted runs under
+//! `.vlie/transactions/<run>/`.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use rustc_hash::FxHashSet;
+use vlie_vfs::SourceEncoding;
+
+use super::FaultHook;
+use super::apply::record_parent;
+use super::fs_ops::{flush_dir, hash_file_on_disk, restore_copy};
+use super::manifest::{ManifestEntry, backup_path, read_manifest, run_dir, validate_run_id};
+use super::{RestoreOutcome, WriteError};
+
+/// Restore an interrupted run from `.vlie/transactions/<run_id>/`.
+///
+/// Restores only files whose on-disk state matches what the run wrote, spares
+/// any file edited, recreated, or deleted after the interruption and lists it
+/// in [`RestoreOutcome::skipped`]. Removes the run directory when no conflicts
+/// remain; when `skipped` is non-empty, keeps the run directory so backups
+/// remain available until the caller invokes [`discard_unlocked`].
+pub(crate) fn restore_unlocked<H: FaultHook>(
+    workspace_root: &Path,
+    run_id: &str,
+    hook: &mut H,
+) -> Result<RestoreOutcome, WriteError> {
+    validate_run_id(run_id).map_err(|source| WriteError::Io {
+        path: run_dir(workspace_root, run_id),
+        source,
+    })?;
+    let dir = run_dir(workspace_root, run_id);
+    if !dir.is_dir() {
+        return Err(WriteError::RunNotFound {
+            run_id: run_id.to_owned(),
+        });
+    }
+    let manifest = read_manifest(&dir).map_err(|source| WriteError::Io {
+        path: dir.clone(),
+        source,
+    })?;
+
+    let mut outcome = RestoreOutcome::default();
+    let mut touched_dirs = FxHashSet::default();
+    let mut handled_by_move: FxHashSet<PathBuf> = FxHashSet::default();
+
+    // 1. Undo moves first so a file that was both replaced and moved is
+    // verified against both `from` and `to`.
+    for entry in &manifest.entries {
+        let ManifestEntry::Move {
+            from,
+            to,
+            backup,
+            original_hash,
+            written_hash,
+            encoding,
+        } = entry
+        else {
+            continue;
+        };
+        let enc = SourceEncoding::javac(Some(encoding));
+        let from_exists = from.exists();
+        let to_exists = to.exists();
+
+        match (from_exists, to_exists) {
+            (false, true) => {
+                // Expected post-move state: `to` exists and `from` is absent.
+                let current = hash_file_on_disk(to, &enc).map_err(|source| WriteError::Io {
+                    path: to.clone(),
+                    source,
+                })?;
+                if current == *written_hash {
+                    let src = backup_path(&dir, backup);
+                    hook.before_rollback_restore(from)
+                        .and_then(|()| restore_copy(&src, from))
+                        .and_then(|()| fs::remove_file(to))
+                        .map_err(|source| WriteError::RestoreIncomplete {
+                            path: to.clone(),
+                            run_id: run_id.to_owned(),
+                            source,
+                        })?;
+                    outcome.restored.push(from.clone());
+                    record_parent(&mut touched_dirs, from);
+                    record_parent(&mut touched_dirs, to);
+                } else {
+                    outcome.skipped.push(to.clone());
+                }
+                handled_by_move.insert(from.clone());
+            }
+            (true, true) => {
+                // Conflict: `from` was recreated or modified after the move.
+                // Never overwrite `from`; report both paths as skipped.
+                outcome.skipped.push(from.clone());
+                outcome.skipped.push(to.clone());
+                handled_by_move.insert(from.clone());
+            }
+            (false, false) => {
+                // Conflict: both `from` and `to` are missing.
+                outcome.skipped.push(from.clone());
+                handled_by_move.insert(from.clone());
+            }
+            (true, false) => {
+                // Stopped before the move executed. If `from` also has a
+                // Replace entry, step 2 handles it; otherwise verify `from`
+                // still matches `original_hash`.
+                let has_replace = manifest
+                    .entries
+                    .iter()
+                    .any(|e| matches!(e, ManifestEntry::Replace { path, .. } if path == from));
+                if !has_replace {
+                    let current =
+                        hash_file_on_disk(from, &enc).map_err(|source| WriteError::Io {
+                            path: from.clone(),
+                            source,
+                        })?;
+                    if current != *original_hash {
+                        outcome.skipped.push(from.clone());
+                    }
+                    handled_by_move.insert(from.clone());
+                }
+            }
+        }
+    }
+
+    // 2. Undo replacements whose on-disk hash still equals `written_hash`.
+    for entry in &manifest.entries {
+        let ManifestEntry::Replace {
+            path,
+            backup,
+            original_hash,
+            written_hash,
+            temp_path,
+            encoding,
+        } = entry
+        else {
+            continue;
+        };
+        if temp_path.exists() {
+            hook.before_rollback_temp_remove(temp_path)
+                .and_then(|()| fs::remove_file(temp_path))
+                .map_err(|source| WriteError::RestoreIncomplete {
+                    path: temp_path.clone(),
+                    run_id: run_id.to_owned(),
+                    source,
+                })?;
+            record_parent(&mut touched_dirs, temp_path);
+        }
+        if handled_by_move.contains(path) {
+            continue;
+        }
+        if !path.exists() {
+            // Missing replacement path is a conflict, never silently ignored.
+            outcome.skipped.push(path.clone());
+            continue;
+        }
+        let enc = SourceEncoding::javac(Some(encoding));
+        let current = hash_file_on_disk(path, &enc).map_err(|source| WriteError::Io {
+            path: path.clone(),
+            source,
+        })?;
+        if current == *written_hash {
+            let src = backup_path(&dir, backup);
+            hook.before_rollback_restore(path)
+                .and_then(|()| restore_copy(&src, path))
+                .map_err(|source| WriteError::RestoreIncomplete {
+                    path: path.clone(),
+                    run_id: run_id.to_owned(),
+                    source,
+                })?;
+            outcome.restored.push(path.clone());
+            record_parent(&mut touched_dirs, path);
+        } else if current != *original_hash {
+            outcome.skipped.push(path.clone());
+        }
+    }
+
+    // 3. Remove created files whose on-disk hash still equals `written_hash`.
+    for entry in &manifest.entries {
+        let ManifestEntry::Create {
+            path,
+            written_hash,
+            encoding,
+        } = entry
+        else {
+            continue;
+        };
+        if !path.exists() {
+            continue;
+        }
+        let enc = SourceEncoding::javac(Some(encoding));
+        let current = hash_file_on_disk(path, &enc).map_err(|source| WriteError::Io {
+            path: path.clone(),
+            source,
+        })?;
+        if current == *written_hash {
+            hook.before_rollback_restore(path)
+                .and_then(|()| fs::remove_file(path))
+                .map_err(|source| WriteError::RestoreIncomplete {
+                    path: path.clone(),
+                    run_id: run_id.to_owned(),
+                    source,
+                })?;
+            outcome.restored.push(path.clone());
+            record_parent(&mut touched_dirs, path);
+        } else {
+            outcome.skipped.push(path.clone());
+        }
+    }
+
+    // 4. Restore deleted files if the path is still absent.
+    for entry in &manifest.entries {
+        let ManifestEntry::Delete {
+            path,
+            backup,
+            original_hash,
+            encoding,
+        } = entry
+        else {
+            continue;
+        };
+        if !path.exists() {
+            let src = backup_path(&dir, backup);
+            hook.before_rollback_restore(path)
+                .and_then(|()| restore_copy(&src, path))
+                .map_err(|source| WriteError::RestoreIncomplete {
+                    path: path.clone(),
+                    run_id: run_id.to_owned(),
+                    source,
+                })?;
+            outcome.restored.push(path.clone());
+            record_parent(&mut touched_dirs, path);
+        } else {
+            let enc = SourceEncoding::javac(Some(encoding));
+            let current = hash_file_on_disk(path, &enc).map_err(|source| WriteError::Io {
+                path: path.clone(),
+                source,
+            })?;
+            if current != *original_hash {
+                outcome.skipped.push(path.clone());
+            }
+        }
+    }
+
+    for touched in &touched_dirs {
+        if touched.exists() {
+            hook.before_rollback_flush(touched)
+                .and_then(|()| flush_dir(touched))
+                .map_err(|source| WriteError::RestoreIncomplete {
+                    path: touched.clone(),
+                    run_id: run_id.to_owned(),
+                    source,
+                })?;
+            hook.on_dir_flush(touched);
+        }
+    }
+
+    // Remove the run directory only when every entry resolved cleanly without
+    // conflicts; otherwise keep the backups until the caller calls `discard`.
+    if outcome.skipped.is_empty() {
+        fs::remove_dir_all(&dir).map_err(|source| WriteError::Io { path: dir, source })?;
+    }
+
+    Ok(outcome)
+}
+
+/// Delete `.vlie/transactions/<run_id>/`.
+pub(crate) fn discard_unlocked(workspace_root: &Path, run_id: &str) -> Result<(), WriteError> {
+    validate_run_id(run_id).map_err(|source| WriteError::Io {
+        path: run_dir(workspace_root, run_id),
+        source,
+    })?;
+    let dir = run_dir(workspace_root, run_id);
+    if !dir.is_dir() {
+        return Err(WriteError::RunNotFound {
+            run_id: run_id.to_owned(),
+        });
+    }
+    vlie_common::filesystem::check_workspace(&dir).map_err(|source| WriteError::Io {
+        path: dir.clone(),
+        source,
+    })?;
+    fs::remove_dir_all(&dir).map_err(|source| WriteError::Io { path: dir, source })
+}

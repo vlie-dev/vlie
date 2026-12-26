@@ -5171,6 +5171,7 @@ dependencies = [
  "rustc-hash 2.1.4",
  "salsa",
  "semver",
+ "serde",
  "serde_json",
  "sha2",
  "smol_str",
@@ -5191,6 +5192,7 @@ dependencies = [
  "vlie-wasm",
  "walkdir",
  "wat",
+ "windows-sys 0.61.2",
  "zip",
 ]
 

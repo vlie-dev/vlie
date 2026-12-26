@@ -42,6 +42,7 @@ pub mod navigation;
 pub mod output;
 mod scope;
 pub mod script;
+pub mod transaction;
 mod workspace_session;
 pub use scope::{CheckScope, STDIN_NAME, Surroundings, TextInput, read_source};
 pub use workspace_session::{

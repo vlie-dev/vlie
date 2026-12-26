@@ -45,10 +45,10 @@ states:
 
 ## Status
 
-| Aspect         | Current state                                                                                                                                                                                                                                                                                                                        |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Implementation | **Implemented** — `RefactoringTransaction`, syntax-only validation, the origin check `admit` (`AdmitError`, `RefusedOrigin`), and `vlie_lsp::edits::to_workspace_edit` serve rename, quick fixes, import edits, file moves, and completion imports. The script host merges and validates its edit sets in the same transaction type. |
-| Owning crates  | `crates/vlie-service/src/transaction.rs` (transaction data model, builder, validation, `admit`, `apply`), `crates/vlie-service/src/transaction/splice.rs` (`Splice`, `splice`, `create`), `crates/vlie-lsp/src/edits.rs` (`EditContext`, `to_workspace_edit`), `crates/vlie-script/src/edits/merge.rs` (script edit-set union)       |
+| Aspect         | Current state                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation | **Implemented** — `RefactoringTransaction`, syntax-only validation, `admit` (`AdmitError`, `RefusedOrigin`), `vlie_lsp::edits::to_workspace_edit`, the shared atomic disk writer (`vlie_workspace::write`), and host-layer conversion and unified-diff preview (`vlied::transaction`). The script host merges and validates its edit sets in the same transaction type.                                                                                                                                       |
+| Owning crates  | `crates/vlie-service/src/transaction.rs` (transaction data model, builder, validation, `admit`, `apply`), `crates/vlie-service/src/transaction/splice.rs` (`Splice`, `splice`, `create`), `crates/vlie-lsp/src/edits.rs` (`EditContext`, `to_workspace_edit`), `crates/vlie-script/src/edits/merge.rs` (script edit-set union), `crates/vlie-workspace/src/write.rs` (atomic disk writer, git dirty query, `restore`, `discard`), `crates/vlied/src/transaction.rs` (`to_write_batch`, `render_unified_diff`) |
 
 ## Scope
 
@@ -56,10 +56,13 @@ This specification defines `RefactoringTransaction`: the single,
 protocol-agnostic atomic edit unit returned by every code-modifying
 service operation (rename, quick fixes, source actions, file moves, and
 completion auto-imports) and script edit set, its syntax-only validation
-contract, the `admit` check a writer on disk passes, and its conversion
-to LSP `WorkspaceEdit`. Semantic conflict checks belong to each
-refactoring producer (such as rename in `SPC-0360`). Transform
-file-selection preconditions belong to the script host (`SPC-0330`).
+contract, the `admit` check a writer on disk passes, its conversion to
+LSP `WorkspaceEdit`, the shared atomic disk writer
+(`vlie_workspace::write`) with backup/restore recovery, and the
+host-layer conversion and unified-diff preview (`vlied::transaction`).
+Semantic conflict checks belong to each refactoring producer (such as
+rename in `SPC-0360`). Transform file-selection preconditions belong to
+the script host (`SPC-0330`).
 
 ## Boundary
 
@@ -357,14 +360,141 @@ A placeholder of an option the server answered with its default becomes
 a `SnippetTextEdit` for a client that takes one (`SPC-0370`); every
 other edit is a plain `TextEdit`.
 
+### Atomic disk writer (`crates/vlie-workspace/src/write.rs`)
+
+`vlie_workspace::write` provides the shared atomic disk writer API.
+Because `vlie-workspace` does not depend on `vlie-service`, the writer
+accepts owned filesystem operations in a `WriteBatch`:
+
+- `replacements: Vec<FileReplacement>` —
+  `(path, expected_hash, new_text, encoding)` for existing files;
+- `creates: Vec<FileCreate>` — `(path, text, encoding)` for new files;
+- `deletes: Vec<FileDelete>` — `(path, expected_hash, encoding)` for
+  existing files to remove;
+- `moves: Vec<FileMove>` — `(from, to, expected_hash, encoding)` for
+  existing files to move to unoccupied destinations.
+
+`write_batch`, `restore`, and `discard` serialize against each other
+within a workspace using an exclusive OS lock at
+`.vlie/transactions/.lock`.
+
+#### Pre-flight refusals
+
+Before modifying any file, `write_batch(workspace_root, batch, options)`
+refuses the entire batch (changing nothing on disk) when:
+
+- an unfinished transaction run exists under `.vlie/transactions/`
+  (`WriteError::UnfinishedRun`, naming `restore` and `discard`);
+- any touched path is a symbolic link (`WriteError::Symlink`, naming the
+  link's target);
+- operations in the batch conflict with each other (duplicate targets,
+  moving or replacing a deleted file, or colliding destinations:
+  `WriteError::InvalidBatch`);
+- any create target, move destination, or sibling `.vlie-tmp` path
+  already exists on disk (`WriteError::TargetExists`, `REQ-0677`);
+- any existing touched file (replacement, move source, or delete target)
+  does not hash to its `expected_hash` when decoded with its
+  `SourceEncoding` (`WriteError::HashMismatch`, `REQ-0649`), or cannot
+  losslessly round-trip through its `SourceEncoding`;
+- `options.allow_dirty` is false and any touched file has uncommitted
+  changes (`REQ-0656`).
+
+Dirty status is queried through `vlie_workspace::write::git_dirty_files`
+(and `git_dirty_files_with_trust_dir`), which checks
+`vlie_project::discover_git_dirs` and
+`vlie_project::is_workspace_trusted`:
+
+- outside a Git repository, returns
+  `GitDirtyStatus::NotVersionControlled` and every file counts as
+  uncommitted (`WriteError::NotVersionControlled`);
+- in an untrusted Git repository, `git` is not invoked and the writer
+  refuses (`WriteError::UntrustedWorkspace`);
+- in a trusted Git repository, runs `git status --porcelain=v1 -z -uall`
+  with `GIT_OPTIONAL_LOCKS=0` and refuses if any touched path is dirty
+  (`WriteError::DirtyFiles`).
+
+#### Four-step write protocol
+
+1. **Durable backup and manifest**: creates `.vlie/transactions/` (with
+   a synced `.gitignore` containing `*`; the VFS also excludes `.vlie/`)
+   and `.vlie/transactions/<run>/`, copies every file to be replaced,
+   deleted, or moved into `<run>/files/` with `sync_all`, atomically
+   writes `<run>/manifest.json` recording each path, encoding, original
+   hash, and intended written hash, and flushes `<run>/files/`,
+   `<run>/`, `.vlie/transactions/`, and `.vlie/` before any source file
+   is mutated.
+2. **Exclusive sibling temporaries**: opens each replacement's sibling
+   `.<name>.vlie-tmp` with `create_new(true)`, tracks ownership
+   immediately upon creation, writes the encoded bytes preserving the
+   file's original encoding/BOM and permissions, and calls `sync_all`.
+3. **Commit**: renames each temporary into place, creates new files with
+   `create_new(true)` (`REQ-0677`) while tracking ownership immediately
+   upon opening, creates parent directories needed by creates and moves,
+   moves files, and deletes files last. On Unix, flushes every touched
+   directory including newly created directories and their pre-existing
+   parent directories. On Windows, renames use `MoveFileExW` with
+   `MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH` and retry
+   `ERROR_SHARING_VIOLATION` for up to two seconds.
+4. **Cleanup**: removes `.vlie/transactions/<run>/` on success. If
+   removing `<run>/` fails after edits are already committed, returns
+   `WriteError::CleanupFailed` naming `discard <run>` without rolling
+   back the committed edits.
+
+#### Rollback and recovery
+
+- **Rollback** (`REQ-0648`): on any failure during steps 2–3, the writer
+  restores deleted files from their copies, moves moved files back,
+  removes created files (including partially written ones), restores
+  replaced files from their copies, removes sibling temporaries and
+  newly created empty directories, flushes touched directories, and
+  deletes `<run>/`.
+- **Incomplete restore**: if any rollback or recovery restore, temp
+  cleanup, empty-directory cleanup, or directory flush fails, the writer
+  stops immediately, preserves `.vlie/transactions/<run>/`, and returns
+  `WriteError::RestoreIncomplete` formatted as
+  `restore incomplete: <path> still holds the new text; run vlie fix --restore <run>`.
+- **Recovery API**: `restore(workspace_root, run_id)` restores only
+  files whose on-disk state matches what the run wrote, sparing and
+  listing in `RestoreOutcome::skipped` any post-stop edit, missing
+  replacement file, partial/edited create, or move whose original source
+  was recreated. It removes `<run>/` when `skipped` is empty and
+  preserves `<run>/` until `discard(workspace_root, run_id)` when
+  conflicts remain. `list_unfinished_runs(workspace_root)` lists pending
+  run directories.
+
+### Host-layer conversion and unified-diff preview (`crates/vlied/src/transaction.rs`)
+
+`vlied::transaction::to_write_batch(db, tx)` and
+`vlied::transaction::to_write_batch_with_reader(db, tx, reader)` convert
+a validated `RefactoringTransaction` into a `WriteBatch` for Java and
+Kotlin edits, verifying each edited file's `ContentHash` against `db`
+(`ConvertError::MissingFile`, `ConvertError::StaleContent`), stamping
+expected hashes on every replacement, move, and delete, and propagating
+per-file `SourceEncoding` from `DiskReader`.
+
+`vlied::transaction::render_unified_diff(db, tx, base_dir)` renders a
+unified-diff preview without writing to disk (`REQ-8755`), reusing
+`crate::fmt::write_unified_diff` and `similar` for text hunks alongside
+rename, `/dev/null` create, and `/dev/null` delete headers (including
+for empty created or deleted files).
+
 ## Failure paths
 
-| Condition                                                             | Returned error / behavior                                                                       |
-| --------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| Target file absent from database                                      | `TransactionError::MissingFile(file)`                                                           |
-| Two edits of one file overlap (or two distinct inserts at one offset) | `TransactionError::Overlap { file, first, second }` (`REQ-1436`)                                |
-| File content hash changed or range out of bounds                      | `TransactionError::StaleContent(file)`; caller retries on fresh revision (`REQ-1437`)           |
-| Patched file has more parse errors than original                      | `TransactionError::BreaksSyntax(file)` (`REQ-1438`)                                             |
-| Transaction touches a generated, library or decompiled file           | `AdmitError::NotWritten { path, origin }` (`REQ-0651`)                                          |
-| Missing or unsuitable answer to a refactoring option                  | `TransactionError::InvalidOption { key, reason }` (`REQ-1440`)                                  |
-| Client lacks `"create"` or `"delete"` resource op                     | `to_workspace_edit` returns `REQUEST_FAILED` and sends no partial edit (`REQ-6047`, `REQ-6048`) |
+| Condition                                                             | Returned error / behavior                                                                                                  |
+| --------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| Target file absent from database                                      | `TransactionError::MissingFile(file)` / `ConvertError::MissingFile(file)`                                                  |
+| Two edits of one file overlap (or two distinct inserts at one offset) | `TransactionError::Overlap { file, first, second }` (`REQ-1436`)                                                           |
+| File content hash changed or range out of bounds                      | `TransactionError::StaleContent(file)` / `ConvertError::StaleContent(file)`; caller retries on fresh revision (`REQ-1437`) |
+| Patched file has more parse errors than original                      | `TransactionError::BreaksSyntax(file)` (`REQ-1438`)                                                                        |
+| Transaction touches a generated, library or decompiled file           | `AdmitError::NotWritten { path, origin }` (`REQ-0651`)                                                                     |
+| Missing or unsuitable answer to a refactoring option                  | `TransactionError::InvalidOption { key, reason }` (`REQ-1440`)                                                             |
+| Client lacks `"create"` or `"delete"` resource op                     | `to_workspace_edit` returns `REQUEST_FAILED` and sends no partial edit (`REQ-6047`, `REQ-6048`)                            |
+| Existing touched file does not match `expected_hash`                  | `WriteError::HashMismatch { path, expected, actual }`; nothing written (`REQ-0649`)                                        |
+| Touched file is dirty, workspace has no VCS, or workspace untrusted   | `WriteError::DirtyFiles` / `NotVersionControlled` / `UntrustedWorkspace`; nothing written (`REQ-0656`)                     |
+| Touched path is a symbolic link                                       | `WriteError::Symlink { path, target }`; names target, nothing written                                                      |
+| Create target, move destination, or sibling temp already exists       | `WriteError::TargetExists { path }`; nothing written (`REQ-0677`)                                                          |
+| Incompatible or duplicate operations in one batch                     | `WriteError::InvalidBatch { path, reason }`; nothing written                                                               |
+| Unfinished run exists under `.vlie/transactions/`                     | `WriteError::UnfinishedRun { runs }`; names `restore` and `discard`, nothing written                                       |
+| Failure after first write/rename                                      | All prior changes rolled back from `.vlie/transactions/<run>/` (`REQ-0648`)                                                |
+| Rollback or `restore` cannot restore, clean up, or flush              | `WriteError::RestoreIncomplete { path, run_id, source }`; copies preserved under `.vlie/transactions/<run>/`               |
+| Post-commit removal of `.vlie/transactions/<run>/` fails              | `WriteError::CleanupFailed { path, run_id, source }`; edits stay committed, names `discard <run>`                          |

@@ -390,12 +390,17 @@ where
 }
 
 /// The reruns request `R` takes. A request the server may cancel answers
-/// `ServerCancelled` rather than rerun; the client asks again. Any other
+/// `ServerCancelled` rather than rerun; the client asks again. A user-invoked
+/// command (`workspace/executeCommand`) cannot be silently retried by the
+/// client, so it reruns across non-reload internal changes (such as
+/// background usage collection) as well as document edits. Any other request
 /// reruns after document edits alone, and one an internal change cancelled
 /// answers `ContentModified`.
 fn reruns_of<R: Request>(state: &ServerState) -> Reruns {
     if cancellation_error(R::METHOD.as_str(), state.client.filter()).code == SERVER_CANCELLED {
         Reruns::NEVER
+    } else if R::METHOD == gen_lsp_types::ExecuteCommandRequest::METHOD {
+        Reruns::ALWAYS
     } else {
         Reruns::AFTER_EDITS
     }
@@ -656,7 +661,10 @@ pub(crate) mod tests {
     /// again. A request the client can't cancel goes on across edits.
     #[test]
     fn a_diagnostic_pull_never_reruns() {
-        use gen_lsp_types::{DocumentDiagnosticRequest, HoverRequest, WorkspaceDiagnosticRequest};
+        use gen_lsp_types::{
+            DocumentDiagnosticRequest, ExecuteCommandRequest, HoverRequest,
+            WorkspaceDiagnosticRequest,
+        };
         let state = ServerState::for_test();
         assert_eq!(
             reruns_of::<WorkspaceDiagnosticRequest>(&state),
@@ -666,6 +674,7 @@ pub(crate) mod tests {
             reruns_of::<DocumentDiagnosticRequest>(&state),
             Reruns::NEVER
         );
+        assert_eq!(reruns_of::<ExecuteCommandRequest>(&state), Reruns::ALWAYS);
         assert_eq!(reruns_of::<HoverRequest>(&state), Reruns::AFTER_EDITS);
     }
 

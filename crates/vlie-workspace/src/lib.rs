@@ -36,6 +36,7 @@ mod placement;
 mod ref_overlay;
 mod rules;
 mod scripts;
+pub mod write;
 
 pub use attach::{
     AttachReport, PreparedAttach, RefreshSiblingBaseArgs, SiblingBase, apply_prepared_attach,

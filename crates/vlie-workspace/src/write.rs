@@ -1,0 +1,524 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! Shared atomic disk writer for refactoring edits (`SPC-0350`).
+//!
+//! Takes owned triples of path, expected hash, and new text, plus files to
+//! create, delete, and move (each carrying its [`SourceEncoding`]). Enforces
+//! pre-flight refusals (hash mismatch on every existing touched file,
+//! uncommitted changes, symlinks, occupied create/move targets, unfinished
+//! runs), serializes concurrent writers/recovery under a workspace lock,
+//! durably backs up touched files under `.vlie/transactions/<run>/`, writes
+//! exclusive sibling temporaries, renames atomically, rolls back on any
+//! failure, and provides [`restore`] and [`discard`] recovery entry points.
+
+mod apply;
+mod fs_ops;
+mod git;
+mod manifest;
+mod preflight;
+mod recovery;
+#[cfg(test)]
+mod tests;
+
+use std::fmt;
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+
+use vlie_common::ContentHash;
+use vlie_vfs::SourceEncoding;
+
+pub use git::{GitDirtyStatus, git_dirty_files, git_dirty_files_with_trust_dir};
+pub use manifest::TRANSACTIONS_DIR;
+
+use apply::{ApplyState, execute_write, rollback, stage_backups_and_manifest};
+use manifest::{acquire_lock, generate_run_id, init_run_dir, list_runs, run_dir};
+use preflight::{check_unfinished_runs, preflight_checks};
+use recovery::{discard_unlocked, restore_unlocked};
+
+/// A replacement of an existing file's text, guarded by its expected hash.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FileReplacement {
+    /// Path to the existing file on disk.
+    pub path: PathBuf,
+    /// Hash of the text the edits were computed on (`REQ-0649`).
+    pub expected_hash: ContentHash,
+    /// Full replacement text to write.
+    pub new_text: String,
+    /// Source encoding of the file (defaults to UTF-8).
+    pub encoding: SourceEncoding,
+}
+
+impl FileReplacement {
+    /// Construct a UTF-8 file replacement.
+    pub fn new(
+        path: impl Into<PathBuf>,
+        expected_hash: ContentHash,
+        new_text: impl Into<String>,
+    ) -> Self {
+        Self {
+            path: path.into(),
+            expected_hash,
+            new_text: new_text.into(),
+            encoding: SourceEncoding::utf8(),
+        }
+    }
+}
+
+/// A brand-new file to create on disk (`REQ-0677`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FileCreate {
+    /// Target path for the new file (must not already exist).
+    pub path: PathBuf,
+    /// Initial text to write.
+    pub text: String,
+    /// Source encoding to write the file with (defaults to UTF-8).
+    pub encoding: SourceEncoding,
+}
+
+impl FileCreate {
+    /// Construct a UTF-8 file creation.
+    pub fn new(path: impl Into<PathBuf>, text: impl Into<String>) -> Self {
+        Self {
+            path: path.into(),
+            text: text.into(),
+            encoding: SourceEncoding::utf8(),
+        }
+    }
+}
+
+/// A file move from `from` to `to`, guarded by the source's expected hash.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FileMove {
+    /// Existing source path on disk.
+    pub from: PathBuf,
+    /// Destination path on disk (must not already exist).
+    pub to: PathBuf,
+    /// Hash of `from`'s text when the move was computed (`REQ-0649`).
+    pub expected_hash: ContentHash,
+    /// Source encoding of the moved file (defaults to UTF-8).
+    pub encoding: SourceEncoding,
+}
+
+impl FileMove {
+    /// Construct a UTF-8 file move.
+    pub fn new(
+        from: impl Into<PathBuf>,
+        to: impl Into<PathBuf>,
+        expected_hash: ContentHash,
+    ) -> Self {
+        Self {
+            from: from.into(),
+            to: to.into(),
+            expected_hash,
+            encoding: SourceEncoding::utf8(),
+        }
+    }
+}
+
+/// A file deletion, guarded by the file's expected hash.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FileDelete {
+    /// Existing path on disk to delete.
+    pub path: PathBuf,
+    /// Hash of the file's text when the deletion was computed (`REQ-0649`).
+    pub expected_hash: ContentHash,
+    /// Source encoding of the deleted file (defaults to UTF-8).
+    pub encoding: SourceEncoding,
+}
+
+impl FileDelete {
+    /// Construct a UTF-8 file deletion.
+    pub fn new(path: impl Into<PathBuf>, expected_hash: ContentHash) -> Self {
+        Self {
+            path: path.into(),
+            expected_hash,
+            encoding: SourceEncoding::utf8(),
+        }
+    }
+}
+
+/// A batch of filesystem edits to apply all or nothing (`REQ-0648`).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct WriteBatch {
+    /// Existing files to replace, each guarded by its expected content hash.
+    pub replacements: Vec<FileReplacement>,
+    /// New files to create (refused if any target already exists).
+    pub creates: Vec<FileCreate>,
+    /// Existing files to delete, each guarded by its expected content hash.
+    pub deletes: Vec<FileDelete>,
+    /// Existing files to move to new unoccupied paths, each guarded by its
+    /// expected content hash.
+    pub moves: Vec<FileMove>,
+}
+
+impl WriteBatch {
+    /// Whether the batch makes no filesystem changes.
+    pub fn is_empty(&self) -> bool {
+        self.replacements.is_empty()
+            && self.creates.is_empty()
+            && self.deletes.is_empty()
+            && self.moves.is_empty()
+    }
+}
+
+/// Options controlling how [`write_batch`] guards its writes.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct WriteOptions {
+    /// Allow writing to files with uncommitted changes or in a workspace
+    /// without version control (`REQ-0656`).
+    pub allow_dirty: bool,
+    /// Explicit per-user config directory for workspace trust lookup; `None`
+    /// uses `vlie_common::user_config_dir()`.
+    pub trust_config_dir: Option<PathBuf>,
+}
+
+/// Summary of a completed atomic write.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct WriteOutcome {
+    /// Number of existing files replaced.
+    pub replaced: usize,
+    /// Number of new files created.
+    pub created: usize,
+    /// Number of files moved.
+    pub moved: usize,
+    /// Number of files deleted.
+    pub deleted: usize,
+}
+
+/// Summary of [`restore`].
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct RestoreOutcome {
+    /// Paths restored to their pre-run state.
+    pub restored: Vec<PathBuf>,
+    /// Paths skipped due to post-stop edits, recreated move sources, or
+    /// missing files. When non-empty, the run directory is preserved until the
+    /// caller runs [`discard`].
+    pub skipped: Vec<PathBuf>,
+}
+
+/// Why an atomic write, restore, or discard was refused or failed.
+#[derive(Debug, thiserror::Error)]
+pub enum WriteError {
+    /// An unfinished transaction run exists under `.vlie/transactions/`.
+    #[error(
+        "unfinished transaction run(s) under {TRANSACTIONS_DIR}/ ({}); \
+         run restore or discard before writing",
+        format_runs(.runs)
+    )]
+    UnfinishedRun {
+        /// Run directory names found under `.vlie/transactions/`.
+        runs: Vec<String>,
+    },
+    /// A touched path is a symbolic link.
+    #[error("{} is a symbolic link pointing to {}", .path.display(), .target.display())]
+    Symlink {
+        /// The symbolic link path.
+        path: PathBuf,
+        /// The link's target.
+        target: PathBuf,
+    },
+    /// A file's on-disk content does not hash to the text the edits were
+    /// computed on (`REQ-0649`).
+    #[error(
+        "{} changed on disk since the edits were computed (expected {expected}, found {actual})",
+        .path.display()
+    )]
+    HashMismatch {
+        /// The changed file path.
+        path: PathBuf,
+        /// Hash expected by the caller.
+        expected: ContentHash,
+        /// Hash currently on disk.
+        actual: ContentHash,
+    },
+    /// One or more touched files have uncommitted changes (`REQ-0656`).
+    #[error(
+        "refusing to write dirty file(s) ({}); commit or pass allow_dirty",
+        format_paths(.paths)
+    )]
+    DirtyFiles {
+        /// Dirty paths that blocked the write.
+        paths: Vec<PathBuf>,
+    },
+    /// The workspace is not under version control, so every file counts as
+    /// uncommitted (`REQ-0656`).
+    #[error(
+        "workspace {} is not under version control, so every file counts as uncommitted; \
+         pass allow_dirty to write anyway",
+        .workspace_root.display()
+    )]
+    NotVersionControlled {
+        /// The workspace root checked.
+        workspace_root: PathBuf,
+    },
+    /// The workspace is not trusted, so `git status` was not run.
+    #[error(
+        "workspace {} is not trusted, so git status was not run; \
+         trust the workspace or pass allow_dirty",
+        .workspace_root.display()
+    )]
+    UntrustedWorkspace {
+        /// The untrusted workspace root.
+        workspace_root: PathBuf,
+    },
+    /// A create target, move destination, or sibling temporary already exists
+    /// on disk (`REQ-0677`).
+    #[error("cannot write {}: target already exists", .path.display())]
+    TargetExists {
+        /// The colliding target path.
+        path: PathBuf,
+    },
+    /// Two operations in the batch conflict with each other.
+    #[error("invalid write batch for {}: {reason}", .path.display())]
+    InvalidBatch {
+        /// The conflicting path.
+        path: PathBuf,
+        /// Why the batch is inconsistent.
+        reason: &'static str,
+    },
+    /// A requested run ID does not exist under `.vlie/transactions/`.
+    #[error("transaction run {run_id} not found under {TRANSACTIONS_DIR}/")]
+    RunNotFound {
+        /// The missing run ID.
+        run_id: String,
+    },
+    /// Rollback or restore failed partway through and left copies intact.
+    #[error(
+        "restore incomplete: {} still holds the new text; run vlie fix --restore {run_id}",
+        .path.display()
+    )]
+    RestoreIncomplete {
+        /// Path that could not be restored or cleaned up.
+        path: PathBuf,
+        /// Run ID whose backup copies were kept under `.vlie/transactions/`.
+        run_id: String,
+        /// Underlying I/O error.
+        #[source]
+        source: io::Error,
+    },
+    /// All edits were committed to disk, but removing `.vlie/transactions/<run>/`
+    /// failed; the run directory remains until discarded.
+    #[error(
+        "edits committed, but failed to remove {}; run vlie fix --discard {run_id}: {source}",
+        .path.display()
+    )]
+    CleanupFailed {
+        /// Run directory that could not be removed.
+        path: PathBuf,
+        /// Run ID to pass to `discard`.
+        run_id: String,
+        /// Underlying I/O error.
+        #[source]
+        source: io::Error,
+    },
+    /// An I/O error during pre-flight checks, writing, or recovery.
+    #[error("I/O error for {}: {source}", .path.display())]
+    Io {
+        /// Path associated with the failure.
+        path: PathBuf,
+        /// Underlying I/O error.
+        #[source]
+        source: io::Error,
+    },
+}
+
+fn format_runs(runs: &[String]) -> String {
+    runs.join(", ")
+}
+
+fn format_paths(paths: &[PathBuf]) -> String {
+    let mut out = String::new();
+    for (i, path) in paths.iter().enumerate() {
+        if i > 0 {
+            out.push_str(", ");
+        }
+        let _ = fmt::Write::write_fmt(&mut out, format_args!("{}", path.display()));
+    }
+    out
+}
+
+/// Fault-injection and durability-observation hook used by unit tests.
+pub(crate) trait FaultHook {
+    fn on_backup_synced(&mut self, _path: &Path) {}
+    fn on_dir_flush(&mut self, _dir: &Path) {}
+    fn on_mutation_start(&mut self, _path: &Path) {}
+    fn after_open_temp(&mut self, _index: usize, _temp_path: &Path) -> io::Result<()> {
+        Ok(())
+    }
+    fn before_rename(&mut self, _index: usize, _target: &Path) -> io::Result<()> {
+        Ok(())
+    }
+    fn before_create(&mut self, _index: usize, _target: &Path) -> io::Result<()> {
+        Ok(())
+    }
+    fn after_open_create(&mut self, _index: usize, _target: &Path) -> io::Result<()> {
+        Ok(())
+    }
+    fn before_move(&mut self, _index: usize, _from: &Path, _to: &Path) -> io::Result<()> {
+        Ok(())
+    }
+    fn before_delete(&mut self, _index: usize, _target: &Path) -> io::Result<()> {
+        Ok(())
+    }
+    fn before_rollback_restore(&mut self, _target: &Path) -> io::Result<()> {
+        Ok(())
+    }
+    fn before_rollback_temp_remove(&mut self, _temp_path: &Path) -> io::Result<()> {
+        Ok(())
+    }
+    fn before_rollback_flush(&mut self, _dir: &Path) -> io::Result<()> {
+        Ok(())
+    }
+    fn before_cleanup_run_dir(&mut self, _run_dir: &Path) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+struct NoFault;
+impl FaultHook for NoFault {}
+
+/// Apply `batch` to disk atomically under `workspace_root`.
+///
+/// Serializes against concurrent writers, restores, and discards using an
+/// exclusive lock under `.vlie/transactions/.lock`. Before writing anything,
+/// refuses the whole batch if an unfinished run exists, any touched path is a
+/// symbolic link, any create target or move destination already exists
+/// (`REQ-0677`), any existing touched file's on-disk hash differs from its
+/// `expected_hash` (`REQ-0649`), or any touched file has uncommitted changes
+/// when `options.allow_dirty` is false (`REQ-0656`).
+///
+/// # Errors
+///
+/// Returns [`WriteError`] on any pre-flight refusal, write failure, incomplete
+/// rollback, or post-commit cleanup failure.
+pub fn write_batch(
+    workspace_root: &Path,
+    batch: &WriteBatch,
+    options: &WriteOptions,
+) -> Result<WriteOutcome, WriteError> {
+    write_batch_with_hook(workspace_root, batch, options, &mut NoFault)
+}
+
+/// List unfinished transaction run IDs under
+/// `<workspace_root>/.vlie/transactions/`.
+///
+/// # Errors
+///
+/// Returns [`WriteError::Io`] if `.vlie/transactions/` cannot be read.
+pub fn list_unfinished_runs(workspace_root: &Path) -> Result<Vec<String>, WriteError> {
+    list_runs(workspace_root).map_err(|source| WriteError::Io {
+        path: workspace_root.join(TRANSACTIONS_DIR),
+        source,
+    })
+}
+
+/// Restore an interrupted run from `.vlie/transactions/<run_id>/`.
+///
+/// Serializes against concurrent writers and discards. Restores only files
+/// whose current on-disk state matches what the run wrote, sparing post-stop
+/// edits, recreated move sources, and missing files (listing them in
+/// [`RestoreOutcome::skipped`]). Removes the run directory when no conflicts
+/// remain; preserves it until [`discard`] when `skipped` is non-empty.
+///
+/// # Errors
+///
+/// Returns [`WriteError::RunNotFound`] if `run_id` does not exist,
+/// [`WriteError::RestoreIncomplete`] if restoring a file fails (keeping the
+/// backup copies intact), or [`WriteError::Io`] if the manifest cannot be read.
+pub fn restore(workspace_root: &Path, run_id: &str) -> Result<RestoreOutcome, WriteError> {
+    let _lock = acquire_lock(workspace_root).map_err(|source| WriteError::Io {
+        path: workspace_root.join(TRANSACTIONS_DIR),
+        source,
+    })?;
+    restore_unlocked(workspace_root, run_id, &mut NoFault)
+}
+
+/// Delete the backup copies and manifest for `run_id` under
+/// `.vlie/transactions/<run_id>/`.
+///
+/// # Errors
+///
+/// Returns [`WriteError::RunNotFound`] if `run_id` does not exist, or
+/// [`WriteError::Io`] if removing the run directory fails.
+pub fn discard(workspace_root: &Path, run_id: &str) -> Result<(), WriteError> {
+    let _lock = acquire_lock(workspace_root).map_err(|source| WriteError::Io {
+        path: workspace_root.join(TRANSACTIONS_DIR),
+        source,
+    })?;
+    discard_unlocked(workspace_root, run_id)
+}
+
+pub(crate) fn write_batch_with_hook<H: FaultHook>(
+    workspace_root: &Path,
+    batch: &WriteBatch,
+    options: &WriteOptions,
+    hook: &mut H,
+) -> Result<WriteOutcome, WriteError> {
+    if batch.is_empty() {
+        return Ok(WriteOutcome::default());
+    }
+
+    let _lock = acquire_lock(workspace_root).map_err(|source| WriteError::Io {
+        path: workspace_root.join(TRANSACTIONS_DIR),
+        source,
+    })?;
+
+    // Pre-flight refusals: check everything before mutating the filesystem.
+    check_unfinished_runs(workspace_root)?;
+    let prepared = preflight_checks(workspace_root, batch, options)?;
+
+    // Step 1: durably back up touched files and flush manifest + backup tree.
+    let run_id = generate_run_id();
+    let dir = init_run_dir(workspace_root, &run_id).map_err(|source| WriteError::Io {
+        path: run_dir(workspace_root, &run_id),
+        source,
+    })?;
+
+    let manifest =
+        match stage_backups_and_manifest(workspace_root, &dir, &run_id, batch, &prepared, hook) {
+            Ok(manifest) => manifest,
+            Err(err) => {
+                let _ = fs::remove_dir_all(&dir);
+                return Err(err);
+            }
+        };
+
+    // Steps 2 & 3: write sibling temporaries, rename, create, move, delete, flush.
+    let mut state = ApplyState::default();
+    if let Err(err) = execute_write(batch, &prepared, &mut state, hook) {
+        rollback(&dir, &run_id, &manifest, &state, hook)?;
+        // Full rollback succeeded; remove the run directory so future writes
+        // are not blocked. If cleanup fails, report RestoreIncomplete so the
+        // leftover directory is not silently ignored.
+        if let Err(source) = fs::remove_dir_all(&dir) {
+            return Err(WriteError::RestoreIncomplete {
+                path: dir,
+                run_id,
+                source,
+            });
+        }
+        return Err(err);
+    }
+
+    // Step 4: remove the run's directory on success. If removal fails after
+    // edits are already committed, report CleanupFailed without rolling back.
+    if let Err(source) = hook
+        .before_cleanup_run_dir(&dir)
+        .and_then(|()| fs::remove_dir_all(&dir))
+    {
+        return Err(WriteError::CleanupFailed {
+            path: dir,
+            run_id,
+            source,
+        });
+    }
+
+    Ok(WriteOutcome {
+        replaced: batch.replacements.len(),
+        created: batch.creates.len(),
+        moved: batch.moves.len(),
+        deleted: batch.deletes.len(),
+    })
+}
