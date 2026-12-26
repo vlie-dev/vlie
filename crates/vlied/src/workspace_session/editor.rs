@@ -25,7 +25,11 @@ impl WorkspaceSession {
         let config_dir = request.project_dir.to_path_buf();
         let config_path = request.config_path.map(Path::to_path_buf);
         let root = project_dir.clone();
-        let only = request.only.map(Vfs::canonical_path);
+        // A text is never checked against an editor's buffers.
+        let only = match request.scope {
+            crate::CheckScope::File(path) => Some(Vfs::canonical_path(path)),
+            crate::CheckScope::WorkingSet | crate::CheckScope::Text(_) => None,
+        };
         let source = self.text_source;
         let floor = request.min_severity;
         let format = request.reporting.format;
@@ -117,6 +121,7 @@ impl WorkspaceSession {
             },
             diet_trees: config.analysis.diet_trees,
             ceiling: crate::RebuildCeiling::CHECK,
+            text: None,
         };
         let answer: Result<_, crate::CheckError> = stop.scoped(|| {
             if private {

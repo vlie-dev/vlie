@@ -196,6 +196,7 @@ impl WatchSession {
                 .flat_map(|(&id, reported)| reported.iter().map(move |d| (id, d))),
             self.config,
             class_files,
+            None,
         );
         let mut diagnostics = merge_views(&self.db, self.pipeline.vfs(), analyzed);
         diagnostics.extend(compilation);

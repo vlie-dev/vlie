@@ -32,8 +32,8 @@ pub use attach::{
 pub use bootstrap::{
     BootstrapReport, ClasspathScan, ClasspathWarning, DiscoveredWorkspace, ReadFile, SourceLayout,
     UnreadableToolchain, WorkspaceScan, apply_classpath, apply_workspace_scan, bootstrap_classpath,
-    bootstrap_classpath_roots, bootstrap_workspace, discover_workspace, scan_classpath,
-    scan_workspace,
+    bootstrap_classpath_roots, bootstrap_without_sources, bootstrap_workspace, discover_workspace,
+    scan_classpath, scan_workspace,
 };
 pub use changes::{
     ChangeSummary, PendingChanges, apply_disk_changes, apply_validated_changes, apply_watch_changes,
@@ -54,7 +54,9 @@ pub use interner::{
 };
 
 pub use freshness::{ArchiveStamp, BootstrapFingerprint, BootstrapSettings};
-pub use placement::{Discovery, discover_sources, place_arrivals, reconcile_membership};
+pub use placement::{
+    Discovery, add_text_file, discover_sources, place_arrivals, reconcile_membership,
+};
 pub use rules::{
     CollectedRuleFiles, DiscoveredRuleFile, RefusedRuleFile, RuleOrigin, collect_rule_files,
     collect_rule_files_from_config, load_rule_file,

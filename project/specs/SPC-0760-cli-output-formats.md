@@ -165,10 +165,11 @@ dispatched by `vlied::output::render` (`crates/vlied/src/output.rs`) on
   sorting buffers all diagnostics before printing so no format streams;
   a streaming format must explicitly give up global sort order.
 - **Project-relative paths (`REQ-3217`)**: `relativize`
-  (`crates/vlied/src/lib.rs`) preserves `<stdin>` verbatim and strips
-  the canonicalized `project_root` prefix from each file path (falling
-  back to the full path if outside the root). `compact`, `json`,
-  `sarif`, `agent`, `github`, and `gitlab` normalize backslashes to `/`.
+  (`crates/vlied/src/lib.rs`) names text read from standard input
+  `<stdin>`, whatever directory it is checked in, and strips the
+  canonicalized `project_root` prefix from each file path (falling back
+  to the full path if outside the root). `compact`, `json`, `sarif`,
+  `agent`, `github`, and `gitlab` normalize backslashes to `/`.
 - **Column unit (`REQ-3213`, `REQ-3214`)**: All formatters convert line
   byte offsets from `LineIndex::line_col` to **UTF-16 code units** via
   `LineIndex::to_utf16_col` (`line_col_utf16` in

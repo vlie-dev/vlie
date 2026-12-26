@@ -1,8 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
+use std::io::Write as _;
 use std::path::Path;
-use std::process::Output;
+use std::process::{Output, Stdio};
 
 use serde_json::Value;
 
@@ -136,4 +137,274 @@ fn dump_cst_handles_a_very_long_operator_chain() {
         .expect("failed to run vlie binary");
     assert_eq!(output.status.code(), Some(0), "{}", output.status);
     assert!(output.stdout.ends_with(b"]}\n"));
+}
+
+fn check_stdin(dir: &Path, args: &[&str], text: &str) -> Output {
+    let mut child = crate::vlie_command()
+        .current_dir(dir)
+        .args(["check", "--stdin"])
+        .args(args)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("failed to run vlie binary");
+    child
+        .stdin
+        .take()
+        .expect("stdin is piped")
+        .write_all(text.as_bytes())
+        .expect("write the source");
+    child.wait_with_output().expect("vlie exits")
+}
+
+fn json_lines(output: &Output) -> Vec<Value> {
+    String::from_utf8_lossy(&output.stdout)
+        .lines()
+        .map(|line| serde_json::from_str(line).expect("a JSON line"))
+        .collect()
+}
+
+/// The one diagnostic of a failed `--format json` run, which names `<stdin>`.
+fn only_stdin_diagnostic(output: &Output) -> Value {
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+    let mut objects = json_lines(output);
+    assert_eq!(objects.len(), 1, "{objects:?}");
+    assert_eq!(objects[0]["file"], "<stdin>");
+    objects.remove(0)
+}
+
+/// REQ-3225, REQ-8851: a faulty snippet of each language is reported as
+/// `<stdin>`, without a file being written.
+#[test]
+fn stdin_check_reports_a_java_and_a_kotlin_error_as_stdin() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    for (language, text) in [
+        ("java", "class A { int x = \"s\"; }\n"),
+        ("kotlin", "val x: Int = \"s\"\n"),
+    ] {
+        let output = check_stdin(
+            dir.path(),
+            &["--language", language, "--format", "json"],
+            text,
+        );
+        let diagnostic = only_stdin_diagnostic(&output);
+        assert_eq!(diagnostic["severity"], "error", "{language}: {diagnostic}");
+    }
+    let left: Vec<_> = std::fs::read_dir(dir.path())
+        .expect("read the directory")
+        .collect();
+    assert!(left.is_empty(), "{left:?}");
+}
+
+/// REQ-3225: every output format names `<stdin>`.
+#[test]
+fn stdin_check_names_stdin_in_every_format() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    for format in ["text", "compact", "json", "sarif", "agent"] {
+        let output = check_stdin(
+            dir.path(),
+            &["--language", "java", "--format", format],
+            "class A { int x = \"s\"; }\n",
+        );
+        assert_eq!(output.status.code(), Some(1), "{format}: {output:?}");
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(stdout.contains("<stdin>"), "{format}: {stdout}");
+        assert!(
+            !stdout.contains("/<stdin>") && !stdout.contains("%3Cstdin"),
+            "{format}: {stdout}"
+        );
+    }
+}
+
+/// REQ-3226: clean text exits `0`, whatever file name a public class would
+/// need, and `--fail-on` and `--min-severity` apply as to a file.
+#[test]
+fn stdin_check_exits_as_a_file_check_does() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    for (language, text) in [
+        ("java", "public class Anything {}\n"),
+        ("kotlin", "class Anything\n"),
+    ] {
+        let output = check_stdin(dir.path(), &["--language", language], text);
+        assert_eq!(output.status.code(), Some(0), "{language}: {output:?}");
+        assert!(output.stdout.is_empty(), "{language}: {output:?}");
+    }
+    let unused = "import java.util.List;\nclass A {}\n";
+    let args = ["--language", "java", "--format", "json"];
+    let reported = check_stdin(dir.path(), &args, unused);
+    assert_eq!(reported.status.code(), Some(0), "{reported:?}");
+    assert_eq!(json_lines(&reported)[0]["severity"], "information");
+    let failed = check_stdin(
+        dir.path(),
+        &["--language", "java", "--fail-on", "information"],
+        unused,
+    );
+    assert_eq!(failed.status.code(), Some(1), "{failed:?}");
+    let filtered = check_stdin(
+        dir.path(),
+        &["--language", "java", "--min-severity", "error"],
+        unused,
+    );
+    assert!(filtered.stdout.is_empty(), "{filtered:?}");
+}
+
+/// Outside a workspace the text is checked alone: a neighboring source file
+/// is neither read nor reported.
+#[test]
+fn stdin_check_outside_a_workspace_ignores_neighboring_files() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    std::fs::write(dir.path().join("B.java"), "class B { int x = \"s\"; }\n").expect("write");
+    let output = check_stdin(
+        dir.path(),
+        &["--language", "java", "--format", "json"],
+        "class A { B b; }\n",
+    );
+    let diagnostic = only_stdin_diagnostic(&output);
+    assert!(
+        diagnostic["message"]
+            .as_str()
+            .is_some_and(|m| m.contains('B')),
+        "{diagnostic}"
+    );
+}
+
+/// From a directory below a workspace root, the text resolves against the
+/// workspace's sources, and only the text is reported.
+#[test]
+fn stdin_check_inside_a_workspace_resolves_its_sources() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let sources = dir.path().join("src/main/java/p");
+    std::fs::create_dir_all(&sources).expect("source directories");
+    std::fs::write(dir.path().join(".vlie.toml"), "").expect("write");
+    std::fs::write(
+        sources.join("B.java"),
+        "package p;\npublic class B { public static int ONE = \"s\"; }\n",
+    )
+    .expect("write");
+    for directory in [dir.path(), sources.as_path()] {
+        let output = check_stdin(
+            directory,
+            &["--language", "java", "--format", "json"],
+            "package p;\nclass A { int x = B.ONE; }\n",
+        );
+        // `B.ONE` resolves, and the error in B.java isn't the text's. The
+        // unsynced workspace itself draws a warning.
+        assert_eq!(output.status.code(), Some(0), "{output:?}");
+        for object in json_lines(&output) {
+            assert_eq!(object["file"], "<stdin>", "{object}");
+            assert_eq!(object["severity"], "warning", "{object}");
+        }
+    }
+}
+
+/// A missing or misplaced `--language`, a conflicting option and text that
+/// isn't UTF-8 exit `2`.
+#[test]
+fn stdin_check_refuses_bad_usage() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    for args in [
+        &["check", "--stdin"][..],
+        &["check", "--language", "java"],
+        &["check", "--stdin", "--language", "scala"],
+        &["check", "--stdin", "--language", "java", "--watch"],
+        &["check", "--stdin", "--language", "java", "--file", "A.java"],
+        &["check", "--stdin", "--language", "java", "--output", "o"],
+    ] {
+        let output = crate::vlie_command()
+            .current_dir(dir.path())
+            .args(args)
+            .stdin(Stdio::null())
+            .output()
+            .expect("failed to run vlie binary");
+        assert_eq!(output.status.code(), Some(2), "{args:?}: {output:?}");
+        assert!(output.stdout.is_empty(), "{args:?}: {output:?}");
+    }
+    let mut child = crate::vlie_command()
+        .current_dir(dir.path())
+        .args(["check", "--stdin", "--language", "java"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("failed to run vlie binary");
+    child
+        .stdin
+        .take()
+        .expect("stdin is piped")
+        .write_all(b"class \xFF")
+        .expect("write the source");
+    let output = child.wait_with_output().expect("vlie exits");
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
+}
+
+/// From the root of a project, where no source file lies above the text, it
+/// compiles at the language level of the project's sources.
+#[test]
+fn stdin_check_takes_the_language_level_of_the_workspace() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let sources = dir.path().join("src/main/java");
+    std::fs::create_dir_all(&sources).expect("source directories");
+    std::fs::write(
+        dir.path().join("pom.xml"),
+        "<project><modelVersion>4.0.0</modelVersion><groupId>g</groupId>\
+         <artifactId>a</artifactId><version>1</version><properties>\
+         <maven.compiler.release>8</maven.compiler.release></properties></project>",
+    )
+    .expect("write");
+    std::fs::write(sources.join("B.java"), "class B {}\n").expect("write");
+    let output = check_stdin(
+        dir.path(),
+        &["--language", "java", "--no-sync", "--format", "json"],
+        "class A { int f = switch (1) { default -> 2; }; }\n",
+    );
+    assert_eq!(output.status.code(), Some(1), "{output:?}");
+}
+
+/// REQ-3225: a quick fix edits `<stdin>`, not the path the text is checked at.
+#[test]
+fn stdin_check_quick_fixes_edit_stdin() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let output = check_stdin(
+        dir.path(),
+        &["--language", "java", "--format", "json"],
+        "import java.util.List;\nclass A {}\n",
+    );
+    let objects = json_lines(&output);
+    let changes = &objects[0]["fixes"][0]["edit"]["changes"];
+    assert!(changes["<stdin>"].is_array(), "{objects:?}");
+}
+
+/// A compilation error of a sibling module is not the text's: only the text's
+/// own module reports it.
+#[test]
+fn stdin_check_reports_the_compilation_errors_of_its_own_module_only() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let module = |id: &str, args: &[&str]| {
+        serde_json::json!({
+            "id": id, "path": id, "dependencies": [],
+            "source_roots": [{"path": format!("{id}/src"), "kind": "source", "language": "java"}],
+            "compiler": {"java_compiler_args": args}
+        })
+    };
+    let model = serde_json::json!({"version": 2, "modules": [
+        module("good", &[]),
+        module("bad", &["-encoding", "nosuch"]),
+    ]});
+    std::fs::create_dir_all(dir.path().join(".vlie")).expect("directory");
+    std::fs::write(dir.path().join(".vlie/project.json"), model.to_string()).expect("model");
+    for (id, class) in [("good", "Good"), ("bad", "Bad")] {
+        let sources = dir.path().join(id).join("src");
+        std::fs::create_dir_all(&sources).expect("source directory");
+        std::fs::write(
+            sources.join(format!("{class}.java")),
+            format!("class {class} {{}}\n"),
+        )
+        .expect("source");
+    }
+    let args = ["--language", "java", "--no-sync", "--format", "json"];
+    let healthy = check_stdin(&dir.path().join("good/src"), &args, "class A {}\n");
+    assert_eq!(healthy.status.code(), Some(0), "{healthy:?}");
+    let faulty = check_stdin(&dir.path().join("bad/src"), &args, "class A {}\n");
+    assert_eq!(faulty.status.code(), Some(1), "{faulty:?}");
 }

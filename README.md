@@ -328,6 +328,16 @@ bound, or `--limit 0` to list them all. SARIF, GitHub Actions and GitLab
 Code Quality output is whole unless you pass `--limit`. The exit code
 counts every diagnostic either way.
 
+To check a snippet without writing a file, pipe it in:
+
+```console
+echo 'class A { int x = "s"; }' | vlie check --stdin --language java
+```
+
+The language is `java` or `kotlin`, and reports name the file `<stdin>`.
+Inside a workspace the snippet sees its sources and classpath; elsewhere
+it is checked alone against the detected JDK.
+
 `vlie check --dump-cst --file A.java` prints the file's syntax tree as
 JSON (node kinds and byte ranges) without running analysis.
 

@@ -171,6 +171,19 @@ pub enum Commands {
         #[arg(long)]
         file: Option<PathBuf>,
 
+        /// Check the source text on stdin, reported as `<stdin>`, in the
+        /// workspace around the current directory, or alone outside one.
+        #[arg(
+            long,
+            requires = "language",
+            conflicts_with_all = ["watch", "file", "output", "dump_cst"]
+        )]
+        stdin: bool,
+
+        /// Language of the `--stdin` text.
+        #[arg(long, value_name = "LANG", value_enum, requires = "stdin")]
+        language: Option<SourceLanguage>,
+
         /// Analyze saved files even when an editor has an unsaved buffer.
         #[arg(long, conflicts_with_all = ["watch", "dump_cst"])]
         disk: bool,
@@ -302,6 +315,13 @@ pub enum Commands {
         #[arg(long)]
         caught: bool,
     },
+}
+
+/// The language of source text that has no file name to tell it.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, clap::ValueEnum)]
+pub enum SourceLanguage {
+    Java,
+    Kotlin,
 }
 
 /// Operations on the local daemon.
@@ -569,6 +589,24 @@ pub fn parse(args: &[OsString], terminal: TerminalState) -> Result<Invocation, i
     }
 }
 
+/// The usage error for a command that reads source from stdin while stdin is a
+/// terminal, where it would wait for someone to type (`REQ-0735`).
+#[must_use]
+pub fn terminal_input_error<S: AsRef<OsStr>>(
+    args: &[S],
+    cli: &Cli,
+    stdin_terminal: bool,
+) -> Option<UsageError> {
+    (stdin_terminal && matches!(cli.command, Some(Commands::Check { stdin: true, .. }))).then(
+        || {
+            usage_error(
+                args,
+                "--stdin needs source text piped or redirected to stdin",
+            )
+        },
+    )
+}
+
 /// The usage error for `message` in the command `args` invoke.
 pub fn usage_error<S: AsRef<OsStr>>(args: &[S], message: impl Into<String>) -> UsageError {
     UsageError::new(&Cli::command(), &lossy(args), message)
@@ -640,6 +678,18 @@ pub fn print_version(json: bool, editor_features: Option<&serde_json::Value>, da
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// REQ-0735: a `--stdin` check at a terminal is refused, not waited on.
+    #[test]
+    fn a_stdin_check_at_a_terminal_is_a_usage_error() {
+        let args = ["vlie", "check", "--stdin", "--language", "java"];
+        let cli = Cli::try_parse_from(args).expect("the flags parse");
+        assert!(terminal_input_error(&args, &cli, true).is_some());
+        assert!(terminal_input_error(&args, &cli, false).is_none());
+        let args = ["vlie", "check"];
+        let cli = Cli::try_parse_from(args).expect("the flags parse");
+        assert!(terminal_input_error(&args, &cli, true).is_none());
+    }
 
     /// `-f` follows the log, and is still `--format` elsewhere.
     #[test]

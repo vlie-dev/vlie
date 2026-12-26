@@ -57,7 +57,7 @@ impl Forwarding {
             })
         };
         match command {
-            Commands::Check { watch, .. } => forwarding(Method::Command, false, *watch),
+            Commands::Check { watch, stdin, .. } => forwarding(Method::Command, *stdin, *watch),
             Commands::Bench {
                 scenario: vlie::cli::BenchScenario::Query { .. },
             } => forwarding(Method::Command, false, false),
@@ -387,6 +387,7 @@ mod tests {
     fn only_a_command_that_reads_input_takes_it() {
         for (args, reads_input) in [
             (&["vlie", "check"][..], false),
+            (&["vlie", "check", "--stdin", "--language", "java"], true),
             (&["vlie", "fmt"], false),
             (&["vlie", "fmt", "--stdin", "--language", "java"], true),
             (&["vlie", "run", "deprecated-callers"], false),

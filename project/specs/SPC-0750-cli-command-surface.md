@@ -371,9 +371,9 @@ command carries no escape sequence unless `--color always` is given
 
 No command prompts. A question a command could ask, trusting a build, is
 a refusal with exit `2` that names the option that answers it
-(`vlie sync --trust`), so no command waits on stdin. `vlie fmt --stdin`,
-`vlie lsp`, and `vlie mcp` read stdin as their input or protocol channel
-(`REQ-0735`).
+(`vlie sync --trust`), so no command waits on stdin.
+`vlie check --stdin`, `vlie fmt --stdin`, `vlie lsp`, and `vlie mcp`
+read stdin as their input or protocol channel (`REQ-0735`).
 
 The top-level help fits the 1,200-character bound (`REQ-0721`). Each
 verb's own `--help` carries the full description of every option it
@@ -420,6 +420,8 @@ with `Error:` on stderr before any sync or analysis, except under
 | `--no-sync`                 |       | off        | Skip automatic sync and the missing-model hint. Use the synced model if available (`REQ-0678`).                                                                                                                             |
 | `--jobs <N>`                | `-j`  | auto       | Maximum analysis jobs (`0` auto-detects; `1` runs serial path). In the daemon this caps the session's share of its batch lane. Overrides `VLIE_JOBS` and `[analysis].jobs` (`REQ-3205`–`REQ-3208`).                         |
 | `--file <PATH>`             |       | none       | Index the full workspace so dependencies resolve, then analyze only the matching file (`REQ-3210`).                                                                                                                         |
+| `--stdin`                   |       | off        | Check the source text on standard input as one in-memory file named `<stdin>` (`REQ-8851`). Needs `--language`; conflicts with `--watch`, `--file`, `--output`, and `--dump-cst` (exit `2`).                                |
+| `--language <LANG>`         |       | none       | Language of the `--stdin` text, `java` or `kotlin`. Without `--stdin` it exits `2`.                                                                                                                                         |
 | `--min-severity <SEVERITY>` |       | none       | Drop diagnostics below `error`, `warning`, `information`, or `hint` before formatting; stages also skip checks below this floor (`REQ-3211`).                                                                               |
 | `--limit <N>`               |       | per format | Print at most `N` diagnostics, the most severe first to be kept; `0` prints all. Without it, `text`, `compact`, `json`, and `agent` stop at 50 and `sarif`, `github`, and `gitlab` are whole (`SPC-0760`, `REQ-0727`).      |
 | `--fail-on <SEVERITY>`      |       | `error`    | Exit `1` when any reported diagnostic is at or above `error`, `warning`, `information`, or `hint` (`REQ-3224`). Rejected with `--watch`, which never exits on a threshold.                                                  |
@@ -430,6 +432,39 @@ buffer when one exists. `--disk` selects saved text for the analysis
 turn. The flag conflicts with `--watch` and `--dump-cst`; when no editor
 is attached, checks read the disk. Output records the selected text
 source for unsaved buffers (`SPC-0760`).
+
+`--stdin` invariants:
+
+- **Input:** The text is read once, as UTF-8 without a leading
+  byte-order mark; text that isn't UTF-8 exits `2`. When standard input
+  is a terminal the command is a usage error, exit `2`, and waits for
+  nothing (`REQ-0735`).
+- **Workspace:** With `PROJECT_DIR` left at `.`, the workspace is the
+  one the current directory lies in (`enclosing_workspace` in
+  `vlie-project`): the nearest directory holding `.vlie/project.json`;
+  else the nearest holding a Gradle settings file; else the outermost of
+  the unbroken run of directories with a build descriptor that starts at
+  the nearest one; else the nearest holding `.vlie.toml`. A named
+  `PROJECT_DIR` is the workspace itself. Inside a workspace the text is
+  checked against its sources and classpath, after the automatic sync a
+  file check runs (`--no-sync` skips it). Outside one it is checked
+  alone, with the detected JDK and Kotlin standard library, and no file
+  of the current directory is read.
+- **Placement:** The text is a member of the workspace at the path
+  `<stdin>` in the current directory, or in the workspace root when the
+  current directory lies outside it. That path has no source extension,
+  so no source file has it and no rule about file names applies. It
+  compiles as the nearest source file above it in the default build does
+  (module, compilation, language level), or else as the first source
+  file of its language in the default build, and its errors count.
+  Nothing about it is written to the workspace index.
+- **Report:** Every diagnostic, related location in the text, and quick
+  fix edit names the file `<stdin>` (`REQ-3225`). `--format`,
+  `--min-severity`, `--fail-on`, and the exit codes are those of a file
+  check (`REQ-3226`). Only the text's diagnostics are reported, with the
+  compilation diagnostics of its module, those that name no module, and
+  a missing platform library or incomplete classpath anywhere in the
+  workspace.
 
 `--dump-cst` invariants:
 

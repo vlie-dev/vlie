@@ -6,6 +6,7 @@
 //! Scans the filesystem for standard build files and directory structures
 //! to identify source roots, language versions, and module boundaries.
 
+use crate::CONFIG_FILE_NAME;
 use crate::convention::{SourceRootEntry, detect_source_roots};
 use std::path::{Path, PathBuf};
 use vlie_common::filesystem::check_workspace;
@@ -222,6 +223,37 @@ pub fn detect_project(workspace_root: &Path) -> Option<ConventionModel> {
     // Convention detection identifies directories without enumerating source files.
     span.record("file_count", 0_u64);
     model
+}
+
+/// The root of the workspace `directory` lies in, or `None` when neither it
+/// nor any directory above it is one.
+///
+/// The nearest synced model (`.vlie/project.json`) names it. Without one, a
+/// Gradle settings file does, or else the outermost of the unbroken run of
+/// directories with a build descriptor that starts at the nearest one. Without
+/// either, the nearest `.vlie.toml` does.
+#[must_use]
+pub fn enclosing_workspace(directory: &Path) -> Option<PathBuf> {
+    let ancestors = || {
+        directory
+            .ancestors()
+            .take_while(|dir| check_workspace(dir).is_ok())
+    };
+    let holds = |name: &'static str| move |dir: &&Path| descriptor_exists(dir, name);
+    ancestors()
+        .find(holds(".vlie/project.json"))
+        .or_else(|| {
+            ancestors()
+                .find(|dir| holds("settings.gradle")(dir) || holds("settings.gradle.kts")(dir))
+        })
+        .or_else(|| {
+            ancestors()
+                .skip_while(|dir| detect_build_system(dir).is_none())
+                .take_while(|dir| detect_build_system(dir).is_some())
+                .last()
+        })
+        .or_else(|| ancestors().find(holds(CONFIG_FILE_NAME)))
+        .map(Path::to_path_buf)
 }
 
 fn detect_build_system(root: &Path) -> Option<DetectedBuildSystem> {
@@ -835,5 +867,33 @@ mod tests {
         assert_eq!(model.modules.len(), 2);
         assert_eq!(model.modules[0].java_version, None);
         assert_eq!(model.modules[1].java_version, Some(JavaVersion(11)));
+    }
+
+    #[test]
+    fn a_directory_lies_in_the_workspace_its_markers_name() {
+        for (markers, from, root) in [
+            (&["pom.xml", "core/pom.xml"][..], "core/src", Some("")),
+            (&["settings.gradle", "a/b/build.gradle"], "a/b", Some("")),
+            (&["tools/pom.xml"], "tools", Some("tools")),
+            (&[".vlie/project.json", "app/build.gradle"], "app", Some("")),
+            (&[".vlie.toml"], "src", Some("")),
+            (&[".vlie.toml", "app/pom.xml"], "app", Some("app")),
+            (&["notes.txt"], "src", None),
+        ] {
+            let dir = tempfile::tempdir().expect("tempdir");
+            for marker in markers {
+                let path = dir.path().join(marker);
+                std::fs::create_dir_all(path.parent().expect("a parent")).expect("directories");
+                std::fs::write(path, "").expect("a marker");
+            }
+            let from = dir.path().join(from);
+            std::fs::create_dir_all(&from).expect("the directory");
+            // The temporary directory's own ancestors hold no marker.
+            assert_eq!(
+                enclosing_workspace(&from),
+                root.map(|root| dir.path().join(root)),
+                "{markers:?}"
+            );
+        }
     }
 }
