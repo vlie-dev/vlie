@@ -38,8 +38,8 @@ pub use cache_identity::{
 };
 pub use config::{
     AnalysisSection, CONFIG_FILE_NAME, Config, ConfigError, ExtensionsSection, LintSection,
-    ProjectSection, RuleSetting, SUPPORTED_SCHEMA_VERSION, StarlarkSection, find_config_file, load,
-    load_from, parse,
+    ProjectSection, RefactorSection, RenameSection, RuleSetting, SUPPORTED_SCHEMA_VERSION,
+    StarlarkSection, find_config_file, load, load_from, parse,
 };
 pub use convention::{SourceLanguage, SourceRootEntry, SourceRootKind};
 pub use detector::{

@@ -11,6 +11,7 @@
 //! | :-- | :-- | :-- | :-- |
 //! | Disk reloads retain the durability fast path for fields they write. | incremental recomputation | REQ-1033 | `vfs_bridge::tests::written_fields_keep_disk_durability_after_modify` |
 //! | A durability-only raise restores the fast path for every field. | incremental recomputation | REQ-1033 | `vfs_bridge::tests::the_same_text_is_written_again_only_to_raise_its_durability` |
+//! | Reapplying equal rename options leaves cached queries verified. | incremental recomputation | — | `db::tests::equal_rename_options_do_not_revalidate_queries` |
 //! | Deletion clears the old input before recreation registers a fresh one. | incremental recomputation | REQ-1097 | `vfs_bridge::tests::deletion_clears_the_old_handle_before_recreation` |
 //! | A cancelled task stops every clone its workers made of its handle. | concurrency or cancellation | REQ-0788 | `cancellation::tests::clones_and_rebuilt_databases_receive_only_their_calls_interrupt` |
 //! | Independent compilations declare their own files directly, and adding a refinement edge updates their declaration ownership. | incremental recomputation | REQ-2547 | `declaring::tests::skips_declaring_files_until_a_compilation_refines_another` |
@@ -114,6 +115,10 @@ pub trait Db: salsa::Database {
     fn language_versions(&self) -> Option<LanguageVersions>;
     /// Store or replace the language-versions input singleton.
     fn set_language_versions(&mut self, versions: LanguageVersions);
+    /// Options for a workspace rename.
+    fn rename_options(&self) -> vlie_common::config_defaults::RenameOptions;
+    /// Apply the workspace rename options.
+    fn set_rename_options(&mut self, options: vlie_common::config_defaults::RenameOptions);
     /// Returns the classpath input singleton (JDK + dependency JARs), if set.
     fn classpath(&self) -> Option<ClasspathInput>;
     /// Store or replace the classpath input singleton.

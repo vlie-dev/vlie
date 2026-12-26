@@ -761,6 +761,11 @@ fn string_escapes_are_not_names_and_escaped_backslashes_end_the_escape() {
         let text =
             format!(r#"class A {{ int {name}; String s = "hello\{name} \\{name} {name}"; }}"#);
         let mut db = TestDb::new();
+        db.db_mut()
+            .set_rename_options(vlie_common::config_defaults::RenameOptions {
+                rename_in_strings_and_comments: true,
+                ..Default::default()
+            });
         let (file, id) = db.add_java(&text);
         db.seal_workspace();
         let start = TextSize::of("class A { int ");
@@ -778,6 +783,11 @@ fn string_escapes_are_not_names_and_escaped_backslashes_end_the_escape() {
 fn documentation_tags_keep_their_names_when_their_arguments_change() {
     let text = "/** {@link link} {@code link} */ class link {}";
     let mut db = TestDb::new();
+    db.db_mut()
+        .set_rename_options(vlie_common::config_defaults::RenameOptions {
+            rename_in_strings_and_comments: true,
+            ..Default::default()
+        });
     let (file, id) = db.add_java(text);
     db.seal_workspace();
     let tx = rename(db.db(), file, at(text, "link", 3), "Node").unwrap();
@@ -797,6 +807,11 @@ fn only_the_declaring_callables_documentation_names_its_parameter() {
         ),
     ] {
         let mut db = TestDb::new();
+        db.db_mut()
+            .set_rename_options(vlie_common::config_defaults::RenameOptions {
+                rename_in_strings_and_comments: true,
+                ..Default::default()
+            });
         let (file, id) = db.add_file_at(
             if language == Language::Java {
                 "A.java"
@@ -820,6 +835,11 @@ fn only_the_declaring_callables_documentation_names_its_parameter() {
 fn rename_updates_whole_words_in_doc_comments_and_strings() {
     let text = "/** {@link Box} */ class Box { String s = \"Box Boxed\"; }";
     let mut db = TestDb::new();
+    db.db_mut()
+        .set_rename_options(vlie_common::config_defaults::RenameOptions {
+            rename_in_strings_and_comments: true,
+            ..Default::default()
+        });
     let (file, id) = db.add_java(text);
     db.seal_workspace();
     let tx = rename(db.db(), file, at(text, "Box", 1), "Bag").unwrap();
@@ -1174,4 +1194,184 @@ fn a_compound_write_renames_the_property_that_overrides_both_accessors() {
     let targets = crate::implementation(db.db(), file, update);
     assert_eq!(targets.len(), 1, "{targets:?}");
     assert_eq!(targets[0].focus_range.start(), at(kt, "size", 0));
+}
+
+#[test]
+fn java_field_rename_includes_trivial_accessors_and_callers() {
+    let java = "class Box { int count; int getCount() { return count; } void setCount(int v) { this.count = v; } int getCount(int v) { return v; } }";
+    let caller = "class User { int f(Box b) { b.setCount(1); return b.getCount(); } }";
+    let mut db = TestDb::new();
+    let (file, id) = db.add_file_at("Box.java", java, Language::Java);
+    let (_, caller_id) = db.add_file_at("User.java", caller, Language::Java);
+    db.seal_workspace();
+    let edit = rename(db.db(), file, at(java, "count", 0), "total").unwrap();
+    assert_eq!(
+        texts(&edit, id, java),
+        [
+            ("count", "total"),
+            ("getCount", "getTotal"),
+            ("count", "total"),
+            ("setCount", "setTotal"),
+            ("count", "total")
+        ]
+        .map(|(a, b)| (a.to_owned(), b.to_owned()))
+    );
+    assert_eq!(
+        texts(&edit, caller_id, caller),
+        [("setCount", "setTotal"), ("getCount", "getTotal")]
+            .map(|(a, b)| (a.to_owned(), b.to_owned()))
+    );
+}
+
+#[test]
+fn java_field_rename_refuses_accessor_conflicts() {
+    let java =
+        "class Box { int count; int getCount() { return count; } int getTotal() { return 0; } }";
+    let mut db = TestDb::new();
+    let (file, _) = db.add_java(java);
+    db.seal_workspace();
+    assert!(matches!(
+        rename(db.db(), file, at(java, "count", 0), "total"),
+        Err(RenameError::Conflict { .. })
+    ));
+}
+
+#[test]
+fn java_field_rename_options_gate_accessors_strings_and_comments() {
+    let java = "class Box { int count; int getCount() { return count; } String text = \"count counter\"; /* count */ // count\n }";
+    let referencing =
+        "class User { int read(Box b) { return b.count; } String text = \"count\"; // count\n }";
+    let unrelated = "class Other { String text = \"count\"; }";
+    let mut db = TestDb::new();
+    let (file, id) = db.add_file_at("Box.java", java, Language::Java);
+    let (_, reference_id) = db.add_file_at("User.java", referencing, Language::Java);
+    let (_, other_id) = db.add_file_at("Other.java", unrelated, Language::Java);
+    db.seal_workspace();
+    let default = rename(db.db(), file, at(java, "count", 0), "total").unwrap();
+    assert_eq!(
+        starts(&default, id),
+        [
+            at(java, "count", 0),
+            at(java, "getCount", 0),
+            at(java, "count", 1)
+        ]
+    );
+    assert_eq!(
+        starts(&default, reference_id),
+        [at(referencing, "count", 0)]
+    );
+    db.db_mut()
+        .set_rename_options(vlie_common::config_defaults::RenameOptions {
+            rename_accessors: false,
+            rename_in_strings_and_comments: true,
+        });
+    let edit = rename(db.db(), file, at(java, "count", 0), "total").unwrap();
+    assert_eq!(
+        starts(&edit, id),
+        [0, 1, 2, 4, 5].map(|i| at(java, "count", i))
+    );
+    assert_eq!(
+        starts(&edit, reference_id),
+        [0, 1, 2].map(|i| at(referencing, "count", i))
+    );
+    assert!(starts(&edit, other_id).is_empty());
+}
+
+/// Overloaded trivial setters share text occurrences, which must each be edited once.
+#[test]
+fn java_field_rename_deduplicates_overloaded_setter_text() {
+    let java = "class Box { int count; void setCount(int v) { this.count = v; } void setCount(short v) { this.count = v; } String text = \"setCount count\"; // setCount count\n }";
+    let mut db = TestDb::new();
+    let (file, id) = db.add_java(java);
+    db.seal_workspace();
+    db.db_mut()
+        .set_rename_options(vlie_common::config_defaults::RenameOptions {
+            rename_accessors: true,
+            rename_in_strings_and_comments: true,
+        });
+    let DefKind::Field(field) = symbol_at(db.db(), file, at(java, "count", 0)).unwrap() else {
+        panic!("expected a field");
+    };
+    let setters = accessors::field_accessors(db.db(), field, "total");
+    assert_eq!(setters.len(), 2);
+    let mut textual = RefactoringTransaction::new("Rename setters");
+    let mut edited = FxHashSet::default();
+    for (setter, new_name) in setters {
+        text_occurrences(
+            db.db(),
+            file,
+            &setter,
+            "setCount",
+            &new_name,
+            &mut edited,
+            &mut textual,
+        )
+        .unwrap();
+    }
+    assert_eq!(
+        starts(&textual, id),
+        [at(java, "setCount", 2), at(java, "setCount", 3)]
+    );
+    let edit = rename(db.db(), file, at(java, "count", 0), "total").unwrap();
+    assert_eq!(
+        texts(&edit, id, java),
+        [
+            ("count", "total"),
+            ("setCount", "setTotal"),
+            ("count", "total"),
+            ("setCount", "setTotal"),
+            ("count", "total"),
+            ("setCount", "setTotal"),
+            ("count", "total"),
+            ("setCount", "setTotal"),
+            ("count", "total"),
+        ]
+        .map(|(old, new)| (old.to_owned(), new.to_owned()))
+    );
+}
+
+#[test]
+fn java_field_rename_boolean_accessors_follow_overrides_and_kotlin_callers() {
+    let java = "public class Box { boolean open; public boolean isOpen() { return this.open; } public void setOpen(boolean open) { this.open = open; } public boolean getOpen() { return !open; } } class Sub extends Box { @Override public boolean isOpen() { return super.isOpen(); } }";
+    let kotlin = "fun use(b: Box) { b.setOpen(true); b.isOpen() }";
+    let mut db = TestDb::new();
+    let (source, id) = db.add_file_at("Box.java", java, Language::Java);
+    let (_, kt_id) = db.add_file_at("Use.kt", kotlin, Language::Kotlin);
+    db.seal_workspace();
+    let edit = rename(db.db(), source, at(java, "open", 0), "closed").unwrap();
+    let changes = texts(&edit, id, java);
+    assert_eq!(
+        changes
+            .iter()
+            .filter(|(old, new)| old == "isOpen" && new == "isClosed")
+            .count(),
+        3
+    );
+    assert!(changes.contains(&("setOpen".into(), "setClosed".into())));
+    assert!(!changes.iter().any(|(old, _)| old == "getOpen"));
+    assert_eq!(
+        texts(&edit, kt_id, kotlin),
+        [("setOpen", "setClosed"), ("isOpen", "isClosed")]
+            .map(|(a, b)| (a.to_owned(), b.to_owned()))
+    );
+}
+
+#[test]
+fn java_field_rename_follows_qualified_static_accessor_bodies() {
+    let java = "class Box { static int count; static int getCount() { return Box.count; } static void setCount(int v) { Box.count = v; } }";
+    let mut db = TestDb::new();
+    let (source, id) = db.add_java(java);
+    db.seal_workspace();
+    let edit = rename(db.db(), source, at(java, "count", 0), "total").unwrap();
+    assert_eq!(
+        texts(&edit, id, java),
+        [
+            ("count", "total"),
+            ("getCount", "getTotal"),
+            ("count", "total"),
+            ("setCount", "setTotal"),
+            ("count", "total")
+        ]
+        .map(|(a, b)| (a.to_owned(), b.to_owned()))
+    );
 }

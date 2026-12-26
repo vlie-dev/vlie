@@ -5,6 +5,7 @@ status: live
 revised: 2026-12-24
 states:
   [
+    REQ-1440,
     REQ-1450,
     REQ-1451,
     REQ-1452,
@@ -20,11 +21,11 @@ states:
 
 ## Status
 
-| Property          | Value                                                                                                                                                                                                                         |
-| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| State             | Implemented (core Java, Kotlin, and cross-language rename)                                                                                                                                                                    |
-| Owning crates     | `vlie-service` (`crates/vlie-service/src/rename.rs`, `crates/vlie-service/src/rename/override_names.rs`, `crates/vlie-service/src/spelling.rs`), `vlie-lsp` (`crates/vlie-lsp/src/rename.rs`, `crates/vlie-lsp/src/edits.rs`) |
-| Related consumers | `crates/vlie-service/src/file_moves.rs` (`workspace/willRenameFiles`)                                                                                                                                                         |
+| Property          | Value                                                                                                                                                                                                        |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| State             | Implemented (core Java, Kotlin, and cross-language rename)                                                                                                                                                   |
+| Owning crates     | `vlie-service` (`crates/vlie-service/src/rename.rs`, `crates/vlie-service/src/rename/`, `crates/vlie-service/src/spelling.rs`), `vlie-lsp` (`crates/vlie-lsp/src/rename.rs`, `crates/vlie-lsp/src/edits.rs`) |
+| Related consumers | `crates/vlie-service/src/file_moves.rs` (`workspace/willRenameFiles`)                                                                                                                                        |
 
 ## Scope
 
@@ -131,7 +132,8 @@ flowchart LR
   accessor. Where a Kotlin property overrides both accessors, the
   override family of the getter holds the setter, and the two are
   renamed as one family. A rename that starts anywhere else changes one
-  accessor and its override family.
+  accessor and its override family, or the accessors of a Java field as
+  described below.
 - Rejects library declarations, members and nested types synthesized by
   Java plugins, and declarations (including locals) in generated source
   with `NotRenamable` (`REQ-1450`). Source is generated as
@@ -191,6 +193,18 @@ flowchart LR
   record component field or its 0-argument accessor collects the
   component field, its 0-argument accessor(s), and the matching
   parameter of any explicit canonical constructor (JLS 8.10.3, 8.10.4).
+- With `[refactor.rename].rename_accessors` (default `true`,
+  `SPC-0770`), a Java field rename also selects declared methods named
+  `getX`, boolean `isX` and `setX`, where `X` is the capitalized field
+  name. A getter has no parameters and returns the resolved field in its
+  only statement. A setter has one parameter and assigns it to the
+  resolved field in its only statement. The `isX` getter returns
+  primitive `boolean`. The inferred member and binding identities
+  establish these relationships. Each selected accessor and its override
+  family takes the name derived from the new field name. A conflict in
+  any derived accessor name refuses the transaction (`REQ-1440`).
+  Declaration-name conflicts of all selected families are checked before
+  edit assembly.
 - Runs `find_references_with_members` (including declarations) for the
   symbol and any record-component family members, retaining the member
   each reference names.
@@ -239,13 +253,15 @@ flowchart LR
   `j.isCallback(1)` into `j.handler(1)` and `j.isCallback()` into
   `j.getHandler()`.
 - Rewrites declaration-language uses to `new_name`.
-- In files with declarations or semantic uses, rename replaces whole
-  words in documentation and string text, including template parts and
-  text blocks. Escape sequences and documentation tag names stay intact.
-  Local matches require a containing expression in scope, except that
-  parameter bindings also update their own callable’s documentation,
-  including `@param name` and KDoc `[name]`. Ordinary comments remain
-  unchanged.
+- With `[refactor.rename].rename_in_strings_and_comments` (default
+  `false`, `SPC-0770`), rename replaces whole words in documentation,
+  ordinary comments and string text, including template parts and text
+  blocks, in files with declarations or semantic uses. A textual range
+  shared by multiple rename targets is edited once. Escape sequences
+  and documentation tag names stay intact. Local matches require a
+  containing expression in scope, except that parameter bindings also
+  update their own callable’s documentation, including `@param name` and
+  KDoc `[name]`.
 - For Java uses of a Kotlin source member (`UseSite::Java`):
 - Keeps Kotlin `object` `INSTANCE` field references unchanged (no edit
   emitted).

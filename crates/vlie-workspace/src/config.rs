@@ -40,6 +40,11 @@ pub fn apply_language_versions<D: Db>(db: &mut D, config: &Config) {
     db.set_language_versions(LanguageVersions::new(db, overrides, default));
 }
 
+/// Apply the workspace-wide symbol rename options.
+pub fn apply_rename_options<D: Db>(db: &mut D, config: &Config) {
+    db.set_rename_options(config.refactor.rename.options());
+}
+
 /// Builds a [`DiagnosticsConfig`] from `config`'s `[lint]` table.
 ///
 /// `[lint.rules]`/`[lint.categories]` entries set to `"off"` become
@@ -134,6 +139,7 @@ mod tests {
             extensions: vlie_project::ExtensionsSection::default(),
             starlark: vlie_project::StarlarkSection::default(),
             format: vlie_project::FormatSection::default(),
+            refactor: vlie_project::RefactorSection::default(),
         };
         apply_language_versions(&mut db, &config);
 
@@ -174,6 +180,7 @@ mod tests {
             extensions: vlie_project::ExtensionsSection::default(),
             starlark: vlie_project::StarlarkSection::default(),
             format: vlie_project::FormatSection::default(),
+            refactor: vlie_project::RefactorSection::default(),
         };
         apply_language_versions(&mut db, &config);
 
@@ -193,6 +200,21 @@ mod tests {
 
         let lv = db.language_versions().unwrap();
         assert_eq!(lv.default(&db), TargetVersions::default());
+    }
+
+    #[test]
+    fn rename_options_reload_and_reset() {
+        let mut db = VlieDatabase::new();
+        let config = vlie_project::parse(
+            "[refactor.rename]\nrename_accessors = false\nrename_in_strings_and_comments = true",
+            std::path::Path::new(".vlie.toml"),
+        )
+        .unwrap();
+        apply_rename_options(&mut db, &config);
+        assert!(!db.rename_options().rename_accessors);
+        assert!(db.rename_options().rename_in_strings_and_comments);
+        apply_rename_options(&mut db, &Config::default());
+        assert_eq!(db.rename_options(), Default::default());
     }
 
     /// REQ-9950: a configuration applied after another replaces its

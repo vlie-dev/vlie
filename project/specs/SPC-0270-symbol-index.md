@@ -660,6 +660,10 @@ changes.
   Kotlin sources in classpath order, once per source archive.
   `TextSearch` reports `matches`, `library_matches` and `files_read`.
   Both match lists share one limit.
+- **Whole-word literal search**: `whole_word_matches` reports byte
+  offsets within text already selected by a semantic rename
+  (`SPC-0360`). Letters, digits, underscores and dollar signs are word
+  constituents.
 - **LSP**: `vlie/textSearch` accepts a regex `pattern`, an optional
   `scope` (`"workspace"`, `"workspaceAndDeps"` or
   `{"sourceRoot": "file:///w/src"}`), and an optional `limit`. The

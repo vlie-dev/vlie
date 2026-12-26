@@ -14,6 +14,7 @@ pub(super) fn text_occurrences<'db>(
     symbol: &DefKind<'db>,
     old: &str,
     new: &str,
+    edited: &mut FxHashSet<(FileId, TextRange)>,
     transaction: &mut RefactoringTransaction,
 ) -> Result<(), RenameError> {
     let root = vlie_parser::queries::full_cst(db, source).cst();
@@ -28,7 +29,6 @@ pub(super) fn text_occurrences<'db>(
         }
         _ => None,
     };
-    let word = |c: char| c.is_alphanumeric() || c == '_' || c == '$';
     for token in root
         .descendants_with_tokens()
         .filter_map(rowan::NodeOrToken::into_token)
@@ -36,6 +36,8 @@ pub(super) fn text_occurrences<'db>(
         if !matches!(
             token.kind(),
             SyntaxKind::DOC_COMMENT
+                | SyntaxKind::LINE_COMMENT
+                | SyntaxKind::BLOCK_COMMENT
                 | SyntaxKind::STRING_LITERAL
                 | SyntaxKind::STRING_TEMPLATE_PART
                 | SyntaxKind::TEXT_BLOCK
@@ -43,6 +45,10 @@ pub(super) fn text_occurrences<'db>(
             continue;
         }
         let doc = token.kind() == SyntaxKind::DOC_COMMENT;
+        let comment = matches!(
+            token.kind(),
+            SyntaxKind::DOC_COMMENT | SyntaxKind::LINE_COMMENT | SyntaxKind::BLOCK_COMMENT
+        );
         if let Some((body, binding, parameter_doc)) = &local
             && parameter_doc.as_ref() != Some(&token)
             && !visible_in_expression(body, *binding, token.text_range())
@@ -50,10 +56,10 @@ pub(super) fn text_occurrences<'db>(
             continue;
         }
         let text = token.text();
-        let escaped = !doc && !(source.language(db) != Language::Java && raw_string(&token));
+        let escaped = !comment && !(source.language(db) != Language::Java && raw_string(&token));
         let mut escapes = text.match_indices('\\').map(|(i, _)| i).peekable();
         let mut escape_end = 0;
-        for (start, _) in text.match_indices(old) {
+        for (start, _) in crate::text_search::whole_word_matches(text, old) {
             if escaped {
                 while let Some(backslash) = escapes.next_if(|&i| i < start + old.len()) {
                     if backslash >= escape_end {
@@ -61,17 +67,16 @@ pub(super) fn text_occurrences<'db>(
                     }
                 }
             }
-            if start < escape_end
-                || doc && text[..start].ends_with('@')
-                || text[..start].chars().next_back().is_some_and(word)
-                || text[start + old.len()..].chars().next().is_some_and(word)
-            {
+            if start < escape_end || doc && text[..start].ends_with('@') {
                 continue;
             }
             let range = TextRange::at(
                 token.text_range().start() + TextSize::of(&text[..start]),
                 TextSize::of(old),
             );
+            if !edited.insert((source.file_id(db), range)) {
+                continue;
+            }
             transaction
                 .edit(db, source.file_id(db), range, new)
                 .map_err(RenameError::Edit)?;

@@ -50,7 +50,18 @@ Kotlin overload resolution follows applicable receiver and import
 scopes, including functions with default and vararg parameters.
 
 Find references and rename follow Kotlin property overrides, including
-related Java getter and setter declarations.
+related Java getter and setter declarations. Java field renames also
+rename trivial getters and setters and their callers by default.
+Configure these options in `.vlie.toml` to control a workspace rename.
+
+```toml
+[refactor.rename]
+rename_accessors = true
+rename_in_strings_and_comments = false
+```
+
+Enable `rename_in_strings_and_comments` to update whole-word matches in
+strings and comments in files participating in the rename.
 
 In Kotlin, go-to-definition, find references, and signature help follow
 the selected constructor overload, including calls to Java and library

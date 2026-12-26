@@ -659,7 +659,8 @@ returns `items`, `total`, and `truncated` (`REQ-0786`).
 `total`. An entry of `callers` or `callees` holds at most `limit`
 `sites`, with a `total` and `truncated` of its own. `rename_preview`
 returns at most `limit` `edits` and `moves`, with `total_edits`,
-`total_moves`, and one `truncated`.
+`total_moves`, and one `truncated`. The preview uses the workspace
+rename settings (`SPC-0360`, `SPC-0770`).
 
 Results are in path and position order, library declarations last,
 except `workspace.symbols` and `file.completions`, which are best first.

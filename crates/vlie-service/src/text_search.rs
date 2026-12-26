@@ -469,6 +469,22 @@ pub fn text_search(
     Ok(search)
 }
 
+/// Byte offsets of whole-word literal matches, using identifier characters
+/// as word constituents. Used when a refactoring already knows its files.
+pub(crate) fn whole_word_matches<'a>(
+    text: &'a str,
+    word: &'a str,
+) -> impl Iterator<Item = (usize, &'a str)> + 'a {
+    let constituent = |c: char| c.is_alphanumeric() || c == '_' || c == '$';
+    text.match_indices(word).filter(move |(start, matched)| {
+        !text[..*start].chars().next_back().is_some_and(constituent)
+            && !text[*start + matched.len()..]
+                .chars()
+                .next()
+                .is_some_and(constituent)
+    })
+}
+
 /// The range of a match's byte offsets, or `None` for a file past 4 GiB,
 /// which no range of the database can address.
 fn text_range(start: usize, end: usize) -> Option<TextRange> {

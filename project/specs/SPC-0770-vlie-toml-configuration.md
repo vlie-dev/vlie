@@ -36,10 +36,10 @@ states:
 
 ## Status
 
-| Field          | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| State          | **Live** — top-level `schema_version`, `[project]` (language versions), `[lint]` (`enabled`, `generated`, `severity`, `categories`, `rules`), `[analysis]` (`jobs`, `memo_scale`, `diet_trees`), `[extensions]` (`enable`, `disable`), `[starlark]` (`rule_dirs`, `script_ticks`, `script_heap_mb`, `script_deadline_seconds`), and `[format]` with `[format.java]` and `[format.kotlin]` are parsed and applied. The user file supplies the shared daemon configuration.                                                                                                                                                     |
-| Owning modules | `crates/vlie-config/src/lib.rs` (user configuration), `crates/vlie-project/src/config.rs` and `config/starlark.rs` (Salsa-free parser and lookup), `crates/vlie-project/src/format.rs` (`[format]` schema and per-file resolver) and `crates/vlie-project/src/format/editorconfig.rs` (`.editorconfig` reader), `crates/vlie-workspace/src/config.rs` & `extensions.rs` (Salsa application), `crates/vlie-common/src/diagnostics/severity.rs` (resolution rules), `crates/vlied/src/lib.rs` (CLI consumer), and `crates/vlie-lsp/src/server.rs`, `workspace.rs`, `delivery.rs`, and `idle.rs` (LSP consumer and live reload). |
+| Field          | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| State          | **Live** — top-level `schema_version`, `[project]` (language versions), `[lint]` (`enabled`, `generated`, `severity`, `categories`, `rules`), `[analysis]` (`jobs`, `memo_scale`, `diet_trees`), `[extensions]` (`enable`, `disable`), `[starlark]` (`rule_dirs`, `script_ticks`, `script_heap_mb`, `script_deadline_seconds`), `[refactor.rename]` (`rename_accessors`, `rename_in_strings_and_comments`), and `[format]` with `[format.java]` and `[format.kotlin]` are parsed and applied. The user file supplies the shared daemon configuration.                                                                                                |
+| Owning modules | `crates/vlie-config/src/lib.rs` (user configuration), `crates/vlie-project/src/config.rs`, `config/refactor.rs`, and `config/starlark.rs` (Salsa-free parser and lookup), `crates/vlie-project/src/format.rs` (`[format]` schema and per-file resolver) and `crates/vlie-project/src/format/editorconfig.rs` (`.editorconfig` reader), `crates/vlie-workspace/src/config.rs` & `extensions.rs` (Salsa application), `crates/vlie-common/src/diagnostics/severity.rs` (resolution rules), `crates/vlied/src/lib.rs` (CLI consumer), and `crates/vlie-lsp/src/server.rs`, `workspace.rs`, `delivery.rs`, and `idle.rs` (LSP consumer and live reload). |
 
 ## Scope
 
@@ -125,6 +125,10 @@ Configuration loading follows a strict two-layer split (`REQ-3310`):
   or Maven (`REQ-3311`, `SPC-0180`). Unset fields revert to built-in
   defaults so reloading a changed config drops removed overrides
   (`REQ-9950`).
+- `apply_rename_options` resolves `[refactor.rename]` into
+  workspace-wide `RenameOptions` in the Salsa database. Removed settings
+  revert to their built-in defaults. Reapplying equal rename options
+  leaves the Salsa revision unchanged.
 - `diagnostics_config` translates `[lint]` (including `generated`, as
   `DiagnosticsConfig::lint_generated`) plus an optional CLI
   `min_severity` into a `DiagnosticsConfig` Salsa input.
@@ -152,7 +156,7 @@ its parsing reports no ignored daemon settings.
 
 | Aspect                 | `vlie check` (`crates/vlied/src/lib.rs`)                                                                             | `vlie lsp` (`crates/vlie-lsp/src/server.rs`, `workspace.rs`)                                                                                                                                                                                       |
 | ---------------------- | -------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Lookup                 | `--config <PATH>`, else upward from `PROJECT_DIR`                                                                    | Upward from each workspace folder for diagnostics; from the first for language versions, extensions and analysis settings                                                                                                                          |
+| Lookup                 | `--config <PATH>`, else upward from `PROJECT_DIR`                                                                    | Upward from each workspace folder for diagnostics; from the first for language versions, extensions, rename and analysis settings                                                                                                                  |
 | Live reload            | Single-pass (or initial load in `--watch`)                                                                           | Reloaded automatically for affected folders on watched `.vlie.toml` changes (including ancestor configs)                                                                                                                                           |
 | Parse/validation error | Prints error to stderr and exits `2` (`REQ-3302`, `REQ-3227`)                                                        | Shows a one-time window warning per malformed file and uses `Config::default` for affected folders until fixed                                                                                                                                     |
 | `DiagnosticsConfig`    | Set on `db` (`db.set_diagnostics_config`) so stages skip disabled checks, and applied during collection              | Set on `db` (`set_diagnostics_configs`) in workspace order. Stages and delivery select the deepest containing folder, with the first folder as fallback for outside files (REQ-9944).                                                              |
@@ -271,6 +275,17 @@ ignored (`REQ-3303`) and recorded in `StarlarkSection::unknown_keys` so
 `vlie check` and `vlie lsp` warn about them. Each script budget value is
 at least `1`. The maximum applies because an untrusted repository's
 `.vlie.toml` is read too.
+
+#### `[refactor.rename]`
+
+The first workspace folder supplies the rename settings for the whole
+workspace. Both CLI workspace loading and LSP configuration reload apply
+these options (`SPC-0360`).
+
+| Key                              | Type   | Default | Behavior                                                                                                         |
+| -------------------------------- | ------ | ------- | ---------------------------------------------------------------------------------------------------------------- |
+| `rename_accessors`               | `bool` | `true`  | A Java field rename also renames its trivial getter and setter, including override families.                     |
+| `rename_in_strings_and_comments` | `bool` | `false` | Rename whole-word occurrences in string literals and comments of the files participating in the semantic rename. |
 
 #### `[format]`
 

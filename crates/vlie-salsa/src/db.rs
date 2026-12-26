@@ -86,6 +86,8 @@ struct Handles {
     active_extensions: crate::ActiveExtensions,
     #[returns(copy)]
     extension_config_files: Option<crate::ExtensionConfigFiles>,
+    #[returns(copy)]
+    rename_options: vlie_common::config_defaults::RenameOptions,
 }
 
 impl VlieDatabase {
@@ -157,6 +159,7 @@ impl VlieDatabase {
             Vec::new(),
             crate::ActiveExtensions::default(),
             None,
+            Default::default(),
         )
         .durability(salsa::Durability::HIGH)
         .new(&db);
@@ -309,6 +312,24 @@ impl VlieDatabase {
                 .set_language_versions(self)
                 .with_durability(salsa::Durability::HIGH)
                 .to(Some(versions));
+        }
+    }
+
+    /// The options consulted by a workspace rename.
+    pub fn rename_options(&self) -> vlie_common::config_defaults::RenameOptions {
+        self.handles()
+            .map_or_else(Default::default, |handles| handles.rename_options(self))
+    }
+
+    /// Apply workspace rename configuration.
+    pub fn set_rename_options(&mut self, options: vlie_common::config_defaults::RenameOptions) {
+        if let Some(handles) = self.handles()
+            && handles.rename_options(self) != options
+        {
+            handles
+                .set_rename_options(self)
+                .with_durability(salsa::Durability::HIGH)
+                .to(options);
         }
     }
 
@@ -576,6 +597,14 @@ impl crate::Db for VlieDatabase {
         VlieDatabase::set_workspace_handle(self, w);
     }
 
+    fn rename_options(&self) -> vlie_common::config_defaults::RenameOptions {
+        VlieDatabase::rename_options(self)
+    }
+
+    fn set_rename_options(&mut self, options: vlie_common::config_defaults::RenameOptions) {
+        VlieDatabase::set_rename_options(self, options);
+    }
+
     fn language_versions(&self) -> Option<LanguageVersions> {
         VlieDatabase::language_versions(self)
     }
@@ -799,6 +828,33 @@ mod tests {
         let second = crate::Workspace::new(&db, Arc::from([FileId::new(0), FileId::new(1)]));
         crate::Db::set_workspace(&mut db, second);
         assert_eq!(workspace_size(&db), 2);
+    }
+
+    /// Reapplying workspace configuration must leave cached queries verified.
+    #[test]
+    fn equal_rename_options_do_not_revalidate_queries() {
+        use std::sync::atomic::AtomicUsize;
+        use vlie_common::config_defaults::RenameOptions;
+
+        let validated = Arc::new(AtomicUsize::new(0));
+        let mut db = VlieDatabase::with_validation_count(validated.clone());
+        for options in [
+            RenameOptions::default(),
+            RenameOptions {
+                rename_accessors: false,
+                rename_in_strings_and_comments: true,
+            },
+        ] {
+            db.set_rename_options(options);
+            assert_eq!(db.rename_options(), options);
+            assert_eq!(workspace_size(&db), 0);
+            let revision = salsa::plumbing::current_revision(&db);
+            let before = validated.load(Ordering::Relaxed);
+            db.set_rename_options(options);
+            assert_eq!(workspace_size(&db), 0);
+            assert_eq!(validated.load(Ordering::Relaxed), before);
+            assert_eq!(salsa::plumbing::current_revision(&db), revision);
+        }
     }
 
     #[test]

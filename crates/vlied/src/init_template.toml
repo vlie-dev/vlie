@@ -55,6 +55,11 @@
 # script_heap_mb = 64
 # script_deadline_seconds = 60
 
+## Symbol rename options.
+# [refactor.rename]
+# rename_accessors = true
+# rename_in_strings_and_comments = false
+
 ## Formatter settings shared by Java and Kotlin. [format.java] and
 ## [format.kotlin] override them for one language; .kts scripts use
 ## [format.kotlin]. .vlie.toml wins over .editorconfig.
