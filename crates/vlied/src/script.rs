@@ -395,6 +395,21 @@ struct CheckAnalysis {
 }
 
 impl Analysis for CheckAnalysis {
+    fn format_options(
+        &self,
+        db: &VlieDatabase,
+        file: FileId,
+    ) -> vlie_service::formatting::FormatOptions {
+        db.lookup_file(file)
+            .map_or_else(vlie_service::formatting::FormatOptions::default, |file| {
+                crate::fmt::options_or_default(
+                    &self.formats,
+                    Path::new(file.path(db).as_str()),
+                    file.language(db),
+                )
+            })
+    }
+
     fn checked(&self, db: &VlieDatabase, files: Vec<FileId>) -> Vec<FileId> {
         crate::in_working_set(db, &self.settings.project_root, &files)
     }

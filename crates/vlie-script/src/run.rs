@@ -81,6 +81,8 @@ pub(crate) struct Run {
     /// When the script last reached a check or a host call.
     progress: Mutex<Instant>,
     lines: Mutex<FxHashMap<FileId, Arc<LineIndex>>>,
+    /// The primitives staged by this evaluator.
+    pub(crate) edits: Mutex<crate::edits::EditSet>,
 }
 
 impl std::fmt::Debug for Run {
@@ -142,6 +144,7 @@ impl Run {
             ticked: AtomicU64::new(0),
             progress: Mutex::new(Instant::now()),
             lines: Mutex::default(),
+            edits: Mutex::default(),
         }
     }
 

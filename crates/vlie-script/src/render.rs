@@ -180,6 +180,11 @@ impl<'v> Output<'_, 'v> {
             &["kind", "name", "target", "location"]
         } else if value.downcast_ref::<FileValue>().is_some() {
             &["path", "language"]
+        } else if value
+            .downcast_ref::<crate::place::LocationValue>()
+            .is_some()
+        {
+            crate::place::LOCATION_FIELDS
         } else if value.downcast_ref::<NodeValue>().is_some() {
             &["kind", "text", "text_range"]
         } else {

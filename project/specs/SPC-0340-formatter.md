@@ -279,11 +279,14 @@ travel in the same options, so every import edit orders a file's imports
 by the layout its own `.vlie.toml` sets, including the files a file move
 edits: `vlie-lsp` captures a `FormatConfigs` clone and resolves a
 layout, from the nearest `.vlie.toml`, on the worker and only for a file
-whose imports the move edits. Generated code-action edits (quick fixes,
-add-import, organize imports, Fix all, and completion imports) normalize
-with the same resolved settings: `vlie-lsp` resolves them for the target
-file and passes them to `compute_fix` and `import_transaction`, which
-keep formatting configuration file reads in `vlie-lsp`.
+whose imports the move edits. The script host obtains these options from
+its embedding `Analysis` and uses `ImportBlock` for the transform edit
+set, including its consolidated import edits (SPC-0350). Generated
+code-action edits (quick fixes, add-import, organize imports, Fix all,
+and completion imports) normalize with the same resolved settings:
+`vlie-lsp` resolves them for the target file and passes them to
+`compute_fix` and `import_transaction`, which keep formatting
+configuration file reads in `vlie-lsp`.
 
 ### Range formatting and line indentation (`crates/vlie-formatter/src/range.rs`)
 

@@ -79,6 +79,15 @@ pub fn moved_files(
         let Some(new_package) = each.package.as_ref().filter(|p| **p != old_package) else {
             continue;
         };
+        let language = file.language(db);
+        if !new_package.is_empty()
+            && !new_package.split('.').all(|part| {
+                crate::rename::is_identifier(part, language)
+                    || (language.is_kotlin() && crate::rename::kotlin_quoted(part).is_some())
+            })
+        {
+            return Err(RenameError::InvalidName(new_package.clone()));
+        }
         old_packages.insert(id, old_package.clone());
         if let Some(edit) = package_edit(db, file, new_package) {
             edits.entry(id).or_default().push(edit);
@@ -97,6 +106,17 @@ pub fn moved_files(
                 }
                 _ => name.clone(),
             };
+            // A package move must not introduce a top-level class with a
+            // name already declared in the destination's compilation view.
+            if matches!(symbol, Some(DefKind::Type(_)))
+                && !vlie_def::ScopedTypeIndex::new(db, id)
+                    .lookup(new_package, &new_name)
+                    .is_empty()
+            {
+                return Err(RenameError::Conflict {
+                    conflicting_with: qualified(file.language(db), new_package, &new_name),
+                });
+            }
             names.push(Moved {
                 old: qualified(file.language(db), &old_package, &name),
                 new: qualified(file.language(db), new_package, &new_name),

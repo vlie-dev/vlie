@@ -48,7 +48,7 @@ pub struct TextEdit {
 
 impl TextEdit {
     /// Insertions may touch a replacement at either end, but two at one point have no order.
-    pub(crate) fn overlaps(&self, other: &Self) -> bool {
+    pub fn overlaps(&self, other: &Self) -> bool {
         let (a, b) = (self.range, other.range);
         a == b || (a.start() < b.end() && b.start() < a.end())
     }

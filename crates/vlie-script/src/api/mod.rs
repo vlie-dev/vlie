@@ -26,7 +26,7 @@ pub(crate) use value::globals;
 const MODES: &[&str] = &["read_only"];
 
 /// The names `api` accepts beside a type's own.
-const ALIASES: &[(&str, &str)] = &[("ws", "workspace")];
+const ALIASES: &[(&str, &str)] = &[("ws", "workspace"), ("ctx", "workspace")];
 
 /// One value of the script API, or one area of calls.
 #[derive(Debug)]
@@ -163,6 +163,7 @@ pub(crate) const PLAIN: &str = "100 ticks, and one per item returned.";
 /// Every declared type, in the order `api()` lists them.
 pub(crate) const TYPES: &[&Type] = &[
     &crate::workspace::WORKSPACE,
+    &crate::edits::EDITS,
     &crate::file::FILE,
     &crate::declaration::schema::DECLARATION,
     &crate::syntax::NODE,
@@ -354,6 +355,8 @@ mod tests {
         );
         check(&crate::workspace::WORKSPACE, methods(WORKSPACE.methods()));
         check(&crate::file::FILE, methods(FILE.methods()));
+        static EDITS: MethodsStatic = MethodsStatic::new("edits", crate::edits::edit_methods);
+        check(&crate::edits::EDITS, methods(EDITS.methods()));
         check(
             &crate::declaration::schema::DECLARATION,
             methods(DECLARATION.methods()),

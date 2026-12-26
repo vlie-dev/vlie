@@ -105,8 +105,10 @@ flowchart LR
   edges. Type hierarchy walks use the pool view.
 - **One answer for each surface (`REQ-0782`)**: `vlie-script` calls the
   same functions as `vlie-lsp`, on the snapshot its caller supplies, so
-  a script reads what the editor shows for the same state.
-  `vlie-service` has no dependency on `vlie-script`.
+  a script reads what the editor shows for the same state. Its edit
+  primitives invoke the same rename, file-move, and import services and
+  return their merged transaction (SPC-0350). `vlie-service` has no
+  dependency on `vlie-script`.
 - **Diagnostic reporting**: `vlie-service` sits above `vlie-analysis`
   and consumes its reports. It also reads the effectively-final Java
   local flow fact from `vlie-cfg` for semantic tokens (`SPC-0320`). CLI

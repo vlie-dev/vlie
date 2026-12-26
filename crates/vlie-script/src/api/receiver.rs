@@ -34,6 +34,14 @@ impl Receiver for WorkspaceValue {
     }
 }
 
+impl Receiver for crate::edits::EditsValue {
+    const OWNER: &'static str = "edits";
+
+    fn run(&self) -> &Run {
+        &self.run
+    }
+}
+
 impl Receiver for FileValue {
     const OWNER: &'static str = "file";
 

@@ -18,6 +18,10 @@ goes to the log. Nothing outside the workspace is readable and `load` is off.
 
 A script declares its arguments as `ARGS = {\"name\": arg.string(doc = \"...\")}`,
 one statement at the top level, and reads them as `args.name` in `main`.
+
+A transform can define `main(ctx, args)` and return `ctx.edits`. Its staged
+changes form a validated transaction on the host's snapshot. `ctx` also names
+the workspace in inline text. `api(\"edits\")` lists the edit primitives.
 ";
 
 /// The most columns a line of the reference's prose takes, as the
@@ -103,7 +107,7 @@ fn section(out: &mut String, ty: &Type) {
         let stability = method.stability.as_str();
         paragraph(out, &format!("`{}` ({stability})", signature(method)));
         paragraph(out, method.doc);
-        if !method.params.is_empty() {
+        if !method.params.is_empty() || !method.errors.is_empty() {
             out.push('\n');
         }
         for param in method.params {

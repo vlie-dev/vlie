@@ -5,6 +5,7 @@ mod answers;
 mod api;
 mod arguments;
 mod cancellation;
+mod edits;
 mod limits;
 mod parts;
 mod support;

@@ -16,11 +16,11 @@ use starlark::environment::{GlobalsBuilder, Methods, MethodsBuilder, MethodsStat
 use starlark::eval::Evaluator;
 use starlark::values::list_or_tuple::UnpackListOrTuple;
 use starlark::values::structs::AllocStruct;
-use starlark::values::{NoSerialize, StarlarkValue, Value, starlark_value};
+use starlark::values::{Heap, NoSerialize, StarlarkValue, Value, starlark_value};
 use starlark::{starlark_module, starlark_simple_value};
 use vlie_ext_abi::FilePrecondition;
 use vlie_salsa::{Db as _, SourceFile, VlieDatabase};
-use vlie_service::{Destination, FoundSymbol, SearchScope};
+use vlie_service::{FoundSymbol, SearchScope};
 
 use crate::declaration::DeclarationValue;
 use crate::diagnostic::DiagnosticValue;
@@ -50,6 +50,18 @@ impl<'v> StarlarkValue<'v> for WorkspaceValue {
     fn get_methods() -> Option<&'static Methods> {
         static METHODS: MethodsStatic = MethodsStatic::new("workspace", workspace_methods);
         Some(METHODS.methods())
+    }
+
+    fn get_attr(&self, name: &str, heap: Heap<'v>) -> Option<Value<'v>> {
+        (name == "edits").then(|| {
+            heap.alloc(crate::edits::EditsValue {
+                run: Arc::clone(&self.run),
+            })
+        })
+    }
+
+    fn dir_attr(&self) -> Vec<String> {
+        vec!["edits".to_owned()]
     }
 }
 
@@ -262,18 +274,7 @@ pub(crate) fn globals(builder: &mut GlobalsBuilder) {
         let run = &declaration.run;
         run.enter("rename_preview", eval)?;
         let renamed = run.read(|db| {
-            let symbol = declaration
-                .key
-                .symbol(db)
-                .ok_or("the declaration is gone")?;
-            let Some(Destination::Workspace(target)) = vlie_service::destination(db, None, &symbol)
-            else {
-                return Err("a library declaration can't be renamed".to_owned());
-            };
-            let file = db.lookup_file(target.file).ok_or("the file is gone")?;
-            let start = target.focus_range.start();
-            let edit =
-                vlie_service::rename(db, file, start, new_name).map_err(|e| e.to_string())?;
+            let edit = crate::edits::rename_declaration(db, declaration, new_name)?;
             let mut edits: Vec<(Place, String)> = Vec::new();
             for file_edit in &edit.file_edits {
                 let file = db.lookup_file(file_edit.file).ok_or("the file is gone")?;
@@ -328,7 +329,7 @@ pub(crate) const WORKSPACE: Type = Type {
     doc: "The workspace: files, declarations, diagnostics; `ws` too.",
     example: "workspace",
     base: None,
-    fields: &[],
+    fields: &[field("edits", "edits", "The staged edit set of this run.")],
     methods: &[
         Method {
             name: "files",

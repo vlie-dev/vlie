@@ -53,6 +53,7 @@ mod api;
 mod arguments;
 mod declaration;
 mod diagnostic;
+mod edits;
 mod error;
 mod file;
 mod json;
@@ -76,7 +77,8 @@ pub use arguments::Arguments;
 pub use error::ScriptError;
 pub use limits::{Limits, MAX_RESULT_CHARS};
 pub use script::{
-    Attached, Invocation, RunOutput, RunResult, Script, run, run_without_workspace, try_run,
+    Attached, Invocation, RunOutput, RunResult, Script, run, run_passes, run_without_workspace,
+    try_run,
 };
 pub use snapshot::{
     Analysis, Fixes, PackagedScriptInfo, PackagedScripts, Snapshot, packaged_scripts,

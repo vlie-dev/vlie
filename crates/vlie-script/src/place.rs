@@ -3,27 +3,32 @@
 
 //! Where something is, as a script reads and writes it.
 
-use crate::api::{Type, field, record};
+use allocative::Allocative;
 use rowan::{TextRange, TextSize};
 use smol_str::{SmolStr, format_smolstr};
+use starlark::any::ProvidesStaticType;
+use starlark::starlark_simple_value;
 use starlark::values::list_or_tuple::UnpackListOrTuple;
-use starlark::values::structs::{AllocStruct, StructRef};
-use starlark::values::{Heap, Value};
+use starlark::values::structs::StructRef;
+use starlark::values::{Heap, NoSerialize, StarlarkValue, Value, ValueLike, starlark_value};
+use vlie_common::FileId;
 use vlie_salsa::{SourceFile, VlieDatabase};
 use vlie_service::Destination;
 use vlie_service::library::LibraryDocument;
 
+use crate::api::{Type, field, record};
 use crate::run::{Run, refuse};
 
 /// A range of a file, its lines and columns counted from 1 in characters as
 /// a position target counts them.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(crate) struct Place {
     pub(crate) path: SmolStr,
     pub(crate) line: u32,
     pub(crate) column: u32,
     pub(crate) end_line: u32,
     pub(crate) end_column: u32,
+    source: Option<(FileId, TextSize, TextSize)>,
 }
 
 /// The line and column of `offset` in `text`, counted from 1 in characters.
@@ -45,12 +50,21 @@ impl Place {
         range: TextRange,
     ) -> Place {
         let lines = run.lines(db, file);
-        Place::new(
+        let mut place = Place::new(
             run.shown_path(file.path(db)).into(),
             &lines,
             file.content(db),
             range,
-        )
+        );
+        let file = vlie_salsa::declaring_file(db, file.file_id(db));
+        place.source = Some((file, range.start(), range.end()));
+        place
+    }
+
+    /// The exact workspace byte range, if this location is in source.
+    pub(crate) fn source(&self) -> Option<(FileId, TextRange)> {
+        let (file, start, end) = self.source?;
+        Some((file, TextRange::new(start, end)))
     }
 
     fn new(path: SmolStr, lines: &vlie_parser::LineIndex, text: &str, range: TextRange) -> Place {
@@ -62,6 +76,7 @@ impl Place {
             column,
             end_line,
             end_column,
+            source: None,
         }
     }
 
@@ -88,13 +103,56 @@ impl Place {
     }
 
     pub(crate) fn alloc<'v>(&self, heap: Heap<'v>) -> Value<'v> {
-        heap.alloc(AllocStruct([
-            ("path", heap.alloc(self.path.as_str())),
-            ("line", heap.alloc(self.line)),
-            ("column", heap.alloc(self.column)),
-            ("end_line", heap.alloc(self.end_line)),
-            ("end_column", heap.alloc(self.end_column)),
-        ]))
+        heap.alloc(LocationValue(self.clone()))
+    }
+}
+
+/// An immutable location issued by the host in the current evaluator.
+#[derive(Debug, ProvidesStaticType, NoSerialize, Allocative)]
+pub(crate) struct LocationValue(#[allocative(skip)] pub(crate) Place);
+starlark_simple_value!(LocationValue);
+
+impl std::fmt::Display for LocationValue {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}:{}:{}", self.0.path, self.0.line, self.0.column)
+    }
+}
+
+/// Attributes shared by location values and their JSON form.
+pub(crate) const LOCATION_FIELDS: &[&str] = &["path", "line", "column", "end_line", "end_column"];
+
+#[starlark_value(type = "Location")]
+impl<'v> StarlarkValue<'v> for LocationValue {
+    fn get_attr(&self, name: &str, heap: Heap<'v>) -> Option<Value<'v>> {
+        Some(match name {
+            "path" => heap.alloc(self.0.path.as_str()),
+            "line" => heap.alloc(self.0.line),
+            "column" => heap.alloc(self.0.column),
+            "end_line" => heap.alloc(self.0.end_line),
+            "end_column" => heap.alloc(self.0.end_column),
+            _ => return None,
+        })
+    }
+
+    fn dir_attr(&self) -> Vec<String> {
+        LOCATION_FIELDS
+            .iter()
+            .map(|name| (*name).to_owned())
+            .collect()
+    }
+
+    fn write_hash(
+        &self,
+        hasher: &mut starlark::collections::StarlarkHasher,
+    ) -> starlark::Result<()> {
+        std::hash::Hash::hash(&self.0, hasher);
+        Ok(())
+    }
+
+    fn equals(&self, other: Value<'v>) -> starlark::Result<bool> {
+        Ok(other
+            .downcast_ref::<Self>()
+            .is_some_and(|other| other.0 == self.0))
     }
 }
 
@@ -114,6 +172,16 @@ const POSITION: &str = "a location, a `(line, column)` pair counted from 1, or t
 impl Position {
     /// Reads the position `value` names in the file at `path`.
     pub(crate) fn unpack(value: Value<'_>, path: &str) -> starlark::Result<Position> {
+        if let Some(location) = value.downcast_ref::<LocationValue>() {
+            let place = &location.0;
+            if place.path != path {
+                return Err(refuse(format!(
+                    "the location is in {}, not in {path}",
+                    place.path
+                )));
+            }
+            return Ok(Position::Characters(place.line, place.column));
+        }
         let invalid = || refuse(format!("expected {POSITION}, not `{}`", value.get_type()));
         let number = |value: Value<'_>| value.unpack_i32().and_then(|n| u32::try_from(n).ok());
         if let Some(fields) = StructRef::from_value(value) {
@@ -184,7 +252,7 @@ impl Position {
 /// The declaration of `Location`.
 pub(crate) const LOCATION: Type = record(
     "Location",
-    "A range in characters, lines and columns from 1.",
+    "A host-issued 1-based character range.",
     "workspace.find(\"p.Shape#area\").items[0].location",
     &[
         field(

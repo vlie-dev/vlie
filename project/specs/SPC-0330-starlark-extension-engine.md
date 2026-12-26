@@ -100,11 +100,12 @@ states:
 
 Java processor plugins (API `2.0.0`), the bundled Lombok extension,
 manifest validation, and live configuration watching operate across
-`vlie check` and `vlie lsp`. Read-only scripts and transforms (script
-API `0.1.0`) run from `vlie run`, `vlie eval`, and MCP's `vlie_eval`. A
-`vlie_eval` run reads the unsaved buffers of an attached editor in place
-of the saved files (`SPC-0750`), while `run` and `eval` read the saved
-files.
+`vlie check` and `vlie lsp`. On-demand scripts and transforms (script
+API `0.1.0`) run from `vlie run`, `vlie eval`, and MCP's `vlie_eval`.
+The transform host returns a validated transaction when a script returns
+its edit set. A `vlie_eval` run reads the unsaved buffers of an attached
+editor in place of the saved files (`SPC-0750`), while `run` and `eval`
+read the saved files.
 
 ## Scope
 
@@ -527,7 +528,52 @@ without semantic analysis and may admit unrelated files. The script
 confirms matches using resolved declarations. Explicit declaration
 searches and semantic dependency resolution retain access to workspace
 declarations. Ordinary scripts have no manifest preconditions. Both
-kinds return values through the same read-only host.
+kinds read the workspace through the same host.
+
+#### Transform edit sets
+
+A transform may define `main(ctx, args)` with the workspace as its first
+argument. The name `ctx` also denotes the workspace in inline text. Its
+`edits` attribute is the edit set shared by the evaluator. Returning
+that value gives the embedding caller a validated
+`RefactoringTransaction` and a request for another pass, if set.
+Returning any other value produces the ordinary JSON result and discards
+the staged edits. A packaged script with no transform preconditions
+cannot return the edit set. The host never writes workspace files.
+
+The experimental edit calls are declared with the rest of the script
+API. Each returns `None` and reads the same snapshot as the other host
+calls in the pass:
+
+| Call                            | Effect                                                                                          |
+| ------------------------------- | ----------------------------------------------------------------------------------------------- |
+| `rename(declaration, new_name)` | Uses service rename with its eligibility, conflict and cross-language JVM spelling rules.       |
+| `move_package(file, package)`   | Uses the file-move service to change the package declaration and references, including imports. |
+| `add_import(file, name)`        | Adds a dotted type or wildcard import with the file's import layout.                            |
+| `remove_import(file, name)`     | Removes imports of the given dotted path.                                                       |
+| `replace(location, text)`       | Replaces the host-issued source range.                                                          |
+| `insert_before(location, text)` | Inserts before the source text, preserving leading whitespace and its line indentation.         |
+| `insert_after(location, text)`  | Inserts after the source text, preserving trailing whitespace and its line indentation.         |
+| `delete(location)`              | Deletes the source range.                                                                       |
+| `next_pass()`                   | Requests evaluation again on the staged output.                                                 |
+
+A location is an immutable host value of type `Location`, with path and
+character coordinates used by the read API and its JSON form. It owns
+the workspace file identifier and byte range when it denotes workspace
+source. Text edits require such a value issued in the evaluator and
+refuse library locations. An edit set owns its primitive transactions.
+The host merges them with provenance and validates their union as
+specified in SPC-0350.
+
+The embedding application runs dependent passes with `run_passes`,
+providing a private workspace that stages each previous transaction
+before furnishing the next snapshot. Each pass has a fresh evaluator,
+locations, and limits. A nonempty edit set is required to request
+another pass, and the caller bounds the number of passes. A snapshot
+cancellation retries the same pass without staging its predecessor
+again. A refusal or exhausted pass bound returns an error for the whole
+run. The caller discards the private workspace. Success returns each
+validated pass in order.
 
 #### Script API and stability
 
