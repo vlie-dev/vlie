@@ -1045,7 +1045,7 @@ JSON object per diagnostic carrying `partial_ast`, `enclosing_scope`,
 - revised: 2026-12-26
 - verification: behavioural
 - tests: [crates/vlie-mcp/tests/it/conformance.rs,
-  tests/it/rename_cli.rs]
+  tests/it/refactor_cli.rs, tests/it/rename_cli.rs]
 
 Vlie MUST provide both direct fast CLI subcommands (including atomic
 batch fix, refactor, and rename) and a single-tool Starlark MCP server

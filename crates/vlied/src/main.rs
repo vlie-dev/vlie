@@ -966,6 +966,62 @@ fn run_command(
             };
             query_cli::dispatch(command, context)
         }
+        Some(Commands::Refactor {
+            list,
+            apply,
+            options,
+            root,
+            no_sync,
+            first,
+            second,
+        }) => {
+            let (kind, range) = if list {
+                (None, first.as_str())
+            } else {
+                let Some(range) = second.as_deref() else {
+                    return project_cli::report_failure(
+                        "expected <KIND> and <RANGE> (<path>:<line>:<col>[-<line>:<col>])",
+                    );
+                };
+                (Some(first.as_str()), range)
+            };
+            let project_root = match vlied::refactor::resolve_workspace_root(range, root.as_deref())
+            {
+                Ok(dir) => dir,
+                Err(err) => return project_cli::report_failure(err),
+            };
+            if let Err(err) =
+                project_cli::ensure_model_current(&project_root, no_sync, quiet, format, None)
+            {
+                return project_cli::report_sync_failure(&err);
+            }
+            let request = vlied::refactor::RefactorRequest {
+                list,
+                kind,
+                range,
+                apply,
+                options: &options,
+                root: root.as_deref(),
+                config_path: config.as_deref(),
+                no_sync,
+            };
+            match vlied::refactor::run_refactor(&request, |warning| {
+                report(format_args!("warning: {warning}"));
+            }) {
+                Ok(outcome) => {
+                    if !outcome.stderr.is_empty() {
+                        report(format_args!("{}", outcome.stderr.trim_end_matches('\n')));
+                    }
+                    if !outcome.stdout.is_empty()
+                        && let Err(code) = emit(format_args!("{}", outcome.stdout))
+                    {
+                        return code;
+                    }
+                    outcome.exit_code
+                }
+                Err(err) => project_cli::report_failure(err),
+            }
+        }
         Some(Commands::Fmt {
             paths,
             check,

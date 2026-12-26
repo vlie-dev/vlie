@@ -25,6 +25,8 @@ pub(super) fn declaration(
     selection: &Selection,
     ty: Type<'_>,
     name: &str,
+    declare_final: bool,
+    use_var: bool,
 ) -> Option<Declaration> {
     let release = vlie_salsa::resolve_target_versions(db, file.file_id(db)).java;
     let name_node = make::Identifier::new(name, release, make::NameContext::Ordinary).ok()?;
@@ -46,7 +48,7 @@ pub(super) fn declaration(
             | Unrepresentable::Shadowed
             | Unrepresentable::OutOfScope
             | Unrepresentable::InvalidName,
-        ) if db.extract_local_options().use_var && release >= JavaVersion(10) => (
+        ) if use_var && release >= JavaVersion(10) => (
             vlie_parser::ast::java::Type::VarType(make::var_type()),
             Vec::new(),
         ),
@@ -54,11 +56,7 @@ pub(super) fn declaration(
     };
     let expr = Expr::cast(selection.node.clone())?;
     let modifiers = [make::Modifier::Final];
-    let modifiers = if db.extract_local_options().declare_final {
-        &modifiers[..]
-    } else {
-        &[]
-    };
+    let modifiers = if declare_final { &modifiers[..] } else { &[] };
     let node = make::local_variable(modifiers, &ty, &name_node, &expr);
     Some(Declaration {
         text: node.syntax().text().to_string(),

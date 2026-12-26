@@ -25,7 +25,7 @@ mod organize;
 mod quick;
 mod registry;
 
-pub use compute::compute_fix;
+pub use compute::{compute_fix, compute_fix_with_options};
 use compute::{compute_with, quick_fix_allowed, quick_owner};
 pub(crate) use import::lowered_expr_in_file;
 pub use level::LanguageLevel;
@@ -34,7 +34,7 @@ pub use options::{Answers, OptionKind, RefactoringOption, check_identifier};
 pub use organize::organized_text;
 use organize::{missing_imports, removable_imports};
 pub use quick::{QuickFixContext, ResolvedFix, resolve_quick_fixes};
-pub use registry::{FixRegistry, Listing, code_actions};
+pub use registry::{FixRegistry, Listing, code_actions, code_actions_with_options};
 use registry::{SourceContext, actions_of, quick_actions};
 
 use crate::formatting::{FormatOptions, ImportLayout};
@@ -66,6 +66,19 @@ pub enum ActionKind {
 }
 
 impl ActionKind {
+    /// The canonical LSP/CLI kind name for this action kind.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ActionKind::QuickFix => "quickfix",
+            ActionKind::OrganizeImports => "source.organizeImports",
+            ActionKind::FixAll => "source.fixAll",
+            ActionKind::Extract => "refactor.extract",
+            ActionKind::Inline => "refactor.inline",
+            ActionKind::Rewrite => "refactor.rewrite",
+            ActionKind::Move => "refactor.move",
+        }
+    }
+
     /// Whether its actions are refactorings, whose edit an editor groups as
     /// one undoable change (REQ-9872), offered for a selection rather than
     /// a diagnostic or a whole file.
@@ -359,6 +372,18 @@ pub trait FixProvider: Sync {
         Vec::new()
     }
 
+    /// The actions a refactoring offers for `range` of `file` when caller
+    /// options are supplied (for example, `vlie refactor --option key=value`).
+    fn offer_range_with_options(
+        &self,
+        db: &dyn Db,
+        file: SourceFile,
+        range: TextRange,
+        _refactor_options: &[(String, String)],
+    ) -> Vec<(String, FixData)> {
+        self.offer_range(db, file, range)
+    }
+
     /// The transaction for a source action or refactoring, or `None`
     /// for data another provider offered.
     fn compute(
@@ -370,6 +395,33 @@ pub trait FixProvider: Sync {
         _options: &FormatOptions,
     ) -> Option<Result<RefactoringTransaction, TransactionError>> {
         None
+    }
+
+    /// The transaction for a source action or refactoring with caller-supplied
+    /// `key=value` options, or `None` for data another provider offered.
+    fn compute_with_options(
+        &self,
+        registry: &[&dyn FixProvider],
+        db: &dyn Db,
+        file: SourceFile,
+        data: &FixData,
+        options: &FormatOptions,
+        refactor_options: &[(String, String)],
+    ) -> Option<Result<RefactoringTransaction, TransactionError>> {
+        let result = self.compute(registry, db, file, data, options)?;
+        if let Some((key, _)) = refactor_options.first() {
+            return match result {
+                Ok(_) => Some(Err(TransactionError::InvalidOption {
+                    key: SmolStr::from(key),
+                    reason: format!(
+                        "refactoring `{}` does not accept option `{key}`",
+                        self.id(data)
+                    ),
+                })),
+                Err(err) => Some(Err(err)),
+            };
+        }
+        Some(result)
     }
 }
 

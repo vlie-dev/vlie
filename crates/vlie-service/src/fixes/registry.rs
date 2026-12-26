@@ -67,6 +67,18 @@ impl FixRegistry {
         file: SourceFile,
         listing: &Listing<'_>,
     ) -> Vec<CodeAction> {
+        self.code_actions_with_options(db, file, listing, &[])
+    }
+
+    /// [`Self::code_actions`] with caller-supplied refactoring options that may
+    /// influence whether a refactoring provider offers an action for `range`.
+    pub fn code_actions_with_options(
+        self,
+        db: &dyn Db,
+        file: SourceFile,
+        listing: &Listing<'_>,
+        refactor_options: &[(String, String)],
+    ) -> Vec<CodeAction> {
         if !crate::semantic(db) {
             return Vec::new();
         }
@@ -74,7 +86,7 @@ impl FixRegistry {
             shown: listing.shown,
             layout: listing.layout,
         };
-        actions_of(
+        actions_of_with_options(
             self.0,
             db,
             file,
@@ -82,6 +94,7 @@ impl FixRegistry {
             listing.diagnostics,
             &source,
             listing.wanted,
+            refactor_options,
         )
     }
 
@@ -147,6 +160,25 @@ pub fn code_actions(
     wanted: &dyn Fn(ActionKind) -> bool,
     layout: &dyn Fn() -> ImportLayout,
 ) -> Vec<CodeAction> {
+    code_actions_with_options(db, file, range, diagnostics, shown, wanted, layout, &[])
+}
+
+/// [`code_actions`] with caller-supplied refactoring options that may influence
+/// whether a refactoring provider offers an action for `range`.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "matches code_actions signature plus refactor_options slice"
+)]
+pub fn code_actions_with_options(
+    db: &dyn Db,
+    file: SourceFile,
+    range: Option<TextRange>,
+    diagnostics: &[Diagnostic],
+    shown: &[Diagnostic],
+    wanted: &dyn Fn(ActionKind) -> bool,
+    layout: &dyn Fn() -> ImportLayout,
+    refactor_options: &[(String, String)],
+) -> Vec<CodeAction> {
     let listing = Listing {
         range,
         diagnostics,
@@ -154,7 +186,7 @@ pub fn code_actions(
         wanted,
         layout,
     };
-    FixRegistry::default().code_actions(db, file, &listing)
+    FixRegistry::default().code_actions_with_options(db, file, &listing, refactor_options)
 }
 
 /// What a source action reads besides the file: every diagnostic the client
@@ -172,6 +204,23 @@ pub(super) fn actions_of(
     diagnostics: &[Diagnostic],
     source: &SourceContext<'_>,
     wanted: &dyn Fn(ActionKind) -> bool,
+) -> Vec<CodeAction> {
+    actions_of_with_options(registry, db, file, range, diagnostics, source, wanted, &[])
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "internal helper mirroring code_actions_with_options"
+)]
+pub(super) fn actions_of_with_options(
+    registry: &[&dyn FixProvider],
+    db: &dyn Db,
+    file: SourceFile,
+    range: Option<TextRange>,
+    diagnostics: &[Diagnostic],
+    source: &SourceContext<'_>,
+    wanted: &dyn Fn(ActionKind) -> bool,
+    refactor_options: &[(String, String)],
 ) -> Vec<CodeAction> {
     let language = file.language(db);
     let level = LanguageLevel::of_file(db, file);
@@ -206,7 +255,7 @@ pub(super) fn actions_of(
         let Some(range) = range else {
             break;
         };
-        let offer = || provider.offer_range(db, file, range);
+        let offer = || provider.offer_range_with_options(db, file, range, refactor_options);
         for (title, data) in isolated(offer, "refactoring") {
             actions.push(CodeAction {
                 id: provider.id(&data),

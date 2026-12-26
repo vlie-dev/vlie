@@ -526,3 +526,229 @@ fn occurrences_with_different_contextual_types_are_not_offered_together() {
         assert_eq!(actions.len(), 1, "{actions:?}");
     }
 }
+
+#[test]
+fn option_overrides_rename_and_validate_options() {
+    for (language, text, options, expected_decl) in [
+        (
+            Language::Java,
+            "class A { int f() {\n    return 12 + 30;\n} }",
+            vec![
+                ("name".to_owned(), "sum".to_owned()),
+                ("declare_final".to_owned(), "false".to_owned()),
+            ],
+            "int sum = 12 + 30;",
+        ),
+        (
+            Language::Kotlin,
+            "fun f(): Int {\n    return 12 + 30\n}",
+            vec![("name".to_owned(), "sum".to_owned())],
+            "val sum = 12 + 30",
+        ),
+    ] {
+        let mut db = TestDb::new();
+        let file = db.add_file_lang(text, language).0;
+        db.seal_workspace();
+        let actions = ExtractLocal.offer_range(db.db(), file, range(text, "12 + 30"));
+        let action = &actions[0].1;
+
+        let tx = crate::fixes::compute_fix_with_options(
+            db.db(),
+            file,
+            action,
+            &FormatOptions::default(),
+            &options,
+        )
+        .unwrap();
+        let edited = crate::transaction::apply(text, &tx.file_edits[0].edits);
+        assert!(edited.contains(expected_decl), "{edited}");
+        assert!(edited.contains("return sum"), "{edited}");
+
+        let bad_name = crate::fixes::compute_fix_with_options(
+            db.db(),
+            file,
+            action,
+            &FormatOptions::default(),
+            &[("name".to_owned(), "bad.name".to_owned())],
+        );
+        assert!(
+            matches!(bad_name, Err(TransactionError::InvalidOption { .. })),
+            "{language:?}: {bad_name:?}"
+        );
+
+        let dup = crate::fixes::compute_fix_with_options(
+            db.db(),
+            file,
+            action,
+            &FormatOptions::default(),
+            &[
+                ("name".to_owned(), "first".to_owned()),
+                ("name".to_owned(), "second".to_owned()),
+            ],
+        );
+        assert!(
+            matches!(dup, Err(TransactionError::InvalidOption { .. })),
+            "{language:?}: {dup:?}"
+        );
+
+        let bad_bool = crate::fixes::compute_fix_with_options(
+            db.db(),
+            file,
+            action,
+            &FormatOptions::default(),
+            &[("replace_all_occurrences".to_owned(), "maybe".to_owned())],
+        );
+        assert!(matches!(
+            bad_bool,
+            Err(TransactionError::InvalidOption { .. })
+        ));
+
+        let unknown = crate::fixes::compute_fix_with_options(
+            db.db(),
+            file,
+            action,
+            &FormatOptions::default(),
+            &[("bogus".to_owned(), "1".to_owned())],
+        );
+        assert!(matches!(
+            unknown,
+            Err(TransactionError::InvalidOption { .. })
+        ));
+
+        if language.is_kotlin() {
+            for java_only in ["declare_final", "use_var"] {
+                let refused = crate::fixes::compute_fix_with_options(
+                    db.db(),
+                    file,
+                    action,
+                    &FormatOptions::default(),
+                    &[(java_only.to_owned(), "false".to_owned())],
+                );
+                assert!(
+                    matches!(refused, Err(TransactionError::InvalidOption { .. })),
+                    "Kotlin should reject {java_only}: {refused:?}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn explicit_name_option_rejects_local_parameter_and_field_conflicts() {
+    for (language, text, conflicting_name) in [
+        (
+            Language::Java,
+            "class A { int f() { int other = 1; return 12 + 30 + other; } }",
+            "other",
+        ),
+        (
+            Language::Java,
+            "class A { int f(int param) { return 12 + 30 + param; } }",
+            "param",
+        ),
+        (
+            Language::Java,
+            "class A { int total = 5; int f() { return 12 + 30 + total; } }",
+            "total",
+        ),
+        (
+            Language::Kotlin,
+            "fun f(): Int { val other = 1; return 12 + 30 + other }",
+            "other",
+        ),
+        (
+            Language::Kotlin,
+            "fun f(param: Int): Int { return 12 + 30 + param }",
+            "param",
+        ),
+        (
+            Language::Kotlin,
+            "class A { val total = 5; fun f(): Int { return 12 + 30 + total } }",
+            "total",
+        ),
+    ] {
+        let mut db = TestDb::new();
+        let file = db.add_file_lang(text, language).0;
+        db.seal_workspace();
+        let actions = ExtractLocal.offer_range(db.db(), file, range(text, "12 + 30"));
+        let err = crate::fixes::compute_fix_with_options(
+            db.db(),
+            file,
+            &actions[0].1,
+            &FormatOptions::default(),
+            &[("name".to_owned(), conflicting_name.to_owned())],
+        );
+        assert!(
+            matches!(err, Err(TransactionError::InvalidOption { .. })),
+            "{language:?} conflict `{conflicting_name}`: {err:?}"
+        );
+    }
+}
+
+#[test]
+fn use_var_option_controls_anonymous_class_offer_and_error() {
+    let source = "class A { Object f() { return new Object() {}; } }";
+    let mut db = TestDb::new();
+    let file = db.add_file_lang(source, Language::Java).0;
+    db.seal_workspace();
+    let versions = vlie_salsa::LanguageVersions::new(
+        db.db(),
+        [(
+            file.file_id(db.db()),
+            vlie_common::TargetVersions {
+                java: vlie_common::JavaVersion(21),
+                ..Default::default()
+            },
+        )]
+        .into_iter()
+        .collect(),
+        Default::default(),
+    );
+    db.db_mut().set_language_versions(versions);
+
+    // With config `use_var = false`, passing `--option use_var=true` offers and extracts `var`.
+    db.db_mut()
+        .set_extract_local_options(vlie_common::config_defaults::ExtractLocalOptions {
+            use_var: false,
+            ..Default::default()
+        });
+    let opt_true = vec![("use_var".to_owned(), "true".to_owned())];
+    let actions = ExtractLocal.offer_range_with_options(
+        db.db(),
+        file,
+        range(source, "new Object() {}"),
+        &opt_true,
+    );
+    assert_eq!(actions.len(), 1);
+    let tx = crate::fixes::compute_fix_with_options(
+        db.db(),
+        file,
+        &actions[0].1,
+        &FormatOptions::default(),
+        &opt_true,
+    )
+    .unwrap();
+    assert!(crate::transaction::apply(source, &tx.file_edits[0].edits).contains("final var "));
+
+    // With config `use_var = true`, passing `--option use_var=false` returns InvalidOption.
+    db.db_mut()
+        .set_extract_local_options(vlie_common::config_defaults::ExtractLocalOptions {
+            use_var: true,
+            ..Default::default()
+        });
+    let actions = ExtractLocal.offer_range(db.db(), file, range(source, "new Object() {}"));
+    let err = crate::fixes::compute_fix_with_options(
+        db.db(),
+        file,
+        &actions[0].1,
+        &FormatOptions::default(),
+        &[("use_var".to_owned(), "false".to_owned())],
+    );
+    assert!(
+        matches!(
+            err,
+            Err(TransactionError::InvalidOption { ref reason, .. }) if reason.contains("use_var=false")
+        ),
+        "{err:?}"
+    );
+}

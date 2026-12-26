@@ -42,7 +42,11 @@ Language names describe the source languages Vlie supports.
 Java, Kotlin, and Kotlin scripts offer **Extract to local variable** for
 eligible expressions. The action inserts a local binding before its
 statement and can replace safe repeated occurrences in dominated blocks.
-Configure the defaults in `.vlie.toml`.
+Preview or apply any registered range refactoring from the CLI with
+`vlie refactor <kind> <path>:<line>:<col>[-<line>:<col>]` (add `--apply`
+to write changes, `--option key=value` for provider options such as
+`name=<ident>`, or `--list <range>` to list offered refactorings as
+commands). Configure the defaults in `.vlie.toml`.
 
 ```toml
 [refactor.extract_local_variable]
