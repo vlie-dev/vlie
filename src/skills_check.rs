@@ -322,7 +322,45 @@ fn check_metadata(
                 "frontmatter `vlie-skill-version` must match workspace version `{expected_version}`"
             ),
         );
+    } else if !has_canonical_skill_version(yaml, expected_version) {
+        report.error(
+            path,
+            1,
+            format_args!(
+                "frontmatter `vlie-skill-version` must be a single unquoted top-level line `vlie-skill-version: {expected_version}`"
+            ),
+        );
     }
+}
+
+/// Ensures `vlie-skill-version` uses the canonical single-line form that
+/// `tools/release-notes.py prepare --apply` stamps on release.
+fn has_canonical_skill_version(yaml: &str, expected_version: &str) -> bool {
+    let expected_line = format!("vlie-skill-version: {expected_version}");
+    let lines: Vec<&str> = yaml.lines().collect();
+    let mut matches = 0;
+    for (index, raw_line) in lines.iter().enumerate() {
+        let line = raw_line.trim_end_matches('\r');
+        if let Some((key, _)) = line.split_once(':')
+            && !line.starts_with([' ', '\t'])
+            && matches!(
+                key.trim_end(),
+                "vlie-skill-version" | "\"vlie-skill-version\"" | "'vlie-skill-version'"
+            )
+        {
+            if line != expected_line {
+                return false;
+            }
+            if lines
+                .get(index + 1)
+                .is_some_and(|next| next.starts_with([' ', '\t']) && !next.trim().is_empty())
+            {
+                return false;
+            }
+            matches += 1;
+        }
+    }
+    matches == 1
 }
 
 /// A Markdown construct that can contain a duplicated reference entry.
@@ -667,6 +705,46 @@ fn rejects_reference_inventories_in_markdown_constructs() {
         let mut report = Report::default();
         check_reference_lists(Path::new("reference.md"), source, 1, &mut report);
         assert!(!report.errors.is_empty(), "accepted {source}");
+    }
+}
+
+#[test]
+fn rejects_noncanonical_skill_version_frontmatter_forms() {
+    for (source, expected) in [
+        (
+            "---\nname: example\ndescription: example\nkeywords: [example]\n\"vlie-skill-version\": 0.0.1\n---\nBody.\n",
+            "single unquoted top-level line",
+        ),
+        (
+            "---\nname: example\ndescription: example\nkeywords: [example]\n'vlie-skill-version': 0.0.1\n---\nBody.\n",
+            "single unquoted top-level line",
+        ),
+        (
+            "---\nname: example\ndescription: example\nkeywords: [example]\nvlie-skill-version: >-\n  0.0.1\n---\nBody.\n",
+            "single unquoted top-level line",
+        ),
+        (
+            "---\nname: example\ndescription: example\nkeywords: [example]\nvlie-skill-version: \"0.0.1\"\n---\nBody.\n",
+            "single unquoted top-level line",
+        ),
+        (
+            "---\nname: example\ndescription: example\nkeywords: [example]\nvlie-skill-version: 0.0.1\nvlie-skill-version: 0.0.1\n---\nBody.\n",
+            "duplicated key in mapping",
+        ),
+    ] {
+        let mut report = Report::default();
+        check_frontmatter(
+            Path::new("example/SKILL.md"),
+            OsStr::new("example"),
+            source,
+            "0.0.1",
+            &mut report,
+        );
+        assert!(
+            report.errors.iter().any(|error| error.contains(expected)),
+            "expected {expected:?} for {source:?}, got {:?}",
+            report.errors,
+        );
     }
 }
 

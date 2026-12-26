@@ -109,19 +109,125 @@ def draft(previous_tag, existing):
     ]))
 
 
+FLOW_CLOSERS = {"[": "]", "{": "}"}
+TOP_LEVEL_KEY = re.compile(
+    r"""^(?:"([^"\\]*(?:\\.[^"\\]*)*)"|'([^']*(?:''[^']*)*)'|([^:#\[\]{}"'\s][^:]*?))[ \t]*:(?:[ \t]+(.*)|[ \t]*)$"""
+)
+BLOCK_SCALAR = re.compile(r"^[>|][+-]?\d*(?:[ \t]+#.*)?$")
+
+
+def _scan_yaml_flow(text, flow_stack, quote, *, at_token_start):
+    i = 0
+    length = len(text)
+    while i < length:
+        ch = text[i]
+        if quote is not None:
+            if quote == '"' and ch == "\\":
+                i += 2
+                continue
+            if quote == "'" and ch == "'" and i + 1 < length and text[i + 1] == "'":
+                i += 2
+                continue
+            if ch == quote:
+                quote = None
+                at_token_start = False
+            i += 1
+            continue
+        if ch == "#" and (i == 0 or text[i - 1] in " \t"):
+            break
+        if ch in " \t":
+            i += 1
+            continue
+        if ch in "\"'" and at_token_start:
+            quote = ch
+            at_token_start = False
+        elif ch in FLOW_CLOSERS and (at_token_start or flow_stack):
+            flow_stack.append(FLOW_CLOSERS[ch])
+            at_token_start = True
+        elif ch in "]}":
+            if not flow_stack or flow_stack[-1] != ch:
+                return None, None
+            flow_stack.pop()
+            at_token_start = False
+        elif ch == "," and flow_stack:
+            at_token_start = True
+        else:
+            at_token_start = False
+        i += 1
+    return flow_stack, quote
+
+
 def update_skill_version(path, text, version):
     match = re.match(r"^(---\r?\n)(.*?\r?\n)(---(?:\r?\n|$))", text, re.S)
     if not match:
         raise ValueError(f"{path} has no YAML frontmatter")
-    frontmatter, count = re.subn(
-        r"(?m)^(vlie-skill-version:)[ \t]*[^\r\n]*$",
-        rf"\g<1> {version}",
-        match.group(2),
-        count=1,
-    )
-    if count != 1:
+    lines = match.group(2).splitlines(keepends=True)
+    flow_stack = []
+    quote = None
+    in_block_scalar = False
+    in_mapping_value = False
+    current_key = None
+    version_indices = []
+    for index, raw_line in enumerate(lines):
+        line = raw_line.rstrip("\r\n")
+        if in_block_scalar:
+            if not line.strip() or line.startswith(" "):
+                continue
+            in_block_scalar = False
+        if flow_stack:
+            flow_stack, quote = _scan_yaml_flow(line, flow_stack, quote, at_token_start=True)
+            if flow_stack is None:
+                raise ValueError(f"{path} has malformed YAML frontmatter")
+            continue
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        if line.startswith("\t"):
+            raise ValueError(f"{path} has malformed YAML frontmatter")
+        if line.startswith(" "):
+            if not in_mapping_value:
+                raise ValueError(f"{path} has malformed YAML frontmatter")
+            if current_key == "vlie-skill-version":
+                raise ValueError(f"{path} must use a single-line vlie-skill-version entry")
+            flow_stack, quote = _scan_yaml_flow(line.lstrip(" "), flow_stack, quote, at_token_start=True)
+            if flow_stack is None or (not flow_stack and quote is not None):
+                raise ValueError(f"{path} has malformed YAML frontmatter")
+            continue
+        entry = TOP_LEVEL_KEY.match(line)
+        if not entry:
+            raise ValueError(f"{path} has malformed YAML frontmatter")
+        double_key, single_key, plain_key, raw_value = entry.groups()
+        canonical_key = (
+            double_key
+            if double_key is not None
+            else single_key
+            if single_key is not None
+            else plain_key.rstrip()
+        )
+        value = (raw_value or "").strip()
+        in_mapping_value = True
+        current_key = canonical_key
+        if canonical_key == "vlie-skill-version":
+            if plain_key is None or plain_key.rstrip() != "vlie-skill-version":
+                raise ValueError(f"{path} must use an unquoted vlie-skill-version key")
+            if not value or BLOCK_SCALAR.match(value) or value[0] in "[{":
+                raise ValueError(f"{path} must use a single-line vlie-skill-version entry")
+            version_indices.append(index)
+        if BLOCK_SCALAR.match(value):
+            in_block_scalar = True
+            continue
+        flow_stack, quote = _scan_yaml_flow(value, flow_stack, quote, at_token_start=True)
+        if flow_stack is None or (not flow_stack and quote is not None):
+            raise ValueError(f"{path} has malformed YAML frontmatter")
+    if flow_stack or quote is not None or not in_mapping_value:
+        raise ValueError(f"{path} has malformed YAML frontmatter")
+    if not version_indices:
         raise ValueError(f"{path} has no vlie-skill-version in frontmatter")
-    return f"{match.group(1)}{frontmatter}{match.group(3)}{text[match.end():]}"
+    if len(version_indices) > 1:
+        raise ValueError(f"{path} has duplicate vlie-skill-version in frontmatter")
+    target = version_indices[0]
+    eol = "\r\n" if lines[target].endswith("\r\n") else "\n"
+    lines[target] = f"vlie-skill-version: {version}{eol}"
+    return f"{match.group(1)}{''.join(lines)}{match.group(3)}{text[match.end():]}"
 
 
 def prepare(apply, bump, explicit, channel):

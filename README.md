@@ -560,9 +560,10 @@ for the list of authors. Report vulnerabilities privately, as the
 [security policy](SECURITY.md) describes.
 
 When editing an Agent Skill in `skills/<name>/SKILL.md`, keep its
-summary under 60 words and its body at or below 120 lines, and include a
-nonempty `keywords` list. Use live CLI help and API discovery for flag,
-signature and type lists. Put longer examples in
+summary under 60 words and its body at or below 120 lines, include a
+nonempty `keywords` list, and match `vlie-skill-version` to the
+workspace package version in `Cargo.toml`. Use live CLI help and API
+discovery for flag, signature and type lists. Put longer examples in
 `skills/<name>/references/` and write each `vlie` invocation in a fenced
 `sh` or `console` block on one line. Fenced `starlark` examples execute
 against a small Java and Kotlin fixture workspace. Run
