@@ -54,10 +54,10 @@ pub use remote::connect_at;
 pub use wire::{Channel, Message, Receiver, Refusal, Sender, StreamKind, VersionRange};
 
 /// The newest wire version this build speaks. Raise it with every change of a message type.
-pub const IPC_PROTOCOL_VERSION: u32 = 2;
+pub const IPC_PROTOCOL_VERSION: u32 = 3;
 
 /// The oldest wire version this build speaks.
-pub const MIN_IPC_PROTOCOL_VERSION: u32 = 2;
+pub const MIN_IPC_PROTOCOL_VERSION: u32 = 3;
 
 /// The range this build offers in its handshake.
 const SUPPORTED_VERSIONS: VersionRange = VersionRange {

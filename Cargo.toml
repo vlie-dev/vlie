@@ -180,6 +180,8 @@ signal-hook = { version = "0.4", default-features = false }
 vlie-common = { path = "crates/vlie-common" }
 vlie-salsa = { path = "crates/vlie-salsa" }
 vlie-script = { path = "crates/vlie-script" }
+# The end-to-end harness: the scripted clients and a daemon of a test's own.
+vlie-testsuite = { path = "crates/vlie-testsuite" }
 # The doctor test trusts a fixture workspace in a trust list of its own.
 vlie-project = { path = "crates/vlie-project" }
 # Read-only LMDB inspection verifies real entries across two store formats.

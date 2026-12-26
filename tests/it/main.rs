@@ -9,6 +9,7 @@ mod agent_page;
 mod build_id;
 mod check_cli;
 mod daemon;
+mod daemon_e2e;
 mod doctor_cli;
 mod engine;
 mod exit_codes;

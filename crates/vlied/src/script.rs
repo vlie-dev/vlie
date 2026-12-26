@@ -10,19 +10,21 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
-use vlie_common::FileId;
+use rustc_hash::FxHashSet;
+use vlie_common::{ContentHash, FileId};
 use vlie_project::config::MAX_SCRIPT_TICKS;
-use vlie_salsa::VlieDatabase;
+use vlie_salsa::{Db as _, VlieDatabase};
 use vlie_script::{
     Analysis, Arguments, Attached, Fixes, Invocation, Limits, PackagedScriptInfo, PackagedScripts,
     RunOutput, Script, ScriptError, Snapshot,
 };
-use vlie_vfs::Vfs;
+use vlie_vfs::{ChangeKind, FileDurability, FileLanguage, ValidatedChange, Vfs};
 use vlie_workspace::PackagedScript;
 
 use self::live::{LiveWorkspace, Revision};
 use crate::{
-    CheckError, Reporter, compilation_reports_with_class_files, load_until, merge_views, output,
+    CheckError, Loaded, Reporter, compilation_reports_with_class_files, load_until, merge_views,
+    output,
 };
 
 /// Why a packaged script can't be run by its name.
@@ -162,7 +164,9 @@ struct CheckSettings {
 
 impl ScriptWorkspace {
     /// Loads the workspace at `root` as `vlie check` does, until `cancelled`
-    /// is set. Each warning goes to `on_warning`.
+    /// is set. Each file of `buffers` has that text in place of what is on
+    /// disk, and one that isn't saved yet joins the workspace as a saved file
+    /// would. Each warning goes to `on_warning`.
     ///
     /// # Errors
     ///
@@ -172,12 +176,14 @@ impl ScriptWorkspace {
     pub fn open(
         root: &Path,
         config_path: Option<&Path>,
+        buffers: &[(PathBuf, Arc<str>)],
         cancelled: &AtomicBool,
         mut on_warning: impl FnMut(&str),
     ) -> Result<ScriptWorkspace, OpenError> {
-        let loaded = vlie_script::cancellable(cancelled, |call| {
+        let mut loaded = vlie_script::cancellable(cancelled, |call| {
             load_until(call, root, config_path, &mut on_warning)
         })??;
+        apply_buffers(&mut loaded, buffers);
         let limits = Limits::configured(
             loaded.starlark.script_ticks,
             loaded.starlark.script_heap_mb,
@@ -233,6 +239,49 @@ impl ScriptWorkspace {
             }
         })
     }
+}
+
+/// Puts each source file of `buffers` in place of its saved text.
+fn apply_buffers(loaded: &mut Loaded, buffers: &[(PathBuf, Arc<str>)]) {
+    let members: FxHashSet<FileId> = loaded
+        .db
+        .workspace()
+        .map(|workspace| workspace.files(&loaded.db).iter().copied().collect())
+        .unwrap_or_default();
+    let changes = buffers
+        .iter()
+        .filter_map(|(path, text)| {
+            let language = FileLanguage::from_path(path);
+            if !matches!(
+                language,
+                FileLanguage::Java | FileLanguage::Kotlin | FileLanguage::KotlinScript
+            ) {
+                return None;
+            }
+            let file = loaded.vfs.intern_file(path, language);
+            loaded.vfs.set_overlay(file, Arc::clone(text));
+            Some(ValidatedChange {
+                file,
+                new_content: Arc::clone(text),
+                new_hash: ContentHash::of(text),
+                kind: if members.contains(&file) {
+                    ChangeKind::Modified
+                } else {
+                    ChangeKind::Created
+                },
+                language,
+                path: vlie_common::logical_path(loaded.vfs.file_path(file)),
+                durability: FileDurability::Low,
+                undecodable: None,
+            })
+        })
+        .collect();
+    vlie_workspace::apply_validated_changes(
+        &mut loaded.db,
+        &mut loaded.vfs,
+        &loaded.layout,
+        changes,
+    );
 }
 
 /// Why a workspace can't be loaded for a script.

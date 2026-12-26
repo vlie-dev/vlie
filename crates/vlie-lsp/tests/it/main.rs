@@ -40,6 +40,7 @@ fn attach_daemon_session(state: &mut vlie_lsp::server::ServerState) {
                     .expect("start the workspace writer for daemon-mode tests"),
             );
         }
+        Ok(())
     });
     endpoint.attach(state);
 }

@@ -5,8 +5,10 @@ use std::io;
 use std::path::Path;
 
 use vlie::cli::OutputFormat;
+use vlie_lsp::session::TextSource;
 use vlie_mcp::{Code, EvalContext, EvalHost, EvalItem, EvalOptions, EvalOutcome, Untrusted};
 use vlie_script::{Arguments, Attached, RunOutput, RunResult, Script};
+use vlie_vfs::Vfs;
 use vlied::script::{ScriptLookupError, ScriptWorkspace};
 
 use crate::project_cli::{ensure_model_current, format_error_chain, plain};
@@ -15,6 +17,29 @@ use crate::streams::report;
 /// Runs scripts over the workspace the server was started for.
 struct ScriptHost {
     reference: String,
+    /// The daemon that started this process, whose editors' unsaved buffers
+    /// a call reads (REQ-0767).
+    daemon_process: Option<u32>,
+}
+
+/// Names the text each file in `sources` was read from in each of its
+/// diagnostics, and returns a record for each, which also names a file
+/// without any (REQ-0767).
+fn name_text_sources(items: &mut [EvalItem], sources: &[String], source: TextSource) -> String {
+    for item in items {
+        if let EvalItem::Diagnostic { object, .. } = item
+            && sources.iter().any(|file| object["file"] == file.as_str())
+        {
+            object["text_source"] = serde_json::json!(source.name());
+        }
+    }
+    sources
+        .iter()
+        .map(|file| {
+            let record = serde_json::json!({"file": file, "text_source": source.name()});
+            format!("{record}\n")
+        })
+        .collect()
 }
 
 fn warn(warning: &str) {
@@ -33,10 +58,20 @@ fn items(result: RunResult) -> Vec<EvalItem> {
         .collect()
 }
 
-/// A run as the protocol answers it.
-fn outcome(output: RunOutput) -> EvalOutcome {
+/// A run as the protocol answers it, over the files `sources` names, read
+/// from `source`.
+fn outcome(output: RunOutput, sources: &[String], source: TextSource) -> EvalOutcome {
     let outcome = match output.result {
-        Ok(result) => EvalOutcome::success(items(result)),
+        Ok(result) => {
+            let mut items = items(result);
+            let records = name_text_sources(&mut items, sources, source);
+            let success = EvalOutcome::success(items);
+            if records.is_empty() {
+                success
+            } else {
+                success.with_text_sources(records)
+            }
+        }
         Err(e) => EvalOutcome::error(e.to_string()),
     };
     outcome.with_log(output.log)
@@ -90,7 +125,7 @@ impl EvalHost for ScriptHost {
             cancelled,
         );
         if let Some(output) = explored {
-            return Ok(outcome(output));
+            return Ok(outcome(output, &[], TextSource::Disk));
         }
         let synced = ensure_model_current(
             root,
@@ -108,7 +143,28 @@ impl EvalHost for ScriptHost {
                 None => Ok(EvalOutcome::error(plain(&format_error_chain(&e)))),
             };
         }
-        let workspace = match ScriptWorkspace::open(root, None, cancelled, warn) {
+        let buffers = match vlied::worker_editor_buffers(self.daemon_process, root) {
+            Ok(buffers) => buffers,
+            Err(e) => {
+                return Ok(EvalOutcome::error(format!(
+                    "can't ask the daemon for unsaved editor buffers: {e}"
+                )));
+            }
+        };
+        let root_path = Vfs::canonical_path(root);
+        let divergent: Vec<String> = buffers
+            .iter()
+            .map(|(path, _)| {
+                let relative = vlied::relativize(path, &root_path);
+                vlied::output::path_to_json_string(&relative)
+            })
+            .collect();
+        let (source, overlays) = if options.disk {
+            (TextSource::Disk, &[][..])
+        } else {
+            (TextSource::Overlay, buffers.as_slice())
+        };
+        let workspace = match ScriptWorkspace::open(root, None, overlays, cancelled, warn) {
             Ok(workspace) => workspace,
             Err(e) => return Ok(EvalOutcome::error(format_error_chain(&e))),
         };
@@ -119,11 +175,11 @@ impl EvalHost for ScriptHost {
             Attached::Diagnostics,
             cancelled,
         );
-        Ok(outcome(output))
+        Ok(outcome(output, &divergent, source))
     }
 }
 
-pub(super) fn run(root: &Path) -> i32 {
+pub(super) fn run(root: &Path, daemon_process: Option<u32>) -> i32 {
     // MCP reports closed pipes through its transport error path.
     #[cfg(unix)]
     // SAFETY: SIGPIPE is a valid signal and SIG_IGN is a predefined
@@ -133,6 +189,7 @@ pub(super) fn run(root: &Path) -> i32 {
     }
     let host = ScriptHost {
         reference: vlie_script::resource_text(),
+        daemon_process,
     };
     let serve = || {
         let root = root.canonicalize()?;

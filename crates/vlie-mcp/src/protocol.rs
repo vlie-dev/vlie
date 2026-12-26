@@ -321,6 +321,10 @@ fn tool_list() -> Value {
                     "type":"boolean","default":false,
                     "description":"Answer from the last synced project model."
                 },
+                "disk":{
+                    "type":"boolean","default":false,
+                    "description":"Analyze saved files even when an editor has an unsaved buffer."
+                },
                 "mode":{"type":"string","enum":["read_only"],"default":"read_only"},
                 "verify":{"type":"boolean","default":false},
                 "max_output_bytes":{
@@ -364,6 +368,7 @@ fn tool_call(params: &Value, root: &Path, log: bool) -> Result<Action, RpcError>
                 | "name"
                 | "args"
                 | "no_sync"
+                | "disk"
                 | "mode"
                 | "verify"
                 | "max_output_bytes"
@@ -404,6 +409,9 @@ fn tool_call(params: &Value, root: &Path, log: bool) -> Result<Action, RpcError>
     let Some(no_sync) = flag("no_sync") else {
         return invalid_argument("no_sync must be a boolean");
     };
+    let Some(disk) = flag("disk") else {
+        return invalid_argument("disk must be a boolean");
+    };
     let max_steps = if let Some(value) = arguments.get("max_steps") {
         let Some(steps) = value.as_u64().filter(|steps| *steps > 0) else {
             return invalid_argument("max_steps must be a positive integer");
@@ -419,6 +427,7 @@ fn tool_call(params: &Value, root: &Path, log: bool) -> Result<Action, RpcError>
             root: root.to_owned(),
             args,
             no_sync,
+            disk,
             verify,
             max_output_bytes: limit,
             max_steps,

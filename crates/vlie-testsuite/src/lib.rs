@@ -9,6 +9,18 @@
 //! by diagnostic theme) and `tests/pipeline/<lang>/<feature>/` (valid programs
 //! grouped by language feature) — rendering every pipeline layer per fixture.
 //!
-//! The crate's library target is intentionally empty — all logic lives in the
-//! integration test under `tests/`. See `tests/diagnostics/README.md` and
-//! `project/research/RES-0600-diagnostic-infra-readiness.md`.
+//! The crate's library target is the end-to-end harness: [`EndToEnd`] puts the
+//! real `vlie` binary, its `vlied`, a scripted language server client
+//! ([`LspClient`]) and an MCP client ([`McpClient`]) on one workspace. The root
+//! package's `tests/it/daemon_e2e.rs` holds its scenarios. The gold suites are
+//! integration tests under `tests/`; see `tests/diagnostics/README.md`.
+
+mod end_to_end;
+mod lsp;
+mod mcp;
+mod runtime;
+
+pub use end_to_end::{EndToEnd, Running};
+pub use lsp::{LspClient, SESSION_BOUND, file_uri, read_message, read_message_body, wait_within};
+pub use mcp::McpClient;
+pub use runtime::RuntimeDir;

@@ -187,7 +187,8 @@ unsaved overlay is open.
 - verification: behavioural
 - tests: [tests/it/lsp_process.rs, tests/it/lsp_process/recovery.rs,
   src/client/relay/mirror.rs, crates/vlie-lsp/src/session.rs,
-  crates/vlied/src/output/tests.rs]
+  crates/vlied/src/output/tests.rs, tests/it/daemon_e2e.rs,
+  crates/vlie-mcp/tests/it/conformance.rs]
 
 An answer about a file an editor holds with unsaved changes MUST state
 whether it reflects the editor's unsaved text or the text on disk. An
@@ -310,7 +311,7 @@ binary's cache and corrupt concurrent writes from a running process.
 - revised: 2026-12-25
 - verification: behavioural
 - tests: [crates/vlie-lsp/src/usages/tests.rs, tests/it/lsp_process.rs,
-  tests/it/daemon/upgrade.rs]
+  tests/it/daemon/upgrade.rs, tests/it/daemon_e2e.rs]
 
 One workspace MUST NOT run two background usage collections at the same
 time, whether an editor's language server, the daemon, or both serve it.

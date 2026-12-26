@@ -29,7 +29,10 @@ use crate::guard::Update;
 use crate::router::Router;
 use crate::server::ServerState;
 
+mod command;
 mod rescan;
+
+pub(crate) use command::refresh_for_command;
 
 /// What waits for work off the main loop: the files a discovery of the
 /// folders places or rejects, and the directories a rescan reads.
@@ -154,49 +157,6 @@ fn apply_changes(
         }
     }
     Some(summary)
-}
-
-/// Apply a finite command's off-thread discovery after verifying its revision.
-pub(crate) fn refresh_for_command(
-    state: &mut ServerState,
-    events: &[RawFileEvent],
-    discovery: Option<Discovery>,
-) {
-    state
-        .workspace
-        .membership
-        .rescans
-        .settle(events.iter().map(|event| event.path.as_path()));
-    let validated = state
-        .workspace
-        .vfs
-        .validate_disk_events(events, |_| FileDurability::Medium);
-    let summary = apply_changes(state, validated);
-    if let Some(discovery) = discovery {
-        if state.roots.len() == 1
-            && let Some(layout) = discovery.layout()
-        {
-            state.workspace.layout = layout.clone();
-        }
-        if let Some(summary) = &summary {
-            state
-                .workspace
-                .membership
-                .arrived
-                .extend(summary.arrived.iter().copied());
-        }
-        let generation = state.workspace.watch.generation();
-        discovered(
-            state,
-            Discovered {
-                generation,
-                discovery,
-            },
-        );
-    }
-    if summary.is_some() {
-        crate::delivery::files_changed(state);
-    }
 }
 
 /// Whether the workspace lists `file`, as bootstrap or a reconciliation

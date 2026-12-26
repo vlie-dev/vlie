@@ -468,7 +468,9 @@ fn severity_sarif_level(severity: Severity) -> &'static str {
     }
 }
 
-fn path_to_json_string(path: &Path) -> String {
+/// `path` as the `file` field of a JSON diagnostic writes it.
+#[must_use]
+pub fn path_to_json_string(path: &Path) -> String {
     path.to_string_lossy().replace('\\', "/")
 }
 

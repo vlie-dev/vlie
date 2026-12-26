@@ -5,9 +5,41 @@
 //! it can compute again (`SPC-0260`).
 
 use vlie_common::MemoBudget;
+use vlie_common::config_defaults::MEMORY_LIMIT_MIB;
 use vlie_salsa::VlieDatabase;
 
 use crate::server::ServerState;
+
+/// The capacities for a server whose `.vlie.toml` asks for `memo_scale`:
+/// the request threads share one pool, sized as `vlie check` sizes it.
+pub(super) fn budget(memo_scale: Option<usize>) -> MemoBudget {
+    MemoBudget::Restore {
+        threads: std::thread::available_parallelism().map_or(1, usize::from),
+        scale: memo_scale.unwrap_or(vlie_common::config_defaults::MEMO_SCALE),
+    }
+}
+
+/// Size every LRU-bounded query for the configuration in force, at index
+/// install and after a `.vlie.toml` change.
+pub(crate) fn size_memos(state: &mut ServerState) {
+    let analysis = state.project_config().map(|config| config.analysis.clone());
+    let analysis = analysis.as_ref();
+    state.workspace.idle.budget = budget(analysis.and_then(|a| a.memo_scale));
+    let limit = analysis
+        .and_then(|a| a.memory_limit)
+        .unwrap_or(MEMORY_LIMIT_MIB);
+    if limit != state.workspace.idle.memory_limit {
+        state.workspace.idle.memory_limit = limit;
+        state.workspace.idle.failed_page_release = None;
+        state.workspace.idle.pressure_floor = None;
+    }
+    state.workspace.idle.diet_trees = analysis.and_then(|a| a.diet_trees);
+    set_capacities(
+        &mut state.workspace.db,
+        state.workspace.idle.budget,
+        state.workspace.idle.diet_trees,
+    );
+}
 
 /// Size every LRU-bounded query the server runs for `budget`, with the
 /// user's diet-tree cap `diet_trees` over the budget's, because it is the

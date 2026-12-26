@@ -134,17 +134,24 @@ configuration across a daemon restart (SPC-0755).
   `Cause::ConfigurationChanged` refreshes for diagnostics, semantic
   tokens, inlay hints, inline values and code lenses. A workspace reload
   clears the cached folder configurations. Indexing installs each
-  workspace folder's configuration in client folder order, including
-  when a canceled source scan installs no sources. A failed scan that
-  leaves an unconfigured database installs every folder's configuration
-  before replaying watcher events. A configuration event that reaches a
-  folder before indexing installs settings initializes every folder in
-  the same order. Format requests read the `[format]` tables of each
-  document's nearest `.vlie.toml` on demand (`FormatConfigs`,
-  `SPC-0770`). Root configuration, per-document formatting and import
-  layout lookup share a warning for an ignored workspace `[daemon]`
-  table, once per configuration file until the file or table is removed.
-  A malformed `.vlie.toml` is shown once per configuration file via
+  workspace folder's configuration in workspace folder order, including
+  when a canceled source scan installs no sources. A connection's own
+  workspace lists its folders in client order. A shared one (`SPC-0755`)
+  keeps the folders it has in place and appends a joining connection's
+  new folders in that client's order, then any other in path order, each
+  spelled as the first connection that brought it did. Its first folder
+  supplies the workspace-wide settings. A URI the server sends to a
+  connection spells a folder as that connection does, whatever another
+  connection calls it. A failed scan that leaves an unconfigured
+  database installs every folder's configuration before replaying
+  watcher events. A configuration event that reaches a folder before
+  indexing installs settings initializes every folder in the same order.
+  Format requests read the `[format]` tables of each document's nearest
+  `.vlie.toml` on demand (`FormatConfigs`, `SPC-0770`). Root
+  configuration, per-document formatting and import layout lookup share
+  a warning for an ignored workspace `[daemon]` table, once per
+  configuration file until the file or table is removed. A malformed
+  `.vlie.toml` is shown once per configuration file via
   `window/showMessage`, including when several folders share it.
   Defaults apply to the affected folders and a successful load clears
   the notice. When client trust is unspecified, the server checks the

@@ -21,7 +21,22 @@ pub(crate) mod overlays;
 pub(crate) use actor::SessionRouter;
 pub use actor::WorkspaceActor;
 
-type FolderChange = dyn Fn(&Arc<SessionEndpoint>, &[PathBuf], &[PathBuf]) + Send + Sync;
+type FolderChange = dyn Fn(&Arc<SessionEndpoint>, &[PathBuf], &[PathBuf]) -> Result<(), FoldersRefused>
+    + Send
+    + Sync;
+
+/// Folders a connection may not take: with those it has, they are served by
+/// more than one workspace writer, and one folder has one writer.
+#[derive(Debug, thiserror::Error)]
+#[error(
+    "the daemon already analyzes these folders in separate sessions: {}; \
+     close one of those editors, or open the folders in separate windows",
+    .folders.iter().map(|folder| folder.display().to_string()).collect::<Vec<_>>().join(", ")
+)]
+pub struct FoldersRefused {
+    /// The folders asked for.
+    pub folders: Vec<PathBuf>,
+}
 
 /// A connection's published workspace roots and main-loop endpoint.
 pub struct SessionEndpoint {
@@ -33,9 +48,12 @@ pub struct SessionEndpoint {
 
 impl SessionEndpoint {
     /// Create an endpoint whose folder changes attach and detach canonical
-    /// roots from the daemon's session map.
+    /// roots from the daemon's session map, which may refuse a change.
     pub fn new(
-        folders_changed: impl Fn(&Arc<Self>, &[PathBuf], &[PathBuf]) + Send + Sync + 'static,
+        folders_changed: impl Fn(&Arc<Self>, &[PathBuf], &[PathBuf]) -> Result<(), FoldersRefused>
+        + Send
+        + Sync
+        + 'static,
     ) -> Arc<Self> {
         Arc::new(Self {
             roots: Mutex::default(),
@@ -55,10 +73,19 @@ impl SessionEndpoint {
         self.actor.lock().clone()
     }
 
-    /// The unsaved editor buffers known to this workspace, for disk fallback.
-    pub fn unsaved_paths(&self) -> Vec<PathBuf> {
+    /// The unsaved editor buffers known to this workspace
+    /// ([`WorkspaceActor::unsaved_buffers`]).
+    pub fn unsaved_buffers(&self) -> Vec<(PathBuf, Arc<str>)> {
         self.attached_actor()
-            .map_or_else(Vec::new, |actor| actor.unsaved_paths())
+            .map_or_else(Vec::new, |actor| actor.unsaved_buffers())
+    }
+
+    /// The paths of those buffers, for disk fallback.
+    pub fn unsaved_paths(&self) -> Vec<PathBuf> {
+        self.unsaved_buffers()
+            .into_iter()
+            .map(|(path, _)| path)
+            .collect()
     }
 
     /// Register the endpoint on a newly created server.
@@ -67,11 +94,11 @@ impl SessionEndpoint {
         *self.client.lock() = Some(state.client().clone());
     }
 
-    pub(crate) fn set_roots(self: &Arc<Self>, roots: &[PathBuf]) {
+    pub(crate) fn set_roots(self: &Arc<Self>, roots: &[PathBuf]) -> Result<(), FoldersRefused> {
         let mut next: Vec<_> = roots.iter().map(|root| Vfs::canonical_path(root)).collect();
         next.sort();
         next.dedup();
-        let previous = std::mem::replace(&mut *self.roots.lock(), next.clone());
+        let previous = self.roots.lock().clone();
         let added: Vec<_> = next
             .iter()
             .filter(|root| !previous.contains(root))
@@ -81,11 +108,16 @@ impl SessionEndpoint {
             .into_iter()
             .filter(|root| !next.contains(root))
             .collect();
-        (self.folders_changed)(self, &added, &removed);
+        (self.folders_changed)(self, &added, &removed)?;
+        *self.roots.lock() = next;
+        Ok(())
     }
 
     pub(crate) fn detach(self: &Arc<Self>) {
-        self.set_roots(&[]);
+        // A change that only removes folders joins no writers.
+        if let Err(refused) = self.set_roots(&[]) {
+            tracing::warn!("{refused}");
+        }
         drop(self.client.lock().take());
     }
 

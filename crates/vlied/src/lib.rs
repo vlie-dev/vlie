@@ -1448,7 +1448,49 @@ pub fn worker_text_sources(
         process,
         root: root.clone().into_os_string(),
     };
-    let paths = (|| -> Result<_, Box<dyn std::error::Error>> {
+    let vlie::daemon::ControlReply::BufferPaths(paths) = ask_daemon(&request)? else {
+        return Err("invalid buffer provenance response".to_owned());
+    };
+    Ok(paths
+        .into_iter()
+        .map(|path| {
+            (
+                relativize(Path::new(&path), &root),
+                vlie_lsp::session::TextSource::Disk,
+            )
+        })
+        .collect())
+}
+
+/// The unsaved editor buffers of the files below `root`, as the daemon that
+/// started this worker holds them: none for a process no daemon started.
+///
+/// # Errors
+/// Returns an error if a worker cannot obtain them from its daemon.
+pub fn worker_editor_buffers(
+    process: Option<u32>,
+    root: &Path,
+) -> Result<Vec<(PathBuf, Arc<str>)>, String> {
+    let Some(process) = process else {
+        return Ok(Vec::new());
+    };
+    let request = vlie::daemon::Control::EditorBuffers {
+        process,
+        root: Vfs::canonical_path(root).into_os_string(),
+    };
+    let vlie::daemon::ControlReply::EditorBuffers(buffers) = ask_daemon(&request)? else {
+        return Err("invalid editor buffer response".to_owned());
+    };
+    Ok(buffers
+        .into_iter()
+        .map(|(path, text)| (PathBuf::from(path), Arc::from(text)))
+        .collect())
+}
+
+/// Sends one administration request to the running daemon; a refusal is an
+/// error.
+fn ask_daemon(request: &vlie::daemon::Control) -> Result<vlie::daemon::ControlReply, String> {
+    let reply = (|| -> Result<_, Box<dyn std::error::Error>> {
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()?;
@@ -1458,7 +1500,7 @@ pub fn worker_text_sources(
                 .send(&vlie_ipc::Message::Request {
                     id: vlie::daemon::CALL_ID,
                     method: vlie::daemon::CONTROL_METHOD.to_owned(),
-                    payload: vlie::daemon::to_payload(&request)?,
+                    payload: vlie::daemon::to_payload(request)?,
                 })
                 .await?;
             let Some(vlie_ipc::Message::Response {
@@ -1466,27 +1508,15 @@ pub fn worker_text_sources(
                 payload,
             }) = channel.receive().await?
             else {
-                return Err(std::io::Error::other("missing buffer provenance response").into());
+                return Err(std::io::Error::other("the daemon did not answer the request").into());
             };
-            match vlie::daemon::from_payload(&payload)? {
-                vlie::daemon::ControlReply::BufferPaths(paths) => Ok(paths),
-                _ => Err(std::io::Error::other("invalid buffer provenance response").into()),
-            }
+            Ok(vlie::daemon::from_payload(&payload)?)
         })
     })();
-    paths
-        .map(|paths| {
-            paths
-                .into_iter()
-                .map(|path| {
-                    (
-                        relativize(Path::new(&path), &root),
-                        vlie_lsp::session::TextSource::Disk,
-                    )
-                })
-                .collect()
-        })
-        .map_err(|error| error.to_string())
+    match reply.map_err(|e| e.to_string())? {
+        vlie::daemon::ControlReply::Error(error) => Err(error),
+        reply => Ok(reply),
+    }
 }
 
 /// Options for [`run_check_watch`].
@@ -1541,7 +1571,10 @@ fn emit_watch_output(
     }
 }
 
-fn relativize(path: &Path, project_root: &Path) -> PathBuf {
+/// `path` as a report names it: relative to `project_root` where it lies
+/// below it.
+#[must_use]
+pub fn relativize(path: &Path, project_root: &Path) -> PathBuf {
     if path == Path::new("<stdin>") {
         return path.to_path_buf();
     }

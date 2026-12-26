@@ -115,6 +115,19 @@ covers yet.
   `CI` environment variable is set and skip only locally, because CI
   installs every tool and a skip there ships with no evidence.
 
+## End-to-end scenarios
+
+A behavior that needs several surfaces on one daemon gets a scenario in
+`tests/it/daemon_e2e.rs`, written with the harness in
+`crates/vlie-testsuite` (`EndToEnd`). The harness writes a workspace,
+gives it a private runtime directory and so a `vlied` of its own, and
+starts the real `vlie` binary as a command, as a scripted language
+server client (`LspClient`) and as an MCP client (`McpClient`). Declare
+the `EndToEnd` before the clients it starts, so they end before it stops
+its daemon. Wait on a protocol message or an answer, never on a fixed
+sleep. The platform workflow runs these scenarios on macOS and Windows,
+and CI runs them on Linux.
+
 ## Names
 
 Name a test by the property it checks, never with a `test_`, `simple_`

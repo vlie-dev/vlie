@@ -1,6 +1,6 @@
 # Tests what depends on the operating system: local IPC on Linux, macOS and
-# Windows, daemon upgrades on all three, and other daemon tests on Windows.
-# The required CI runs on Linux only.
+# Windows, daemon upgrades on all three, other daemon tests on Windows, and the
+# end-to-end scenarios on macOS and Windows. The required CI runs on Linux only.
 name: Platform tests
 
 on:
@@ -88,3 +88,28 @@ jobs:
         run: |
           cargo build --locked -p vlie -p vlied
           cargo test --locked -p vlie --test it -- daemon::upgrade::daemon_upgrade_coexistence daemon::mcp::daemon_management_stops_open_mcp --exact
+
+  # An editor, an agent and the command line on one daemon. CI runs these on
+  # Linux.
+  end-to-end:
+    name: End to end (${{ matrix.system }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - system: macOS
+            runner: macos-15
+          - system: Windows
+            runner: windows-2025
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    env:
+      RUSTFLAGS: "-D warnings"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      # `vlie` runs the `vlied` beside it.
+      - run: cargo build --locked -p vlie -p vlied
+      - run: cargo test --locked -p vlie --test it -- daemon_e2e::

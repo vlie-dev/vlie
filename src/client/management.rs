@@ -180,6 +180,7 @@ async fn run(
             | Control::Stop
             | Control::Gc
             | Control::BufferPaths { .. }
+            | Control::EditorBuffers { .. }
             | Control::Serves(_) => {}
         }
         return Ok(0);
@@ -248,7 +249,9 @@ fn render(response: ControlReply, format: OutputFormat) -> io::Result<()> {
             writeln!(out, "{}", serde_json::to_string(&sessions)?)
         }
         ControlReply::List(sessions) => write_sessions(&mut out, &sessions),
-        ControlReply::BufferPaths(_) => Err(io::Error::other("unexpected buffer paths")),
+        ControlReply::BufferPaths(_) | ControlReply::EditorBuffers(_) => {
+            Err(io::Error::other("unexpected editor buffers"))
+        }
         ControlReply::Done | ControlReply::Serves(_) => Ok(()),
         ControlReply::Error(error) => Err(io::Error::other(error)),
     }

@@ -4,6 +4,7 @@
 //! A workspace's serialized writer. Transport loops submit handler turns;
 //! analysis workers use the snapshots prepared during those turns.
 
+use std::collections::BTreeMap;
 use std::io;
 use std::ops::ControlFlow;
 use std::panic::{AssertUnwindSafe, resume_unwind};
@@ -20,6 +21,8 @@ use super::SessionError;
 use crate::router::Router;
 use crate::server::{ServerState, WorkspaceData};
 
+/// One handler turn, boxed to cross to the writer's thread: one allocation
+/// for each protocol message or finite call, none within an analysis walk.
 type Turn = Box<dyn FnOnce(&mut Option<WorkspaceData>) + Send>;
 
 #[derive(Clone)]
@@ -83,25 +86,26 @@ impl WorkspaceActor {
         }))
     }
 
-    /// Paths whose chosen editor buffer differs from the current disk text.
-    pub fn unsaved_paths(&self) -> Vec<PathBuf> {
-        let snapshot = self.buffers.lock().clone();
-        snapshot.as_ref().map_or_else(Vec::new, |snapshot| {
-            let mut paths: Vec<_> = snapshot
-                .texts
-                .iter()
-                .filter(|(path, text)| match snapshot.reader.read(path) {
-                    Ok(vlie_vfs::DiskRead::Loaded {
-                        hash, undecodable, ..
-                    }) => hash != vlie_common::ContentHash::of(text) || undecodable.is_some(),
-                    _ => true,
-                })
-                .map(|(path, _)| path.clone())
-                .collect();
-            paths.sort();
-            paths.dedup();
-            paths
-        })
+    /// The chosen editor buffer of each file whose text on disk differs from
+    /// it, in path order: of several, the one changed last.
+    pub fn unsaved_buffers(&self) -> Vec<(PathBuf, Arc<str>)> {
+        let Some(snapshot) = self.buffers.lock().clone() else {
+            return Vec::new();
+        };
+        // The snapshot holds the latest change last, so it replaces the others.
+        let mut chosen = BTreeMap::new();
+        for (path, text) in snapshot.texts {
+            let differs = match snapshot.reader.read(&path) {
+                Ok(vlie_vfs::DiskRead::Loaded {
+                    hash, undecodable, ..
+                }) => hash != vlie_common::ContentHash::of(&text) || undecodable.is_some(),
+                _ => true,
+            };
+            if differs {
+                chosen.insert(path, text);
+            }
+        }
+        chosen.into_iter().collect()
     }
 
     fn turn<R: Send + 'static>(

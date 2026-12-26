@@ -123,6 +123,7 @@ directly.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [tests/it/daemon_e2e.rs]
 
 For the same analysis state, the LSP, MCP, and CLI interfaces MUST
 report diagnostics and navigation results with the same meaning.

@@ -10,6 +10,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
+use vlie_testsuite::RuntimeDir;
+
 use self::process::{is_running, kill};
 
 mod address;
@@ -31,7 +33,7 @@ pub(crate) const LOG_FILTER: &str = "warn,vlied::daemon=debug";
 /// A run directory of a test's own, with its own configuration and cache, so
 /// its clients share a daemon with no other test and none of the user's.
 pub(crate) struct Home {
-    dir: tempfile::TempDir,
+    dir: RuntimeDir,
     idle_secs: Option<&'static str>,
 }
 
@@ -45,9 +47,14 @@ impl Home {
     /// user's configuration says.
     fn idle_after(idle_secs: Option<&'static str>) -> Self {
         Self {
-            dir: short_directory(),
+            dir: RuntimeDir::new(),
             idle_secs,
         }
+    }
+
+    /// The directory this home's daemon runs in.
+    pub(crate) fn runtime(&self) -> &RuntimeDir {
+        &self.dir
     }
 
     /// `vlie`, using this home's daemon.
@@ -59,24 +66,8 @@ impl Home {
     /// call it runs, for [`answered`](Self::answered).
     pub(crate) fn configured(&self, program: impl AsRef<std::ffi::OsStr>) -> Command {
         let mut program = Command::new(program);
-        program
-            .env("VLIE_DAEMON_DIR", self.dir.path())
-            .env("XDG_CONFIG_HOME", self.dir.path().join("config"))
-            .env("XDG_CACHE_HOME", self.dir.path().join("cache"))
-            .env("VLIE_LOG", LOG_FILTER)
-            .env_remove("VLIE_NO_DAEMON")
-            .env_remove("VLIE_DAEMON_ENABLED")
-            .env_remove("VLIE_DAEMON_IDLE_TIMEOUT_SECS")
-            .env_remove("VLIE_DAEMON_MAX_MEMORY_MB")
-            .env_remove("VLIE_DAEMON_ADDRESS")
-            .env_remove("VLIE_DAEMON_LOG_LEVEL")
-            .env_remove("VLIE_DAEMON_ADDR")
-            .env_remove("VLIE_DAEMON_TOKEN")
-            .env_remove("VLIE_DAEMON_IDLE_SECS")
-            .env_remove("VLIE_DAEMON_MAX_MEMORY_MB")
-            // A loaded machine's own memory pressure must not end a test's
-            // daemon, so the file it watches is one only a test writes.
-            .env("VLIE_DAEMON_PRESSURE_FILE", self.pressure_file());
+        self.dir.configure(&mut program);
+        program.env("VLIE_LOG", LOG_FILTER);
         if let Some(secs) = self.idle_secs {
             program.env("VLIE_DAEMON_IDLE_SECS", secs);
         }
@@ -151,24 +142,6 @@ impl Drop for Home {
             kill(daemon);
         }
     }
-}
-
-/// A directory of the test's own that only the user can write to, short and
-/// free of links, because a socket's path has little room.
-fn short_directory() -> tempfile::TempDir {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt as _;
-
-        let tmp = Path::new("/tmp").canonicalize().unwrap();
-        tempfile::Builder::new()
-            .prefix("vlie")
-            .permissions(std::fs::Permissions::from_mode(0o700))
-            .tempdir_in(tmp)
-            .unwrap()
-    }
-    #[cfg(windows)]
-    tempfile::tempdir().unwrap()
 }
 
 pub(crate) fn eventually(what: &str, mut holds: impl FnMut() -> bool) {

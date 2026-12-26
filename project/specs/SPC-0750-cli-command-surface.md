@@ -866,16 +866,25 @@ discovery. It evaluates inline text and packaged scripts (`REQ-0779`):
 | `name`             | string  | A packaged script.                                                                           |
 | `args`             | object  | The script's arguments by name, checked against its declaration before it runs (`REQ-0789`). |
 | `no_sync`          | boolean | Answer from the last synced model; `false` by default (`REQ-0678`).                          |
+| `disk`             | boolean | Analyze saved files where an editor has an unsaved buffer; `false` by default (`REQ-0767`).  |
 | `mode`             | string  | Defaults to and accepts only `read_only`.                                                    |
 | `verify`           | boolean | Defaults to `false`; a read-only script has nothing to verify.                               |
 | `max_output_bytes` | integer | 256–262,144, defaults to 262,144, which holds any result the script host allows.             |
 | `max_steps`        | integer | The run's tick budget, in place of `[starlark].script_ticks` and up to that key's maximum.   |
 
 Calls use the selected workspace and their own arguments, with fresh
-evaluation state. The first text block of a result is the bytes
-`vlie run` writes to stdout for the same script, arguments, and
-workspace (`REQ-0782`). Each diagnostic the result holds follows as a
-block of its own, the line the `text` format prints for it.
+evaluation state. Before a call loads the workspace, a server running in
+the daemon (`SPC-0755`) asks it for the unsaved editor buffers below the
+root and analyzes them in place of the saved files, a file never saved
+included. A server started without the daemon (`REQ-0762`) has no daemon
+to ask and reads the saved files. With `disk`, the call reads the saved
+files. Either way the result names the text of each diverging file
+(`SPC-0760`, `REQ-0767`), and `max_output_bytes` never cuts that record.
+A daemon that can't answer makes the call a tool error. The first text
+block of a result is the bytes `vlie run` writes to stdout for the same
+script, arguments, and workspace (`REQ-0782`). Each diagnostic the
+result holds follows as a block of its own, the line the `text` format
+prints for it.
 
 `resources/list` yields `vlie://api`, plain text that holds what `api()`
 returns and how to explore further from a script (`REQ-6231`), and

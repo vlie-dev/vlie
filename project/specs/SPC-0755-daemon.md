@@ -62,7 +62,8 @@ shares immutable JDK and archive caches.
 `vlie check`, `run`, `eval`, `fmt`, `sync`, `trust`, `lsp`, and the
 hidden `bench query` and `mcp` go through the daemon. Help, `version`,
 `lsp --settings-schema`, `init`, `doctor`, `bench workspace`, and usage
-errors neither use nor start one.
+errors neither use nor start one. A `vlie_eval` call of `mcp` asks the
+daemon that runs it for unsaved editor buffers (`SPC-0750`).
 
 A caller opts out of automatic forwarding in any of these ways, and the
 command then runs as `vlied --oneshot` and starts no daemon
@@ -541,15 +542,20 @@ runtime. Attached connections on a canonical root submit handler turns
 to one workspace actor on an analysis-sized stack
 (`vlie_common::depth::stack_size`). Each turn carries the caller's
 scheduler, background admission, logging context, and session task
-lifetime. Standalone LSP uses the same actor with a private workspace
-and analysis pool. Daemon sessions share the fixed analysis workers and
-their library archive memos, keyed by content. The memory `vlie/metrics`
-reports is the daemon's. The actor owns the database, indexing, watcher
-state, and usage collector. Each connection owns its document versions
-and buffers. When several editors hold a file, the latest changed
-divergent buffer is selected, preferring divergent text over text
-matching disk. Closing one connection releases its buffers and retains
-the remaining editors' buffers.
+lifetime. A folder has one writer. A connection whose folders, with
+those it already has, are served by two writers is refused them, because
+two workspaces can't be merged while they serve: `initialize` fails with
+`RequestFailed` and names the folders, and a
+`workspace/didChangeWorkspaceFolders` that adds them shows a warning and
+leaves the connection with the folders it had. Standalone LSP uses the
+same actor with a private workspace and analysis pool. Daemon sessions
+share the fixed analysis workers and their library archive memos, keyed
+by content. The memory `vlie/metrics` reports is the daemon's. The actor
+owns the database, indexing, watcher state, and usage collector. Each
+connection owns its document versions and buffers. When several editors
+hold a file, the latest changed divergent buffer is selected, preferring
+divergent text over text matching disk. Closing one connection releases
+its buffers and retains the remaining editors' buffers.
 
 A finite check uses selected overlays by default. With `--disk`, the
 writer prepares a private revision containing saved text for diverging
@@ -623,16 +629,20 @@ The authenticated local channel accepts a `daemon` request with a typed
 control payload and a single response. The host reports process ID,
 uptime, RSS, decoded stub memo entry count, connected client count,
 admitted editor reconnect count since startup (`reconnects` in JSON),
-workspace sessions, and the path of its log. Each retained command
-session reports its canonical root, kind, whether the session lock is
-held or the session is hibernated, and its last measured file count and
-lower bound of retained memo bytes. A hibernated session has neither
-measure. An attached editor root reports kind LSP, an active state, and
-the workspace actor's last measured memo bytes. Editors sharing an actor
-share its memory link and receive one relief request per budget-pressure
-episode. Each canonical root appears once, including when a finite
-command uses its editor endpoint. Unmeasured metrics are unavailable.
-Inspection does not wait for an active session lock.
+workspace sessions, and the path of its log. To a worker it started it
+also reports the unsaved editor buffers below an absolute root, each a
+path and the text of the buffer the shared workspace selects, or an
+error when they are over 7 MiB in all. A root without an attached editor
+has none. Each retained command session reports its canonical root,
+kind, whether the session lock is held or the session is hibernated, and
+its last measured file count and lower bound of retained memo bytes. A
+hibernated session has neither measure. An attached editor root reports
+kind LSP, an active state, and the workspace actor's last measured memo
+bytes. Editors sharing an actor share its memory link and receive one
+relief request per budget-pressure episode. Each canonical root appears
+once, including when a finite command uses its editor endpoint.
+Unmeasured metrics are unavailable. Inspection does not wait for an
+active session lock.
 
 Eviction and GC take each root's admission lock before acquiring a
 background permit. Eviction clears the retained command state under its
@@ -735,7 +745,7 @@ refusal for the protocol is reported with both ranges. A client drops a
 connection accepted at a version outside its own range. The layouts of
 these two frames are the same at every version. The local endpoint
 requires an equal build ID; an address doesn't compare it. This build
-speaks version 2 only. `ipc_protocol_version` versions the channel
+speaks version 3 only. `ipc_protocol_version` versions the channel
 between `vlie` and `vlied`. It is independent of the editor protocol in
 the LSP `initialize` response (SPC-0260).
 

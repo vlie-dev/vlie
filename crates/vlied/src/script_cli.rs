@@ -158,7 +158,7 @@ pub(crate) fn evaluate_workspace(
     ) {
         return report_sync_failure(&e);
     }
-    let workspace = match ScriptWorkspace::open(root, options.config, cancelled, warn) {
+    let workspace = match ScriptWorkspace::open(root, options.config, &[], cancelled, warn) {
         Ok(workspace) => workspace,
         Err(e) => return report_failure(crate::project_cli::format_error_chain(&e)),
     };
