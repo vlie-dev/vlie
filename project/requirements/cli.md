@@ -807,8 +807,8 @@ paths and a `message`. Consumers MUST recognize the notice by the
 - status: approved
 - revised: 2026-12-26
 - verification: behavioural
-- tests: [crates/vlied/src/output/tests.rs, crates/vlied/src/agent/tests.rs,
-  tests/it/smoke.rs]
+- tests: [crates/vlied/src/output/tests.rs,
+  crates/vlied/src/agent/tests.rs, tests/it/smoke.rs]
 
 The `json` output format MUST express `range` as 0-indexed line and
 character offsets, following the LSP convention.
@@ -983,8 +983,8 @@ severity `error` to level `error`, `warning` to `warning`, and both
 - status: approved
 - revised: 2026-12-26
 - verification: behavioural
-- tests: [crates/vlied/src/output/tests.rs, crates/vlied/src/agent/tests.rs,
-  tests/it/smoke.rs]
+- tests: [crates/vlied/src/output/tests.rs,
+  crates/vlied/src/agent/tests.rs, tests/it/smoke.rs]
 
 `vlie check --format agent` MUST write the `agent` output format, one
 JSON object per diagnostic carrying `partial_ast`, `enclosing_scope`,
