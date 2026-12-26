@@ -70,13 +70,21 @@ function writeSource(relative: string, content: string): void {
 }
 
 function listDaemonProcesses(dir: string): { serve: number; relay: number; lines: string[] } {
-  if (process.platform === "win32") {
-    return { serve: 1, relay: 1, lines: [] };
-  }
-  const output = execFileSync("ps", ["-eo", "pid,args"], { encoding: "utf8" });
   const status = JSON.parse(
     execFileSync(vlieBin, ["daemon", "status", "--format", "json"], { env, encoding: "utf8" }),
-  ) as { pid?: number; running?: boolean; log_path?: string };
+  ) as { pid?: number; running?: boolean; log?: string };
+  const output =
+    process.platform === "win32"
+      ? execFileSync(
+          "powershell.exe",
+          [
+            "-NoProfile",
+            "-Command",
+            'Get-CimInstance Win32_Process -Filter "Name = \'vlied.exe\'" | ForEach-Object { "$($_.ProcessId) $($_.CommandLine)" }',
+          ],
+          { encoding: "utf8" },
+        )
+      : execFileSync("ps", ["-eo", "pid,args"], { encoding: "utf8" });
   const lines = output
     .split("\n")
     .filter(
@@ -88,6 +96,52 @@ function listDaemonProcesses(dir: string): { serve: number; relay: number; lines
   const serve = lines.filter((l) => l.includes("--serve")).length;
   const relay = lines.filter((l) => l.includes("--log-relay")).length;
   return { serve, relay, lines };
+}
+
+async function runVSCodeWindow(extraEnv: Record<string, string>): Promise<number | null> {
+  return new Promise<number | null>((done, reject) => {
+    const child = spawn(
+      executable,
+      [
+        workspace,
+        "--disable-extensions",
+        "--no-sandbox",
+        "--no-zygote",
+        "--disable-gpu",
+        "--disable-gpu-sandbox",
+        "--disable-dev-shm-usage",
+        "--disable-updates",
+        "--skip-welcome",
+        "--skip-release-notes",
+        "--log",
+        "trace",
+        "--user-data-dir",
+        user,
+        "--extensions-dir",
+        join(scratch, "extensions"),
+        `--extensionDevelopmentPath=${root}`,
+        `--extensionTestsPath=${join(out, "index.cjs")}`,
+        "--disable-workspace-trust",
+      ],
+      {
+        env: {
+          ...env,
+          VLIE_USER_DIR: user,
+          VLIE_SUITE: "file-ops.test.cjs",
+          ...extraEnv,
+        },
+        stdio: "inherit",
+      },
+    );
+    const timer = setTimeout(() => {
+      child.kill("SIGKILL");
+      reject(new Error("file-ops e2e test timed out after 180s"));
+    }, 180_000);
+    child.on("exit", (exitCode) => {
+      clearTimeout(timer);
+      done(exitCode);
+    });
+  });
 }
 
 try {
@@ -158,49 +212,13 @@ try {
     }),
   );
 
-  const code = await new Promise<number | null>((done, reject) => {
-    const child = spawn(
-      executable,
-      [
-        workspace,
-        "--disable-extensions",
-        "--no-sandbox",
-        "--no-zygote",
-        "--disable-gpu",
-        "--disable-gpu-sandbox",
-        "--disable-dev-shm-usage",
-        "--disable-updates",
-        "--skip-welcome",
-        "--skip-release-notes",
-        "--log",
-        "trace",
-        "--user-data-dir",
-        user,
-        "--extensions-dir",
-        join(scratch, "extensions"),
-        `--extensionDevelopmentPath=${root}`,
-        `--extensionTestsPath=${join(out, "index.cjs")}`,
-        "--disable-workspace-trust",
-      ],
-      {
-        env: {
-          ...env,
-          VLIE_USER_DIR: user,
-          VLIE_SUITE: "file-ops.test.cjs",
-        },
-        stdio: "inherit",
-      },
-    );
-    const timer = setTimeout(() => {
-      child.kill("SIGKILL");
-      reject(new Error("file-ops e2e test timed out after 180s"));
-    }, 180_000);
-    child.on("exit", (exitCode) => {
-      clearTimeout(timer);
-      done(exitCode);
-    });
-  });
-  assert.equal(code, 0, `file-ops e2e test failed with exit code ${String(code)}`);
+  const firstCode = await runVSCodeWindow({});
+  assert.equal(firstCode, 0, `file-ops e2e test failed with exit code ${String(firstCode)}`);
+
+  // Launch a second VS Code window on the same workspace, user directory, and
+  // VLIE_DAEMON_DIR to exercise a real window reload against the same daemon.
+  const reloadCode = await runVSCodeWindow({ VLIE_FILE_OPS_RELOAD: "1" });
+  assert.equal(reloadCode, 0, `file-ops e2e reload failed with exit code ${String(reloadCode)}`);
 
   // Verify exactly one daemon (--serve) and one log relay (--log-relay) remain.
   const statusBefore = JSON.parse(

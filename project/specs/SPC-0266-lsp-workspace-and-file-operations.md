@@ -33,8 +33,8 @@ states:
 
 Workspace folder updates, editor settings (`workspace/configuration` +
 `vlie lsp --settings-schema`), dynamic and native fallback file
-watchers, `.vlie.toml` and extension-config live reloading, and the
-LSP file-operation handlers (`willCreate`, `willRename`, `willDelete`,
+watchers, `.vlie.toml` and extension-config live reloading, and the LSP
+file-operation handlers (`willCreate`, `willRename`, `willDelete`,
 `didCreate`, `didRename`, `didDelete`) are implemented.
 
 ## Scope
@@ -307,8 +307,11 @@ configuration across a daemon restart (SPC-0755).
 
 `workspace::options` advertises `didCreate`, `didRename`, `didDelete`,
 `willRename`, and `willDelete` for both `**/*.{java,kt,kts}` files and
-`**/*` folders. `willCreate` is not advertised so editors do not raise
-confirmation dialogs or re-entrant `CreateFile` loops on file creation:
+`**/*` folders. `ServerState::initialize` advertises `willCreate` for
+`**/*.{java,kt,kts}` files only when the client does not declare
+`workspace.applyEdit` and declares the `create` resource operation, so
+editors declaring `workspace.applyEdit` do not raise confirmation
+dialogs or re-entrant `CreateFile` loops on file creation:
 
 - **`workspace/didCreateFiles` starting text (`REQ-9867`)**: For clients
   declaring `workspace.applyEdit`, newly created empty `.java` or `.kt`
@@ -320,7 +323,8 @@ confirmation dialogs or re-entrant `CreateFile` loops on file creation:
   canonical path for symlinked workspace folders. A per-connection
   in-flight guard prevents duplicate `workspace/didCreateFiles`
   notifications from double-inserting starting text, and clears on edit
-  completion or `workspace/didDeleteFiles`.
+  completion or `workspace/didDeleteFiles`. Rejection or transport
+  failure of `workspace/applyEdit` is logged at `warn`.
 - **`workspace/willCreateFiles` (`REQ-9867`)**: Returns `None` for
   clients declaring `workspace.applyEdit`. For clients that do not
   declare `workspace.applyEdit` and declare the `create` resource
@@ -376,11 +380,11 @@ confirmation dialogs or re-entrant `CreateFile` loops on file creation:
 
 ## Failure paths
 
-| Source                                           | Behavior                                                              |
-| ------------------------------------------------ | --------------------------------------------------------------------- |
-| Rename refuses the renamed type                  | `willRenameFiles` returns `None`; the file move proceeds              |
-| New directory implies no valid package           | `willRenameFiles` returns `None`; the move proceeds                   |
+| Source                                                   | Behavior                                                              |
+| -------------------------------------------------------- | --------------------------------------------------------------------- |
+| Rename refuses the renamed type                          | `willRenameFiles` returns `None`; the file move proceeds              |
+| New directory implies no valid package                   | `willRenameFiles` returns `None`; the move proceeds                   |
 | Client lacks `applyEdit` and `create` resource operation | New files receive no starting text edit                               |
-| Client lacks `workspace/configuration`           | Settings read from `didChangeConfiguration` notification payload only |
-| Changed `.vlie.toml` is malformed                | Shown once via `window/showMessage`; defaults hold until fixed        |
-| `.vlie.toml` created above all workspace folders | Requires `vlie.restart` (not covered by folder watchers)              |
+| Client lacks `workspace/configuration`                   | Settings read from `didChangeConfiguration` notification payload only |
+| Changed `.vlie.toml` is malformed                        | Shown once via `window/showMessage`; defaults hold until fixed        |
+| `.vlie.toml` created above all workspace folders         | Requires `vlie.restart` (not covered by folder watchers)              |

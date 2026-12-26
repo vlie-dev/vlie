@@ -72,6 +72,14 @@ server:
 npm run test:integration
 ```
 
+To run the file-operations and daemon-hygiene end-to-end test in VS Code
+1.91.0 against real `vlie` and `vlied` binaries (defaulting to
+`../../target/debug/vlie`, or set `VLIE_BIN`):
+
+```sh
+npm run test:file-ops
+```
+
 The Java and Kotlin grammars and language configurations in `syntaxes/`
 and `language-configuration/` are generated from the repository's
 [`grammars/`](../../grammars/README.md). Don't edit them by hand;

@@ -235,13 +235,32 @@ pub(super) fn seed_created_files(state: &mut ServerState, uris: &[Uri]) {
     };
     let client = state.client.clone();
     vlie_common::context::spawn(async move {
-        let _ = client
+        match client
             .request::<ApplyWorkspaceEditRequest>(ApplyWorkspaceEditParams {
                 label: Some("Initialize new file".to_owned()),
                 edit,
                 metadata: None,
             })
-            .await;
+            .await
+        {
+            Ok(applied) if !applied.applied => {
+                let reason = applied
+                    .failure_reason
+                    .as_deref()
+                    .unwrap_or("no reason given");
+                tracing::warn!(
+                    reason,
+                    "editor rejected starting-text edit for newly created file(s)"
+                );
+            }
+            Ok(_) => {}
+            Err(error) => {
+                tracing::warn!(
+                    %error,
+                    "workspace/applyEdit for newly created file(s) failed"
+                );
+            }
+        }
         let _ = client.emit(SeedFinished(seeded));
     });
 }
@@ -282,11 +301,7 @@ pub(super) fn file_moves(state: &ServerState, params: &RenameFilesParams) -> Opt
             let package = if source.parent() == target.parent() {
                 None
             } else {
-                Some(
-                    package_of(&state.workspace.source_roots, &target).or_else(|| {
-                        package_of(&state.workspace.source_roots, &Vfs::canonical_path(&target))
-                    })?,
-                )
+                Some(package_of(&state.workspace.source_roots, &target)?)
             };
             let stem = (source.file_stem() != target.file_stem())
                 .then(|| target.file_stem()?.to_str().map(str::to_owned))
@@ -372,5 +387,29 @@ mod tests {
                 "{stem}"
             );
         }
+    }
+
+    /// REQ-9867: `package_of` resolves symlinked workspace paths through their
+    /// canonical source root.
+    #[cfg(unix)]
+    #[test]
+    fn package_of_falls_back_to_canonical_path_for_symlinks() {
+        let dir = tempfile::tempdir().unwrap();
+        let real_root = dir.path().join("real/src/main/java");
+        let pkg_dir = real_root.join("com/acme");
+        std::fs::create_dir_all(&pkg_dir).unwrap();
+        let link = dir.path().join("alias");
+        std::os::unix::fs::symlink(dir.path().join("real"), &link).unwrap();
+
+        let canonical_root = Vfs::canonical_path(&real_root);
+        let aliased_file = link.join("src/main/java/com/acme/Foo.java");
+        assert_eq!(
+            package_of(std::slice::from_ref(&canonical_root), &aliased_file).as_deref(),
+            Some("com.acme")
+        );
+        assert_eq!(
+            new_file_text(&[canonical_root], &aliased_file).as_deref(),
+            Some("package com.acme;\n\npublic class Foo {\n}\n")
+        );
     }
 }

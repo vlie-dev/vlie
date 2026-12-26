@@ -666,6 +666,17 @@ uses the same harness with its mixed Java and Kotlin fixtures, the
 assembled platform VSIX and the CLI installed from the assembled
 archive.
 
+The `end-to-end` job of `.github/workflows/editor-vscode.yml` also runs
+`editors/vscode/scripts/file-ops-e2e.ts` (`npm run test:file-ops`)
+against the built `vlie` and `vlied` binaries in an isolated
+`VLIE_DAEMON_DIR`, creating, renaming, and moving Java and Kotlin files
+through the VS Code workspace API (asserting zero `willCreateFiles`
+requests, working undo, and one `willRenameFiles` request per rename or
+move), exercising server restarts and a second VS Code window launch on
+the same workspace and daemon directory, and verifying that exactly one
+`vlied --serve` and one `vlied --log-relay` remain and that the daemon
+log records its stop reason.
+
 ## Failure paths
 
 - Missing binary: the plugin refuses to start, reports the searched

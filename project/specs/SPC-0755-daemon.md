@@ -154,10 +154,12 @@ Without one, as when a user or a service manager runs the command,
 exits `2`, and so does any other argument, with the usage line.
 
 The background daemon process leaves the client's session and terminal:
-on Unix it calls `setsid` and restores the default action of `SIGINT`,
-and on Windows it starts with
-`DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP`. Its environment is that
-of the client that started it.
+on Unix it calls `setsid` and restores the default action of `SIGINT`
+first (so its spawned workers start with default signal dispositions),
+then installs its own `SIGTERM` and `SIGINT` handlers on the runtime so
+signals drain clients and record the stop reason; on Windows it starts
+with `DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP`. Its environment is
+that of the client that started it.
 
 The log is described under [The daemon log](#the-daemon-log).
 `vlie daemon start --foreground --verbose` raises the daemon process

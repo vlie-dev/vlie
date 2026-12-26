@@ -115,6 +115,16 @@ jobs:
           else
             mise exec node java maven gradle -- node scripts/e2e.ts "$vsix"
           fi
+      - name: Exercise file operations and daemon hygiene in VS Code
+        working-directory: editors/vscode
+        run: |
+          server=../../target/release/vlie
+          if [ "$RUNNER_OS" = Windows ]; then server="$server.exe"; fi
+          if [ "$RUNNER_OS" = Linux ]; then
+            VLIE_BIN="$server" mise exec node -- xvfb-run -a -s "-screen 0 1280x1024x24" npm run -s test:file-ops
+          else
+            VLIE_BIN="$server" mise exec node -- npm run -s test:file-ops
+          fi
 
   # Not written yet: #2248.
   kotlin:

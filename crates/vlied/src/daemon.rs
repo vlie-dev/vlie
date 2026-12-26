@@ -277,10 +277,18 @@ async fn accept_calls(
     let mut flushing = None;
     let mut flushed = false;
     let mut signal_reason: Option<&'static str> = None;
+    let mut pressure_logged = false;
     let mut pressure = host.pressed.subscribe();
     loop {
         let stopping = *host.stopping.borrow();
         let pressed = *pressure.borrow_and_update();
+        if pressed && !pressure_logged {
+            pressure_logged = true;
+            tracing::info!(
+                target: DAEMON_TARGET,
+                "the system warns of memory pressure"
+            );
+        }
         if stopping && clients.is_empty() && !flushed && flushing.is_none() {
             flushing = Some(tokio::task::spawn_blocking(vlie_stubs::drain_stub_cache));
         }
@@ -291,14 +299,7 @@ async fn accept_calls(
         };
         tokio::select! {
             // Wakes the loop, which then sees the warning.
-            Ok(()) = pressure.changed(), if !pressed => {
-                if *pressure.borrow_and_update() {
-                    tracing::info!(
-                        target: DAEMON_TARGET,
-                        "the system warns of memory pressure"
-                    );
-                }
-            },
+            Ok(()) = pressure.changed(), if !pressed => {},
             reason = &mut signal, if !stopping => {
                 signal_reason = Some(reason);
                 host.stopping.send_replace(true);

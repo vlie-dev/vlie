@@ -94,11 +94,13 @@ async function renameThroughWorkspace(
 }
 
 describe("file operations end-to-end against real vlie", () => {
+  const isReload = process.env.VLIE_FILE_OPS_RELOAD === "1";
+
   before(async () => {
     const existing = vscode.Uri.joinPath(workspace, "src/main/java/com/acme/Existing.java");
     const doc = await vscode.workspace.openTextDocument(existing);
     await vscode.window.showTextDocument(doc);
-    // Wait until semantic analysis is ready (go-to-definition resolves RenameMe).
+    // Wait until semantic analysis is ready (go-to-definition resolves RenameMe/Renamed).
     await until("semantic indexing to complete", async () => {
       const locations = await vscode.commands.executeCommand<
         (vscode.Location | vscode.LocationLink)[]
@@ -106,6 +108,38 @@ describe("file operations end-to-end against real vlie", () => {
       return locations && locations.length > 0 ? true : undefined;
     });
   });
+
+  if (isReload) {
+    it("creates and renames after a full window reload against the same daemon", async () => {
+      const uri = await createThroughWorkspace("src/main/java/com/acme/Reloaded.java");
+      const expected = "package com.acme;\n\npublic class Reloaded {\n}\n";
+      await until("Reloaded.java starting text", async () => {
+        const d = await vscode.workspace.openTextDocument(uri);
+        return d.getText() === expected ? true : undefined;
+      });
+      assert.equal(
+        countMethodFor("workspace/willCreateFiles", "Reloaded.java"),
+        0,
+        "expected 0 willCreateFiles for Reloaded.java",
+      );
+      const renamedUri = await renameThroughWorkspace(
+        "src/main/java/com/acme/Reloaded.java",
+        "src/main/java/com/acme/ReloadedRenamed.java",
+      );
+      await sleep(500);
+      const renamed = await vscode.workspace.openTextDocument(renamedUri);
+      assert.ok(
+        renamed.getText().includes("public class ReloadedRenamed"),
+        `expected class ReloadedRenamed, got:\n${renamed.getText()}`,
+      );
+      assert.equal(
+        countMethodFor("workspace/willRenameFiles", "Reloaded.java"),
+        1,
+        "expected exactly 1 willRenameFiles for Reloaded.java",
+      );
+    });
+    return;
+  }
 
   it("creates a Java file with starting text, at most one willCreateFiles, and working undo", async () => {
     const uri = await createThroughWorkspace("src/main/java/com/acme/Created.java");
@@ -117,9 +151,10 @@ describe("file operations end-to-end against real vlie", () => {
     await sleep(500);
     assert.equal(doc.getText(), expected);
     const willCreates = countMethodFor("workspace/willCreateFiles", "Created.java");
-    assert.ok(
-      willCreates <= 1,
-      `expected at most 1 willCreateFiles for Created.java, got ${String(willCreates)}`,
+    assert.equal(
+      willCreates,
+      0,
+      `expected 0 willCreateFiles for Created.java, got ${String(willCreates)}`,
     );
     assert.equal(
       vlieLogText().includes("Unable to determine file type for"),
@@ -147,9 +182,10 @@ describe("file operations end-to-end against real vlie", () => {
     await sleep(500);
     assert.equal(doc.getText(), expected);
     const willCreates = countMethodFor("workspace/willCreateFiles", "KtCreated.kt");
-    assert.ok(
-      willCreates <= 1,
-      `expected at most 1 willCreateFiles for KtCreated.kt, got ${String(willCreates)}`,
+    assert.equal(
+      willCreates,
+      0,
+      `expected 0 willCreateFiles for KtCreated.kt, got ${String(willCreates)}`,
     );
 
     await vscode.window.showTextDocument(doc);

@@ -47,21 +47,30 @@ use self::settings::{SettingsArrived, apply_settings};
 
 /// The workspace capabilities the `initialize` result advertises: folder
 /// change notifications, and the file operations for Java and Kotlin files
-/// and for directories.
-pub fn options() -> WorkspaceOptions {
+/// and for directories. `willCreate` is advertised only when
+/// `advertise_will_create` is set (for clients without `workspace.applyEdit`
+/// that declare the `create` resource operation).
+pub fn options(advertise_will_create: bool) -> WorkspaceOptions {
     let filters = json!([
         {"pattern": {"glob": "**/*.{java,kt,kts}", "matches": "file"}},
         {"pattern": {"glob": "**/*", "matches": "folder"}}
     ]);
+    let mut file_ops = serde_json::Map::from_iter([
+        ("didCreate".to_owned(), json!({"filters": filters})),
+        ("didRename".to_owned(), json!({"filters": filters})),
+        ("didDelete".to_owned(), json!({"filters": filters})),
+        ("willRename".to_owned(), json!({"filters": filters})),
+        ("willDelete".to_owned(), json!({"filters": filters})),
+    ]);
+    if advertise_will_create {
+        file_ops.insert(
+            "willCreate".to_owned(),
+            json!({"filters": [{"pattern": {"glob": "**/*.{java,kt,kts}", "matches": "file"}}]}),
+        );
+    }
     serde_json::from_value(json!({
         "workspaceFolders": {"supported": true, "changeNotifications": true},
-        "fileOperations": {
-            "didCreate": {"filters": filters},
-            "didRename": {"filters": filters},
-            "didDelete": {"filters": filters},
-            "willRename": {"filters": filters},
-            "willDelete": {"filters": filters}
-        }
+        "fileOperations": file_ops
     }))
     .unwrap_or_default()
 }

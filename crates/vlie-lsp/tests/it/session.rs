@@ -4117,6 +4117,126 @@ async fn file_operations_reach_the_workspace_at_once() {
     assert!(reported.contains(&created_uri.as_str()), "{pulled}");
 }
 
+/// REQ-9867: `initialize` advertises `willCreate` only when the client lacks
+/// `workspace.applyEdit` and declares the `create` resource operation.
+#[tokio::test]
+async fn initialize_advertises_will_create_only_without_apply_edit() {
+    for (name, capabilities, expected) in [
+        (
+            "applyEdit and create",
+            json!({
+                "workspace": {
+                    "applyEdit": true,
+                    "workspaceEdit": {"documentChanges": true, "resourceOperations": ["create"]}
+                }
+            }),
+            false,
+        ),
+        (
+            "create without applyEdit",
+            json!({
+                "workspace": {
+                    "workspaceEdit": {"documentChanges": true, "resourceOperations": ["create"]}
+                }
+            }),
+            true,
+        ),
+        ("neither applyEdit nor create", json!({}), false),
+    ] {
+        let (mut client, _server) = start();
+        let response = client
+            .request(
+                1,
+                "initialize",
+                json!({"processId": null, "rootUri": null, "capabilities": capabilities}),
+            )
+            .await;
+        let file_ops = &response["result"]["capabilities"]["workspace"]["fileOperations"];
+        assert!(file_ops.get("didCreate").is_some(), "{name}: {response}");
+        assert_eq!(
+            file_ops.get("willCreate").is_some(),
+            expected,
+            "{name}: {response}"
+        );
+    }
+}
+
+/// REQ-9867: a duplicate `didCreateFiles` while the first `workspace/applyEdit`
+/// is still pending does not send a second edit, and an open buffer with typed
+/// text over an empty file on disk is left untouched.
+#[tokio::test]
+async fn did_create_files_guards_in_flight_and_non_empty_open_buffers() {
+    let capabilities = json!({
+        "workspace": {
+            "applyEdit": true,
+            "workspaceEdit": {"documentChanges": true}
+        }
+    });
+    let (mut client, workspace, _) = session_on(
+        &[("p/Existing.java", "package p;\n\nclass Existing {}\n")],
+        capabilities,
+    )
+    .await;
+    client.withheld.push("workspace/applyEdit".to_owned());
+
+    // Duplicate `didCreateFiles` while the first `applyEdit` is pending.
+    let pending = workspace.path().join("p/Pending.java");
+    let pending_uri = vlie_lsp::uri::from_path(&pending).0;
+    std::fs::write(&pending, "").unwrap();
+    client
+        .notify(
+            "workspace/didCreateFiles",
+            json!({"files": [{"uri": pending_uri}]}),
+        )
+        .await;
+    let first_edit = client.server_request("workspace/applyEdit").await;
+    // Send a duplicate notification before answering the first edit.
+    client
+        .notify(
+            "workspace/didCreateFiles",
+            json!({"files": [{"uri": pending_uri}]}),
+        )
+        .await;
+
+    // An open buffer with typed text over an empty file on disk must not be seeded.
+    let typed = workspace.path().join("p/Typed.java");
+    let typed_uri = vlie_lsp::uri::from_path(&typed).0;
+    std::fs::write(&typed, "").unwrap();
+    client
+        .notify(
+            "textDocument/didOpen",
+            json!({
+                "textDocument": {
+                    "uri": typed_uri,
+                    "languageId": "java",
+                    "version": 1,
+                    "text": "// user already typed here\n"
+                }
+            }),
+        )
+        .await;
+    client
+        .notify(
+            "workspace/didCreateFiles",
+            json!({"files": [{"uri": typed_uri}]}),
+        )
+        .await;
+
+    // Answer the first edit, then synchronize via `shutdown` and verify no
+    // second `workspace/applyEdit` was sent for either Pending.java or Typed.java.
+    client.answer(&first_edit, &json!({"applied": true}));
+    let shutdown = client.request(99, "shutdown", Value::Null).await;
+    assert!(shutdown.get("error").is_none(), "{shutdown}");
+    assert!(
+        client
+            .skipped
+            .iter()
+            .all(|m| m["method"] != "workspace/applyEdit"),
+        "unexpected extra workspace/applyEdit: {:?}",
+        client.skipped
+    );
+}
+
 /// REQ-9867: clients declaring `workspace.applyEdit` (VS Code, Neovim,
 /// coc.nvim) receive starting text for empty new Java and Kotlin files via
 /// `workspace/didCreateFiles` + `workspace/applyEdit` with plain text edits

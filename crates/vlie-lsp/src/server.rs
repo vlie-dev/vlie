@@ -576,6 +576,9 @@ impl ServerState {
         self.window
             .configure(params.trace.as_ref(), options.telemetry, progress);
 
+        let negotiated = self.client.filter().negotiated();
+        let advertise_will_create =
+            !negotiated.apply_edit && negotiated.takes_resource_operation("create");
         let mut capabilities = ServerCapabilities {
             position_encoding: Some(self.encoding.kind()),
             text_document_sync: Some(TextDocumentSync::Options(TextDocumentSyncOptions {
@@ -588,7 +591,7 @@ impl ServerState {
                 will_save_wait_until: Some(true),
                 save: Some(Save::Bool(true)),
             })),
-            workspace: Some(crate::workspace::options()),
+            workspace: Some(crate::workspace::options(advertise_will_create)),
             execute_command_provider: Some(crate::commands::options()),
             experimental: Some(crate::protocol::experimental()),
             ..ServerCapabilities::default()
