@@ -17,6 +17,8 @@
 //! | A script cancelled in its parallel analysis leaves the workspace usable. | concurrency or cancellation | REQ-0788 | `tests/it/script.rs::a_run_cancelled_during_its_diagnostics_leaves_the_workspace_usable` |
 //! | Cancelling a load gives no workspace. | concurrency or cancellation | REQ-0788 | `tests/it/script.rs::a_cancelled_load_gives_no_workspace` |
 //! | Import organization leaves a file with a partial report untouched. | an error path that no source file can reach | REQ-9931 | `fmt::organize::tests::formatter_leaves_file_untouched_on_a_partial_report` |
+//! | Inactive trace recording keeps max level OFF and records allowlisted spans when toggled on. | concurrency or cancellation | REQ-0775 | `daemon::trace::tests::inactive_trace_layer_keeps_max_level_off_and_records_when_active` |
+//! | In-flight requests clamp cleanly across recordings and emit unfinished spans on stop. | concurrency or cancellation | REQ-0775 | `daemon::trace::tests::in_flight_request_clamps_across_recordings_and_emits_unfinished_at_stop` |
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};

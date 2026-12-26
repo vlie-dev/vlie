@@ -4,7 +4,8 @@
 //! Explicit daemon lifecycle and inspection commands.
 
 use std::io::{self, Write as _};
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use vlie::cli::{DaemonCommand, LogFormat, OutputFormat};
 use vlie::daemon::{self, Control, ControlReply};
@@ -144,6 +145,15 @@ async fn run(
         }
         return Ok(0);
     }
+    if let DaemonCommand::Trace { output, seconds } = command {
+        let Some(channel) = channel else {
+            return Err("no daemon running".into());
+        };
+        let output = std::env::current_dir()
+            .map_err(|e| e.to_string())?
+            .join(output);
+        return record_trace(channel, output, seconds, format).await;
+    }
     let request = match command {
         DaemonCommand::Status => Control::Status,
         DaemonCommand::List => Control::List,
@@ -155,7 +165,9 @@ async fn run(
         ),
         DaemonCommand::Stop => Control::Stop,
         DaemonCommand::Gc => Control::Gc,
-        DaemonCommand::Start { .. } | DaemonCommand::Logs { .. } => return Ok(0),
+        DaemonCommand::Start { .. } | DaemonCommand::Logs { .. } | DaemonCommand::Trace { .. } => {
+            return Ok(0);
+        }
     };
     let Some(mut channel) = channel else {
         match request {
@@ -181,7 +193,8 @@ async fn run(
             | Control::Gc
             | Control::BufferPaths { .. }
             | Control::EditorBuffers { .. }
-            | Control::Serves(_) => {}
+            | Control::Serves(_)
+            | Control::Trace { .. } => {}
         }
         return Ok(0);
     };
@@ -209,6 +222,110 @@ pub(super) async fn ask(channel: &mut Channel, request: &Control) -> Result<Cont
         return Err("daemon did not answer the administration request".into());
     };
     daemon::from_payload(&payload).map_err(|e| e.to_string())
+}
+
+async fn record_trace(
+    mut channel: Channel,
+    output: PathBuf,
+    seconds: Option<u64>,
+    format: OutputFormat,
+) -> Result<i32, String> {
+    // Install SIGINT/SIGTERM handlers before announcing that recording has
+    // started so an immediate Ctrl+C triggers graceful trace finalization
+    // instead of terminating the process with the default disposition.
+    let stop_signal = trace_stop_signal()?;
+    tokio::pin!(stop_signal);
+    let request = Control::Trace {
+        output: output.into_os_string(),
+    };
+    let payload = daemon::to_payload(&request).map_err(|e| e.to_string())?;
+    channel
+        .send(&Message::Request {
+            id: daemon::CALL_ID,
+            method: daemon::CONTROL_METHOD.to_owned(),
+            payload,
+        })
+        .await
+        .map_err(|e| e.to_string())?;
+    match channel.receive().await.map_err(|e| e.to_string())? {
+        Some(Message::Progress {
+            id: daemon::CALL_ID,
+            ..
+        }) => {
+            tracing::info!(target: "vlie::client", "recording daemon trace");
+        }
+        Some(Message::Response {
+            id: daemon::CALL_ID,
+            payload,
+        }) => {
+            let response: ControlReply =
+                daemon::from_payload(&payload).map_err(|e| e.to_string())?;
+            render(response, format).map_err(|e| e.to_string())?;
+            return Ok(0);
+        }
+        _ => return Err("daemon did not start trace recording".into()),
+    }
+    let timer = async {
+        match seconds {
+            Some(secs) => tokio::time::sleep(Duration::from_secs(secs)).await,
+            None => std::future::pending::<()>().await,
+        }
+    };
+    tokio::pin!(timer);
+    tokio::select! {
+        () = &mut stop_signal => {}
+        () = &mut timer => {}
+        incoming = channel.receive() => {
+            let Some(Message::Response {
+                id: daemon::CALL_ID,
+                payload,
+            }) = incoming.map_err(|e| e.to_string())?
+            else {
+                return Err("daemon closed before finishing trace recording".into());
+            };
+            let response: ControlReply =
+                daemon::from_payload(&payload).map_err(|e| e.to_string())?;
+            render(response, format).map_err(|e| e.to_string())?;
+            return Ok(0);
+        }
+    }
+    channel
+        .send(&Message::Cancel {
+            id: daemon::CALL_ID,
+        })
+        .await
+        .map_err(|e| e.to_string())?;
+    let Some(Message::Response {
+        id: daemon::CALL_ID,
+        payload,
+    }) = channel.receive().await.map_err(|e| e.to_string())?
+    else {
+        return Err("daemon did not confirm trace completion".into());
+    };
+    let response: ControlReply = daemon::from_payload(&payload).map_err(|e| e.to_string())?;
+    render(response, format).map_err(|e| e.to_string())?;
+    Ok(0)
+}
+
+#[cfg(unix)]
+fn trace_stop_signal() -> Result<impl std::future::Future<Output = ()>, String> {
+    use tokio::signal::unix::{SignalKind, signal};
+    let mut interrupt = signal(SignalKind::interrupt()).map_err(|e| e.to_string())?;
+    let mut terminate = signal(SignalKind::terminate()).map_err(|e| e.to_string())?;
+    Ok(async move {
+        tokio::select! {
+            _ = interrupt.recv() => {}
+            _ = terminate.recv() => {}
+        }
+    })
+}
+
+#[cfg(windows)]
+fn trace_stop_signal() -> Result<impl std::future::Future<Output = ()>, String> {
+    let mut interrupt = tokio::signal::windows::ctrl_c().map_err(|e| e.to_string())?;
+    Ok(async move {
+        let _ = interrupt.recv().await;
+    })
 }
 
 fn render(response: ControlReply, format: OutputFormat) -> io::Result<()> {

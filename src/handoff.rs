@@ -21,6 +21,8 @@ use std::path::{Path, PathBuf};
 #[cfg(windows)]
 pub mod console;
 
+use crate::daemon::RequestId;
+
 const BUILD_ID_ARG: &str = "--client-build-id=";
 const PROCESS_ARG: &str = "--client-process=";
 const EVENT_ARG: &str = "--interrupt-event=";
@@ -28,6 +30,7 @@ const DAEMON_ARG: &str = "--daemon-process=";
 const LOG_ARG: &str = "--daemon-log=";
 const UMASK_ARG: &str = "--client-umask=";
 const TERMINAL_ARG: &str = "--client-terminal=";
+const REQUEST_ID_ARG: &str = "--request-id=";
 
 /// The handoff arguments of one engine run.
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -51,6 +54,8 @@ pub struct Handoff {
     /// Whether the client a worker runs for writes its standard output to a
     /// terminal. A worker's own is always a pipe.
     pub stdout_terminal: Option<bool>,
+    /// Correlation identifier of the daemon request a worker executes.
+    pub request_id: Option<RequestId>,
 }
 
 impl Handoff {
@@ -70,6 +75,11 @@ impl Handoff {
             .chain(
                 self.stdout_terminal
                     .map(|terminal| format!("{TERMINAL_ARG}{terminal}")),
+            )
+            .chain(
+                self.request_id
+                    .as_ref()
+                    .map(|id| format!("{REQUEST_ID_ARG}{id}")),
             )
             .map(OsString::from)
             .collect();
@@ -110,6 +120,8 @@ impl Handoff {
                 arg.strip_prefix(TERMINAL_ARG).and_then(|v| v.parse().ok())
             {
                 handoff.stdout_terminal = Some(terminal);
+            } else if let Some(id) = arg.strip_prefix(REQUEST_ID_ARG).and_then(RequestId::parse) {
+                handoff.request_id = Some(id);
             } else {
                 break;
             }
@@ -227,6 +239,7 @@ mod tests {
             daemon_log: Some(PathBuf::from("/state/vlie/a b.log")),
             umask: Some(0o027),
             stdout_terminal: Some(true),
+            request_id: RequestId::parse("abc-123-1"),
         };
         let mut line = handoff.to_args();
         line.extend(args(&["check", "--client-process=1"]));

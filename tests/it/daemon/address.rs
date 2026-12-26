@@ -354,6 +354,8 @@ fn the_daemon_refuses_at_its_address_what_it_cannot_serve() {
     let daemon = host.only_daemon();
     let missing = host.dir.path().join("missing");
     let call = Call {
+        request_id: vlie::daemon::RequestId::generate(),
+        client_pid: std::process::id(),
         engine: OsString::new(),
         args: vec!["check".into()],
         directory: missing.into_os_string(),

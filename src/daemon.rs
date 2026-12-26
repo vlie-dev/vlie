@@ -14,13 +14,76 @@
 mod os_text;
 
 use std::ffi::OsString;
+use std::fmt;
 use std::fs::{File, OpenOptions};
 use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use serde::{Deserialize, Serialize};
 use vlie_ipc::{Endpoint, Message, Token};
+
+/// Maximum byte length of a validated [`RequestId`].
+const MAX_REQUEST_ID_LEN: usize = 64;
+
+/// A unique correlation identifier assigned to one daemon request and carried
+/// across the client, `vlied`, and any worker process it spawns (`SPC-0755`).
+#[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
+pub struct RequestId(String);
+
+impl RequestId {
+    /// Generates a fresh identifier unique across concurrent processes and calls.
+    #[must_use]
+    pub fn generate() -> Self {
+        static SEQUENCE: AtomicU64 = AtomicU64::new(1);
+        let pid = std::process::id();
+        let nanos = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_nanos();
+        let seq = SEQUENCE.fetch_add(1, Ordering::Relaxed);
+        Self(format!("{pid:x}-{nanos:x}-{seq:x}"))
+    }
+
+    /// Validates and constructs an identifier from ASCII token characters.
+    #[must_use]
+    pub fn parse(value: &str) -> Option<Self> {
+        let valid = !value.is_empty()
+            && value.len() <= MAX_REQUEST_ID_LEN
+            && value
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
+        valid.then(|| Self(value.to_owned()))
+    }
+
+    /// Borrows the identifier as a string slice.
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Display for RequestId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl TryFrom<String> for RequestId {
+    type Error = &'static str;
+
+    fn try_from(value: String) -> Result<Self, Self::Error> {
+        Self::parse(&value).ok_or("invalid request identifier")
+    }
+}
+
+impl From<RequestId> for String {
+    fn from(id: RequestId) -> Self {
+        id.0
+    }
+}
 
 /// The most bytes one stream message carries: what a pipe commonly holds, so a
 /// chunk is one read, and far below the transport's frame limit.
@@ -114,6 +177,11 @@ pub enum Control {
     Gc,
     /// Say whether this daemon listens at an address besides its endpoint.
     Serves(String),
+    /// Record Chrome trace JSON to an absolute output path until cancelled.
+    Trace {
+        /// Absolute path to write the Chrome trace JSON file.
+        output: OsString,
+    },
 }
 
 /// The kind of workspace session reported by the daemon.
@@ -187,6 +255,10 @@ pub enum ControlReply {
 /// Everything about the calling process that decides what a command does.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Call {
+    /// Correlation identifier shared by the client, daemon, and any worker.
+    pub request_id: RequestId,
+    /// Process ID of the calling client, for request tracing.
+    pub client_pid: u32,
     /// The absolute path of the `vlied` beside the client. A daemon reached
     /// at an address runs its own, and the client sends none.
     #[serde(with = "os_text::one")]
@@ -493,6 +565,8 @@ mod tests {
 
         let odd = || OsString::from_vec(vec![b'/', 0xff, 0xfe]);
         let call = Call {
+            request_id: RequestId::generate(),
+            client_pid: 42,
             engine: odd(),
             args: vec!["check".into(), odd()],
             directory: odd(),
@@ -584,6 +658,17 @@ mod tests {
         let mut payload = to_payload(&Outcome::Exited(1)).unwrap();
         payload.push(0);
         assert!(from_payload::<Outcome>(&payload).is_err());
+    }
+
+    #[test]
+    fn request_id_validates_ascii_tokens_and_length() {
+        let generated = RequestId::generate();
+        assert_eq!(RequestId::parse(generated.as_str()), Some(generated));
+        assert!(RequestId::parse("").is_none());
+        assert!(RequestId::parse("has space").is_none());
+        assert!(RequestId::parse("has\nnewline").is_none());
+        assert!(RequestId::parse(&"a".repeat(MAX_REQUEST_ID_LEN + 1)).is_none());
+        assert!(RequestId::parse(&"a".repeat(MAX_REQUEST_ID_LEN)).is_some());
     }
 
     /// The lock keeps a second holder out, and a wait for it ends.

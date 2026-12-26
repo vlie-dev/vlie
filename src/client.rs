@@ -14,8 +14,8 @@ use std::io::Write as _;
 use std::path::Path;
 use std::sync::LazyLock;
 
-use vlie::cli::{Cli, Commands};
-use vlie::daemon::{self, Call, Method};
+use vlie::cli::{Cli, Commands, LogFormat};
+use vlie::daemon::{self, Call, Method, RequestId};
 use vlie::terminal::TerminalState;
 use vlie_ipc::Address;
 
@@ -176,6 +176,8 @@ fn at_address(
 /// means the same there.
 fn call_at(args: &[OsString], directory: OsString, terminal: TerminalState) -> Call {
     Call {
+        request_id: RequestId::generate(),
+        client_pid: std::process::id(),
         engine: OsString::new(),
         args: args.to_vec(),
         directory,
@@ -197,6 +199,7 @@ pub(crate) fn run(
     forwarding: Forwarding,
     terminal: TerminalState,
     quiet: bool,
+    log_format: LogFormat,
 ) -> Option<i32> {
     // Read before the runtime or any other thread exists.
     let umask = daemon::umask();
@@ -206,7 +209,10 @@ pub(crate) fn run(
     // (REQ-0768).
     let engine = engine::sibling().ok()?;
     engine::check_build(&engine).ok()?;
+    init_client_log(log_format);
     let call = Call {
+        request_id: RequestId::generate(),
+        client_pid: std::process::id(),
         engine: engine.clone().into_os_string(),
         args: args.to_vec(),
         directory: std::env::current_dir().ok()?.into_os_string(),
@@ -217,7 +223,19 @@ pub(crate) fn run(
         stdout_terminal: terminal.stdout_tty,
         one_stream: outputs_are_one_file(),
     };
-    match through_daemon(&engine, &call, forwarding) {
+    tracing::debug!(
+        target: "vlie::client",
+        request_id = %call.request_id,
+        method = forwarding.method.name(),
+        "sending daemon request"
+    );
+    let result = through_daemon(&engine, &call, forwarding);
+    tracing::debug!(
+        target: "vlie::client",
+        request_id = %call.request_id,
+        "daemon request finished"
+    );
+    match result {
         Ok(End::Exited(code)) => Some(code),
         #[cfg(unix)]
         Ok(End::Signaled(signal)) => Some(die(signal)),
@@ -264,6 +282,28 @@ fn die(signal: i32) -> i32 {
     // It fails only for a signal the platform doesn't know.
     let _ = signal_hook::low_level::emulate_default_handler(signal);
     128 + signal
+}
+
+/// Installs the client's subscriber for forwarded calls without repeating
+/// invalid-filter notices that the engine reports on stderr.
+fn init_client_log(format: LogFormat) {
+    let (filter, _notice) = vlie::logging::filter("warn", false);
+    let builder = tracing_subscriber::fmt()
+        .with_writer(std::io::stderr)
+        .with_ansi(false)
+        .with_env_filter(filter);
+    let _ = match format {
+        LogFormat::Human => tracing::subscriber::set_global_default(
+            builder.with_target(false).without_time().finish(),
+        ),
+        LogFormat::Json => tracing::subscriber::set_global_default(
+            builder
+                .json()
+                .with_current_span(true)
+                .with_span_list(true)
+                .finish(),
+        ),
+    };
 }
 
 /// A broken stderr must not turn the exit code into a panic.

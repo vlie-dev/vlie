@@ -20,9 +20,14 @@ use super::call::{Body, Running};
 use super::host::{CanonicalRoot, DaemonHost};
 use super::pipes;
 use super::session::{Session, Stop};
+use super::trace::RequestTrace;
 
 /// Start a command on its retained workspace when its launch permits sharing.
-pub(super) fn start(call: &Call, host: &DaemonHost) -> io::Result<Option<Running>> {
+pub(super) fn start(
+    call: &Call,
+    host: &DaemonHost,
+    trace: &RequestTrace,
+) -> io::Result<Option<Running>> {
     let mut args = vec![OsString::from("vlie")];
     args.extend(call.args.iter().cloned());
     let Ok(cli) = Cli::try_parse_from(&args) else {
@@ -69,6 +74,7 @@ pub(super) fn start(call: &Call, host: &DaemonHost) -> io::Result<Option<Running
     }
     let notice = host.log_notice().map(str::to_owned);
     let recorded_root = root.path().to_path_buf();
+    trace.set_workspace(root.path().to_string_lossy().into_owned());
     let workspace = host.workspace(root);
     let (stdout, writer) = pipes::output()?;
     let mut outputs = vec![(StreamKind::Stdout, stdout)];
@@ -85,11 +91,14 @@ pub(super) fn start(call: &Call, host: &DaemonHost) -> io::Result<Option<Running
     };
     let stop = Arc::new(vlied::CallCancellation::default());
     let cancellation = Arc::clone(&stop);
+    let request_id = call.request_id.clone();
+    let trace = trace.clone();
     let (ended, outcome) = oneshot::channel();
     let scheduler = host.scheduler.clone();
     tokio::spawn(async move {
         // Serialize calls for the same root before claiming any worker or
         // batch permit, so queued calls cannot starve independent sessions.
+        trace.begin_phase("slot_wait", None, None);
         let admission = async {
             let root = workspace.admission.lock().await;
             let permit = scheduler.batch().acquire_owned().await.ok()?;
@@ -100,14 +109,21 @@ pub(super) fn start(call: &Call, host: &DaemonHost) -> io::Result<Option<Running
             () = cancelled(&cancellation) => None,
         };
         let Some((root, permit)) = admitted else {
+            trace.end_phase("cancelled");
             drop(ended.send(super::session::interrupted()));
             return;
         };
+        trace.end_phase("ok");
         let workspace = workspace.clone();
         let result = scheduler
             .submit(vlie_common::scheduler::Lane::Batch, move || {
                 let _permit = permit;
-                let scope = Scope::for_command(stderr, request, recorded_root);
+                let scope = Scope::for_command_with_request_id(
+                    stderr,
+                    request,
+                    recorded_root,
+                    request_id.as_str(),
+                );
                 let _entered = scope.context().enter();
                 let _stdout = crate::streams::set_stdout(writer);
                 if let Some(notice) = notice {
@@ -118,28 +134,30 @@ pub(super) fn start(call: &Call, host: &DaemonHost) -> io::Result<Option<Running
                     Ok(invocation) => invocation,
                     Err(code) => return Outcome::Exited(code),
                 };
-                let answer = workspace.run(&cancellation, |workspace| {
-                    if cancellation.is_cancelled() {
-                        return super::session::interrupted();
-                    }
-                    workspace.set_cancellation(Some(cancellation.clone()));
-                    let code = cancellation.scoped(|| {
-                        crate::run_command(
-                            &args,
-                            &handoff,
-                            invocation,
-                            Some((workspace, &directory)),
-                        )
+                let is_check = matches!(invocation.cli.command, Some(Commands::Check { .. }));
+                let answer =
+                    workspace.run_traced(&cancellation, Some(&trace), is_check, |workspace| {
+                        if cancellation.is_cancelled() {
+                            return super::session::interrupted();
+                        }
+                        workspace.set_cancellation(Some(cancellation.clone()));
+                        let code = cancellation.scoped(|| {
+                            crate::run_command(
+                                &args,
+                                &handoff,
+                                invocation,
+                                Some((workspace, &directory)),
+                            )
+                        });
+                        if cancellation.finish() {
+                            // A canceled Salsa handle stays canceled; discard it.
+                            *workspace = vlied::WorkspaceSession::retained();
+                            super::session::interrupted()
+                        } else {
+                            workspace.set_cancellation(None);
+                            Outcome::Exited(code)
+                        }
                     });
-                    if cancellation.finish() {
-                        // A canceled Salsa handle stays canceled; discard it.
-                        *workspace = vlied::WorkspaceSession::retained();
-                        super::session::interrupted()
-                    } else {
-                        workspace.set_cancellation(None);
-                        Outcome::Exited(code)
-                    }
-                });
                 let outcome = answer
                     .unwrap_or_else(|_| {
                         if cancellation.is_cancelled() {

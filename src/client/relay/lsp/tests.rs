@@ -195,6 +195,8 @@ async fn channel_pair() -> (tempfile::TempDir, Channel, Channel) {
 
 fn test_call() -> Call {
     Call {
+        request_id: daemon::RequestId::generate(),
+        client_pid: std::process::id(),
         engine: "vlied".into(),
         args: vec!["lsp".into()],
         directory: ".".into(),

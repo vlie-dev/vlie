@@ -14,11 +14,14 @@ use std::time::{Instant, SystemTime};
 
 use parking_lot::Mutex;
 use rustc_hash::FxHashMap;
-use vlie::daemon::{Call, Control, ControlReply, SessionInfo, SessionKind, Status};
+use vlie::daemon::{Call, Control, ControlReply, Outcome, SessionInfo, SessionKind, Status};
 use vlie_common::scheduler::Lane;
 use vlie_lsp::HostLink;
 use vlie_lsp::session::FoldersRefused;
 use vlied::WorkspaceSession;
+
+use super::call::outcome_status;
+use super::trace::RequestTrace;
 
 /// The most bytes of unsaved buffers one reply carries: below the transport's
 /// frame limit of 8 MiB, with room for the lengths around each.
@@ -220,10 +223,12 @@ impl DaemonHost {
 
     /// Register an editor endpoint in the same canonical root slots used
     /// for finite calls, as its workspace folders come and go.
-    pub(super) fn lsp_roots(&self) -> LspRoots {
+    pub(super) fn lsp_roots(&self) -> (LspRoots, Arc<Mutex<Vec<PathBuf>>>) {
         let workspaces = self.workspaces.clone();
         let lsp = self.lsp.clone();
-        vlie_lsp::session::SessionEndpoint::new(move |editor, added, removed| {
+        let tracked = Arc::new(Mutex::new(Vec::<PathBuf>::new()));
+        let tracked_cb = Arc::clone(&tracked);
+        let endpoint = vlie_lsp::session::SessionEndpoint::new(move |editor, added, removed| {
             let (slots, actor) = {
                 // Held until every slot lists the editor and the editor has
                 // its writer, so no other attachment sees half of one.
@@ -272,8 +277,18 @@ impl DaemonHost {
                     }
                 }
             }
+            {
+                let mut current = tracked_cb.lock();
+                current.retain(|root| !removed.contains(root));
+                for root in added {
+                    if !current.contains(root) {
+                        current.push(root.clone());
+                    }
+                }
+            }
             Ok(())
-        })
+        });
+        (endpoint, tracked)
     }
 
     fn sessions(&self) -> Vec<SessionInfo> {
@@ -480,6 +495,9 @@ impl DaemonHost {
                     )
                 }
             }
+            Control::Trace { .. } => {
+                ControlReply::Error("trace control must be handled on an active connection".into())
+            }
         }
     }
 
@@ -570,6 +588,7 @@ impl WorkspaceSlot {
         self.editors.lock().iter().find_map(Weak::upgrade)
     }
 
+    #[cfg(test)]
     pub(super) fn run<T>(
         &self,
         cancellation: &vlied::CallCancellation,
@@ -597,6 +616,63 @@ impl WorkspaceSlot {
             // An editor may have attached while a command held the lock.
             // Release that command revision once its admitted call ends.
             *workspace = WorkspaceSession::retained();
+        }
+        let mut metrics = self.metrics.lock();
+        metrics.loaded = workspace.is_loaded();
+        metrics.hibernated = workspace.is_hibernated();
+        metrics.files = workspace.is_loaded().then(|| workspace.file_count());
+        if !workspace.is_loaded() {
+            metrics.memory_bytes = None;
+        }
+        metrics.swept = false;
+        metrics.unmeasured = workspace.is_loaded();
+        metrics.last_used = Instant::now();
+        answer.map(Some)
+    }
+
+    pub(super) fn run_traced(
+        &self,
+        cancellation: &vlied::CallCancellation,
+        trace: Option<&RequestTrace>,
+        is_check: bool,
+        work: impl FnOnce(&mut WorkspaceSession) -> Outcome,
+    ) -> std::thread::Result<Option<Outcome>> {
+        let mut workspace = loop {
+            if cancellation.is_cancelled() {
+                return Ok(None);
+            }
+            if let Some(workspace) = self
+                .session
+                .try_lock_for(std::time::Duration::from_millis(10))
+            {
+                break workspace;
+            }
+        };
+        // Any panicked session is replaced before its lock is released, so
+        // no caller can observe the partially modified captured state.
+        if let Some(trace) = trace {
+            trace.begin_phase("work", Some("check"), None);
+        }
+        let editor = self.editor();
+        let was_attached = editor.is_some();
+        workspace.set_editor(editor);
+        let answer = vlie_common::isolation::catch(AssertUnwindSafe(|| work(&mut workspace)));
+        workspace.set_editor(None);
+        let work_status = match &answer {
+            Ok(outcome) => outcome_status(outcome, cancellation.is_cancelled(), is_check),
+            Err(_) => {
+                if cancellation.is_cancelled() {
+                    "cancelled"
+                } else {
+                    "failed"
+                }
+            }
+        };
+        if answer.is_err() || (!was_attached && self.editor().is_some()) {
+            *workspace = WorkspaceSession::retained();
+        }
+        if let Some(trace) = trace {
+            trace.end_phase(work_status);
         }
         let mut metrics = self.metrics.lock();
         metrics.loaded = workspace.is_loaded();
@@ -887,6 +963,8 @@ mod tests {
         let host = DaemonHost::of_this_process(None).unwrap();
         let directory = tempfile::tempdir().unwrap();
         let call = |directory: &Path| Call {
+            request_id: vlie::daemon::RequestId::generate(),
+            client_pid: std::process::id(),
             engine: OsString::new(),
             args: vec!["check".into()],
             directory: directory.into(),

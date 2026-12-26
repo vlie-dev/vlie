@@ -42,6 +42,7 @@ impl Worker {
             stdout_terminal: Some(call.stdout_terminal),
             daemon_process: Some(std::process::id()),
             daemon_log: log.map(Path::to_path_buf),
+            request_id: Some(call.request_id.clone()),
             ..linked
         };
         if !Path::new(&call.engine).is_absolute() {

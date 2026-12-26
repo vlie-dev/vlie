@@ -198,6 +198,7 @@ fn init(settings: LogSettings, records: Option<BoxMakeWriter>) -> Option<String>
                     && !stage_span(metadata)
                     && metadata.target() != RECORD_TARGET
                     && metadata.target() != vlie_analysis::PHASE_TARGET
+                    && metadata.target() != vlie_lsp::logging::DAEMON_TARGET
                     && !required(metadata, phases)
             }))
             .with_filter(
@@ -347,6 +348,7 @@ fn init(settings: LogSettings, records: Option<BoxMakeWriter>) -> Option<String>
                 .with_max_level_hint(LevelFilter::INFO),
         )
     });
+    let trace = (mode == LogMode::Daemon).then(crate::daemon::trace::layer);
     // Build the selected filtered layers on the same registry. This keeps
     // the subscriber's type independent of the number of formatters.
     let layers = [
@@ -359,6 +361,7 @@ fn init(settings: LogSettings, records: Option<BoxMakeWriter>) -> Option<String>
         Some(command.boxed()),
         client.map(|layer| layer.boxed()),
         records.map(|layer| layer.boxed()),
+        trace.map(|layer| layer.boxed()),
     ]
     .into_iter()
     .flatten()

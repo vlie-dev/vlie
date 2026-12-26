@@ -302,6 +302,13 @@ fn run_command(
             report(format_args!("Error: can't follow the vlie process: {e}"));
             return 2;
         }
+        if let Some(request_id) = &handoff.request_id {
+            tracing::debug!(
+                target: "vlied::worker",
+                request_id = %request_id,
+                "handling daemon worker request"
+            );
+        }
     }
     tracing::info!("running command");
     let format = cli.format;

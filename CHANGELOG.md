@@ -69,8 +69,8 @@ Kotlin.
   exits after ten minutes without a client. Change the time with
   `[daemon] idle_timeout_secs` in `~/.config/vlie/config.toml`. In CI,
   pass `--no-daemon` or set `VLIE_NO_DAEMON=1`.
-- `vlie daemon start`, `status`, `list`, `evict`, `gc` and `stop` manage
-  it.
+- `vlie daemon start`, `status`, `list`, `trace`, `evict`, `gc` and
+  `stop` manage it.
 
 #### Command line
 
