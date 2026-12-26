@@ -80,16 +80,27 @@ pub fn file_declaration_hash(db: &dyn Db, file: SourceFile) -> DeclarationHash {
 ///
 /// A constructor has the name of its class, and an unnamed companion object
 /// `Companion`. A declaration recovered without a name has an empty one.
+/// The per-declaration hashes and per-type header hashes of `file`, cached in
+/// a bounded LRU memo for the dependent search.
 #[salsa::tracked(lru = 128, returns(clone))]
-pub fn declaration_hashes(db: &dyn Db, file: SourceFile) -> Arc<[(Name, DeclarationHash)]> {
+pub(crate) fn declaration_hashes_with_headers(
+    db: &dyn Db,
+    file: SourceFile,
+) -> each::HashedDeclarations {
     let root = vlie_parser::queries::diet_cst(db, file).cst();
     let tree = vlie_def::queries::item_tree(db, file);
-    each::hash_each(&root, tree, file.language(db))
+    each::hash_each_with_headers(&root, tree, file.language(db))
 }
 
-/// Keep at most `cap` files' [`declaration_hashes`].
+#[salsa::tracked(lru = 128, returns(clone))]
+pub fn declaration_hashes(db: &dyn Db, file: SourceFile) -> Arc<[(Name, DeclarationHash)]> {
+    declaration_hashes_with_headers(db, file).hashes
+}
+
+/// Keep at most `cap` files' [`declaration_hashes`] and header hashes.
 pub(crate) fn set_memo_capacity(db: &mut dyn Db, cap: usize) {
     declaration_hashes::set_lru_capacity(db, cap);
+    declaration_hashes_with_headers::set_lru_capacity(db, cap);
 }
 
 /// Visit the kind and text of each token of `file`'s declarations, out of

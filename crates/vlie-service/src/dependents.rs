@@ -20,8 +20,8 @@ use vlie_def::{ItemTree, Name};
 use vlie_salsa::{Db, SourceFile};
 
 pub use crate::declarations::each::ImplicitUse;
-use crate::declarations::each::{Declared, declared, hash_each};
-use crate::declarations::{DeclarationHash, declaration_hashes};
+use crate::declarations::each::{Declared, declared, hash_each_with_headers};
+use crate::declarations::{DeclarationHash, declaration_hashes_with_headers};
 
 mod widening;
 
@@ -137,6 +137,8 @@ struct Version {
     tree: Arc<ItemTree>,
     /// The hash of each of the tree's [`declared`], in order.
     hashes: Arc<[(Name, DeclarationHash)]>,
+    /// The header hash of each type or type alias in [`declared`], in order.
+    headers: Arc<[Option<DeclarationHash>]>,
 }
 
 impl Version {
@@ -145,8 +147,10 @@ impl Version {
         let mode = vlie_parser::ParseMode::Diet;
         let root = vlie_parser::parse_text(path, text, language, mode).cst();
         let tree = vlie_def::item_tree_of_text(path, &root, language);
+        let hashed = hash_each_with_headers(&root, &tree, language);
         Version {
-            hashes: hash_each(&root, &tree, language),
+            hashes: hashed.hashes,
+            headers: hashed.headers,
             tree: Arc::new(tree),
         }
     }
@@ -160,10 +164,14 @@ impl Version {
         held: Option<SourceFile>,
     ) -> Self {
         match held {
-            Some(file) if file.language(db) == language && **file.content(db) == *text => Version {
-                tree: Arc::clone(vlie_def::queries::item_tree(db, file)),
-                hashes: declaration_hashes(db, file),
-            },
+            Some(file) if file.language(db) == language && **file.content(db) == *text => {
+                let hashed = declaration_hashes_with_headers(db, file);
+                Version {
+                    tree: Arc::clone(vlie_def::queries::item_tree(db, file)),
+                    hashes: hashed.hashes,
+                    headers: hashed.headers,
+                }
+            }
             _ => Self::detached(path, text, language),
         }
     }
@@ -184,6 +192,13 @@ struct Seeds {
     names: FxHashSet<SmolStr>,
     /// Names that can denote an interface on either side of the change.
     interfaces: FxHashSet<SmolStr>,
+    /// Names of types whose headers changed (appeared, disappeared, or
+    /// changed modifiers, type parameters, or supertypes), plus their
+    /// subtypes and aliases.
+    type_headers: FxHashSet<SmolStr>,
+    /// Candidate sealed supertype names whose direct subtypes must be
+    /// added to `names`.
+    sealed_supertypes: FxHashSet<SmolStr>,
     /// The first reason found among changed declarations, then widened ones.
     reason: Option<WholeWorkspaceReason>,
 }
@@ -207,13 +222,23 @@ impl Seeds {
         // How many more times the before side holds a hash than the after
         // side, so moving a declaration changes nothing.
         let mut balance: FxHashMap<(&str, DeclarationHash), i32> = FxHashMap::default();
+        let mut header_balance: FxHashMap<(&str, DeclarationHash), i32> = FxHashMap::default();
         for (version, step) in [(&before, 1), (&after, -1)] {
             for (name, hash) in version.iter().flat_map(|v| v.hashes.iter()) {
                 *balance.entry((name.as_str(), *hash)).or_default() += step;
             }
+            for ((name, _), header) in version
+                .iter()
+                .flat_map(|v| v.hashes.iter().zip(v.headers.iter()))
+            {
+                if let Some(header) = header {
+                    *header_balance.entry((name.as_str(), *header)).or_default() += step;
+                }
+            }
         }
         balance.retain(|_, count| *count != 0);
-        if balance.is_empty() {
+        header_balance.retain(|_, count| *count != 0);
+        if balance.is_empty() && header_balance.is_empty() {
             return;
         }
         for version in [&before, &after].into_iter().flatten() {
@@ -224,11 +249,25 @@ impl Seeds {
                     });
             }
             let facade = facade_name(&version.tree, language, path);
-            for (declaration, (name, hash)) in
-                declared(&version.tree).iter().zip(version.hashes.iter())
+            let aliases = widening::import_aliases(&version.tree);
+            for (declaration, ((name, hash), header)) in declared(&version.tree)
+                .iter()
+                .zip(version.hashes.iter().zip(version.headers.iter()))
             {
                 if balance.contains_key(&(name.as_str(), *hash)) {
                     self.add_declaration(&change.path, declaration, language, facade.as_ref());
+                }
+                if let Some(header) = header
+                    && header_balance.contains_key(&(name.as_str(), *header))
+                {
+                    if !declaration.name.as_str().is_empty() {
+                        self.type_headers.insert(declaration.name.as_str().into());
+                    }
+                    widening::add_supertype_names(
+                        declaration.supertype_refs(),
+                        &aliases,
+                        &mut self.sealed_supertypes,
+                    );
                 }
             }
         }
@@ -601,5 +640,139 @@ mod tests {
             let found = search(&[(path, Some(before), Some(after))], &[OTHER]).1;
             assert_eq!(found, reason, "{before} -> {after}");
         }
+    }
+
+    /// REQ-0734: a type that appears, disappears, or changes its supertypes
+    /// adds the direct subtypes of each sealed supertype on either side of
+    /// the change, so an exhaustive `when` over that sealed type is found
+    /// even when it spells neither the sealed type nor the changed subtype.
+    #[test]
+    fn a_sealed_subtype_change_reaches_an_exhaustive_when() {
+        let files = [
+            ("p/S.kt", "package p\nsealed interface S"),
+            ("p/A.kt", "package p\nclass A : S"),
+            ("p/B.kt", "package p\nclass B : S"),
+            (
+                "p/Provider.kt",
+                "package p\ninterface Provider { fun s(): S }",
+            ),
+            (
+                "p/Use.kt",
+                "package p\nfun f(p: Provider) = when (p.s()) { is A -> 1; is B -> 2 }",
+            ),
+            OTHER,
+        ];
+        let c = Some("package p\nclass C : S");
+        // Added subtype in another file.
+        let (paths, reason) = search(&[("p/C.kt", None, c)], &files);
+        assert_eq!(reason, None);
+        assert_eq!(paths, ["p/A.kt", "p/B.kt", "p/Use.kt"]);
+        // Deleted subtype in another file.
+        let (paths, reason) = search(&[("p/C.kt", c, None)], &files);
+        assert_eq!(reason, None);
+        assert_eq!(paths, ["p/A.kt", "p/B.kt", "p/Use.kt"]);
+        // Supertype added or dropped.
+        assert_eq!(
+            edit(
+                "p/C.kt",
+                "package p\nclass C",
+                "package p\nclass C : S",
+                &files
+            ),
+            ["p/A.kt", "p/B.kt", "p/Use.kt"]
+        );
+        assert_eq!(
+            edit(
+                "p/C.kt",
+                "package p\nclass C : S",
+                "package p\nclass C",
+                &files
+            ),
+            ["p/A.kt", "p/B.kt", "p/Use.kt"]
+        );
+        // A member-only edit on a sealed subtype does not add its siblings.
+        assert!(
+            edit(
+                "p/C.kt",
+                "package p\nclass C : S { fun m() = 1 }",
+                "package p\nclass C : S { fun m() = 2L }",
+                &files,
+            )
+            .is_empty()
+        );
+    }
+
+    /// REQ-0734: a type whose header changes reaches users of workspace
+    /// members whose declared type spells it, while a member-only edit on
+    /// that type does not.
+    #[test]
+    fn a_type_header_change_reaches_users_of_members_typed_with_it() {
+        let files = [
+            ("p/X.java", "package p; interface X {}"),
+            (
+                "p/Table.java",
+                "package p; class Table { Rows rows() { return null; } }",
+            ),
+            (
+                "p/User.java",
+                "package p; class User { void f(Table t) { X x = t.rows(); } }",
+            ),
+            OTHER,
+        ];
+        assert_eq!(
+            edit(
+                "p/Rows.java",
+                "package p; class Rows implements X {}",
+                "package p; class Rows {}",
+                &files,
+            ),
+            ["p/Table.java", "p/User.java"]
+        );
+        assert_eq!(
+            edit(
+                "p/Rows.java",
+                "package p; class Rows implements X { int a; }",
+                "package p; class Rows implements X { long a; }",
+                &files,
+            ),
+            ["p/Table.java"]
+        );
+    }
+
+    /// REQ-0734: a held after text reuses the bounded Salsa memo for both
+    /// declaration and header hashes without re-hashing on repeated calls.
+    #[test]
+    fn held_after_text_reuses_memoized_declaration_and_header_hashes() {
+        let logs = Arc::new(parking_lot::Mutex::new(None));
+        let mut db = TestDb::with_logs(logs.clone());
+        let before = "package p; class Rows implements X {}";
+        let after = "package p; class Rows {}";
+        db.add_file_at("p/Rows.java", after, Language::Java);
+        db.add_file_at(
+            "p/Table.java",
+            "package p; class Table { Rows rows() { return null; } }",
+            Language::Java,
+        );
+        let (_, user) = db.add_file_at(
+            "p/User.java",
+            "package p; class User { void f(Table t) { X x = t.rows(); } }",
+            Language::Java,
+        );
+        db.seal_workspace();
+        let change = ChangedFile {
+            path: "p/Rows.java".into(),
+            before: Some(before.into()),
+            after: Some(after.into()),
+        };
+        let first = dependent_files(db.db(), std::slice::from_ref(&change));
+        assert!(first.files.contains(&user));
+        *logs.lock() = Some(Vec::new());
+        let second = dependent_files(db.db(), std::slice::from_ref(&change));
+        assert_eq!(second, first);
+        let queries = logs.lock().take().unwrap().join("\n");
+        assert!(
+            !queries.contains("declaration_hashes_with_headers("),
+            "held after text should reuse cached hashes: {queries}"
+        );
     }
 }

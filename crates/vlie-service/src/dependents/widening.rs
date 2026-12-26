@@ -4,23 +4,90 @@
 //! Widen the dependent search through declarations whose signatures may change
 //! as a result of a change elsewhere, without inferring their types.
 
-use rustc_hash::FxHashSet;
+use rustc_hash::{FxHashMap, FxHashSet};
 use smol_str::SmolStr;
 use vlie_common::FileId;
-use vlie_def::{DeclarationNodeTable, ImportItem, TypeRef};
+use vlie_def::{DeclarationNodeTable, ImportItem, ItemTree, TypeRef};
 use vlie_parser::ast::kotlin::{HasExpr, HasExprs, KtFunDecl, KtPropertyDecl};
 use vlie_parser::{AstNode, SyntaxNode};
 use vlie_salsa::{Db, DeclOrigin, SourceFile};
 
-use crate::declarations::each::declared;
+use crate::declarations::each::{Declared, declared};
 use crate::word_filter::{filter_word, words};
 
 use super::{Seeds, facade_name};
 
-/// Process each new spelling and potential SAM name once. A name already
-/// visited as an ordinary spelling can later become a potential SAM name.
-/// The two finite sets and the visited type identities bound even cycles
-/// in erroneous hierarchies and mutually inferred properties.
+/// The declared simple name each import alias of `tree` stands for.
+pub(super) fn import_aliases(tree: &ItemTree) -> FxHashMap<&str, &str> {
+    tree.imports
+        .iter()
+        .filter_map(|import| match import {
+            ImportItem::Named {
+                path,
+                alias: Some(alias),
+            } => Some((alias.as_str(), path.last()?.as_str())),
+            _ => None,
+        })
+        .collect()
+}
+
+/// Add the simple name of each named supertype in `refs` to `out`, together
+/// with the name it aliases when spelled through a Kotlin import alias.
+pub(super) fn add_supertype_names<'a>(
+    refs: impl IntoIterator<Item = &'a TypeRef>,
+    aliases: &FxHashMap<&str, &str>,
+    out: &mut FxHashSet<SmolStr>,
+) {
+    for ty in refs {
+        if let TypeRef::Named { name, .. } = ty.unannotated() {
+            let name = name.as_str();
+            if !name.is_empty() {
+                out.insert(name.into());
+                if let Some(&aliased) = aliases.get(name)
+                    && !aliased.is_empty()
+                {
+                    out.insert(aliased.into());
+                }
+            }
+        }
+    }
+}
+
+/// One worklist wave of newly discovered names to widen from.
+struct Delta {
+    names: FxHashSet<SmolStr>,
+    interfaces: FxHashSet<SmolStr>,
+    type_headers: FxHashSet<SmolStr>,
+    sealed_supertypes: FxHashSet<SmolStr>,
+}
+
+impl Delta {
+    fn is_empty(&self) -> bool {
+        self.names.is_empty()
+            && self.interfaces.is_empty()
+            && self.type_headers.is_empty()
+            && self.sealed_supertypes.is_empty()
+    }
+
+    fn probes(&self) -> Vec<SmolStr> {
+        let mut probes: Vec<_> = self
+            .names
+            .iter()
+            .chain(&self.interfaces)
+            .chain(&self.type_headers)
+            .chain(&self.sealed_supertypes)
+            .cloned()
+            .collect();
+        probes.sort_unstable();
+        probes.dedup();
+        probes
+    }
+}
+
+/// Process each new spelling, potential SAM name, changed type header, and
+/// candidate sealed supertype once. Each finite worklist and visited type
+/// identity set bounds even cycles in erroneous hierarchies and mutually
+/// inferred properties.
 pub(super) fn widen(
     db: &dyn Db,
     workspace: &[(FileId, SourceFile)],
@@ -28,33 +95,57 @@ pub(super) fn widen(
 ) -> FxHashSet<FileId> {
     let mut processed = FxHashSet::default();
     let mut processed_interfaces = FxHashSet::default();
+    let mut processed_type_headers = FxHashSet::default();
+    let mut processed_sealed = FxHashSet::default();
     let mut visited_types = FxHashSet::default();
+    let mut visited_type_headers = FxHashSet::default();
+    let mut visited_sealed = FxHashSet::default();
     let mut subtype_files = FxHashSet::default();
     loop {
-        let names: FxHashSet<_> = seeds.names.difference(&processed).cloned().collect();
-        let interfaces: FxHashSet<_> = seeds
-            .interfaces
-            .difference(&processed_interfaces)
-            .cloned()
-            .collect();
-        if names.is_empty() && interfaces.is_empty() {
+        let delta = Delta {
+            names: seeds.names.difference(&processed).cloned().collect(),
+            interfaces: seeds
+                .interfaces
+                .difference(&processed_interfaces)
+                .cloned()
+                .collect(),
+            type_headers: seeds
+                .type_headers
+                .difference(&processed_type_headers)
+                .cloned()
+                .collect(),
+            sealed_supertypes: seeds
+                .sealed_supertypes
+                .difference(&processed_sealed)
+                .cloned()
+                .collect(),
+        };
+        if delta.is_empty() {
             return subtype_files;
         }
-        let mut probes: Vec<_> = names.union(&interfaces).cloned().collect();
-        probes.sort_unstable();
+        let probes = delta.probes();
         for &(_, file) in workspace {
             db.unwind_if_revision_cancelled();
             if !crate::may_spell(db, file, &probes) {
                 continue;
             }
+            let tree = vlie_def::queries::item_tree(db, file);
+            let aliases = import_aliases(tree);
             for tid in crate::hierarchy::file_named_types(db, file) {
-                if tid
-                    .fqn(db)
-                    .class_path
-                    .last()
-                    .is_some_and(|name| names.contains(name))
-                    && visited_types.insert(tid)
-                {
+                let fqn = tid.fqn(db);
+                let Some(name) = fqn.class_path.last() else {
+                    continue;
+                };
+                let expand_names = delta.names.contains(name) && visited_types.insert(tid);
+                let expand_headers =
+                    delta.type_headers.contains(name) && visited_type_headers.insert(tid);
+                let sealed_class = if delta.sealed_supertypes.contains(name) {
+                    sealed_class_item(tree, &fqn.class_path)
+                } else {
+                    None
+                };
+                let expand_sealed = sealed_class.is_some() && visited_sealed.insert(tid);
+                if expand_names || expand_headers || expand_sealed {
                     for subtype in crate::hierarchy::subtypes(db, tid) {
                         if let DeclOrigin::Source(id) | DeclOrigin::Anonymous { file: id, .. } =
                             subtype.origin(db)
@@ -62,44 +153,88 @@ pub(super) fn widen(
                             subtype_files.insert(id);
                         }
                         if let DeclOrigin::Source(_) = subtype.origin(db)
-                            && let Some(name) = subtype.fqn(db).class_path.last()
+                            && let Some(sub_name) = subtype.fqn(db).class_path.last()
                         {
-                            seeds.names.insert(name.clone());
+                            seeds.names.insert(sub_name.clone());
+                            if expand_headers {
+                                seeds.type_headers.insert(sub_name.clone());
+                            }
                         }
                     }
                 }
+                if expand_sealed && let Some(class) = sealed_class {
+                    add_supertype_names(
+                        class.superclass.iter().chain(class.interfaces.iter()),
+                        &aliases,
+                        &mut seeds.sealed_supertypes,
+                    );
+                }
             }
-            widen_file(db, file, &names, &interfaces, seeds);
+            widen_file(db, file, tree, &aliases, &delta, seeds);
         }
-        processed.extend(names);
-        processed_interfaces.extend(interfaces);
+        processed.extend(delta.names);
+        processed_interfaces.extend(delta.interfaces);
+        processed_type_headers.extend(delta.type_headers);
+        processed_sealed.extend(delta.sealed_supertypes);
     }
+}
+
+fn sealed_class_item<'t>(
+    tree: &'t ItemTree,
+    class_path: &[SmolStr],
+) -> Option<&'t vlie_def::ClassItem> {
+    let loc = vlie_def::locate_class_path(tree, class_path)?;
+    let class = vlie_def::navigate_class_item(tree, &loc)?;
+    class.modifiers.is_sealed().then_some(class)
 }
 
 fn widen_file(
     db: &dyn Db,
     file: SourceFile,
-    names: &FxHashSet<SmolStr>,
-    interfaces: &FxHashSet<SmolStr>,
+    tree: &ItemTree,
+    aliases: &FxHashMap<&str, &str>,
+    delta: &Delta,
     seeds: &mut Seeds,
 ) {
     let language = file.language(db);
-    let tree = vlie_def::queries::item_tree(db, file);
     let path = file.path(db);
     let facade = facade_name(tree, language, path);
-    let names = file_names(names, &tree.imports);
-    let interfaces = file_names(interfaces, &tree.imports);
+    let names = file_names(&delta.names, &tree.imports);
+    let interfaces = file_names(&delta.interfaces, &tree.imports);
+    let type_headers = file_names(&delta.type_headers, &tree.imports);
+    let sealed_supertypes = file_names(&delta.sealed_supertypes, &tree.imports);
     // The resolved hierarchy alone loses an edge when its base is deleted
     // or malformed. Keep the spelled edges as conservative candidates, and
     // follow Kotlin type aliases as well.
     let mut nodes = None;
     for declaration in declared(tree) {
+        if !sealed_supertypes.is_empty()
+            && declaration.is_alias()
+            && sealed_supertypes.contains(declaration.name.as_str())
+        {
+            add_supertype_names(
+                declaration.supertype_refs(),
+                aliases,
+                &mut seeds.sealed_supertypes,
+            );
+        }
+        let is_header_subtype = !type_headers.is_empty()
+            && declaration.is_type()
+            && declaration
+                .supertype_refs()
+                .iter()
+                .any(|ty| mentions_type(ty, &type_headers));
+        if is_header_subtype && !declaration.name.as_str().is_empty() {
+            seeds.type_headers.insert(declaration.name.as_str().into());
+        }
         let is_type = declaration.is_type()
             && (names.contains(declaration.name.as_str())
                 || declaration
                     .supertype_refs()
                     .iter()
                     .any(|ty| mentions_type(ty, &names)));
+        let has_changed_declared_type = !type_headers.is_empty()
+            && mentions_declared_type(&declaration, language, &type_headers);
         let takes_interface = !interfaces.is_empty()
             && declaration
                 .parameter_types()
@@ -115,10 +250,55 @@ fn widen_file(
                     .get(declaration.id)
                     .is_some_and(|node| mentions_in_value(node, &names))
             };
-        if is_type || takes_interface || inferred {
+        if is_type || is_header_subtype || has_changed_declared_type || takes_interface || inferred
+        {
             seeds.add_declaration(path, &declaration, language, facade.as_ref());
         }
     }
+}
+
+/// Whether `declaration`'s declared type spells a type in `type_headers`,
+/// directly or through a chain of bounded type parameters in scope.
+fn mentions_declared_type(
+    declaration: &Declared<'_>,
+    language: vlie_common::Language,
+    type_headers: &FxHashSet<SmolStr>,
+) -> bool {
+    let declared_types = declaration.declared_types();
+    if declared_types.is_empty() {
+        return false;
+    }
+    if declared_types
+        .iter()
+        .any(|ty| mentions_type(ty, type_headers))
+    {
+        return true;
+    }
+    let type_params = declaration.type_params(language);
+    if type_params.is_empty() {
+        return false;
+    }
+    let mut bounded = type_headers.clone();
+    loop {
+        let mut added = false;
+        for param in &type_params {
+            let name = param.name.as_str();
+            if !name.is_empty()
+                && !bounded.contains(name)
+                && param
+                    .bounds
+                    .iter()
+                    .any(|bound| mentions_type(bound, &bounded))
+            {
+                bounded.insert(name.into());
+                added = true;
+            }
+        }
+        if !added {
+            break;
+        }
+    }
+    declared_types.iter().any(|ty| mentions_type(ty, &bounded))
 }
 
 /// In a file an import alias can spell a name in the worklist. Preserve the

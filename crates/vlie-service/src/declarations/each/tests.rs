@@ -21,7 +21,7 @@ fn hashes(path: &str, text: &str) -> (Arc<[(Name, DeclarationHash)]>, Declaratio
     let each = declaration_hashes(db.db(), file);
     assert_eq!(
         each,
-        hash_each(&full, tree, file.language(db.db())),
+        hash_each_with_headers(&full, tree, file.language(db.db())).hashes,
         "the diet tree hashes as the full tree: {text}"
     );
     (each, file_declaration_hash(db.db(), file))
@@ -234,15 +234,28 @@ fn an_import_counts_for_the_declarations_that_use_it() {
     }
 }
 
-/// REQ-0734: an edit of a file's text gives the hashes of its new text.
+/// REQ-0734: an edit of a file's text gives the hashes of its new text,
+/// and type header hashes change only on header edits, not member edits.
 #[test]
 fn an_edit_in_one_database_hashes_the_new_text() {
-    let (mut db, file) = TestDb::single_java("class A { int f() { return 1; } }");
-    let before = declaration_hashes(db.db(), file);
-    db.set_file_text(file, "class A { int f() { return 2; } }");
-    assert_eq!(declaration_hashes(db.db(), file), before);
+    let (mut db, file) = TestDb::single_java("class A extends X { int f() { return 1; } }");
+    let before = super::super::declaration_hashes_with_headers(db.db(), file);
+    assert_eq!(declaration_hashes(db.db(), file), before.hashes);
+    // Body-only edit preserves both declaration and header hashes.
+    db.set_file_text(file, "class A extends X { int f() { return 2; } }");
+    assert_eq!(
+        super::super::declaration_hashes_with_headers(db.db(), file),
+        before
+    );
+    // Member-only edit changes declaration hashes while preserving the type header hash.
+    db.set_file_text(file, "class A extends X { long f() { return 2; } }");
+    let member_edited = super::super::declaration_hashes_with_headers(db.db(), file);
+    assert_ne!(member_edited.hashes, before.hashes);
+    assert_eq!(member_edited.headers, before.headers);
+    // Header edit invalidates the type header hash as well.
     db.set_file_text(file, "class A { long f() { return 2; } }");
-    assert_ne!(declaration_hashes(db.db(), file), before);
+    let header_edited = super::super::declaration_hashes_with_headers(db.db(), file);
+    assert_ne!(header_edited.headers, before.headers);
 }
 
 /// REQ-0734: an idle flush of the memo budget evicts the hashes of all

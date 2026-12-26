@@ -433,11 +433,14 @@ analysis remains available via `--all` or path arguments, whereas
 `--changed-since` continues to scope analysis strictly to the changed
 files without dependent expansion.
 
-Dependent expansion MUST reach transitive workspace subtypes, lambda
-callers of methods and constructors taking changed functional
-interfaces, and users of Kotlin declarations whose inferred types can
-change. These routes MUST compose transitively and terminate even on
-cyclic declarations.
+Dependent expansion MUST reach transitive workspace subtypes, direct
+subtypes of sealed supertypes when a subtype appears, disappears, or
+changes its supertypes, users of workspace members whose declared type
+spells a type with a changed header (without expanding member-only edits
+of that type), lambda callers of methods and constructors taking changed
+functional interfaces, and users of Kotlin declarations whose inferred
+types can change. These routes MUST compose transitively and terminate
+even on cyclic declarations.
 
 ## REQ-0735
 
