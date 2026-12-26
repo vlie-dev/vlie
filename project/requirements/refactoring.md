@@ -135,8 +135,10 @@ moves must project cross-language JVM names consistently.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-26
 - verification: behavioural
+- tests: [crates/vlie-workspace/src/write.rs,
+  crates/vlie-workspace/tests/write.rs]
 
 When any part of applying a Starlark script's edits is refused or fails,
 Vlie MUST leave every file touched by the script unchanged on disk.
@@ -149,8 +151,10 @@ broken, uncompilable state.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-26
 - verification: behavioural
+- tests: [crates/vlie-workspace/tests/write.rs,
+  crates/vlied/src/transaction.rs]
 
 Vlie MUST refuse to write any file whose contents on disk changed after
 the Starlark script's edits were computed.
@@ -260,8 +264,9 @@ transform leaves its own output unchanged on repeated runs.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-26
 - verification: behavioural
+- tests: [crates/vlie-workspace/tests/write.rs]
 
 Applying a script's edits from the CLI MUST NOT write to a file that has
 uncommitted changes unless the user explicitly allows it.
@@ -305,8 +310,9 @@ preview a proposed change.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-26
 - verification: behavioural
+- tests: [crates/vlie-workspace/tests/write.rs]
 
 Vlie MUST refuse a script or refactoring transaction that attempts to
 create a file at a path that already exists on disk.

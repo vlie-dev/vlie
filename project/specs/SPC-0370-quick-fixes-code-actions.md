@@ -596,10 +596,13 @@ them has no default, the server asks nothing, shows an error message
 that names the option, and returns `null`. After the answers, the server
 computes the edit on the current text, so a document that changed
 meanwhile answers `ContentModified`, and an unsuitable answer answers
-`RequestFailed` with the reason. It sends the edit with
-`workspace/applyEdit`, marked `isRefactoring: true` where the client
-reads edit metadata (`REQ-9872`). A rejected edit is reported as for
-`vlie.applyCodeAction`.
+`RequestFailed` with the reason. Both option lookup and post-answer edit
+computation rerun across non-reload internal state changes
+(`Reruns::ALWAYS`), so background updates such as usage collection do
+not abort the command or discard the user's answers. It sends the edit
+with `workspace/applyEdit`, marked `isRefactoring: true` where the
+client reads edit metadata (`REQ-9872`). A rejected edit is reported as
+for `vlie.applyCodeAction`.
 
 A value the server took from a default without asking is sent as a
 `SnippetTextEdit` tab stop `${n:default}`, one number per option, when

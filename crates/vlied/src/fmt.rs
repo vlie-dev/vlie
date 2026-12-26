@@ -473,7 +473,20 @@ fn first_directory(paths: &[PathBuf]) -> PathBuf {
 
 /// Appends a unified diff with three lines of context comparing `old` and
 /// `new` for `label`, writing nothing when they are equal (`REQ-8202`).
-fn write_unified_diff(out: &mut String, label: &str, old: &str, new: &str) {
+pub(crate) fn write_unified_diff(out: &mut String, label: &str, old: &str, new: &str) {
+    write_unified_diff_headers(out, label, label, old, new);
+}
+
+/// Appends a unified diff with three lines of context comparing `old` and
+/// `new` with explicit `old_label` and `new_label` headers, writing nothing
+/// when `old == new` (`REQ-8202`, `REQ-8755`).
+pub(crate) fn write_unified_diff_headers(
+    out: &mut String,
+    old_label: &str,
+    new_label: &str,
+    old: &str,
+    new: &str,
+) {
     if old == new {
         return;
     }
@@ -481,7 +494,9 @@ fn write_unified_diff(out: &mut String, label: &str, old: &str, new: &str) {
     let _ = write!(
         out,
         "{}",
-        diff.unified_diff().context_radius(3).header(label, label)
+        diff.unified_diff()
+            .context_radius(3)
+            .header(old_label, new_label)
     );
 }
 

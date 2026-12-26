@@ -266,7 +266,15 @@ pub struct EditableSource {
 }
 
 impl EditableSource {
-    pub(crate) fn decode(encoding: SourceEncoding, bytes: &[u8]) -> io::Result<Self> {
+    /// Decode `bytes` with `encoding`, preserving any byte order mark so
+    /// [`Self::encode`] can reproduce the file's original disk encoding without
+    /// loss.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if `encoding` is unsupported or `bytes` cannot
+    /// round-trip through `encoding`.
+    pub fn decode(encoding: SourceEncoding, bytes: &[u8]) -> io::Result<Self> {
         let bom = match encoding.charset {
             Charset::Utf8 { reports: false } => {
                 return Err(io::Error::new(
@@ -291,6 +299,25 @@ impl EditableSource {
             return Err(source.invalid_data());
         }
         Ok(source)
+    }
+
+    /// Create an encoder for a brand-new file using `encoding` with no BOM.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error if `encoding` is unsupported for lossless encoding.
+    pub fn for_new(encoding: SourceEncoding) -> io::Result<Self> {
+        if matches!(encoding.charset, Charset::Utf8 { reports: false }) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!("unsupported source encoding {}", encoding.name()),
+            ));
+        }
+        Ok(Self {
+            text: String::new(),
+            encoding,
+            bom: &[],
+        })
     }
 
     /// Encode edited text with the original byte order and mark.

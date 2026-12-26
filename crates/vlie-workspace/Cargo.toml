@@ -25,10 +25,15 @@ ignore = "0.4"
 parking_lot = { workspace = true }
 rustc-hash = { workspace = true }
 salsa = "0.28"
+serde = { version = "1", features = ["derive"] }
+serde_json = { workspace = true }
 smol_str = { workspace = true }
-tracing = { workspace = true }
 thiserror = "2"
+tracing = { workspace = true }
 walkdir = "2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem"] }
 
 [dev-dependencies]
 semver = "1"
@@ -38,6 +43,5 @@ vlie-def = { path = "../vlie-def" }
 vlie-types = { path = "../vlie-types" }
 vlie-analysis = { path = "../vlie-analysis" }
 vlie-store = { path = "../vlie-store" }
-serde_json = { workspace = true }
 tempfile = "3"
 zip = { workspace = true }

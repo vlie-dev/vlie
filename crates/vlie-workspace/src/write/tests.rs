@@ -1,0 +1,684 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! Unit and fault-injection tests for [`crate::write`].
+
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::sync::mpsc;
+use std::thread;
+
+use vlie_common::ContentHash;
+
+use super::apply::stage_backups_and_manifest;
+use super::fs_ops::{atomic_rename, open_exclusive_temp, sibling_temp_path, write_and_sync_temp};
+use super::manifest::{generate_run_id, init_run_dir};
+use super::preflight::preflight_checks;
+use super::{
+    FaultHook, FileCreate, FileDelete, FileMove, FileReplacement, NoFault, WriteBatch, WriteError,
+    WriteOptions, discard, list_unfinished_runs, restore, write_batch, write_batch_with_hook,
+};
+
+fn write_file(path: &Path, text: &str) {
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent).expect("create parent directories");
+    }
+    fs::write(path, text).expect("write test file");
+}
+
+fn read_text(path: &Path) -> String {
+    String::from_utf8(vlie_vfs::read_bytes(path).expect("read test file")).expect("utf-8")
+}
+
+struct ScriptedFault {
+    fail_after_open_temp: Option<usize>,
+    fail_rename_at: Option<usize>,
+    fail_after_open_create: Option<usize>,
+    fail_delete_at: Option<usize>,
+    fail_rollback_on: Option<PathBuf>,
+    fail_rollback_temp_remove: bool,
+    fail_rollback_flush: bool,
+    fail_cleanup_run_dir: bool,
+}
+
+impl ScriptedFault {
+    fn none() -> Self {
+        Self {
+            fail_after_open_temp: None,
+            fail_rename_at: None,
+            fail_after_open_create: None,
+            fail_delete_at: None,
+            fail_rollback_on: None,
+            fail_rollback_temp_remove: false,
+            fail_rollback_flush: false,
+            fail_cleanup_run_dir: false,
+        }
+    }
+}
+
+impl FaultHook for ScriptedFault {
+    fn after_open_temp(&mut self, index: usize, _temp_path: &Path) -> io::Result<()> {
+        if self.fail_after_open_temp == Some(index) {
+            return Err(io::Error::other("injected failure after opening temp file"));
+        }
+        Ok(())
+    }
+
+    fn before_rename(&mut self, index: usize, _target: &Path) -> io::Result<()> {
+        if self.fail_rename_at == Some(index) {
+            return Err(io::Error::other("injected failure after first rename"));
+        }
+        Ok(())
+    }
+
+    fn after_open_create(&mut self, index: usize, _target: &Path) -> io::Result<()> {
+        if self.fail_after_open_create == Some(index) {
+            return Err(io::Error::other("injected failure after opening new file"));
+        }
+        Ok(())
+    }
+
+    fn before_delete(&mut self, index: usize, _target: &Path) -> io::Result<()> {
+        if self.fail_delete_at == Some(index) {
+            return Err(io::Error::other("injected failure before delete"));
+        }
+        Ok(())
+    }
+
+    fn before_rollback_restore(&mut self, target: &Path) -> io::Result<()> {
+        if self.fail_rollback_on.as_deref() == Some(target) {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "injected locked file during rollback",
+            ));
+        }
+        Ok(())
+    }
+
+    fn before_rollback_temp_remove(&mut self, _temp_path: &Path) -> io::Result<()> {
+        if self.fail_rollback_temp_remove {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "injected temp cleanup failure",
+            ));
+        }
+        Ok(())
+    }
+
+    fn before_rollback_flush(&mut self, _dir: &Path) -> io::Result<()> {
+        if self.fail_rollback_flush {
+            return Err(io::Error::other("injected rollback dir flush failure"));
+        }
+        Ok(())
+    }
+
+    fn before_cleanup_run_dir(&mut self, _run_dir: &Path) -> io::Result<()> {
+        if self.fail_cleanup_run_dir {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                "injected run dir cleanup failure",
+            ));
+        }
+        Ok(())
+    }
+}
+
+/// REQ-0648: a failure injected after the first rename rolls back every
+/// replaced file and cleans up temporaries and the run directory.
+#[test]
+fn failure_after_first_rename_rolls_back_all_files() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let a = root.join("src/A.java");
+    let b = root.join("src/B.java");
+    write_file(&a, "class A {}");
+    write_file(&b, "class B {}");
+
+    let batch = WriteBatch {
+        replacements: vec![
+            FileReplacement::new(&a, ContentHash::of("class A {}"), "class A { int x; }"),
+            FileReplacement::new(&b, ContentHash::of("class B {}"), "class B { int y; }"),
+        ],
+        ..WriteBatch::default()
+    };
+    let opts = WriteOptions {
+        allow_dirty: true,
+        ..WriteOptions::default()
+    };
+    let mut hook = ScriptedFault {
+        fail_rename_at: Some(1),
+        ..ScriptedFault::none()
+    };
+    let err = write_batch_with_hook(root, &batch, &opts, &mut hook).unwrap_err();
+    assert!(matches!(err, WriteError::Io { .. }), "{err}");
+    assert_eq!(read_text(&a), "class A {}");
+    assert_eq!(read_text(&b), "class B {}");
+    assert!(!sibling_temp_path(&a).unwrap().exists());
+    assert!(!sibling_temp_path(&b).unwrap().exists());
+    assert!(list_unfinished_runs(root).unwrap().is_empty());
+}
+
+/// Failure after opening a sibling temp file still tracks and removes it
+/// during rollback.
+#[test]
+fn failure_after_opening_temp_file_cleans_up_partial_temp() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let a = root.join("src/A.java");
+    write_file(&a, "class A {}");
+
+    let batch = WriteBatch {
+        replacements: vec![FileReplacement::new(
+            &a,
+            ContentHash::of("class A {}"),
+            "class A { int x; }",
+        )],
+        ..WriteBatch::default()
+    };
+    let opts = WriteOptions {
+        allow_dirty: true,
+        ..WriteOptions::default()
+    };
+    let mut hook = ScriptedFault {
+        fail_after_open_temp: Some(0),
+        ..ScriptedFault::none()
+    };
+    let err = write_batch_with_hook(root, &batch, &opts, &mut hook).unwrap_err();
+    assert!(matches!(err, WriteError::Io { .. }), "{err}");
+    assert_eq!(read_text(&a), "class A {}");
+    assert!(!sibling_temp_path(&a).unwrap().exists());
+    assert!(list_unfinished_runs(root).unwrap().is_empty());
+}
+
+/// Failure after opening a `create_new` file still removes the partially
+/// created file and its newly created parent directory during rollback.
+#[test]
+fn failure_after_opening_create_cleans_up_partial_file() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let created = root.join("src/newpkg/Created.java");
+    fs::create_dir_all(root.join("src")).unwrap();
+
+    let batch = WriteBatch {
+        creates: vec![FileCreate::new(&created, "class Created {}")],
+        ..WriteBatch::default()
+    };
+    let opts = WriteOptions {
+        allow_dirty: true,
+        ..WriteOptions::default()
+    };
+    let mut hook = ScriptedFault {
+        fail_after_open_create: Some(0),
+        ..ScriptedFault::none()
+    };
+    let err = write_batch_with_hook(root, &batch, &opts, &mut hook).unwrap_err();
+    assert!(matches!(err, WriteError::Io { .. }), "{err}");
+    assert!(!created.exists());
+    assert!(!root.join("src/newpkg").exists());
+    assert!(list_unfinished_runs(root).unwrap().is_empty());
+}
+
+/// REQ-0648: a mixed-operation batch (replace + create + move + delete)
+/// failing at the delete step rolls back every prior operation completely.
+#[test]
+fn mixed_operation_failure_at_delete_rolls_back_everything() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let a = root.join("src/A.java");
+    let moved_src = root.join("src/Old.kt");
+    let moved_dst = root.join("src/sub/New.kt");
+    let created = root.join("src/gen/Added.java");
+    let doomed = root.join("src/Doomed.java");
+    write_file(&a, "class A {}");
+    write_file(&moved_src, "class Old");
+    write_file(&doomed, "class Doomed {}");
+
+    let batch = WriteBatch {
+        replacements: vec![
+            FileReplacement::new(&a, ContentHash::of("class A {}"), "class A { int x; }"),
+            FileReplacement::new(&moved_src, ContentHash::of("class Old"), "class New"),
+        ],
+        creates: vec![FileCreate::new(&created, "class Added {}")],
+        moves: vec![FileMove::new(
+            &moved_src,
+            &moved_dst,
+            ContentHash::of("class Old"),
+        )],
+        deletes: vec![FileDelete::new(&doomed, ContentHash::of("class Doomed {}"))],
+    };
+    let opts = WriteOptions {
+        allow_dirty: true,
+        ..WriteOptions::default()
+    };
+    let mut hook = ScriptedFault {
+        fail_delete_at: Some(0),
+        ..ScriptedFault::none()
+    };
+    let err = write_batch_with_hook(root, &batch, &opts, &mut hook).unwrap_err();
+    assert!(matches!(err, WriteError::Io { .. }), "{err}");
+    assert_eq!(read_text(&a), "class A {}");
+    assert_eq!(read_text(&moved_src), "class Old");
+    assert!(!moved_dst.exists());
+    assert!(!created.exists());
+    assert!(!root.join("src/sub").exists());
+    assert!(!root.join("src/gen").exists());
+    assert_eq!(read_text(&doomed), "class Doomed {}");
+    assert!(list_unfinished_runs(root).unwrap().is_empty());
+}
+
+/// REQ-0648: when rollback hits a locked file, the writer stops, keeps the
+/// copies under `.vlie/transactions/<run>/`, and reports the exact restore
+/// incomplete message; a subsequent `restore` completes the recovery.
+#[test]
+fn incomplete_rollback_keeps_copies_and_names_restore_command() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let a = root.join("src/A.java");
+    let b = root.join("src/B.java");
+    write_file(&a, "class A {}");
+    write_file(&b, "class B {}");
+
+    let batch = WriteBatch {
+        replacements: vec![
+            FileReplacement::new(&a, ContentHash::of("class A {}"), "class A { int x; }"),
+            FileReplacement::new(&b, ContentHash::of("class B {}"), "class B { int y; }"),
+        ],
+        ..WriteBatch::default()
+    };
+    let opts = WriteOptions {
+        allow_dirty: true,
+        ..WriteOptions::default()
+    };
+    let mut hook = ScriptedFault {
+        fail_rename_at: Some(1),
+        fail_rollback_on: Some(a.clone()),
+        ..ScriptedFault::none()
+    };
+    let err = write_batch_with_hook(root, &batch, &opts, &mut hook).unwrap_err();
+    let msg = err.to_string();
+    let WriteError::RestoreIncomplete { run_id, path, .. } = err else {
+        panic!("expected RestoreIncomplete, got {err:?}");
+    };
+    assert_eq!(path, a);
+    assert_eq!(
+        msg,
+        format!(
+            "restore incomplete: {} still holds the new text; run vlie fix --restore {run_id}",
+            a.display()
+        )
+    );
+    assert_eq!(read_text(&a), "class A { int x; }");
+    assert_eq!(list_unfinished_runs(root).unwrap(), vec![run_id.clone()]);
+
+    let refused = write_batch(root, &batch, &opts).unwrap_err();
+    assert!(matches!(refused, WriteError::UnfinishedRun { .. }));
+    let refused_msg = refused.to_string();
+    assert!(refused_msg.contains("restore"), "{refused_msg}");
+    assert!(refused_msg.contains("discard"), "{refused_msg}");
+
+    let restored = restore(root, &run_id).unwrap();
+    assert_eq!(restored.restored, vec![a.clone()]);
+    assert!(restored.skipped.is_empty());
+    assert_eq!(read_text(&a), "class A {}");
+    assert!(list_unfinished_runs(root).unwrap().is_empty());
+}
+
+/// Rollback temp-removal or flush failures preserve recovery copies as
+/// `RestoreIncomplete`, and post-commit run-dir cleanup failure reports
+/// `CleanupFailed` without rolling back committed edits.
+#[test]
+fn cleanup_and_flush_failures_preserve_recovery_state() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let a = root.join("src/A.java");
+    let b = root.join("src/B.java");
+    write_file(&a, "class A {}");
+    write_file(&b, "class B {}");
+
+    let batch = WriteBatch {
+        replacements: vec![
+            FileReplacement::new(&a, ContentHash::of("class A {}"), "class A { int x; }"),
+            FileReplacement::new(&b, ContentHash::of("class B {}"), "class B { int y; }"),
+        ],
+        ..WriteBatch::default()
+    };
+    let opts = WriteOptions {
+        allow_dirty: true,
+        ..WriteOptions::default()
+    };
+
+    // Rollback temp cleanup failure preserves the run directory.
+    let mut hook = ScriptedFault {
+        fail_rename_at: Some(1),
+        fail_rollback_temp_remove: true,
+        ..ScriptedFault::none()
+    };
+    let err = write_batch_with_hook(root, &batch, &opts, &mut hook).unwrap_err();
+    let WriteError::RestoreIncomplete { run_id, .. } = err else {
+        panic!("expected RestoreIncomplete, got {err:?}");
+    };
+    assert_eq!(list_unfinished_runs(root).unwrap(), vec![run_id.clone()]);
+    restore(root, &run_id).unwrap();
+    assert!(list_unfinished_runs(root).unwrap().is_empty());
+
+    // Post-commit run-dir removal failure leaves edits committed and returns CleanupFailed.
+    let mut hook2 = ScriptedFault {
+        fail_cleanup_run_dir: true,
+        ..ScriptedFault::none()
+    };
+    let err2 = write_batch_with_hook(root, &batch, &opts, &mut hook2).unwrap_err();
+    let WriteError::CleanupFailed {
+        run_id: run_id2, ..
+    } = err2
+    else {
+        panic!("expected CleanupFailed, got {err2:?}");
+    };
+    assert_eq!(read_text(&a), "class A { int x; }");
+    assert_eq!(read_text(&b), "class B { int y; }");
+    assert_eq!(list_unfinished_runs(root).unwrap(), vec![run_id2.clone()]);
+    discard(root, &run_id2).unwrap();
+    assert!(list_unfinished_runs(root).unwrap().is_empty());
+}
+
+/// A write stopped between two renames leaves a run; `restore` undoes the
+/// untouched rename, spares a file edited after the stop (retaining the run
+/// until `discard`), and `discard` removes it.
+#[test]
+fn stopped_write_restore_spares_post_stop_edits_and_discard_removes_run() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let a = root.join("src/A.java");
+    let b = root.join("src/B.java");
+    let c = root.join("src/C.java");
+    write_file(&a, "class A {}");
+    write_file(&b, "class B {}");
+    write_file(&c, "class C {}");
+
+    let batch = WriteBatch {
+        replacements: vec![
+            FileReplacement::new(&a, ContentHash::of("class A {}"), "class A { int x; }"),
+            FileReplacement::new(&b, ContentHash::of("class B {}"), "class B { int y; }"),
+            FileReplacement::new(&c, ContentHash::of("class C {}"), "class C { int z; }"),
+        ],
+        ..WriteBatch::default()
+    };
+
+    let prepared = preflight_checks(
+        root,
+        &batch,
+        &WriteOptions {
+            allow_dirty: true,
+            ..WriteOptions::default()
+        },
+    )
+    .unwrap();
+    let run_id = generate_run_id();
+    let rdir = init_run_dir(root, &run_id).unwrap();
+    let _manifest =
+        stage_backups_and_manifest(root, &rdir, &run_id, &batch, &prepared, &mut NoFault).unwrap();
+    for ((rep, tmp), bytes) in batch
+        .replacements
+        .iter()
+        .zip(prepared.temp_paths.iter())
+        .zip(prepared.replacement_bytes.iter())
+    {
+        let perms = fs::metadata(&rep.path).unwrap().permissions();
+        let mut f = open_exclusive_temp(tmp).unwrap();
+        write_and_sync_temp(&mut f, bytes, &perms).unwrap();
+    }
+    atomic_rename(&prepared.temp_paths[0], &a).unwrap();
+    atomic_rename(&prepared.temp_paths[1], &b).unwrap();
+
+    // User edits `b` after the crash.
+    fs::write(&b, "class B { int userEdit; }").unwrap();
+
+    // `restore` puts `a` back, spares `b`, leaves `c` untouched, and retains
+    // the run directory because `skipped` is non-empty.
+    let outcome = restore(root, &run_id).unwrap();
+    assert_eq!(outcome.restored, vec![a.clone()]);
+    assert_eq!(outcome.skipped, vec![b.clone()]);
+    assert_eq!(read_text(&a), "class A {}");
+    assert_eq!(read_text(&b), "class B { int userEdit; }");
+    assert_eq!(read_text(&c), "class C {}");
+    assert!(!prepared.temp_paths[2].exists());
+    assert_eq!(list_unfinished_runs(root).unwrap(), vec![run_id.clone()]);
+
+    discard(root, &run_id).unwrap();
+    assert!(list_unfinished_runs(root).unwrap().is_empty());
+}
+
+/// Recovery explicitly reports missing replacement files, recreated move
+/// sources (without overwriting them), and partial/edited created files.
+#[test]
+fn stopped_write_restore_reports_missing_files_and_move_source_conflicts() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let missing_rep = root.join("src/Missing.java");
+    let move_from = root.join("src/From.kt");
+    let move_to = root.join("src/To.kt");
+    let partial_create = root.join("src/Partial.java");
+    write_file(&missing_rep, "class Missing {}");
+    write_file(&move_from, "class From");
+
+    let batch = WriteBatch {
+        replacements: vec![FileReplacement::new(
+            &missing_rep,
+            ContentHash::of("class Missing {}"),
+            "class Missing { int x; }",
+        )],
+        creates: vec![FileCreate::new(&partial_create, "class Partial {}")],
+        moves: vec![FileMove::new(
+            &move_from,
+            &move_to,
+            ContentHash::of("class From"),
+        )],
+        ..WriteBatch::default()
+    };
+
+    let prepared = preflight_checks(
+        root,
+        &batch,
+        &WriteOptions {
+            allow_dirty: true,
+            ..WriteOptions::default()
+        },
+    )
+    .unwrap();
+    let run_id = generate_run_id();
+    let rdir = init_run_dir(root, &run_id).unwrap();
+    let _manifest =
+        stage_backups_and_manifest(root, &rdir, &run_id, &batch, &prepared, &mut NoFault).unwrap();
+
+    // Simulate interruption + external conflicts:
+    // 1. Replacement file disappeared.
+    fs::remove_file(&missing_rep).unwrap();
+    // 2. Move completed, then user recreated `move_from`.
+    atomic_rename(&move_from, &move_to).unwrap();
+    write_file(&move_from, "class UserRecreatedFrom");
+    // 3. Partial create left truncated content on disk.
+    write_file(&partial_create, "class Part");
+
+    let outcome = restore(root, &run_id).unwrap();
+    assert!(outcome.restored.is_empty(), "{outcome:?}");
+    assert!(outcome.skipped.contains(&missing_rep), "{outcome:?}");
+    assert!(outcome.skipped.contains(&move_from), "{outcome:?}");
+    assert!(outcome.skipped.contains(&move_to), "{outcome:?}");
+    assert!(outcome.skipped.contains(&partial_create), "{outcome:?}");
+    // Recreated move source and partial create must NOT be overwritten/deleted.
+    assert_eq!(read_text(&move_from), "class UserRecreatedFrom");
+    assert_eq!(read_text(&partial_create), "class Part");
+    // Run directory preserved because conflicts remain.
+    assert_eq!(list_unfinished_runs(root).unwrap(), vec![run_id.clone()]);
+    discard(root, &run_id).unwrap();
+}
+
+/// Durability ordering: backups and backup directories are synced/flushed
+/// BEFORE any workspace mutation begins, and ancestor directories of newly
+/// created directories are flushed on commit.
+#[test]
+fn durability_flushes_backups_before_mutation_and_ancestor_dirs_on_commit() {
+    #[derive(Default)]
+    struct TraceHook {
+        events: Vec<(String, PathBuf)>,
+    }
+    impl FaultHook for TraceHook {
+        fn on_backup_synced(&mut self, path: &Path) {
+            self.events.push(("backup_sync".into(), path.to_path_buf()));
+        }
+        fn on_dir_flush(&mut self, dir: &Path) {
+            self.events.push(("dir_flush".into(), dir.to_path_buf()));
+        }
+        fn on_mutation_start(&mut self, path: &Path) {
+            self.events.push(("mutation".into(), path.to_path_buf()));
+        }
+    }
+
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    let a = root.join("src/A.java");
+    let created = root.join("src/deep/nested/B.java");
+    write_file(&a, "class A {}");
+
+    let batch = WriteBatch {
+        replacements: vec![FileReplacement::new(
+            &a,
+            ContentHash::of("class A {}"),
+            "class A { int x; }",
+        )],
+        creates: vec![FileCreate::new(&created, "class B {}")],
+        ..WriteBatch::default()
+    };
+    let opts = WriteOptions {
+        allow_dirty: true,
+        ..WriteOptions::default()
+    };
+    let mut trace = TraceHook::default();
+    write_batch_with_hook(root, &batch, &opts, &mut trace).unwrap();
+
+    let first_mutation = trace
+        .events
+        .iter()
+        .position(|(kind, _)| kind == "mutation")
+        .expect("expected mutation events");
+    let pre_mutation = &trace.events[..first_mutation];
+    assert!(
+        pre_mutation.iter().any(|(k, _)| k == "backup_sync"),
+        "backup must be synced before mutation: {:?}",
+        trace.events
+    );
+    assert!(
+        pre_mutation
+            .iter()
+            .any(|(k, p)| k == "dir_flush" && p == &root.join(".vlie/transactions")),
+        "transactions dir must be flushed before mutation: {:?}",
+        trace.events
+    );
+    assert!(
+        pre_mutation
+            .iter()
+            .any(|(k, p)| k == "dir_flush" && p == &root.join(".vlie")),
+        ".vlie dir must be flushed before mutation: {:?}",
+        trace.events
+    );
+
+    let post_mutation = &trace.events[first_mutation..];
+    for expected_dir in [
+        root.join("src"),
+        root.join("src/deep"),
+        root.join("src/deep/nested"),
+    ] {
+        assert!(
+            post_mutation
+                .iter()
+                .any(|(k, p)| k == "dir_flush" && p == &expected_dir),
+            "expected directory flush for {}: {:?}",
+            expected_dir.display(),
+            post_mutation
+        );
+    }
+}
+
+/// Concurrent `write_batch` calls are serialized by the workspace lock so a
+/// second writer waits for the first rather than bypassing exclusion.
+#[test]
+fn concurrent_writers_are_serialized_by_workspace_lock() {
+    struct PauseInWrite {
+        entered: Option<mpsc::Sender<()>>,
+        release: Option<mpsc::Receiver<()>>,
+    }
+    impl FaultHook for PauseInWrite {
+        fn before_rename(&mut self, index: usize, _target: &Path) -> io::Result<()> {
+            if index == 0 {
+                if let Some(tx) = self.entered.take() {
+                    let _ = tx.send(());
+                }
+                if let Some(rx) = self.release.take() {
+                    let _ = rx.recv();
+                }
+            }
+            Ok(())
+        }
+    }
+
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().to_path_buf();
+    let a = root.join("src/A.java");
+    write_file(&a, "class A {}");
+
+    let (entered_tx, entered_rx) = mpsc::channel();
+    let (release_tx, release_rx) = mpsc::channel();
+
+    let root1 = root.clone();
+    let a1 = a.clone();
+    let handle1 = thread::spawn(move || {
+        let batch = WriteBatch {
+            replacements: vec![FileReplacement::new(
+                &a1,
+                ContentHash::of("class A {}"),
+                "class A { int first; }",
+            )],
+            ..WriteBatch::default()
+        };
+        let opts = WriteOptions {
+            allow_dirty: true,
+            ..WriteOptions::default()
+        };
+        let mut hook = PauseInWrite {
+            entered: Some(entered_tx),
+            release: Some(release_rx),
+        };
+        write_batch_with_hook(&root1, &batch, &opts, &mut hook)
+    });
+
+    // Wait until writer 1 holds the lock and is mid-write.
+    entered_rx.recv().unwrap();
+
+    // Start writer 2 targeting the same stale original hash; it must block on
+    // the workspace lock until writer 1 finishes, then see the updated disk
+    // hash and fail cleanly with HashMismatch.
+    let root2 = root;
+    let a2 = a.clone();
+    let handle2 = thread::spawn(move || {
+        let batch = WriteBatch {
+            replacements: vec![FileReplacement::new(
+                &a2,
+                ContentHash::of("class A {}"),
+                "class A { int second; }",
+            )],
+            ..WriteBatch::default()
+        };
+        let opts = WriteOptions {
+            allow_dirty: true,
+            ..WriteOptions::default()
+        };
+        write_batch(&root2, &batch, &opts)
+    });
+
+    // Release writer 1.
+    release_tx.send(()).unwrap();
+    handle1.join().unwrap().unwrap();
+    let err2 = handle2.join().unwrap().unwrap_err();
+    assert!(matches!(err2, WriteError::HashMismatch { .. }), "{err2}");
+    assert_eq!(read_text(&a), "class A { int first; }");
+}

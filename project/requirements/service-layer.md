@@ -167,9 +167,10 @@ top-level class.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-26
 - verification: behavioural
-- tests: [crates/vlie-service/tests/sweep.rs]
+- tests: [crates/vlie-service/tests/sweep.rs,
+  crates/vlied/src/transaction.rs]
 
 A refactoring MUST be able to return its edits as a preview without
 applying them.
