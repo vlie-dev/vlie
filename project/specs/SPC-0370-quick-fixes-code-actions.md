@@ -2,7 +2,7 @@
 id: SPC-0370
 artifact: spec
 status: live
-revised: 2026-12-24
+revised: 2026-12-26
 states:
   [
     REQ-1460,
@@ -112,10 +112,18 @@ pub struct CodeAction {
  pub data: FixData,
 }
 
+pub enum LanguageLevel {
+ Java(JavaVersion),
+ Kotlin(KotlinVersion),
+}
+
 pub trait FixProvider: Sync {
  fn kind(&self) -> ActionKind { ActionKind::QuickFix }
  fn codes(&self) -> &'static [DiagnosticKind] { &[] }
  fn languages(&self) -> &'static [Language];
+ fn min_level(&self) -> Option<LanguageLevel> { None }
+ fn max_level(&self) -> Option<LanguageLevel> { None }
+ fn handles_quick_fix(&self, data: &FixData) -> bool { false }
  fn offer(&self, context: &mut QuickFixContext<'_>, diagnostic: &Diagnostic)
  -> Vec<(String, FixData)>;
  fn offer_file(&self, db: &dyn Db, file: SourceFile, shown: &[Diagnostic],
@@ -144,6 +152,19 @@ pub fn compute_fix(
 ) -> Result<RefactoringTransaction, TransactionError>;
 ```
 
+Providers declare optional inclusive minimum and maximum source language
+levels. An absent bound imposes no restriction. The registry resolves
+the file's compilation target through
+`vlie_salsa::resolve_target_versions` (SPC-0180), using the Java source
+release or Kotlin language version (including scripts). A bound for
+another language does not match. Listing and batched quick-fix delivery
+check the bounds before offering an action (REQ-9803). Resolve checks
+the current level again and returns `TransactionError::StaleContent`
+when the action is no longer applicable, even if the file text is
+unchanged. Quick-fix providers identify the data their shared edit
+engine handles, and Fix All checks each member's eligibility before
+combining edits.
+
 Collection in `code_actions`:
 
 - Does not run analysis itself; callers pass the file's `diagnostics`
@@ -156,7 +177,8 @@ Collection in `code_actions`:
   count and assumes built-in providers stay modest (~20 or fewer) with
   sub-1 ms `offer*` checks (`REQ-1461`).
 - Filters providers up front by `wanted(provider.kind)` (`REQ-1464`,
-  `REQ-9804`) and `provider.languages.contains(&file.language(db))`.
+  `REQ-9804`), supported language, and inclusive language bounds
+  (`REQ-9803`).
 - Collects actions in three phases:
 
 1. **Quick fixes** (`ActionKind::QuickFix`): iterates `diagnostics` in
@@ -257,6 +279,11 @@ binds it, the same transaction adds the import through
 `ImportBlock::edit`. As a sole quick fix it is a `FixAll` member.
 
 #### Java method annotations
+
+The provider requires Java 5 or later for a superclass override and Java
+6 or later for an interface-only implementation or override. Both
+listing and resolve check this condition against the current
+compilation's release.
 
 Omitting `@Override` is legal. Under `REQ-3429`, a Vlie-only diagnostic
 defaults to off unless it almost always indicates a defect. The Java

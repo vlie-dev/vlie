@@ -2,7 +2,7 @@
 id: SPC-0180
 artifact: spec
 status: live
-revised: 2026-12-23
+revised: 2026-12-26
 states:
   [
     REQ-1170,
@@ -133,6 +133,7 @@ flowchart TD
  T --> LV["vlie_salsa::LanguageVersions (BTreeMap<FileId, TargetVersions> + default)"]
  LV --> R["vlie_salsa::resolve_target_versions(db, file_id)"]
  R --> S["vlie-parser::syntax_check_diagnostics / vlie-analysis semantic & module checks"]
+ R --> A["vlie-service::fixes language level bounds (SPC-0370)"]
 ```
 
 - **Default to `LATEST`**: When no version is detected for a file

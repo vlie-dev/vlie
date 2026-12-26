@@ -5,10 +5,11 @@
 Vlie is a native Rust language server and command-line analyzer for Java
 and Kotlin®. It provides diagnostics, navigation, completion,
 formatting, and selected code actions through the Language Server
-Protocol (LSP). Syntax highlighting starts when an open Java or Kotlin
-file is parsed and gains semantic detail as the workspace and classpath
-load. Go to definition offers the overload candidates when a Java or
-Kotlin call is ambiguous or has no applicable overload.
+Protocol (LSP). Code actions respect the source language level of the
+file's compilation. Syntax highlighting starts when an open Java or
+Kotlin file is parsed and gains semantic detail as the workspace and
+classpath load. Go to definition offers the overload candidates when a
+Java or Kotlin call is ambiguous or has no applicable overload.
 
 Hover and signature help display Javadoc and KDoc from attached library
 sources, including the JDK source archive.
