@@ -16,7 +16,7 @@ use vlie_service::fixes::{
 use vlie_service::formatting::FormatOptions;
 use vlie_service::transaction::{RefactoringTransaction, TransactionError};
 
-use super::{TestClient, start_configured};
+use super::{RETRIES, TestClient, deadline, interrupted, start_configured};
 
 /// Rewrites a class header, asking for the name and the visibility. Its
 /// second action has no default name, and its third also asks for a note
@@ -194,6 +194,13 @@ async fn open(file: &str, language: &str, capabilities: Value) -> Session {
     }
 }
 
+/// The server requests a refactoring command may send before answering.
+const INTERACTIVE: &[&str] = &[
+    "window/showMessageRequest",
+    "vlie/inputRequest",
+    "workspace/applyEdit",
+];
+
 impl Session {
     fn action(&self, title: &str) -> &Value {
         self.actions
@@ -202,14 +209,67 @@ impl Session {
             .unwrap_or_else(|| panic!("no action {title}: {:?}", self.actions))
     }
 
-    /// Send the command of the action titled `title`, as request 3.
-    fn run(&self, title: &str) {
-        let command = &self.action(title)["command"];
+    /// Run the command of the action titled `title`, answering each expected
+    /// server request in order. Retries when an internal change (such as
+    /// background usage collection landing after indexing) interrupts the
+    /// command with `ContentModified` or `ServerCancelled` (SPC-0260).
+    async fn run(&mut self, title: &str, answers: &[(&str, Value)]) -> (Value, Vec<Value>) {
+        let command = self.action(title)["command"].clone();
         assert_eq!(command["command"], "vlie.refactorWithOptions", "{command}");
-        self.client.send(&json!({
-            "jsonrpc": "2.0", "id": 3, "method": "workspace/executeCommand",
-            "params": {"command": command["command"], "arguments": command["arguments"]},
-        }));
+        for method in INTERACTIVE {
+            if !self.client.withheld.iter().any(|m| m == method) {
+                self.client.withheld.push((*method).to_owned());
+            }
+        }
+        let deadline = deadline();
+        for attempt in 0..RETRIES {
+            let id = 3 + attempt as i64;
+            self.client.send(&json!({
+                "jsonrpc": "2.0",
+                "id": id,
+                "method": "workspace/executeCommand",
+                "params": {"command": command["command"], "arguments": command["arguments"]},
+            }));
+            let awaited = format!("the response to workspace/executeCommand {id}");
+            let mut asked = Vec::new();
+            let response = loop {
+                let message = self.client.receive_by(deadline, &awaited).await;
+                if message.get("id") == Some(&json!(id)) && message.get("method").is_none() {
+                    break message;
+                }
+                let method = message.get("method").and_then(Value::as_str);
+                if let Some(method) = method
+                    && message.get("id").is_some()
+                    && INTERACTIVE.contains(&method)
+                {
+                    let (expected, reply) = answers.get(asked.len()).unwrap_or_else(|| {
+                        panic!(
+                            "unexpected server request {method} after {} answer(s): {message}",
+                            asked.len()
+                        )
+                    });
+                    assert_eq!(
+                        method, *expected,
+                        "expected server request {expected}, got {method}: {message}"
+                    );
+                    self.client.answer(&message, reply);
+                    asked.push(message["params"].clone());
+                    continue;
+                }
+                self.client.skipped.push(message);
+            };
+            if !interrupted(&response) || attempt + 1 == RETRIES {
+                assert_eq!(
+                    asked.len(),
+                    answers.len(),
+                    "expected {} server request(s), got {}: {response}",
+                    answers.len(),
+                    asked.len()
+                );
+                return (response, asked);
+            }
+        }
+        unreachable!("the attempts end at the last")
     }
 }
 
@@ -232,23 +292,6 @@ fn capabilities(input: bool, snippets: bool) -> Value {
     })
 }
 
-/// The next message of `method` the server sends, answered with `result`.
-async fn answer(session: &mut Session, method: &str, result: Value) -> Value {
-    let request = session.client.server_request(method).await;
-    session.client.answer(&request, &result);
-    request["params"].clone()
-}
-
-fn withheld(session: &mut Session) {
-    for method in [
-        "window/showMessageRequest",
-        "vlie/inputRequest",
-        "workspace/applyEdit",
-    ] {
-        session.client.withheld.push(method.to_owned());
-    }
-}
-
 #[tokio::test]
 async fn options_are_asked_for_and_the_edit_is_sent_as_a_refactoring() {
     for (file, language) in [("A.java", "java"), ("A.kt", "kotlin")] {
@@ -256,29 +299,25 @@ async fn options_are_asked_for_and_the_edit_is_sent_as_a_refactoring() {
         let action = session.action("Change header");
         assert!(action.get("edit").is_none(), "{action}");
         assert!(action.get("data").is_none(), "{action}");
-        withheld(&mut session);
-        session.run("Change header");
 
-        let asked = answer(
-            &mut session,
-            "window/showMessageRequest",
-            json!({"title": "final"}),
-        )
-        .await;
-        assert_eq!(asked["actions"][0]["title"], "public", "{asked}");
-        assert_eq!(asked["actions"][1]["title"], "final", "{asked}");
-        let asked = answer(&mut session, "vlie/inputRequest", json!("Fresh")).await;
+        let (ran, asked) = session
+            .run(
+                "Change header",
+                &[
+                    ("window/showMessageRequest", json!({"title": "final"})),
+                    ("vlie/inputRequest", json!("Fresh")),
+                    ("workspace/applyEdit", json!({"applied": true})),
+                ],
+            )
+            .await;
+        assert_eq!(asked[0]["actions"][0]["title"], "public", "{}", asked[0]);
+        assert_eq!(asked[0]["actions"][1]["title"], "final", "{}", asked[0]);
         assert_eq!(
-            asked,
+            asked[1],
             json!({"title": "Change header", "key": "name", "label": "New name",
                    "kind": "text", "default": "Renamed"}),
         );
-        let applied = answer(
-            &mut session,
-            "workspace/applyEdit",
-            json!({"applied": true}),
-        )
-        .await;
+        let applied = &asked[2];
         assert_eq!(applied["metadata"]["isRefactoring"], true, "{applied}");
         let document = &applied["edit"]["documentChanges"][0];
         assert_eq!(document["textDocument"]["uri"], session.uri, "{applied}");
@@ -287,7 +326,6 @@ async fn options_are_asked_for_and_the_edit_is_sent_as_a_refactoring() {
             document["edits"][0]["newText"], "final class Fresh",
             "{applied}"
         );
-        let ran = session.client.response(3).await;
         assert_eq!(ran["result"], Value::Null, "{ran}");
     }
 }
@@ -295,34 +333,28 @@ async fn options_are_asked_for_and_the_edit_is_sent_as_a_refactoring() {
 #[tokio::test]
 async fn an_unsuitable_answer_fails_the_command_without_an_edit() {
     let mut session = open("A.java", "java", capabilities(true, false)).await;
-    withheld(&mut session);
-    session.run("Change header");
-    answer(
-        &mut session,
-        "window/showMessageRequest",
-        json!({"title": "public"}),
-    )
-    .await;
-    answer(&mut session, "vlie/inputRequest", json!("1x")).await;
-    let ran = session.client.response(3).await;
+    let (ran, _) = session
+        .run(
+            "Change header",
+            &[
+                ("window/showMessageRequest", json!({"title": "public"})),
+                ("vlie/inputRequest", json!("1x")),
+            ],
+        )
+        .await;
     let message = ran["error"]["message"].as_str().unwrap_or_default();
     assert!(message.contains("'1x' is not a valid identifier"), "{ran}");
-    assert!(
-        session
-            .client
-            .skipped
-            .iter()
-            .all(|m| m["method"] != "workspace/applyEdit")
-    );
 }
 
 #[tokio::test]
 async fn a_dismissed_question_sends_no_edit() {
     let mut session = open("A.java", "java", capabilities(true, false)).await;
-    withheld(&mut session);
-    session.run("Change header");
-    answer(&mut session, "window/showMessageRequest", Value::Null).await;
-    let ran = session.client.response(3).await;
+    let (ran, _) = session
+        .run(
+            "Change header",
+            &[("window/showMessageRequest", Value::Null)],
+        )
+        .await;
     assert_eq!(ran["result"], Value::Null, "{ran}");
 }
 
@@ -330,20 +362,17 @@ async fn a_dismissed_question_sends_no_edit() {
 async fn without_the_input_request_a_default_is_a_placeholder() {
     for snippets in [true, false] {
         let mut session = open("A.java", "java", capabilities(false, snippets)).await;
-        withheld(&mut session);
-        session.run("Change header");
-        answer(
-            &mut session,
-            "window/showMessageRequest",
-            json!({"title": "public"}),
-        )
-        .await;
-        let applied = answer(
-            &mut session,
-            "workspace/applyEdit",
-            json!({"applied": true}),
-        )
-        .await;
+        let (ran, asked) = session
+            .run(
+                "Change header",
+                &[
+                    ("window/showMessageRequest", json!({"title": "public"})),
+                    ("workspace/applyEdit", json!({"applied": true})),
+                ],
+            )
+            .await;
+        assert_eq!(ran["result"], Value::Null, "{ran}");
+        let applied = &asked[1];
         let edit = &applied["edit"]["documentChanges"][0]["edits"][0];
         if snippets {
             assert_eq!(
@@ -360,9 +389,7 @@ async fn without_the_input_request_a_default_is_a_placeholder() {
 #[tokio::test]
 async fn without_the_input_request_a_missing_default_refuses_with_a_message() {
     let mut session = open("A.java", "java", capabilities(false, true)).await;
-    withheld(&mut session);
-    session.run("Name header");
-    let ran = session.client.response(3).await;
+    let (ran, _) = session.run("Name header", &[]).await;
     assert_eq!(ran["result"], Value::Null, "{ran}");
     // The server shows other notices too, such as of an unsynced build.
     loop {
@@ -372,28 +399,22 @@ async fn without_the_input_request_a_missing_default_refuses_with_a_message() {
             break;
         }
     }
-    assert!(session.client.skipped.iter().all(|m| {
-        m["method"] != "workspace/applyEdit" && m["method"] != "window/showMessageRequest"
-    }));
 }
 
 #[tokio::test]
 async fn linked_and_repeated_placeholders_are_numbered_and_escaped() {
     let mut session = open("A.java", "java", capabilities(false, true)).await;
-    withheld(&mut session);
-    session.run("Document header");
-    answer(
-        &mut session,
-        "window/showMessageRequest",
-        json!({"title": "public"}),
-    )
-    .await;
-    let applied = answer(
-        &mut session,
-        "workspace/applyEdit",
-        json!({"applied": true}),
-    )
-    .await;
+    let (ran, asked) = session
+        .run(
+            "Document header",
+            &[
+                ("window/showMessageRequest", json!({"title": "public"})),
+                ("workspace/applyEdit", json!({"applied": true})),
+            ],
+        )
+        .await;
+    assert_eq!(ran["result"], Value::Null, "{ran}");
+    let applied = &asked[1];
     let edit = &applied["edit"]["documentChanges"][0]["edits"][0];
     assert_eq!(
         edit["snippet"]["value"], r"public class ${1:Renamed} /* ${2:\$x\}\\} ${1:Renamed} \$ */",
