@@ -35,8 +35,9 @@ fn git(dir: &Path, args: &[&str]) {
 fn check_json(home: &Home, root: &Path, extra: &[&str]) -> (i32, Vec<Value>) {
     let output = home
         .vlie()
-        .args(["check", "--quiet", "--format", "json"])
+        .args(["check", "--all", "--quiet", "--format", "json"])
         .args(extra)
+        .arg("--project")
         .arg(root)
         .output()
         .expect("vlie check runs");

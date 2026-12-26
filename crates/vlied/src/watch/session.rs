@@ -16,9 +16,10 @@ use vlie_vfs::{
     ValidatedChange, Vfs,
 };
 
+use crate::scope::{ChangedSelection, select_changed_and_dependents};
 use crate::{
-    FileDiagnostic, Loaded, Reporter, compilation_reports_with_class_files, in_working_set,
-    render_merged_files,
+    ChangedMode, CheckScopeReport, FileDiagnostic, Loaded, Reporter, WatchScope,
+    compilation_reports_with_class_files, in_working_set, render_merged_files,
 };
 
 /// How many files one analysis wave holds, so Salsa's LRU eviction runs
@@ -31,6 +32,11 @@ pub(super) struct Batch {
     pub(super) affected: Vec<FileId>,
     /// The files and views that left the workspace.
     pub(super) removed: Vec<FileId>,
+    /// Whether changes reverted all modified files back to HEAD, clearing the
+    /// changed-file scope.
+    pub(super) reverted: bool,
+    /// Summary of scoped target selection or whole-workspace fallback.
+    pub(super) scope_report: Option<CheckScopeReport>,
 }
 
 /// The state a watch keeps between change batches.
@@ -41,10 +47,13 @@ pub(super) struct WatchSession {
     /// walks again when files arrive or leave.
     pub(super) project_dir: PathBuf,
     project_root: PathBuf,
-    /// The one file every check is limited to (`--file`), in the VFS's
-    /// canonical form even when it doesn't exist yet;
-    /// `None` checks the whole working set.
-    only: Option<PathBuf>,
+    /// Which files every check covers (`--all`, `[PATHS...]`, `--file`, or
+    /// changed files + dependents by default).
+    watch_scope: WatchScope,
+    /// Whether the most recent batch covered the whole working set, so a
+    /// transition from a scoped batch into a whole-workspace fallback analyzes
+    /// every working-set file rather than only modified files.
+    last_batch_whole_workspace: bool,
     config: DiagnosticsConfig,
     jobs: vlie_analysis::Jobs,
     /// Each working-set file's reported diagnostics from its last analysis,
@@ -71,7 +80,7 @@ impl WatchSession {
     pub(super) fn new(
         loaded: Loaded,
         project_dir: &Path,
-        only: Option<&Path>,
+        scope: WatchScope,
     ) -> (Self, PipelineSenders) {
         let Loaded {
             db,
@@ -92,12 +101,21 @@ impl WatchSession {
             );
         }
         let (pipeline, senders) = ChangePipeline::new(vfs, registry);
+        let watch_scope = match scope {
+            WatchScope::Changed => WatchScope::Changed,
+            WatchScope::All => WatchScope::All,
+            WatchScope::Paths(paths) => {
+                WatchScope::Paths(paths.iter().map(|p| canonical_target(p)).collect())
+            }
+            WatchScope::File(only) => WatchScope::File(canonical_target(&only)),
+        };
         let session = Self {
             db,
             pipeline,
             project_dir: project_dir.to_path_buf(),
             project_root,
-            only: only.map(canonical_target),
+            watch_scope,
+            last_batch_whole_workspace: false,
             config,
             jobs,
             findings: BTreeMap::new(),
@@ -107,19 +125,82 @@ impl WatchSession {
         (session, senders)
     }
 
-    /// The files of `files` a check covers: the named `--file` when there is
-    /// one, whatever the working set as an open file is in the server, and
-    /// otherwise the working set's files.
+    /// Initial files to analyze when the watch starts, together with any scope
+    /// summary or fallback reason.
+    pub(super) fn initial_targets(
+        &mut self,
+        files: &[FileId],
+        synced: bool,
+    ) -> (Vec<FileId>, Option<CheckScopeReport>) {
+        if self.watch_scope != WatchScope::Changed {
+            self.last_batch_whole_workspace = self.watch_scope == WatchScope::All;
+            return (self.scope(files), None);
+        }
+        if synced {
+            self.last_batch_whole_workspace = true;
+            return (
+                in_working_set(&self.db, &self.project_dir, files),
+                Some(CheckScopeReport::WholeWorkspaceFallback(
+                    "project model was synced".to_owned(),
+                )),
+            );
+        }
+        match select_changed_and_dependents(
+            &self.db,
+            self.pipeline.vfs(),
+            &self.project_dir,
+            files,
+            self.config,
+            ChangedMode::WorkingTree,
+        ) {
+            ChangedSelection::Scoped {
+                files,
+                changed_files,
+                dependents,
+            } => {
+                self.last_batch_whole_workspace = false;
+                (
+                    files,
+                    Some(CheckScopeReport::Changed {
+                        changed_files,
+                        dependents,
+                    }),
+                )
+            }
+            ChangedSelection::WholeWorkspace(reason) => {
+                self.last_batch_whole_workspace = true;
+                (
+                    in_working_set(&self.db, &self.project_dir, files),
+                    Some(CheckScopeReport::WholeWorkspaceFallback(reason)),
+                )
+            }
+        }
+    }
+
+    /// The files of `files` a check covers: the named `--file` or `[PATHS...]`
+    /// when given, and otherwise the working set's files.
     pub(super) fn scope(&self, files: &[FileId]) -> Vec<FileId> {
-        let Some(only) = &self.only else {
-            return in_working_set(&self.db, &self.project_dir, files);
-        };
-        let vfs = self.pipeline.vfs();
-        files
-            .iter()
-            .copied()
-            .filter(|&id| vfs.file_path(id) == *only)
-            .collect()
+        match &self.watch_scope {
+            WatchScope::File(only) => {
+                let vfs = self.pipeline.vfs();
+                files
+                    .iter()
+                    .copied()
+                    .filter(|&id| vfs.file_path(id) == *only)
+                    .collect()
+            }
+            WatchScope::Paths(paths) => crate::scope::path_targets(
+                &self.db,
+                self.pipeline.vfs(),
+                &self.project_dir,
+                files,
+                self.config,
+                paths,
+            ),
+            WatchScope::All | WatchScope::Changed => {
+                in_working_set(&self.db, &self.project_dir, files)
+            }
+        }
     }
 
     /// Analyze `files` in waves, keep what each reports, and return their
@@ -245,19 +326,80 @@ impl WatchSession {
                 .map(|sf| vlie_service::file_declaration_hash(&self.db, sf))
                 != Some(hash)
         });
+        let workspace_files = self
+            .db
+            .workspace()
+            .map(|w| w.files(&self.db).to_vec())
+            .unwrap_or_default();
+
+        if self.watch_scope == WatchScope::Changed {
+            match select_changed_and_dependents(
+                &self.db,
+                self.pipeline.vfs(),
+                &self.project_dir,
+                &workspace_files,
+                self.config,
+                ChangedMode::WorkingTree,
+            ) {
+                ChangedSelection::Scoped {
+                    files,
+                    changed_files,
+                    dependents,
+                } => {
+                    self.last_batch_whole_workspace = false;
+                    let kept: FxHashSet<FileId> = files.iter().copied().collect();
+                    let had_findings = !self.findings.is_empty();
+                    let dropped: Vec<FileId> = self
+                        .findings
+                        .keys()
+                        .copied()
+                        .filter(|id| !kept.contains(id))
+                        .collect();
+                    for id in dropped {
+                        self.findings.remove(&id);
+                        self.completed.forget_file(id);
+                    }
+                    return Batch {
+                        reverted: files.is_empty() && had_findings && !summary.modified.is_empty(),
+                        affected: files,
+                        removed: summary.removed,
+                        scope_report: Some(CheckScopeReport::Changed {
+                            changed_files,
+                            dependents,
+                        }),
+                    };
+                }
+                ChangedSelection::WholeWorkspace(reason) => {
+                    let transitioning_to_whole = !self.last_batch_whole_workspace;
+                    self.last_batch_whole_workspace = true;
+                    let affected = if !transitioning_to_whole
+                        && !summary.changed_membership()
+                        && !declarations_changed
+                    {
+                        self.scope(&summary.modified)
+                    } else {
+                        self.scope(&workspace_files)
+                    };
+                    return Batch {
+                        affected,
+                        removed: summary.removed,
+                        reverted: false,
+                        scope_report: Some(CheckScopeReport::WholeWorkspaceFallback(reason)),
+                    };
+                }
+            }
+        }
+
         let affected = if !summary.changed_membership() && !declarations_changed {
             self.scope(&summary.modified)
         } else {
-            let workspace_files = self
-                .db
-                .workspace()
-                .map(|w| w.files(&self.db).to_vec())
-                .unwrap_or_default();
             self.scope(&workspace_files)
         };
         Batch {
             affected,
             removed: summary.removed,
+            reverted: false,
+            scope_report: None,
         }
     }
 }
@@ -282,7 +424,8 @@ mod tests {
     ) -> (WatchSession, PipelineSenders, Vec<FileId>) {
         let (loaded, _) = load(root, None, Some(1), None, &mut |_| {}).unwrap();
         let indexed = loaded.files_indexed.clone();
-        let (session, senders) = WatchSession::new(loaded, root, only);
+        let scope = only.map_or(WatchScope::All, |p| WatchScope::File(p.to_path_buf()));
+        let (session, senders) = WatchSession::new(loaded, root, scope);
         let files = session.scope(&indexed);
         (session, senders, files)
     }
@@ -450,7 +593,7 @@ mod tests {
         prefetch.replace(archives.to_vec(), 1);
         loaded.prefetch = Some(prefetch);
 
-        let (_session, _senders) = WatchSession::new(loaded, tmp.path(), None);
+        let (_session, _senders) = WatchSession::new(loaded, tmp.path(), WatchScope::All);
         drop(release);
         for archive in 0..3 {
             finished
@@ -1000,5 +1143,159 @@ mod tests {
             listed(&diagnostics)
         );
         assert!(!fresh_werror());
+    }
+
+    /// REQ-0734: in the default `WatchScope::Changed` mode inside a trusted Git
+    /// repository, initial checks honor `synced`, edits recompute changed files
+    /// and dependents, reverting to `HEAD` sets `reverted`, and transitioning
+    /// from a scoped batch into a whole-workspace fallback analyzes the whole
+    /// working set even on a body-only edit.
+    #[test]
+    fn watch_changed_scope_tracks_edits_reverts_fallback_and_initial_sync() {
+        struct TrustGuard(PathBuf);
+        impl Drop for TrustGuard {
+            fn drop(&mut self) {
+                let _ = vlie_project::revoke_workspace_in(&self.0, None);
+            }
+        }
+        let git = |root: &Path, args: &[&str]| {
+            let status = std::process::Command::new("git")
+                .current_dir(root)
+                .args(args)
+                .env("GIT_AUTHOR_NAME", "Vlie Test")
+                .env("GIT_AUTHOR_EMAIL", "test@vlie.dev")
+                .env("GIT_COMMITTER_NAME", "Vlie Test")
+                .env("GIT_COMMITTER_EMAIL", "test@vlie.dev")
+                .status()
+                .expect("git should run");
+            assert!(status.success(), "git {args:?} failed");
+        };
+
+        let tmp = tempfile::TempDir::new().unwrap();
+        let root = tmp.path();
+        configure(root, ".");
+        write(root, ".gitignore", ".vlie/\n");
+        let callee = write(
+            root,
+            "Callee.java",
+            "class Callee { int greet() { return 1; } }\n",
+        );
+        let caller = write(
+            root,
+            "Caller.java",
+            "class Caller { int run(Callee c) { return c.greet(); } }\n",
+        );
+        let good = write(root, "Good.java", "class Good { int f() { return 1; } }\n");
+        let bad = write(root, "Bad.java", "class Bad { int x = true; }\n");
+
+        git(root, &["init", "-b", "main"]);
+        git(root, &["add", "."]);
+        git(root, &["commit", "-m", "initial"]);
+
+        vlie_project::trust_workspace(root).expect("trust temp repo");
+        let _trust_guard = TrustGuard(root.to_path_buf());
+
+        let (loaded, _) = load(root, None, Some(1), None, &mut |_| {}).unwrap();
+        let indexed = loaded.files_indexed.clone();
+        let (mut session, _senders) = WatchSession::new(loaded, root, WatchScope::Changed);
+        let callee_id = id_of(&session, &callee);
+        let caller_id = id_of(&session, &caller);
+        let good_id = id_of(&session, &good);
+        let bad_id = id_of(&session, &bad);
+
+        // 1. Initial check with `synced = true` falls back to whole workspace.
+        let (synced_files, synced_report) = session.initial_targets(&indexed, true);
+        assert!(synced_files.contains(&bad_id), "{synced_files:?}");
+        assert_eq!(
+            synced_report,
+            Some(CheckScopeReport::WholeWorkspaceFallback(
+                "project model was synced".to_owned()
+            ))
+        );
+
+        // 2. Initial check with `synced = false` on a clean repo selects nothing.
+        let (clean_files, clean_report) = session.initial_targets(&indexed, false);
+        assert!(clean_files.is_empty(), "{clean_files:?}");
+        assert_eq!(
+            clean_report,
+            Some(CheckScopeReport::Changed {
+                changed_files: 0,
+                dependents: 0,
+            })
+        );
+
+        // 3. Signature edit recomputes changed file + dependent only.
+        let batch = edit(
+            &mut session,
+            &callee,
+            "class Callee { int greet(int x) { return x; } }\n",
+        );
+        assert_eq!(
+            batch.scope_report,
+            Some(CheckScopeReport::Changed {
+                changed_files: 1,
+                dependents: 1,
+            })
+        );
+        assert!(batch.affected.contains(&callee_id));
+        assert!(batch.affected.contains(&caller_id));
+        assert!(!batch.affected.contains(&good_id));
+        assert!(!batch.affected.contains(&bad_id));
+        let diagnostics = check(&mut session, &batch.affected);
+        assert!(!kinds_in(&diagnostics, "Caller.java").is_empty());
+        assert!(kinds_in(&diagnostics, "Bad.java").is_empty());
+
+        // 4. Body-only edit reports only the changed file and drops Caller.java.
+        let batch = edit(
+            &mut session,
+            &callee,
+            "class Callee { int greet() { int bad = true; return 1; } }\n",
+        );
+        assert_eq!(batch.affected, vec![callee_id]);
+        assert_eq!(
+            batch.scope_report,
+            Some(CheckScopeReport::Changed {
+                changed_files: 1,
+                dependents: 0,
+            })
+        );
+        assert!(!session.findings.contains_key(&caller_id));
+        let diagnostics = check(&mut session, &batch.affected);
+        assert!(!kinds_in(&diagnostics, "Callee.java").is_empty());
+
+        // 5. Reverting Callee.java back to HEAD clears the scope with `reverted = true`.
+        let batch = edit(
+            &mut session,
+            &callee,
+            "class Callee { int greet() { return 1; } }\n",
+        );
+        assert!(batch.affected.is_empty());
+        assert!(batch.reverted);
+        assert!(session.findings.is_empty());
+
+        // 6. Transitioning from scoped into a whole-workspace fallback via a
+        // build/config edit must analyze the whole working set even on a
+        // body-only source edit.
+        write(root, ".vlie.toml", "[project]\njava_version = 21\n");
+        let batch = edit(
+            &mut session,
+            &good,
+            "class Good { int f() { return 2; } }\n",
+        );
+        assert!(matches!(
+            batch.scope_report,
+            Some(CheckScopeReport::WholeWorkspaceFallback(ref reason))
+                if reason.contains(".vlie.toml")
+        ));
+        assert!(
+            batch.affected.contains(&bad_id),
+            "scoped-to-whole fallback must analyze untouched Bad.java: {:?}",
+            batch.affected
+        );
+        let diagnostics = check(&mut session, &batch.affected);
+        assert!(
+            !kinds_in(&diagnostics, "Bad.java").is_empty(),
+            "Bad.java error must be reported after fallback transition"
+        );
     }
 }

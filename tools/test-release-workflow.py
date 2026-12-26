@@ -1421,7 +1421,7 @@ exit {status}""")
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         runs = self.log.read_text().splitlines()
         self.assertEqual([r.rsplit("/", 1)[1] for r in runs], ["pmd", "vavr", "jackson-databind"])
-        self.assertTrue(all(r.startswith("--oneshot check --no-sync ") for r in runs))
+        self.assertTrue(all(r.startswith("--oneshot check --all --no-sync --project ") for r in runs))
         self.assertEqual(len(list(out.glob("*.profraw"))), 3)
 
     def test_training_fails_on_a_crash_or_a_missing_project_or_an_empty_profile(self):

@@ -50,7 +50,10 @@ pub use overlay::read_overlays;
 pub mod script;
 pub mod transaction;
 mod workspace_session;
-pub use scope::{CheckScope, STDIN_NAME, Surroundings, TextInput, read_source};
+pub use scope::{
+    ChangedMode, CheckScope, CheckScopeReport, STDIN_NAME, Surroundings, TextInput, WatchScope,
+    read_source,
+};
 pub use workspace_session::{
     CallCancellation, EditorRun, QueryError, QueryResult, RunSource, SharingContext,
     WorkspaceSession, run_script_with_editor,
@@ -516,6 +519,8 @@ pub struct CheckOutcome {
     pub warnings: Vec<String>,
     /// Workspace extension directories skipped because trust is absent.
     pub skipped_extensions: Vec<PathBuf>,
+    /// What a scoped check selected, or why it fell back to the whole workspace.
+    pub scope_report: Option<CheckScopeReport>,
 }
 
 /// What a caller wants measured beyond the diagnostics of a check.
@@ -1614,34 +1619,27 @@ fn run_loaded_check(
     let started = std::time::Instant::now();
     // Scoping happens here rather than at indexing: the whole workspace must be
     // interned for the opened file's imports to resolve at all.
-    let analyzed: Vec<FileId> = if let Some(selected) = selected {
-        selected
-    } else {
-        match scope {
-            CheckScope::WorkingSet => working_set_for_check(db, project_dir, files_indexed, config),
-            // A named file is analyzed whatever the working set, as an open file
-            // is in the server (REQ-9907).
-            CheckScope::File(wanted) => vfs
-                .lookup(wanted)
-                .map(|file| {
-                    vfs.ids_of(file)
-                        .into_iter()
-                        .filter(|id| files_indexed.contains(id))
-                        .collect()
-                })
-                .unwrap_or_default(),
-            // Added after the load, so the workspace store never records it.
-            CheckScope::Text(text) => vlie_workspace::add_text_file(
-                db,
-                vfs,
-                &text.path,
-                text.language,
-                Arc::clone(&text.content),
-            )
-            .into_iter()
-            .collect(),
-        }
-    };
+    let (analyzed, scope_report): (Vec<FileId>, Option<CheckScopeReport>) =
+        if let Some(selected) = selected {
+            (selected, None)
+        } else {
+            match scope {
+                // Added after the load, so the workspace store never records it.
+                CheckScope::Text(text) => (
+                    vlie_workspace::add_text_file(
+                        db,
+                        vfs,
+                        &text.path,
+                        text.language,
+                        Arc::clone(&text.content),
+                    )
+                    .into_iter()
+                    .collect(),
+                    None,
+                ),
+                other => scope::select_targets(db, vfs, project_dir, files_indexed, config, other),
+            }
+        };
     let costs = store.as_ref().and_then(|store| {
         vlie_analysis::StoreCosts::new(store.shared().clone())
             .inspect_err(|e| tracing::warn!("measured costs unavailable: {e}"))
@@ -1670,7 +1668,7 @@ fn run_loaded_check(
         ceiling: RebuildCeiling::CHECK,
         text: match scope {
             CheckScope::Text(_) => analyzed.first().copied(),
-            CheckScope::WorkingSet | CheckScope::File(_) => None,
+            _ => None,
         },
     };
     let (analyzed_run, waited) = analyze_beside_prefetch(prefetch, policy, || {
@@ -1762,6 +1760,7 @@ fn run_loaded_check(
         memos,
         warnings: warnings.clone(),
         skipped_extensions: skipped_extensions.clone(),
+        scope_report,
     })
 }
 
@@ -2010,7 +2009,7 @@ fn ask_daemon(request: &vlie::daemon::Control) -> Result<vlie::daemon::ControlRe
 }
 
 /// Options for [`run_check_watch`].
-#[derive(Copy, Clone, Debug)]
+#[derive(Clone, Debug)]
 pub struct WatchOptions<'a> {
     /// Parent daemon process, when a watch runs as a worker.
     pub daemon_process: Option<u32>,
@@ -2029,9 +2028,12 @@ pub struct WatchOptions<'a> {
     /// Analysis worker threads (`--jobs`); `None` defers to `VLIE_JOBS` and
     /// `[analysis].jobs`.
     pub jobs: Option<usize>,
-    /// Limits each check to this file (`--file`); the workspace stays fully
+    /// Limits each check to this scope (`--all`, `[PATHS...]`, `--file`, or
+    /// changed files + dependents by default); the workspace stays fully
     /// indexed.
-    pub only: Option<&'a Path>,
+    pub scope: WatchScope,
+    /// Whether a build-model sync ran immediately before starting the watch.
+    pub synced: bool,
     /// The least severe level reported (`--min-severity`).
     pub min_severity: Option<Severity>,
     /// The most diagnostics one batch lists (`--limit`, resolved by
@@ -4553,7 +4555,7 @@ public class MyBundle {
 
         let watch_err = run_check_watch(
             tmp.path(),
-            WatchOptions {
+            &WatchOptions {
                 daemon_process: None,
                 stale_build_files: &[],
                 config_path: None,
@@ -4562,7 +4564,8 @@ public class MyBundle {
                 output_path: Some(&bad_path),
                 quiet: true,
                 jobs: None,
-                only: None,
+                scope: WatchScope::All,
+                synced: false,
                 min_severity: None,
                 limit: None,
             },
@@ -4633,7 +4636,7 @@ public class MyBundle {
         let mut stderr = Vec::new();
         let result = run_check_watch(
             tmp.path(),
-            WatchOptions {
+            &WatchOptions {
                 daemon_process: None,
                 stale_build_files: &[],
                 config_path: None,
@@ -4642,7 +4645,8 @@ public class MyBundle {
                 output_path: None,
                 quiet: false,
                 jobs: None,
-                only: None,
+                scope: WatchScope::All,
+                synced: false,
                 min_severity: None,
                 limit: None,
             },
@@ -4709,7 +4713,7 @@ public class MyBundle {
         let mut watch_stderr = Vec::new();
         let watch_res = run_check_watch(
             tmp.path(),
-            WatchOptions {
+            &WatchOptions {
                 daemon_process: None,
                 stale_build_files: &[],
                 config_path: None,
@@ -4718,7 +4722,8 @@ public class MyBundle {
                 output_path: None,
                 quiet: false,
                 jobs: None,
-                only: None,
+                scope: WatchScope::All,
+                synced: false,
                 min_severity: None,
                 limit: None,
             },

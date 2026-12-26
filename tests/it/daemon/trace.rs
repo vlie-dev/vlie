@@ -160,7 +160,14 @@ fn concurrent_requests_correlate_across_client_daemon_and_trace() {
     let mut first = home
         .vlie()
         .env("VLIE_LOG", TRACE_LOG_FILTER)
-        .args(["check", "--no-sync", "--session-probe", "drain"])
+        .args([
+            "check",
+            "--all",
+            "--no-sync",
+            "--session-probe",
+            "drain",
+            "--project",
+        ])
         .arg(&root)
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
@@ -173,7 +180,7 @@ fn concurrent_requests_correlate_across_client_daemon_and_trace() {
     let second = home
         .vlie()
         .env("VLIE_LOG", TRACE_LOG_FILTER)
-        .args(["check", "--no-sync"])
+        .args(["check", "--all", "--no-sync", "--project"])
         .arg(&root)
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
@@ -203,7 +210,7 @@ fn concurrent_requests_correlate_across_client_daemon_and_trace() {
         .current_dir(parent.path())
         .env("VLIE_LOG", TRACE_LOG_FILTER)
         .env("VLIE_TEST_SECRET_ENV", env_secret)
-        .args(["check", "--no-sync", "ws"])
+        .args(["check", "--all", "--no-sync", "--project", "ws"])
         .output()
         .unwrap();
     let worker_stderr = String::from_utf8(worker_output.stderr).unwrap();
@@ -216,7 +223,14 @@ fn concurrent_requests_correlate_across_client_daemon_and_trace() {
     interruptible(&mut cancel_cmd);
     let mut cancelled_work = cancel_cmd
         .env("VLIE_LOG", TRACE_LOG_FILTER)
-        .args(["check", "--no-sync", "--session-probe", "wait"])
+        .args([
+            "check",
+            "--all",
+            "--no-sync",
+            "--session-probe",
+            "wait",
+            "--project",
+        ])
         .arg(cancel_root.path())
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
@@ -239,7 +253,14 @@ fn concurrent_requests_correlate_across_client_daemon_and_trace() {
     let mut holder = home
         .vlie()
         .env("VLIE_LOG", TRACE_LOG_FILTER)
-        .args(["check", "--no-sync", "--session-probe", "drain"])
+        .args([
+            "check",
+            "--all",
+            "--no-sync",
+            "--session-probe",
+            "drain",
+            "--project",
+        ])
         .arg(wait_root.path())
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
@@ -252,7 +273,7 @@ fn concurrent_requests_correlate_across_client_daemon_and_trace() {
     interruptible(&mut wait_cancel_cmd);
     let mut cancelled_wait = wait_cancel_cmd
         .env("VLIE_LOG", TRACE_LOG_FILTER)
-        .args(["check", "--no-sync"])
+        .args(["check", "--all", "--no-sync", "--project"])
         .arg(wait_root.path())
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
@@ -278,7 +299,7 @@ fn concurrent_requests_correlate_across_client_daemon_and_trace() {
     interruptible(&mut worker_cancel_cmd);
     let mut cancelled_worker = worker_cancel_cmd
         .env("VLIE_LOG", TRACE_LOG_FILTER)
-        .args(["check", "--no-sync", "--watch"])
+        .args(["check", "--all", "--no-sync", "--watch", "--project"])
         .arg(cancel_root.path())
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
@@ -470,7 +491,14 @@ fn in_flight_requests_and_two_recordings_clamp_cleanly() {
     let mut first = home
         .vlie()
         .env("VLIE_LOG", TRACE_LOG_FILTER)
-        .args(["check", "--no-sync", "--session-probe", "drain"])
+        .args([
+            "check",
+            "--all",
+            "--no-sync",
+            "--session-probe",
+            "drain",
+            "--project",
+        ])
         .arg(root.path())
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
@@ -483,7 +511,7 @@ fn in_flight_requests_and_two_recordings_clamp_cleanly() {
     let mut second = home
         .vlie()
         .env("VLIE_LOG", TRACE_LOG_FILTER)
-        .args(["check", "--no-sync"])
+        .args(["check", "--all", "--no-sync", "--project"])
         .arg(root.path())
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
@@ -677,7 +705,7 @@ fn daemon_trace_lifecycle_and_edge_cases() {
     let warm = home
         .vlie()
         .env_remove("VLIE_LOG")
-        .args(["check", "--no-sync"])
+        .args(["check", "--all", "--no-sync", "--project"])
         .arg(root.path())
         .output()
         .unwrap();
@@ -725,7 +753,7 @@ fn daemon_trace_lifecycle_and_edge_cases() {
     let check_out = home
         .vlie()
         .env_remove("VLIE_LOG")
-        .args(["check", "--no-sync"])
+        .args(["check", "--all", "--no-sync", "--project"])
         .arg(root.path())
         .output()
         .unwrap();

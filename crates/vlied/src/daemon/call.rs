@@ -545,9 +545,8 @@ fn record_call_workspace(call: &Call, cli: Option<&vlie::cli::Cli>, trace: &Requ
     use vlie::cli::{BenchScenario, Commands};
     let base = PathBuf::from(&call.directory);
     let target = cli.and_then(|cli| match cli.command.as_ref()? {
-        Commands::Check { project_dir, .. } | Commands::Sync { project_dir, .. } => {
-            Some(base.join(project_dir))
-        }
+        Commands::Check { project, .. } => Some(base.join(project)),
+        Commands::Sync { project_dir, .. } => Some(base.join(project_dir)),
         Commands::Bench {
             scenario: BenchScenario::Query { project_dir, .. },
         } => Some(base.join(project_dir)),

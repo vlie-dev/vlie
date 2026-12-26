@@ -188,7 +188,7 @@ fn unsynced_and_legacy_project_json_answer_without_refusal() {
 
     // Never synced: answers from source discovery alone.
     let out = vlie_with_config(xdg.path())
-        .args(["check", ws.path().to_str().unwrap()])
+        .args(["check", "--all", "--project", ws.path().to_str().unwrap()])
         .output()
         .unwrap();
     assert_eq!(
@@ -207,7 +207,7 @@ fn unsynced_and_legacy_project_json_answer_without_refusal() {
     )
     .unwrap();
     let out = vlie_with_config(xdg.path())
-        .args(["check", ws.path().to_str().unwrap()])
+        .args(["check", "--all", "--project", ws.path().to_str().unwrap()])
         .output()
         .unwrap();
     assert_eq!(
@@ -426,7 +426,7 @@ fn build_file_edits_auto_sync_in_trusted_workspace_and_no_sync_skips() {
 
     // Check with unchanged build files runs no sync.
     let clean = vlie_with_config(xdg.path())
-        .args(["check", ws.path().to_str().unwrap()])
+        .args(["check", "--all", "--project", ws.path().to_str().unwrap()])
         .output()
         .unwrap();
     assert_eq!(clean.status.code(), Some(0));
@@ -450,7 +450,13 @@ fn build_file_edits_auto_sync_in_trusted_workspace_and_no_sync_skips() {
     )
     .unwrap();
     let skipped = vlie_with_config(xdg.path())
-        .args(["check", "--no-sync", ws.path().to_str().unwrap()])
+        .args([
+            "check",
+            "--all",
+            "--no-sync",
+            "--project",
+            ws.path().to_str().unwrap(),
+        ])
         .output()
         .unwrap();
     assert_eq!(skipped.status.code(), Some(0));
@@ -464,7 +470,7 @@ fn build_file_edits_auto_sync_in_trusted_workspace_and_no_sync_skips() {
 
     // Without `--no-sync`, `vlie check` syncs before answering (sync #2) and reports on stderr.
     let synced = vlie_with_config(xdg.path())
-        .args(["check", ws.path().to_str().unwrap()])
+        .args(["check", "--all", "--project", ws.path().to_str().unwrap()])
         .output()
         .unwrap();
     assert_eq!(synced.status.code(), Some(0));
@@ -485,7 +491,7 @@ fn build_file_edits_auto_sync_in_trusted_workspace_and_no_sync_skips() {
     // Edit `apply from:` script -> auto-syncs (sync #3).
     fs::write(ws.path().join("gradle/extra.gradle.kts"), "// extra v2\n").unwrap();
     let synced_apply = vlie_with_config(xdg.path())
-        .args(["check", ws.path().to_str().unwrap()])
+        .args(["check", "--all", "--project", ws.path().to_str().unwrap()])
         .output()
         .unwrap();
     assert_eq!(synced_apply.status.code(), Some(0));
@@ -504,7 +510,7 @@ fn build_file_edits_auto_sync_in_trusted_workspace_and_no_sync_skips() {
     )
     .unwrap();
     let synced_catalog = vlie_with_config(xdg.path())
-        .args(["check", ws.path().to_str().unwrap()])
+        .args(["check", "--all", "--project", ws.path().to_str().unwrap()])
         .output()
         .unwrap();
     assert_eq!(synced_catalog.status.code(), Some(0));
@@ -531,7 +537,7 @@ fn build_file_edits_auto_sync_in_trusted_workspace_and_no_sync_skips() {
     )
     .unwrap();
     let refused = vlie_with_config(xdg.path())
-        .args(["check", ws.path().to_str().unwrap()])
+        .args(["check", "--all", "--project", ws.path().to_str().unwrap()])
         .output()
         .unwrap();
     assert_eq!(refused.status.code(), Some(2));
@@ -547,7 +553,13 @@ fn build_file_edits_auto_sync_in_trusted_workspace_and_no_sync_skips() {
         4
     );
     let fallback = vlie_with_config(xdg.path())
-        .args(["check", "--no-sync", ws.path().to_str().unwrap()])
+        .args([
+            "check",
+            "--all",
+            "--no-sync",
+            "--project",
+            ws.path().to_str().unwrap(),
+        ])
         .output()
         .unwrap();
     assert_eq!(fallback.status.code(), Some(0));
@@ -589,7 +601,7 @@ fn broken_build_runs_one_sync_across_two_checks_and_uses_last_model() {
     // First `vlie check`: runs one failing sync, warns on stderr, answers from
     // last synced model, exits 0 (Good.java has no errors).
     let first = vlie_with_config(xdg.path())
-        .args(["check", ws.path().to_str().unwrap()])
+        .args(["check", "--all", "--project", ws.path().to_str().unwrap()])
         .output()
         .unwrap();
     assert_eq!(first.status.code(), Some(0));
@@ -617,7 +629,7 @@ fn broken_build_runs_one_sync_across_two_checks_and_uses_last_model() {
     // Second `vlie check` with unchanged broken build: runs NO second sync,
     // reports cached failure on stderr, exits 0.
     let second = vlie_with_config(xdg.path())
-        .args(["check", ws.path().to_str().unwrap()])
+        .args(["check", "--all", "--project", ws.path().to_str().unwrap()])
         .output()
         .unwrap();
     assert_eq!(second.status.code(), Some(0));
@@ -642,7 +654,7 @@ fn broken_build_runs_one_sync_across_two_checks_and_uses_last_model() {
     // Introduce a syntax error in Java source: check still exits 1 by its own outcome!
     fs::write(ws.path().join("src/main/java/Good.java"), "class Good {\n").unwrap();
     let third = vlie_with_config(xdg.path())
-        .args(["check", ws.path().to_str().unwrap()])
+        .args(["check", "--all", "--project", ws.path().to_str().unwrap()])
         .output()
         .unwrap();
     assert_eq!(third.status.code(), Some(1));
@@ -691,11 +703,11 @@ fn concurrent_vlie_checks_serialize_on_sync_lock_and_sync_once() {
     .unwrap();
 
     let mut c1 = vlie_with_config(xdg.path())
-        .args(["check", ws.path().to_str().unwrap()])
+        .args(["check", "--all", "--project", ws.path().to_str().unwrap()])
         .spawn()
         .unwrap();
     let mut c2 = vlie_with_config(xdg.path())
-        .args(["check", ws.path().to_str().unwrap()])
+        .args(["check", "--all", "--project", ws.path().to_str().unwrap()])
         .spawn()
         .unwrap();
     assert_eq!(c1.wait().unwrap().code(), Some(0));
@@ -788,7 +800,7 @@ fn trust_cli_prints_error_causes_and_never_runs_cloned_nested_repo_on_check() {
     fs::set_permissions(&mvnw, fs::Permissions::from_mode(0o755)).unwrap();
 
     let checked = vlie_with_config(xdg.path())
-        .args(["check", ws.path().to_str().unwrap()])
+        .args(["check", "--all", "--project", ws.path().to_str().unwrap()])
         .output()
         .unwrap();
     assert_eq!(checked.status.code(), Some(0));
@@ -801,7 +813,7 @@ fn trust_cli_prints_error_causes_and_never_runs_cloned_nested_repo_on_check() {
     )
     .unwrap();
     let resynced_check = vlie_with_config(xdg.path())
-        .args(["check", ws.path().to_str().unwrap()])
+        .args(["check", "--all", "--project", ws.path().to_str().unwrap()])
         .output()
         .unwrap();
     assert_eq!(resynced_check.status.code(), Some(0));
@@ -838,7 +850,9 @@ fn a_check_that_answers_from_a_stale_model_reports_it() {
     let check = |args: &[&str]| {
         let out = vlie_with_config(xdg.path())
             .arg("check")
+            .arg("--all")
             .args(args)
+            .arg("--project")
             .arg(root)
             .output()
             .unwrap();
@@ -940,7 +954,15 @@ always = true
     .unwrap();
     let check = |config: &Path| {
         vlie_with_config(config)
-            .args(["check", "--no-sync", "--quiet", "--format", "json"])
+            .args([
+                "check",
+                "--all",
+                "--no-sync",
+                "--quiet",
+                "--format",
+                "json",
+                "--project",
+            ])
             .arg(root)
             .output()
             .unwrap()
@@ -1002,4 +1024,71 @@ always = true
     assert_skipped(check(&root.join("config")));
     trust("--revoke");
     assert_skipped(check(xdg.path()));
+}
+
+/// REQ-0734: when a bare `vlie check` triggers an automatic build-model sync in
+/// a trusted Git repository, it falls back to checking the whole workspace and
+/// prints the sync reason on stderr.
+#[cfg(unix)]
+#[test]
+fn bare_check_falls_back_to_whole_workspace_when_sync_runs() {
+    let xdg = tempfile::tempdir().unwrap();
+    let ws = tempfile::tempdir().unwrap();
+    let root = ws.path();
+    write_fake_gradle_workspace(root, None);
+    fs::write(
+        root.join("src/main/java/Bad.java"),
+        "class Bad { int x = true; }\n",
+    )
+    .unwrap();
+    fs::write(root.join(".gitignore"), ".vlie/\nsync-count.log\n").unwrap();
+
+    for args in [
+        &["init", "-b", "main"][..],
+        &["add", "."],
+        &["commit", "-m", "initial"],
+    ] {
+        let status = std::process::Command::new("git")
+            .current_dir(root)
+            .args(args)
+            .env("GIT_AUTHOR_NAME", "Vlie Test")
+            .env("GIT_AUTHOR_EMAIL", "test@vlie.dev")
+            .env("GIT_COMMITTER_NAME", "Vlie Test")
+            .env("GIT_COMMITTER_EMAIL", "test@vlie.dev")
+            .status()
+            .expect("git should run");
+        assert!(status.success(), "git {args:?} failed");
+    }
+
+    assert!(
+        vlie_with_config(xdg.path())
+            .args(["trust", "--grant"])
+            .arg(root)
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
+
+    // No `.vlie/project.json` exists yet, so bare `vlie check` runs first sync
+    // and must fall back to checking the whole workspace (reporting Bad.java).
+    let out = vlie_with_config(xdg.path())
+        .current_dir(root)
+        .args(["check", "--format", "json"])
+        .output()
+        .unwrap();
+    assert_eq!(
+        out.status.code(),
+        Some(1),
+        "stdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stdout.contains("Bad.java"), "{stdout}");
+    assert!(
+        stderr.contains("vlie: checking whole workspace: project model was synced"),
+        "expected sync fallback reason on stderr: {stderr}"
+    );
 }

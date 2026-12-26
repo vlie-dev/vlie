@@ -102,7 +102,14 @@ fn verbose_calls_keep_the_daemon_filter_for_other_clients() {
     let check = |verbose: bool, json_logs: bool| {
         let mut command = home.vlie();
         command
-            .args(["check", "--no-sync", "--format", "json"])
+            .args([
+                "check",
+                "--all",
+                "--no-sync",
+                "--format",
+                "json",
+                "--project",
+            ])
             .arg(root.path())
             .env_remove("VLIE_PHASES");
         if json_logs {
@@ -286,7 +293,14 @@ fn check_logs_bootstrap_stages() {
     std::fs::write(path.join("A.java"), "class A {}\n").unwrap();
     let run = |filter| {
         crate::vlie_command()
-            .args(["check", "--no-sync", "--format", "json"])
+            .args([
+                "check",
+                "--all",
+                "--no-sync",
+                "--format",
+                "json",
+                "--project",
+            ])
             .arg(&path)
             .env("XDG_CONFIG_HOME", path.join("config"))
             .env("VLIE_LOG", filter)

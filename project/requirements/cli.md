@@ -135,8 +135,9 @@ consistent with CLI usage errors (exit code 2).
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-26
 - verification: behavioural
+- tests: [tests/it/smoke.rs]
 - imposed: the owner's instruction of 2026-12-06
 
 `vlie check` MUST check the entire workspace when the caller passes
@@ -422,7 +423,8 @@ without an extra round trip to discover available fixes.
 - tests: [crates/vlie-workspace/src/git_scope/tests.rs,
   crates/vlie-service/src/declarations/each/tests.rs,
   crates/vlie-service/src/dependents.rs,
-  crates/vlie-service/src/dependents/tests/widening.rs]
+  crates/vlie-service/src/dependents/tests/widening.rs,
+  tests/it/smoke.rs]
 - imposed: the owner's instruction of 2026-12-06
 
 When `vlie check` is invoked with no path arguments and no scope option,
@@ -937,7 +939,8 @@ does not invalidate the baseline.
 - status: approved
 - revised: 2026-12-26
 - verification: behavioural
-- tests: [crates/vlie-workspace/src/git_scope/tests.rs]
+- tests: [crates/vlie-workspace/src/git_scope/tests.rs,
+  tests/it/smoke.rs]
 
 When `vlie check` receives `--changed-since <REF>`, it MUST analyze only
 the `.java` and `.kt` files changed between `git merge-base HEAD <REF>`

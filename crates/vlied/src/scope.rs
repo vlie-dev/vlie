@@ -3,24 +3,103 @@
 
 //! What one check analyzes.
 
+use std::fmt;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use vlie_vfs::FileLanguage;
+use rustc_hash::FxHashSet;
+use vlie_common::{FileId, Severity};
+use vlie_salsa::{DiagnosticsConfig, VlieDatabase};
+use vlie_vfs::{FileLanguage, Vfs};
+use vlie_workspace::{GitChangeKind, GitChangeScope, GitScope};
 
 /// The name every report gives source text read from standard input.
 pub const STDIN_NAME: &str = "<stdin>";
 
+/// Which Git change set a scoped check inspects.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum ChangedMode {
+    /// Working-tree and staged changes, including untracked files.
+    WorkingTree,
+    /// Staged (index) changes only.
+    Staged,
+}
+
 /// The files a check analyzes.
 #[derive(Copy, Clone, Debug)]
 pub enum CheckScope<'a> {
-    /// The workspace's working set.
+    /// The workspace's working set (`--all`, or `--base` with no narrower scope).
     WorkingSet,
-    /// One file, with the whole workspace indexed for it to resolve against.
+    /// Every workspace file under the given paths (`[PATHS...]`).
+    Paths(&'a [PathBuf]),
+    /// One file, with the whole workspace indexed for it to resolve against (`--file`).
     File(&'a Path),
-    /// Source text that no file holds.
+    /// Source text that no file holds (`--stdin`).
     Text(&'a TextInput),
+    /// Working-tree or staged changes relative to HEAD, plus their dependents.
+    Changed {
+        /// Whether to inspect the whole working tree or only the Git index.
+        mode: ChangedMode,
+        /// Whether the check ran a build-model sync before analyzing.
+        synced: bool,
+    },
+    /// Files changed between `git merge-base HEAD <REF>` and HEAD, with no dependents.
+    ChangedSince(&'a str),
+}
+
+/// The files `vlie check --watch` analyzes initially and on each change batch.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum WatchScope {
+    /// Changed files and their dependents, recomputed on each change (default).
+    #[default]
+    Changed,
+    /// The whole working set (`--all`).
+    All,
+    /// Every workspace file under the given paths (`[PATHS...]`).
+    Paths(Vec<PathBuf>),
+    /// One file (`--file`).
+    File(PathBuf),
+}
+
+/// Summary of a scoped check's target selection for stderr reporting.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum CheckScopeReport {
+    /// Analyzed changed files and their dependents.
+    Changed {
+        /// Distinct changed files still present in the workspace.
+        changed_files: usize,
+        /// Distinct dependent workspace files.
+        dependents: usize,
+    },
+    /// Checked the whole workspace instead, for the stated reason.
+    WholeWorkspaceFallback(String),
+}
+
+impl fmt::Display for CheckScopeReport {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            CheckScopeReport::Changed {
+                changed_files,
+                dependents,
+            } => {
+                let file_word = if *changed_files == 1 { "file" } else { "files" };
+                let dep_word = if *dependents == 1 {
+                    "dependent"
+                } else {
+                    "dependents"
+                };
+                write!(
+                    f,
+                    "vlie: checked {changed_files} changed {file_word} and {dependents} \
+                     {dep_word}; pass --all for the whole workspace"
+                )
+            }
+            CheckScopeReport::WholeWorkspaceFallback(reason) => {
+                write!(f, "vlie: checking whole workspace: {reason}")
+            }
+        }
+    }
 }
 
 /// Source text to check as a single in-memory file.
@@ -55,6 +134,319 @@ pub fn read_source(mut reader: impl Read) -> std::io::Result<Arc<str>> {
     Ok(Arc::from(text.strip_prefix('\u{feff}').unwrap_or(&text)))
 }
 
+/// Decode raw Git blob bytes as UTF-8 text without a leading byte-order mark.
+fn decode_git_blob(bytes: &[u8]) -> Arc<str> {
+    let text = String::from_utf8_lossy(bytes);
+    Arc::from(text.strip_prefix('\u{feff}').unwrap_or(&text))
+}
+
+/// The working-set files for a whole-workspace check, applying the
+/// `--min-severity error` unbuilt-file skip when eligible.
+pub(crate) fn working_set_targets(
+    db: &VlieDatabase,
+    project_dir: &Path,
+    files_indexed: &[FileId],
+    config: DiagnosticsConfig,
+) -> Vec<FileId> {
+    let mut set = crate::in_working_set(db, project_dir, files_indexed);
+    // REQ-9760 strips every default-Error diagnostic on unbuilt
+    // catch-all files. Under `--min-severity error` with no rule
+    // promoted to Error, an unbuilt file can never emit a reported
+    // diagnostic or trigger `-Werror`, so skipping it avoids lowering
+    // and inferring platform-excluded trees (e.g. OpenJDK).
+    if config.min_severity(db) == Some(Severity::Error)
+        && !crate::promotes_non_error_to_error(db, config)
+        && let Some(build) = db.default_build()
+    {
+        set.retain(|&id| build.builds(db, id));
+    }
+    set
+}
+
+/// Select files under `paths`, matching exact files from `files_indexed` and
+/// directory subtrees from the working set so `vlie check .` at the project
+/// root matches `vlie check --all`.
+pub(crate) fn path_targets(
+    db: &VlieDatabase,
+    vfs: &Vfs,
+    project_dir: &Path,
+    files_indexed: &[FileId],
+    config: DiagnosticsConfig,
+    paths: &[PathBuf],
+) -> Vec<FileId> {
+    let canonical: Vec<PathBuf> = paths.iter().map(|p| Vfs::canonical_path(p)).collect();
+    let working: FxHashSet<FileId> = working_set_targets(db, project_dir, files_indexed, config)
+        .into_iter()
+        .collect();
+    files_indexed
+        .iter()
+        .copied()
+        .filter(|&id| {
+            let file_path = vfs.file_path(id);
+            canonical.iter().any(|target| {
+                file_path == target || (working.contains(&id) && file_path.starts_with(target))
+            })
+        })
+        .collect()
+}
+
+/// Result of computing the Git change set and its dependent workspace files.
+pub(crate) enum ChangedSelection {
+    /// Scoped selection succeeded.
+    Scoped {
+        /// Selected file IDs (including all compilation views) in workspace order.
+        files: Vec<FileId>,
+        /// Distinct changed primary files still present in the workspace.
+        changed_files: usize,
+        /// Distinct dependent primary files.
+        dependents: usize,
+    },
+    /// A whole-workspace fallback reason was encountered.
+    WholeWorkspace(String),
+}
+
+/// Compute the changed files (relative to HEAD) and their workspace dependents,
+/// intersected with the workspace's working set.
+pub(crate) fn select_changed_and_dependents(
+    db: &VlieDatabase,
+    vfs: &Vfs,
+    project_dir: &Path,
+    files_indexed: &[FileId],
+    config: DiagnosticsConfig,
+    mode: ChangedMode,
+) -> ChangedSelection {
+    let git = match GitScope::new(project_dir) {
+        Ok(git) => git,
+        Err(reason) => return ChangedSelection::WholeWorkspace(reason.to_string()),
+    };
+    let git_scope = match mode {
+        ChangedMode::WorkingTree => GitChangeScope::WorkingTree,
+        ChangedMode::Staged => GitChangeScope::Staged,
+    };
+    let git_changes = match git.changes(git_scope) {
+        Ok(changes) => changes,
+        Err(reason) => return ChangedSelection::WholeWorkspace(reason.to_string()),
+    };
+
+    let mut changed_files = Vec::with_capacity(git_changes.len());
+    let mut changed_primary_ids: FxHashSet<FileId> = FxHashSet::default();
+
+    let lookup_current = |rel: &Path| {
+        let abs = Vfs::canonical_path(&git.root().join(rel));
+        let logical = vlie_common::logical_path(&abs);
+        let current = vfs.lookup(&abs).and_then(|primary| {
+            let sf = db.lookup_file(primary)?;
+            Some((primary, sf.content(db).clone()))
+        });
+        (logical, current)
+    };
+
+    for change in git_changes {
+        let head_text = change.head.as_deref().map(decode_git_blob);
+        match change.kind {
+            GitChangeKind::Added => {
+                let (logical, current) = lookup_current(&change.path);
+                if let Some((primary, after)) = current {
+                    changed_primary_ids.insert(primary);
+                    changed_files.push(vlie_service::ChangedFile {
+                        path: logical,
+                        before: None,
+                        after: Some(after),
+                    });
+                }
+            }
+            GitChangeKind::Modified => {
+                let (logical, current) = lookup_current(&change.path);
+                if let Some((primary, after)) = current {
+                    changed_primary_ids.insert(primary);
+                    changed_files.push(vlie_service::ChangedFile {
+                        path: logical,
+                        before: head_text,
+                        after: Some(after),
+                    });
+                } else {
+                    changed_files.push(vlie_service::ChangedFile {
+                        path: logical,
+                        before: head_text,
+                        after: None,
+                    });
+                }
+            }
+            GitChangeKind::Deleted => {
+                let (logical, current) = lookup_current(&change.path);
+                if let Some((primary, after)) = current {
+                    changed_primary_ids.insert(primary);
+                    changed_files.push(vlie_service::ChangedFile {
+                        path: logical,
+                        before: head_text,
+                        after: Some(after),
+                    });
+                } else {
+                    changed_files.push(vlie_service::ChangedFile {
+                        path: logical,
+                        before: head_text,
+                        after: None,
+                    });
+                }
+            }
+            GitChangeKind::Renamed(old_rel) => {
+                let old_abs = Vfs::canonical_path(&git.root().join(&old_rel));
+                let old_logical = vlie_common::logical_path(&old_abs);
+                changed_files.push(vlie_service::ChangedFile {
+                    path: old_logical,
+                    before: head_text,
+                    after: None,
+                });
+                let (new_logical, current) = lookup_current(&change.path);
+                if let Some((primary, after)) = current {
+                    changed_primary_ids.insert(primary);
+                    changed_files.push(vlie_service::ChangedFile {
+                        path: new_logical,
+                        before: None,
+                        after: Some(after),
+                    });
+                }
+            }
+        }
+    }
+
+    let dependents = vlie_service::dependent_files(db, &changed_files);
+    if let Some(reason) = dependents.whole_workspace_reason {
+        return ChangedSelection::WholeWorkspace(reason.to_string());
+    }
+
+    let mut dependent_primary_ids: FxHashSet<FileId> = FxHashSet::default();
+    for &dep_id in &dependents.files {
+        let primary = vfs.file_of(dep_id);
+        if !changed_primary_ids.contains(&primary) {
+            dependent_primary_ids.insert(primary);
+        }
+    }
+
+    let working: FxHashSet<FileId> = working_set_targets(db, project_dir, files_indexed, config)
+        .into_iter()
+        .collect();
+    let files: Vec<FileId> = files_indexed
+        .iter()
+        .copied()
+        .filter(|&id| {
+            working.contains(&id) && {
+                let primary = vfs.file_of(id);
+                changed_primary_ids.contains(&primary) || dependent_primary_ids.contains(&primary)
+            }
+        })
+        .collect();
+
+    let mut reported_changed: FxHashSet<FileId> = FxHashSet::default();
+    let mut reported_dependents: FxHashSet<FileId> = FxHashSet::default();
+    for &id in &files {
+        let primary = vfs.file_of(id);
+        if changed_primary_ids.contains(&primary) {
+            reported_changed.insert(primary);
+        } else {
+            reported_dependents.insert(primary);
+        }
+    }
+
+    ChangedSelection::Scoped {
+        files,
+        changed_files: reported_changed.len(),
+        dependents: reported_dependents.len(),
+    }
+}
+
+/// Select the workspace files to analyze for `scope` (for all non-`Text` scopes).
+pub(crate) fn select_targets(
+    db: &VlieDatabase,
+    vfs: &Vfs,
+    project_dir: &Path,
+    files_indexed: &[FileId],
+    config: DiagnosticsConfig,
+    scope: CheckScope<'_>,
+) -> (Vec<FileId>, Option<CheckScopeReport>) {
+    match scope {
+        CheckScope::WorkingSet | CheckScope::Text(_) => (
+            working_set_targets(db, project_dir, files_indexed, config),
+            None,
+        ),
+        CheckScope::Paths(paths) => (
+            path_targets(db, vfs, project_dir, files_indexed, config, paths),
+            None,
+        ),
+        // A named file is analyzed whatever the working set, as an open file
+        // is in the server (REQ-9907).
+        CheckScope::File(wanted) => {
+            let files = vfs
+                .lookup(wanted)
+                .map(|file| {
+                    vfs.ids_of(file)
+                        .into_iter()
+                        .filter(|id| files_indexed.contains(id))
+                        .collect()
+                })
+                .unwrap_or_default();
+            (files, None)
+        }
+        CheckScope::Changed { mode, synced } => {
+            if synced {
+                return (
+                    working_set_targets(db, project_dir, files_indexed, config),
+                    Some(CheckScopeReport::WholeWorkspaceFallback(
+                        "project model was synced".to_owned(),
+                    )),
+                );
+            }
+            match select_changed_and_dependents(db, vfs, project_dir, files_indexed, config, mode) {
+                ChangedSelection::Scoped {
+                    files,
+                    changed_files,
+                    dependents,
+                } => (
+                    files,
+                    Some(CheckScopeReport::Changed {
+                        changed_files,
+                        dependents,
+                    }),
+                ),
+                ChangedSelection::WholeWorkspace(reason) => (
+                    working_set_targets(db, project_dir, files_indexed, config),
+                    Some(CheckScopeReport::WholeWorkspaceFallback(reason)),
+                ),
+            }
+        }
+        CheckScope::ChangedSince(reference) => {
+            let git = match GitScope::new(project_dir) {
+                Ok(git) => git,
+                Err(reason) => {
+                    return (
+                        working_set_targets(db, project_dir, files_indexed, config),
+                        Some(CheckScopeReport::WholeWorkspaceFallback(reason.to_string())),
+                    );
+                }
+            };
+            let changed_paths = match git.changed_since(reference) {
+                Ok(paths) => paths,
+                Err(reason) => {
+                    return (
+                        working_set_targets(db, project_dir, files_indexed, config),
+                        Some(CheckScopeReport::WholeWorkspaceFallback(reason.to_string())),
+                    );
+                }
+            };
+            let changed_set: FxHashSet<PathBuf> = changed_paths
+                .into_iter()
+                .map(|rel| Vfs::canonical_path(&git.root().join(rel)))
+                .collect();
+            let files = files_indexed
+                .iter()
+                .copied()
+                .filter(|&id| changed_set.contains(vfs.file_path(id)))
+                .collect();
+            (files, None)
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -69,5 +461,33 @@ mod tests {
     fn source_that_is_not_utf8_is_refused() {
         let error = read_source(&b"class \xFF"[..]).expect_err("not UTF-8");
         assert_eq!(error.kind(), std::io::ErrorKind::InvalidData);
+    }
+
+    #[test]
+    fn scope_report_formats_singular_and_plural() {
+        assert_eq!(
+            CheckScopeReport::Changed {
+                changed_files: 12,
+                dependents: 40,
+            }
+            .to_string(),
+            "vlie: checked 12 changed files and 40 dependents; pass --all for the whole workspace"
+        );
+        assert_eq!(
+            CheckScopeReport::Changed {
+                changed_files: 1,
+                dependents: 1,
+            }
+            .to_string(),
+            "vlie: checked 1 changed file and 1 dependent; pass --all for the whole workspace"
+        );
+        assert_eq!(
+            CheckScopeReport::Changed {
+                changed_files: 1,
+                dependents: 0,
+            }
+            .to_string(),
+            "vlie: checked 1 changed file and 0 dependents; pass --all for the whole workspace"
+        );
     }
 }

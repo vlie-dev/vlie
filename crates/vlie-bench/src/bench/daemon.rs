@@ -103,6 +103,7 @@ pub(crate) fn run(args: &DaemonArgs) -> Result<()> {
             "--no-sync".into(),
             "--file".into(),
             file.clone().into_os_string(),
+            "--project".into(),
             project.dir.clone().into_os_string(),
         ];
         let query = |operation: &str| {

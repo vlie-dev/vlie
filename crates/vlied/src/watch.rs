@@ -80,7 +80,7 @@ pub enum WatchError {
 /// [`WatchError::NoChangeSource`] if neither change source starts.
 pub fn run_check_watch(
     project_dir: &Path,
-    options: WatchOptions<'_>,
+    options: &WatchOptions<'_>,
     stdout: &mut dyn std::io::Write,
     stderr: &mut dyn std::io::Write,
 ) -> Result<(), WatchError> {
@@ -90,7 +90,7 @@ pub fn run_check_watch(
     let interrupt = interrupt::Guard::install().map_err(WatchError::Interrupt)?;
     let interrupted = || interrupt.is_interrupted();
     let mut output_error = None;
-    let loaded = load_for_watch(project_dir, &options, &mut |warning| {
+    let loaded = load_for_watch(project_dir, options, &mut |warning| {
         if output_error.is_none()
             && let Err(error) = writeln!(stderr, "warning: {warning}")
         {
@@ -107,9 +107,10 @@ pub fn run_check_watch(
     let source_roots = loaded.source_roots.clone();
     let files_indexed = loaded.files_indexed.clone();
     let skipped_extensions = loaded.skipped_extensions.clone();
-    let (mut session, senders) = WatchSession::new(loaded, project_dir, options.only);
+    let (mut session, senders) = WatchSession::new(loaded, project_dir, options.scope.clone());
 
-    let initial_files = session.scope(&files_indexed);
+    let (initial_files, initial_scope_report) =
+        session.initial_targets(&files_indexed, options.synced);
     let Some(mut initial) = session.check(&initial_files, &interrupted)? else {
         return Ok(());
     };
@@ -136,7 +137,7 @@ pub fn run_check_watch(
     let omitted = crate::output::limit::cut(&mut initial, options.limit);
     emit_watch_output(
         &crate::output::render_watch_check(
-            &options,
+            options,
             &initial,
             &skipped_extensions,
             &crate::worker_text_sources(options.daemon_process, project_dir)
@@ -147,6 +148,11 @@ pub fn run_check_watch(
     )?;
     if let Some(omitted) = omitted {
         writeln!(stderr, "{omitted}")?;
+    }
+    if !options.quiet
+        && let Some(report) = &initial_scope_report
+    {
+        writeln!(stderr, "{report}")?;
     }
     if !options.quiet {
         writeln!(
@@ -166,10 +172,10 @@ pub fn run_check_watch(
             continue;
         }
         let batch = session.apply(changes);
-        if batch.affected.is_empty() && batch.removed.is_empty() {
+        if batch.affected.is_empty() && batch.removed.is_empty() && !batch.reverted {
             continue;
         }
-        // A batch that only removes files still renders, so a consumer
+        // A batch that only removes or reverts files still renders, so a consumer
         // reading each batch's report, as SARIF ones do, sees the removed
         // files' diagnostics gone.
         let Some(mut diagnostics) = session.check(&batch.affected, &interrupted)? else {
@@ -178,7 +184,7 @@ pub fn run_check_watch(
         let omitted = crate::output::limit::cut(&mut diagnostics, options.limit);
         emit_watch_output(
             &crate::output::render_watch_check(
-                &options,
+                options,
                 &diagnostics,
                 &[],
                 &crate::worker_text_sources(options.daemon_process, project_dir)
@@ -189,6 +195,11 @@ pub fn run_check_watch(
         )?;
         if let Some(omitted) = omitted {
             writeln!(stderr, "{omitted}")?;
+        }
+        if !options.quiet
+            && let Some(report) = &batch.scope_report
+        {
+            writeln!(stderr, "{report}")?;
         }
         if options.quiet {
             continue;
@@ -337,7 +348,8 @@ mod tests {
                 output_path: None,
                 quiet: true,
                 jobs,
-                only: None,
+                scope: crate::WatchScope::All,
+                synced: false,
                 min_severity: None,
                 limit: None,
             };

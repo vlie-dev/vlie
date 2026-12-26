@@ -915,7 +915,8 @@ fn watch_sarif_framing_preserves_provenance() {
         output_path: None,
         quiet: true,
         jobs: None,
-        only: None,
+        scope: crate::WatchScope::All,
+        synced: false,
         min_severity: None,
         limit: None,
     };
@@ -964,7 +965,8 @@ fn watch_gitlab_framing_preserves_provenance() {
         output_path: None,
         quiet: true,
         jobs: None,
-        only: None,
+        scope: crate::WatchScope::All,
+        synced: false,
         min_severity: None,
         limit: None,
     };

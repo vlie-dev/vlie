@@ -325,8 +325,9 @@ an attachment with different grants. Confined calls accept analysis
 (`check`, `run`, `eval`, `lsp`), formatter and query requests. They read
 the project model produced in the client's container, skip automatic
 build sync, and treat the workspace as untrusted for build and extension
-execution. Explicit `sync`, `trust`, `mcp`, internal session probes, and
-`fmt --changed-since` (which invokes Git) are refused. Formatter project
+execution. Explicit `sync`, `trust`, `mcp`, internal session probes,
+`check --base`, `check --changed-since`, `check --staged`, and
+`fmt --changed-since` (which invoke Git) are refused. Formatter project
 and configuration discovery stop at the attached workspace root.
 Unconfined addressed calls retain the existing host environment and
 launch rules.

@@ -242,7 +242,7 @@ fn a_check_warns_of_a_model_that_doesnt_load() {
     std::fs::write(root.join(".vlie/project.json"), r#"{"version": 2, "mod"#).unwrap();
 
     let output = crate::vlie_command()
-        .args(["check", "--format", "json"])
+        .args(["check", "--all", "--format", "json", "--project"])
         .arg(root)
         .output()
         .expect("failed to run vlie binary");
@@ -501,7 +501,7 @@ fn a_checks_automatic_sync_keeps_capture_off() {
     assert!(synced.status.success());
     std::fs::write(root.join("settings.gradle"), "// changed\n").unwrap();
 
-    let checked = vlie(&["check", dir]);
+    let checked = vlie(&["check", "--all", "--project", dir]);
     let stderr = String::from_utf8_lossy(&checked.stderr);
     assert!(stderr.contains("synced 1 module(s)"), "{stderr}");
     assert_eq!(model_runs(root), 2, "{stderr}");
@@ -552,7 +552,7 @@ fn unresolved_dependencies_are_reported_even_when_quiet() {
 
     // A later check of that model says what it lacks.
     let output = crate::vlie_command()
-        .args(["check", "--no-sync", "--quiet"])
+        .args(["check", "--all", "--no-sync", "--quiet", "--project"])
         .arg(root)
         .output()
         .expect("failed to run vlie binary");

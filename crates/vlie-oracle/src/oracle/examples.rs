@@ -933,6 +933,7 @@ fn compare_example(example: &Example, tools: &Tools<'_>, work: &Path) -> Result<
     let output = check_command(tools.vlie)
         .args(["--jobs", "1", "--config"])
         .arg(project.join(".vlie.toml"))
+        .arg("--project")
         .arg(&project)
         .current_dir(&project)
         .env("JAVA_HOME", tools.jdk)

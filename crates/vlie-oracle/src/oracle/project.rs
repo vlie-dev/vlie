@@ -1222,6 +1222,7 @@ fn run_vlie(
         command.arg("--config").arg(&config);
     }
     let output = command
+        .arg("--project")
         .arg(project)
         .env("VLIE_NO_DAEMON", "1")
         .output()

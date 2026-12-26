@@ -210,7 +210,7 @@ fn check_failure_exit(error: &vlied::CheckError, stderr: &mut dyn std::io::Write
 
 fn run_watch_command(
     project_dir: &std::path::Path,
-    options: vlied::WatchOptions<'_>,
+    options: &vlied::WatchOptions<'_>,
     stdout: &mut dyn std::io::Write,
     stderr: &mut dyn std::io::Write,
 ) -> i32 {
@@ -504,7 +504,11 @@ fn run_command(
         Some(Commands::Trust { revoke, grant }) => project_cli::trust(revoke, grant),
         Some(Commands::Doctor { project }) => doctor::run(&project, config.as_deref(), format),
         Some(Commands::Check {
-            project_dir,
+            project,
+            paths,
+            all,
+            changed_since,
+            staged,
             watch,
             output,
             no_sync,
@@ -551,7 +555,7 @@ fn run_command(
             let cwd = std::env::current_dir().unwrap_or_else(|_| PathBuf::from("."));
             let (session, directory) = workspace.unwrap_or((&mut oneshot, &cwd));
             let text = match stdin
-                .then(|| read_stdin_input(language, directory, &project_dir))
+                .then(|| read_stdin_input(language, directory, &project))
                 .transpose()
             {
                 Ok(text) => text,
@@ -559,14 +563,16 @@ fn run_command(
             };
             let (project_dir, project_display) = if let Some((root, _)) = &text {
                 (root.clone(), root.clone())
-            } else if project_dir.as_os_str() == "." {
+            } else if project.as_os_str() == "." {
                 (directory.to_path_buf(), directory.to_path_buf())
             } else {
-                (directory.join(&project_dir), project_dir)
+                (directory.join(&project), project)
             };
             let text = text.map(|(_, input)| input);
             let config = config.map(|path| directory.join(path));
             let file = file.map(|path| directory.join(path));
+            let raw_paths = paths;
+            let paths: Vec<PathBuf> = raw_paths.iter().map(|path| directory.join(path)).collect();
             let output = output.map(|path| directory.join(path));
             let color = color && (output.is_none() || color_choice == ColorChoice::Always);
             // A missing or mistyped root would index nothing and pass as clean.
@@ -575,6 +581,25 @@ fn run_command(
                     "project directory {} is not a directory",
                     project_display.display()
                 ));
+            }
+            if !paths.is_empty() {
+                let canonical_project = vlie_vfs::Vfs::canonical_path(&project_dir);
+                for (raw, resolved) in raw_paths.iter().zip(&paths) {
+                    if !resolved.exists() {
+                        return project_cli::report_failure(format_args!(
+                            "path {} does not exist",
+                            raw.display()
+                        ));
+                    }
+                    let canonical = vlie_vfs::Vfs::canonical_path(resolved);
+                    if !canonical.starts_with(&canonical_project) {
+                        return project_cli::report_failure(format_args!(
+                            "path {} is outside project directory {}",
+                            raw.display(),
+                            project_display.display()
+                        ));
+                    }
+                }
             }
             let overlays =
                 match vlied::read_overlays(&project_dir, directory, &overlay, std::io::stdin()) {
@@ -593,10 +618,24 @@ fn run_command(
                 Ok(outcome) => outcome,
                 Err(e) => return project_cli::report_sync_failure(&e),
             };
+            let synced = matches!(
+                sync_outcome,
+                vlie_project::ModelSyncOutcome::Synced { .. }
+                    | vlie_project::ModelSyncOutcome::FirstSynced { .. }
+            );
 
             let limit = vlied::output::limit::result_limit(limit, format);
             let phases = std::env::var_os("VLIE_PHASES").is_some();
             if watch {
+                let watch_scope = if let Some(file) = file {
+                    vlied::WatchScope::File(file)
+                } else if all {
+                    vlied::WatchScope::All
+                } else if !paths.is_empty() {
+                    vlied::WatchScope::Paths(paths)
+                } else {
+                    vlied::WatchScope::Changed
+                };
                 let watch_options = vlied::WatchOptions {
                     daemon_process: handoff.daemon_process,
                     config_path: config.as_deref(),
@@ -605,14 +644,15 @@ fn run_command(
                     output_path: output.as_deref(),
                     quiet,
                     jobs,
-                    only: file.as_deref(),
+                    scope: watch_scope,
+                    synced,
                     min_severity: min_severity.map(severity),
                     limit,
                     stale_build_files: sync_outcome.stale_build_files(),
                 };
                 let mut stdout = std::io::stdout();
                 let mut stderr = std::io::stderr();
-                return run_watch_command(&project_dir, watch_options, &mut stdout, &mut stderr);
+                return run_watch_command(&project_dir, &watch_options, &mut stdout, &mut stderr);
             }
 
             // Phase spans cost time while on, so they run only when the phase
@@ -631,15 +671,34 @@ fn run_command(
             } else {
                 vlie_lsp::session::TextSource::Overlay
             });
+            let scope = if let Some(text) = &text {
+                vlied::CheckScope::Text(text)
+            } else if let Some(file) = file.as_deref() {
+                vlied::CheckScope::File(file)
+            } else if all {
+                vlied::CheckScope::WorkingSet
+            } else if !paths.is_empty() {
+                vlied::CheckScope::Paths(&paths)
+            } else if let Some(reference) = changed_since.as_deref() {
+                vlied::CheckScope::ChangedSince(reference)
+            } else if staged {
+                vlied::CheckScope::Changed {
+                    mode: vlied::ChangedMode::Staged,
+                    synced,
+                }
+            } else if base.is_some() {
+                vlied::CheckScope::WorkingSet
+            } else {
+                vlied::CheckScope::Changed {
+                    mode: vlied::ChangedMode::WorkingTree,
+                    synced,
+                }
+            };
             let check_request = vlied::CheckRequest {
                 project_dir: &project_dir,
                 config_path: config.as_deref(),
                 jobs_flag: jobs,
-                scope: match (&text, file.as_deref()) {
-                    (Some(text), _) => vlied::CheckScope::Text(text),
-                    (None, Some(file)) => vlied::CheckScope::File(file),
-                    (None, None) => vlied::CheckScope::WorkingSet,
-                },
+                scope,
                 min_severity: min_severity.map(severity),
                 reporting: vlied::CheckReporting { measure, format },
             };
@@ -789,6 +848,10 @@ fn run_command(
             }
 
             allocator::report_stats();
+
+            if !quiet && let Some(scope_report) = &outcome.scope_report {
+                report(format_args!("{scope_report}"));
+            }
 
             if !quiet {
                 if outcome.diagnostics.is_empty() {
@@ -1141,14 +1204,15 @@ mod tests {
             output_path: None,
             quiet: false,
             jobs: None,
-            only: None,
+            scope: vlied::WatchScope::All,
+            synced: false,
             min_severity: None,
             limit: None,
         };
 
         let mut stderr = Vec::new();
         assert_eq!(
-            run_watch_command(tmp.path(), options, &mut FullDevice, &mut stderr),
+            run_watch_command(tmp.path(), &options, &mut FullDevice, &mut stderr),
             2
         );
         assert!(
@@ -1158,7 +1222,7 @@ mod tests {
 
         let mut stdout = Vec::new();
         assert_eq!(
-            run_watch_command(tmp.path(), options, &mut stdout, &mut FullDevice),
+            run_watch_command(tmp.path(), &options, &mut stdout, &mut FullDevice),
             2
         );
     }

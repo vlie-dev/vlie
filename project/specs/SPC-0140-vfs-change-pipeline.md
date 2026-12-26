@@ -547,22 +547,35 @@ excluded files do not leak into Salsa as false diagnostics:
   `crates/vlied/src/watch/interrupt.rs`)**: Catches Ctrl+C first, then
   loads the workspace, LMDB item-tree cache, classpath, `.vlie.toml`
   configuration, and worker pool through `load`, and runs an initial
-  full check over the working set, or over the one file `--file` names,
-  which `--file` checks whatever the working set and whether or not it
-  exists yet (`REQ-8265`, `REQ-8266`). It then starts `NativeWatcher`
-  over the discovered source roots and `BackgroundScanner` over the
-  project's discovery, both feeding `ChangePipeline` (`REQ-1095`,
-  `REQ-8259`). The watcher passes on the events of the paths the
-  workspace's own `DiskReader` admits (`DiskReader::concerns`: a source
-  file `admits_path` admits, or a directory a walk for sources enters),
-  the policy validation applies, so an edit under a root the synced
-  model names as source, such as `target/gen`, reaches the pipeline
-  through the watcher alone, with the scanner or without it. The watcher
-  counts as started only when it registers at least one root, and a root
-  it can't watch is named on stderr; when one of the two sources fails
-  to start, the watch runs on the other alone and says so on stderr, and
-  when neither starts, it fails with `WatchError::NoChangeSource`. Each
-  batch is applied with `apply_validated_changes`, and
+  check over the selected scope: by default, working-tree changes
+  relative to `HEAD` and their workspace dependents intersected with the
+  working set (falling back to the whole working set with a reason on
+  stderr when Git, the dependent search, or a pre-watch sync requires
+  it); with `--all`, the whole working set; with `[PATHS...]`, every
+  workspace file under those paths; or with `--file`, the named file
+  whatever the working set and whether or not it exists yet (`REQ-8265`,
+  `REQ-8266`). It then starts `NativeWatcher` over the discovered source
+  roots and `BackgroundScanner` over the project's discovery, both
+  feeding `ChangePipeline` (`REQ-1095`, `REQ-8259`). The watcher passes
+  on the events of the paths the workspace's own `DiskReader` admits
+  (`DiskReader::concerns`: a source file `admits_path` admits, or a
+  directory a walk for sources enters), the policy validation applies,
+  so an edit under a root the synced model names as source, such as
+  `target/gen`, reaches the pipeline through the watcher alone, with the
+  scanner or without it. The watcher counts as started only when it
+  registers at least one root, and a root it can't watch is named on
+  stderr; when one of the two sources fails to start, the watch runs on
+  the other alone and says so on stderr, and when neither starts, it
+  fails with `WatchError::NoChangeSource`. Each batch is applied with
+  `apply_watch_changes`. With no scope option, each batch recomputes the
+  working-tree change set and its dependents via
+  `vlie_workspace::GitScope` and `vlie_service::dependent_files`,
+  dropping findings and completed class-file records for files that
+  leave the scope and emitting a fresh report when all changes are
+  reverted to `HEAD`; on a transition from a scoped batch into a
+  whole-workspace fallback, it checks the whole working set rather than
+  only modified files. With `--all`, `[PATHS...]`, `--file`, or a
+  continuing whole-workspace fallback,
   `vlie_service::file_declaration_hash`, which covers every significant
   token outside bodies and each Javadoc `@deprecated` tag outside
   bodies, since the tag deprecates the declaration it documents for
@@ -570,13 +583,13 @@ excluded files do not leak into Salsa as false diagnostics:
   workspace held: a batch that only modifies files, leaves the
   membership, its order and every file's metadata as they were
   (`ChangeSummary::changed_membership`) and keeps every declaration hash
-  checks the modified files' working-set views, and any other batch
-  checks the whole working set, relying on Salsa memoization for
-  unaffected files. With `--file`, a batch checks only the named file's
-  views, and only when the batch would have checked them, so a change to
-  any other file leaves the report alone unless a declaration or the
-  membership changed, which checks the named file again. The watch keeps
-  each working-set file's reported diagnostics and the class files it
+  checks the modified files' scoped views, and any other batch checks
+  the whole selected scope, relying on Salsa memoization for unaffected
+  files. With `--file`, a batch checks only the named file's views, and
+  only when the batch would have checked them, so a change to any other
+  file leaves the report alone unless a declaration or the membership
+  changed, which checks the named file again. The watch keeps each
+  working-set file's reported diagnostics and the class files it
   completes from its last analysis, replacing a file's entries when it
   is analyzed again and dropping them when it leaves, and computes every
   compilation's diagnostics, `-Werror`'s `J33002` included, over all of

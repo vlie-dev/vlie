@@ -44,7 +44,7 @@ pub(crate) use self::log::{RELAY_ARG, RotatingLog, relay};
 pub(crate) fn request_of(cli: &Cli) -> (&'static str, PathBuf) {
     let here = || PathBuf::from(".");
     match &cli.command {
-        Some(Commands::Check { project_dir, .. }) => ("check", project_dir.clone()),
+        Some(Commands::Check { project, .. }) => ("check", project.clone()),
         Some(Commands::Bench {
             scenario: BenchScenario::Query { project_dir, .. },
         }) => ("bench query", project_dir.clone()),
@@ -532,7 +532,7 @@ mod tests {
         use clap::Parser as _;
 
         for (args, request, workspace) in [
-            (&["check", "a"][..], "check", "a"),
+            (&["check", "--project", "a"][..], "check", "a"),
             (&["sync", "--project-dir", "a"], "sync", "a"),
             (&["run", "--root", "a", "x"], "run", "a"),
             (&["eval", "--root", "a", "1"], "eval", "a"),

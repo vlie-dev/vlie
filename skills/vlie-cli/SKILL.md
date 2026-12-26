@@ -82,9 +82,9 @@ Use check to find compiler errors in a Java or Kotlin project.
 vlie check --format compact
 ```
 
-- The argument is the project directory, not a source file. `--file`
-  limits the analysis to one file. A `--file` path that matches no
-  source file can succeed (exit `0`), so verify the path.
+- Bare `check` checks working-tree changes and their dependents; pass
+  `--all` or `.` for the whole workspace, `[PATHS...]` for files or
+  dirs, `--project <DIR>` for another root, or `--file` for one file.
 - Choose the output with `--format`: `compact` to read one line per
   diagnostic, `json` or `agent` to process them with a program, `sarif`
   for tools that take SARIF, `github` for GitHub Actions workflow

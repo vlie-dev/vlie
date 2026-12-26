@@ -64,7 +64,14 @@ fn check_reports_incomplete_classpath_once() {
     std::fs::write(tmp.path().join("A.java"), "class A { Dependency a; }").unwrap();
     std::fs::write(tmp.path().join("B.java"), "class B { Dependency b; }").unwrap();
     let output = crate::vlie_command()
-        .args(["check", "--no-sync", "--format", "json"])
+        .args([
+            "check",
+            "--all",
+            "--no-sync",
+            "--format",
+            "json",
+            "--project",
+        ])
         .arg(tmp.path())
         .output()
         .unwrap();
@@ -90,7 +97,7 @@ fn check_exits_0_and_prints_nothing_on_stdout_for_a_clean_project() {
     std::fs::write(tmp.path().join("Good.java"), "class Good {}").unwrap();
 
     let output = crate::vlie_command()
-        .args(["check", tmp.path().to_str().unwrap()])
+        .args(["check", "--all", "--project", tmp.path().to_str().unwrap()])
         .output()
         .expect("failed to run vlie binary");
 
@@ -109,7 +116,7 @@ fn check_exits_1_and_reports_text_diagnostics_by_default() {
     std::fs::write(tmp.path().join("Bad.java"), "class Bad {").unwrap();
 
     let output = crate::vlie_command()
-        .args(["check", tmp.path().to_str().unwrap()])
+        .args(["check", "--all", "--project", tmp.path().to_str().unwrap()])
         .output()
         .expect("failed to run vlie binary");
 
@@ -140,7 +147,7 @@ fn check_exits_0_when_only_warnings_are_reported() {
     let tmp = warning_only_project();
 
     let output = crate::vlie_command()
-        .args(["check", tmp.path().to_str().unwrap()])
+        .args(["check", "--all", "--project", tmp.path().to_str().unwrap()])
         .output()
         .expect("failed to run vlie binary");
 
@@ -158,8 +165,10 @@ fn check_fail_on_warning_exits_1_for_a_warning() {
     let output = crate::vlie_command()
         .args([
             "check",
+            "--all",
             "--fail-on",
             "warning",
+            "--project",
             tmp.path().to_str().unwrap(),
         ])
         .output()
@@ -176,7 +185,14 @@ fn check_fail_on_error_exits_1_for_an_error() {
     std::fs::write(tmp.path().join("Bad.java"), "class Bad {").unwrap();
 
     let output = crate::vlie_command()
-        .args(["check", "--fail-on", "error", tmp.path().to_str().unwrap()])
+        .args([
+            "check",
+            "--all",
+            "--fail-on",
+            "error",
+            "--project",
+            tmp.path().to_str().unwrap(),
+        ])
         .output()
         .expect("failed to run vlie binary");
 
@@ -195,7 +211,7 @@ fn check_exit_status_follows_generated_source_reporting() {
         std::fs::write(path, source).unwrap();
         std::fs::write(tmp.path().join(".vlie.toml"), toml).unwrap();
         crate::vlie_command()
-            .args(["check", tmp.path().to_str().unwrap()])
+            .args(["check", "--all", "--project", tmp.path().to_str().unwrap()])
             .output()
             .expect("failed to run vlie binary")
             .status
@@ -250,7 +266,14 @@ fn check_reports_only_the_working_set_and_resolves_past_it() {
     std::fs::write(root.join(".vlie/project.json"), model.to_string()).unwrap();
 
     let output = crate::vlie_command()
-        .args(["check", "--format", "json", root.to_str().unwrap()])
+        .args([
+            "check",
+            "--all",
+            "--format",
+            "json",
+            "--project",
+            root.to_str().unwrap(),
+        ])
         .env("VLIE_STORE", "0")
         .output()
         .expect("failed to run vlie binary");
@@ -306,7 +329,14 @@ fn check_warns_of_a_missing_archive_on_stderr_apart_from_json() {
     std::fs::write(root.join(".vlie/project.json"), model.to_string()).unwrap();
 
     let output = crate::vlie_command()
-        .args(["check", "--format", "json", root.to_str().unwrap()])
+        .args([
+            "check",
+            "--all",
+            "--format",
+            "json",
+            "--project",
+            root.to_str().unwrap(),
+        ])
         .env("VLIE_STORE", "0")
         .output()
         .expect("failed to run vlie binary");
@@ -342,7 +372,14 @@ fn check_reports_the_forcing_pass_under_vlie_phases() {
     .unwrap();
 
     let output = crate::vlie_command()
-        .args(["check", "--jobs", "1", tmp.path().to_str().unwrap()])
+        .args([
+            "check",
+            "--all",
+            "--jobs",
+            "1",
+            "--project",
+            tmp.path().to_str().unwrap(),
+        ])
         .env("VLIE_PHASES", "1")
         .env("VLIE_LOG", "off")
         .env("VLIE_STORE", "0")
@@ -415,9 +452,13 @@ fn check_reports_whether_it_joined_the_classpath_prefetch() {
         ("--file of that source", &large, Some(&big), false),
     ] {
         let mut command = crate::vlie_command();
-        command.args(["check", "--jobs", "1"]).arg(root);
+        command
+            .args(["check", "--jobs", "1", "--project"])
+            .arg(root);
         if let Some(file) = file {
             command.arg("--file").arg(file);
+        } else {
+            command.arg("--all");
         }
         let output = command
             .env("JAVA_HOME", &jdk)
@@ -458,7 +499,14 @@ fn check_format_json_emits_one_valid_ndjson_object_per_diagnostic() {
     std::fs::write(tmp.path().join("Bad.java"), "class Bad {").unwrap();
 
     let output = crate::vlie_command()
-        .args(["check", "--format", "json", tmp.path().to_str().unwrap()])
+        .args([
+            "check",
+            "--all",
+            "--format",
+            "json",
+            "--project",
+            tmp.path().to_str().unwrap(),
+        ])
         .output()
         .expect("failed to run vlie binary");
 
@@ -477,7 +525,14 @@ fn json_diagnostic(file: &str, source: &str, code: &str) -> serde_json::Value {
     let tmp = tempfile::TempDir::new().unwrap();
     std::fs::write(tmp.path().join(file), source).unwrap();
     let output = crate::vlie_command()
-        .args(["check", "--format", "json", tmp.path().to_str().unwrap()])
+        .args([
+            "check",
+            "--all",
+            "--format",
+            "json",
+            "--project",
+            tmp.path().to_str().unwrap(),
+        ])
         .output()
         .expect("failed to run vlie binary");
     let stdout = String::from_utf8_lossy(&output.stdout);
@@ -503,7 +558,14 @@ fn check_fixes_carry_stable_identifiers_in_json_and_agent() {
 
     let [json, agent] = ["json", "agent"].map(|format| {
         let output = crate::vlie_command()
-            .args(["check", "--format", format, root.to_str().unwrap()])
+            .args([
+                "check",
+                "--all",
+                "--format",
+                format,
+                "--project",
+                root.to_str().unwrap(),
+            ])
             .env("VLIE_STORE", "0")
             .output()
             .expect("failed to run vlie binary");
@@ -574,7 +636,14 @@ pub(crate) fn import_fix_project(vlie_toml: &str) -> tempfile::TempDir {
 /// `vlie check --format json` over `root`.
 fn fix_edit(root: &std::path::Path, title: &str) -> serde_json::Value {
     let output = crate::vlie_command()
-        .args(["check", "--format", "json", root.to_str().unwrap()])
+        .args([
+            "check",
+            "--all",
+            "--format",
+            "json",
+            "--project",
+            root.to_str().unwrap(),
+        ])
         .env("VLIE_STORE", "0")
         .output()
         .expect("failed to run vlie binary");
@@ -726,6 +795,7 @@ fn check_fix_work(root: &Path, format: &str) -> (String, usize) {
     let output = crate::vlie_command()
         .args([
             "check",
+            "--all",
             "--no-sync",
             "--jobs",
             "1",
@@ -733,6 +803,7 @@ fn check_fix_work(root: &Path, format: &str) -> (String, usize) {
             "error",
             "--format",
             format,
+            "--project",
         ])
         .arg(root)
         .env("JAVA_HOME", &jdk)
@@ -876,7 +947,14 @@ fn check_json_import_fix_follows_the_static_import_placement() {
 fn check_stops_on_an_invalid_format_setting() {
     let tmp = import_fix_project("[format]\nindent_width = 99\n");
     let output = crate::vlie_command()
-        .args(["check", "--format", "json", tmp.path().to_str().unwrap()])
+        .args([
+            "check",
+            "--all",
+            "--format",
+            "json",
+            "--project",
+            tmp.path().to_str().unwrap(),
+        ])
         .output()
         .expect("failed to run vlie binary");
     assert_eq!(output.status.code(), Some(2));
@@ -921,7 +999,14 @@ fn check_format_sarif_emits_a_valid_sarif_log() {
     std::fs::write(tmp.path().join("Bad.java"), "class Bad {").unwrap();
 
     let output = crate::vlie_command()
-        .args(["check", "--format", "sarif", tmp.path().to_str().unwrap()])
+        .args([
+            "check",
+            "--all",
+            "--format",
+            "sarif",
+            "--project",
+            tmp.path().to_str().unwrap(),
+        ])
         .output()
         .expect("failed to run vlie binary");
 
@@ -949,7 +1034,14 @@ fn check_format_agent_emits_one_valid_object_per_diagnostic() {
     std::fs::write(tmp.path().join("Bad.java"), "class Bad {").unwrap();
 
     let output = crate::vlie_command()
-        .args(["check", "--format", "agent", tmp.path().to_str().unwrap()])
+        .args([
+            "check",
+            "--all",
+            "--format",
+            "agent",
+            "--project",
+            tmp.path().to_str().unwrap(),
+        ])
         .output()
         .expect("failed to run vlie binary");
 
@@ -972,7 +1064,14 @@ fn check_format_github_emits_workflow_commands() {
     std::fs::write(tmp.path().join("Bad.java"), "class Bad {").unwrap();
 
     let output = crate::vlie_command()
-        .args(["check", "-f", "github", tmp.path().to_str().unwrap()])
+        .args([
+            "check",
+            "--all",
+            "-f",
+            "github",
+            "--project",
+            tmp.path().to_str().unwrap(),
+        ])
         .output()
         .expect("failed to run vlie binary");
 
@@ -995,7 +1094,14 @@ fn check_format_gitlab_emits_code_quality_json_array() {
     std::fs::write(tmp.path().join("Bad.java"), "class Bad {").unwrap();
 
     let output = crate::vlie_command()
-        .args(["check", "-f", "gitlab", tmp.path().to_str().unwrap()])
+        .args([
+            "check",
+            "--all",
+            "-f",
+            "gitlab",
+            "--project",
+            tmp.path().to_str().unwrap(),
+        ])
         .output()
         .expect("failed to run vlie binary");
 
@@ -1017,7 +1123,14 @@ fn check_rejects_an_unknown_format_value() {
     std::fs::write(tmp.path().join("Good.java"), "class Good {}").unwrap();
 
     let output = crate::vlie_command()
-        .args(["check", "--format", "bogus", tmp.path().to_str().unwrap()])
+        .args([
+            "check",
+            "--all",
+            "--format",
+            "bogus",
+            "--project",
+            tmp.path().to_str().unwrap(),
+        ])
         .output()
         .expect("failed to run vlie binary");
 
@@ -1034,8 +1147,10 @@ fn check_config_flag_loads_an_explicit_vlie_toml_path() {
     let output = crate::vlie_command()
         .args([
             "check",
+            "--all",
             "--config",
             config_path.to_str().unwrap(),
+            "--project",
             tmp.path().to_str().unwrap(),
         ])
         .output()
@@ -1051,7 +1166,7 @@ fn check_halts_with_exit_2_on_malformed_vlie_toml() {
     std::fs::write(tmp.path().join(".vlie.toml"), "this is not valid toml [[[").unwrap();
 
     let output = crate::vlie_command()
-        .args(["check", tmp.path().to_str().unwrap()])
+        .args(["check", "--all", "--project", tmp.path().to_str().unwrap()])
         .output()
         .expect("failed to run vlie binary");
 
@@ -1067,7 +1182,7 @@ fn check_halts_with_exit_2_on_a_newer_schema_version() {
     std::fs::write(tmp.path().join(".vlie.toml"), "schema_version = 2\n").unwrap();
 
     let output = crate::vlie_command()
-        .args(["check", tmp.path().to_str().unwrap()])
+        .args(["check", "--all", "--project", tmp.path().to_str().unwrap()])
         .output()
         .expect("failed to run vlie binary");
 
@@ -1084,8 +1199,10 @@ fn check_config_flag_reports_exit_2_for_a_missing_file() {
     let output = crate::vlie_command()
         .args([
             "check",
+            "--all",
             "--config",
             tmp.path().join("nope.toml").to_str().unwrap(),
+            "--project",
             tmp.path().to_str().unwrap(),
         ])
         .output()
@@ -1539,7 +1656,14 @@ fn check_format_compact_emits_one_indexed_plain_lines() {
     std::fs::write(tmp.path().join("Bad.java"), "class Bad {").unwrap();
 
     let output = crate::vlie_command()
-        .args(["check", "--format", "compact", tmp.path().to_str().unwrap()])
+        .args([
+            "check",
+            "--all",
+            "--format",
+            "compact",
+            "--project",
+            tmp.path().to_str().unwrap(),
+        ])
         .output()
         .expect("failed to run vlie binary");
 
@@ -1580,6 +1704,8 @@ fn global_flags_work_before_and_after_subcommand() {
             config_path.to_str().unwrap(),
             "-q",
             "check",
+            "--all",
+            "--project",
             tmp.path().to_str().unwrap(),
         ])
         .output()
@@ -1587,11 +1713,13 @@ fn global_flags_work_before_and_after_subcommand() {
     let after = crate::vlie_command()
         .args([
             "check",
+            "--all",
             "--format",
             "json",
             "--config",
             config_path.to_str().unwrap(),
             "--quiet",
+            "--project",
             tmp.path().to_str().unwrap(),
         ])
         .output()
@@ -1626,6 +1754,8 @@ fn global_flags_work_before_and_after_subcommand() {
             "--config",
             tmp.path().join("nope.toml").to_str().unwrap(),
             "check",
+            "--all",
+            "--project",
             tmp.path().to_str().unwrap(),
         ])
         .output()
@@ -1683,10 +1813,12 @@ fn check_output_flag_writes_file_and_exits_2_on_unwritable_path() {
     let output = crate::vlie_command()
         .args([
             "check",
+            "--all",
             "--format",
             "compact",
             "--output",
             report_path.to_str().unwrap(),
+            "--project",
             tmp.path().to_str().unwrap(),
         ])
         .output()
@@ -1712,8 +1844,10 @@ fn check_output_flag_writes_file_and_exits_2_on_unwritable_path() {
     let failed = crate::vlie_command()
         .args([
             "check",
+            "--all",
             "--output",
             bad_path.to_str().unwrap(),
+            "--project",
             tmp.path().to_str().unwrap(),
         ])
         .output()
@@ -1738,11 +1872,13 @@ fn check_watch_exits_2_when_output_path_is_unwritable() {
     let output = crate::vlie_command()
         .args([
             "check",
+            "--all",
             "--watch",
             "--format",
             "compact",
             "--output",
             bad_path.to_str().unwrap(),
+            "--project",
             tmp.path().to_str().unwrap(),
         ])
         .output()
@@ -1804,6 +1940,7 @@ impl Watch {
         let mut child = crate::vlie_command()
             .args(["check", "--watch"])
             .args(args)
+            .arg("--project")
             .arg(root)
             .env("VLIE_STORE", "0")
             .stdout(Stdio::piped())
@@ -2099,7 +2236,7 @@ fn check_watch_honors_file() {
 fn check_watch_rejects_fail_on() {
     let tmp = tempfile::TempDir::new().unwrap();
     let output = crate::vlie_command()
-        .args(["check", "--watch", "--fail-on", "warning"])
+        .args(["check", "--watch", "--fail-on", "warning", "--project"])
         .arg(tmp.path())
         .output()
         .expect("failed to run vlie binary");
@@ -2197,7 +2334,7 @@ fn piped_commands_write_no_escape_sequences() {
     let xdg = xdg.path().to_str().unwrap();
     let envs = [("XDG_CONFIG_HOME", xdg), ("CLICOLOR_FORCE", "1")];
     for args in [
-        vec!["check", dir],
+        vec!["check", "--all", "--project", dir],
         vec!["fmt", "--check", dir],
         vec!["trust"],
         vec!["--help"],
@@ -2224,13 +2361,19 @@ fn color_flag_and_no_color_control_piped_check_output() {
     let dir = tmp.path().to_str().unwrap();
     let escapes =
         |args: &[&str], envs: &[(&str, &str)]| run_piped(args, envs).stdout.contains(&0x1b);
-    assert!(escapes(&["check", "--color", "always", dir], &[]));
     assert!(escapes(
-        &["check", dir, "--color=always"],
+        &["check", "--all", "--color", "always", "--project", dir],
+        &[]
+    ));
+    assert!(escapes(
+        &["check", "--all", "--project", dir, "--color=always"],
         &[("NO_COLOR", "1")]
     ));
-    assert!(!escapes(&["check", "--color", "never", dir], &[]));
-    assert!(!escapes(&["check", dir], &[]));
+    assert!(!escapes(
+        &["check", "--all", "--color", "never", "--project", dir],
+        &[]
+    ));
+    assert!(!escapes(&["check", "--all", "--project", dir], &[]));
 
     let help = |args: &[&str], envs: &[(&str, &str)]| {
         let out = run_piped(args, envs);
@@ -2257,7 +2400,14 @@ fn check_output_file_is_colored_only_on_request() {
     let dir = tmp.path().to_str().unwrap();
     let out = tmp.path().join("report.txt");
     let report = |extra: &[&str]| {
-        let mut args = vec!["check", dir, "--output", out.to_str().unwrap()];
+        let mut args = vec![
+            "check",
+            "--all",
+            "--project",
+            dir,
+            "--output",
+            out.to_str().unwrap(),
+        ];
         args.extend_from_slice(extra);
         run_piped(&args, &[]);
         std::fs::read(&out).expect("report written")
@@ -2303,7 +2453,7 @@ fn commands_do_not_wait_on_stdin_off_a_terminal() {
     std::fs::write(clean.path().join("Good.java"), "class Good {}\n").unwrap();
     let dir = clean.path().to_str().unwrap();
     for (args, code) in [
-        (vec!["check", dir], 0),
+        (vec!["check", "--all", "--project", dir], 0),
         (vec!["trust"], 0),
         (vec!["fmt", "--check", dir], 0),
     ] {
@@ -2340,12 +2490,26 @@ fn check_two_runs_are_byte_identical_across_all_formats() {
 
     for fmt in ["text", "compact", "json", "sarif", "agent"] {
         let run1 = crate::vlie_command()
-            .args(["check", "--format", fmt, tmp.path().to_str().unwrap()])
+            .args([
+                "check",
+                "--all",
+                "--format",
+                fmt,
+                "--project",
+                tmp.path().to_str().unwrap(),
+            ])
             .env("VLIE_STORE", "0")
             .output()
             .expect("failed to run vlie binary");
         let run2 = crate::vlie_command()
-            .args(["check", "--format", fmt, tmp.path().to_str().unwrap()])
+            .args([
+                "check",
+                "--all",
+                "--format",
+                fmt,
+                "--project",
+                tmp.path().to_str().unwrap(),
+            ])
             .env("VLIE_STORE", "0")
             .output()
             .expect("failed to run vlie binary");
@@ -2534,8 +2698,14 @@ fn missing_archive_is_reported_by_bench_workspace_and_on_config_failure() {
     std::fs::write(tmp.path().join(".vlie.toml"), "invalid toml [[[").unwrap();
 
     for args in [
-        &["check", tmp.path().to_str().unwrap()][..],
-        &["check", "--watch", tmp.path().to_str().unwrap()][..],
+        &["check", "--all", "--project", tmp.path().to_str().unwrap()][..],
+        &[
+            "check",
+            "--all",
+            "--watch",
+            "--project",
+            tmp.path().to_str().unwrap(),
+        ][..],
     ] {
         let out = crate::vlie_command()
             .args(args)
@@ -2568,7 +2738,13 @@ fn check_watch_exits_2_when_stdout_or_stderr_write_fails() {
     };
 
     let stdout_status = crate::vlie_command()
-        .args(["check", "--watch", tmp.path().to_str().unwrap()])
+        .args([
+            "check",
+            "--all",
+            "--watch",
+            "--project",
+            tmp.path().to_str().unwrap(),
+        ])
         .stdout(std::process::Stdio::from(open_dev_full()))
         .stderr(std::process::Stdio::null())
         .status()
@@ -2580,7 +2756,13 @@ fn check_watch_exits_2_when_stdout_or_stderr_write_fails() {
     );
 
     let stderr_status = crate::vlie_command()
-        .args(["check", "--watch", tmp.path().to_str().unwrap()])
+        .args([
+            "check",
+            "--all",
+            "--watch",
+            "--project",
+            tmp.path().to_str().unwrap(),
+        ])
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::from(open_dev_full()))
         .status()
@@ -2657,7 +2839,7 @@ fn sibling_worktrees_share_a_store_and_report_what_a_cold_check_does() {
 
     let check = |root: &Path, enabled: bool, jobs: &str| {
         let out = crate::vlie_command()
-            .arg("check")
+            .args(["check", "--all", "--project"])
             .arg(root)
             .args(["--format", "json", "--jobs", jobs])
             .env("VLIE_STORE", if enabled { "1" } else { "0" })
@@ -2709,7 +2891,7 @@ fn stored_and_uncached_checks_agree_across_an_edit() {
     std::fs::write(&kotlin, "class C {").unwrap();
     let check = |enabled: bool| {
         let out = crate::vlie_command()
-            .arg("check")
+            .args(["check", "--all", "--project"])
             .arg(root.path())
             .args(["--format", "json"])
             .env("VLIE_STORE", if enabled { "1" } else { "0" })
@@ -2783,9 +2965,11 @@ fn check_watch_reports_full_and_dependent_diagnostics_and_exits_on_interrupt() {
     let mut child = command
         .args([
             "check",
+            "--all",
             "--watch",
             "--format",
             "json",
+            "--project",
             tmp.path().to_str().unwrap(),
         ])
         .env("VLIE_STORE", "0")
@@ -3369,8 +3553,9 @@ fn check_unsynced_builds_hint_or_sync_according_to_trust() {
 
         let check = |args: &[&str]| {
             crate::vlie_command()
-                .arg("check")
+                .args(["check", "--all"])
                 .args(args)
+                .arg("--project")
                 .arg(root)
                 .env("XDG_CONFIG_HOME", config.path())
                 .env("VLIE_STORE", "0")
@@ -3452,7 +3637,7 @@ fn check_reports_duplicate_classes_in_an_unsynced_module() {
     .unwrap();
 
     let output = crate::vlie_command()
-        .args(["check", "--no-sync"])
+        .args(["check", "--all", "--no-sync", "--project"])
         .arg(root)
         .env("VLIE_STORE", "0")
         .output()
@@ -3605,4 +3790,593 @@ esac
              cat > .vlie/sync-output.json <<'EOF'\n{model}\nEOF\n;; esac\n"
         )
     }
+}
+
+fn run_git_smoke(root: &Path, args: &[&str]) {
+    let status = Command::new("git")
+        .current_dir(root)
+        .args(args)
+        .env("GIT_AUTHOR_NAME", "Vlie Test")
+        .env("GIT_AUTHOR_EMAIL", "test@vlie.dev")
+        .env("GIT_COMMITTER_NAME", "Vlie Test")
+        .env("GIT_COMMITTER_EMAIL", "test@vlie.dev")
+        .status()
+        .expect("git should run");
+    assert!(status.success(), "git {args:?} failed");
+}
+
+fn init_trusted_git_project(config_home: &Path, files: &[(&str, &str)]) -> tempfile::TempDir {
+    let tmp = configured_java_project();
+    let root = tmp.path();
+    run_git_smoke(root, &["init", "-b", "main"]);
+    std::fs::write(root.join(".gitignore"), ".vlie/\n").unwrap();
+    for (rel, content) in files {
+        let path = root.join(rel);
+        if let Some(parent) = path.parent() {
+            std::fs::create_dir_all(parent).unwrap();
+        }
+        std::fs::write(path, content).unwrap();
+    }
+    run_git_smoke(root, &["add", "."]);
+    run_git_smoke(root, &["commit", "-m", "initial"]);
+
+    let trust = crate::vlie_command()
+        .env("XDG_CONFIG_HOME", config_home)
+        .args(["trust", "--grant"])
+        .arg(root)
+        .output()
+        .expect("grant trust");
+    assert!(
+        trust.status.success(),
+        "trust failed: {}",
+        String::from_utf8_lossy(&trust.stderr)
+    );
+    tmp
+}
+
+/// REQ-0734: a bare `vlie check` in a trusted git repository checks changed
+/// files and their dependents, repeats deterministically, and checks only the
+/// changed file when a block body alone changes.
+#[test]
+fn check_default_scope_checks_changed_files_and_dependents() {
+    let config_home = tempfile::tempdir().unwrap();
+    let repo = init_trusted_git_project(
+        config_home.path(),
+        &[
+            (
+                "Callee.java",
+                "class Callee { int greet() { return 1; } }\n",
+            ),
+            (
+                "Caller.java",
+                "class Caller { int run(Callee c) { return c.greet(); } }\n",
+            ),
+            ("Unrelated.java", "class Unrelated { int bad = true; }\n"),
+        ],
+    );
+    let root = repo.path();
+
+    // Change a method signature so untouched Caller.java breaks.
+    std::fs::write(
+        root.join("Callee.java"),
+        "class Callee { int greet(int x) { return x; } }\n",
+    )
+    .unwrap();
+
+    let first = crate::vlie_command()
+        .current_dir(root)
+        .env("XDG_CONFIG_HOME", config_home.path())
+        .args(["check", "--no-sync", "--format", "json"])
+        .output()
+        .expect("first bare check");
+    assert_eq!(first.status.code(), Some(1));
+    let first_stdout = String::from_utf8_lossy(&first.stdout);
+    let first_stderr = String::from_utf8_lossy(&first.stderr);
+    assert!(
+        first_stdout.contains("Caller.java"),
+        "caller error should be reported: {first_stdout}"
+    );
+    assert!(
+        !first_stdout.contains("Unrelated.java"),
+        "unrelated file must not be reported: {first_stdout}"
+    );
+    assert!(
+        first_stderr.contains(
+            "vlie: checked 1 changed file and 1 dependent; pass --all for the whole workspace"
+        ),
+        "stderr should include scope summary: {first_stderr}"
+    );
+
+    // A second run reports the exact same diagnostics.
+    let second = crate::vlie_command()
+        .current_dir(root)
+        .env("XDG_CONFIG_HOME", config_home.path())
+        .args(["check", "--no-sync", "--format", "json"])
+        .output()
+        .expect("second bare check");
+    assert_eq!(second.status.code(), first.status.code());
+    assert_eq!(second.stdout, first.stdout);
+
+    // A block-body-only change reports only the changed file (0 dependents).
+    std::fs::write(
+        root.join("Callee.java"),
+        "class Callee { int greet() { int bad = true; return 1; } }\n",
+    )
+    .unwrap();
+    let body_only = crate::vlie_command()
+        .current_dir(root)
+        .env("XDG_CONFIG_HOME", config_home.path())
+        .args(["check", "--no-sync", "--format", "json"])
+        .output()
+        .expect("body-only bare check");
+    assert_eq!(body_only.status.code(), Some(1));
+    let body_stdout = String::from_utf8_lossy(&body_only.stdout);
+    let body_stderr = String::from_utf8_lossy(&body_only.stderr);
+    assert!(body_stdout.contains("Callee.java"), "{body_stdout}");
+    assert!(!body_stdout.contains("Caller.java"), "{body_stdout}");
+    assert!(!body_stdout.contains("Unrelated.java"), "{body_stdout}");
+    assert!(
+        body_stderr.contains(
+            "vlie: checked 1 changed file and 0 dependents; pass --all for the whole workspace"
+        ),
+        "stderr should report 0 dependents: {body_stderr}"
+    );
+}
+
+/// REQ-0675: `vlie check --all` and `vlie check .` check the whole workspace
+/// and report identical diagnostics.
+#[test]
+fn check_all_and_dot_report_same_whole_workspace_diagnostics() {
+    let config_home = tempfile::tempdir().unwrap();
+    let repo = init_trusted_git_project(
+        config_home.path(),
+        &[
+            ("Good.java", "class Good {}\n"),
+            ("Broken.java", "class Broken { int x = true; }\n"),
+        ],
+    );
+    let root = repo.path();
+
+    let all_out = crate::vlie_command()
+        .current_dir(root)
+        .env("XDG_CONFIG_HOME", config_home.path())
+        .args(["check", "--all", "--no-sync", "--format", "json", "--quiet"])
+        .output()
+        .expect("check --all");
+    let dot_out = crate::vlie_command()
+        .current_dir(root)
+        .env("XDG_CONFIG_HOME", config_home.path())
+        .args(["check", ".", "--no-sync", "--format", "json", "--quiet"])
+        .output()
+        .expect("check .");
+
+    assert_eq!(all_out.status.code(), Some(1));
+    assert_eq!(dot_out.status.code(), Some(1));
+    assert_eq!(all_out.stdout, dot_out.stdout);
+    let stdout = String::from_utf8_lossy(&all_out.stdout);
+    assert!(stdout.contains("Broken.java"), "{stdout}");
+}
+
+/// REQ-0734: a Kotlin `operator` function change, a non-git directory, and an
+/// untrusted workspace each fall back to checking the whole workspace and print
+/// the reason on stderr.
+#[test]
+fn check_whole_workspace_fallbacks_print_reason_on_stderr() {
+    // 1. Directory with no git.
+    let no_git = configured_java_project();
+    std::fs::write(
+        no_git.path().join("Bad.java"),
+        "class Bad { int x = true; }\n",
+    )
+    .unwrap();
+    let out = crate::vlie_command()
+        .current_dir(no_git.path())
+        .args(["check", "--no-sync", "--format", "json"])
+        .output()
+        .expect("check without git");
+    assert_eq!(out.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&out.stdout).contains("Bad.java"));
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        stderr.contains("not in a git work tree"),
+        "expected non-git fallback reason on stderr: {stderr}"
+    );
+
+    // 2. Untrusted git workspace.
+    let empty_config = tempfile::tempdir().unwrap();
+    let trusted_config = tempfile::tempdir().unwrap();
+    let untrusted = init_trusted_git_project(
+        trusted_config.path(),
+        &[("Bad.java", "class Bad { int x = true; }\n")],
+    );
+    let out = crate::vlie_command()
+        .current_dir(untrusted.path())
+        .env("XDG_CONFIG_HOME", empty_config.path())
+        .args(["check", "--no-sync", "--format", "json"])
+        .output()
+        .expect("check untrusted");
+    assert_eq!(out.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&out.stdout).contains("Bad.java"));
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        stderr.contains("not trusted"),
+        "expected untrusted fallback reason on stderr: {stderr}"
+    );
+
+    // 3. Change to a Kotlin `operator` function.
+    let kt_tmp = tempfile::tempdir().unwrap();
+    let kt_root = kt_tmp.path();
+    let model = serde_json::json!({"version": 2, "modules": [{
+        "id": ":app", "path": ".", "source_roots": [{"path": ".", "kind": "source", "language": "kotlin"}], "dependencies": []
+    }]});
+    std::fs::create_dir_all(kt_root.join(".vlie")).unwrap();
+    std::fs::write(kt_root.join(".vlie/project.json"), model.to_string()).unwrap();
+    run_git_smoke(kt_root, &["init", "-b", "main"]);
+    std::fs::write(kt_root.join(".gitignore"), ".vlie/\n").unwrap();
+    std::fs::write(
+        kt_root.join("Op.kt"),
+        "class Box { operator fun plus(x: Int): Int = x }\n",
+    )
+    .unwrap();
+    std::fs::write(kt_root.join("Unrelated.kt"), "class Unrelated {\n").unwrap();
+    run_git_smoke(kt_root, &["add", "."]);
+    run_git_smoke(kt_root, &["commit", "-m", "initial"]);
+    let trust = crate::vlie_command()
+        .env("XDG_CONFIG_HOME", trusted_config.path())
+        .args(["trust", "--grant"])
+        .arg(kt_root)
+        .output()
+        .expect("trust kt repo");
+    assert!(trust.status.success());
+
+    std::fs::write(
+        kt_root.join("Op.kt"),
+        "class Box { operator fun plus(x: String): Int = 0 }\n",
+    )
+    .unwrap();
+    let out = crate::vlie_command()
+        .current_dir(kt_root)
+        .env("XDG_CONFIG_HOME", trusted_config.path())
+        .args(["check", "--no-sync", "--format", "json"])
+        .output()
+        .expect("check kotlin operator change");
+    assert_eq!(out.status.code(), Some(1));
+    assert!(
+        String::from_utf8_lossy(&out.stdout).contains("Unrelated.kt"),
+        "operator change must check whole workspace: {}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(
+        stderr.contains("operator"),
+        "expected operator fallback reason on stderr: {stderr}"
+    );
+}
+
+/// Every pair of `vlie check` scope options conflicts with exit code 2.
+#[test]
+fn check_scope_option_pairs_exit_2() {
+    let pairs: &[&[&str]] = &[
+        &["check", "--all", "."],
+        &["check", "--changed-since", "main", "."],
+        &["check", "--staged", "."],
+        &["check", "--file", "A.java", "."],
+        &["check", "--all", "--changed-since", "main"],
+        &["check", "--all", "--staged"],
+        &["check", "--all", "--file", "A.java"],
+        &["check", "--changed-since", "main", "--staged"],
+        &["check", "--changed-since", "main", "--file", "A.java"],
+        &["check", "--staged", "--file", "A.java"],
+        &["check", "--stdin", "--language", "java", "--all"],
+        &[
+            "check",
+            "--stdin",
+            "--language",
+            "java",
+            "--changed-since",
+            "main",
+        ],
+        &["check", "--stdin", "--language", "java", "--staged"],
+        &["check", "--stdin", "--language", "java", "."],
+    ];
+    for args in pairs {
+        let output = crate::vlie_command()
+            .args(*args)
+            .output()
+            .expect("failed to run vlie");
+        assert_eq!(
+            output.status.code(),
+            Some(2),
+            "expected exit 2 for {args:?}, got {:?}, stderr: {}",
+            output.status.code(),
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+}
+
+/// REQ-3222, REQ-8854: `vlie check --changed-since main` checks only the files
+/// changed between `git merge-base HEAD main` and `HEAD`, with no dependents.
+#[test]
+fn check_changed_since_checks_only_merge_base_changes() {
+    let config_home = tempfile::tempdir().unwrap();
+    let repo = init_trusted_git_project(
+        config_home.path(),
+        &[
+            (
+                "Callee.java",
+                "class Callee { int greet() { return 1; } }\n",
+            ),
+            (
+                "Caller.java",
+                "class Caller { int run(Callee c) { return c.greet(); } }\n",
+            ),
+            ("Unrelated.java", "class Unrelated { int bad = true; }\n"),
+        ],
+    );
+    let root = repo.path();
+
+    run_git_smoke(root, &["checkout", "-b", "feature"]);
+    std::fs::write(
+        root.join("Callee.java"),
+        "class Callee { int greet(int x) { int bad = true; return x; } }\n",
+    )
+    .unwrap();
+    run_git_smoke(root, &["add", "Callee.java"]);
+    run_git_smoke(root, &["commit", "-m", "change callee"]);
+
+    let out = crate::vlie_command()
+        .current_dir(root)
+        .env("XDG_CONFIG_HOME", config_home.path())
+        .args([
+            "check",
+            "--changed-since",
+            "main",
+            "--no-sync",
+            "--format",
+            "json",
+        ])
+        .output()
+        .expect("check --changed-since main");
+    assert_eq!(out.status.code(), Some(1));
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(stdout.contains("Callee.java"), "{stdout}");
+    assert!(
+        !stdout.contains("Caller.java"),
+        "--changed-since must not include dependents: {stdout}"
+    );
+    assert!(
+        !stdout.contains("Unrelated.java"),
+        "--changed-since must not include unrelated files: {stdout}"
+    );
+}
+
+/// `--staged` checks only the staged change set and its dependents.
+#[test]
+fn check_staged_checks_staged_files_and_dependents() {
+    let config_home = tempfile::tempdir().unwrap();
+    let repo = init_trusted_git_project(
+        config_home.path(),
+        &[
+            (
+                "Callee.java",
+                "class Callee { int greet() { return 1; } }\n",
+            ),
+            (
+                "Caller.java",
+                "class Caller { int run(Callee c) { return c.greet(); } }\n",
+            ),
+            ("Unstaged.java", "class Unstaged {}\n"),
+        ],
+    );
+    let root = repo.path();
+
+    std::fs::write(
+        root.join("Callee.java"),
+        "class Callee { int greet(int x) { return x; } }\n",
+    )
+    .unwrap();
+    run_git_smoke(root, &["add", "Callee.java"]);
+    std::fs::write(
+        root.join("Unstaged.java"),
+        "class Unstaged { int bad = \"nope\"; }\n",
+    )
+    .unwrap();
+
+    let out = crate::vlie_command()
+        .current_dir(root)
+        .env("XDG_CONFIG_HOME", config_home.path())
+        .args(["check", "--staged", "--no-sync", "--format", "json"])
+        .output()
+        .expect("check --staged");
+    assert_eq!(out.status.code(), Some(1));
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    assert!(stdout.contains("Caller.java"), "{stdout}");
+    assert!(
+        !stdout.contains("Unstaged.java"),
+        "--staged must not include unstaged files: {stdout}"
+    );
+}
+
+/// `[PATHS...]` filters to files under the given paths and rejects missing or
+/// outside-project paths with exit code 2.
+#[test]
+fn check_paths_filters_subtree_and_rejects_missing_or_outside_paths() {
+    let tmp = configured_java_project();
+    let root = tmp.path();
+    std::fs::create_dir_all(root.join("a")).unwrap();
+    std::fs::create_dir_all(root.join("b")).unwrap();
+    std::fs::write(
+        root.join("a/BrokenA.java"),
+        "class BrokenA { int x = true; }\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("b/BrokenB.java"),
+        "class BrokenB { int x = true; }\n",
+    )
+    .unwrap();
+
+    // Subdirectory path checks only files under that directory.
+    let sub = crate::vlie_command()
+        .current_dir(root)
+        .args(["check", "a", "--no-sync", "--format", "json", "--quiet"])
+        .output()
+        .expect("check subdir");
+    assert_eq!(sub.status.code(), Some(1));
+    let sub_stdout = String::from_utf8_lossy(&sub.stdout);
+    assert!(sub_stdout.contains("BrokenA.java"), "{sub_stdout}");
+    assert!(!sub_stdout.contains("BrokenB.java"), "{sub_stdout}");
+
+    // Single file path checks only that file.
+    let file = crate::vlie_command()
+        .current_dir(root)
+        .args([
+            "check",
+            "a/BrokenA.java",
+            "--no-sync",
+            "--format",
+            "json",
+            "--quiet",
+        ])
+        .output()
+        .expect("check file path");
+    assert_eq!(file.status.code(), Some(1));
+    let file_stdout = String::from_utf8_lossy(&file.stdout);
+    assert!(file_stdout.contains("BrokenA.java"), "{file_stdout}");
+    assert!(!file_stdout.contains("BrokenB.java"), "{file_stdout}");
+
+    // Missing path exits 2 and names the missing path.
+    let missing = crate::vlie_command()
+        .current_dir(root)
+        .args(["check", "nope.java", "--no-sync"])
+        .output()
+        .expect("check missing path");
+    assert_eq!(missing.status.code(), Some(2));
+    let missing_stderr = String::from_utf8_lossy(&missing.stderr);
+    assert!(
+        missing_stderr.contains("nope.java") && missing_stderr.contains("does not exist"),
+        "{missing_stderr}"
+    );
+
+    // Path outside `--project` exits 2 (prevents old `vlie check /other/dir` from passing silently).
+    let outside = tempfile::tempdir().unwrap();
+    let outside_out = crate::vlie_command()
+        .current_dir(root)
+        .args(["check", outside.path().to_str().unwrap(), "--no-sync"])
+        .output()
+        .expect("check outside path");
+    assert_eq!(outside_out.status.code(), Some(2));
+    let outside_stderr = String::from_utf8_lossy(&outside_out.stderr);
+    assert!(
+        outside_stderr.contains("outside project directory"),
+        "{outside_stderr}"
+    );
+}
+
+/// `--staged` still checks a file removed from the index (`git rm --cached`)
+/// when it still exists on disk.
+#[test]
+fn check_staged_checks_cached_deleted_file_still_on_disk() {
+    let config_home = tempfile::tempdir().unwrap();
+    let repo = init_trusted_git_project(
+        config_home.path(),
+        &[("Bad.java", "class Bad { int x = true; }\n")],
+    );
+    let root = repo.path();
+
+    run_git_smoke(root, &["rm", "--cached", "Bad.java"]);
+
+    let out = crate::vlie_command()
+        .current_dir(root)
+        .env("XDG_CONFIG_HOME", config_home.path())
+        .args(["check", "--staged", "--no-sync", "--format", "json"])
+        .output()
+        .expect("check --staged after git rm --cached");
+    assert_eq!(out.status.code(), Some(1));
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stdout.contains("Bad.java"), "{stdout}");
+    assert!(
+        stderr.contains("vlie: checked 1 changed file"),
+        "stderr should count the existing file: {stderr}"
+    );
+}
+
+/// Bare `vlie check` intersects changed files and dependents with the model's
+/// `working_set` so it never reports files `--all` excludes.
+#[test]
+fn check_bare_intersects_dependents_with_working_set() {
+    let config_home = tempfile::tempdir().unwrap();
+    let tmp = tempfile::tempdir().unwrap();
+    let root = tmp.path();
+    let model = serde_json::json!({
+        "version": 2,
+        "working_set": [":a"],
+        "modules": [
+            {
+                "id": ":a",
+                "path": "a",
+                "source_roots": [{"path": "a", "kind": "source", "language": "java"}],
+                "dependencies": []
+            },
+            {
+                "id": ":b",
+                "path": "b",
+                "source_roots": [{"path": "b", "kind": "source", "language": "java"}],
+                "dependencies": [],
+                "module_dependencies": [":a"]
+            }
+        ]
+    });
+    std::fs::create_dir_all(root.join(".vlie")).unwrap();
+    std::fs::create_dir_all(root.join("a")).unwrap();
+    std::fs::create_dir_all(root.join("b")).unwrap();
+    std::fs::write(root.join(".vlie/project.json"), model.to_string()).unwrap();
+    std::fs::write(root.join(".gitignore"), ".vlie/\n").unwrap();
+    std::fs::write(
+        root.join("a/Callee.java"),
+        "class Callee { int greet() { return 1; } }\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("b/Caller.java"),
+        "class Caller { int run(Callee c) { return c.greet(); } }\n",
+    )
+    .unwrap();
+
+    run_git_smoke(root, &["init", "-b", "main"]);
+    run_git_smoke(root, &["add", "."]);
+    run_git_smoke(root, &["commit", "-m", "initial"]);
+
+    let trust = crate::vlie_command()
+        .env("XDG_CONFIG_HOME", config_home.path())
+        .args(["trust", "--grant"])
+        .arg(root)
+        .output()
+        .expect("grant trust");
+    assert!(trust.status.success());
+
+    std::fs::write(
+        root.join("a/Callee.java"),
+        "class Callee { int greet(int x) { return x; } }\n",
+    )
+    .unwrap();
+
+    let bare = crate::vlie_command()
+        .current_dir(root)
+        .env("XDG_CONFIG_HOME", config_home.path())
+        .args(["check", "--no-sync", "--format", "json"])
+        .output()
+        .expect("bare check");
+    assert_eq!(
+        bare.status.code(),
+        Some(0),
+        "{}",
+        String::from_utf8_lossy(&bare.stdout)
+    );
+    assert!(
+        !String::from_utf8_lossy(&bare.stdout).contains("Caller.java"),
+        "module :b is outside working_set: {}",
+        String::from_utf8_lossy(&bare.stdout)
+    );
 }

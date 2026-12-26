@@ -54,8 +54,9 @@ fn project() -> tempfile::TempDir {
 
 fn check(dir: &tempfile::TempDir, args: &[&str]) -> Output {
     crate::vlie_command()
-        .args(["check", "--no-sync"])
+        .args(["check", "--all", "--no-sync"])
         .args(args)
+        .arg("--project")
         .arg(dir.path())
         .env("VLIE_STORE", "0")
         .output()

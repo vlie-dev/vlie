@@ -229,7 +229,7 @@ fn a_lone_client_reports_the_path_it_searched_and_still_answers_for_itself() {
     let (dir, client) = lone_client();
 
     let output = crate::without_daemon(&client)
-        .arg("check")
+        .args(["check", "--project"])
         .arg(dir.path())
         .output()
         .unwrap();

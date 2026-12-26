@@ -82,7 +82,8 @@ require.
 
 The harness builds (or receives) the real `vlie` CLI binary, downloads
 and models pinned upstream Java, Kotlin, and mixed repositories on
-demand, runs `vlie check --format json --limit 0 --min-severity error`
+demand, runs
+`vlie check --all --no-sync --format json --limit 0 --min-severity error --project <dir>`
 against each project, compares the errors against committed baselines,
 ignoring the JSON skipped-extension notice (SPC-0760), and writes
 per-run JSON artifacts and merged CI reports. It does not own the
@@ -131,7 +132,7 @@ flowchart LR
  Prepare --> Build["Build vlie (--profile release) or use --vlie"]
  Build --> Pool["LPT-ordered Rayon pool (memory-bounded --jobs)"]
  Pool --> Cache["Result cache (tests/.cache/check-corpus/.results/)"]
- Cache -->|miss| Vlie["/usr/bin/time + vlie check --format json --limit 0 --min-severity error --jobs <workers>"]
+ Cache -->|miss| Vlie["/usr/bin/time + vlie check --all --no-sync --format json --limit 0 --min-severity error --jobs <workers> --project <dir>"]
  Vlie --> Compare["Baseline multiset compare + Stats"]
  Cache -->|hit| Compare
  Compare --> Out["Declaration-order stdout + .artifacts/<commit>.json & latest.json"]

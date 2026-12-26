@@ -99,7 +99,7 @@ fn an_interrupt_during_the_engines_start_ends_any_other_command() {
 fn ctrl_c_on_its_console_ends_a_watch_cleanly() {
     let dir = project();
     let mut child = interruptible(&mut crate::vlie_command())
-        .args(["check", "--watch"])
+        .args(["check", "--watch", "--project"])
         .arg(dir.path())
         .stdout(Stdio::null())
         .stderr(Stdio::piped())

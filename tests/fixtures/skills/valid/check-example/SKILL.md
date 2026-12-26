@@ -9,7 +9,7 @@ keywords: [example]
 # Check examples
 
 ```sh
-vlie check --file 'src/Example File.java' "<project>"
+vlie check --file 'src/Example File.java' --project "<project>"
 vlie --help
 vlie --version
 ```

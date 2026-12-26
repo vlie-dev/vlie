@@ -17,7 +17,7 @@ use super::{Home, eventually, hold, project};
 /// started.
 fn watch(home: &Home, project: &Path) -> Child {
     let mut watch = interruptible(&mut home.vlie())
-        .args(["check", "--watch"])
+        .args(["check", "--all", "--watch", "--project"])
         .arg(project)
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
@@ -235,7 +235,8 @@ fn a_closed_stream_ends_the_client_as_a_pipe_does() {
         for (way, mut vlie) in both_ways(&home) {
             let (reader, writer) = std::io::pipe().unwrap();
             drop(reader);
-            vlie.arg("check").arg(project.path());
+            vlie.args(["check", "--all", "--project"])
+                .arg(project.path());
             if stream == "stdout" {
                 vlie.stdout(writer).stderr(Stdio::null());
             } else {
@@ -268,7 +269,7 @@ fn a_command_runs_without_a_daemon_that_cannot_start() {
     super::assert_checked(&super::check(home.vlie(), project.path()));
     let output = home
         .vlie()
-        .arg("check")
+        .args(["check", "--all", "--project"])
         .arg(project.path())
         .output()
         .unwrap();
@@ -330,7 +331,14 @@ fn an_interrupt_ends_running_and_queued_daemon_checks() {
     super::assert_checked(&super::check(home.vlie(), root.path()));
     super::assert_checked(&super::check(home.vlie(), other.path()));
     let mut running = interruptible(&mut home.vlie())
-        .args(["check", "--no-sync", "--session-probe", "wait"])
+        .args([
+            "check",
+            "--all",
+            "--no-sync",
+            "--session-probe",
+            "wait",
+            "--project",
+        ])
         .arg(root.path())
         .stderr(Stdio::piped())
         .stdout(Stdio::null())
@@ -345,7 +353,7 @@ fn an_interrupt_ends_running_and_queued_daemon_checks() {
     }
 
     let mut queued = interruptible(&mut home.vlie())
-        .args(["check", "--no-sync"])
+        .args(["check", "--all", "--no-sync", "--project"])
         .arg(root.path())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -372,7 +380,7 @@ fn an_interrupt_ends_running_and_queued_daemon_checks() {
 
     let healthy = home
         .vlie()
-        .args(["check", "--no-sync"])
+        .args(["check", "--all", "--no-sync", "--project"])
         .arg(other.path())
         .output()
         .unwrap();
