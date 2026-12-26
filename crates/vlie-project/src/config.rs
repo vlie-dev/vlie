@@ -24,7 +24,7 @@ use crate::format::{FormatConfigError, FormatSection, parse_section};
 mod refactor;
 mod starlark;
 
-pub use refactor::{RefactorSection, RenameSection};
+pub use refactor::{ExtractLocalSection, RefactorSection, RenameSection};
 pub use starlark::{
     MAX_SCRIPT_DEADLINE_SECONDS, MAX_SCRIPT_HEAP_MB, MAX_SCRIPT_TICKS, StarlarkSection,
 };
@@ -54,7 +54,7 @@ pub struct Config {
     pub extensions: ExtensionsSection,
     pub starlark: StarlarkSection,
     pub format: FormatSection,
-    /// Workspace rename configuration.
+    /// Workspace refactoring configuration.
     pub refactor: RefactorSection,
     /// Whether this workspace attempted to set user-only daemon settings.
     pub daemon_ignored: bool,

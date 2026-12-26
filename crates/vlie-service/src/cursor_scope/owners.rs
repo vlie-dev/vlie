@@ -91,6 +91,9 @@ fn owner_ranges<'db>(db: &'db dyn Db, file: SourceFile) -> Arc<[(u32, u32, Funct
             .into_iter()
             .map(|(func, node)| (node.text_range(), func)),
     );
+    if file.language(db) == vlie_common::Language::KotlinScript {
+        entries.push((root.text_range(), FunctionLoc::script(db, file.file_id(db))));
+    }
     entries.sort_by_key(|(range, _)| range.start());
     entries
         .into_iter()

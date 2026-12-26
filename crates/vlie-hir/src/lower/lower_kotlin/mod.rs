@@ -176,6 +176,36 @@ pub(super) fn lower_kt_block<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode)
     block
 }
 
+/// Lower executable script statements in file scope. Declarations have their
+/// own bodies and remain available through the script's file-level resolver.
+pub(super) fn lower_script_statements<'db>(
+    ctx: &mut LoweringCtx<'db>,
+    root: &SyntaxNode,
+) -> ExprId<'db> {
+    let mut stmts = Vec::new();
+    for child in root.children().filter(|node| {
+        vlie_parser::ast::kotlin::KtExpr::cast(node.clone()).is_some()
+            || matches!(
+                node.kind(),
+                SyntaxKind::KT_ASSIGNMENT_STMT
+                    | SyntaxKind::KT_FOR_STMT
+                    | SyntaxKind::KT_WHILE_STMT
+                    | SyntaxKind::KT_DO_WHILE_STMT
+            )
+    }) {
+        let expr = lower_stmt_or_expr(ctx, &child);
+        stmts.push(ctx.alloc_stmt_with_ptr(Stmt::Expr(expr), &child));
+    }
+    ctx.alloc_expr_with_ptr(
+        Expr::Block {
+            stmts: stmts.into_boxed_slice(),
+            tail: None,
+            label: None,
+        },
+        root,
+    )
+}
+
 /// Record where the `{` of `block`, lowered from the `KT_BLOCK` `node`, stands.
 pub(super) fn record_brace<'db>(ctx: &mut LoweringCtx<'db>, block: ExprId<'db>, node: &SyntaxNode) {
     if let Some(brace) = node

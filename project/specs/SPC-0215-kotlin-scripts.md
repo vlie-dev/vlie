@@ -10,10 +10,10 @@ states: [REQ-9833, REQ-9908, REQ-9807, REQ-5627]
 
 ## Status
 
-| Field                   | Value                                                                                                                                                                                        |
-| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state    | Script classification, parsing and syntax checks, formatting, no-op LSP notebook notification handlers, and Gradle build-file classification                                                 |
-| Owning crates / modules | `vlie-common` (`language.rs`), `vlie-parser` (`queries.rs`), `vlie-formatter`, `vlie-project` (`sync/gradle.rs`), `vlie-lsp` (`notebooks.rs`, `workspace.rs`), `vlie-analysis`, `vlie-infer` |
+| Field                   | Value                                                                                                                                                                                                                    |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Implementation state    | Script classification, parsing and syntax checks, on-demand statement inference, formatting, no-op LSP notebook notification handlers, and Gradle build-file classification                                              |
+| Owning crates / modules | `vlie-common` (`language.rs`), `vlie-parser` (`queries.rs`), `vlie-formatter`, `vlie-project` (`sync/gradle.rs`), `vlie-lsp` (`notebooks.rs`, `workspace.rs`), `vlie-analysis`, `vlie-hir`, `vlie-infer`, `vlie-service` |
 
 ## Scope
 
@@ -61,9 +61,14 @@ formats the declarations it recognizes.
   syntax checks, HIR lowering, inference, name resolution, semantic
   checks and quick fixes apply to both. A script has no JVM file facade,
   so `source_facade` answers `None` for it and its own properties
-  resolve to `ResolvedName::ScriptProperty` (`SPC-0600`). Names inside a
-  script's top-level statements are not resolved; those in its
-  declarations are.
+  resolve to `ResolvedName::ScriptProperty` (`SPC-0600`). Service
+  queries infer executable top-level statements on demand using a
+  file-scope `FunctionLoc` with `BodyOwner::Script`. Declarations retain
+  their own bodies and resolve in script file scope. The executable
+  statement body is outside the diagnostic body enumeration, so editor
+  lookup and range refactorings can use inferred statement types without
+  reporting new diagnostic findings for missing script runtime
+  declarations.
 - **Notebook notifications**: `crates/vlie-lsp/src/notebooks.rs`
   registers no-op handlers for `notebookDocument/didOpen`, `didChange`,
   `didSave`, and `didClose`, and `vlie-lsp` does not advertise

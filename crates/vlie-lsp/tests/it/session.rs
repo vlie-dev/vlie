@@ -7491,7 +7491,7 @@ async fn the_usage_collection_finishes_after_an_edit_without_a_save() {
 async fn commands_run_from_one_registry() {
     let workspace = tempfile::tempdir().unwrap();
     let root = vlie_lsp::uri::from_path(workspace.path());
-    let (mut client, _server) = start();
+    let (mut client, server) = start();
     let initialized = client
         .request(
             1,
@@ -7530,7 +7530,8 @@ async fn commands_run_from_one_registry() {
             "quickfix",
             "source.organizeImports",
             "source.fixAll",
-            "refactor.rewrite"
+            "refactor.rewrite",
+            "refactor.extract"
         ]
     );
     client.notify("initialized", json!({})).await;
@@ -7575,6 +7576,10 @@ async fn commands_run_from_one_registry() {
         )
         .await;
     assert_eq!(unknown["error"]["code"], -32602, "{unknown}");
+    let shutdown = client.request(30, "shutdown", Value::Null).await;
+    assert!(shutdown.get("error").is_none(), "{shutdown}");
+    client.notify("exit", Value::Null).await;
+    assert_eq!(server.await.unwrap(), 0);
 }
 
 /// REQ-9956: an event the log keeps reaches a tracing client as

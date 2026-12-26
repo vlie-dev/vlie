@@ -126,7 +126,7 @@ impl ServerState {
             self.before_db_mutation(Update::Configuration);
         }
         if workspace_changed {
-            vlie_workspace::apply_rename_options(&mut self.workspace.db, &config);
+            vlie_workspace::apply_refactor_options(&mut self.workspace.db, &config);
             vlie_workspace::apply_language_versions(&mut self.workspace.db, &config);
             // Apply the shared extension loading rules under the client trust
             // policy, with refusals in the server's log (REQ-1457, REQ-1459).

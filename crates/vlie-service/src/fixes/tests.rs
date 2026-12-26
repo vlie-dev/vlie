@@ -661,6 +661,7 @@ fn the_offered_kinds_are_the_registrys() {
             ActionKind::OrganizeImports,
             ActionKind::FixAll,
             ActionKind::Rewrite,
+            ActionKind::Extract,
         ]
     );
     assert_eq!(

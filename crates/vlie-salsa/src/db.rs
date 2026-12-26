@@ -88,6 +88,8 @@ struct Handles {
     extension_config_files: Option<crate::ExtensionConfigFiles>,
     #[returns(copy)]
     rename_options: vlie_common::config_defaults::RenameOptions,
+    #[returns(copy)]
+    extract_local_options: vlie_common::config_defaults::ExtractLocalOptions,
 }
 
 impl VlieDatabase {
@@ -159,6 +161,7 @@ impl VlieDatabase {
             Vec::new(),
             crate::ActiveExtensions::default(),
             None,
+            Default::default(),
             Default::default(),
         )
         .durability(salsa::Durability::HIGH)
@@ -328,6 +331,28 @@ impl VlieDatabase {
         {
             handles
                 .set_rename_options(self)
+                .with_durability(salsa::Durability::HIGH)
+                .to(options);
+        }
+    }
+
+    /// The options consulted by an extract-local refactoring.
+    pub fn extract_local_options(&self) -> vlie_common::config_defaults::ExtractLocalOptions {
+        self.handles().map_or_else(Default::default, |handles| {
+            handles.extract_local_options(self)
+        })
+    }
+
+    /// Apply extract-local refactoring configuration.
+    pub fn set_extract_local_options(
+        &mut self,
+        options: vlie_common::config_defaults::ExtractLocalOptions,
+    ) {
+        if let Some(handles) = self.handles()
+            && handles.extract_local_options(self) != options
+        {
+            handles
+                .set_extract_local_options(self)
                 .with_durability(salsa::Durability::HIGH)
                 .to(options);
         }
@@ -603,6 +628,17 @@ impl crate::Db for VlieDatabase {
 
     fn set_rename_options(&mut self, options: vlie_common::config_defaults::RenameOptions) {
         VlieDatabase::set_rename_options(self, options);
+    }
+
+    fn extract_local_options(&self) -> vlie_common::config_defaults::ExtractLocalOptions {
+        VlieDatabase::extract_local_options(self)
+    }
+
+    fn set_extract_local_options(
+        &mut self,
+        options: vlie_common::config_defaults::ExtractLocalOptions,
+    ) {
+        VlieDatabase::set_extract_local_options(self, options);
     }
 
     fn language_versions(&self) -> Option<LanguageVersions> {

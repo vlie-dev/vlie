@@ -108,6 +108,8 @@ pub enum InnerMember {
 /// lives here, below both.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 pub enum BodyOwner {
+    /// A Kotlin script's executable top-level statements.
+    Script,
     /// Member `index` of the class: a method, a constructor, a field's or an
     /// enum constant's initializer or an initializer block. A top-level
     /// function is member 0 of itself.

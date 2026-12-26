@@ -119,6 +119,13 @@ pub trait Db: salsa::Database {
     fn rename_options(&self) -> vlie_common::config_defaults::RenameOptions;
     /// Apply the workspace rename options.
     fn set_rename_options(&mut self, options: vlie_common::config_defaults::RenameOptions);
+    /// Options for extract local variable.
+    fn extract_local_options(&self) -> vlie_common::config_defaults::ExtractLocalOptions;
+    /// Apply extract local configuration.
+    fn set_extract_local_options(
+        &mut self,
+        options: vlie_common::config_defaults::ExtractLocalOptions,
+    );
     /// Returns the classpath input singleton (JDK + dependency JARs), if set.
     fn classpath(&self) -> Option<ClasspathInput>;
     /// Store or replace the classpath input singleton.

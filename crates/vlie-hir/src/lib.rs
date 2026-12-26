@@ -105,7 +105,8 @@ pub type CatchClauseId<'db> = la_arena::Idx<CatchClause<'db>>;
 /// classes declared inside bodies to the body itself. Two bodies with the
 /// same address intern to one `FunctionLoc`.
 ///
-/// Only an annotation body's owner, [`BodyOwner::Annotations`], may stand in
+/// An annotation body's owner, [`BodyOwner::Annotations`], or a script's
+/// executable statement body, [`BodyOwner::Script`], may stand in
 /// the file's own scope: a [`BodyOwner::Member`],
 /// [`BodyOwner::DefaultConstructor`] or [`BodyOwner::ClassInit`] owner needs
 /// a class or function, so its `item_loc` is `Some`.
@@ -122,8 +123,8 @@ pub struct FunctionLoc {
     #[returns(clone)]
     pub file: FileId,
     /// The class whose member the body is, or the top-level function it is;
-    /// `None` for the file's own scope, which names no class and holds only
-    /// annotation bodies: a top-level type's and the package's. `as_ref`
+    /// `None` for the file's own scope, which names no class and holds
+    /// annotation bodies or executable script statements. `as_ref`
     /// avoids cloning the heap-allocated nesting inside `ItemLoc` on every
     /// getter call.
     #[returns(as_ref)]
@@ -225,6 +226,11 @@ impl<'db> FunctionLoc<'db> {
         FunctionLoc::new(db, file, Some(item_loc), BodyOwner::Member(index), None)
     }
 
+    /// The executable statements of a Kotlin script in its own file scope.
+    pub fn script(db: &'db dyn vlie_salsa::Db, file: FileId) -> FunctionLoc<'db> {
+        FunctionLoc::new(db, file, None, BodyOwner::Script, None)
+    }
+
     /// The initialization body of the Kotlin class `item_loc` names: its
     /// property initializers, property delegates and `init` blocks, which
     /// [`function_body`] lowers as one block with the primary constructor's
@@ -285,9 +291,10 @@ impl<'db> FunctionLoc<'db> {
         match self.owner(db) {
             BodyOwner::Member(index) => Some(index),
             BodyOwner::Accessor { property, .. } => Some(property),
-            BodyOwner::DefaultConstructor | BodyOwner::ClassInit | BodyOwner::Annotations(_) => {
-                None
-            }
+            BodyOwner::Script
+            | BodyOwner::DefaultConstructor
+            | BodyOwner::ClassInit
+            | BodyOwner::Annotations(_) => None,
         }
     }
 
@@ -368,6 +375,7 @@ impl<'db> FunctionLoc<'db> {
         match self.owner(db) {
             BodyOwner::Annotations(annotated) => Some(annotated),
             BodyOwner::Member(_)
+            | BodyOwner::Script
             | BodyOwner::DefaultConstructor
             | BodyOwner::ClassInit
             | BodyOwner::Accessor { .. } => None,

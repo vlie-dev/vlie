@@ -155,8 +155,9 @@ The main-loop handler for `RestartRequested` calls `ServerState::reload`
   an edit (`REQ-8807`).
 - Uses the same current-document checks as `codeAction/resolve`
   (`SPC-0370`). A quick fix follows its diagnostic anchor, a source
-  action matches by kind and title, and a rewrite follows its method
-  symbol. A stale target returns `-32801 ContentModified`.
+  action matches by kind and title, a rewrite follows its method symbol,
+  and extract local revalidates the anchored expression range and text
+  hash. A stale target returns `-32801 ContentModified`.
 - Builds a validated `RefactoringTransaction`, converts it to an LSP
   `WorkspaceEdit`, and sends `workspace/applyEdit` labeled with the
   action's title.

@@ -292,7 +292,7 @@ fn load_diagnostics_config(
         on_warning(&message);
         warnings.push(message);
     }
-    vlie_workspace::apply_rename_options(db, &config);
+    vlie_workspace::apply_refactor_options(db, &config);
     vlie_workspace::apply_language_versions(db, &config);
     // Apply the shared extension loading rules under per-user trust,
     // recording refusals for the check's output (REQ-1457, REQ-1459).

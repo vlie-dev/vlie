@@ -1477,7 +1477,8 @@ complete, with the client's `failureReason` where it gives one.
 - status: approved
 - revised: 2026-11-14
 - verification: behavioural
-- tests: [crates/vlie-lsp/tests/it/session/refactor_options.rs]
+- tests: [crates/vlie-lsp/tests/it/session/refactor_options.rs,
+  crates/vlie-lsp/tests/it/session/quick_fixes.rs]
 
 When the client supports workspace edit metadata, an edit that a
 refactoring sends through `workspace/applyEdit` MUST carry

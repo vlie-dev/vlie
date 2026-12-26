@@ -99,6 +99,48 @@ pub(super) fn given_type<'db>(ctx: &InferenceContext<'db>, expr: ExprId<'db>) ->
     constant.map_or(ty, |constant| literal(ctx, constant))
 }
 
+/// Preserve the concrete numeric context for editor transformations that
+/// move a constant out of it. The walk still uses the untyped constant for
+/// overload selection and the standalone expression type remains unchanged.
+pub(super) fn record_contextual_type<'db>(ctx: &mut InferenceContext<'db>, expr: ExprId<'db>) {
+    if super::flow::is_java(ctx) {
+        return;
+    }
+    let Some(ty) = ctx.in_progress.expr_tys.get(expr) else {
+        return;
+    };
+    if !ctx.in_progress.contextual_integer_types.is_empty() {
+        ctx.in_progress.contextual_integer_types.remove(&expr);
+    }
+    if !matches!(ty, InferTy::IntLiteral)
+        && !matches!(ty, InferTy::Resolved(t) if matches!(t.kind(ctx.db), TypeKind::IntegerLiteral(_)) || t.is_bare(ctx.db, WellKnownType::KotlinUInt))
+    {
+        return;
+    }
+    let crate::context::Expected::Type(InferTy::Resolved(target)) = ctx.expected() else {
+        return;
+    };
+    let target = target.with_top_nullability(ctx.db, Nullability::NotNull);
+    if !crate::subtype_checker::integer_literal::is_integer_type(ctx.db, target, false)
+        && !crate::subtype_checker::integer_literal::is_integer_type(ctx.db, target, true)
+    {
+        return;
+    }
+    let InferTy::Resolved(given) = given_type(ctx, expr) else {
+        return;
+    };
+    let TypeKind::IntegerLiteral(constant) = given.kind(ctx.db) else {
+        return;
+    };
+    if target != crate::subtype_checker::integer_literal::default_type(ctx.db, ctx.view, *constant)
+        && crate::SubtypeChecker::new(ctx.db, ctx.view).is_subtype(given, target)
+    {
+        ctx.in_progress
+            .contextual_integer_types
+            .insert(expr, target);
+    }
+}
+
 /// The type the operand `ty` of a Kotlin branching expression has beside
 /// another: an integer literal type for an untyped constant.
 pub(super) fn operand_type<'db>(

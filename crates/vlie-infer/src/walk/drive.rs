@@ -184,7 +184,10 @@ pub(super) fn run_worklist<'db>(ctx: &mut InferenceContext<'db>, root: ExprId<'d
             // performs. Skip it: the invariant "every reachable expression has
             // its type recorded" already holds from the first visit.
             Step::Eval(id) if ctx.in_progress.expr_tys.get(id).is_some() => {}
-            Step::Eval(id) => super::expr::eval_one(ctx, id, &mut stack),
+            Step::Eval(id) => {
+                super::expr::eval_one(ctx, id, &mut stack);
+                super::integer_literal::record_contextual_type(ctx, id);
+            }
             Step::EvalStmt(id) => super::flow::eval_stmt_one(ctx, id, &mut stack),
         }
     }
@@ -219,7 +222,10 @@ fn run_post<'db>(ctx: &mut InferenceContext<'db>, post: PostStep<'db>, stack: &m
             }
         }
         PostStep::TryFinish => ctx.refinements.finish_try_without_finally(),
-        PostStep::Expr(expr) => super::expr::post_expr(ctx, expr, stack),
+        PostStep::Expr(expr) => {
+            super::expr::post_expr(ctx, expr, stack);
+            super::integer_literal::record_contextual_type(ctx, expr);
+        }
         PostStep::AssignValue { target, value } => {
             // The value is in an assignment context (JLS 15.26): it takes the
             // target's type as its own target.

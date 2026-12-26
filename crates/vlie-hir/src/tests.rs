@@ -1471,3 +1471,23 @@ fn java_annotated_class_literals_names_method_refs_and_recovery_lower_cleanly() 
     }
     assert!(saw_missing, "expected Expr::Missing for `Object c = int;`");
 }
+
+#[test]
+fn script_statement_body_maps_expressions_without_relowering_declarations() {
+    let mut db = vlie_salsa::TestDb::new();
+    let (file, id) = db.add_file_lang(
+        "consume(12 + 30)\nfun consume(n: Int) {}",
+        vlie_common::Language::KotlinScript,
+    );
+    db.seal_workspace();
+    let func = FunctionLoc::script(db.db(), id);
+    let lowered = function_body(db.db(), func);
+    assert!(
+        lowered
+            .source_map
+            .expr_map
+            .keys()
+            .any(|ptr| ptr.kind == vlie_common::SyntaxKind::KT_BINARY_EXPR)
+    );
+    assert_eq!(file_functions(db.db(), file).len(), 1);
+}

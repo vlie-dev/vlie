@@ -60,6 +60,12 @@
 # rename_accessors = true
 # rename_in_strings_and_comments = false
 
+## Extract local variable options.
+# [refactor.extract_local_variable]
+# replace_all_occurrences = false
+# declare_final = true
+# use_var = true
+
 ## Formatter settings shared by Java and Kotlin. [format.java] and
 ## [format.kotlin] override them for one language; .kts scripts use
 ## [format.kotlin]. .vlie.toml wins over .editorconfig.

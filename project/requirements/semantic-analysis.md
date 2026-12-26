@@ -678,7 +678,8 @@ the changed file.
 - tests: [crates/vlie-parser/tests/it/java_make.rs,
   crates/vlie-parser/tests/it/kotlin_make.rs,
   crates/vlie-service/tests/splice.rs,
-  crates/vlie-service/src/refactor/types/tests.rs]
+  crates/vlie-service/src/refactor/types/tests.rs,
+  crates/vlie-service/src/refactor/extract/tests.rs]
 
 A refactoring MUST produce its edit as CST nodes built from HIR analysis
 and spliced into the tree, with the formatter normalizing the result.

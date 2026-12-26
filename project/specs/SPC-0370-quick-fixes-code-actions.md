@@ -28,6 +28,7 @@ states:
     REQ-9805,
     REQ-9806,
     REQ-9807,
+    REQ-9872,
     REQ-9873,
     REQ-9876,
     REQ-9925,
@@ -46,10 +47,10 @@ states:
 
 ## Status
 
-| Property      | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| State         | Implemented (provider registry, `ImportBlock`, eight built-in providers, and LSP delivery, resolve, command fallback, and kind documentation)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| Owning crates | `vlie-service` (`crates/vlie-service/src/fixes.rs`, `crates/vlie-service/src/fixes/import.rs`, `crates/vlie-service/src/fixes/quick.rs`, `crates/vlie-service/src/add_override.rs`, `crates/vlie-service/src/imports.rs`, `crates/vlie-service/src/imports/organize.rs`, `crates/vlie-service/src/imports/resolution.rs`, `crates/vlie-service/src/imports/expand.rs`, `crates/vlie-service/src/importable.rs`, `crates/vlie-service/src/callables.rs`, `crates/vlie-service/src/refactor/types.rs`), `vlie-lsp` (`crates/vlie-lsp/src/actions.rs`, `crates/vlie-lsp/src/resolve.rs`, `crates/vlie-lsp/src/commands.rs`, `crates/vlie-lsp/src/capabilities.rs`) |
+| Property      | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
+| ------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| State         | Implemented (provider registry, `ImportBlock`, nine built-in providers, and LSP delivery, resolve, command fallback, and kind documentation)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| Owning crates | `vlie-service` (`crates/vlie-service/src/fixes.rs`, `crates/vlie-service/src/fixes/import.rs`, `crates/vlie-service/src/fixes/quick.rs`, `crates/vlie-service/src/add_override.rs`, `crates/vlie-service/src/imports.rs`, `crates/vlie-service/src/imports/organize.rs`, `crates/vlie-service/src/imports/resolution.rs`, `crates/vlie-service/src/imports/expand.rs`, `crates/vlie-service/src/importable.rs`, `crates/vlie-service/src/callables.rs`, `crates/vlie-service/src/refactor/types.rs`, `crates/vlie-service/src/refactor/extract.rs`), `vlie-lsp` (`crates/vlie-lsp/src/actions.rs`, `crates/vlie-lsp/src/resolve.rs`, `crates/vlie-lsp/src/commands.rs`, `crates/vlie-lsp/src/capabilities.rs`) |
 
 ## Scope
 
@@ -103,6 +104,7 @@ pub enum FixData {
  QualifyName { fqn: SmolStr, start: u32, end: u32 },
  AddOverride { method: SymbolId },
  Refactoring { action: SmolStr, kind: ActionKind, start: u32, end: u32, options: Answers },
+ ExtractLocal { start: u32, end: u32, expression_hash: ContentHash, replace_all_occurrences: bool },
  RemoveImport { start: u32, end: u32 },
  ReplaceText { start: u32, end: u32, text: SmolStr, import: Option<SmolStr> },
  OrganizeImports { remove: Vec<(u32, u32)>, add: Vec<SmolStr>, thresholds: bool },
@@ -307,21 +309,23 @@ and the diagnostic's position says where it applies. A variant names its
 edit in full. `vlie-service` owns the identifiers. `vlie check` reports
 them (`SPC-0760`), and renaming one breaks its callers.
 
-| Identifier                 | Action                                  |
-| -------------------------- | --------------------------------------- |
-| `add-import:<fqn>`         | Import the type or callable `<fqn>`.    |
-| `add-import:qualify:<fqn>` | Write the name in full as `<fqn>`.      |
-| `remove-import`            | Remove an unused import.                |
-| `replace-text`             | Apply the diagnostic's own rewrite.     |
-| `add-override`             | Add `@Override`.                        |
-| `organize-imports`         | Organize the import block.              |
-| `fix-all`                  | Apply every sole quick fix of the file. |
-| `expand-on-demand-import`  | Spell out an on-demand import.          |
-| `expand-static-import`     | Qualify a static import's uses.         |
+| Identifier                   | Action                                             |
+| ---------------------------- | -------------------------------------------------- |
+| `add-import:<fqn>`           | Import the type or callable `<fqn>`.               |
+| `add-import:qualify:<fqn>`   | Write the name in full as `<fqn>`.                 |
+| `remove-import`              | Remove an unused import.                           |
+| `replace-text`               | Apply the diagnostic's own rewrite.                |
+| `add-override`               | Add `@Override`.                                   |
+| `organize-imports`           | Organize the import block.                         |
+| `fix-all`                    | Apply every sole quick fix of the file.            |
+| `expand-on-demand-import`    | Spell out an on-demand import.                     |
+| `expand-static-import`       | Qualify a static import's uses.                    |
+| `extract-local-variable`     | Extract an expression into a local variable.       |
+| `extract-local-variable:all` | Extract and replace safe occurrences in the block. |
 
 ### Built-in providers
 
-Eight providers are registered in `PROVIDERS` in this order.
+Nine providers are registered in `PROVIDERS` in this order.
 
 | Provider               | Kind                     | Languages                   | Trigger                                                                                                                                    | Behavior                                                                                                                                                                                                                                                                                                        |
 | ---------------------- | ------------------------ | --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -333,6 +337,7 @@ Eight providers are registered in `PROVIDERS` in this order.
 | `ReplaceText`          | `quickfix`               | Java                        | J54001 to J54006 (`SPC-1854`)                                                                                                              | Offers the diagnostic's own rewrite under the title it carries, replacing its range with its text and importing the type it names.                                                                                                                                                                              |
 | `ExpandOnDemandImport` | `refactor.rewrite`       | Java                        | Cursor or selection in an on-demand import                                                                                                 | Offers `Replace '<path>' with single imports`, or `Remove unused import '<path>'` when the file uses nothing from it.                                                                                                                                                                                           |
 | `ExpandStaticImport`   | `refactor.rewrite`       | Java                        | Cursor or selection in a static import or on a use of a statically imported name                                                           | Offers `Qualify the uses of '<path or name>'`.                                                                                                                                                                                                                                                                  |
+| `ExtractLocal`         | `refactor.extract`       | Java, Kotlin, Kotlin script | Complete expression or cursor                                                                                                              | Offers `Extract to local variable` when inference knows the expression type and moving it to a local declaration is safe.                                                                                                                                                                                       |
 
 For a partial file report, the LSP adapter withholds Organize Imports,
 unused-import removal quick fixes, and Fix All offers that remove
@@ -511,6 +516,55 @@ the scope check of "Writing types", else `@java.lang.Override` where no
 type is named `java` there. The action is not offered where neither
 spelling resolves.
 
+### Extract local variable
+
+`ExtractLocal` selects a complete expression from the full CST at the
+range or cursor. Its `FixData` records the significant byte range and a
+hash of the expression text. Resolve checks the hash, expression and
+movement constraints against the current CST and inferred type. A
+changed selection is refused as `StaleContent` (`ContentModified` in
+LSP). The action generates a Java local declaration or Kotlin `val` with
+the language's CST constructors. It derives a name from the call or type
+and avoids existing identifiers. Its insertion is immediately before the
+enclosing block statement. The generated insertion is normalized using
+the file's formatter settings and the expression is replaced separately,
+preserving bytes outside the edits. The declaration insertion starts at
+its line's indentation when the statement begins a line. When a new
+import and declaration share an insertion offset, they form one edit
+with the imports first.
+
+The provider refuses assignment targets, incomplete expressions, field
+initializers, annotation values, constructor delegation, and moves out
+of conditional or repeated evaluation contexts. Expression bodies
+without a block insertion point are refused. Replace all occurrences
+shares only expressions built from primitive operations, literals and
+resolved non-null local reads when intervening writes can be excluded.
+The first evaluation supplies the initializer in the narrowest common
+block that dominates all replaced occurrences. Nested conditional blocks
+can reuse an earlier dominating evaluation, and bare blocks can share an
+initializer when its evaluation is reached before any intervening
+statement. Conditional sibling branches, loops, deferred bodies, and
+exception boundaries cannot supply an outer initializer. A write
+completing at an occurrence's end is a barrier to replacing a later
+occurrence. The settings in `[refactor.extract_local_variable]` control
+default occurrence replacement, Java `final`, and Java `var` fallback.
+Kotlin declarations carry an explicit type when numeric or generic-call
+context determines the initializer type.
+
+The extract-local conditions are exercised by
+`crates/vlie-service/src/refactor/extract/tests.rs`, the provider
+fixtures in `crates/vlie-service/src/fixes/harness/fixtures.rs`, and the
+session checks in `crates/vlie-lsp/tests/it/session/quick_fixes.rs`.
+
+| Condition   | Selection and expected behavior                                                                                               |
+| ----------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| repairs     | A Java or Kotlin expression in a block is moved into a local with a nonconflicting name.                                      |
+| repairs     | Equivalent literal arithmetic or primitive local reads in a common block can share one binding.                               |
+| not-offered | Incomplete expressions, assignment targets, field initializers, short-circuit operands and expression bodies are refused.     |
+| keeps       | A write to a read local prevents sharing its next evaluation; the original comments and whitespace survive outside the edits. |
+| gate        | An anonymous Java type uses `var` only at a release that supports it with that option enabled.                                |
+| keeps       | An action whose expression changes before resolve is refused, and a command-applied edit carries refactoring metadata.        |
+
 ### Writing types (`vlie_service::refactor::types`)
 
 A refactoring starts from semantic types and writes source (`REQ-8359`).
@@ -679,9 +733,9 @@ flowchart LR
 - **Server capabilities (`actions::options`)**: Advertises
   `codeActionKinds` derived from the session registry's `offered_kinds`
   (by default `quickfix`, `source.organizeImports`, `source.fixAll`,
-  `refactor.rewrite`), `resolveProvider: true`, and LSP 3.18
-  `documentation` entries invoking `vlie.explainActionKind` (registered
-  in `crates/vlie-lsp/src/commands.rs`, `REQ-9876`).
+  `refactor.rewrite`, `refactor.extract`), `resolveProvider: true`, and
+  LSP 3.18 `documentation` entries invoking `vlie.explainActionKind`
+  (registered in `crates/vlie-lsp/src/commands.rs`, `REQ-9876`).
 - **Diagnostics source and filtering**:
 - Library documents return an empty action list.
 - Uses server-side `Shown::report(db)` (`file_diagnostics`) rather than
@@ -740,7 +794,8 @@ flowchart LR
   the same count and re-offer quick fixes for that occurrence alone. The
   title must still match (`REQ-9921`).
 - Source actions use the current whole-file report and match kind and
-  title. A rewrite revalidates the method symbol. Neither carries a
+  title. A rewrite revalidates the method symbol. A range refactoring
+  revalidates the expression range and text hash. None carries a
   diagnostic anchor.
 
 ### Actions with options (`crates/vlie-lsp/src/refactor_options.rs`)

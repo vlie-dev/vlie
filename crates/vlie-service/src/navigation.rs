@@ -740,6 +740,9 @@ pub(crate) fn same_name(a: &SyntaxToken, b: &SyntaxToken) -> bool {
 /// annotations' element values (ADR-0766).
 pub(crate) fn file_bodies<'db>(db: &'db dyn Db, file: SourceFile) -> Vec<FunctionLoc<'db>> {
     let mut out = vlie_hir::file_functions(db, file);
+    if file.language(db) == vlie_common::Language::KotlinScript {
+        out.push(FunctionLoc::script(db, file.file_id(db)));
+    }
     out.extend(vlie_hir::file_field_initializers(db, file));
     out.extend(vlie_hir::file_annotation_bodies(db, file));
     out

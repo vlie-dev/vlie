@@ -39,6 +39,18 @@ Language names describe the source languages Vlie supports.
 | Editor tooling    | LSP navigation, completion, diagnostics, formatting, rename, and selected fixes                                                                                                                                  | Broader refactoring support and more verified installation environments       |
 | CI and extensions | JSON, SARIF, GitHub Actions, and GitLab Code Quality diagnostics, compiler-oracle suites, and Starlark processor extensions with API 2.0 and 1.5 compatibility, and Starlark scripts and experimental transforms | Broader extension APIs and framework modeling                                 |
 
+Java, Kotlin, and Kotlin scripts offer **Extract to local variable** for
+eligible expressions. The action inserts a local binding before its
+statement and can replace safe repeated occurrences in dominated blocks.
+Configure the defaults in `.vlie.toml`.
+
+```toml
+[refactor.extract_local_variable]
+replace_all_occurrences = false
+declare_final = true
+use_var = true
+```
+
 Hover, signature help, and generated library documents share declaration
 formatting. Kotlin signatures display platform nullability, mutable
 properties, extension receivers, modifiers, default-value markers,
