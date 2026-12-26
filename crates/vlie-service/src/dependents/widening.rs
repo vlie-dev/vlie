@@ -233,8 +233,8 @@ fn widen_file(
                     .supertype_refs()
                     .iter()
                     .any(|ty| mentions_type(ty, &names)));
-        let has_changed_declared_type =
-            !type_headers.is_empty() && mentions_declared_type(&declaration, &type_headers);
+        let has_changed_declared_type = !type_headers.is_empty()
+            && mentions_declared_type(&declaration, language, &type_headers);
         let takes_interface = !interfaces.is_empty()
             && declaration
                 .parameter_types()
@@ -258,8 +258,12 @@ fn widen_file(
 }
 
 /// Whether `declaration`'s declared type spells a type in `type_headers`,
-/// directly or through a bounded type parameter in scope.
-fn mentions_declared_type(declaration: &Declared<'_>, type_headers: &FxHashSet<SmolStr>) -> bool {
+/// directly or through a chain of bounded type parameters in scope.
+fn mentions_declared_type(
+    declaration: &Declared<'_>,
+    language: vlie_common::Language,
+    type_headers: &FxHashSet<SmolStr>,
+) -> bool {
     let declared_types = declaration.declared_types();
     if declared_types.is_empty() {
         return false;
@@ -270,21 +274,31 @@ fn mentions_declared_type(declaration: &Declared<'_>, type_headers: &FxHashSet<S
     {
         return true;
     }
-    let bounded_params: FxHashSet<SmolStr> = declaration
-        .type_params()
-        .into_iter()
-        .filter(|param| {
-            param
-                .bounds
-                .iter()
-                .any(|bound| mentions_type(bound, type_headers))
-        })
-        .map(|param| SmolStr::new(param.name.as_str()))
-        .collect();
-    !bounded_params.is_empty()
-        && declared_types
-            .iter()
-            .any(|ty| mentions_type(ty, &bounded_params))
+    let type_params = declaration.type_params(language);
+    if type_params.is_empty() {
+        return false;
+    }
+    let mut bounded = type_headers.clone();
+    loop {
+        let mut added = false;
+        for param in &type_params {
+            let name = param.name.as_str();
+            if !name.is_empty()
+                && !bounded.contains(name)
+                && param
+                    .bounds
+                    .iter()
+                    .any(|bound| mentions_type(bound, &bounded))
+            {
+                bounded.insert(name.into());
+                added = true;
+            }
+        }
+        if !added {
+            break;
+        }
+    }
+    declared_types.iter().any(|ty| mentions_type(ty, &bounded))
 }
 
 /// In a file an import alias can spell a name in the worklist. Preserve the

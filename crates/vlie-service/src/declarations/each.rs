@@ -6,7 +6,7 @@
 
 use std::sync::Arc;
 
-use rustc_hash::FxHashMap;
+use rustc_hash::{FxHashMap, FxHashSet};
 use smol_str::{SmolStr, format_smolstr};
 use vlie_common::{Language, SyntaxKind};
 use vlie_def::jvm_names::{self, Container};
@@ -32,8 +32,8 @@ pub(crate) struct Declared<'t> {
     pub(crate) id: FileAstId,
     /// The simple name it is hashed under.
     pub(crate) name: Name,
-    /// The type it is a member of.
-    owner: Option<&'t ClassItem>,
+    /// The enclosing types around this declaration, outermost to innermost.
+    owners: Vec<&'t ClassItem>,
     item: DeclaredItem<'t>,
 }
 
@@ -79,7 +79,7 @@ pub(crate) fn declared(tree: &ItemTree) -> Vec<Declared<'_>> {
         out.push(Declared {
             id,
             name: name.clone(),
-            owner: None,
+            owners: Vec::new(),
             item,
         });
     }
@@ -89,28 +89,33 @@ pub(crate) fn declared(tree: &ItemTree) -> Vec<Declared<'_>> {
 /// Add the top-level type `class` to `out`, and all that is declared in it.
 fn declare_type<'t>(class: &'t ClassItem, out: &mut Vec<Declared<'t>>) {
     enum Step<'t> {
-        Type(&'t ClassItem, Option<&'t ClassItem>),
-        Member(&'t ClassItem, &'t MemberItem),
+        Type(&'t ClassItem, Vec<&'t ClassItem>),
+        Member(Vec<&'t ClassItem>, &'t MemberItem),
     }
-    let mut steps = vec![Step::Type(class, None)];
+    let mut steps = vec![Step::Type(class, Vec::new())];
     while let Some(step) = steps.pop() {
-        let (class, member) = match step {
-            Step::Member(owner, MemberItem::Nested(nested)) => {
-                steps.push(Step::Type(nested, Some(owner)));
+        let (owners, member) = match step {
+            Step::Member(owners, MemberItem::Nested(nested)) => {
+                steps.push(Step::Type(nested, owners));
                 continue;
             }
-            Step::Type(class, owner) => {
+            Step::Type(class, owners) => {
+                let mut inner_owners = owners.clone();
+                inner_owners.push(class);
                 out.push(Declared {
                     id: class.ast_id,
                     name: type_name(class),
-                    owner,
+                    owners,
                     item: DeclaredItem::Type(class),
                 });
                 let members = class.members.iter().rev();
-                steps.extend(members.map(|member| Step::Member(class, member)));
+                steps.extend(members.map(|member| Step::Member(inner_owners.clone(), member)));
                 continue;
             }
-            Step::Member(class, member) => (class, member),
+            Step::Member(owners, member) => (owners, member),
+        };
+        let Some(&class) = owners.last() else {
+            continue;
         };
         let (id, name, item) = match member {
             MemberItem::Method(f) => (f.ast_id, f.name.clone(), DeclaredItem::Function(f)),
@@ -131,7 +136,7 @@ fn declare_type<'t>(class: &'t ClassItem, out: &mut Vec<Declared<'t>>) {
             out.push(Declared {
                 id,
                 name,
-                owner: Some(class),
+                owners,
                 item,
             });
         }
@@ -143,7 +148,7 @@ fn type_name(class: &ClassItem) -> Name {
     class.name.clone().unwrap_or_else(|| Name::new(""))
 }
 
-impl Declared<'_> {
+impl<'t> Declared<'t> {
     /// Whether this declaration names a class or a type alias.
     pub(crate) fn is_type(&self) -> bool {
         matches!(self.item, DeclaredItem::Type(_) | DeclaredItem::Alias(_))
@@ -185,16 +190,55 @@ impl Declared<'_> {
         }
     }
 
-    /// The type parameters in scope for [`Self::declared_types`].
-    pub(crate) fn type_params(&self) -> Vec<&vlie_def::TypeParam> {
-        let mut params: Vec<&vlie_def::TypeParam> = match self.item {
-            DeclaredItem::Function(function) => function.type_params.iter().collect(),
-            DeclaredItem::Property(property) => property.type_params.iter().collect(),
-            DeclaredItem::Type(class) => return class.type_params.iter().collect(),
-            DeclaredItem::Field(_) => Vec::new(),
-            _ => return Vec::new(),
+    fn owner(&self) -> Option<&'t ClassItem> {
+        self.owners.last().copied()
+    }
+
+    /// The type parameters in scope for [`Self::declared_types`], from
+    /// innermost to outermost, respecting static/inner nesting boundaries
+    /// and shadowing by inner type parameters of the same name.
+    pub(crate) fn type_params(&self, language: Language) -> Vec<&'t vlie_def::TypeParam> {
+        let mut params = Vec::new();
+        let mut seen: FxHashSet<&'t str> = FxHashSet::default();
+        let mut add = |scope: &'t [vlie_def::TypeParam]| {
+            for param in scope {
+                if seen.insert(param.name.as_str()) {
+                    params.push(param);
+                }
+            }
         };
-        params.extend(self.owner.iter().flat_map(|class| class.type_params.iter()));
+        let sees_owners = match self.item {
+            DeclaredItem::Function(function) => {
+                add(&function.type_params);
+                !function.modifiers.contains(Modifiers::STATIC)
+            }
+            DeclaredItem::Property(property) => {
+                add(&property.type_params);
+                true
+            }
+            DeclaredItem::Field(field) => !field.modifiers.contains(Modifiers::STATIC),
+            DeclaredItem::Type(class) => {
+                add(&class.type_params);
+                self.owner()
+                    .is_some_and(|parent| class_sees_enclosing_type_params(class, parent, language))
+            }
+            _ => return params,
+        };
+        if !sees_owners {
+            return params;
+        }
+        let mut index = self.owners.len();
+        while index > 0 {
+            index -= 1;
+            let current = self.owners[index];
+            add(&current.type_params);
+            if index > 0 {
+                let parent = self.owners[index - 1];
+                if !class_sees_enclosing_type_params(current, parent, language) {
+                    break;
+                }
+            }
+        }
         params
     }
 
@@ -271,7 +315,7 @@ impl Declared<'_> {
         // Every member callable can take a type variable bounded by the
         // functional interface, including a projected property or field setter.
         types.extend(
-            self.owner
+            self.owner()
                 .iter()
                 .flat_map(|class| class.type_params.iter())
                 .flat_map(|p| p.bounds.iter()),
@@ -324,15 +368,16 @@ impl Declared<'_> {
             DeclaredItem::EnumConstant => {
                 // An exhaustive `switch` spells the other constants, and
                 // neither the enum nor a constant it misses.
-                let members = self.owner.iter().flat_map(|owner| &owner.members);
-                names.extend(members.filter_map(|member| match member {
-                    MemberItem::EnumConstant(c) => Some(SmolStr::new(c.name.as_str())),
-                    _ => None,
-                }));
+                if let Some(owner) = self.owner() {
+                    names.extend(owner.members.iter().filter_map(|member| match member {
+                        MemberItem::EnumConstant(c) => Some(SmolStr::new(c.name.as_str())),
+                        _ => None,
+                    }));
+                }
             }
             DeclaredItem::Constructor(_) | DeclaredItem::Alias(_) | DeclaredItem::Other => {}
         }
-        if self.owner.is_none()
+        if self.owner().is_none()
             && matches!(
                 self.item,
                 DeclaredItem::Function(_) | DeclaredItem::Property(_)
@@ -352,7 +397,7 @@ impl Declared<'_> {
         if language.is_kotlin() && function.modifiers.contains(Modifiers::OPERATOR) {
             return Some(ImplicitUse::KotlinOperator);
         }
-        if self.owner.is_none()
+        if self.owner().is_none()
             || !function.params.is_empty()
             || function.receiver_type.is_some()
             || function.modifiers.contains(Modifiers::STATIC)
@@ -369,16 +414,32 @@ impl Declared<'_> {
     /// Whether an extension can generate a field's accessors, from an
     /// annotation on the field or on the enclosing class.
     fn may_generate_accessors(&self, field: &FieldItem) -> bool {
-        !field.annotations.is_empty() || self.owner.is_some_and(|o| !o.annotations.is_empty())
+        !field.annotations.is_empty() || self.owner().is_some_and(|o| !o.annotations.is_empty())
     }
 
     fn container(&self) -> Container {
-        match self.owner.map(|owner| owner.kind) {
+        match self.owner().map(|owner| owner.kind) {
             None => Container::TopLevel,
             Some(ClassKind::Object) => Container::Object,
             Some(ClassKind::CompanionObject) => Container::Companion,
             Some(_) => Container::Class,
         }
+    }
+}
+
+/// Whether `nested` declared directly in `parent` can see `parent`'s type
+/// parameters.
+fn class_sees_enclosing_type_params(
+    nested: &ClassItem,
+    parent: &ClassItem,
+    language: Language,
+) -> bool {
+    if language.is_kotlin() {
+        nested.modifiers.contains(Modifiers::INNER)
+    } else {
+        !nested.modifiers.contains(Modifiers::STATIC)
+            && !nested.kind.is_implicitly_static_as_member()
+            && !parent.kind.member_types_are_implicitly_static()
     }
 }
 
@@ -418,24 +479,16 @@ fn generated_accessors(name: &str) -> impl Iterator<Item = SmolStr> {
 
 /// The per-declaration hashes of a file together with the header hash of each
 /// type or type alias, index for index with [`declared`].
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct HashedDeclarations {
     pub(crate) hashes: Arc<[(Name, DeclarationHash)]>,
-    pub(crate) headers: Vec<Option<DeclarationHash>>,
+    pub(crate) headers: Arc<[Option<DeclarationHash>]>,
 }
 
 /// The hash of each declaration of `tree`, the item tree of the diet or full
-/// tree under `root`, index for index with [`declared`], and last the one of
-/// [`FILE_SCOPE`].
-pub(crate) fn hash_each(
-    root: &SyntaxNode,
-    tree: &ItemTree,
-    language: Language,
-) -> Arc<[(Name, DeclarationHash)]> {
-    hash_each_with_headers(root, tree, language).hashes
-}
-
-/// Like [`hash_each`], and alongside it the header hash of each type or type
-/// alias in [`declared`] (`None` for non-types), index for index.
+/// tree under `root`, index for index with [`declared`] (ending with
+/// [`FILE_SCOPE`]), together with the header hash of each type or type alias
+/// (`None` for non-types), index for index.
 pub(crate) fn hash_each_with_headers(
     root: &SyntaxNode,
     tree: &ItemTree,
@@ -473,7 +526,7 @@ pub(crate) fn hash_each_with_headers(
         .collect();
     HashedDeclarations {
         hashes: each,
-        headers,
+        headers: headers.into(),
     }
 }
 

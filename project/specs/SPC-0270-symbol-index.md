@@ -679,9 +679,12 @@ on them and not on what the store last persisted.
 - **Comparison.** A before text, and an after text the database doesn't
   hold for the path, is parsed outside the database in diet mode, and
   `vlie_def::item_tree_of_text` extracts its declarations. A held after
-  text is read through `declaration_hashes`. A declaration changed when
-  the two sides hold its name and hash a different number of times, so
-  moving one changes nothing, and neither does an edit of block bodies.
+  text is read through the LRU-bounded `declaration_hashes_with_headers`
+  memo (which also backs `declaration_hashes`). A declaration changed
+  when the two sides hold its name and hash a different number of times,
+  so moving one changes nothing, and neither does an edit of block
+  bodies. A type or type alias header changed when the two sides hold
+  its name and header hash a different number of times.
 - **Seed names.** Each changed declaration adds its simple name and
   every other name a file can spell it by: the `vlie_def::jvm_names`
   projection of a Kotlin declaration, with the file's facade for a
@@ -709,9 +712,11 @@ on them and not on what the store last persisted.
   - A type or type alias whose header changes—and transitively its
     workspace subtypes and type aliases—adds each workspace method,
     function, property, field, or Java record component whose declared
-    type spells it, directly or through a bounded type parameter in
-    scope. A change to a type's members alone leaves its header hash
-    unchanged and does not trigger this step.
+    type spells it, directly or through a cycle-safe chain of bounded
+    type parameters in scope (including enclosing non-static inner-class
+    type parameters, respecting static/non-inner boundaries and
+    shadowing). A change to a type's members alone leaves its header
+    hash unchanged and does not trigger this step.
   - A name that can denote an interface on either side of a change also
     reaches methods and constructors whose parameter types mention it,
     including through type aliases, import aliases, and type parameter

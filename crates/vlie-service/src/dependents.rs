@@ -19,9 +19,9 @@ use vlie_common::{FileId, Language};
 use vlie_def::{ItemTree, Name};
 use vlie_salsa::{Db, SourceFile};
 
-use crate::declarations::DeclarationHash;
 pub use crate::declarations::each::ImplicitUse;
 use crate::declarations::each::{Declared, declared, hash_each_with_headers};
+use crate::declarations::{DeclarationHash, declaration_hashes_with_headers};
 
 mod widening;
 
@@ -138,7 +138,7 @@ struct Version {
     /// The hash of each of the tree's [`declared`], in order.
     hashes: Arc<[(Name, DeclarationHash)]>,
     /// The header hash of each type or type alias in [`declared`], in order.
-    headers: Vec<Option<DeclarationHash>>,
+    headers: Arc<[Option<DeclarationHash>]>,
 }
 
 impl Version {
@@ -165,11 +165,9 @@ impl Version {
     ) -> Self {
         match held {
             Some(file) if file.language(db) == language && **file.content(db) == *text => {
-                let root = vlie_parser::queries::diet_cst(db, file).cst();
-                let tree = Arc::clone(vlie_def::queries::item_tree(db, file));
-                let hashed = hash_each_with_headers(&root, &tree, language);
+                let hashed = declaration_hashes_with_headers(db, file);
                 Version {
-                    tree,
+                    tree: Arc::clone(vlie_def::queries::item_tree(db, file)),
                     hashes: hashed.hashes,
                     headers: hashed.headers,
                 }
@@ -655,8 +653,12 @@ mod tests {
             ("p/A.kt", "package p\nclass A : S"),
             ("p/B.kt", "package p\nclass B : S"),
             (
+                "p/Provider.kt",
+                "package p\ninterface Provider { fun s(): S }",
+            ),
+            (
                 "p/Use.kt",
-                "package p\nfun f(x: X) = when (x.s()) { is A -> 1; is B -> 2 }",
+                "package p\nfun f(p: Provider) = when (p.s()) { is A -> 1; is B -> 2 }",
             ),
             OTHER,
         ];
@@ -734,6 +736,43 @@ mod tests {
                 &files,
             ),
             ["p/Table.java"]
+        );
+    }
+
+    /// REQ-0734: a held after text reuses the bounded Salsa memo for both
+    /// declaration and header hashes without re-hashing on repeated calls.
+    #[test]
+    fn held_after_text_reuses_memoized_declaration_and_header_hashes() {
+        let logs = Arc::new(parking_lot::Mutex::new(None));
+        let mut db = TestDb::with_logs(logs.clone());
+        let before = "package p; class Rows implements X {}";
+        let after = "package p; class Rows {}";
+        db.add_file_at("p/Rows.java", after, Language::Java);
+        db.add_file_at(
+            "p/Table.java",
+            "package p; class Table { Rows rows() { return null; } }",
+            Language::Java,
+        );
+        let (_, user) = db.add_file_at(
+            "p/User.java",
+            "package p; class User { void f(Table t) { X x = t.rows(); } }",
+            Language::Java,
+        );
+        db.seal_workspace();
+        let change = ChangedFile {
+            path: "p/Rows.java".into(),
+            before: Some(before.into()),
+            after: Some(after.into()),
+        };
+        let first = dependent_files(db.db(), std::slice::from_ref(&change));
+        assert!(first.files.contains(&user));
+        *logs.lock() = Some(Vec::new());
+        let second = dependent_files(db.db(), std::slice::from_ref(&change));
+        assert_eq!(second, first);
+        let queries = logs.lock().take().unwrap().join("\n");
+        assert!(
+            !queries.contains("declaration_hashes_with_headers("),
+            "held after text should reuse cached hashes: {queries}"
         );
     }
 }
