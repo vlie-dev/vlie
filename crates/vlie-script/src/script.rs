@@ -14,6 +14,7 @@ use starlark::environment::{Globals, GlobalsBuilder, LibraryExtension, Module};
 use starlark::eval::Evaluator;
 use starlark::values::{Value, ValueLike};
 use vlie_common::FileId;
+use vlie_common::evaluation::{EvalMode, Verify};
 use vlie_ext_abi::FilePrecondition;
 use vlie_salsa::VlieDatabase;
 use vlie_service::transaction::RefactoringTransaction;
@@ -42,6 +43,8 @@ pub struct Script {
     /// arguments itself.
     schema: Option<ArgSchema>,
     preconditions: Option<Vec<FilePrecondition>>,
+    evaluation: Option<(EvalMode, Verify)>,
+    allow_dirty: bool,
 }
 
 impl Script {
@@ -59,6 +62,8 @@ impl Script {
             stability,
             schema: Some(schema),
             preconditions: None,
+            evaluation: None,
+            allow_dirty: false,
         }
     }
 
@@ -66,6 +71,28 @@ impl Script {
     pub fn with_preconditions(mut self, preconditions: Vec<FilePrecondition>) -> Self {
         self.preconditions = Some(preconditions);
         self
+    }
+
+    /// Select the transaction mode and verification for an evaluator call.
+    pub fn with_evaluation(mut self, mode: EvalMode, verify: Verify) -> Self {
+        self.evaluation = Some((mode, verify));
+        self
+    }
+
+    /// Permit a commit to modify uncommitted source files.
+    pub fn with_allow_dirty(mut self, allow: bool) -> Self {
+        self.allow_dirty = allow;
+        self
+    }
+
+    /// Whether this call explicitly allows writing dirty source.
+    pub fn allow_dirty(&self) -> bool {
+        self.allow_dirty
+    }
+
+    /// Mode of a CLI or MCP evaluation, if selected.
+    pub fn evaluation(&self) -> Option<(EvalMode, Verify)> {
+        self.evaluation
     }
 
     /// Inline text or a single file, which runs against this Vlie's own
@@ -77,6 +104,8 @@ impl Script {
             stability: Stability::Experimental,
             schema: None,
             preconditions: None,
+            evaluation: None,
+            allow_dirty: false,
         }
     }
 }
@@ -106,6 +135,21 @@ pub struct RunResult {
     pub transaction: Option<Box<RefactoringTransaction>>,
     /// Whether the transform requests another pass on its staged output.
     pub next_pass: bool,
+    /// Outcome of previewing or writing the transaction.
+    pub transaction_report: Option<Box<TransactionReport>>,
+}
+
+/// A transaction's reported outcome after validation and optional writing.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TransactionReport {
+    /// The outcome name.
+    pub status: &'static str,
+    /// Number of changed source files (a rename counts once).
+    pub files_changed: usize,
+    /// Unified diff of the validated edits.
+    pub diff: String,
+    /// Failure or recovery information, when present.
+    pub error: Option<String>,
 }
 
 /// What a run gives apart from its result's text.
@@ -159,8 +203,8 @@ impl PrintHandler for Log {
 /// is set (REQ-0665, REQ-0788).
 ///
 /// A write that waits for the snapshot cancels the run. The snapshot is
-/// released, and the run starts once more on a new one. The calling thread
-/// needs the analysis stack (`vlie_common::depth::stack_size`).
+/// released. Read-only runs start once more on a new snapshot, while staging
+/// runs end with a conflict. The calling thread needs the analysis stack (`vlie_common::depth::stack_size`).
 ///
 /// # Panics
 ///
@@ -179,7 +223,7 @@ pub fn run(
 
 /// [`run`] on snapshots that may be missing, such as those of a workspace
 /// another owner can close. It asks for one, and for a second when a write
-/// cancels the run.
+/// cancels a read-only run.
 ///
 /// # Errors
 ///
@@ -198,6 +242,17 @@ pub fn try_run<E>(
         match attempt(invocation, cancelled, snapshots()?, false) {
             Attempt::Done(output) => return Ok(output),
             // Only a run with no workspace ends for want of one.
+            Attempt::Changed
+                if invocation
+                    .script
+                    .evaluation
+                    .is_some_and(|(mode, _)| mode != EvalMode::ReadOnly) =>
+            {
+                return Ok(RunOutput {
+                    log: String::new(),
+                    result: Err(ScriptError::Conflict),
+                });
+            }
             Attempt::NeedsWorkspace | Attempt::Changed => {}
         }
     }
@@ -258,8 +313,9 @@ pub fn run_passes(
 /// Runs a script that explores the API or embedded skills without a workspace
 /// loaded, so discovery needs no sync, trust or source reads.
 ///
-/// Returns `None` for a script that names neither `api` nor `skills` or one that
-/// reads the workspace, which the caller then loads and runs with [`run`].
+/// Returns `None` for a staging script, a script that has no API exploration
+/// or transaction call, or one that reads the workspace. The caller then
+/// loads the workspace and runs it with [`run`].
 ///
 /// # Panics
 ///
@@ -269,7 +325,17 @@ pub fn run_without_workspace(
     cancelled: &AtomicBool,
     scripts: PackagedScripts,
 ) -> Option<RunOutput> {
-    if !invocation.script.source.contains("api") && !invocation.script.source.contains("skills") {
+    if invocation
+        .script
+        .evaluation
+        .is_some_and(|(mode, _)| mode != EvalMode::ReadOnly)
+    {
+        return None;
+    }
+    if !invocation.script.source.contains("api")
+        && !invocation.script.source.contains("skills")
+        && !invocation.script.source.contains("tx")
+    {
         return None;
     }
     let snapshot = Snapshot {
@@ -327,7 +393,14 @@ fn attempt(
             });
         }
     };
-    let run = Arc::new(Run::new(snapshot, stability, limits, detached, selection));
+    let run = Arc::new(Run::new(
+        snapshot,
+        stability,
+        limits,
+        detached,
+        selection,
+        invocation.script.evaluation,
+    ));
     let log = Log::default();
     let started = Instant::now();
     let look = || {
@@ -484,6 +557,12 @@ fn evaluate<'v>(
     // The short name `api` takes too.
     module.set("ws", workspace);
     module.set("ctx", workspace);
+    module.set(
+        "tx",
+        heap.alloc(crate::edits::tx::TransactionValue {
+            run: Arc::clone(run),
+        }),
+    );
 
     let args = arguments::alloc(run, heap, &schema, &values)?;
     let last = eval
@@ -506,8 +585,12 @@ fn evaluate<'v>(
     // The evaluator counts neither the host's charges nor what rendering
     // reads, so the whole run is measured once more at its end (REQ-0784).
     run.settle(eval.get_total_tick_count());
-    let (transaction, next_pass) = if value.downcast_ref::<crate::edits::EditsValue>().is_some() {
-        if script.schema.is_some() && script.preconditions.is_none() {
+    let returned_edits = value.downcast_ref::<crate::edits::EditsValue>().is_some();
+    let staging = script
+        .evaluation
+        .is_some_and(|(mode, _)| mode != EvalMode::ReadOnly);
+    let (transaction, next_pass) = if staging || returned_edits {
+        if returned_edits && !staging && script.schema.is_some() && script.preconditions.is_none() {
             return Err(ScriptError::Raised(
                 "only a packaged transform may return ctx.edits".to_owned(),
             ));
@@ -521,7 +604,7 @@ fn evaluate<'v>(
     let rendered = render(
         run,
         heap,
-        if transaction.is_some() {
+        if returned_edits {
             Value::new_none()
         } else {
             value
@@ -533,12 +616,23 @@ fn evaluate<'v>(
             Attached::Diagnostics => diagnostic::complete(run, &rendered.diagnostics)
                 .map_err(|e| ScriptError::Raised(e.to_string()))?,
         };
+        if staging && next_pass {
+            return Err(ScriptError::Raised(
+                "another transform pass requires the transform runner".to_owned(),
+            ));
+        }
+        if staging && let Some(tx) = transaction.as_deref() {
+            run.read(|db| run.analysis().prepare_transaction(db, tx))
+                .map_err(|e| ScriptError::Raised(e.to_string()))?
+                .map_err(|e| ScriptError::Raised(e.to_string()))?;
+        }
         Ok(RunResult {
             text: rendered.text,
             diagnostics,
             overlay_text_sources: run.take_overlay_text_sources(),
             transaction,
             next_pass,
+            transaction_report: None,
         })
     });
     if let Some(over) = sandbox::budget_failure(&eval, budget) {

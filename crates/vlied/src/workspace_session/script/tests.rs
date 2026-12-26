@@ -195,6 +195,63 @@ fn run(
     run_script_with_editor(endpoint, root, source, call, &mut |_| {}, on_start)
 }
 
+/// REQ-6221: a parse-only staging preview on either retained workspace
+/// accepts a syntactically valid edit even if it breaks dependent calls.
+#[test]
+fn staging_uses_its_selected_verification_on_retained_workspaces() {
+    use vlie_common::evaluation::{EvalMode, Verify};
+
+    let (_dir, root, file) = folder();
+    let original = "class A { static int value() { return 1; } }";
+    std::fs::write(&file, original).unwrap();
+    std::fs::write(
+        root.join("B.java"),
+        "class B { int use() { return A.value(); } }",
+    )
+    .unwrap();
+    std::fs::write(root.join("C.kt"), "fun use() = A.value()\n").unwrap();
+    std::fs::create_dir(root.join(".vlie")).unwrap();
+    std::fs::write(
+        root.join(".vlie/project.json"),
+        r#"{"version":2,"modules":[{"id":":app","path":".","source_roots":[{"path":".","kind":"source","language":"java"}],"dependencies":[]}]}"#,
+    )
+    .unwrap();
+    let script = Script::text(
+        "inline",
+        "ctx.edits.replace(ctx.find('A#value').items[0].location, 'gone')\nctx.edits",
+    )
+    .with_evaluation(EvalMode::DryRun, Verify::ParseOk);
+    let call = ScriptCall {
+        script: &script,
+        arguments: Arguments::Text(&[]),
+        ticks: None,
+        attached: Attached::Nothing,
+        cancelled: &AtomicBool::new(false),
+    };
+    let mut session = WorkspaceSession::retained();
+    let retained = session
+        .run_script(&root, &[], call, &mut |_| {}, &mut |_| {})
+        .unwrap();
+    let editor = Editor::open(&[&root]);
+    editor.has_applied(&root, &file, original);
+    let attached = run_script_with_editor(
+        &editor.endpoint,
+        &root,
+        TextSource::Overlay,
+        call,
+        &mut |_| {},
+        &mut |_| {},
+    )
+    .unwrap();
+    for output in [retained, attached.output] {
+        let report = output.result.unwrap().transaction_report.unwrap();
+        assert_eq!(report.status, "dry_run");
+        assert!(report.diff.contains("int gone()"), "{report:?}");
+    }
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), original);
+    editor.has_applied(&root, &file, original);
+}
+
 /// REQ-0665: an edit during a run on the editor's own database restarts it
 /// on a copy of the new state. A further edit goes ahead while the script
 /// reads that copy, and neither ends the run nor shows in its answer.

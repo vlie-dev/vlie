@@ -113,7 +113,7 @@ impl EvalHost for Fixture {
                 context.progress(1, Some(2));
                 context.progress(2, Some(2));
                 EvalOutcome::success(vec![EvalItem::Text(format!(
-                    "{}|{script}|{}|{:?}",
+                    "{}|{script}|{:?}|{:?}",
                     options.root.display(),
                     options.verify,
                     options.max_steps
@@ -333,6 +333,14 @@ fn discovery_and_one_tool_in_both_revisions() {
             "read_only"
         );
         assert_eq!(
+            tool["inputSchema"]["properties"]["mode"]["enum"],
+            json!(["read_only", "dry_run", "commit"])
+        );
+        assert_eq!(
+            tool["inputSchema"]["properties"]["verify"]["enum"],
+            json!(["none", "parse_ok"])
+        );
+        assert_eq!(
             reply(&output, 4)["result"]["resources"][0]["uri"],
             "vlie://api"
         );
@@ -360,7 +368,7 @@ fn call_state_and_progress_are_request_local() {
         } else {
             startup(version)
         };
-        let args = json!({"script":"same","verify":true,"max_steps":42});
+        let args = json!({"script":"same","verify":"none","max_steps":42});
         let mut with_token = request(2, "tools/call", params(args.clone()), version);
         with_token["params"]["_meta"]["progressToken"] = json!("only-this-call");
         input.extend([
@@ -372,20 +380,30 @@ fn call_state_and_progress_are_request_local() {
                 params(json!({"script":"default"})),
                 version,
             ),
+            request(
+                5,
+                "tools/call",
+                params(json!({"script":"same","verify":"parse_ok","max_steps":42})),
+                version,
+            ),
         ]);
         let output = exchange(
             &Fixture::default(),
             frames(&input),
-            if version == MODERN { 5 } else { 6 },
+            if version == MODERN { 6 } else { 7 },
         );
         assert_eq!(reply(&output, 2)["result"], reply(&output, 3)["result"]);
         assert_eq!(
             reply(&output, 2)["result"]["content"][0]["text"],
-            "selected|same|true|Some(42)"
+            "selected|same|None|Some(42)"
         );
         assert_eq!(
             reply(&output, 4)["result"]["content"][0]["text"],
-            "selected|default|false|None"
+            "selected|default|ParseOk|None"
+        );
+        assert_eq!(
+            reply(&output, 5)["result"]["content"][0]["text"],
+            "selected|same|ParseOk|Some(42)"
         );
         let notifications: Vec<_> = output
             .iter()
@@ -412,7 +430,7 @@ fn validation_distinguishes_protocol_errors_from_correctable_calls() {
             request(
                 3,
                 "tools/call",
-                params(json!({"script":"x","mode":"commit"})),
+                params(json!({"script":"x","mode":"invalid"})),
                 version,
             ),
             request(4, "tools/call", params(json!({"script":7})), version),
@@ -464,19 +482,41 @@ fn validation_distinguishes_protocol_errors_from_correctable_calls() {
                 params(json!({"name":"y","no_sync":1})),
                 version,
             ),
+            request(
+                19,
+                "tools/call",
+                params(json!({"script":"42","mode":"dry_run","base":"HEAD"})),
+                version,
+            ),
+            request(
+                20,
+                "tools/call",
+                params(json!({"script":"42","mode":"commit","base":"HEAD"})),
+                version,
+            ),
         ]);
         let output = exchange(
             &Fixture::default(),
             [frames(&input), b"{bad json\n[]\n".to_vec()].concat(),
-            21,
+            23,
         );
-        for id in [2, 3, 4, 10, 11, 15, 16, 17, 18] {
+        for id in [2, 3, 4, 10, 11, 15, 16, 17, 18, 19, 20] {
             assert_eq!(reply(&output, id)["result"]["isError"], true, "{id}");
         }
         assert_eq!(
             reply(&output, 2)["result"]["content"][0]["text"],
             "invalid Starlark"
         );
+        for id in [19, 20] {
+            let reply = reply(&output, id);
+            assert!(
+                reply["result"]["content"][0]["text"]
+                    .as_str()
+                    .unwrap()
+                    .contains("base is read_only"),
+                "{reply}"
+            );
+        }
         for (id, code) in [
             (5, -32602),
             (6, -32601),
@@ -564,7 +604,12 @@ fn cancellation_reaches_the_host_and_suppresses_its_reply() {
         };
         let (replies, result) = session(&host, |send, replies| {
             let mut input = startup(version);
-            let mut call = request(2, "tools/call", params(json!({"script":"cancel"})), version);
+            let mut call = request(
+                2,
+                "tools/call",
+                params(json!({"script":"cancel","verify":"none","max_steps":42})),
+                version,
+            );
             call["params"]["_meta"]["progressToken"] = json!(42.5);
             input.push(call);
             send.send(frames(&input)).unwrap();
@@ -580,7 +625,7 @@ fn cancellation_reaches_the_host_and_suppresses_its_reply() {
             assert_eq!(reply["id"], 3);
             assert_eq!(
                 reply["result"]["content"][0]["text"],
-                "selected|after|false|None"
+                "selected|after|ParseOk|None"
             );
             replies
         });

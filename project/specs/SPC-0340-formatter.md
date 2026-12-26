@@ -281,9 +281,12 @@ edits: `vlie-lsp` captures a `FormatConfigs` clone and resolves a
 layout, from the nearest `.vlie.toml`, on the worker and only for a file
 whose imports the move edits. The script host obtains these options from
 its embedding `Analysis` and uses `ImportBlock` for the transform edit
-set, including its consolidated import edits (SPC-0350). Generated
-code-action edits (quick fixes, add-import, organize imports, Fix all,
-and completion imports) normalize with the same resolved settings:
+set, including its consolidated import edits (SPC-0350). `tx.format`
+formats the staged source through
+`vlie_service::formatting::format_text`, using the same resolved
+options, and returns it in the merged edit set. Generated code-action
+edits (quick fixes, add-import, organize imports, Fix all, and
+completion imports) normalize with the same resolved settings:
 `vlie-lsp` resolves them for the target file and passes them to
 `compute_fix` and `import_transaction`, which keep formatting
 configuration file reads in `vlie-lsp`.

@@ -171,7 +171,7 @@ fn failure_after_first_rename_rolls_back_all_files() {
         ..ScriptedFault::none()
     };
     let err = unchecked_write_with_hook(root, &batch, &opts, &mut hook).unwrap_err();
-    assert!(matches!(err, WriteError::Io { .. }), "{err}");
+    assert!(matches!(err, WriteError::RolledBack { .. }), "{err}");
     assert_eq!(read_text(&a), "class A {}");
     assert_eq!(read_text(&b), "class B {}");
     assert!(!sibling_temp_path(&a).unwrap().exists());
@@ -205,7 +205,7 @@ fn failure_after_opening_temp_file_cleans_up_partial_temp() {
         ..ScriptedFault::none()
     };
     let err = unchecked_write_with_hook(root, &batch, &opts, &mut hook).unwrap_err();
-    assert!(matches!(err, WriteError::Io { .. }), "{err}");
+    assert!(matches!(err, WriteError::RolledBack { .. }), "{err}");
     assert_eq!(read_text(&a), "class A {}");
     assert!(!sibling_temp_path(&a).unwrap().exists());
     assert!(list_unfinished_runs(root).unwrap().is_empty());
@@ -233,7 +233,7 @@ fn failure_after_opening_create_cleans_up_partial_file() {
         ..ScriptedFault::none()
     };
     let err = unchecked_write_with_hook(root, &batch, &opts, &mut hook).unwrap_err();
-    assert!(matches!(err, WriteError::Io { .. }), "{err}");
+    assert!(matches!(err, WriteError::RolledBack { .. }), "{err}");
     assert!(!created.exists());
     assert!(!root.join("src/newpkg").exists());
     assert!(list_unfinished_runs(root).unwrap().is_empty());
@@ -276,7 +276,7 @@ fn mixed_operation_failure_at_delete_rolls_back_everything() {
         ..ScriptedFault::none()
     };
     let err = unchecked_write_with_hook(root, &batch, &opts, &mut hook).unwrap_err();
-    assert!(matches!(err, WriteError::Io { .. }), "{err}");
+    assert!(matches!(err, WriteError::RolledBack { .. }), "{err}");
     assert_eq!(read_text(&a), "class A {}");
     assert_eq!(read_text(&moved_src), "class Old");
     assert!(!moved_dst.exists());

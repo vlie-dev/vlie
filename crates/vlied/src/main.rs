@@ -976,11 +976,10 @@ fn run_command(
             apply,
             allow_dirty,
             workspace,
-            script_cli::Options {
+            rename_cli::Options {
                 config: config.as_deref(),
                 quiet,
                 format,
-                transform: None,
             },
         ),
         Some(Commands::Run {
@@ -988,23 +987,30 @@ fn run_command(
             args,
             workspace,
             transform,
+            evaluation,
         }) => {
             let options = script_cli::Options {
                 config: config.as_deref(),
                 quiet,
                 format,
                 transform: Some(&transform),
+                evaluation,
             };
-            script_cli::run(&script, &args, workspace, options)
+            script_cli::run(&script, &args, &workspace, options)
         }
-        Some(Commands::Eval { code, workspace }) => {
+        Some(Commands::Eval {
+            code,
+            workspace,
+            evaluation,
+        }) => {
             let options = script_cli::Options {
                 config: config.as_deref(),
                 quiet,
                 format,
                 transform: None,
+                evaluation,
             };
-            script_cli::eval(&code, workspace, options)
+            script_cli::eval(&code, &workspace, options)
         }
         Some(
             command @ (Commands::Def(_)

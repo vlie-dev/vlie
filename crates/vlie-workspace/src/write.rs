@@ -311,6 +311,13 @@ pub enum WriteError {
         /// The missing run ID.
         run_id: String,
     },
+    /// A write failed and all source changes were restored.
+    #[error("write rolled back: {source}")]
+    RolledBack {
+        /// The failure that caused the rollback.
+        #[source]
+        source: Box<WriteError>,
+    },
     /// Rollback or restore failed partway through and left copies intact.
     #[error(
         "restore incomplete: {} still holds the new text; run vlie fix --restore {run_id}",
@@ -585,7 +592,9 @@ pub(crate) fn write_batch_with_hook<H: FaultHook>(
                 source,
             });
         }
-        return Err(err);
+        return Err(WriteError::RolledBack {
+            source: Box::new(err),
+        });
     }
 
     // Step 4: remove the run's directory on success. If removal fails after

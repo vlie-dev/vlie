@@ -241,3 +241,43 @@ fn transform_refuses_disk_changes_after_preview() {
     assert_eq!(std::fs::read_to_string(&java).unwrap(), changed);
     assert_eq!(std::fs::read_to_string(&kotlin).unwrap(), kt);
 }
+
+/// REQ-6221: staging on an owned workspace honors the explicit verification
+/// mode. The transform gate must not revalidate a finished transaction.
+#[test]
+fn staging_uses_its_selected_verification_on_an_owned_workspace() {
+    use vlie_common::evaluation::{EvalMode, Verify};
+
+    let root = workspace();
+    let path = root.path().join("p/A.java");
+    let source = std::fs::read_to_string(&path).unwrap();
+    let end = source.rfind('}').unwrap();
+    let loaded = open(root.path());
+    let preview = |code: &str, verify| {
+        let script = Script::text("inline", code).with_evaluation(EvalMode::DryRun, verify);
+        loaded
+            .run(
+                &script,
+                Arguments::Json(&Map::new()),
+                None,
+                Attached::Nothing,
+                &AtomicBool::new(false),
+            )
+            .result
+    };
+    let invalid = format!("tx.delete('p/A.java', {end}, {})", end + 1);
+    assert!(preview(&invalid, Verify::ParseOk).is_err());
+    let report = preview(&invalid, Verify::None)
+        .unwrap()
+        .transaction_report
+        .unwrap();
+    assert_eq!(report.status, "dry_run");
+
+    let semantic = format!("tx.insert('p/A.java', {end}, 'int bad = \"\";')");
+    let report = preview(&semantic, Verify::ParseOk)
+        .unwrap()
+        .transaction_report
+        .unwrap();
+    assert_eq!(report.status, "dry_run");
+    assert_eq!(std::fs::read_to_string(path).unwrap(), source);
+}

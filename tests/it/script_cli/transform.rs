@@ -60,6 +60,9 @@ fn transform_previews_and_applies_java_and_kotlin_together() {
     );
     assert_eq!(fs::read_to_string(path.join("p/Clock.java")).unwrap(), java);
     assert_eq!(fs::read_to_string(path.join("p/Use.kt")).unwrap(), kotlin);
+    let explicit = run(&[&args[..], &["--mode", "read-only"]].concat());
+    assert!(explicit.status.success(), "{}", stderr(&explicit));
+    assert_eq!(explicit.stdout, diff.as_bytes());
     let saved = run(&[&args[..], &["--diff", "preview.diff"]].concat());
     assert!(saved.status.success(), "{}", stderr(&saved));
     assert!(saved.stdout.is_empty());
@@ -264,6 +267,12 @@ fn transform_refuses_extra_passes_ordinary_results_and_conflicting_flags() {
         ),
         (another, vec!["--apply", "--base", "HEAD"], "--base"),
         (another, vec!["--allow-dirty"], "--apply"),
+        (another, vec!["--mode", "dry-run", "--apply"], "--mode"),
+        (
+            another,
+            vec!["--mode", "commit", "--diff", "preview.patch"],
+            "--mode",
+        ),
     ] {
         let output = run(
             config.path(),
@@ -280,4 +289,62 @@ fn transform_refuses_extra_passes_ordinary_results_and_conflicting_flags() {
         assert!(!root.path().join("B.java").exists());
         assert!(!root.path().join("preview.patch").exists());
     }
+}
+
+/// Explicit staging modes on run share the options with legacy transforms
+/// without invoking the transform writer or altering the preview.
+#[test]
+fn run_can_preview_a_staging_script_with_transaction_options() {
+    let config = tempfile::tempdir().unwrap();
+    let root = tempfile::tempdir().unwrap();
+    let original = "class A {}\n";
+    write(root.path(), "A.java", original);
+    write(
+        config.path(),
+        "staging.star",
+        "tx.insert('A.java', 0, '// staged\\n')\n42",
+    );
+    let script = config.path().join("staging.star");
+    for flags in [
+        &[][..],
+        &["--mode", "read-only"],
+        &["--apply", "--allow-dirty"],
+    ] {
+        let output = run(
+            config.path(),
+            root.path(),
+            &[&["run", script.to_str().unwrap(), "--no-sync"], flags].concat(),
+        );
+        assert_eq!(output.status.code(), Some(2), "{}", stderr(&output));
+        assert!(stderr(&output).contains("read_only"), "{}", stderr(&output));
+        assert_eq!(
+            fs::read_to_string(root.path().join("A.java")).unwrap(),
+            original
+        );
+    }
+    let output = run(
+        config.path(),
+        root.path(),
+        &[
+            "run",
+            script.to_str().unwrap(),
+            "--no-sync",
+            "--mode",
+            "dry-run",
+            "--format",
+            "json",
+        ],
+    );
+    assert!(output.status.success(), "{}", stderr(&output));
+    let value: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(value["result"], 42);
+    assert_eq!(value["tx"]["status"], "dry_run", "{value}");
+    assert!(
+        value["tx"]["diff"].as_str().unwrap().contains("+// staged"),
+        "{value}"
+    );
+    assert_eq!(
+        fs::read_to_string(root.path().join("A.java")).unwrap(),
+        original
+    );
 }

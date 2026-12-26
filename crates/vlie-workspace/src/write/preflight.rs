@@ -49,7 +49,7 @@ pub(crate) fn preflight_checks(
     batch: &WriteBatch,
     options: &WriteOptions,
 ) -> Result<PreparedBatch, WriteError> {
-    check_confinement_and_symlinks(batch)?;
+    check_confinement_and_symlinks(workspace_root, batch)?;
     check_batch_compatibility_and_targets(batch)?;
 
     // Verify expected hashes on every replacement (REQ-0649) and pre-encode
@@ -171,7 +171,16 @@ pub(crate) fn check_unsaved_buffers(
     Ok(())
 }
 
-fn check_confinement_and_symlinks(batch: &WriteBatch) -> Result<(), WriteError> {
+fn check_confinement_and_symlinks(
+    workspace_root: &Path,
+    batch: &WriteBatch,
+) -> Result<(), WriteError> {
+    let root = workspace_root
+        .canonicalize()
+        .map_err(|source| WriteError::Io {
+            path: workspace_root.to_path_buf(),
+            source,
+        })?;
     for path in touched_paths(batch) {
         vlie_common::filesystem::check_workspace(path).map_err(|source| WriteError::Io {
             path: path.to_path_buf(),
@@ -186,6 +195,17 @@ fn check_confinement_and_symlinks(batch: &WriteBatch) -> Result<(), WriteError> 
                 target,
             });
         }
+        let canonical =
+            vlie_common::filesystem::canonical_target(path).map_err(|source| WriteError::Io {
+                path: path.to_path_buf(),
+                source,
+            })?;
+        vlie_common::filesystem::require_under(&canonical, [&*root]).map_err(|source| {
+            WriteError::Io {
+                path: path.to_path_buf(),
+                source,
+            }
+        })?;
     }
     Ok(())
 }

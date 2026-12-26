@@ -51,6 +51,7 @@
 //! | Existing errors survive shifts and a new error in a different declaration refuses the transform. | incremental recomputation | REQ-0643 | `tests/it/semantic.rs::semantic_gate_preserves_existing_errors_but_refuses_a_replacement_error` |
 //! | Created source is analyzed and the original workspace membership is restored. | incremental recomputation | REQ-0652 | `tests/it/semantic.rs::semantic_gate_checks_created_files_and_restores_membership` |
 //! | Runs at the same time answer as each does alone. | concurrency or cancellation | REQ-0666 | `tests/it/limits.rs::concurrent_runs_answer_as_they_do_alone` |
+//! | Transaction calls are refused in read-only mode and the edit union retains verification and overlap checks. | an error path that no source file can reach | REQ-6221 | `tests/it/edits.rs::transaction_calls_require_an_explicit_staging_mode` |
 
 mod api;
 mod arguments;
@@ -81,11 +82,11 @@ pub use edits::SemanticGate;
 pub use error::ScriptError;
 pub use limits::{Limits, MAX_RESULT_CHARS};
 pub use script::{
-    Attached, Invocation, RunOutput, RunResult, Script, run, run_passes, run_without_workspace,
-    try_run,
+    Attached, Invocation, RunOutput, RunResult, Script, TransactionReport, run, run_passes,
+    run_without_workspace, try_run,
 };
 pub use snapshot::{
     Analysis, Fixes, OverlayDiagnostics, OverlayError, PackagedScriptInfo, PackagedScripts,
-    Snapshot, packaged_scripts,
+    Snapshot, TransactionHostError, packaged_scripts,
 };
 pub use watch::cancellable;

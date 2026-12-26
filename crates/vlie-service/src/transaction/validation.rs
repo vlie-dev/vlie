@@ -46,6 +46,14 @@ impl<'a> FileValidator<'a> {
     }
 
     pub(crate) fn validate(&self, edits: &mut Vec<TextEdit>) -> Result<(), TransactionError> {
+        self.validate_with_syntax(edits, true)
+    }
+
+    pub(crate) fn validate_with_syntax(
+        &self,
+        edits: &mut Vec<TextEdit>,
+        syntax: bool,
+    ) -> Result<(), TransactionError> {
         edits.sort_by_key(|e| (e.range.start(), e.range.end()));
         edits.dedup();
         for pair in edits.windows(2) {
@@ -59,11 +67,12 @@ impl<'a> FileValidator<'a> {
         }
         let patched = checked_apply(self.source.content(self.db), edits)
             .ok_or(TransactionError::StaleContent(self.file))?;
-        if syntax_errors(
-            self.source.path(self.db),
-            &patched,
-            self.source.language(self.db),
-        ) > self.original_errors()
+        if syntax
+            && syntax_errors(
+                self.source.path(self.db),
+                &patched,
+                self.source.language(self.db),
+            ) > self.original_errors()
         {
             return Err(TransactionError::BreaksSyntax(self.file));
         }

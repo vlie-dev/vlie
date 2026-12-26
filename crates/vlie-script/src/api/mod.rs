@@ -22,8 +22,9 @@ pub(crate) use receiver::Me;
 pub use reference::{reference, resource_text};
 pub(crate) use value::globals;
 
-/// The `mode`s of `vlie_eval` that allow a call. Every call reads only.
-const MODES: &[&str] = &["read_only"];
+/// The `mode`s of `vlie_eval` that allow a call. Staging calls allow only
+/// `dry_run` and `commit`.
+const MODES: &[&str] = &["read_only", "dry_run", "commit"];
 
 /// The names `api` accepts beside a type's own.
 const ALIASES: &[(&str, &str)] = &[("ws", "workspace"), ("ctx", "workspace")];
@@ -164,6 +165,7 @@ pub(crate) const PLAIN: &str = "100 ticks, and one per item returned.";
 pub(crate) const TYPES: &[&Type] = &[
     &crate::workspace::WORKSPACE,
     &crate::edits::EDITS,
+    &crate::edits::tx::TX,
     &crate::file::FILE,
     &crate::declaration::schema::DECLARATION,
     &crate::syntax::NODE,
@@ -358,6 +360,8 @@ mod tests {
         check(&crate::file::FILE, methods(FILE.methods()));
         static EDITS: MethodsStatic = MethodsStatic::new("edits", crate::edits::edit_methods);
         check(&crate::edits::EDITS, methods(EDITS.methods()));
+        static TX: MethodsStatic = MethodsStatic::new("tx", crate::edits::tx::tx_methods);
+        check(&crate::edits::tx::TX, methods(TX.methods()));
         check(
             &crate::declaration::schema::DECLARATION,
             methods(DECLARATION.methods()),

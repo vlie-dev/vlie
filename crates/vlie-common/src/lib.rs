@@ -30,6 +30,7 @@ pub mod context;
 pub mod counters;
 pub mod depth;
 mod diagnostics;
+pub mod evaluation;
 mod file_id;
 pub mod filesystem;
 mod fixture;

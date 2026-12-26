@@ -45,13 +45,14 @@ are specified in `SPC-0280` and `SPC-0290`. File-move-triggered
 refactoring (`workspace/willRenameFiles`) reuses `rename` and
 `facade_edits` from `crates/vlie-service/src/file_moves.rs`.
 
-The script host's `ctx.edits.rename(declaration, new_name)` resolves the
-workspace declaration and invokes the same `rename` entry point as the
-editor. Its results retain class-file moves and all cross-language
-edits. The script host also uses `moved_files` to change a file's
-declared package, applying its checks and import/reference rewrites. A
-package move refuses a top-level class name already declared in the
-destination package in the file's compilation view.
+The script host's `ctx.edits.rename(declaration, new_name)` and
+`tx.rename_symbol(target, new_name)` resolve the workspace declaration
+and invoke the same `rename` entry point as the editor. Their results
+retain class-file moves and all cross-language edits. The script host
+also uses `moved_files` to change a file's declared package, applying
+its checks and import/reference rewrites. A package move refuses a
+top-level class name already declared in the destination package in the
+file's compilation view.
 
 ## Boundary
 

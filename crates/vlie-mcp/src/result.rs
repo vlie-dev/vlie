@@ -9,7 +9,134 @@ use serde_json::{Value, json};
 use crate::protocol::complete;
 use crate::{EvalItem, EvalOutcome};
 
-pub(crate) fn bounded(outcome: EvalOutcome, limit: usize, modern: bool) -> Value {
+pub(crate) fn bounded(mut outcome: EvalOutcome, limit: usize, modern: bool) -> Value {
+    let Some(mut evaluation) = outcome.evaluation.take() else {
+        return bounded_items(outcome, limit, modern);
+    };
+    let result_text = match outcome.items.first() {
+        Some(EvalItem::Result(text)) => Some(text.clone()),
+        _ => None,
+    };
+    let mut result = bounded_items(outcome.clone(), limit, modern);
+    if result["isError"] == true && !outcome.is_error {
+        // A whole script value or mandatory provenance could not fit even
+        // without the transaction fields. Preserve that transport error.
+        evaluation["ok"] = json!(false);
+        evaluation["stats"]["result_bytes"] = json!(evaluation["result"].to_string().len());
+        evaluation["stats"]["max_output_bytes"] = json!(limit);
+        evaluation["result"] = Value::Null;
+        evaluation["tx"]["error"] = result["content"][0]["text"].clone();
+        evaluation["truncated"] = json!(true);
+        outcome.is_error = true;
+    }
+    let minimal = bound_evaluation(evaluation.clone(), 0).to_string().len();
+    let mut without_diff = evaluation.clone();
+    without_diff["tx"]["diff"] = json!("");
+    let reserve = without_diff
+        .to_string()
+        .len()
+        .min(limit.saturating_sub(shell(outcome.is_error, modern).to_string().len()));
+    let mut omitted_content = false;
+    if reserve > limit.saturating_sub(result.to_string().len()) {
+        let item_limit = limit.saturating_sub(reserve.max(minimal));
+        if item_limit >= crate::MIN_OUTPUT_BYTES {
+            // The structured value is kept whole. Its duplicate text can
+            // yield space to diagnostics, provenance and the diff.
+            if result_text.is_some() && !outcome.is_error {
+                outcome.items.remove(0);
+                omitted_content = true;
+            }
+            result = bounded_items(outcome, item_limit, modern);
+        } else {
+            omitted_content = !outcome.items.is_empty();
+            result = shell(outcome.is_error, modern);
+            if let Some(records) = outcome.text_sources {
+                let block = text_block(records);
+                if reserved(&block) + result.to_string().len() + minimal <= limit {
+                    result["content"] = json!([block]);
+                } else {
+                    evaluation["ok"] = json!(false);
+                    evaluation["tx"]["error"] = json!("text sources exceed max_output_bytes");
+                    result["isError"] = json!(true);
+                }
+            }
+        }
+    }
+    let room = limit.saturating_sub(result.to_string().len());
+    let mut evaluation = bound_evaluation(evaluation, room);
+    if omitted_content || result["truncated"] == true {
+        evaluation["truncated"] = json!(true);
+    }
+    if evaluation["ok"] == false {
+        result["isError"] = json!(true);
+    }
+    if let Some(fields) = evaluation.as_object() {
+        for (key, value) in fields {
+            result["structuredContent"][key] = value.clone();
+        }
+    }
+    // Text-only clients can read the same JSON object as the CLI when
+    // both representations fit. Keep the structured transaction whole.
+    if evaluation["tx"]["status"] != "read_only"
+        && let Some(text) = result_text
+    {
+        let mut candidate = result.clone();
+        if let Some(content) = candidate["content"].as_array_mut() {
+            let block = text_block(format!("{evaluation}\n"));
+            if content
+                .first()
+                .is_some_and(|first| first["text"].as_str() == Some(text.as_str()))
+            {
+                content[0] = block;
+            } else {
+                content.insert(0, block);
+            }
+        }
+        if candidate.to_string().len() <= limit {
+            result = candidate;
+        }
+    }
+    result
+}
+
+/// Bound the shared evaluation object by its encoded byte length. Keep the
+/// transaction status and counts even when a result or diff must be cut.
+pub fn bound_evaluation(mut value: Value, limit: usize) -> Value {
+    if value.to_string().len() <= limit {
+        return value;
+    }
+    value["truncated"] = json!(true);
+    let diff = value["tx"]["diff"].as_str().unwrap_or_default().to_owned();
+    value["tx"]["diff"] = json!("");
+    if value.to_string().len() > limit && !value["result"].is_null() {
+        let size = value["result"].to_string().len();
+        value["result"] = Value::Null;
+        value["ok"] = json!(false);
+        value["stats"]["result_bytes"] = json!(size);
+        value["stats"]["max_output_bytes"] = json!(limit);
+        if value["tx"]["error"].is_null() {
+            value["tx"]["error"] = json!(format!(
+                "the result takes {size} bytes, over the {limit} byte output bound"
+            ));
+        }
+    }
+    if value.to_string().len() > limit
+        && let Some(tx) = value["tx"].as_object_mut()
+    {
+        tx.remove("error");
+    }
+    if value.to_string().len() > limit
+        && let Some(stats) = value["stats"].as_object_mut()
+    {
+        stats.remove("max_output_bytes");
+    }
+    let budget = limit.saturating_sub(value.to_string().len());
+    let end = encoded_prefix(&diff, budget);
+    value["tx"]["diff"] = json!(&diff[..end]);
+    value
+}
+
+fn bounded_items(outcome: EvalOutcome, limit: usize, modern: bool) -> Value {
     let mut outcome = whole_result(outcome, limit, modern);
     let sources = outcome.text_sources.take().map(text_block);
     let mut result = shell(outcome.is_error, modern);
@@ -151,7 +278,13 @@ fn summary_size(summary: &Value) -> usize {
 
 fn clip_text(block: &Value, budget: usize) -> Option<Value> {
     let text = block["text"].as_str()?;
-    let mut remaining = budget.checked_sub(text_block(String::new()).to_string().len())?;
+    let remaining = budget.checked_sub(text_block(String::new()).to_string().len())?;
+    let end = encoded_prefix(text, remaining);
+    (end > 0 && end < text.len()).then(|| text_block(text[..end].to_owned()))
+}
+
+/// The byte offset of the longest prefix fitting the JSON string budget.
+fn encoded_prefix(text: &str, mut remaining: usize) -> usize {
     let mut end = 0;
     for ch in text.chars() {
         // serde_json writes these short escapes and uses \u00XX for the other
@@ -167,7 +300,7 @@ fn clip_text(block: &Value, budget: usize) -> Option<Value> {
         remaining = left;
         end += ch.len_utf8();
     }
-    (end > 0 && end < text.len()).then(|| text_block(text[..end].to_owned()))
+    end
 }
 
 #[derive(Default)]
@@ -211,5 +344,46 @@ fn encoded_size(value: &Value, limit: usize) -> usize {
         limit + 1
     } else {
         limit - counter.0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn transaction_result_keeps_status_under_the_byte_limit() {
+        let diff = "-old\n+élan\n".repeat(1000);
+        let evaluation = json!({"ok":true,"result":42,"tx":{"status":"dry_run","files_changed":2,"diff":diff},"truncated":false,"stats":{"diff_bytes":diff.len()}});
+        for limit in [256, 400, 512] {
+            let outcome = EvalOutcome::success(vec![EvalItem::Result("42\n".into())])
+                .with_evaluation(evaluation.clone());
+            let bounded = bounded(outcome, limit, true);
+            let result = &bounded["structuredContent"];
+            assert_eq!(result["tx"]["status"], "dry_run");
+            assert_eq!(result["tx"]["files_changed"], 2);
+            assert_eq!(result["stats"]["diff_bytes"], diff.len());
+            assert_eq!(result["truncated"], true);
+            assert!(diff.starts_with(result["tx"]["diff"].as_str().unwrap()));
+            assert!(bounded.to_string().len() <= limit, "{bounded}");
+        }
+    }
+
+    #[test]
+    fn transaction_result_reports_an_oversized_value_as_an_error() {
+        let value = json!("x".repeat(1000));
+        let evaluation = json!({"ok":true,"result":value,"tx":{"status":"read_only","files_changed":0,"diff":""},"truncated":false,"stats":{"diff_bytes":0}});
+        for limit in [256, 400, 512] {
+            let outcome = EvalOutcome::success(vec![EvalItem::Result(format!("{value}\n"))])
+                .with_evaluation(evaluation.clone());
+            let answer = bounded(outcome, limit, true);
+            let result = &answer["structuredContent"];
+            assert_eq!(answer["isError"], true, "{answer}");
+            assert_eq!(result["ok"], false, "{answer}");
+            assert!(result["result"].is_null());
+            assert_eq!(result["tx"]["status"], "read_only");
+            assert_eq!(result["stats"]["result_bytes"], 1002);
+            assert!(answer.to_string().len() <= limit, "{answer}");
+        }
     }
 }

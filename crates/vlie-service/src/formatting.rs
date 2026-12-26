@@ -15,9 +15,22 @@ use vlie_parser::ParseMode;
 use vlie_salsa::Db;
 
 pub use vlie_formatter::imports::ImportLayout;
-pub use vlie_formatter::{FormatOptions, IndentStyle, TextEdit};
+pub use vlie_formatter::{FormatError, FormatOptions, IndentStyle, TextEdit};
 
 use crate::document::SyntaxDocument;
+
+/// Format raw source after applying staged text edits.
+///
+/// # Errors
+/// Returns [`FormatError::UnsupportedLanguage`] for unsupported languages.
+pub fn format_text(
+    path: &str,
+    text: &str,
+    language: Language,
+    options: &FormatOptions,
+) -> Result<String, FormatError> {
+    vlie_formatter::format_source_at(path, text, language, options).map(|printed| printed.code)
+}
 
 /// Formats the entire `document` according to `options`, returning a single
 /// whole-document [`TextEdit`] when the output differs from the current text,

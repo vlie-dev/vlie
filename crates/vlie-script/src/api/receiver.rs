@@ -26,6 +26,14 @@ pub(crate) trait Receiver {
     fn run(&self) -> &Run;
 }
 
+impl Receiver for crate::edits::tx::TransactionValue {
+    const OWNER: &'static str = "tx";
+
+    fn run(&self) -> &Run {
+        &self.run
+    }
+}
+
 impl Receiver for WorkspaceValue {
     const OWNER: &'static str = "workspace";
 
