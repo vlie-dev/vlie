@@ -336,6 +336,8 @@ pub struct CommandSnapshot {
     pub db: VlieDatabase,
     /// File identities for the selected revision.
     pub vfs: Vfs,
+    /// Source-root placement rules for the selected revision.
+    pub layout: vlie_workspace::SourceLayout,
     /// Files whose editor text differs from disk.
     pub unsaved: Vec<PathBuf>,
     /// Whether there is only one workspace folder.
@@ -475,6 +477,7 @@ impl ServerState {
             CommandSnapshot {
                 db,
                 vfs: view.vfs.clone(),
+                layout: vlie_workspace::SourceLayout::default(),
                 unsaved: view.unsaved.to_vec(),
                 single_root: view.single_root,
                 warnings: view.warnings.to_vec(),
@@ -483,6 +486,7 @@ impl ServerState {
                 gate,
             }
         })?;
+        snapshot.layout = self.workspace.layout.clone();
         snapshot.revision = self.workspace.db_mutations;
         snapshot.gate = self.workspace.gates.mark();
         Ok(snapshot)

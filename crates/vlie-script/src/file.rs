@@ -20,7 +20,7 @@ use starlark::{starlark_module, starlark_simple_value};
 use vlie_common::FileId;
 use vlie_def::ClassViewKey;
 use vlie_hir::MemberId;
-use vlie_salsa::{SourceFile, VlieDatabase};
+use vlie_salsa::{Db as _, SourceFile, VlieDatabase};
 use vlie_service::document::SyntaxDocument;
 use vlie_service::{CompletionKind, DefKind, Symbol};
 
@@ -40,6 +40,8 @@ pub(crate) struct FileValue {
     pub(crate) run: Arc<Run>,
     #[allocative(skip)]
     pub(crate) file: FileId,
+    /// Staging version of the snapshot that issued this handle (`0` for base).
+    pub(crate) snapshot_version: u64,
     /// Its workspace path.
     #[allocative(skip)]
     pub(crate) path: SmolStr,
@@ -57,6 +59,7 @@ impl std::fmt::Display for FileValue {
 impl FileValue {
     pub(crate) fn new(run: &Arc<Run>, db: &VlieDatabase, file: SourceFile) -> FileValue {
         FileValue {
+            snapshot_version: run.staged_version(),
             run: Arc::clone(run),
             file: file.file_id(db),
             path: run.shown_path(file.path(db)).into(),
@@ -64,10 +67,27 @@ impl FileValue {
         }
     }
 
-    /// Reads the file, which a snapshot always holds.
+    /// Resolves this file in `db`, matching by path when a staged overlay
+    /// snapshot reassigned `FileId`s or moved/created the file.
+    fn resolve_source(&self, db: &VlieDatabase) -> Option<SourceFile> {
+        if let Some(file) = db.lookup_file(self.file)
+            && self.run.shown_path(file.path(db)) == self.path.as_str()
+        {
+            return Some(file);
+        }
+        db.workspace()?
+            .files(db)
+            .iter()
+            .copied()
+            .filter(|&id| vlie_salsa::declaring_file(db, id) == id)
+            .filter_map(|id| db.lookup_file(id))
+            .find(|file| self.run.shown_path(file.path(db)) == self.path.as_str())
+    }
+
+    /// Reads the file, which the active snapshot holds unless deleted.
     fn read<R>(&self, query: impl FnOnce(&VlieDatabase, SourceFile) -> R) -> starlark::Result<R> {
         self.run
-            .read(|db| db.lookup_file(self.file).map(|file| query(db, file)))?
+            .read(|db| self.resolve_source(db).map(|file| query(db, file)))?
             .ok_or_else(|| refuse(format!("{} is gone", self.path)))
     }
 
@@ -79,7 +99,7 @@ impl FileValue {
         eval: &Evaluator<'v, '_, '_>,
         query: impl FnOnce(&VlieDatabase, SourceFile, rowan::TextSize) -> R,
     ) -> starlark::Result<R> {
-        let position = Position::unpack(location, &self.path)?;
+        let position = Position::unpack(location, &self.path, self.run.staged_version())?;
         self.run.enter(call, eval)?;
         self.read(|db, file| {
             let offset = position.offset(&self.run, db, file)?;
@@ -254,7 +274,8 @@ pub(crate) fn file_methods(builder: &mut MethodsBuilder) {
         eval: &mut Evaluator<'v, '_, '_>,
     ) -> starlark::Result<Value<'v>> {
         this.run.enter("file.diagnostics", eval)?;
-        let mut found = this.run.analyze(&[this.file], Fixes::Omit)?;
+        let id = this.read(|db, file| file.file_id(db))?;
+        let mut found = this.run.analyze(&[id], Fixes::Omit)?;
         // A check of one file also reports its whole compilation, which is
         // no diagnostic of the file.
         found.retain(|d| d["file"] == this.path.as_str());
@@ -366,7 +387,8 @@ pub(crate) fn file_methods(builder: &mut MethodsBuilder) {
             let values: Vec<Value<'v>> = fixes.iter().map(|fix| json::value(heap, fix)).collect();
             return Ok(heap.alloc(AllocList(values)));
         }
-        let found = this.run.analyze(&[this.file], Fixes::Include)?;
+        let id = this.read(|db, file| file.file_id(db))?;
+        let found = this.run.analyze(&[id], Fixes::Include)?;
         let fixes = found
             .iter()
             .find(|d| diagnostic::Id::of(d).as_ref() == Some(&wanted))

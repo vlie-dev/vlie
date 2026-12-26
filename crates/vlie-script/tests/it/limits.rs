@@ -200,6 +200,15 @@ impl Analysis for Waiting {
         }
         Some(Vec::new())
     }
+
+    fn staged_snapshot(
+        &self,
+        base: &VlieDatabase,
+        changes: &[vlie_script::StagedChange],
+        cancellation: Arc<vlie_salsa::CallCancellation>,
+    ) -> Result<vlie_script::StagedSnapshot, vlie_script::OverlayError> {
+        crate::support::test_staged_snapshot(base, changes, cancellation)
+    }
 }
 
 /// The native call the script is stuck in is what the message names.
@@ -474,4 +483,89 @@ fn concurrent_runs_answer_as_they_do_alone() {
         runs.into_iter().map(|run| run.join().unwrap()).collect()
     });
     assert_eq!(together, alone);
+}
+
+/// Each staged re-snapshot is charged against the tick budget so a script that
+/// stages and reads in a loop stops cleanly at its budget.
+#[test]
+fn staging_and_reading_in_a_loop_stops_at_the_tick_budget() {
+    let db = workspace(&[("A.java", JAVA)]);
+    let source = r#"
+def run():
+    for i in range(100):
+        tx.create_file('New' + str(i) + '.java', 'class New' + str(i) + ' {}')
+        tx.check(['A.java'])
+run()
+"#;
+    let limits = Limits {
+        ticks: 25_000,
+        ..Limits::default()
+    };
+    let script =
+        Script::text("stage_loop", source).with_evaluation(EvalMode::DryRun, Verify::ParseOk);
+    let error = text(run_with(&db, &script, &[], limits)).unwrap_err();
+    assert_eq!(
+        error,
+        ScriptError::Ticks {
+            ticks: 25_000,
+            call: Some("tx.check".to_owned()),
+        }
+    );
+}
+
+/// Unwinds from Salsa cancellation or `vlie_common::cancellation::checkpoint()`
+/// inside `Analysis::staged_snapshot` must return `ScriptError::Cancelled`
+/// cleanly rather than panicking through the Starlark evaluator.
+#[test]
+fn cancellation_during_staged_snapshot_returns_clean_error() {
+    struct UnwindingStage {
+        via_checkpoint: bool,
+    }
+    impl Analysis for UnwindingStage {
+        fn diagnostics(
+            &self,
+            _: &VlieDatabase,
+            _: &[FileId],
+            _: Fixes,
+        ) -> Option<Vec<serde_json::Value>> {
+            Some(Vec::new())
+        }
+
+        fn staged_snapshot(
+            &self,
+            _: &VlieDatabase,
+            _: &[vlie_script::StagedChange],
+            cancellation: Arc<vlie_salsa::CallCancellation>,
+        ) -> Result<vlie_script::StagedSnapshot, vlie_script::OverlayError> {
+            if self.via_checkpoint {
+                cancellation.cancel();
+                vlie_common::cancellation::checkpoint();
+            }
+            std::panic::resume_unwind(Box::new(salsa::Cancelled::Local))
+        }
+    }
+
+    let db = workspace(&[("A.java", JAVA)]);
+    let script = Script::text(
+        "cancel_stage",
+        "tx.insert('A.java', 0, '// staged\\n')\nws.file('A.java').declarations()",
+    )
+    .with_evaluation(EvalMode::DryRun, Verify::ParseOk);
+    for via_checkpoint in [false, true] {
+        let output = vlie_script::run(
+            invocation(&script, Limits::default()),
+            &AtomicBool::new(false),
+            &mut || Snapshot {
+                db: db.clone(),
+                root: ROOT.into(),
+                analysis: Arc::new(UnwindingStage { via_checkpoint }),
+                scripts: vlie_script::packaged_scripts(Vec::new),
+            },
+        );
+        assert_eq!(
+            output.result,
+            Err(ScriptError::Cancelled),
+            "via_checkpoint={via_checkpoint}"
+        );
+    }
 }

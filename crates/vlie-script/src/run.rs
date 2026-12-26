@@ -15,22 +15,23 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Instant;
 
+use globset::GlobSet;
 use parking_lot::Mutex;
 use rustc_hash::FxHashMap;
 use salsa::{Cancelled, Database as _};
 use smol_str::SmolStr;
 use starlark::any::ProvidesStaticType;
 use starlark::eval::Evaluator;
-use vlie_common::FileId;
 use vlie_common::evaluation::{EvalMode, Verify};
+use vlie_common::{ContentHash, FileId};
 use vlie_parser::LineIndex;
 use vlie_salsa::{CallCancellation, SourceFile, VlieDatabase};
 use vlie_starlark::Stability;
 
 use crate::api;
 use crate::error::ScriptError;
-use crate::limits::{CALL_TICKS, Limits};
-use crate::snapshot::{Analysis, PackagedScripts, Snapshot};
+use crate::limits::{CALL_TICKS, Limits, RESNAPSHOT_TICKS};
+use crate::snapshot::{Analysis, Fixes, PackagedScripts, Snapshot, StagedSnapshot};
 use crate::workspace::Selection;
 
 /// Why a run must end before its script does.
@@ -50,6 +51,9 @@ pub(crate) enum Stop {
     NeedsWorkspace,
     /// An overlay passed to `workspace.diagnostics` failed validation.
     InvalidOverlay(String),
+    /// A host attribute or check raised an error that must replace Starlark's
+    /// generic attribute-missing failure.
+    Raised(String),
 }
 
 /// The run as a global function reaches it, which has no host value to
@@ -57,9 +61,21 @@ pub(crate) enum Stop {
 #[derive(ProvidesStaticType)]
 pub(crate) struct Host(pub(crate) Arc<Run>);
 
+/// Cached per-call staged overlay snapshot for a specific staging version.
+struct CachedStaged {
+    version: u64,
+    snapshot: StagedSnapshot,
+}
+
 /// One run's shared state.
 pub(crate) struct Run {
     db: Mutex<Option<VlieDatabase>>,
+    /// Per-call staged overlay snapshot built on demand after any `tx` edit.
+    /// Dropped with [`Run`]; never published or cached as workspace state.
+    staged: Mutex<Option<CachedStaged>>,
+    /// The host call currently executing, used when attributing a re-snapshot
+    /// tick budget failure.
+    current_call: Mutex<&'static str>,
     /// Cancels the queries of `db` and of every handle cloned from it, an
     /// analysis worker's too.
     cancellation: Arc<CallCancellation>,
@@ -84,7 +100,7 @@ pub(crate) struct Run {
     ticked: AtomicU64,
     /// When the script last reached a check or a host call.
     progress: Mutex<Instant>,
-    lines: Mutex<FxHashMap<FileId, Arc<LineIndex>>>,
+    lines: Mutex<FxHashMap<(FileId, ContentHash), Arc<LineIndex>>>,
     /// The primitives staged by this evaluator.
     pub(crate) edits: Mutex<crate::edits::EditSet>,
     /// Text provenance `(relative_path, source_name)` recorded by overlay
@@ -110,7 +126,10 @@ pub(crate) fn stopped() -> starlark::Error {
 fn is_outdated(db: &VlieDatabase) -> bool {
     // No query runs on this handle between two host calls, so the check
     // unwinds through none and leaves the database as it was.
-    Cancelled::catch(AssertUnwindSafe(|| db.unwind_if_revision_cancelled())).is_err()
+    matches!(
+        Cancelled::catch(AssertUnwindSafe(|| db.unwind_if_revision_cancelled())),
+        Err(Cancelled::PendingWrite)
+    )
 }
 
 /// An error in what the script asked for.
@@ -137,6 +156,8 @@ impl Run {
         db.set_call(Some(Arc::clone(&cancellation)));
         Run {
             db: Mutex::new(Some(db)),
+            staged: Mutex::new(None),
+            current_call: Mutex::new("workspace"),
             cancellation,
             root,
             selection,
@@ -213,6 +234,7 @@ impl Run {
     ) -> starlark::Result<()> {
         // The arguments are bound, so no error is theirs any more.
         self.called.lock().take();
+        *self.current_call.lock() = name;
         if name.starts_with("tx.")
             && self
                 .evaluation
@@ -252,6 +274,123 @@ impl Run {
         Ok(())
     }
 
+    /// Charges a staged re-snapshot against the tick budget before building it.
+    fn charge_resnapshot(&self, name: &'static str) -> starlark::Result<()> {
+        if self.is_stopped() {
+            return Err(stopped());
+        }
+        self.charge_items(RESNAPSHOT_TICKS);
+        if self.is_over_budget() {
+            self.stop(Stop::Ticks(name));
+            return Err(stopped());
+        }
+        Ok(())
+    }
+
+    /// Whether this run is in a staging mode (`dry_run` or `commit`).
+    pub(crate) fn is_staging(&self) -> bool {
+        self.evaluation
+            .is_some_and(|(mode, _)| mode != EvalMode::ReadOnly)
+    }
+
+    pub(crate) fn staged_version(&self) -> u64 {
+        self.edits.lock().staged_version
+    }
+
+    /// Runs `work` inside this run's cancellation scope, catching both Salsa
+    /// cancellations and `vlie_common::cancellation::checkpoint()` unwinds so
+    /// no cancellation ever escapes into the Starlark evaluator as a panic.
+    fn catch_interruption<R>(&self, work: impl FnOnce() -> R) -> Result<R, Stop> {
+        let cancellation = Arc::clone(&self.cancellation);
+        // The closure operates only on owned/isolated snapshot data and returns
+        // owned results, so an unwind leaves no half-updated state behind.
+        std::panic::catch_unwind(AssertUnwindSafe(|| cancellation.scoped(work))).map_err(
+            |payload| {
+                if let Some(cancelled) = payload.downcast_ref::<Cancelled>() {
+                    match cancelled {
+                        Cancelled::Local => Stop::Cancelled,
+                        Cancelled::PropagatedPanic if !self.is_outdated() => Stop::Panicked,
+                        _ => Stop::Changed,
+                    }
+                } else if vlie_common::cancellation::is_checkpoint(payload.as_ref()) {
+                    if self.is_outdated() {
+                        Stop::Changed
+                    } else {
+                        Stop::Cancelled
+                    }
+                } else {
+                    std::panic::resume_unwind(payload);
+                }
+            },
+        )
+    }
+
+    /// Ensures `self.staged` holds an up-to-date isolated snapshot for the
+    /// current `staged_version`, charging [`RESNAPSHOT_TICKS`] whenever a new
+    /// snapshot is built.
+    fn ensure_staged(&self, call: &'static str) -> starlark::Result<()> {
+        let version = self.staged_version();
+        if version == 0 {
+            return Ok(());
+        }
+        if self
+            .staged
+            .lock()
+            .as_ref()
+            .is_some_and(|cached| cached.version == version)
+        {
+            return Ok(());
+        }
+        self.charge_resnapshot(call)?;
+        if self.detached {
+            self.stop(Stop::NeedsWorkspace);
+            return Err(stopped());
+        }
+        if self.must_stop() {
+            return Err(stopped());
+        }
+        let changes = self.read_base(|db| crate::edits::preview_changes(self, db))??;
+        // Clone the base handle while keeping `self.db` in its slot so the
+        // watcher thread observes waiting writes promptly (REQ-0788).
+        let base = self
+            .db
+            .lock()
+            .as_ref()
+            .cloned()
+            .ok_or_else(|| refuse("the workspace is already being read"))?;
+        let cancellation = Arc::clone(&self.cancellation);
+        let built = self
+            .catch_interruption(|| self.analysis.staged_snapshot(&base, &changes, cancellation));
+        drop(base);
+        *self.progress.lock() = Instant::now();
+        let built = match built {
+            Ok(built) => built,
+            Err(reason) => {
+                self.stop(reason);
+                return Err(stopped());
+            }
+        };
+        if self.is_stopped() {
+            return Err(stopped());
+        }
+        match built {
+            Ok(snapshot) => {
+                *self.staged.lock() = Some(CachedStaged { version, snapshot });
+                Ok(())
+            }
+            Err(crate::snapshot::OverlayError::Cancelled) => {
+                self.stop(if self.is_outdated() {
+                    Stop::Changed
+                } else {
+                    Stop::Cancelled
+                });
+                Err(stopped())
+            }
+            Err(crate::snapshot::OverlayError::Invalid(message))
+            | Err(crate::snapshot::OverlayError::Failed(message)) => Err(refuse(message)),
+        }
+    }
+
     /// Records the evaluator's own ticks once it has none left to run.
     pub(crate) fn settle(&self, ticks: u64) {
         self.ticked.store(ticks, Ordering::Relaxed);
@@ -270,8 +409,13 @@ impl Run {
         self.charged.fetch_add(count, Ordering::Relaxed);
     }
 
-    /// Reads the snapshot.
-    pub(crate) fn read<R>(&self, query: impl FnOnce(&VlieDatabase) -> R) -> starlark::Result<R> {
+    /// Reads the base snapshot directly (used by staging primitives and final
+    /// transaction merging so edit coordinates stay relative to the original
+    /// revision).
+    pub(crate) fn read_base<R>(
+        &self,
+        query: impl FnOnce(&VlieDatabase) -> R,
+    ) -> starlark::Result<R> {
         /// Puts the snapshot back, on an unwind too.
         struct Lent<'a> {
             slot: &'a Mutex<Option<VlieDatabase>>,
@@ -325,6 +469,59 @@ impl Run {
         }
     }
 
+    /// Reads the active snapshot: the per-call staged overlay snapshot once
+    /// any `tx` edit has been staged, or the base snapshot otherwise.
+    pub(crate) fn read<R>(&self, query: impl FnOnce(&VlieDatabase) -> R) -> starlark::Result<R> {
+        if self.staged_version() == 0 {
+            return self.read_base(query);
+        }
+        self.with_staged(|staged| query(&staged.db))
+    }
+
+    fn with_staged<R>(&self, query: impl FnOnce(&StagedSnapshot) -> R) -> starlark::Result<R> {
+        struct LentStaged<'a> {
+            slot: &'a Mutex<Option<CachedStaged>>,
+            staged: Option<CachedStaged>,
+        }
+        impl Drop for LentStaged<'_> {
+            fn drop(&mut self) {
+                *self.slot.lock() = self.staged.take();
+            }
+        }
+
+        let call = *self.current_call.lock();
+        self.ensure_staged(call)?;
+        let taken = self.staged.lock().take();
+        let Some(cached) = taken else {
+            return Err(refuse("the workspace is already being read"));
+        };
+        let lent = LentStaged {
+            slot: &self.staged,
+            staged: Some(cached),
+        };
+        let Some(cached) = &lent.staged else {
+            return Err(refuse("the workspace is already being read"));
+        };
+        // The staged snapshot is isolated to this run and dropped on unwind or
+        // completion, so no half-computed state escapes.
+        let answer = Cancelled::catch(AssertUnwindSafe(|| query(&cached.snapshot)));
+        let answer = answer.map_err(|cancelled| match cancelled {
+            Cancelled::Local => Stop::Cancelled,
+            Cancelled::PropagatedPanic if !self.is_outdated() => Stop::Panicked,
+            _ => Stop::Changed,
+        });
+        drop(lent);
+        *self.progress.lock() = Instant::now();
+        match answer {
+            Ok(_) if self.is_stopped() => Err(stopped()),
+            Ok(answer) => Ok(answer),
+            Err(reason) => {
+                self.stop(reason);
+                Err(stopped())
+            }
+        }
+    }
+
     pub(crate) fn analysis(&self) -> &dyn Analysis {
         &*self.analysis
     }
@@ -343,18 +540,65 @@ impl Run {
         self.called.lock().take()
     }
 
-    /// The diagnostics of `files`, or with their fixes.
+    /// The diagnostics of `files`, or with their fixes, on the active snapshot.
     pub(crate) fn analyze(
         &self,
         files: &[FileId],
-        fixes: crate::snapshot::Fixes,
+        fixes: Fixes,
     ) -> starlark::Result<Vec<serde_json::Value>> {
-        self.read(|db| {
-            let answer = self.analysis.diagnostics(db, files, fixes);
+        if self.staged_version() == 0 {
+            return self.read_base(|db| {
+                let answer = self.analysis.diagnostics(db, files, fixes);
+                answer.unwrap_or_else(|| {
+                    // The analysis catches the cancellation of its own threads,
+                    // so this one looks for the request or the write behind it.
+                    db.unwind_if_revision_cancelled();
+                    self.stop(Stop::Changed);
+                    Vec::new()
+                })
+            });
+        }
+        self.with_staged(|staged| {
+            let analysis = staged.analysis.as_deref().unwrap_or(&*self.analysis);
+            let answer = analysis.diagnostics(&staged.db, files, fixes);
             answer.unwrap_or_else(|| {
-                // The analysis catches the cancellation of its own threads,
-                // so this one looks for the request or the write behind it.
-                db.unwind_if_revision_cancelled();
+                staged.db.unwind_if_revision_cancelled();
+                self.stop(Stop::Changed);
+                Vec::new()
+            })
+        })
+    }
+
+    /// Diagnostics for `tx.check(paths)` on the staged state (or the base
+    /// snapshot when nothing has been staged yet), with `fixes` included.
+    pub(crate) fn check_staged(
+        &self,
+        globs: Option<&GlobSet>,
+    ) -> starlark::Result<Vec<serde_json::Value>> {
+        if self.staged_version() == 0 {
+            let ids: Vec<FileId> = self.read_base(|db| {
+                let all = crate::workspace::matching_files(self, db, globs);
+                let ids: Vec<FileId> = all.iter().map(|file| file.file_id(db)).collect();
+                if globs.is_some() {
+                    ids
+                } else {
+                    self.analysis.checked(db, ids)
+                }
+            })?;
+            return self.analyze(&ids, Fixes::Include);
+        }
+        self.with_staged(|staged| {
+            let ids = match globs {
+                Some(globs) => crate::workspace::matching_files(self, &staged.db, Some(globs))
+                    .into_iter()
+                    .map(|file| file.file_id(&staged.db))
+                    .collect(),
+                None => staged.checked.clone(),
+            };
+            let analysis = staged.analysis.as_deref().unwrap_or(&*self.analysis);
+            let answer = analysis.diagnostics(&staged.db, &ids, Fixes::Include);
+            answer.unwrap_or_else(|| {
+                staged.db.unwind_if_revision_cancelled();
                 self.stop(Stop::Changed);
                 Vec::new()
             })
@@ -362,8 +606,9 @@ impl Run {
     }
 
     /// The diagnostics of proposed source `overlays`, checked in a private
-    /// workspace snapshot. Leaves `self.db` in its slot so a waiting editor
-    /// write is observed promptly by the watching thread (REQ-0788).
+    /// workspace snapshot (layered over staged edits when any `tx` call has
+    /// staged changes). Leaves `self.db` in its slot so a waiting editor write
+    /// is observed promptly by the watching thread (REQ-0788).
     pub(crate) fn analyze_overlays(
         &self,
         overlays: &[(std::path::PathBuf, Arc<str>)],
@@ -380,9 +625,23 @@ impl Run {
             return Err(stopped());
         }
         let cancellation = Arc::clone(&self.cancellation);
-        let result = self
-            .analysis
-            .overlay_diagnostics(overlays, paths, cancellation);
+        let result = if self.staged_version() == 0 {
+            match self.catch_interruption(|| {
+                self.analysis
+                    .overlay_diagnostics(overlays, paths, cancellation)
+            }) {
+                Ok(result) => result,
+                Err(reason) => {
+                    self.stop(reason);
+                    return Err(stopped());
+                }
+            }
+        } else {
+            self.with_staged(|staged| {
+                let analysis = staged.analysis.as_deref().unwrap_or(&*self.analysis);
+                analysis.staged_overlay_diagnostics(&staged.db, overlays, paths, cancellation)
+            })?
+        };
         *self.progress.lock() = Instant::now();
         if self.is_stopped() {
             return Err(stopped());
@@ -406,7 +665,11 @@ impl Run {
                 Err(stopped())
             }
             Err(crate::snapshot::OverlayError::Cancelled) => {
-                self.stop(Stop::Cancelled);
+                self.stop(if self.is_outdated() {
+                    Stop::Changed
+                } else {
+                    Stop::Cancelled
+                });
                 Err(stopped())
             }
             Err(crate::snapshot::OverlayError::Failed(message)) => Err(refuse(message)),
@@ -431,14 +694,15 @@ impl Run {
         &self.root
     }
 
-    /// The line starts of `file`, built once per run.
+    /// The line starts of `file`, keyed by `(FileId, ContentHash)` so staged
+    /// overlay snapshots never reuse stale line starts from the base snapshot.
     pub(crate) fn lines(&self, db: &VlieDatabase, file: SourceFile) -> Arc<LineIndex> {
-        let id = file.file_id(db);
-        if let Some(lines) = self.lines.lock().get(&id) {
+        let key = (file.file_id(db), file.content_hash(db));
+        if let Some(lines) = self.lines.lock().get(&key) {
             return Arc::clone(lines);
         }
         let lines = Arc::new(LineIndex::new(file.content(db)));
-        self.lines.lock().insert(id, Arc::clone(&lines));
+        self.lines.lock().insert(key, Arc::clone(&lines));
         lines
     }
 }

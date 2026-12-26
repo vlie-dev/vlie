@@ -4,6 +4,7 @@
 //! Scripts over a loaded workspace, for `vlie run`, `vlie eval` and the MCP
 //! server's `vlie_eval` (SPC-0330).
 
+mod analysis;
 pub(crate) mod live;
 mod transaction;
 
@@ -14,49 +15,23 @@ use std::time::Instant;
 
 use parking_lot::Mutex;
 use rustc_hash::FxHashSet;
-use serde_json::{Value, json};
 use vlie_common::evaluation::EvalMode;
-use vlie_common::scheduler::{Lane, Scheduler};
 use vlie_common::{ContentHash, FileId};
 use vlie_project::config::MAX_SCRIPT_TICKS;
 use vlie_salsa::{Db, VlieDatabase};
 use vlie_script::{
-    Analysis, Arguments, Attached, Fixes, Invocation, Limits, OverlayDiagnostics, OverlayError,
-    PackagedScriptInfo, PackagedScripts, RunOutput, Script, ScriptError, SemanticGate, Snapshot,
-    TransactionHostError,
+    Arguments, Attached, DiagnosticsDelta, Invocation, Limits, PackagedScriptInfo, PackagedScripts,
+    RunOutput, Script, ScriptError, SemanticGate, Snapshot,
 };
 use vlie_service::transaction::RefactoringTransaction;
 use vlie_vfs::{ChangeKind, FileDurability, FileLanguage, ValidatedChange, Vfs};
 use vlie_workspace::PackagedScript;
 
+use self::analysis::CheckAnalysis;
 use self::live::{LiveWorkspace, Revision};
-use crate::{
-    CheckError, Loaded, Reporter, compilation_reports_with_class_files, load_ref_overlay_until,
-    load_until, output, render_merged_files,
-};
-
-/// The shared CLI JSON and MCP evaluation object, including transaction status.
-pub fn evaluation_result(output: &RunOutput) -> Value {
-    match &output.result {
-        Ok(result) => {
-            let tx = result.transaction_report.as_deref();
-            let mut value = json!({
-                "ok": tx.is_none_or(|tx| tx.error.is_none()),
-                "result": serde_json::from_str::<Value>(&result.text).unwrap_or(Value::Null),
-                "tx": {"status": tx.map_or("read_only", |tx| tx.status), "files_changed": tx.map_or(0, |tx| tx.files_changed), "diff":tx.map_or("", |tx| tx.diff.as_str())},
-                "truncated": false,
-                "stats": {"diff_bytes": tx.map_or(0, |tx| tx.diff.len())}
-            });
-            if let Some(error) = tx.and_then(|tx| tx.error.as_ref()) {
-                value["tx"]["error"] = json!(error);
-            }
-            value
-        }
-        Err(error) => {
-            json!({"ok":false,"result":null,"tx":{"status":if matches!(error, ScriptError::Conflict) { "conflict" } else { "refused" },"files_changed":0,"diff":"","error":error.to_string()},"truncated":false,"stats":{"diff_bytes":0}})
-        }
-    }
-}
+pub use self::transaction::evaluation_result;
+pub(crate) use self::transaction::{finish_staged, render_introduced_diagnostics};
+use crate::{CheckError, Loaded, load_ref_overlay_until, load_until};
 
 /// Why a packaged script can't be run by its name.
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error)]
@@ -241,6 +216,35 @@ impl CheckSettings {
         }
         .validate_for_write(db, tx, cancelled)
     }
+
+    /// Computes the semantic diagnostic delta of staged edits `tx` for a
+    /// `verify = "no_new_errors"` evaluation on `workspace` (REQ-6221).
+    /// The workspace is as it was afterwards.
+    pub(crate) fn gate_delta(
+        &self,
+        workspace: Gated<'_>,
+        tx: &RefactoringTransaction,
+        (started, limits): (Instant, Limits),
+        cancelled: impl Fn() -> bool + Send + Sync,
+    ) -> Result<DiagnosticsDelta, ScriptError> {
+        let Gated {
+            db,
+            vfs,
+            layout,
+            config,
+        } = workspace;
+        SemanticGate {
+            root: &self.project_root,
+            vfs,
+            layout,
+            config: Some(config),
+            jobs: self.jobs,
+            deadline: Some((started, limits.deadline)),
+        }
+        .check_delta(db, tx, cancelled, |db, vfs, introduced| {
+            render_introduced_diagnostics(db, vfs, &self.project_root, introduced)
+        })
+    }
 }
 
 /// A returned transform edit set, which its semantic gate has yet to admit.
@@ -276,13 +280,15 @@ pub struct ScriptCall<'a> {
 }
 
 /// Runs `call` on a state from `revisions`, and on another when a write
-/// cancels the run.
-pub(crate) fn run_on<E>(
+/// cancels the run. Returns any prepared transaction separately so the caller
+/// can run `verify = "no_new_errors"` on an exclusive write turn before
+/// previewing or committing.
+pub(crate) fn run_on_prepared<E>(
     settings: &CheckSettings,
     limits: Limits,
     call: ScriptCall<'_>,
     revisions: &mut dyn FnMut() -> Result<Revision, E>,
-) -> Result<RunOutput, E> {
+) -> Result<(RunOutput, Option<transaction::Prepared>), E> {
     let invocation = Invocation {
         script: call.script,
         arguments: call.arguments,
@@ -293,12 +299,18 @@ pub(crate) fn run_on<E>(
     let prepared = Arc::new(Mutex::new(None));
     let mut output = vlie_script::try_run(invocation, call.cancelled, &mut || {
         prepared.lock().take();
-        let Revision { db, vfs, config } = revisions()?;
+        let Revision {
+            db,
+            vfs,
+            layout,
+            config,
+        } = revisions()?;
         Ok(Snapshot {
             db,
             root: vlie_common::logical_path(&settings.project_root),
             analysis: Arc::new(CheckAnalysis {
                 vfs,
+                layout,
                 config,
                 settings: settings.clone(),
                 formats: vlie_project::FormatConfigs::default(),
@@ -309,17 +321,10 @@ pub(crate) fn run_on<E>(
     })?;
     if call.cancelled.load(Ordering::Acquire) {
         output.result = Err(ScriptError::Cancelled);
-    } else if let Ok(result) = &mut output.result
-        && let Some((mode, _)) = call.script.evaluation()
-        && let Some(prepared) = prepared.lock().take()
-    {
-        result.transaction_report = Some(Box::new(prepared.finish(
-            &settings.project_root,
-            mode,
-            call.script.allow_dirty(),
-        )));
+        return Ok((output, None));
     }
-    Ok(output)
+    let prepared = prepared.lock().take();
+    Ok((output, prepared))
 }
 
 impl ScriptWorkspace {
@@ -349,6 +354,7 @@ impl ScriptWorkspace {
             Revision {
                 db: loaded.db,
                 vfs: Arc::new(loaded.vfs),
+                layout: Arc::new(loaded.layout.clone()),
                 config: loaded.config,
             },
             &loaded.project_root,
@@ -396,7 +402,8 @@ impl ScriptWorkspace {
             loaded.starlark.script_heap_mb,
             loaded.starlark.script_deadline_seconds,
         );
-        let live = LiveWorkspace::read_only(loaded.db, loaded.vfs, loaded.config);
+        let live =
+            LiveWorkspace::read_only(loaded.db, loaded.vfs, loaded.layout.clone(), loaded.config);
         Ok(ScriptWorkspace {
             live,
             limits,
@@ -448,26 +455,53 @@ impl ScriptWorkspace {
         while attempts < 2 {
             let mut expected = None;
             let mut started = Instant::now();
-            let mut output = match run_on(&self.check, self.limits, call, &mut || {
-                // A race at the write turn spends the same one-retry budget
-                // as a revision change during evaluation.
-                if attempts == 2 {
-                    return Err(ScriptError::ChangedTwice);
-                }
-                attempts += 1;
-                let revision = self.live.revision();
-                started = Instant::now();
-                expected = Some(Arc::clone(&revision.vfs));
-                Ok(revision)
-            }) {
-                Ok(output) => output,
-                Err(error) => {
-                    return RunOutput {
-                        log: String::new(),
-                        result: Err(error),
+            let (mut output, prepared) =
+                match run_on_prepared(&self.check, self.limits, call, &mut || {
+                    // A race at the write turn spends the same one-retry budget
+                    // as a revision change during evaluation.
+                    if attempts == 2 {
+                        return Err(ScriptError::ChangedTwice);
+                    }
+                    attempts += 1;
+                    let revision = self.live.revision();
+                    started = Instant::now();
+                    expected = Some(Arc::clone(&revision.vfs));
+                    Ok(revision)
+                }) {
+                    Ok(result) => result,
+                    Err(error) => {
+                        return RunOutput {
+                            log: String::new(),
+                            result: Err(error),
+                        };
+                    }
+                };
+            if call
+                .script
+                .evaluation()
+                .is_some_and(|(mode, _)| mode != EvalMode::ReadOnly)
+            {
+                finish_staged(&self.check, call.script, &mut output, prepared, |tx| {
+                    let Some(expected) = expected.as_ref() else {
+                        return Err(ScriptError::Conflict);
                     };
-                }
-            };
+                    self.live
+                        .on_revision(expected, |revision| {
+                            let workspace = Gated {
+                                db: &mut revision.db,
+                                vfs: &revision.vfs,
+                                layout: &self.layout,
+                                config: revision.config,
+                            };
+                            self.check
+                                .gate_delta(workspace, tx, (started, self.limits), || {
+                                    cancelled.load(Ordering::Acquire)
+                                })
+                        })
+                        .unwrap_or(Err(ScriptError::Conflict))
+                });
+                return output;
+            }
             let Some(tx) = transaction_of(&output, call.script) else {
                 return output;
             };
@@ -560,241 +594,5 @@ impl OpenError {
     /// load a state of its own.
     pub fn can_fallback(&self) -> bool {
         matches!(self, Self::Load(CheckError::Editor(error)) if error.can_fallback())
-    }
-}
-
-/// The diagnostics `vlie check` reports, on a script's snapshot.
-struct CheckAnalysis {
-    /// The files of that snapshot.
-    vfs: Arc<Vfs>,
-    /// The configuration of that snapshot.
-    config: vlie_salsa::DiagnosticsConfig,
-    settings: CheckSettings,
-    formats: vlie_project::FormatConfigs,
-    prepared: Arc<Mutex<Option<transaction::Prepared>>>,
-}
-
-impl CheckAnalysis {
-    fn reports(
-        &self,
-        db: &VlieDatabase,
-        units: &[vlie_salsa::SourceFile],
-    ) -> vlie_analysis::BatchResult {
-        // A sweep over many files isn't interactive work. It takes the batch
-        // workers that are free and waits for none, because this thread goes
-        // through the files as well.
-        let _batch = Scheduler::current()
-            .filter(|(_, lane)| *lane == Lane::Interactive)
-            .map(|(scheduler, _)| scheduler.enter(Lane::Batch));
-        vlie_analysis::diagnostics_for(
-            db,
-            units,
-            &vlie_analysis::Schedule::LongestFirst,
-            self.settings.jobs,
-        )
-    }
-}
-
-impl Analysis for CheckAnalysis {
-    fn transaction_path(&self, _: &str, path: &str) -> Result<String, TransactionHostError> {
-        transaction::path(&self.settings.project_root, Path::new(path))
-            .map(|path| vlie_common::logical_path(&path).to_string())
-            .map_err(|error| TransactionHostError::Host(Box::new(error)))
-    }
-
-    fn prepare_transaction(
-        &self,
-        db: &VlieDatabase,
-        tx: &RefactoringTransaction,
-    ) -> Result<(), TransactionHostError> {
-        *self.prepared.lock() = Some(
-            transaction::Prepared::new(db, &self.vfs, &self.settings.project_root, tx)
-                .map_err(|error| TransactionHostError::Host(Box::new(error)))?,
-        );
-        Ok(())
-    }
-
-    fn transaction_fix(
-        &self,
-        db: &VlieDatabase,
-        fix_id: &str,
-    ) -> Result<RefactoringTransaction, TransactionHostError> {
-        let workspace = db.workspace().ok_or(TransactionHostError::NoWorkspace)?;
-        let ids = self.checked(db, workspace.files(db).to_vec());
-        let files = ids
-            .into_iter()
-            .filter_map(|id| db.lookup_file(id))
-            .collect::<Vec<_>>();
-        let reports = self
-            .reports(db, &files)
-            .map_err(|error| TransactionHostError::Host(Box::new(error)))?;
-        let mut found = None;
-        for report in &reports {
-            if report.partial || report.capped {
-                continue;
-            }
-            let diagnostics = vlie_service::diagnostics::report_view(db, report, Some(self.config))
-                .map(|(diagnostic, _)| diagnostic)
-                .collect::<Vec<_>>();
-            let options = self.format_options(db, report.unit.file_id(db));
-            let fixes = vlie_service::fixes::resolve_quick_fixes(
-                db,
-                report.unit,
-                diagnostics.iter(),
-                &options,
-                |tx| {
-                    let mut tx = tx.clone();
-                    // Quick fixes edit the source of the diagnostic's compilation view.
-                    // Scripts stage edits to the physical file, identified by its declaring view.
-                    for edit in &mut tx.file_edits {
-                        edit.file = vlie_salsa::declaring_file(db, edit.file);
-                    }
-                    Some(tx)
-                },
-            );
-            for fix in fixes.into_iter().flatten().filter(|fix| fix.id == fix_id) {
-                if found.as_ref().is_some_and(|tx| *tx != fix.edit) {
-                    return Err(TransactionHostError::AmbiguousFix(fix_id.to_owned()));
-                }
-                found = Some(fix.edit);
-            }
-        }
-        found.ok_or_else(|| TransactionHostError::FixNotFound(fix_id.to_owned()))
-    }
-
-    fn format_options(
-        &self,
-        db: &VlieDatabase,
-        file: FileId,
-    ) -> vlie_service::formatting::FormatOptions {
-        db.lookup_file(file)
-            .map_or_else(vlie_service::formatting::FormatOptions::default, |file| {
-                crate::fmt::options_or_default(
-                    &self.formats,
-                    Path::new(file.path(db).as_str()),
-                    file.language(db),
-                )
-            })
-    }
-
-    fn checked(&self, db: &VlieDatabase, files: Vec<FileId>) -> Vec<FileId> {
-        crate::in_working_set(db, &self.settings.project_root, &files)
-    }
-
-    fn diagnostics(
-        &self,
-        db: &VlieDatabase,
-        files: &[FileId],
-        fixes: Fixes,
-    ) -> Option<Vec<serde_json::Value>> {
-        let project_root = &self.settings.project_root;
-        // A script names a file once, and each compilation that reads it has
-        // a view of its own.
-        let units: Vec<vlie_salsa::SourceFile> = files
-            .iter()
-            .flat_map(|&file| self.vfs.ids_of(file))
-            .filter_map(|id| db.lookup_file(id))
-            .collect();
-        let reports = self.reports(db, &units).ok()?;
-        let reporter = Reporter {
-            fixes: fixes == Fixes::Include,
-            db,
-            vfs: &self.vfs,
-            project_root,
-            config: self.config,
-            formats: &self.formats,
-        };
-        let mut completed = vlie_analysis::CompletedClassFiles::new();
-        let mut found = Vec::new();
-        for report in &reports {
-            completed.record_report(db, report);
-            reporter.append(report, &mut found);
-        }
-        let compilation = compilation_reports_with_class_files(
-            db,
-            project_root,
-            found.iter().map(|(file, d)| (*file, d)),
-            self.config,
-            completed.into_diagnostics(db),
-            None,
-        );
-        let mut found = render_merged_files(db, &self.vfs, found);
-        found.extend(compilation);
-        Some(output::json_objects(&found))
-    }
-
-    fn overlay_diagnostics(
-        &self,
-        overlays: &[(PathBuf, Arc<str>)],
-        paths: Option<&dyn Fn(&str) -> bool>,
-        cancellation: Arc<vlie_salsa::CallCancellation>,
-    ) -> Result<OverlayDiagnostics, OverlayError> {
-        let CheckSettings {
-            project_root,
-            config_path,
-            jobs,
-            is_base,
-            editor,
-            unsaved_paths,
-        } = &self.settings;
-        if *is_base {
-            return Err(OverlayError::Invalid(
-                "overlays cannot be used with `base`".to_owned(),
-            ));
-        }
-        let _batch = Scheduler::current()
-            .filter(|(_, lane)| *lane == Lane::Interactive)
-            .map(|(scheduler, _)| scheduler.enter(Lane::Batch));
-        let mut session = crate::WorkspaceSession::default();
-        session.set_cancellation(Some(cancellation));
-        session.set_editor(editor.clone());
-        let request = crate::CheckRequest {
-            project_dir: project_root,
-            config_path: config_path.as_deref(),
-            jobs_flag: Some(jobs.threads()),
-            scope: crate::CheckScope::WorkingSet,
-            min_severity: None,
-            reporting: crate::CheckReporting {
-                measure: crate::Measure::default(),
-                format: vlie::cli::OutputFormat::Json,
-            },
-        };
-        let mut outcome = session
-            .check_overlays_with_filter(request, overlays, paths, |_| {})
-            .map_err(|error| match error {
-                CheckError::Overlay(err) => OverlayError::Invalid(err.to_string()),
-                CheckError::Analysis(vlie_analysis::DriverError::Cancelled) => {
-                    OverlayError::Cancelled
-                }
-                other => OverlayError::Failed(other.to_string()),
-            })?;
-        if !unsaved_paths.is_empty() {
-            let reported: rustc_hash::FxHashSet<PathBuf> = outcome
-                .text_sources
-                .iter()
-                .map(|(path, _)| path.clone())
-                .collect();
-            for path in unsaved_paths.iter() {
-                if path.starts_with(project_root) {
-                    let rel = crate::relativize(path, project_root);
-                    if !reported.contains(&rel) {
-                        outcome
-                            .text_sources
-                            .push((rel, vlie_lsp::session::TextSource::Disk));
-                    }
-                }
-            }
-        }
-        outcome.text_sources.sort_by(|a, b| a.0.cmp(&b.0));
-        outcome.text_sources.dedup();
-        let text_sources = outcome
-            .text_sources
-            .iter()
-            .map(|(path, source)| (output::path_to_json_string(path), source.name().to_owned()))
-            .collect();
-        Ok(OverlayDiagnostics {
-            diagnostics: output::json_objects(&outcome.diagnostics),
-            text_sources,
-        })
     }
 }

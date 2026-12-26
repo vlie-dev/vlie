@@ -179,7 +179,7 @@ mod tests {
             })
             .collect();
         assert!(!changes.is_empty(), "the gate proposes no text");
-        with_temporary_sources(db, vfs, layout, &changes, |db, _| analyze(db, &files)).unwrap()
+        with_temporary_sources(db, vfs, layout, &changes, |db, _, _| analyze(db, &files)).unwrap()
     }
 
     fn text(db: &VlieDatabase, file: FileId) -> String {

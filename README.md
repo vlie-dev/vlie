@@ -646,9 +646,15 @@ default read-only mode refuses `tx` calls. Preview them with
 trusted workspace. Commit refuses files with unsaved editor changes, and
 refuses uncommitted files unless `--allow-dirty` is explicit.
 `--verify parse_ok` (the default) checks syntax; `--verify none` keeps
-the structural checks. Use JSON format for the transaction status and
-bounded unified diff. The transform flags `--apply` and `--diff` are
-separate from staging modes.
+the structural checks; and `--verify no_new_errors` gates the merged
+staged set against baseline error-level diagnostics, returning
+`tx.diagnostics_delta` (`fixed` and `introduced`) and rolling back
+without writing when any new error appears. After any `tx` staging call,
+later `ws` reads and `tx.check()` in the same script read an isolated
+overlay snapshot of the staged text without modifying disk. Use JSON
+format for the transaction status, diagnostics delta, and bounded
+unified diff. The transform flags `--apply` and `--diff` are separate
+from staging modes.
 
 ```sh
 vlie eval --mode dry-run --format json "tx.rename_symbol('p.Shape#area', 'surface')"

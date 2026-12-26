@@ -130,7 +130,8 @@ in a clone of the file table, installs those texts in every compilation
 view of each edited file and updates moved paths. It places created
 files through `apply_validated_changes`, adds them to workspace
 membership for the trial, and removes deleted members. The callback
-reads the trial database and receives the IDs of created views.
+reads the trial database and receives the trial database, the temporary
+file table, and the IDs of created views.
 
 The workspace bridge saves the original source inputs and placement
 records before mutation. On return or unwind it restores the original

@@ -619,6 +619,7 @@ transform runner.
 | `tx.apply_fix(fix_id)`                                     | Resolve the identifier against the current offered quick fixes. An identifier with no match or multiple distinct edits is refused. |
 | `tx.format(paths)`                                         | Format the selected files' staged text using their resolved settings.                                                              |
 | `tx.organize_imports(paths)`                               | Deduplicate and order imports in the selected files' staged text, preserving comments.                                             |
+| `tx.check(paths = [], *, limit = 1000)`                    | Check diagnostics on the staged state in an isolated overlay snapshot (`Page[Diagnostic]`, with fixes included).                   |
 
 Every path resolves within the canonical workspace root, including
 symbolic links and existing ancestors of create targets. The host
@@ -630,16 +631,45 @@ staged text. Both postprocessing calls select existing source files from
 the snapshot. Files created in the same transaction require a later
 evaluation after creation. The merge checks ranges, overlap, staleness
 and targets, and by default checks for additional syntax errors
-(`parse_ok`). `verify = none` omits this final syntax check. Staging
-evaluations use the selected verification, while returned transform edit
-sets use the semantic gate described above. Origin admission and path
-confinement apply to both staging modes. The embedding host prepares an
-owned write batch and unified diff on that snapshot before releasing it.
-Only an explicit `commit` in a trusted workspace hands the batch to the
-atomic disk writer (SPC-0350), which refuses files with unsaved editor
-changes (REQ-0650). `dry_run` returns the diff without writing source
-files. A conflict with the snapshot ends a staging evaluation; read-only
-queries retain their normal retry behavior.
+(`parse_ok`). `verify = none` omits this final syntax check.
+`verify = no_new_errors` also runs the semantic gate (`SPC-0350`) on the
+merged staged set before `dry_run` returns or `commit` writes, returning
+`diagnostics_delta: {fixed, introduced}` with each introduced error in
+the CLI's JSON shape and rolling back with status `rolled_back` and zero
+writes when any new error-level diagnostic appears. Returned transform
+edit sets use the same semantic gate. Origin admission and path
+confinement apply to all staging modes.
+
+After any `tx` staging call in `dry_run` or `commit` mode, subsequent
+host reads (`workspace`/`ws`, `file`, `declaration`, `rename_preview`)
+and `tx.check(paths)` run on a per-call isolated overlay snapshot
+rebuilt from the run's captured snapshot revision via `rebuild_into`,
+reflecting the merged staged edits, creates, renames, and deletes
+without reloading from disk (`REQ-0665`, `REQ-0668`). Because the staged
+snapshot is rebuilt from the captured revision, unsaved editor buffers
+remain visible and base `FileId`s stay aligned. Declaration and location
+handles record the staging version from which they were read; reads
+through a handle captured before a later `tx` staging call fail with a
+stale-handle error rather than resolving shifted offsets. Transform
+`ctx.edits` staging stays bound to the base snapshot and refuses handles
+captured after `tx` staging. When `paths` is empty, `tx.check()` checks
+the staged files and their dependents in the working set; when `paths`
+is given, it checks staged workspace files matching those globs. The
+shared VFS never sees staged texts, and staged snapshots are dropped
+with the run rather than published or cached as workspace state. Staging
+primitives continue to compute coordinates against the original snapshot
+so multi-primitive merges preserve snapshot offsets. Each re-snapshot
+after further staging is charged 10,000 ticks against the run's tick
+budget (`REQ-0784`), so a script that stages and reads in a loop stops
+at its budget.
+
+The embedding host prepares an owned write batch and unified diff on
+that snapshot before releasing it. Only an explicit `commit` in a
+trusted workspace hands the batch to the atomic disk writer (SPC-0350),
+which refuses files with unsaved editor changes (REQ-0650). `dry_run`
+returns the diff without writing source files. A conflict with the
+snapshot ends a staging evaluation; read-only queries retain their
+normal retry behavior.
 
 #### Script API and stability
 
@@ -665,26 +695,30 @@ example and check the reference file.
 A packaged script that makes an experimental call its range doesn't
 admit fails at that call, and the message names `script_api`.
 
-| Object      | Calls                                                                                                                                                   |
-| ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `tx`        | `replace`, `replace_lines`, `insert`, `delete`, `create_file`, `delete_file`, `rename_file`, `rename_symbol`, `apply_fix`, `format`, `organize_imports` |
-| `workspace` | `files`, `file`, `find`, `symbols`, `diagnostics`                                                                                                       |
-| file        | `declarations`, `outline`, `diagnostics`, `node_at`, `type_at`, `resolve`; experimental: `completions`, `fixes`                                         |
-| declaration | `refs`, `impls`, `callers`, `callees`, `supertypes`, `subtypes`, `hover`                                                                                |
-| global      | `api`, `skills`; experimental: `rename_preview(declaration, new_name)`, which applies nothing                                                           |
+| Object      | Calls                                                                                                                                                            |
+| ----------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `tx`        | `replace`, `replace_lines`, `insert`, `delete`, `create_file`, `delete_file`, `rename_file`, `rename_symbol`, `apply_fix`, `format`, `organize_imports`, `check` |
+| `workspace` | `files`, `file`, `find`, `symbols`, `diagnostics`                                                                                                                |
+| file        | `declarations`, `outline`, `diagnostics`, `node_at`, `type_at`, `resolve`; experimental: `completions`, `fixes`                                                  |
+| declaration | `refs`, `impls`, `callers`, `callees`, `supertypes`, `subtypes`, `hover`                                                                                         |
+| global      | `api`, `skills`; experimental: `rename_preview(declaration, new_name)`, which applies nothing                                                                    |
 
 `ws` is a second name of `workspace`. `workspace.diagnostics` accepts an
 optional `overlays` list of `{"path": str, "text": str}` dicts or
-structs checked against saved files in a private snapshot without
-writing to disk (`REQ-0668`). When `paths` is empty, an overlay call
-checks the proposed files and their dependents in the working set; when
-`paths` is given, it checks workspace files matching those globs while
-keeping compilation-level diagnostics. Overlay diagnostics carry their
-own validated fixes so `file.fixes` returns them without re-analyzing
-disk, and diagnostic equality compares `(file, code, message, range)`
-regardless of `fixes`. Overlays are refused when combined with `base` or
-in a packaged transform with `applies_to` preconditions, and any invalid
-overlay stops the run with `ScriptError::InvalidOverlay`.
+structs checked in a private snapshot without writing to disk
+(`REQ-0668`). Before any `tx` staging, overlays check against saved
+files; after `tx` staging in `dry_run` or `commit` mode, explicit
+overlays layer on top of the staged snapshot so explicit overlay text
+wins for its own paths while staged edits to other files remain visible.
+When `paths` is empty, an overlay call checks the proposed files and
+their dependents in the working set; when `paths` is given, it checks
+workspace files matching those globs while keeping compilation-level
+diagnostics. Overlay diagnostics carry their own validated fixes so
+`file.fixes` returns them without re-analyzing disk, and diagnostic
+equality compares `(file, code, message, range)` regardless of `fixes`.
+Overlays are refused when combined with `base` or in a packaged
+transform with `applies_to` preconditions, and any invalid overlay stops
+the run with `ScriptError::InvalidOverlay`.
 
 #### Exploring the API
 
@@ -831,9 +865,11 @@ is dropped, and nothing is added after that.
 | Wall clock    | 60 seconds | `script_deadline_seconds`        |
 
 One native call is one evaluator tick however much it does, so the host
-also charges 100 ticks for each call that reads the workspace and one
-for each item it returns. The budget bounds the sum of both counts. The
-host compares the sum at each host call and once more when the script
+also charges 100 ticks for each call that reads the workspace, one for
+each item it returns, and 10,000 ticks each time a read or `tx.check`
+rebuilds the per-call staged overlay snapshot after staging. The budget
+bounds the sum of both counts. The host compares the sum at each host
+call, before rebuilding a staged snapshot, and once more when the script
 has ended and its result is rendered, so no run whose sum is over the
 budget succeeds. Between two host calls the evaluator compares its own
 count alone, which stops a loop that calls nothing at the budget. Both
@@ -855,9 +891,12 @@ MiB heap and passes with 8 MiB, so the default leaves room for a
 workspace about eight times that size. The database's memory isn't part
 of this heap.
 
-One run reads one Salsa snapshot from start to end (`REQ-0665`), and
-each run has its own evaluator, heap, budgets, and database handle
-(`REQ-0666`). A thread watches each run. To stop one it cancels a
+One run reads one captured Salsa snapshot revision from start to end
+(`REQ-0665`), and after `tx` staging, host reads project the staged
+edits onto an isolated per-call overlay snapshot rebuilt from that
+captured revision rather than reloading from disk. Each run has its own
+evaluator, heap, budgets, and database handle (`REQ-0666`). A thread
+watches each run. To stop one it cancels a
 `vlie_salsa::CallCancellation`, to which the run's handle belongs and
 with it every handle cloned from that one, so the workers of a parallel
 analysis unwind too. It repeats the request every 10 ms until the run

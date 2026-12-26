@@ -281,11 +281,11 @@ Transaction staging.
 `replace(path: str, start: int, end: int, text: str, /) -> None`
 (experimental)
 
-Replace a half-open UTF-8 byte range.
+Replace a half-open UTF-8 byte range in the original snapshot.
 
 - `path`: A workspace source path.
-- `start`: Inclusive start.
-- `end`: Exclusive end.
+- `start`: Inclusive start in the original snapshot before staging.
+- `end`: Exclusive end in the original snapshot before staging.
 - `text`: Replacement text.
 - Fails when the primitive is refused.
 
@@ -300,11 +300,11 @@ tx.replace('src/p/Shape.java', 0, 0, '// note\n')
 `replace_lines(path: str, start: int, end: int, text: str, /) -> None`
 (experimental)
 
-Replace whole lines, one-based, end exclusive.
+Replace whole lines (one-based, end exclusive) in the original snapshot.
 
 - `path`: A workspace source path.
-- `start`: Inclusive start.
-- `end`: Exclusive end.
+- `start`: Inclusive start in the original snapshot before staging.
+- `end`: Exclusive end in the original snapshot before staging.
 - `text`: Replacement text.
 - Fails when the primitive is refused.
 
@@ -318,10 +318,10 @@ tx.replace_lines('src/p/Shape.java', 1, 2, 'package p;\n')
 
 `insert(path: str, offset: int, text: str, /) -> None` (experimental)
 
-Insert at a UTF-8 byte offset.
+Insert at a UTF-8 byte offset in the original snapshot.
 
 - `path`: A workspace source path.
-- `offset`: A UTF-8 byte offset.
+- `offset`: A UTF-8 byte offset in the original snapshot before staging.
 - `text`: Replacement text.
 - Fails when the primitive is refused.
 
@@ -335,11 +335,11 @@ tx.insert('src/p/Shape.java', 0, '// note\n')
 
 `delete(path: str, start: int, end: int, /) -> None` (experimental)
 
-Delete a half-open UTF-8 byte range.
+Delete a half-open UTF-8 byte range in the original snapshot.
 
 - `path`: A workspace source path.
-- `start`: Inclusive start.
-- `end`: Exclusive end.
+- `start`: Inclusive start in the original snapshot before staging.
+- `end`: Exclusive end in the original snapshot before staging.
 - Fails when the primitive is refused.
 
 Limits: 100 ticks, plus one per edit and replacement byte.
@@ -456,6 +456,29 @@ Limits: 100 ticks, plus one per edit and replacement byte.
 
 ```python
 tx.organize_imports(['src/p/Shape.java'])
+```
+
+### `tx.check`
+
+`check(paths: list[str] = [], *, limit: int = 1000) -> Page[Diagnostic]`
+(experimental)
+
+Check diagnostics on the current staged state in an isolated overlay
+snapshot.
+
+- `paths`: Globs of the files to check; empty checks staged files and
+  their dependents in the working set.
+- `limit`: The most items returned, at least 1; `total` still counts all
+  of them.
+- Fails when a glob is malformed.
+- Fails when `limit` is below 1.
+- Fails when staged edits conflict or cannot be merged.
+
+Limits: At most `limit` items, with `total` and `truncated`; 100 ticks,
+and one per item returned.
+
+```python
+tx.check(['src/p/Shape.java'])
 ```
 
 ## `file`

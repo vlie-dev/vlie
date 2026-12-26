@@ -1,0 +1,329 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! Host `Analysis` implementation over a script snapshot's database and VFS.
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use parking_lot::Mutex;
+use vlie_common::FileId;
+use vlie_common::scheduler::{Lane, Scheduler};
+use vlie_salsa::{Db as _, DiagnosticsConfig, VlieDatabase};
+use vlie_script::{
+    Analysis, Fixes, OverlayDiagnostics, OverlayError, StagedChange, StagedSnapshot,
+    TransactionHostError,
+};
+use vlie_service::transaction::RefactoringTransaction;
+use vlie_vfs::Vfs;
+use vlie_workspace::SourceLayout;
+
+use super::{CheckSettings, transaction};
+use crate::{
+    CheckError, Reporter, compilation_reports_with_class_files, output, render_merged_files,
+};
+
+/// The diagnostics `vlie check` reports, on a script's snapshot.
+pub(super) struct CheckAnalysis {
+    /// The files of that snapshot.
+    pub(super) vfs: Arc<Vfs>,
+    /// Source-root placement rules of that snapshot.
+    pub(super) layout: Arc<SourceLayout>,
+    /// The configuration of that snapshot.
+    pub(super) config: DiagnosticsConfig,
+    pub(super) settings: CheckSettings,
+    pub(super) formats: vlie_project::FormatConfigs,
+    pub(super) prepared: Arc<Mutex<Option<transaction::Prepared>>>,
+}
+
+impl CheckAnalysis {
+    fn reports(
+        &self,
+        db: &VlieDatabase,
+        units: &[vlie_salsa::SourceFile],
+    ) -> vlie_analysis::BatchResult {
+        // A sweep over many files isn't interactive work. It takes the batch
+        // workers that are free and waits for none, because this thread goes
+        // through the files as well.
+        let _batch = Scheduler::current()
+            .filter(|(_, lane)| *lane == Lane::Interactive)
+            .map(|(scheduler, _)| scheduler.enter(Lane::Batch));
+        vlie_analysis::diagnostics_for(
+            db,
+            units,
+            &vlie_analysis::Schedule::LongestFirst,
+            self.settings.jobs,
+        )
+    }
+}
+
+impl Analysis for CheckAnalysis {
+    fn transaction_path(&self, _: &str, path: &str) -> Result<String, TransactionHostError> {
+        transaction::path(&self.settings.project_root, Path::new(path))
+            .map(|path| vlie_common::logical_path(&path).to_string())
+            .map_err(|error| TransactionHostError::Host(Box::new(error)))
+    }
+
+    fn prepare_transaction(
+        &self,
+        db: &VlieDatabase,
+        tx: &RefactoringTransaction,
+    ) -> Result<(), TransactionHostError> {
+        *self.prepared.lock() = Some(
+            transaction::Prepared::new(db, &self.vfs, &self.settings.project_root, tx)
+                .map_err(|error| TransactionHostError::Host(Box::new(error)))?,
+        );
+        Ok(())
+    }
+
+    fn transaction_fix(
+        &self,
+        db: &VlieDatabase,
+        fix_id: &str,
+    ) -> Result<RefactoringTransaction, TransactionHostError> {
+        let workspace = db.workspace().ok_or(TransactionHostError::NoWorkspace)?;
+        let ids = self.checked(db, workspace.files(db).to_vec());
+        let files = ids
+            .into_iter()
+            .filter_map(|id| db.lookup_file(id))
+            .collect::<Vec<_>>();
+        let reports = self
+            .reports(db, &files)
+            .map_err(|error| TransactionHostError::Host(Box::new(error)))?;
+        let mut found = None;
+        for report in &reports {
+            if report.partial || report.capped {
+                continue;
+            }
+            let diagnostics = vlie_service::diagnostics::report_view(db, report, Some(self.config))
+                .map(|(diagnostic, _)| diagnostic)
+                .collect::<Vec<_>>();
+            let options = self.format_options(db, report.unit.file_id(db));
+            let fixes = vlie_service::fixes::resolve_quick_fixes(
+                db,
+                report.unit,
+                diagnostics.iter(),
+                &options,
+                |tx| {
+                    let mut tx = tx.clone();
+                    // Quick fixes edit the source of the diagnostic's compilation view.
+                    // Scripts stage edits to the physical file, identified by its declaring view.
+                    for edit in &mut tx.file_edits {
+                        edit.file = vlie_salsa::declaring_file(db, edit.file);
+                    }
+                    Some(tx)
+                },
+            );
+            for fix in fixes.into_iter().flatten().filter(|fix| fix.id == fix_id) {
+                if found.as_ref().is_some_and(|tx| *tx != fix.edit) {
+                    return Err(TransactionHostError::AmbiguousFix(fix_id.to_owned()));
+                }
+                found = Some(fix.edit);
+            }
+        }
+        found.ok_or_else(|| TransactionHostError::FixNotFound(fix_id.to_owned()))
+    }
+
+    fn format_options(
+        &self,
+        db: &VlieDatabase,
+        file: FileId,
+    ) -> vlie_service::formatting::FormatOptions {
+        db.lookup_file(file)
+            .map_or_else(vlie_service::formatting::FormatOptions::default, |file| {
+                crate::fmt::options_or_default(
+                    &self.formats,
+                    Path::new(file.path(db).as_str()),
+                    file.language(db),
+                )
+            })
+    }
+
+    fn checked(&self, db: &VlieDatabase, files: Vec<FileId>) -> Vec<FileId> {
+        crate::in_working_set(db, &self.settings.project_root, &files)
+    }
+
+    fn diagnostics(
+        &self,
+        db: &VlieDatabase,
+        files: &[FileId],
+        fixes: Fixes,
+    ) -> Option<Vec<serde_json::Value>> {
+        let project_root = &self.settings.project_root;
+        // A script names a file once, and each compilation that reads it has
+        // a view of its own.
+        let units: Vec<vlie_salsa::SourceFile> = files
+            .iter()
+            .flat_map(|&file| self.vfs.ids_of(file))
+            .filter_map(|id| db.lookup_file(id))
+            .collect();
+        let reports = self.reports(db, &units).ok()?;
+        let reporter = Reporter {
+            fixes: fixes == Fixes::Include,
+            db,
+            vfs: &self.vfs,
+            project_root,
+            config: self.config,
+            formats: &self.formats,
+        };
+        let mut completed = vlie_analysis::CompletedClassFiles::new();
+        let mut found = Vec::new();
+        for report in &reports {
+            completed.record_report(db, report);
+            reporter.append(report, &mut found);
+        }
+        let compilation = compilation_reports_with_class_files(
+            db,
+            project_root,
+            found.iter().map(|(file, d)| (*file, d)),
+            self.config,
+            completed.into_diagnostics(db),
+            None,
+        );
+        let mut found = render_merged_files(db, &self.vfs, found);
+        found.extend(compilation);
+        Some(output::json_objects(&found))
+    }
+
+    fn overlay_diagnostics(
+        &self,
+        overlays: &[(PathBuf, Arc<str>)],
+        paths: Option<&dyn Fn(&str) -> bool>,
+        cancellation: Arc<vlie_salsa::CallCancellation>,
+    ) -> Result<OverlayDiagnostics, OverlayError> {
+        let CheckSettings {
+            project_root,
+            config_path,
+            jobs,
+            is_base,
+            editor,
+            unsaved_paths,
+        } = &self.settings;
+        if *is_base {
+            return Err(OverlayError::Invalid(
+                "overlays cannot be used with `base`".to_owned(),
+            ));
+        }
+        let _batch = Scheduler::current()
+            .filter(|(_, lane)| *lane == Lane::Interactive)
+            .map(|(scheduler, _)| scheduler.enter(Lane::Batch));
+        let mut session = crate::WorkspaceSession::default();
+        session.set_cancellation(Some(cancellation));
+        session.set_editor(editor.clone());
+        let request = crate::CheckRequest {
+            project_dir: project_root,
+            config_path: config_path.as_deref(),
+            jobs_flag: Some(jobs.threads()),
+            scope: crate::CheckScope::WorkingSet,
+            min_severity: None,
+            reporting: crate::CheckReporting {
+                measure: crate::Measure::default(),
+                format: vlie::cli::OutputFormat::Json,
+            },
+        };
+        let mut outcome = session
+            .check_overlays_with_filter(request, overlays, paths, |_| {})
+            .map_err(map_overlay_error)?;
+        if !unsaved_paths.is_empty() {
+            let reported: rustc_hash::FxHashSet<PathBuf> = outcome
+                .text_sources
+                .iter()
+                .map(|(path, _)| path.clone())
+                .collect();
+            for path in unsaved_paths.iter() {
+                if path.starts_with(project_root) {
+                    let rel = crate::relativize(path, project_root);
+                    if !reported.contains(&rel) {
+                        outcome
+                            .text_sources
+                            .push((rel, vlie_lsp::session::TextSource::Disk));
+                    }
+                }
+            }
+        }
+        outcome.text_sources.sort_by(|a, b| a.0.cmp(&b.0));
+        outcome.text_sources.dedup();
+        let text_sources = outcome
+            .text_sources
+            .iter()
+            .map(|(path, source)| (output::path_to_json_string(path), source.name().to_owned()))
+            .collect();
+        Ok(OverlayDiagnostics {
+            diagnostics: output::json_objects(&outcome.diagnostics),
+            text_sources,
+        })
+    }
+
+    fn staged_overlay_diagnostics(
+        &self,
+        staged_db: &VlieDatabase,
+        overlays: &[(PathBuf, Arc<str>)],
+        paths: Option<&dyn Fn(&str) -> bool>,
+        cancellation: Arc<vlie_salsa::CallCancellation>,
+    ) -> Result<OverlayDiagnostics, OverlayError> {
+        if self.settings.is_base {
+            return Err(OverlayError::Invalid(
+                "overlays cannot be used with `base`".to_owned(),
+            ));
+        }
+        let _batch = Scheduler::current()
+            .filter(|(_, lane)| *lane == Lane::Interactive)
+            .map(|(scheduler, _)| scheduler.enter(Lane::Batch));
+        crate::overlay::check_staged_overlays(
+            staged_db,
+            &self.vfs,
+            &self.layout,
+            &self.settings,
+            overlays,
+            paths,
+            &cancellation,
+        )
+        .map_err(map_overlay_error)
+    }
+
+    fn staged_snapshot(
+        &self,
+        base: &VlieDatabase,
+        changes: &[StagedChange],
+        cancellation: Arc<vlie_salsa::CallCancellation>,
+    ) -> Result<StagedSnapshot, OverlayError> {
+        if self.settings.is_base {
+            return Err(OverlayError::Invalid(
+                "staged snapshots cannot be used with `base`".to_owned(),
+            ));
+        }
+        let _batch = Scheduler::current()
+            .filter(|(_, lane)| *lane == Lane::Interactive)
+            .map(|(scheduler, _)| scheduler.enter(Lane::Batch));
+        let staged = crate::overlay::build_staged_snapshot(
+            base,
+            &self.vfs,
+            &self.layout,
+            &self.settings.project_root,
+            changes,
+            &cancellation,
+        )
+        .map_err(map_overlay_error)?;
+        let analysis = CheckAnalysis {
+            vfs: staged.vfs,
+            layout: Arc::clone(&self.layout),
+            config: staged.config,
+            settings: self.settings.clone(),
+            formats: vlie_project::FormatConfigs::default(),
+            prepared: Arc::new(Mutex::new(None)),
+        };
+        Ok(StagedSnapshot {
+            db: staged.db,
+            analysis: Some(Arc::new(analysis)),
+            checked: staged.checked,
+        })
+    }
+}
+
+fn map_overlay_error(error: CheckError) -> OverlayError {
+    match error {
+        CheckError::Overlay(err) => OverlayError::Invalid(err.to_string()),
+        CheckError::Analysis(vlie_analysis::DriverError::Cancelled) => OverlayError::Cancelled,
+        other => OverlayError::Failed(other.to_string()),
+    }
+}

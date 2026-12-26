@@ -52,6 +52,12 @@
 //! | Created source is analyzed and the original workspace membership is restored. | incremental recomputation | REQ-0652 | `tests/it/semantic.rs::semantic_gate_checks_created_files_and_restores_membership` |
 //! | Runs at the same time answer as each does alone. | concurrency or cancellation | REQ-0666 | `tests/it/limits.rs::concurrent_runs_answer_as_they_do_alone` |
 //! | Transaction calls are refused in read-only mode and the edit union retains verification and overlap checks. | an error path that no source file can reach | REQ-6221 | `tests/it/edits.rs::transaction_calls_require_an_explicit_staging_mode` |
+//! | Reads after staging and `tx.check` see staged edits, creates, renames, and deletes without mutating the base snapshot. | incremental recomputation | REQ-0668 | `tests/it/edits.rs::reads_after_staging_see_staged_edits_creates_renames_and_deletes` |
+//! | Transform `ctx.edits` loops keep base-snapshot coordinates in staging modes and refuse post-staging handles. | a pure data structure or algorithm | REQ-6221 | `tests/it/edits.rs::ctx_edits_loop_keeps_snapshot_coordinates_in_staging_modes` |
+//! | Stale declaration and location handles captured before `tx` staging fail cleanly instead of reading shifted offsets. | an error path that no source file can reach | REQ-0668 | `tests/it/edits.rs::stale_declaration_and_location_handles_fail_after_tx_staging` |
+//! | Repeated staging and reading charges each re-snapshot to the tick budget and stops cleanly. | an error path that no source file can reach | REQ-0784 | `tests/it/limits.rs::staging_and_reading_in_a_loop_stops_at_the_tick_budget` |
+//! | Cancellation during staged snapshot construction returns `ScriptError::Cancelled` cleanly. | concurrency or cancellation | REQ-0788 | `tests/it/limits.rs::cancellation_during_staged_snapshot_returns_clean_error` |
+//! | The semantic gate delta counts fixed errors and renders introduced errors without mutating the workspace. | incremental recomputation | REQ-6221 | `tests/it/semantic.rs::semantic_gate_delta_counts_fixed_and_renders_introduced` |
 
 mod api;
 mod arguments;
@@ -82,11 +88,11 @@ pub use edits::SemanticGate;
 pub use error::ScriptError;
 pub use limits::{Limits, MAX_RESULT_CHARS};
 pub use script::{
-    Attached, Invocation, RunOutput, RunResult, Script, TransactionReport, run, run_passes,
-    run_without_workspace, try_run,
+    Attached, DiagnosticsDelta, Invocation, RunOutput, RunResult, Script, TransactionReport, run,
+    run_passes, run_without_workspace, try_run,
 };
 pub use snapshot::{
     Analysis, Fixes, OverlayDiagnostics, OverlayError, PackagedScriptInfo, PackagedScripts,
-    Snapshot, TransactionHostError, packaged_scripts,
+    Snapshot, StagedChange, StagedSnapshot, TransactionHostError, packaged_scripts,
 };
 pub use watch::cancellable;
