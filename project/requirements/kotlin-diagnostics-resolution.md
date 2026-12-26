@@ -58,6 +58,7 @@ declaration, the semantic analysis MUST report K06003 EnumEntryAsType.
   tests/diagnostics/kotlin/06-resolution/UnresolvedBareName.kt,
   tests/diagnostics/kotlin/06-resolution/TypeAliasMemberUseIsClean.kt,
   tests/diagnostics/kotlin/06-resolution/TypeAliasDeclarationIdentityClean.kt,
+  tests/diagnostics/kotlin/06-resolution/TypeAliasExpressionIdentityClean.kt,
   tests/diagnostics/kotlin/06-resolution/TypeAliasMemberUseOfUnknownMember.kt,
   tests/diagnostics/kotlin/06-resolution/TypeAliasArgumentAndNullabilityAreKept.kt,
   tests/diagnostics/kotlin/06-resolution/LibraryTypeAliasMemberUseIsClean.kt,

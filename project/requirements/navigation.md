@@ -690,7 +690,8 @@ type of the expression at the cursor.
 - status: approved
 - revised: 2026-12-24
 - verification: behavioural
-- tests: [crates/vlie-service/src/library/copy_tests.rs,
+- tests: [crates/vlie-service/src/navigation.rs,
+  crates/vlie-service/src/library/copy_tests.rs,
   crates/vlie-service/src/implementation.rs,
   crates/vlie-service/src/multiplatform_tests.rs]
 

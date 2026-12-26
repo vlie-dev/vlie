@@ -40,14 +40,7 @@ pub fn type_definition(db: &dyn Db, file: SourceFile, offset: TextSize) -> Vec<D
     let tid = expression.and_then(|ty| class_of(db, ty)).or_else(|| {
         match symbol_at(db, file, offset)? {
             DefKind::Type(tid) => Some(tid),
-            DefKind::TypeAlias(loc) => {
-                let ty = vlie_def::aliased_type(db, file.file_id(db), loc)?;
-                vlie_resolve::resolve_type_ref_to_id(
-                    db,
-                    &vlie_resolve::file_import_map(db, file),
-                    &ty,
-                )
-            }
+            DefKind::TypeAlias(loc) => crate::navigation::alias_class(db, file, loc),
             DefKind::Field(m) | DefKind::Property(m) | DefKind::Function(m) => {
                 declared_type(db, m, || type_decl(db, symbol_view(db, file), m.owner))
             }
@@ -118,8 +111,14 @@ pub fn implementation(db: &dyn Db, file: SourceFile, offset: TextSize) -> Vec<Na
     // A Kotlin property can override both accessors a name denotes.
     let mut seen = FxHashSet::default();
     symbols_at(db, file, offset)
-        .iter()
-        .flat_map(|symbol| implementations(db, symbol_view(db, file), symbol))
+        .into_iter()
+        .filter_map(|symbol| match symbol {
+            DefKind::TypeAlias(loc) => {
+                crate::navigation::alias_class(db, file, loc).map(DefKind::Type)
+            }
+            symbol => Some(symbol),
+        })
+        .flat_map(|symbol| implementations(db, symbol_view(db, file), &symbol))
         .filter(|target| seen.insert(target.clone()))
         .collect()
 }

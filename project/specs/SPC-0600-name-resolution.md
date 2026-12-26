@@ -634,7 +634,9 @@ and maps every `ExprId` and `StmtId` to its innermost `ScopeIdx<'db>`
   constant, matching the class file's `ConstantValue` attribute.
 - **Kotlin package classifiers (`package_class`)**: A qualified name
   such as `lib.Name` reaches the class the package declares, or the
-  class a `typealias` of the package stands for.
+  class a `typealias` of the package stands for. Package-qualified
+  constructor calls (`lib.Name(1)`) use the same lookup after checking
+  whether the package's first segment is shadowed by a value or type.
 
 ### Resolution entry points and the seven-step tower
 

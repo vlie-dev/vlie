@@ -100,7 +100,16 @@ pub fn alias_declaration<'db>(
         name: alias.name.clone(),
         access,
         modifiers: Vec::new(),
-        annotations: Vec::new(),
+        annotations: alias
+            .annotations
+            .iter()
+            .filter(|annotation| annotation.class == "kotlin.Deprecated")
+            .map(|_| api::AnnotationDecl {
+                name: "Deprecated".into(),
+                qualified_name: Some("kotlin.Deprecated".into()),
+                values: Vec::new(),
+            })
+            .collect(),
         type_params: alias
             .type_parameters
             .iter()

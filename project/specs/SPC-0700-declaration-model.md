@@ -175,7 +175,9 @@ matched to their lifetime and scope:
 Kotlin type aliases have a `TypeAliasLoc` identity, which holds a source
 file and item slot, a source class and member slot, or a library class
 and metadata slot. The definition kind `TypeAlias` carries this
-location.
+location. Source aliases in refining views use the declaring file; the
+script declaration model exposes a library alias’s recorded `Deprecated`
+annotation.
 
 Declaration lookup keys on `TypeId` (`REQ-3007`), and single-request
 navigation, references, and rename identify definitions by `DefId` /

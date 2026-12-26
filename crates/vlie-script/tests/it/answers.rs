@@ -664,3 +664,77 @@ fn a_type_alias_target_distinguishes_a_same_named_function() {
         json!(["q.Rows@typealias"])
     );
 }
+
+#[test]
+fn a_type_alias_has_expression_and_annotation_references() {
+    let db = workspace(&[(
+        "src/q/Use.kt",
+        "package q\nclass Row(val n: Int) { companion object { val ZERO = Row(0) } }\nannotation class Mark\ntypealias Rows = Row\ntypealias Side = Int\ntypealias M = Mark\nval a = Rows(1)\nval b = Rows.ZERO\nval c = Rows::class\nval d = Side.MAX_VALUE\n@M fun f() {}\n",
+    )]);
+    for (line, column, alias) in [
+        (7, 9, "Rows"),
+        (8, 9, "Rows"),
+        (9, 9, "Rows"),
+        (10, 9, "Side"),
+        (11, 2, "M"),
+    ] {
+        assert_eq!(
+            targets(
+                &db,
+                &format!("workspace.file('src/q/Use.kt').resolve(({line}, {column}))")
+            ),
+            json!([format!("q.{alias}")]),
+            "{line}:{column}"
+        );
+    }
+    for (alias, lines) in [("Rows", vec![7, 8, 9]), ("Side", vec![10]), ("M", vec![11])] {
+        assert_eq!(
+            json(
+                &db,
+                &format!(
+                    "[r.location.line for r in workspace.find('q.{alias}').items[0].refs().items]"
+                )
+            ),
+            json!(lines),
+            "{alias}"
+        );
+    }
+}
+
+#[test]
+fn a_type_alias_expression_respects_value_shadowing_and_import_spelling() {
+    let db = workspace(&[
+        (
+            "src/q/Row.kt",
+            "package q\nclass Row(val n: Int)\ntypealias Rows = Row\n",
+        ),
+        (
+            "src/r/Use.kt",
+            "package r\nimport q.Rows as R\nval a = R(1)\nval b = q.Rows(2)\nfun shadow() { val R = 1; val n = R }\n",
+        ),
+    ]);
+    for (line, column) in [(3, 9), (4, 11)] {
+        assert_eq!(
+            targets(
+                &db,
+                &format!("workspace.file('src/r/Use.kt').resolve(({line}, {column}))")
+            ),
+            json!(["q.Rows"]),
+            "{line}:{column}"
+        );
+    }
+    assert_eq!(
+        json(
+            &db,
+            "[d.kind for d in workspace.file('src/r/Use.kt').resolve((5, 35))]"
+        ),
+        json!(["local"])
+    );
+    assert_eq!(
+        json(
+            &db,
+            "[r.location.line for r in workspace.find('q.Rows').items[0].refs().items]"
+        ),
+        json!([2, 3, 4])
+    );
+}

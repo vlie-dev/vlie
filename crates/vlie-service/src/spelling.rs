@@ -401,6 +401,95 @@ pub(crate) fn naming_expr<'db>(body: &vlie_hir::Body<'db>, expr: ExprId<'db>) ->
     }
 }
 
+/// The alias written at an expression's resolved classifier or constructor.
+/// Inference retains the expanded class for type analysis; checking that
+/// class here excludes a local or callable that shadows the alias.
+pub(crate) fn expression_alias<'db>(
+    db: &'db dyn Db,
+    file: vlie_salsa::SourceFile,
+    func: vlie_hir::FunctionLoc<'db>,
+    body: &vlie_hir::Body<'db>,
+    symbols: &[DefKind<'db>],
+    expr: ExprId<'db>,
+    node: impl FnOnce() -> Option<SyntaxNode>,
+) -> Option<(DefKind<'db>, SyntaxToken)> {
+    use vlie_hir::{ClassRefTarget, Expr};
+    if !file.language(db).is_kotlin() {
+        return None;
+    }
+    let expr = naming_expr(body, expr);
+    let class = symbols.iter().copied().find_map(|symbol| match symbol {
+        DefKind::Type(tid) => Some(tid),
+        DefKind::Constructor(member) => Some(member.owner),
+        _ => None,
+    })?;
+    let written = match &body.exprs[expr] {
+        Expr::ClassRef(ClassRefTarget::Type(ty)) => ty.clone(),
+        Expr::ClassRef(ClassRefTarget::Expr(of)) => expression_type_name(body, *of)?,
+        Expr::Path(_) | Expr::FieldAccess { .. } | Expr::Call { .. } => {
+            expression_type_name(body, expr)?
+        }
+        _ => return None,
+    };
+    let enclosing = vlie_resolve::enclosing_type_ids(db, func);
+    let alias = vlie_def::type_alias_in_scope(db, file.file_id(db), &enclosing, &written)?;
+    if crate::navigation::alias_class(db, file, alias)? != class {
+        return None;
+    }
+    let vlie_def::TypeRef::Named { name, .. } = written.unannotated() else {
+        return None;
+    };
+    let spelling = Spellings {
+        own: name.as_str().into(),
+        projected: Vec::new(),
+        properties: Vec::new(),
+        library_name: None,
+    };
+    let token = name_token(&node()?, &spelling, NameRole::Use)?;
+    Some((crate::navigation::alias_symbol(db, alias), token))
+}
+
+/// The written path of a classifier or constructor expression.
+fn expression_type_name<'db>(
+    body: &vlie_hir::Body<'db>,
+    mut expr: ExprId<'db>,
+) -> Option<vlie_def::TypeRef> {
+    use vlie_hir::Expr;
+    let mut reversed = Vec::new();
+    loop {
+        match &body.exprs[expr] {
+            Expr::Path(path) => {
+                reversed.extend(
+                    path.segments
+                        .iter()
+                        .rev()
+                        .map(|name| vlie_def::Name::new(name.as_str())),
+                );
+                break;
+            }
+            Expr::FieldAccess { receiver, name } => {
+                reversed.push(vlie_def::Name::new(name.as_str()));
+                expr = *receiver;
+            }
+            Expr::Call {
+                receiver,
+                method_name,
+                ..
+            } if reversed.is_empty() => {
+                reversed.push(vlie_def::Name::new(method_name.as_str()));
+                let Some(receiver) = receiver else {
+                    break;
+                };
+                expr = *receiver;
+            }
+            _ => return None,
+        }
+    }
+    reversed.reverse();
+    let name = reversed.pop()?;
+    Some(vlie_def::TypeRef::named(reversed, name))
+}
+
 /// What inference resolved the expression `expr` of `body` to, a safe call's
 /// being what it accesses or calls: its path, field, method reference and
 /// call resolutions, the Java setter an increment or a compound assignment

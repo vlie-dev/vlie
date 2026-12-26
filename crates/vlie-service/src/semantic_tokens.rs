@@ -260,14 +260,7 @@ pub fn semantic_tokens(
                 operators::classify(db, view, symbol, &root, range, modifiers, &mut tokens);
                 continue;
             }
-            let (mut kind, mut modifiers) = (kind, modifiers);
-            if matches!(use_kind, ReferenceKind::TypeRef | ReferenceKind::Import)
-                && classes::names_alias(db, file, &root, range)
-            {
-                // What the aliased type declares describes it, not the alias,
-                // but using the alias of a deprecated type uses that type.
-                (kind, modifiers) = (TokenType::Type, modifiers & modifier::DEPRECATED);
-            }
+            let mut modifiers = modifiers;
             if use_kind == ReferenceKind::Write {
                 modifiers |= modifier::MODIFICATION;
             }

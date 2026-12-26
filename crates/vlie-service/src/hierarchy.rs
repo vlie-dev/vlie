@@ -92,6 +92,7 @@ pub fn type_at<'db>(db: &'db dyn Db, file: SourceFile, offset: TextSize) -> Opti
     }
     match symbol_at(db, file, offset) {
         Some(DefKind::Type(tid)) => Some(tid),
+        Some(DefKind::TypeAlias(loc)) => crate::navigation::alias_class(db, file, loc),
         _ => anonymous_at(db, file, offset),
     }
 }

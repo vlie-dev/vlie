@@ -364,7 +364,7 @@ fn callable_symbol<'db>(
     let symbol = match target {
         CallableTarget::Function(id) => DefKind::Function(id),
         CallableTarget::Property(id) => DefKind::Property(id),
-        CallableTarget::TypeAlias(alias) => DefKind::TypeAlias(alias),
+        CallableTarget::TypeAlias(alias) => alias_symbol(db, alias),
     };
     crate::symbol::declared_symbol(db, view_of(db, file), &symbol)
 }
@@ -386,6 +386,27 @@ fn imported_nested_alias<'db>(
     }
     let alias = vlie_def::declared_type_alias(db, view, owner, name)?;
     Some(DefKind::TypeAlias(alias))
+}
+
+/// The editor identity of an alias in its declaring compilation.
+pub(crate) fn alias_symbol<'db>(db: &'db dyn Db, loc: vlie_def::TypeAliasLoc<'db>) -> DefKind<'db> {
+    DefKind::TypeAlias(match loc {
+        vlie_def::TypeAliasLoc::Source { file, item_index } => vlie_def::TypeAliasLoc::Source {
+            file: vlie_salsa::declaring_file(db, file),
+            item_index,
+        },
+        loc => loc,
+    })
+}
+
+/// The expanded class of an alias in the requesting file's compilation.
+pub(crate) fn alias_class<'db>(
+    db: &'db dyn Db,
+    file: SourceFile,
+    loc: vlie_def::TypeAliasLoc<'db>,
+) -> Option<TypeId<'db>> {
+    let ty = vlie_def::aliased_type(db, file.file_id(db), loc)?;
+    vlie_resolve::resolve_type_ref_to_id(db, &vlie_resolve::file_import_map(db, file), &ty)
 }
 
 /// Every declaration the import whose last name is at `offset` imports: the
@@ -1218,6 +1239,15 @@ fn in_body<'db>(
         let Some(node) = ptr.to_node(&root) else {
             continue;
         };
+        let resolved = crate::spelling::raw_resolutions(&body.body, &inference, expr);
+        if let Some((alias, used)) =
+            crate::spelling::expression_alias(db, file, func, &body.body, &resolved, expr, || {
+                Some(node.clone())
+            })
+            && used == *token
+        {
+            return vec![alias];
+        }
         // Only the definition the token names, picked as find references
         // picks it (ADR-0463): a call's resolution is the callee's, a click
         // on an argument isn't the callee, and a `new` expression names its
@@ -1277,10 +1307,7 @@ fn in_body<'db>(
             );
         }
         if found.is_empty() {
-            found = named_here(
-                crate::spelling::raw_resolutions(&body.body, &inference, expr),
-                &names_token,
-            );
+            found = named_here(resolved, &names_token);
         }
         // The `[` of `a[i] += v` calls `get` and then `set`, and leads to the
         // first, which the resolutions above hold.
@@ -1708,7 +1735,7 @@ pub(crate) fn qualified_symbol<'db>(
             if let Some(alias) = imported_top_level(db, file, qualifier, name)
                 .into_iter()
                 .find_map(|target| match target {
-                    CallableTarget::TypeAlias(alias) => Some(DefKind::TypeAlias(alias)),
+                    CallableTarget::TypeAlias(alias) => Some(alias_symbol(db, alias)),
                     _ => None,
                 })
                 .or_else(|| imported_nested_alias(db, file, qualifier, name))
@@ -1717,7 +1744,10 @@ pub(crate) fn qualified_symbol<'db>(
             }
         }
     }
-    if kind == SyntaxKind::KT_USER_TYPE {
+    if matches!(
+        kind,
+        SyntaxKind::KT_USER_TYPE | SyntaxKind::KT_ANNOTATION_ENTRY
+    ) {
         let (name, qualifier) = prefix.split_last()?;
         let reference = TypeRef::named(
             qualifier
@@ -1742,7 +1772,7 @@ pub(crate) fn qualified_symbol<'db>(
         if !shadowed
             && let Some(alias) = vlie_def::type_alias_in_scope(db, from, &enclosing, &reference)
         {
-            return Some(DefKind::TypeAlias(alias));
+            return Some(alias_symbol(db, alias));
         }
     }
     if !declaration && let Some(tid) = resolve_segments(db, file, prefix, enclosing) {
@@ -2817,5 +2847,32 @@ pub(crate) mod tests {
         db.seal_workspace();
         let targets = definition(db.db(), file, at(text, "run", 0));
         assert_eq!(target_text(text, &targets), ["run"]);
+    }
+}
+
+#[cfg(test)]
+mod alias_editor_tests {
+    use super::*;
+
+    #[test]
+    fn alias_uses_keep_the_expanded_class_editor_requests() {
+        let text = "package q\nopen class Row\nclass Sub : Row()\ntypealias Rows = Row\nval r: Rows? = null\n";
+        let mut fixture = vlie_salsa::TestDb::new();
+        let (file, _) = fixture.add_kotlin(text);
+        fixture.seal_workspace();
+        let db = fixture.db();
+        let offset = TextSize::from(text.rfind("Rows").unwrap() as u32);
+        let tid = crate::hierarchy::type_at(db, file, offset).unwrap();
+        assert_eq!(tid.fqn(db).display(), "q.Row");
+        let implementations = crate::implementation::implementation(db, file, offset);
+        assert!(implementations.iter().any(|target| &text
+            [usize::from(target.focus_range.start())..usize::from(target.focus_range.end())]
+            == "Sub"));
+        assert_eq!(
+            crate::moniker::moniker(db, file, offset)
+                .unwrap()
+                .identifier,
+            "q/Row"
+        );
     }
 }

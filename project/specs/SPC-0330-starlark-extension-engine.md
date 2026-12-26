@@ -554,9 +554,10 @@ A class and its members carry the fields of the plugin API's `cls`
 alias is a declaration with kind `type_alias`, its written `aliased`
 type, package, access, modifiers, annotations and type parameters. A
 source alias appears in `file.declarations()`, and `workspace.find` and
-`file.resolve` select it. Its canonical target selects the same alias
-again. The parts of a header, which the plugin API gives as structs, are
-declarations with those fields too (`REQ-0781`):
+`file.resolve` select it at type, expression, import and annotation
+names. Its canonical target selects the same alias again. The parts of a
+header, which the plugin API gives as structs, are declarations with
+those fields too (`REQ-0781`):
 
 | Kind               | Listed in                   | `target`                                    |
 | ------------------ | --------------------------- | ------------------------------------------- |

@@ -117,11 +117,17 @@ one symbol and read `symbol_at`, its first:
   import brings in (`imported_declarations`, `REQ-8606`): the class,
   each overload of a class's member, and in Kotlin the typealias and
   each visible top-level function and property. A Kotlin typealias
-  declaration, import or type reference resolves to the alias through
-  `DefKind::TypeAlias(TypeAliasLoc)`. The alias has its own source
-  location or metadata location. A Kotlin `init` block has no body of
-  its own: the `ClassInit` body lowers it with the primary constructor's
-  parameters, typed, and the class's properties in scope.
+  declaration, import, type reference, classifier expression,
+  constructor call, class literal or annotation resolves to the alias
+  through `DefKind::TypeAlias(TypeAliasLoc)`. Expression lookup uses the
+  class selected by inference to distinguish an alias from a shadowing
+  value. The alias has its own source location or metadata location. A
+  refining view of a multiplatform file names its declaring file’s
+  alias. Type definition, type hierarchy, implementation and JVM
+  monikers expand an alias to its class in the requesting compilation. A
+  Kotlin `init` block has no body of its own: the `ClassInit` body
+  lowers it with the primary constructor's parameters, typed, and the
+  class's properties in scope.
 - **Operators**: `navigation::use_at` takes the identifier or the Kotlin
   operator that starts at the cursor, and otherwise the one that holds
   or ends at it. So the start of every range find references reports

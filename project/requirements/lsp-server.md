@@ -1183,7 +1183,8 @@ conflicts.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-service/src/moniker.rs,
+- tests: [crates/vlie-service/src/navigation.rs,
+  crates/vlie-service/src/moniker.rs,
   crates/vlie-lsp/tests/it/session.rs]
 
 `textDocument/moniker` MUST return, for the declaration at or referenced

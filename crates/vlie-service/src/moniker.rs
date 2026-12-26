@@ -58,7 +58,10 @@ pub fn moniker(db: &dyn Db, file: SourceFile, offset: TextSize) -> Option<Monike
     if db.availability() < vlie_salsa::AvailabilityLevel::FullyParsed {
         return None;
     }
-    let symbol = symbol_at(db, file, offset)?;
+    let symbol = match symbol_at(db, file, offset)? {
+        DefKind::TypeAlias(loc) => DefKind::Type(crate::navigation::alias_class(db, file, loc)?),
+        symbol => symbol,
+    };
     let (identifier, visibility) = identity(db, crate::navigation::symbol_view(db, file), &symbol)?;
     let parse = vlie_parser::queries::full_cst(db, file);
     let root = SyntaxNode::new_root(parse.green().clone());

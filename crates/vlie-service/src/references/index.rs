@@ -353,6 +353,20 @@ fn body_references<'db>(
             // is what the name denotes.
             let named = naming_expr(&body.body, expr);
             let smart_cast = narrowed.contains(&named);
+            if kotlin
+                && let Some((alias, token)) = crate::spelling::expression_alias(
+                    db,
+                    file,
+                    func,
+                    &body.body,
+                    &symbols,
+                    expr,
+                    || ptr.to_node(root),
+                )
+            {
+                found.insert((alias, token.text_range(), ReferenceKind::TypeRef));
+                continue;
+            }
             // Most expressions resolve to nothing and need no node.
             if symbols.is_empty() && operators.peek().is_none() && !smart_cast {
                 continue;
