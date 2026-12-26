@@ -112,14 +112,13 @@ workspace.diagnostics(
 
 ## Change a Java API
 
-To change a Java method, use `tx.change_signature` in place of text
-edits. It updates the overrides, calls and references in Java and Kotlin
-in one transaction. Read `api("tx.change_signature")` for the options.
-In `parameters`, `#0` keeps an old parameter by its index, `#0 :name`
-renames it, and `Type name = value` adds one with the argument that
-every call passes. Use `tx.add_parameter` for a Kotlin function whose
-callers may leave the new argument out. Pass these arguments to
-`vlie_eval`:
+To change a Java method, use `tx.change_signature`, not text edits: one
+transaction updates overrides, calls and references in Java and Kotlin.
+Read `api("tx.change_signature")` for the options. In `parameters`, `#0`
+keeps the old parameter at that index, `#0 :name` renames it, and
+`Type name = value` adds one that every call passes. For a Kotlin
+function whose callers may omit the new argument, use
+`tx.add_parameter`. Pass these arguments to `vlie_eval`:
 
 ```json
 {
@@ -129,9 +128,9 @@ callers may leave the new argument out. Pass these arguments to
 }
 ```
 
-The status `committed` means that every file was written. After
-`refused` or `rolled_back` no file was. A change of the parameters is
-refused while a method or callable reference needs the old ones; pass
+Status `committed` means every file was written; `refused` or
+`rolled_back` means none was. A parameter change is refused while a
+method or callable reference needs the old parameters; pass
 `keep_delegating_overload=True` to keep the old signature for them.
 
 ## Recover from incomplete answers
