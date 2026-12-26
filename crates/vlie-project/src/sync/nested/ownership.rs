@@ -124,8 +124,16 @@ pub(in crate::sync) fn confine_to_root(model: &mut ProjectConfig) -> Vec<String>
 fn relativize_to_root(path: &str, root: &Path, canon_root: &Path) -> String {
     let p = Path::new(path);
     let rel = if p.is_absolute() {
-        p.strip_prefix(canon_root)
-            .or_else(|_| p.strip_prefix(root))
+        let stripped = crate::trust::strip_verbatim_prefix(p);
+        stripped
+            .strip_prefix(canon_root)
+            .or_else(|_| stripped.strip_prefix(root))
+            .map(Path::to_path_buf)
+            .or_else(|_| {
+                super::super::build_inputs::resolved(&stripped)
+                    .strip_prefix(canon_root)
+                    .map(Path::to_path_buf)
+            })
             .map(|r| r.to_string_lossy().replace('\\', "/"))
             .unwrap_or_else(|_| path.replace('\\', "/"))
     } else {
@@ -264,7 +272,7 @@ pub(in crate::sync) fn merge_build(
     rel: &str,
 ) -> Vec<String> {
     let mut warnings = Vec::new();
-    let canon_root = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
+    let canon_root = super::super::build_inputs::resolved(root);
     let rel = &normalize_rel_path(rel);
     let prefix = format!(":{}", rel.replace('/', ":"));
     let remap_id = |id: &str| -> String {

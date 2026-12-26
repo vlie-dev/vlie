@@ -59,7 +59,7 @@ fn is_maven_reactor_root(dir: &Path) -> bool {
 }
 
 pub(super) fn nested_build_roots(root: &Path, outer: &ProjectConfig) -> Vec<PathBuf> {
-    let canonical = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
+    let canonical = super::build_inputs::resolved(root);
     let root = canonical.as_path();
     let outer_kind = outer.build_system.as_deref().unwrap_or("");
     let mut candidates: Vec<PathBuf> = outer
@@ -143,7 +143,7 @@ pub(super) fn merge_nested_builds(
     options: &SyncOptions,
     flight: &mut super::InFlight,
 ) -> Result<(), SyncError> {
-    let canonical = root.canonicalize().unwrap_or_else(|_| root.to_path_buf());
+    let canonical = super::build_inputs::resolved(root);
     let root = canonical.as_path();
     let outer_kind = outer.build_system.as_deref().unwrap_or("");
     let outer_is_maven = outer_kind == "maven";
@@ -262,6 +262,7 @@ fn referenced_unpackaged_modules(
             .and_then(|c| c.java_output.as_deref())
             .and_then(|out| Path::new(out).parent().map(Path::to_path_buf))
             .unwrap_or_else(|| root.join(mod_path).join("target"));
+        let build_dir = super::build_inputs::resolved(&build_dir);
         let Ok(build_rel) = build_dir.strip_prefix(root) else {
             continue;
         };

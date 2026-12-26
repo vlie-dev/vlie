@@ -649,7 +649,13 @@ pub(super) fn reactor_member(
     }
     let index = reactor
         .iter()
-        .position(|p| entry.starts_with(&p.build_dir))?;
+        .position(|p| entry.starts_with(&p.build_dir))
+        .or_else(|| {
+            let resolved_entry = super::super::build_inputs::resolved(entry);
+            reactor.iter().position(|p| {
+                resolved_entry.starts_with(super::super::build_inputs::resolved(&p.build_dir))
+            })
+        })?;
     Some((index, compilation))
 }
 

@@ -102,7 +102,7 @@ pub struct FailedBuild {
 impl ProjectConfig {
     /// Keep a build's source paths independent of its checkout location.
     pub(super) fn relativize_sources(&mut self, root: &Path) {
-        let canonical_root = root.canonicalize().ok();
+        let resolved_root = super::build_inputs::resolved(root);
         for module in &mut self.modules {
             let paths = module.source_roots.iter_mut().map(|r| &mut r.path).chain(
                 module
@@ -121,17 +121,15 @@ impl ProjectConfig {
                     .ok()
                     .map(Path::to_path_buf)
                     .or_else(|| {
-                        let canonical_root = canonical_root.as_ref()?;
                         if !candidate.is_absolute() {
                             return None;
                         }
-                        if let Ok(relative) = candidate.strip_prefix(canonical_root) {
+                        let stripped = crate::trust::strip_verbatim_prefix(candidate);
+                        if let Ok(relative) = stripped.strip_prefix(&resolved_root) {
                             return Some(relative.to_path_buf());
                         }
-                        candidate
-                            .canonicalize()
-                            .ok()?
-                            .strip_prefix(canonical_root)
+                        super::build_inputs::resolved(&stripped)
+                            .strip_prefix(&resolved_root)
                             .ok()
                             .map(Path::to_path_buf)
                     });
@@ -139,7 +137,9 @@ impl ProjectConfig {
                     *path = if relative.as_os_str().is_empty() {
                         ".".into()
                     } else {
-                        relative.to_string_lossy().into_owned()
+                        relative
+                            .to_string_lossy()
+                            .replace(std::path::MAIN_SEPARATOR, "/")
                     };
                 }
             }
@@ -1773,5 +1773,43 @@ mod tests {
     fn default_scope_and_true() {
         assert_eq!(default_scope(), "compile");
         assert!(default_true());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn relativize_sources_resolves_missing_roots_under_aliased_workspace() {
+        use std::os::unix::fs::symlink;
+
+        let real = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(real.path().join("src/main/java")).unwrap();
+        let alias_parent = tempfile::tempdir().unwrap();
+        let alias = alias_parent.path().join("alias");
+        symlink(real.path(), &alias).unwrap();
+
+        let mut config: ProjectConfig = serde_json::from_value(serde_json::json!({
+            "version": PROJECT_CONFIG_VERSION,
+            "modules": [{
+                "id": ":root",
+                "path": ".",
+                "source_roots": [
+                    {"path": alias.join("src/main/java").to_string_lossy(), "kind": "source", "language": "java"},
+                    {"path": alias.join("src/test/java").to_string_lossy(), "kind": "test", "language": "java"}
+                ],
+                "compilations": [{
+                    "name": "test",
+                    "source_roots": [alias.join("src/test/java").to_string_lossy()],
+                    "scopes": ["compile", "test"]
+                }]
+            }]
+        }))
+        .unwrap();
+
+        config.relativize_sources(real.path());
+        assert_eq!(config.modules[0].source_roots[0].path, "src/main/java");
+        assert_eq!(config.modules[0].source_roots[1].path, "src/test/java");
+        assert_eq!(
+            config.modules[0].compilations[0].source_roots,
+            ["src/test/java"]
+        );
     }
 }

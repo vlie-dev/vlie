@@ -557,3 +557,69 @@ fn processor_detection_respects_last_proc_flag() {
         &mut seen
     ));
 }
+
+/// Regression: when Maven reports module directories through a non-canonical
+/// alias of the workspace root (such as a Windows non-verbatim or 8.3 short
+/// path, or a symlinked checkout), `sync_maven` must retain every reactor
+/// module, resolve its dependencies, and relativize even non-existent source
+/// roots such as `src/test/java`.
+#[cfg(unix)]
+#[test]
+fn maven_sync_retains_modules_and_relativizes_missing_roots_through_workspace_alias() {
+    use std::os::unix::fs::symlink;
+
+    let dir = fake_project(true);
+    let real_root = dir.path().canonicalize().unwrap();
+    let alias_parent = tempfile::TempDir::new().unwrap();
+    let alias_root = alias_parent.path().join("short-alias");
+    symlink(&real_root, &alias_root).unwrap();
+
+    // Multi-module reactor with a submodule; neither has `src/test/java` on disk.
+    let sub_real = real_root.join("sub");
+    std::fs::create_dir_all(sub_real.join("src/main/java")).unwrap();
+    std::fs::write(sub_real.join("pom.xml"), "<project/>").unwrap();
+    std::fs::write(sub_real.join("src/main/java/B.java"), "class B {}").unwrap();
+    let jar = archive(&real_root, false);
+
+    // Effective POM reports the aliased path (different prefix from canonical `real_root`),
+    // matching how Windows Maven writes non-verbatim / 8.3 paths while Rust canonicalizes
+    // to `\\?\...` long paths.
+    let alias_sub = alias_root.join("sub");
+    std::fs::write(
+        real_root.join("effective-pom.fixture"),
+        effective_pom(&[alias_root.clone(), alias_sub]),
+    )
+    .unwrap();
+    std::fs::write(
+        real_root.join("deps.fixture"),
+        format!(
+            "\nThe following files have been resolved:\n   \
+             org.apache.commons:commons-lang3:jar:3.18.0:compile:{}\n",
+            jar.display()
+        ),
+    )
+    .unwrap();
+
+    let options = SyncOptions::new(alias_root.clone());
+    sync_maven(&alias_root, &options).unwrap();
+    let loaded = crate::sync::load_project_config(&alias_root)
+        .unwrap()
+        .expect("synced project model");
+    assert_eq!(
+        loaded.modules.len(),
+        2,
+        "aliased effective-pom paths must not drop reactor modules"
+    );
+    assert_eq!(loaded.modules[0].id, ":root");
+    assert_eq!(loaded.modules[0].path.as_deref(), Some("."));
+    assert_eq!(loaded.modules[1].id, ":sub");
+    assert_eq!(loaded.modules[1].path.as_deref(), Some("sub"));
+    let root_sources: Vec<&str> = loaded.modules[0]
+        .source_roots
+        .iter()
+        .map(|r| r.path.as_str())
+        .collect();
+    assert_eq!(root_sources, ["src/main/java", "src/test/java"]);
+    assert_eq!(loaded.jar_pool.len(), 1);
+    assert_eq!(Path::new(&loaded.jar_pool[0].path), jar.as_path());
+}

@@ -137,9 +137,10 @@ pub(super) fn compile_processors(
         let dirs: Vec<String> = unbuilt
             .iter()
             .map(|p| {
-                p.dir
-                    .strip_prefix(root)
-                    .map_or_else(|_| ".".into(), |d| d.to_string_lossy().into_owned())
+                p.dir.strip_prefix(root).map_or_else(
+                    |_| ".".into(),
+                    |d| d.to_string_lossy().replace(std::path::MAIN_SEPARATOR, "/"),
+                )
             })
             .collect();
         args.extend(["-pl".to_string(), dirs.join(","), "-am".to_string()]);
@@ -285,9 +286,13 @@ fn captured<'c>(command: &'c mut Command, kit: Option<&CaptureKit>) -> &'c mut C
 }
 
 pub(super) fn built_since_last_change(dir: &Path, build_dir: &Path, roots: &[PathBuf]) -> bool {
+    let resolved_build_dir = super::super::build_inputs::resolved(build_dir);
     let mut inputs: Vec<PathBuf> = roots
         .iter()
-        .filter(|p| !p.starts_with(build_dir))
+        .filter(|p| {
+            !p.starts_with(build_dir)
+                && !super::super::build_inputs::resolved(p).starts_with(&resolved_build_dir)
+        })
         .cloned()
         .collect();
     if inputs.is_empty() {

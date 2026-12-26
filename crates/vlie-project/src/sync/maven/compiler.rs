@@ -59,8 +59,9 @@ pub(super) fn java_level_number(text: &str) -> Option<u8> {
 /// (`${project.basedir}/../common/src/main/java`) has one path. A `..` with
 /// nothing left to climb stays.
 pub(super) fn normalize_pom_path(raw: &str) -> PathBuf {
+    let stripped = crate::trust::strip_verbatim_prefix(Path::new(raw));
     let mut out = PathBuf::new();
-    for comp in Path::new(&raw.replace('\\', "/")).components() {
+    for comp in Path::new(&stripped.to_string_lossy().replace('\\', "/")).components() {
         match comp {
             std::path::Component::CurDir => {}
             std::path::Component::ParentDir => {
@@ -760,6 +761,22 @@ mod tests {
                 "-processorpath".to_string(),
                 "/own/classes".to_string(),
             ]
+        );
+    }
+
+    #[test]
+    fn normalize_pom_path_strips_windows_verbatim_prefixes() {
+        assert_eq!(
+            normalize_pom_path(r"\\?\C:\Users\dev\workspace\src\main\java"),
+            PathBuf::from("C:/Users/dev/workspace/src/main/java")
+        );
+        let unc = normalize_pom_path(r"\\?\UNC\server\share\workspace\src\main\java");
+        assert!(!unc.to_string_lossy().contains('?'), "{unc:?}");
+        assert!(
+            unc.to_string_lossy()
+                .replace('\\', "/")
+                .ends_with("/server/share/workspace/src/main/java"),
+            "{unc:?}"
         );
     }
 }

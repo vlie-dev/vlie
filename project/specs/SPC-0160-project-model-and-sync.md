@@ -660,10 +660,14 @@ resolves the library to; the reader rejects a key that isn't a non-empty
 same module. The reader rejects duplicate or empty identifiers, invalid
 paths or archive indices, dangling local edges and cycles in source-set
 refinement. An archive with complete coordinates exposes its group,
-artifact and version together. Maven sync relativizes source roots
-against the workspace before writing. The reader also normalizes
-absolute roots within the workspace in existing models, including
-version 2. Paths outside the workspace and parent traversal are invalid.
+artifact and version together. Before writing and on load, source-root
+relativization (`ProjectConfig::relativize_sources`) resolves the
+longest existing ancestor of each absolute source root and of the
+workspace root with Windows verbatim prefixes (`\\?\`, `\\?\UNC\`)
+stripped and emits `/`-separated workspace-relative paths, so absent
+roots such as `src/test/java` under symlinked or Windows 8.3 short-path
+aliases normalize cleanly in both current and version 2 models. Paths
+outside the workspace and parent traversal are invalid.
 Gradle omits external roots from the module and its compilations.
 Migration treats empty legacy roots as `.` and discards dangling legacy
 compilation dependencies.
@@ -1204,10 +1208,17 @@ drop):
 
 `maven::extract` (`crates/vlie-project/src/sync/maven.rs`) returns the
 build's model in memory. It locates `mvnw`/`mvnw.cmd` (`mvnw.cmd` first
-on Windows, `mvnw` first elsewhere) or `mvn` on `PATH` and runs in batch
-mode (`-B`, preventing Maven 3.9 from writing ANSI color codes into
-`.vlie/dependencies.txt`), passing `-o` under `--offline` (REQ-9514) and
-`-Dmaven.build.cache.enabled=false`. Maven sync never runs `mvn install`
+on Windows, `mvnw` first elsewhere, with Windows verbatim prefixes
+stripped from resolved wrapper paths) or `mvn` on `PATH` and runs in
+batch mode (`-B`, preventing Maven 3.9 from writing ANSI color codes
+into `.vlie/dependencies.txt`), passing `-o` under `--offline`
+(REQ-9514) and `-Dmaven.build.cache.enabled=false`. It canonicalizes the
+workspace root with Windows verbatim prefixes stripped and resolves the
+longest existing ancestor of each reactor module's directory and build
+directory (and of `reactor_member` entries on fallback) before filtering
+reactor membership and computing `/`-separated module paths, so Windows
+verbatim paths, 8.3 short paths, and symlinked checkouts match
+uniformly. Maven sync never runs `mvn install`
 and writes nothing to `~/.m2` beyond downloaded dependencies; passing
 `compile` with `-Dmaven.main.skip=true` lets Maven's reactor resolve
 siblings to `target/classes` (which `reactor_member` maps to

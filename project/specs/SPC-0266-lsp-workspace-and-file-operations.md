@@ -71,9 +71,11 @@ configuration across a daemon restart (SPC-0755).
   persisted LMDB store, re-requests editor configuration, and
   re-registers file watchers without restarting.
 - Outgoing URIs are mapped back under the client's workspace folder
-  paths via `UriMapper` (`server.rs`), while VFS comparisons
-  canonicalize the longest existing ancestor (`Vfs::canonical_path`) so
-  symlinks (such as `/var` vs. `/private/var`) match cleanly.
+  paths via `UriMapper` (`server.rs`), while VFS comparisons and
+  workspace-folder ownership lookups (`folder_holding`) canonicalize the
+  longest existing ancestor (`Vfs::canonical_path`) so symlinks (such as
+  `/var` vs. `/private/var`) and Windows 8.3 short-path aliases match
+  cleanly.
 
 ### Editor settings and `.vlie.toml` (`REQ-9863`, `REQ-9864`, `REQ-9950`, `REQ-9951`)
 

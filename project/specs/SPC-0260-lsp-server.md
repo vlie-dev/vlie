@@ -978,9 +978,10 @@ a private scheduler and transport runtime:
   the range of the name the request was made on (`name_at` or
   `library_symbol_at`). Every `file:` and `vlie-lib:` URI is constructed
   through `vlie_lsp::uri` alone (never by string concatenation in
-  handlers); location conversion lives in `vlie-lsp` rather than
-  `vlie-service` because `vlie-service` is unaware of URIs and the
-  negotiated position encoding. Semantic token positions encode relative
+  handlers), with `from_path` stripping Windows verbatim prefixes
+  (`\\?\` and `\\?\UNC\`); location conversion lives in `vlie-lsp`
+  rather than `vlie-service` because `vlie-service` is unaware of URIs
+  and the negotiated position encoding. Semantic token positions encode relative
   deltas and bypass `Converter`.
 
 ### Debug requests

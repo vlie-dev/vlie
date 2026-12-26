@@ -73,6 +73,19 @@ pub(crate) fn folder_holding(roots: &[PathBuf], path: &Path) -> Option<PathBuf> 
         .filter(|root| path.starts_with(root))
         .max_by_key(|root| root.components().count())
         .cloned()
+        .or_else(|| {
+            let canonical_path = Vfs::canonical_path(path);
+            roots
+                .iter()
+                .filter_map(|root| {
+                    let canonical_root = Vfs::canonical_path(root);
+                    canonical_path
+                        .starts_with(&canonical_root)
+                        .then_some((canonical_root.components().count(), root))
+                })
+                .max_by_key(|(depth, _)| *depth)
+                .map(|(_, root)| root.clone())
+        })
 }
 
 pub(crate) use crate::watch::{begin as begin_watching, replay_buffered};
@@ -692,5 +705,27 @@ mod tests {
         );
         drop(held);
         drop(runtime);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn folder_holding_matches_files_reached_through_a_workspace_alias() {
+        use std::os::unix::fs::symlink;
+
+        let real = tempfile::tempdir().unwrap();
+        let file = real.path().join("src/App.java");
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(&file, "class App {}").unwrap();
+
+        let alias_parent = tempfile::tempdir().unwrap();
+        let alias = alias_parent.path().join("alias");
+        symlink(real.path(), &alias).unwrap();
+
+        let roots = vec![alias.clone()];
+        assert_eq!(
+            folder_holding(&roots, &file),
+            Some(alias),
+            "a canonical path inside a symlinked workspace folder must resolve to that folder"
+        );
     }
 }

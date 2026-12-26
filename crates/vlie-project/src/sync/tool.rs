@@ -156,7 +156,7 @@ pub(super) fn find_wrapper(root: &Path, system: BuildSystem) -> std::io::Result<
     for filename in wrapper_names(cfg!(windows), unix, windows) {
         let path = root.join(filename);
         if path.exists() {
-            let path = path.canonicalize()?;
+            let path = crate::trust::strip_verbatim_prefix(&path.canonicalize()?);
             if !crate::trust::has_nested_vcs_root(path.parent().unwrap_or(root), root) {
                 return Ok(Some(path));
             }

@@ -88,7 +88,8 @@ fn grows_in(path: &Path, tree: &Path) -> bool {
 /// `path` with its existing part canonical, as the collector names files, so a
 /// removed or linked path still matches.
 pub(super) fn resolved(path: &Path) -> PathBuf {
-    let mut existing = path;
+    let path = strip_verbatim_prefix(path);
+    let mut existing = path.as_path();
     let mut rest = Vec::new();
     loop {
         if let Ok(canonical) = existing.canonicalize() {
@@ -106,7 +107,7 @@ pub(super) fn resolved(path: &Path) -> PathBuf {
         }
         let mut components = existing.components();
         let Some(last) = components.next_back() else {
-            return path.to_path_buf();
+            return path;
         };
         rest.push(last);
         existing = components.as_path();

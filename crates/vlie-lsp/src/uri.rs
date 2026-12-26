@@ -83,12 +83,24 @@ pub fn diagnostic_docs(code: &str) -> Uri {
 
 /// The `file:` URI of absolute `path`.
 pub fn from_path(path: &Path) -> Uri {
-    let text = path.to_string_lossy().replace('\\', "/");
+    let raw = path.to_string_lossy();
+    let stripped = if let Some(unc) = raw.strip_prefix(r"\\?\UNC\") {
+        format!("//{unc}")
+    } else if let Some(rest) = raw.strip_prefix(r"\\?\") {
+        rest.to_owned()
+    } else {
+        raw.into_owned()
+    };
+    let text = stripped.replace('\\', "/");
     let mut uri = String::from("file://");
-    if !text.starts_with('/') {
-        uri.push('/');
+    if let Some(unc) = text.strip_prefix("//") {
+        escape_into(&mut uri, unc);
+    } else {
+        if !text.starts_with('/') {
+            uri.push('/');
+        }
+        escape_into(&mut uri, &text);
     }
-    escape_into(&mut uri, &text);
     Uri(uri)
 }
 
@@ -217,5 +229,17 @@ mod tests {
         ] {
             assert!(library_path(&Uri::from(spelled)).is_none(), "{spelled}");
         }
+    }
+
+    #[test]
+    fn from_path_strips_windows_verbatim_prefixes() {
+        assert_eq!(
+            from_path(Path::new(r"\\?\C:\Users\dev\App.java")).0,
+            "file:///C:/Users/dev/App.java"
+        );
+        assert_eq!(
+            from_path(Path::new(r"\\?\UNC\server\share\App.java")).0,
+            "file://server/share/App.java"
+        );
     }
 }
