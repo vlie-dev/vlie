@@ -17,13 +17,17 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 use vlie_common::SyntaxKind;
 use vlie_def::persist::PerFileIndex;
-use vlie_def::{SymbolUnit, symbol_units, unit_files};
+use vlie_def::{Name, SymbolUnit, symbol_units, unit_files};
 use vlie_parser::{SyntaxNode, SyntaxToken};
 use vlie_salsa::{Db, SourceFile};
 use vlie_store::Table;
 use xxhash_rust::xxh3::Xxh3;
 
 use crate::portable::portable;
+
+pub(crate) mod each;
+
+pub use each::FILE_SCOPE;
 
 /// A file's declaration hash.
 #[derive(
@@ -60,6 +64,32 @@ pub fn file_declaration_hash(db: &dyn Db, file: SourceFile) -> DeclarationHash {
     }
     let parse = vlie_parser::queries::diet_cst(db, file);
     hash_declarations(&SyntaxNode::new_root(parse.green().clone()))
+}
+
+/// The hash of each declaration of `file`, by its simple name, by the token
+/// rule of [`file_declaration_hash`], and last the hash of what belongs to no
+/// declaration, under the name [`FILE_SCOPE`]. The list changes exactly when
+/// the file's hash does.
+///
+/// - A type's hash covers its members' declarations, because an implementor
+///   spells the interface and not the abstract method it gained.
+/// - A member's covers the header of each type around it, because a
+///   narrower access or an annotation on the type changes the member too.
+/// - A name hashes with the named import that binds it. The package, the
+///   other imports and the file annotations count for every declaration.
+///
+/// A constructor has the name of its class, and an unnamed companion object
+/// `Companion`. A declaration recovered without a name has an empty one.
+#[salsa::tracked(lru = 128, returns(clone))]
+pub fn declaration_hashes(db: &dyn Db, file: SourceFile) -> Arc<[(Name, DeclarationHash)]> {
+    let root = vlie_parser::queries::diet_cst(db, file).cst();
+    let tree = vlie_def::queries::item_tree(db, file);
+    each::hash_each(&root, tree, file.language(db))
+}
+
+/// Keep at most `cap` files' [`declaration_hashes`].
+pub(crate) fn set_memo_capacity(db: &mut dyn Db, cap: usize) {
+    declaration_hashes::set_lru_capacity(db, cap);
 }
 
 /// Visit the kind and text of each token of `file`'s declarations, out of
@@ -112,11 +142,41 @@ pub fn declaration_hash_of_text(
 }
 
 /// A part of a file's declarations.
-enum DeclarationPart {
+enum DeclarationPart<'t> {
+    /// The start of a node outside every body, or of an expanded stub's
+    /// fragment.
+    Enter(&'t SyntaxNode),
+    /// The end of a node, one [`DeclarationPart::Enter`] didn't announce
+    /// included.
+    Leave(&'t SyntaxNode),
     /// A block body, in place of all it holds.
     Body,
     /// A token outside every body, trivia included.
-    Token(SyntaxToken),
+    Token(&'t SyntaxToken),
+}
+
+/// What stands for a block body in a hash.
+const BODY_MARKER: &[u8] = b"\0{}\0";
+
+/// What stands for a doc comment with a `@deprecated` tag in a hash. The tag
+/// deprecates the declaration it documents, which every caller sees.
+const DEPRECATED_MARKER: &[u8] = b"\0@deprecated\0";
+
+impl DeclarationPart<'_> {
+    /// What the part adds to a declaration hash, in up to two pieces, or
+    /// `None` for trivia and the bounds of a node.
+    fn hashed(&self) -> Option<[&[u8]; 2]> {
+        match self {
+            DeclarationPart::Enter(_) | DeclarationPart::Leave(_) => None,
+            DeclarationPart::Body => Some([BODY_MARKER, b""]),
+            DeclarationPart::Token(token) if !token.kind().is_trivia() => {
+                Some([token.text().as_bytes(), b"\0"])
+            }
+            DeclarationPart::Token(token) => (token.kind() == SyntaxKind::DOC_COMMENT
+                && vlie_parser::doc_comment::has_deprecated_tag(token.text()))
+            .then_some([DEPRECATED_MARKER, b""]),
+        }
+    }
 }
 
 /// Visit the declarations under `root`, the root of a diet tree, in source
@@ -126,7 +186,7 @@ enum DeclarationPart {
 fn walk_declarations(
     root: &SyntaxNode,
     left_out: impl Fn(SyntaxKind) -> bool,
-    mut visit: impl FnMut(DeclarationPart),
+    mut visit: impl FnMut(DeclarationPart<'_>),
 ) {
     let mut walk = root.preorder_with_tokens();
     let mut pending = Vec::new();
@@ -138,8 +198,14 @@ fn walk_declarations(
             walk = previous;
             continue;
         };
-        let rowan::WalkEvent::Enter(element) = event else {
-            continue;
+        let element = match event {
+            rowan::WalkEvent::Enter(element) => element,
+            rowan::WalkEvent::Leave(element) => {
+                if let rowan::NodeOrToken::Node(node) = &element {
+                    visit(DeclarationPart::Leave(node));
+                }
+                continue;
+            }
         };
         match element {
             rowan::NodeOrToken::Node(node) => {
@@ -154,9 +220,11 @@ fn walk_declarations(
                     walk.skip_subtree();
                     pending.push(walk);
                     walk = fragment.preorder_with_tokens();
+                } else {
+                    visit(DeclarationPart::Enter(&node));
                 }
             }
-            rowan::NodeOrToken::Token(token) => visit(DeclarationPart::Token(token)),
+            rowan::NodeOrToken::Token(token) => visit(DeclarationPart::Token(&token)),
         }
     }
 }
@@ -168,19 +236,9 @@ fn hash_declarations(root: &SyntaxNode) -> DeclarationHash {
     walk_declarations(
         root,
         |_| false,
-        |part| match part {
-            DeclarationPart::Body => hasher.update(b"\0{}\0"),
-            DeclarationPart::Token(token) => {
-                if !token.kind().is_trivia() {
-                    hasher.update(token.text().as_bytes());
-                    hasher.update(b"\0");
-                } else if token.kind() == SyntaxKind::DOC_COMMENT
-                    && vlie_parser::doc_comment::has_deprecated_tag(token.text())
-                {
-                    // A Javadoc `@deprecated` tag deprecates the declaration
-                    // it documents, which every caller sees.
-                    hasher.update(b"\0@deprecated\0");
-                }
+        |part| {
+            for piece in part.hashed().into_iter().flatten() {
+                hasher.update(piece);
             }
         },
     );

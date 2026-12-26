@@ -153,6 +153,10 @@ Additional Java and Kotlin rules applied during extraction:
   with the implicit name `Companion` (`REQ-3010`). Legacy unnamed
   `context(Type)` receivers (without `name:`) are skipped to avoid
   fabricating bogus named parameters.
+- **Detached texts:** `item_tree_of_text(path, root, language)` extracts
+  the tree of a text parsed outside the database and names a compact
+  compilation unit's implicit class after the path, as the `item_tree`
+  query does. The tree's `file` names no file.
 - **On-demand body-local extraction helpers:** Because `ItemTree` never
   descends into method bodies, `collector/mod.rs` also exposes
   single-node extraction helpers (`class_item_from_node` for Java,

@@ -350,6 +350,26 @@ fn is_convention(name: &str) -> bool {
     ConventionName::from_name(name).is_some() || vlie_resolve::is_component_name(name)
 }
 
+/// Whether other files resolve against the file at `path` declaring `tree`
+/// without spelling a name it declares: a package or module declaration, or
+/// a package whose types the languages themselves refer to.
+pub(crate) fn is_implicit(tree: &ItemTree, path: &str) -> bool {
+    matches!(
+        path.rsplit(['/', '\\']).next(),
+        Some("package-info.java" | "module-info.java")
+    ) || tree
+        .items
+        .iter()
+        .any(|item| matches!(item, Item::Module(_)))
+        // `java.lang.String` and `kotlin.Unit` stand behind literals and
+        // desugared constructs, which spell neither.
+        || tree
+            .package
+            .as_ref()
+            .and_then(|package| package.segments().first())
+            .is_some_and(|first| matches!(first.as_str(), "java" | "kotlin"))
+}
+
 fn declaration_links(db: &dyn Db, file: SourceFile) -> DeclarationLinks {
     let language = file.language(db);
     if language != vlie_salsa::Language::Java && !language.is_kotlin() {
@@ -363,13 +383,9 @@ fn declaration_links(db: &dyn Db, file: SourceFile) -> DeclarationLinks {
         })
         .collect();
     let mut callables = Vec::new();
-    let mut implicit = matches!(
-        file.path(db).rsplit(['/', '\\']).next(),
-        Some("package-info.java" | "module-info.java")
-    );
     for item in tree.items.iter() {
         match item {
-            Item::Class(_) | Item::TypeAlias(_) => {}
+            Item::Class(_) | Item::TypeAlias(_) | Item::Module(_) => {}
             Item::Function(function) => {
                 callables.push(NameKey::of(function.name.as_str()));
                 if vlie_resolve::is_component_name(function.name.as_str()) {
@@ -377,18 +393,10 @@ fn declaration_links(db: &dyn Db, file: SourceFile) -> DeclarationLinks {
                 }
             }
             Item::Property(property) => callables.push(NameKey::of(property.name.as_str())),
-            Item::Module(_) => implicit = true,
         }
     }
     let facade = vlie_def::persist::TypeIndexPersist::current(db, file);
     types.extend(facade.kotlin_facade.as_deref().map(NameKey::of));
-    // `java.lang.String` and `kotlin.Unit` stand behind literals and
-    // desugared constructs, which spell neither.
-    implicit |= tree
-        .package
-        .as_ref()
-        .and_then(|package| package.segments().first())
-        .is_some_and(|first| matches!(first.as_str(), "java" | "kotlin"));
 
     let mut uses = Vec::new();
     crate::declarations::for_each_declaration_token(db, file, |kind, text| {
@@ -420,7 +428,7 @@ fn declaration_links(db: &dyn Db, file: SourceFile) -> DeclarationLinks {
         types: sorted(types),
         callables: sorted(callables),
         uses: sorted(uses),
-        implicit,
+        implicit: is_implicit(tree, file.path(db)),
     }
 }
 

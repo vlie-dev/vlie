@@ -5,6 +5,7 @@ status: live
 revised: 2026-12-26
 states:
   [
+    REQ-0734,
     REQ-1315,
     REQ-1316,
     REQ-1317,
@@ -28,10 +29,10 @@ states:
 
 ## Status
 
-| Field          | Value                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Implementation | Implemented                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| Owning modules | `crates/vlie-service/src/{callables,scope,workspace_symbols,declarations,portable,subtype_edges,dependencies,word_filter,text_search,symbol,usages}.rs`, `crates/vlie-stubs/src/{library_symbols,library_callables,kotlin_names,symbol_cache,disk_cache,cache_writer}.rs`, `crates/vlie-def/src/{persist,module_units,source_callables}.rs`, `crates/vlie-store/src/lib.rs`, `crates/vlie-lsp/src/{navigation,text_search}.rs` |
+| Field          | Value                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation | Implemented                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| Owning modules | `crates/vlie-service/src/{callables,scope,workspace_symbols,declarations,portable,subtype_edges,dependencies,dependents,word_filter,text_search,symbol,usages}.rs`, `crates/vlie-stubs/src/{library_symbols,library_callables,kotlin_names,symbol_cache,disk_cache,cache_writer}.rs`, `crates/vlie-def/src/{persist,module_units,source_callables}.rs`, `crates/vlie-store/src/lib.rs`, `crates/vlie-lsp/src/{navigation,text_search}.rs` |
 
 Workspace declaration indexing (per-module FSTs behind
 `workspace/symbol`), per-file persistence in `vlie-store`, declaration
@@ -49,16 +50,17 @@ indexes: the FST declaration index behind `workspace/symbol`, the index
 of top-level Kotlin declarations by name and by extension receiver, the
 subtype edges and declaration fingerprints that validate persisted usage
 lists, the per-file Bloom word filter that narrows reference search, the
-trigram index behind workspace regex text search, and the cross-request
-`SymbolId` identity. There is no separate `vlie-index` crate; the index
-queries live in `vlie-service`, except the module partition and the
-workspace's Kotlin tables, which name resolution reads in `vlie-def`,
-and persist through `vlie_def::persist` into `vlie-store` (`SPC-0175`).
-Reference verification and usage-index consumers live in `SPC-0290`,
-completion ranking in `SPC-0300`, and classpath archive stub and class
-index caching (`JarClassIndex`) in `vlie-stubs`. Each classpath
-archive's declaration FST (`LibrarySymbolIndex`) is built, persisted and
-read in `vlie-stubs` and searched by `workspace_symbols`.
+trigram index behind workspace regex text search, the search for the
+files a changed declaration reaches, and the cross-request `SymbolId`
+identity. There is no separate `vlie-index` crate; the index queries
+live in `vlie-service`, except the module partition and the workspace's
+Kotlin tables, which name resolution reads in `vlie-def`, and persist
+through `vlie_def::persist` into `vlie-store` (`SPC-0175`). Reference
+verification and usage-index consumers live in `SPC-0290`, completion
+ranking in `SPC-0300`, and classpath archive stub and class index
+caching (`JarClassIndex`) in `vlie-stubs`. Each classpath archive's
+declaration FST (`LibrarySymbolIndex`) is built, persisted and read in
+`vlie-stubs` and searched by `workspace_symbols`.
 
 ## Boundary
 
@@ -142,8 +144,25 @@ pub fn kotlin_callables<'db>(
 #[salsa::tracked(returns(clone))]
 pub fn file_declaration_hash(db: &dyn Db, file: SourceFile) -> DeclarationHash;
 
+#[salsa::tracked(lru = 128, returns(clone))]
+pub fn declaration_hashes(db: &dyn Db, file: SourceFile) -> Arc<[(Name, DeclarationHash)]>;
+
 #[salsa::tracked(returns(clone))]
 pub fn workspace_declaration_fingerprint(db: &dyn Db) -> u64;
+
+// crates/vlie-service/src/dependents.rs
+pub struct ChangedFile {
+ pub path: SmolStr,
+ pub before: Option<Arc<str>>,
+ pub after: Option<Arc<str>>,
+}
+
+pub struct Dependents {
+ pub files: Vec<FileId>,
+ pub whole_workspace_reason: Option<WholeWorkspaceReason>,
+}
+
+pub fn dependent_files(db: &dyn Db, changes: &[ChangedFile]) -> Dependents;
 
 // crates/vlie-service/src/word_filter.rs
 #[salsa::tracked(returns(clone))]
@@ -461,6 +480,27 @@ start from.
   blocks produce an equal hash and backdate in Salsa.
   `declaration_hash_of_text` uses the same diet parse mode for comparing
   saved and editor text.
+- **`declaration_hashes`** (`declarations/each.rs`): Hashes each
+  declaration the source writes under its simple name, in source order
+  and by the same walk and token rule, and ends with one entry named
+  `<file>` for the tokens no declaration covers. The list changes
+  exactly when `file_declaration_hash` does.
+  - A constructor has the name of its class. An initializer block and
+    the body of an enum constant or of an object expression have no
+    entry and count for the declaration around them. The variables of
+    one Java field declaration share its hash.
+  - A type's hash covers its members' declarations, because an
+    implementor spells the interface and not the abstract method it
+    gains.
+  - A member's hash covers the header of each type around it: its doc
+    tag, annotations, modifiers, kind, name, type parameters and
+    supertypes, without the constructor or record parameters and the
+    permitted subtypes.
+  - A token hashes with each named import that binds the word it spells
+    or, in Kotlin, a function it calls by convention. The package, the
+    star, static star and module imports, and the file annotations count
+    for every declaration. An import that only bodies use therefore
+    changes the `<file>` entry alone.
 - **`unit_declaration_hash`**: Combines each file's path,
   `file_declaration_hash`, build module, compilation assignment, and
   resolved target language versions per `SymbolUnit`.
@@ -624,6 +664,53 @@ changes.
   false positive, never a missing file, and an index match is never
   itself a result (`REQ-7433`, `SPC-0290`). As a per-file tracked query,
   editing one file recomputes only that file's filter (`REQ-1319`).
+
+### Dependent search (`crates/vlie-service/src/dependents.rs`)
+
+`dependent_files` answers which workspace files a set of changed files
+can affect through a name they spell (`REQ-0734`). Each `ChangedFile`
+has a path and an optional text before and after the change: an added
+file has no before text, and a deleted one no after text. The caller
+supplies the texts, so the answer depends on them and not on what the
+store last persisted.
+
+- **Comparison.** A before text, and an after text the database doesn't
+  hold for the path, is parsed outside the database in diet mode, and
+  `vlie_def::item_tree_of_text` extracts its declarations. A held after
+  text is read through `declaration_hashes`. A declaration changed when
+  the two sides hold its name and hash a different number of times, so
+  moving one changes nothing, and neither does an edit of block bodies.
+- **Seed names.** Each changed declaration adds its simple name and
+  every other name a file can spell it by: the `vlie_def::jvm_names`
+  projection of a Kotlin declaration, with the file's facade for a
+  top-level function or property; the Kotlin properties of a Java
+  accessor; `copy` and each `componentN` of a data class; and the
+  component names of a record. A Java field adds its `get`, `is`, `set`
+  and `with` accessors when it or its class has an annotation, from
+  which an extension can generate them; a name such as `isOpen` counts
+  both whole and without its `is`. An enum constant adds the other
+  constants, because an exhaustive `switch` spells those and neither the
+  enum nor a constant it misses.
+- **Lookup.** `may_spell` tests the names against the word filter of
+  every workspace file. `Dependents::files` holds the accepted files in
+  workspace order, without the changed ones. Nothing is resolved, so a
+  file that spells an unrelated declaration of the same name is
+  accepted.
+- **`whole_workspace_reason`** names the first changed declaration that
+  other files can reach without a word of the filter, and tells the
+  caller to take the whole workspace. It is set for a Kotlin function
+  with the `operator` modifier; for a non-static member `iterator()` or
+  `close()` without parameters, which a Java enhanced `for` or
+  try-with-resources statement calls; and for a file that others resolve
+  against without naming it (`DeclarationLinks::implicit`). An
+  `override` of an operator function without the modifier, and a
+  generated `componentN`, set no reason, because the filter holds the
+  convention names of a Kotlin operator and of a destructuring
+  declaration.
+- **Bound.** The search follows names, not types. It adds no subtype of
+  a changed type beyond those that spell it, no caller that passes a
+  lambda for a changed functional interface without spelling it, and no
+  user of a Kotlin declaration whose inferred type changes.
 
 ### Trigram text search (`crates/vlie-service/src/text_search.rs`)
 
