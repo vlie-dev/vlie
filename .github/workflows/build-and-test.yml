@@ -253,6 +253,12 @@ jobs:
       # missing.
       - name: Install Gradle, Maven and nextest
         run: mise install gradle maven github:nextest-rs/nextest
+      # The API-change scenario compiles its result with javac and kotlinc
+      # (REQ-1416).
+      - name: Install kotlinc
+        run: |
+          mise install kotlin
+          echo "$(mise where kotlin)/kotlinc/bin" >> "$GITHUB_PATH"
       # Gradle 5 needs an older JVM to compile the bundled model init script.
       - name: Install the Gradle 5 sync test toolchain
         run: |

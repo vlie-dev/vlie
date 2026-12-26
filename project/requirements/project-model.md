@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: project-model
-revised: 2026-12-23
+revised: 2026-12-26
 ---
 
 # Project Model requirements
@@ -267,12 +267,16 @@ diagnostic "Project model is stale. Run `vlie sync`."
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-26
 - verification: behavioural
-- tests: [crates/vlie-project/src/config.rs]
+- tests: [crates/vlie-project/src/config.rs,
+  crates/vlie-project/src/sync/maven/pom_tests.rs]
 
 Maven sync MUST mark a source root that a source generator or annotation
-processor populates as `generated: true` in the written model.
+processor populates as `generated: true` in the written model. A
+directory of hand-written sources that a build plugin adds, such as
+`src/main/kotlin`, MUST NOT be marked: refactorings refuse a generated
+file, and configurable diagnostics are off in one.
 
 ## REQ-1135
 
