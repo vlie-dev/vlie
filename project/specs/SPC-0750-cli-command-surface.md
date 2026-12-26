@@ -1754,6 +1754,51 @@ sharing one generic implementation in `src/agent_setup/agents.rs`:
   project-scope `.agents/skills` convention resolve to the same
   directory so skills are installed once.
 
+### Embedded Agent Skills installer
+
+The root `vlie` library embeds the canonical Agent Skill documents from
+`skills/vlie-*/` (`SKILL.md` and `references/*.md`, normalized to `\n`
+line endings) at build time and manages per-directory installation,
+updates, uninstallation, and status inspection through
+`vlie::agent_setup::skills` (`REQ-6225`, `REQ-6226`):
+
+- **Bundle stamping and manifest:** Each `SKILL.md` file is stamped with
+  `vlie-skill-version: <version>` matching the binary version
+  (`BINARY_VERSION`). Alongside the installed `vlie-*` directories,
+  `.vlie-skills.manifest.json` (`schema_version: 1`) records the
+  installed bundle `version` and, for every Vlie-managed relative POSIX
+  path, its lowercase hexadecimal SHA-256 digest and skill version.
+  Manifest loading validates `schema_version` and rejects absolute,
+  traversal (`..`), backslash, or manifest-self paths with typed
+  `SkillsError` variants.
+- **Atomic installation (`install` / `install_bundle`):** Writes missing
+  or untouched outdated Vlie files via a same-directory temporary file
+  synced and atomically renamed into place, preserves existing file
+  permissions on Unix, and writes `.vlie-skills.manifest.json`
+  atomically only when changed. Re-running `install` on an up-to-date
+  directory makes zero disk changes. Pre-existing files whose bytes
+  differ from the manifest or are untracked are kept with a
+  `SkillWarning`.
+- **Safe updates (`update` / `update_bundle`):** Rewrites untouched Vlie
+  files atomically in place, preserves any file whose on-disk SHA-256
+  digest differs from the manifest with a warning unless `force` is
+  `true`, and deletes untouched Vlie files that the current bundle no
+  longer ships (pruning now-empty parent directories strictly inside the
+  skills directory) while leaving non-Vlie sibling skills and unrelated
+  files intact.
+- **Scoped uninstall (`uninstall`):** Removes only the files listed in
+  `.vlie-skills.manifest.json`, prunes now-empty directories strictly
+  inside the skills directory, and deletes the manifest itself, leaving
+  all non-Vlie files untouched.
+- **Status inspection (`status` / `status_bundle`):** Reports
+  `SkillsStatus::NotInstalled` when no manifest exists,
+  `SkillsStatus::Modified` when any manifest-tracked file is missing or
+  differs from its recorded SHA-256 digest, `SkillsStatus::Outdated`
+  (`installed vX.Y.Z < binary vA.B.C`) when all tracked files are
+  untouched but differ in version or file set from the current binary
+  bundle, and `SkillsStatus::Current` when the installed files match
+  both the manifest and the current binary.
+
 ### Release archives
 
 Pushing a tag `v<version>` runs `.github/workflows/release.yml`, which
