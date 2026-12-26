@@ -33,7 +33,7 @@ pub use batch::{
     AnalyzedDiagnostics, FixedFile, FixpointOptions, FixpointResult, FixpointTarget, run_fixpoint,
     set_overlay,
 };
-use builtin::{AddImport, FixAll, OrganizeImports, RemoveImport};
+use builtin::{AddImport, RemoveImport};
 pub use compute::{compute_fix, compute_fix_with_options};
 use compute::{compute_with, quick_fix_allowed, quick_owner};
 pub(crate) use import::lowered_expr_in_file;
@@ -47,7 +47,7 @@ pub use registry::{FixRegistry, Listing, code_actions, code_actions_with_options
 use registry::{SourceContext, actions_of, quick_actions};
 
 use crate::formatting::{FormatOptions, ImportLayout};
-use crate::imports::ImportBlock;
+use crate::imports::{Changes, ImportBlock, organized_edit};
 use crate::refactor::change_signature::MoveDirection;
 use crate::symbol::SymbolId;
 use crate::transaction::{RefactoringTransaction, TransactionError};
@@ -536,6 +536,128 @@ fn transaction_of(
     let mut transaction = RefactoringTransaction::new(label);
     transaction.edit(db, id, range, text)?;
     transaction.validate(db)
+}
+
+/// Organize the import block, remove its unused imports (REQ-9931) and, in
+/// Java, add the unambiguous missing ones and apply the on-demand
+/// thresholds.
+struct OrganizeImports;
+
+impl FixProvider for OrganizeImports {
+    fn kind(&self) -> ActionKind {
+        ActionKind::OrganizeImports
+    }
+
+    fn languages(&self) -> &'static [Language] {
+        &[Language::Java, Language::Kotlin, Language::KotlinScript]
+    }
+
+    fn id(&self, _: &FixData) -> SmolStr {
+        SmolStr::new_static("organize-imports")
+    }
+
+    fn offer_file(
+        &self,
+        _registry: &[&dyn FixProvider],
+        db: &dyn Db,
+        file: SourceFile,
+        shown: &[Diagnostic],
+        layout: &dyn Fn() -> ImportLayout,
+    ) -> Vec<(String, FixData)> {
+        let block = ImportBlock::of(db, file);
+        let remove = removable_imports(shown);
+        let missing = missing_imports(db, file, &block, shown);
+        let changes = Changes {
+            remove: &indices(&block, &remove),
+            add: &missing.add,
+            thresholds: missing.complete,
+        };
+        // An organized block offers nothing, because an editor runs this on
+        // every save.
+        match organized_edit(db, file, &block, &changes, layout()) {
+            Some(_) => vec![(
+                "Organize imports".to_owned(),
+                FixData::OrganizeImports {
+                    remove,
+                    add: missing.add,
+                    thresholds: missing.complete,
+                },
+            )],
+            None => Vec::new(),
+        }
+    }
+
+    fn compute(
+        &self,
+        _registry: &[&dyn FixProvider],
+        db: &dyn Db,
+        file: SourceFile,
+        data: &FixData,
+        options: &FormatOptions,
+    ) -> Option<Result<RefactoringTransaction, TransactionError>> {
+        let FixData::OrganizeImports {
+            remove,
+            add,
+            thresholds,
+        } = data
+        else {
+            return None;
+        };
+        let block = ImportBlock::of(db, file);
+        let changes = Changes {
+            remove: &indices(&block, remove),
+            add,
+            thresholds: *thresholds,
+        };
+        let edit = organized_edit(db, file, &block, &changes, options.imports);
+        Some(transaction_of(db, file, "Organize imports", edit, options))
+    }
+}
+
+/// Apply sole quick fixes together, coalescing import changes before adding site edits.
+struct FixAll;
+
+impl FixProvider for FixAll {
+    fn kind(&self) -> ActionKind {
+        ActionKind::FixAll
+    }
+
+    fn languages(&self) -> &'static [Language] {
+        &[Language::Java, Language::Kotlin, Language::KotlinScript]
+    }
+
+    fn id(&self, _: &FixData) -> SmolStr {
+        SmolStr::new_static("fix-all")
+    }
+
+    fn offer_file(
+        &self,
+        registry: &[&dyn FixProvider],
+        db: &dyn Db,
+        file: SourceFile,
+        shown: &[Diagnostic],
+        _layout: &dyn Fn() -> ImportLayout,
+    ) -> Vec<(String, FixData)> {
+        let fixes = batch::sole_fixes(registry, db, file, shown);
+        if fixes.is_empty() {
+            return Vec::new();
+        }
+        vec![("Fix all".to_owned(), FixData::FixAll { fixes })]
+    }
+
+    fn compute(
+        &self,
+        registry: &[&dyn FixProvider],
+        db: &dyn Db,
+        file: SourceFile,
+        data: &FixData,
+        options: &FormatOptions,
+    ) -> Option<Result<RefactoringTransaction, TransactionError>> {
+        let FixData::FixAll { fixes } = data else {
+            return None;
+        };
+        Some(batch::compute(registry, db, file, fixes, options))
+    }
 }
 
 /// The qualified names of the types named `name` that `file` can import.
