@@ -229,7 +229,7 @@ fn forms<'db>(db: &'db dyn Db, decl: Resolved<'db>) -> Vec<String> {
             .map(|name| format!("{name}@property"))
             .collect();
         names.extend(properties.iter().cloned());
-        if let Some(receiver) = property_receiver(db, member) {
+        if let Some(receiver) = extension_receiver(db, member) {
             let short = compact(&crate::render::source_type_text(&receiver, true));
             let qualified = compact(&qualified_type(db, owner, &receiver, true));
             names.extend(
@@ -277,7 +277,9 @@ fn target_name<'db>(db: &'db dyn Db, decl: Resolved<'db>) -> Option<smol_str::Sm
     def_name(db, ClassViewKey::POOL, &decl)
 }
 
-fn property_receiver<'db>(
+/// The type `member` extends, when it is a Kotlin extension function or
+/// property.
+pub(crate) fn extension_receiver<'db>(
     db: &'db dyn Db,
     member: vlie_hir::MemberId<'db>,
 ) -> Option<vlie_def::TypeRef> {
@@ -286,17 +288,18 @@ fn property_receiver<'db>(
             .kotlin_receiver_type(member.index);
     };
     let tree = vlie_def::queries::item_tree(db, db.lookup_file(file)?);
-    let property = match vlie_def::class_item_for_fqn(tree, &member.owner.fqn(db)) {
+    match vlie_def::class_item_for_fqn(tree, &member.owner.fqn(db)) {
         Some(class) => match class.members.get(member.index as usize)? {
-            vlie_def::MemberItem::Property(property) => property,
-            _ => return None,
+            vlie_def::MemberItem::Property(property) => property.receiver_type.clone(),
+            vlie_def::MemberItem::Method(function) => function.receiver_type.clone(),
+            _ => None,
         },
         None => match tree.items.get(member.index as usize)? {
-            vlie_def::Item::Property(property) => property,
-            _ => return None,
+            vlie_def::Item::Property(property) => property.receiver_type.clone(),
+            vlie_def::Item::Function(function) => function.receiver_type.clone(),
+            _ => None,
         },
-    };
-    property.receiver_type.clone()
+    }
 }
 
 fn qualified_type<'db>(

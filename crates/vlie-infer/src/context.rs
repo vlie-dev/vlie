@@ -353,6 +353,8 @@ pub(crate) struct InProgressResult<'db> {
     /// Constructor invocation in Java or Kotlin → the selected constructor,
     /// as (owner TypeId, member_index).
     pub constructor_resolutions: FxHashMap<ExprId<'db>, (TypeId<'db>, u32)>,
+    /// See [`vlie_hir::InferenceExtras::delegated_constructors`].
+    pub delegated_constructors: FxHashMap<ExprId<'db>, (TypeId<'db>, u32)>,
     /// Java method invocation, class instance creation or explicit
     /// constructor invocation → what overload selection decided about the
     /// member it invokes.
@@ -407,6 +409,7 @@ impl<'db> InProgressResult<'db> {
             field_resolutions: ArenaMap::default(),
             method_ref_resolutions: ArenaMap::default(),
             constructor_resolutions: FxHashMap::default(),
+            delegated_constructors: FxHashMap::default(),
             invocations: FxHashMap::default(),
             assignment_targets: FxHashMap::default(),
             raw_method_ref_qualifiers: FxHashMap::default(),
@@ -1663,6 +1666,19 @@ impl<'db> InferenceContext<'db> {
                 .collect(),
         );
 
+        let delegated_constructors = SparseMap::from_entries(
+            self.in_progress
+                .delegated_constructors
+                .iter()
+                .map(|(&id, &(tid, idx))| {
+                    (
+                        id,
+                        member_def_id(db, self.file, &mut members, tid, idx, DefKind::Constructor),
+                    )
+                })
+                .collect(),
+        );
+
         // J01107: a name in parentheses that resolved to a type, which
         // javac's `Attr.visitParens` rejects, at the parentheses.
         let mut parenthesized_types: Vec<rowan::TextRange> = self
@@ -1799,6 +1815,7 @@ impl<'db> InferenceContext<'db> {
             call_candidates,
             method_ref_resolutions,
             constructor_resolutions,
+            delegated_constructors,
             type_ref_resolutions: type_ref_resolutions.into_boxed_slice(),
             type_names: SparseMap::from_entries(self.in_progress.type_names.into_iter().collect()),
             self_recursive_calls: SparseSet::from_keys(

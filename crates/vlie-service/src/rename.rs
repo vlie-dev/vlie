@@ -117,7 +117,18 @@ pub fn rename(
     new_name: &str,
 ) -> Result<RefactoringTransaction, RenameError> {
     let mut targets: Vec<Renamed<'_>> = Vec::new();
-    for (symbol, family) in renamable(db, file, offset)? {
+    let found = renamable(db, file, offset)?;
+    // Backticks typed around a Kotlin name are how source writes it, not
+    // part of it.
+    let new_name = match found.first() {
+        Some((symbol, _))
+            if declaring_language(db, symbol).is_some_and(|l| l != Language::Java) =>
+        {
+            vlie_parser::identifier_name(new_name)
+        }
+        _ => new_name,
+    };
+    for (symbol, family) in found {
         // A Kotlin property that overrides both accessors puts the setter in
         // the getter's family, which renames it already.
         if targets.iter().any(|target| target.family.contains(&symbol)) {
@@ -174,7 +185,7 @@ pub fn rename(
             db,
             file,
             target,
-            first,
+            &targets,
             names,
             &mut edited,
             &mut transaction,
@@ -201,6 +212,14 @@ fn checked_names<'db>(
         return Err(RenameError::InvalidName(new_name.clone()));
     }
     let names = FamilyNames::new(db, view, *symbol, family, new_name, language)?;
+    // Backticks can write `class`, but its getter is `getClass`, which no
+    // Kotlin property may override.
+    if family
+        .iter()
+        .any(|member| matches!(member, DefKind::Property(_)) && names.after(member) == "class")
+    {
+        return Err(RenameError::InvalidName("class".into()));
+    }
     if let Some(existing) = family.iter().find_map(|member| {
         let declaring_view = def_target(db, member)
             .and_then(|location| db.lookup_file(location.file))
@@ -725,5 +744,7 @@ pub(crate) use identifier::kotlin_quoted;
 use occurrences::text_occurrences;
 use override_names::FamilyNames;
 
+#[cfg(test)]
+mod kotlin_spelling_tests;
 #[cfg(test)]
 mod tests;

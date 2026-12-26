@@ -422,12 +422,14 @@ to edit, rename MUST fail with `NotRenamable`.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-26
 - verification: behavioural
-- tests: [crates/vlie-service/src/rename/tests.rs]
+- tests: [crates/vlie-service/src/rename/tests.rs,
+  crates/vlie-service/src/rename/kotlin_spelling_tests.rs]
 
 When the new name is not a legal identifier in the declaration's
-language, rename MUST fail with `InvalidName`.
+language, rename MUST fail with `InvalidName`. A Kotlin declaration may
+take any name Kotlin can write in backticks.
 
 ## REQ-1452
 
@@ -458,7 +460,8 @@ names commonly override library contracts.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/vlie-service/tests/sweep.rs,
-  crates/vlie-service/src/rename/tests.rs]
+  crates/vlie-service/src/rename/tests.rs,
+  crates/vlie-service/src/rename/kotlin_spelling_tests.rs]
 
 Rename MUST replace the declaration name and every reference that find
 references reports for the symbol. Textual replacements MUST preserve

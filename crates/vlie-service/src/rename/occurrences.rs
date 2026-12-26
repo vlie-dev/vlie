@@ -23,6 +23,10 @@ pub(super) fn text_occurrences<'db>(
             body_owner,
             binding,
         } => {
+            // A local's other files name it only as an argument's label.
+            if source.file_id(db) != body_owner.file(db) {
+                return Ok(());
+            }
             let body = vlie_hir::function_body(db, *body_owner);
             let doc = parameter_doc(&root, &body, *binding);
             Some((body, *binding, doc))

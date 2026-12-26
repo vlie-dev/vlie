@@ -16,8 +16,8 @@ use vlie_salsa::{Db, DeclOrigin, SourceFile, TypeId};
 use vlie_types::Nullability;
 
 use crate::navigation::{
-    annotation_name, enclosing_class_path, in_annotation, is_qualified_name, is_type_arguments,
-    name_of, name_segments, qualified_symbol,
+    annotation_name, enclosing_class_path, imported_callables, in_annotation, is_qualified_name,
+    is_type_arguments, name_of, name_segments, qualified_symbol,
 };
 use crate::spelling::{
     Spellings, UseToken, convention_resolutions, naming_expr, operator_resolutions, operator_use,
@@ -347,6 +347,11 @@ fn body_references<'db>(
                 }
                 continue;
             }
+            for (label, symbol) in
+                crate::argument_labels::call_labels(db, view, &body, &inference, expr, root)
+            {
+                found.insert((symbol, label.text_range(), ReferenceKind::Read));
+            }
             let symbols = resolutions(db, view, &body.body, &inference, expr);
             let mut operators = operator_resolutions(db, view, &inference, expr).peekable();
             // A smart cast narrows the call or access inside a safe call, which
@@ -539,8 +544,16 @@ fn qualified_references<'db>(
         let enclosing = enclosing_class_path(first);
         for end in 1..=segments.len() {
             let prefix = &segments[..end];
+            let range = prefix[end - 1].text_range();
             if let Some(symbol) = qualified_symbol(db, file, reference.kind(), prefix, &enclosing) {
-                found.insert((symbol, prefix[end - 1].text_range(), kind));
+                found.insert((symbol, range, kind));
+            }
+            // An import's last name names the functions and properties of
+            // that name too.
+            if kind == ReferenceKind::Import && end == segments.len() {
+                for symbol in imported_callables(db, file, prefix) {
+                    found.insert((symbol, range, kind));
+                }
             }
         }
     }
@@ -559,6 +572,10 @@ fn annotation_references<'db>(
         let (names, kind) = match node.kind() {
             SyntaxKind::ANNOTATION | SyntaxKind::KT_ANNOTATION_ENTRY => {
                 (annotation_name(&node), ReferenceKind::TypeRef)
+            }
+            SyntaxKind::KT_VALUE_ARG => {
+                let label = node.first_child().and_then(|key| name_of(&key));
+                (label.into_iter().collect(), ReferenceKind::Read)
             }
             SyntaxKind::ANNOTATION_ELEM => {
                 let key = node.first_child().and_then(|key| name_of(&key));

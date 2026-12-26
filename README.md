@@ -52,7 +52,10 @@ scopes, including functions with default and vararg parameters.
 Find references and rename follow Kotlin property overrides, including
 related Java getter and setter declarations. Java field renames also
 rename trivial getters and setters and their callers by default.
-Configure these options in `.vlie.toml` to control a workspace rename.
+Renaming a Kotlin parameter also renames its named-argument labels, a
+Kotlin name that needs backticks is written with them, and an import
+alias keeps its name. Configure these options in `.vlie.toml` to control
+a workspace rename.
 
 ```toml
 [refactor.rename]

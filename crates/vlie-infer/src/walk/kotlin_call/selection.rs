@@ -605,7 +605,7 @@ impl<'db> KotlinSelection<'db> {
 
     /// Whether specificity identifies a unique declaration. Identical library
     /// projections and overridden signatures are equivalent for this comparison.
-    pub(super) fn is_unique(&self, ctx: &InferenceContext<'db>) -> bool {
+    pub(in crate::walk) fn is_unique(&self, ctx: &InferenceContext<'db>) -> bool {
         let Some(best) = self.best else {
             return false;
         };

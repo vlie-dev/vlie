@@ -548,6 +548,21 @@ fn convention_sources(root: &Path) -> PathBuf {
     dir
 }
 
+/// The id bootstrap gave `path`. A miss reports what bootstrap listed, what a
+/// second one lists and what the disk holds, which tell a file the walk or
+/// the read dropped from one taken for a copy.
+fn indexed(db: &VlieDatabase, vfs: &Vfs, root: &Path, path: &Path) -> vlie_vfs::FileId {
+    vfs.lookup(path).unwrap_or_else(|| {
+        panic!(
+            "bootstrap left {} out\nlisted: {:?}\nlisted again: {:?}\non disk: {:?}",
+            path.display(),
+            listed_paths(db, vfs),
+            fresh_listed_paths(root),
+            std::fs::read_to_string(path),
+        )
+    })
+}
+
 /// REQ-7029, REQ-8266: an edit that makes an indexed file a byte-identical
 /// copy of an earlier one retires it, and an edit to the kept file that
 /// ends the match brings it back, each as a fresh bootstrap of the same
@@ -561,7 +576,7 @@ fn an_edit_that_forms_or_breaks_a_copy_group_matches_a_fresh_bootstrap() {
     std::fs::write(&a, "package p; class Same {}").unwrap();
     std::fs::write(&z, "package p; class Other {}").unwrap();
     let (mut db, mut pipeline) = bootstrapped(root);
-    let z_id = pipeline.vfs().lookup(&z).unwrap();
+    let z_id = indexed(&db, pipeline.vfs(), root, &z);
 
     std::fs::write(&z, "package p; class Same {}").unwrap();
     submit(&pipeline, &z, ChangeKind::Modified);

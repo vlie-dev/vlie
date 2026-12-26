@@ -154,7 +154,7 @@ flowchart TD
 
 | Visibility                                                                    | Candidate files searched                                                               |
 | ----------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
-| `DefKind::Local`, body-local/anonymous class member, or `Visibility::Private` | Declaring file only                                                                    |
+| `DefKind::Local`, body-local/anonymous class member, or `Visibility::Private` | Declaring file only; a Kotlin parameter as **Parameter search scope** says             |
 | `Visibility::PackagePrivate`                                                  | Workspace files with matching `file_package`                                           |
 | `Visibility::Protected` or `Visibility::Public`                               | All workspace files (JLS 6.6.2 allows subclasses in any package)                       |
 | Kotlin `Visibility::Internal`                                                 | Declaring module and unassigned files, or all files when the declaration is unassigned |
@@ -248,6 +248,26 @@ current archive or a fresh semantic query.
   symbol inferred for that entry. A package-qualified Kotlin source
   property is indexed by the member of the declaring file facade that
   inference resolves.
+- **Argument labels**: the label of a named argument in Kotlin is a
+  `ReferenceKind::Read` of the parameter it passes, so definition, find
+  references, highlights and rename agree on it. A `val` or `var`
+  constructor parameter, and the parameter of a data class's `copy`, is
+  the property. The callee is the function or constructor inference
+  selected, a local function included; for a superclass or `this(...)`
+  call, the constructor overload selection picks, by argument names,
+  arity and types (`InferenceResult::delegated_constructor`), and none
+  where it picks no single one. An annotation's label names a parameter
+  of the annotation class, or the element of a Java annotation type. A
+  library callee has no parameter declaration, so its labels are no
+  references. The parameters of each callee are a Salsa query of their
+  own, so an edit that keeps them recomputes no caller's index. It keeps
+  at most 512 callees, or the session's memo budget.
+- **Parameter search scope**: a Kotlin parameter that is no property is
+  a `DefKind::Local` searched in every file that can see its function,
+  or for a constructor its class, where its labels are. A `val` or `var`
+  constructor parameter is searched wherever its class is visible, even
+  when the property is private, because a caller of the constructor
+  labels it. A local function's parameter stays in its file.
 - **Smart-cast ranges**: `FileReferences::smart_casts` yields the name
   ranges a smart cast narrows, for semantic tokens (`SPC-0320`).
   `body_references` derives them body by body: for each expression in
@@ -272,7 +292,10 @@ current archive or a fresh semantic query.
   imports use the same alias identity.
 - **Type and import references**: Walks non-nested type references and
   imports segment by segment with `qualified_symbol`, emitting
-  `ReferenceKind::Import` or `ReferenceKind::TypeRef`.
+  `ReferenceKind::Import` or `ReferenceKind::TypeRef`. An import's last
+  name also emits a `ReferenceKind::Import` for each member or top-level
+  function and property it imports, every overload
+  (`navigation::imported_callables`).
 - **Annotation references**: Each segment of a Java or Kotlin
   annotation's name emits a `ReferenceKind::TypeRef`, and the key of a
   Java `key = value` element a read of the annotation type's method,
@@ -289,7 +312,7 @@ current archive or a fresh semantic query.
   Other metadata-only members use their unique erased signature; only
   ambiguous overloads retain archive-specific slot identity. Library
   type usage keys match across copies by binary name. `UsageIndex`
-  stores the lists in LMDB `Table::Usage` (format version 20), including
+  stores the lists in LMDB `Table::Usage` (format version 21), including
   Kotlin operator, convention and constructor uses, alias expressions
   and annotation names, with separate keys for compilation views of a
   shared source. The value under a key is a `StoredUsages`: one

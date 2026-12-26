@@ -670,10 +670,16 @@ fn a_rename_that_shadows_or_is_shadowed_is_refused() {
 #[test]
 fn identifiers_follow_the_language() {
     assert!(is_identifier("$value", Language::Java));
-    assert!(!is_identifier("$value", Language::Kotlin));
     assert!(is_identifier("val", Language::Java));
-    assert!(!is_identifier("val", Language::Kotlin));
     assert!(!is_identifier("1st", Language::Java));
+    assert!(!is_identifier("a b", Language::Java));
+    // Kotlin writes any of these in backticks.
+    for name in ["$value", "val", "1st", "a b"] {
+        assert!(is_identifier(name, Language::Kotlin), "{name}");
+    }
+    for name in ["", "a.b", "a`b", "a/b", "<init>"] {
+        assert!(!is_identifier(name, Language::Kotlin), "{name}");
+    }
 }
 
 #[test]

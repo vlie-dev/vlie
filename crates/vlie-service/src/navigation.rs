@@ -240,6 +240,9 @@ pub(crate) fn in_annotation<'db>(
     token: &SyntaxToken,
 ) -> Option<DefKind<'db>> {
     let enclosing = enclosing_class_path(token);
+    if let Some(symbol) = crate::argument_labels::annotation_label(db, file, token) {
+        return Some(symbol);
+    }
     let parent = token.parent()?;
     if matches!(
         parent.kind(),
@@ -343,6 +346,41 @@ pub(crate) fn imported_member<'db>(
                 .next()
                 .map(|target| callable_symbol(db, file, target))
         })
+}
+
+/// The members and top-level callables that the import of `segments` names,
+/// every overload, each as it is declared. A class or typealias the same
+/// import names isn't listed: [`qualified_symbol`] gives it.
+pub(crate) fn imported_callables<'db>(
+    db: &'db dyn Db,
+    file: SourceFile,
+    segments: &[SyntaxToken],
+) -> Vec<DefKind<'db>> {
+    let Some((last, qualifier)) = segments.split_last() else {
+        return Vec::new();
+    };
+    // A Java import names members only when it is static.
+    let types_only = !file.language(db).is_kotlin()
+        && !last.parent_ancestors().any(|n| {
+            n.children_with_tokens()
+                .any(|e| e.kind() == SyntaxKind::STATIC_KW)
+                && n.kind() == SyntaxKind::IMPORT_DECL
+        });
+    if types_only {
+        return Vec::new();
+    }
+    let name = vlie_parser::identifier_name(last.text());
+    let mut out = imported_class_members(db, file, qualifier, name);
+    for target in imported_top_level(db, file, qualifier, name) {
+        if matches!(target, CallableTarget::TypeAlias(_)) {
+            continue;
+        }
+        let symbol = callable_symbol(db, file, target);
+        if !out.contains(&symbol) {
+            out.push(symbol);
+        }
+    }
+    out
 }
 
 /// The members named `name` of the class that `qualifier` spells, one for
@@ -1251,6 +1289,18 @@ fn in_body<'db>(
         .map(|(ptr, &expr)| (ptr.clone(), expr))
         .collect();
     around.sort_by_key(|(ptr, _)| ptr.range.len());
+    // A label names a parameter of the call around it and nothing else.
+    if crate::argument_labels::is_label(token) {
+        return around
+            .iter()
+            .flat_map(|&(_, expr)| {
+                crate::argument_labels::call_labels(db, view, &body, &inference, expr, &root)
+            })
+            .find(|(label, _)| label == token)
+            .map(|(_, symbol)| symbol)
+            .into_iter()
+            .collect();
+    }
     for (ptr, expr) in around {
         let Some(node) = ptr.to_node(&root) else {
             continue;
