@@ -61,6 +61,14 @@ fn visible_files(db: &dyn Db, symbol: &DefKind<'_>) -> Vec<FileId> {
     let Some((file, owner, member)) = declaring else {
         return all();
     };
+    // Body-local class declarations can only be named in their own file.
+    // An override's named ancestors still contribute their wider scopes.
+    if matches!(
+        owner.origin(db),
+        DeclOrigin::Anonymous { .. } | DeclOrigin::Local { .. }
+    ) {
+        return vec![file];
+    }
     let decl = vlie_def::type_decl(db, owner);
     let class_visibility = enclosing_visibility(db, owner);
     let visibility = match member {

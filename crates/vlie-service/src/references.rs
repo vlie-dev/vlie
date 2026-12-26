@@ -23,7 +23,10 @@ use crate::navigation::def_target;
 use crate::spelling::Spellings;
 
 mod index;
+mod timing;
 mod visibility;
+
+pub(crate) use timing::SearchWork;
 
 pub(crate) use index::ArchivedReferenceKind;
 #[cfg(test)]
@@ -125,6 +128,9 @@ pub fn find_references_by_file_in<'db>(
     include_declaration: bool,
     found: &mut dyn FnMut(&[Reference]),
 ) {
+    if !crate::semantic(db) {
+        return;
+    }
     let mut references = Vec::new();
     find_references_with_members_in(db, view, symbols, include_declaration, &mut |batch| {
         references.clear();
@@ -145,19 +151,27 @@ pub(crate) fn find_references_with_members<'db>(
     include_declaration: bool,
     found: &mut dyn FnMut(&[ResolvedReference<'db>]),
 ) {
-    find_references_with_members_in(db, ClassViewKey::POOL, symbols, include_declaration, found);
+    if crate::semantic(db) {
+        find_references_with_members_in(
+            db,
+            ClassViewKey::POOL,
+            symbols,
+            include_declaration,
+            found,
+        );
+    }
 }
 
-fn find_references_with_members_in<'db>(
+/// The semantic search, after its entry point has checked availability.
+pub(crate) fn find_references_with_members_in<'db>(
     db: &'db dyn Db,
     view: ClassViewKey<'db>,
     symbols: &[DefKind<'db>],
     include_declaration: bool,
     found: &mut dyn FnMut(&[ResolvedReference<'db>]),
 ) {
-    if !crate::semantic(db) {
-        return;
-    }
+    let mut work = SearchWork::new();
+    let started = work.start();
     let named = || {
         symbols
             .iter()
@@ -252,9 +266,11 @@ fn find_references_with_members_in<'db>(
     // Two compilation views of one source file, such as `main`'s and
     // `test`'s, are one file, so a reference both report is kept at its
     // first view only, as `usages::usage_counts` counts it once.
+    work.candidate += SearchWork::elapsed(started);
     let mut seen: FxHashSet<(SmolStr, TextRange, ReferenceKind)> = FxHashSet::default();
     let mut batch = Vec::new();
     for group in files.chunk_by(|a, b| a.0 == b.0) {
+        db.unwind_if_revision_cancelled();
         let file = group[0].0;
         let Some(source) = db.lookup_file(file) else {
             continue;
@@ -265,7 +281,11 @@ fn find_references_with_members_in<'db>(
             let Some((member, key, names)) = searches.get(at) else {
                 continue;
             };
-            if !may_spell(db, source, names) {
+            let started = work.start();
+            work.candidates += 1;
+            let spellable = may_spell(db, source, names);
+            work.candidate += SearchWork::elapsed(started);
+            if !spellable {
                 continue;
             }
             // Class references include constructor call sites as type uses,
@@ -281,7 +301,7 @@ fn find_references_with_members_in<'db>(
             };
             match key {
                 Some(key) => {
-                    crate::usages::for_key(db, source, key, |range, kind| {
+                    crate::usages::for_key(db, source, key, &mut work, |range, kind| {
                         batch.push((
                             Reference {
                                 file,
@@ -293,6 +313,8 @@ fn find_references_with_members_in<'db>(
                     });
                 }
                 None => {
+                    let started = work.start();
+                    work.resolved += 1;
                     let index = file_references(db, source);
                     batch.extend(
                         index
@@ -312,16 +334,21 @@ fn find_references_with_members_in<'db>(
                                 )
                             }),
                     );
+                    work.resolution += SearchWork::elapsed(started);
                 }
             }
         }
+        let started = work.start();
         batch.sort_by_key(|(r, _)| r.range.start());
         let path = source.path(db);
         batch.retain(|(r, _)| seen.insert((path.clone(), r.range, r.kind)));
         if !batch.is_empty() {
+            work.results += batch.len();
             found(&batch);
         }
+        work.delivery += SearchWork::elapsed(started);
     }
+    work.report();
 }
 
 /// The views an override family is read in: each compilation's, where the
@@ -572,6 +599,32 @@ pub(crate) mod tests {
             refs(&db, a_file, a, "secret", 1, false),
             [(a_id, at(a, "secret", 1), ReferenceKind::Read)]
         );
+    }
+
+    #[test]
+    fn members_of_anonymous_and_local_classes_search_only_their_own_file() {
+        let java = "class A { void use() { var obj = new Object() { public void marker() {} }; obj.marker(); class Local { public void marker() {} } new Local().marker(); } }";
+        let kotlin = "fun use() { val obj = object { fun marker() {} }; obj.marker(); class Local { fun marker() {} }; Local().marker() }";
+        for (text, kotlin_file) in [(java, false), (kotlin, true)] {
+            let mut db = TestDb::new();
+            let (file, id) = if kotlin_file {
+                db.add_kotlin(text)
+            } else {
+                db.add_java(text)
+            };
+            db.add_java("class Other { public void marker() {} void use() { marker(); } }");
+            db.seal_workspace();
+            for call in [1, 3] {
+                let symbol = symbol_at(db.db(), file, at(text, "marker", call))
+                    .unwrap_or_else(|| panic!("unresolved call {call}: {text}"));
+                assert_eq!(candidate_files(db.db(), &symbol), [id], "{text}");
+                assert_eq!(
+                    refs(&db, file, text, "marker", call, false),
+                    [(id, at(text, "marker", call), ReferenceKind::Read)],
+                    "{text}"
+                );
+            }
+        }
     }
 
     /// REQ-6047: a file outside the workspace, as an editor opens one with

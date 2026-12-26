@@ -7,6 +7,9 @@ states:
   [
     REQ-0774,
     REQ-9463,
+    REQ-1338,
+    REQ-1339,
+    REQ-1340,
     REQ-1476,
     REQ-3900,
     REQ-3901,
@@ -108,6 +111,7 @@ by `crates/vlie-testsuite/tests/layers.rs`.
 | `cargo xtask bench keystroke`                          | `vlie-bench/src/bench/keystroke.rs`                                             | In-process incremental reparse latency (`Full` and `Diet` trees, p50/p95 vs. whole parse, declined count)                                                                                                                              |
 | `cargo xtask bench workspace` + `vlie bench workspace` | `vlie-bench/src/bench/workspace.rs`, `crates/vlied/src/bench.rs`                | Workspace startup against the 50,000-file targets, peak/closed RSS, edit re-analysis time, and per-file retained bytes for never-evicted queries                                                                                       |
 | `cargo xtask bench lsp`                                | `vlie-bench/src/bench/lsp.rs`                                                   | End-to-end `vlie lsp` stdio session latencies: cold start, index time, keystroke p95, warm-up, and p50/p95 for 23 LSP requests                                                                                                         |
+| `vlie-bench bench references`                          | `vlie-bench/src/bench/references.rs`                                            | Exact-answer Java, Kotlin, and mixed references, index wait, time to first partial result, complete answer, repeat p50/p95, and edit latency                                                                                           |
 | `vlie-bench bench memory --binary <vlie>`              | `vlie-bench/src/bench/memory.rs`, `vlie-lsp/src/debug.rs`                       | Three LSP RSS checkpoints with ranked query memos and cold batch peak RSS on 50,000 sources                                                                                                                                            |
 | `cargo xtask bench compare <base> <change>`            | `vlie-bench/src/bench/compare.rs`                                               | Markdown regression table, changed work counters, condition mismatch warnings, and `cargo flamegraph` commands                                                                                                                         |
 | `cargo xtask bench servers`                            | `vlie-bench/src/bench/servers/`                                                 | Cross-server Java LSP comparison (delegated to `SPC-0831`)                                                                                                                                                                             |
@@ -129,19 +133,22 @@ under `--label` (default `delta`). It gates nothing.
 
 #### Component targets
 
-| Component               | Metric                         | Target                                        | Requirements           |
-| ----------------------- | ------------------------------ | --------------------------------------------- | ---------------------- |
-| Lexer                   | Throughput (cold)              | >= 200 MB/s                                   | `REQ-8001`, `REQ-8933` |
-| Lexer                   | Latency (100 KB file)          | < 0.5 ms                                      | `REQ-8001`, `REQ-8933` |
-| Parser (full)           | Throughput                     | >= 100 MB/s                                   | —                      |
-| Parser (full)           | Latency (10 KLOC file)         | < 5 ms                                        | —                      |
-| Incremental reparse     | Single char inside method body | < 0.5 ms (parser) / < 5 ms (keystroke budget) | —                      |
-| Workspace symbol search | Fuzzy search, 1M symbols       | < 10 ms                                       | —                      |
-| Find references         | Private symbol, single file    | < 20 ms                                       | `REQ-3900`             |
-| Type inference          | Per-function, typical          | < 1 ms                                        | `REQ-3901`             |
-| Formatting              | 1,000-line file                | < 100 ms                                      | `REQ-3902`             |
-| Cold startup            | 50K-file project (no cache)    | < 10 s                                        | `REQ-3903`             |
-| Warm startup            | 50K-file project (with cache)  | < 2 s                                         | `REQ-3904`             |
+| Component               | Metric                                                                 | Target                                        | Requirements           |
+| ----------------------- | ---------------------------------------------------------------------- | --------------------------------------------- | ---------------------- |
+| Lexer                   | Throughput (cold)                                                      | >= 200 MB/s                                   | `REQ-8001`, `REQ-8933` |
+| Lexer                   | Latency (100 KB file)                                                  | < 0.5 ms                                      | `REQ-8001`, `REQ-8933` |
+| Parser (full)           | Throughput                                                             | >= 100 MB/s                                   | —                      |
+| Parser (full)           | Latency (10 KLOC file)                                                 | < 5 ms                                        | —                      |
+| Incremental reparse     | Single char inside method body                                         | < 0.5 ms (parser) / < 5 ms (keystroke budget) | —                      |
+| Workspace symbol search | Fuzzy search, 1M symbols                                               | < 10 ms                                       | —                      |
+| Find references         | Private symbol, single file                                            | < 20 ms                                       | `REQ-3900`             |
+| Find references         | Package-private symbol, repeated p95                                   | < 50 ms                                       | `REQ-1339`             |
+| Find references         | Common public symbol, repeated p95                                     | < 200 ms                                      | `REQ-1340`             |
+| Find references         | Mixed 2,000-source common public symbol, first complete after indexing | < 5 s                                         | `REQ-1338`             |
+| Type inference          | Per-function, typical                                                  | < 1 ms                                        | `REQ-3901`             |
+| Formatting              | 1,000-line file                                                        | < 100 ms                                      | `REQ-3902`             |
+| Cold startup            | 50K-file project (no cache)                                            | < 10 s                                        | `REQ-3903`             |
+| Warm startup            | 50K-file project (with cache)                                          | < 2 s                                         | `REQ-3904`             |
 
 #### Imposed and chosen budgets
 
@@ -992,6 +999,23 @@ The gate uses absolute thresholds within its runner class, without
 reading historical measurements from other runners. Gate records have
 kind `lsp-gate`; `bench compare` rejects comparisons with different
 machines, profiles, worker counts, or cache states.
+
+A separate nightly job runs `vlie-bench bench references --gate` on
+64-file Java and Kotlin projects and a 2,000-file mixed project, each
+with an empty store. Generated callers provide exact expected locations,
+and unrelated declarations spell the same common name. The benchmark
+records indexing wait, the first answer after indexing, time from open
+to the first partial result and complete answer, repeated p50/p95 over
+20 requests, and a request after a leading newline moves one caller's
+locations. All responses are checked against the exact locations, and
+interrupted requests are counted. The gate rejects incomplete, wrong, or
+interrupted answers, missing measurements, package-private p95 at 50 ms
+or more, and common public p95 at 200 ms or more, and the first common
+public answer in the fixed mixed workspace at five seconds or more
+(`REQ-1338`). The JSON record identifies the release profile, machine,
+runner class, and load averages. With `--profile-search`, the server
+also logs the per-request candidate, archive, resolution and
+result-delivery phase times and counts.
 
 ### Build profiles and release builds
 

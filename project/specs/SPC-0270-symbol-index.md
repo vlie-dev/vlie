@@ -611,9 +611,11 @@ the graph can hold an edge resolution does not follow.
   met a workspace type or supertype, type arguments included, that the
   graph does not lead to within `REACH_LIMIT` (16,384) edges.
 
-A declaration change builds the graph again. It recomputes a
-`file_usages` list only when the fingerprint the list's stamp names
-changes.
+A declaration change builds the graph again. A stored `FileUsages` list
+remains usable while the fingerprint named by its stamp holds. Reference
+search also uses an in-process per-file index of owned usage keys and
+ranges, which depends on the workspace declaration fingerprint and the
+file's own text (`SPC-0290`).
 
 ### Word filter (`crates/vlie-service/src/word_filter.rs`)
 

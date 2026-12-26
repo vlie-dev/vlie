@@ -683,6 +683,19 @@ budget breach or missing required measurement. The semantic-token
 budgets apply when the project has a source file within 100 lines of
 1,000 lines.
 
+Reference search also has a dedicated nightly check on generated Java,
+Kotlin, and mixed-language workspaces with exact expected locations. It
+records the index wait, time to the first partial result, complete
+answer, repeated searches, and a search after an edit. Run it with:
+
+```sh
+target/release/vlie-bench bench references --gate
+```
+
+The gate checks the 50 ms package-private and 200 ms common public
+symbol budgets at p95 for repeated searches, and the five-second target
+for the first common public search after indexing the mixed workspace.
+
 Release versions carry their stage in a SemVer suffix, such as
 `0.0.2-pre-alpha`, `0.1.0-alpha`, `0.22.0-beta`, or `0.23.0-rc`. Stable
 versions such as `1.0.0` have no suffix. VS Code uses the numeric

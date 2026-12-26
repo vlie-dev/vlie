@@ -231,7 +231,8 @@ one symbol and read `symbol_at`, its first:
   subtype's `parameterized_supertypes` argument, matching any type when
   left open. Anonymous methods resolve parameter erasures through
   imports and the enclosing class path and substitute supertype
-  arguments.
+  arguments. Static and private members return an empty override
+  relation before any subtype or supertype traversal.
 - For Kotlin properties: returns overriding properties with the same
   name and extension receiver type, if any, including properties of
   Kotlin object expressions. Non-extension properties share an override

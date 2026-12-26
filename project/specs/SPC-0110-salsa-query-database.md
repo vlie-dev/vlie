@@ -435,7 +435,7 @@ and Wasmtime host during extension discovery (`SPC-0330`, `SPC-0333`).
   carries `#[salsa_value(unsafe(prove(...)))]`, whose bound on the
   field's `'db` part keeps that part compiler-checked.
   `unsafe(non_salsa_values)`, which removes the check for a whole query,
-  is limited to nine tracked queries whose values hold foreign types
+  is limited to twelve tracked queries whose values hold foreign types
   throughout: `function_body` (`la_arena::Arena<T>`,
   `la_arena::ArenaMap` and `la_arena::Idx<T>` ids in the body, source
   map and scopes) and `body_sites` (`la_arena::Idx<T>` keys beside
@@ -448,8 +448,12 @@ and Wasmtime host during extension discovery (`SPC-0330`, `SPC-0333`).
   interned `ScopeIdx` argument and the `BindingId` of a local or
   captured candidate), `body_uses` (`ScopeIdx` keys and `SmolStr` names)
   and `scope_answers` (its `ScopeIdx` argument, `BindingId` answers and
-  `SmolStr` keys) in `vlie-resolve`; and `file_references` (the
-  `BindingId` of a `DefKind::Local` key and `TextRange` values) in
+  `SmolStr` keys) in `vlie-resolve`; `not_effectively_final_locals`
+  (`BindingId` keys) in `vlie-cfg`; and `file_references` (the
+  `BindingId` of a `DefKind::Local` key and `TextRange` values),
+  `confirmed_references` (`OnceLock<Box<[KeyedReference]>>` with owned
+  stable keys and ranges), and `reference_lens_targets`
+  (`OnceLock<LensTargets>` with owned file ids and byte ranges) in
   `vlie-service`. Every other tracked query derives or accepts its
   value: `file_import_map`, `member_closure`, which keeps each member as
   a `ClosureMember` of declaring type and member index and spells it as
@@ -519,19 +523,20 @@ state to the worker.
   `Reruns::AFTER_EDITS`: document edits rerun them on the new revision
   so an edit never fails them (`REQ-9818`, `REQ-9922`), while internal
   changes (project reload, configuration change, disk change, usage
-  stats) return `-32801 ContentModified` (`REQ-9817`). Irreversible
-  pre-move edits (`workspace/willRenameFiles`) use
-  `Reruns::TO_COMPLETION`, re-preparing from server state across edits,
-  internal changes, and reloads while waiting for a usable workspace
-  index (`REQ-9865`, `REQ-9866`) and failing explicitly if rebuilding is
-  cancelled or fails. The snapshot mutation guard (`REQ-8796`) only
-  drops snapshots no run has claimed yet, so a run it stops ends as
-  cancelled by that write and follows these same rules. The analysis
-  driver probes the snapshot on `salsa::Cancelled::PropagatedPanic`. A
-  pending write cancels the batch. Otherwise the boundary records an
-  internal error in the affected file’s partial diagnostic report
-  (`SPC-0130`, `SPC-0240`). A propagated panic reaching the request
-  executor without a pending write maps to `-32603 InternalError`.
+  stats) return `-32801 ContentModified` (`REQ-9817`). References,
+  available code-lens requests, and irreversible pre-move edits
+  (`workspace/willRenameFiles`) use `Reruns::TO_COMPLETION`,
+  re-preparing from server state across edits, internal changes, and
+  reloads while waiting for a usable workspace index (`REQ-9865`,
+  `REQ-9866`) and failing explicitly if rebuilding is cancelled or
+  fails. The snapshot mutation guard (`REQ-8796`) only drops snapshots
+  no run has claimed yet, so a run it stops ends as cancelled by that
+  write and follows these same rules. The analysis driver probes the
+  snapshot on `salsa::Cancelled::PropagatedPanic`. A pending write
+  cancels the batch. Otherwise the boundary records an internal error in
+  the affected file’s partial diagnostic report (`SPC-0130`,
+  `SPC-0240`). A propagated panic reaching the request executor without
+  a pending write maps to `-32603 InternalError`.
 - **Cancelling one call (`crates/vlie-salsa/src/cancellation.rs`)**: A
   finite daemon call, a script run, and the workspace load before it
   each have a `CallCancellation`. `CallCancellation::cancel` unwinds the

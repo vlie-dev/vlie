@@ -12,7 +12,10 @@
 //! [`lens_targets`] runs find references or find implementations when the
 //! editor resolves a lens.
 
+use std::sync::{Arc, OnceLock};
+
 use rowan::TextRange;
+use vlie_common::FileId;
 use vlie_def::{DeclKind, Modifiers};
 use vlie_hir::DefKind;
 use vlie_salsa::{Db, Language, SourceFile};
@@ -134,30 +137,103 @@ pub fn library_code_lenses(db: &dyn Db, document: &crate::library::LibraryDocume
 /// What a lens's count counts, as the places its command opens: the
 /// references of `symbol`, its declaration left out, or its
 /// implementations.
-pub fn lens_targets(
+pub fn lens_targets(db: &dyn Db, symbol: &SymbolId, kind: LensKind) -> Vec<(FileId, TextRange)> {
+    lens_targets_shared(db, symbol, kind).to_vec()
+}
+
+/// The exact targets of a lens. Reference lenses share a bounded memo of
+/// their count and command locations, including a zero-result answer.
+pub fn lens_targets_shared(
     db: &dyn Db,
     symbol: &SymbolId,
     kind: LensKind,
-) -> Vec<(vlie_common::FileId, TextRange)> {
-    if db.availability() < vlie_salsa::AvailabilityLevel::FullSemantic {
-        return Vec::new();
+) -> Arc<[(FileId, TextRange)]> {
+    if !crate::semantic(db) {
+        return Arc::from([]);
+    }
+    if kind == LensKind::References {
+        let slot = reference_lens_targets(db, LensSearch::new(db, symbol.clone()));
+        if let Some(targets) = slot.get() {
+            return targets.clone();
+        }
+        let targets = resolve_reference_targets(db, symbol);
+        drop(slot.set(targets.clone()));
+        return targets;
     }
     let Some(view) = symbol.view(db) else {
-        return Vec::new();
+        return Arc::from([]);
     };
     let Some(resolved) = symbol.resolve(db) else {
-        return Vec::new();
+        return Arc::from([]);
     };
-    match kind {
-        LensKind::References => crate::references::find_references_in(db, view, &resolved, false)
-            .into_iter()
-            .map(|reference| (reference.file, reference.range))
-            .collect(),
-        LensKind::Implementations => crate::implementation::implementations(db, view, &resolved)
-            .into_iter()
-            .map(|target| (target.file, target.focus_range))
-            .collect(),
+    crate::implementation::implementations(db, view, &resolved)
+        .into_iter()
+        .map(|target| (target.file, target.focus_range))
+        .collect()
+}
+
+#[salsa::interned]
+struct LensSearch {
+    #[returns(ref)]
+    symbol: SymbolId,
+}
+
+/// Keep recently resolved lenses within the same memo budget as other
+/// document features.
+pub(crate) fn set_memo_capacity(db: &mut dyn Db, cap: usize) {
+    reference_lens_targets::set_lru_capacity(db, cap);
+}
+
+/// A lens's locations depend on every file it might search. Reading these
+/// inputs in one query keeps the revision check shared by all lenses.
+/// Store attachment and completion-stat changes leave it unchanged.
+#[salsa::tracked(no_eq)]
+fn reference_target_revision(db: &dyn Db) {
+    let _declarations = crate::declarations::workspace_declaration_fingerprint(db);
+    if let Some(workspace) = db.workspace() {
+        for &id in workspace.files(db).iter() {
+            if let Some(file) = db.lookup_file(id) {
+                let _inputs = (file.content(db), file.path(db), file.language(db));
+            }
+        }
     }
+}
+
+type LensTargets = Arc<[(FileId, TextRange)]>;
+
+// SAFETY: `OnceLock<LensTargets>` owns only file ids and byte ranges, with
+// no database-local handles or borrows. Filling it outside the query memoizes
+// the exact answer for the tracked workspace revision without retaining
+// dependencies on the evictable semantic index's walk.
+#[salsa::tracked(lru = 128, no_eq, returns(clone), unsafe(non_salsa_values))]
+fn reference_lens_targets(db: &dyn Db, search: LensSearch<'_>) -> Arc<OnceLock<LensTargets>> {
+    reference_target_revision(db);
+    if let Some(symbol) = search.symbol(db).resolve(db)
+        && let Some(target) = crate::references::reference_declaration(db, &symbol)
+        && let Some(file) = db.lookup_file(target.file)
+    {
+        // A file open outside the workspace still contributes its own uses.
+        let _inputs = (file.content(db), file.path(db), file.language(db));
+    }
+    Arc::new(OnceLock::new())
+}
+
+fn resolve_reference_targets(db: &dyn Db, symbol: &SymbolId) -> LensTargets {
+    let Some(view) = symbol.view(db) else {
+        return Arc::from([]);
+    };
+    let Some(resolved) = symbol.resolve(db) else {
+        return Arc::from([]);
+    };
+    let mut targets = Vec::new();
+    crate::references::find_references_with_members_in(
+        db,
+        view,
+        std::slice::from_ref(&resolved),
+        false,
+        &mut |batch| targets.extend(batch.iter().map(|(r, _)| (r.file, r.range))),
+    );
+    targets.into()
 }
 
 /// Whether a declaration gets an implementations lens.
@@ -259,6 +335,33 @@ mod tests {
                 )
             })
             .collect()
+    }
+
+    #[test]
+    fn reference_lenses_reuse_exact_targets_and_refresh_edited_uses() {
+        let mut db = TestDb::new();
+        let (api, _) = db.add_java("public class Api { public int value() { return 1; } }");
+        let text = "fun call(a: Api) = a.value()";
+        let (user, _) = db.add_kotlin(text);
+        db.seal_workspace();
+        let lens = code_lenses(db.db(), api)
+            .into_iter()
+            .find(|lens| lens.kind == LensKind::References && lens.symbol.key.contains("#value"))
+            .unwrap();
+        let read = |db: &TestDb| lens_targets_shared(db.db(), &lens.symbol, lens.kind);
+        let first = read(&db);
+        assert_eq!(first.len(), 1);
+        assert!(Arc::ptr_eq(&first, &read(&db)));
+        db.set_file_text(user, &format!("// comment\n{text}"));
+        let edited = read(&db);
+        assert_eq!(edited.len(), 1);
+        assert_eq!(
+            edited[0].1.start(),
+            first[0].1.start() + rowan::TextSize::of("// comment\n")
+        );
+        assert!(Arc::ptr_eq(&edited, &read(&db)));
+        db.set_file_text(user, "fun call(a: Api) = 0");
+        assert!(read(&db).is_empty());
     }
 
     /// REQ-9837, REQ-9838: every declaration gets a references lens, and an

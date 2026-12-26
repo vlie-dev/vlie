@@ -498,6 +498,9 @@ before cloning a snapshot or dispatching work. Early read requests
 return the handler's empty success value. The registration table also
 gives execution levels with the following exceptions and additions.
 
+- References wait for a usable workspace index before running. A failed
+  or canceled index returns an explicit error, and a request without
+  full semantic availability reports that indexing is in progress.
 - Syntax tree, metrics and content requests run at `Lexical`. The item
   tree requires `FullyParsed`.
 - Completion, inline completion and document or workspace diagnostic
@@ -714,30 +717,32 @@ a private scheduler and transport runtime:
   declares `serverCancelSupport`) use `Reruns::NEVER` and answer
   `-32802 ServerCancelled` on revision cancellation, with `data`
   `{"retriggerRequest": true}` (`SPC-0262`).
-- All other document requests use `Reruns::AFTER_EDITS`: when a document
-  edit cancels them (`internal_changes` unchanged), the executor
-  requests a fresh snapshot from the main loop (`SnapshotWanted`) and
-  reruns until they complete, so an edit never fails them with an error
-  (`REQ-9818`, `REQ-9922`); when an internal change (reload, config
-  change, disk change, usage stats) cancels them, they answer
-  `-32801 ContentModified` (`REQ-9817`). LSP 3.18 restricts
-  `-32802 ServerCancelled` to server-cancellable requests and advises
-  against `-32801 ContentModified` for queued content edits, while
+- Other document requests, except references and code lenses, use
+  `Reruns::AFTER_EDITS`: when a document edit cancels them
+  (`internal_changes` unchanged), the executor requests a fresh snapshot
+  from the main loop (`SnapshotWanted`) and reruns until they complete,
+  so an edit never fails them with an error (`REQ-9818`, `REQ-9922`);
+  when an internal change (reload, config change, disk change, usage
+  stats) cancels them, they answer `-32801 ContentModified`
+  (`REQ-9817`). LSP 3.18 restricts `-32802 ServerCancelled` to
+  server-cancellable requests and advises against
+  `-32801 ContentModified` for queued content edits, while
   `PriorityLayer` bounds rerun cost.
 - A reload cancels the old database before it gives the files new ids
   and counts as a reload in `SnapshotVersion`. No run started before it
   goes on with the work it prepared, since that work names files by
   their old ids, except under `Reruns::TO_COMPLETION`.
-- Irreversible edit requests (`workspace/willRenameFiles`) use
-  `on_snapshot_to_completion` (`Reruns::TO_COMPLETION`), which reruns
-  after any change, a reload included, and prepares each run's work from
-  the server state when the run starts. While an indexing of the
-  workspace is in flight (`executor::Rebuilds`), such a run, first run
-  included, waits on the main loop with no snapshot and starts only once
-  a usable workspace index is installed (or when there are no workspace
-  folders) (`REQ-9865`, `REQ-9866`). If indexing is cancelled or fails
-  without producing a usable index, waiting and subsequent rename
-  requests fail explicitly (`-32803 RequestFailed` on cancellation,
+- References, available code-lens requests, and irreversible edit
+  requests (`workspace/willRenameFiles`) use `on_snapshot_to_completion`
+  (`Reruns::TO_COMPLETION`), which reruns after any change, a reload
+  included, and prepares each run's work from the server state when the
+  run starts. While an indexing of the workspace is in flight
+  (`executor::Rebuilds`), such a run, first run included, waits on the
+  main loop with no snapshot and starts only once a usable workspace
+  index is installed (or when there are no workspace folders)
+  (`REQ-9865`, `REQ-9866`). If indexing is cancelled or fails without
+  producing a usable index, waiting and subsequent requests that require
+  the index fail explicitly (`-32803 RequestFailed` on cancellation,
   `-32603 InternalError` on failure) until a later reload installs a
   usable index.
 - **Snapshot mutation guard (`guard.rs`, `REQ-8796`)**: Every snapshot
@@ -913,8 +918,12 @@ a private scheduler and transport runtime:
   results via `delivery::stream_partial` and return an empty final list
   when a `partialResultToken` is supplied. `PartialResultsLayer` sends
   every partial result before the response. When an internal change
-  interrupts a request that has streamed, the error response ends its
-  token, and the client discards those results and asks again.
+  interrupts a request that has streamed, references retry on the
+  current snapshot and deduplicate previously streamed locations. If a
+  location from an earlier attempt is absent from the complete answer,
+  the error response ends its token and the client discards those
+  results. Other interrupted streaming requests end their token with an
+  error.
 
 ### Shared mechanisms
 
@@ -1035,15 +1044,18 @@ for semantic tokens and formatting), measured by
 measured budgets and editing-session memory growth; missing a budget is
 treated as a defect to fix rather than a reason to raise the budget:
 
-| Class                    | Requests                                                                                                                                                          | Budget                                                                                                  |
-| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| Syntax                   | document symbol, folding, selection range, document link, linked editing, on-type formatting                                                                      | 20 ms (`REQ-9881`)                                                                                      |
-| One document's semantics | hover, definition, type definition, declaration, implementation, highlight, inlay hint, code action, prepare rename, inline value, code lens, document diagnostic | 50 ms at `FullSemantic` (`REQ-9882`); hover: under 50 ms warm (`REQ-1478`), 100 ms at most (`REQ-1365`) |
-| Typing                   | completion, signature help                                                                                                                                        | 50 ms (`REQ-1345`, `REQ-1366`)                                                                          |
-| Private references       | references on a private symbol within a single file                                                                                                               | under 20 ms at p95 (`REQ-3900`)                                                                         |
-| Semantic tokens          | cold full tokens and cached delta for a 1,000-line file                                                                                                           | 30 ms cold full (`REQ-1380`), 5 ms cached delta (`REQ-1381`), computation under 20 ms (`REQ-8385`)      |
-| Formatting               | full document formatting on a file of up to 1,000 lines                                                                                                           | under 100 ms (`REQ-3902`)                                                                               |
-| Workspace                | all other references, workspace symbol, call hierarchy, workspace diagnostic                                                                                      | streamed through partial results (`REQ-9827`)                                                           |
+| Class                      | Requests                                                                                                                                                          | Budget                                                                                                  |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
+| Syntax                     | document symbol, folding, selection range, document link, linked editing, on-type formatting                                                                      | 20 ms (`REQ-9881`)                                                                                      |
+| One document's semantics   | hover, definition, type definition, declaration, implementation, highlight, inlay hint, code action, prepare rename, inline value, code lens, document diagnostic | 50 ms at `FullSemantic` (`REQ-9882`); hover: under 50 ms warm (`REQ-1478`), 100 ms at most (`REQ-1365`) |
+| Typing                     | completion, signature help                                                                                                                                        | 50 ms (`REQ-1345`, `REQ-1366`)                                                                          |
+| Private references         | references on a private symbol within a single file                                                                                                               | under 20 ms at p95 (`REQ-3900`)                                                                         |
+| Semantic tokens            | cold full tokens and cached delta for a 1,000-line file                                                                                                           | 30 ms cold full (`REQ-1380`), 5 ms cached delta (`REQ-1381`), computation under 20 ms (`REQ-8385`)      |
+| Formatting                 | full document formatting on a file of up to 1,000 lines                                                                                                           | under 100 ms (`REQ-3902`)                                                                               |
+| Package-private references | references on a package-private symbol                                                                                                                            | under 50 ms at p95 (`REQ-1339`)                                                                         |
+| Public references          | references on a public symbol with a common name                                                                                                                  | under 200 ms at p95 (`REQ-1340`)                                                                        |
+| Cold public references     | first complete common public search after indexing the fixed mixed workspace                                                                                      | under 5 s (`REQ-1338`)                                                                                  |
+| Workspace                  | all other references, workspace symbol, call hierarchy, workspace diagnostic                                                                                      | streamed through partial results (`REQ-9827`)                                                           |
 
 ### Memory reclamation (`REQ-4014`, `REQ-4016`)
 
@@ -1122,20 +1134,20 @@ exit.
 
 ## Failure paths
 
-| Source                                                                 | Behavior                                                                                                                                                                                                                                                |
-| ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Client `$/cancelRequest`                                               | Future dropped; `-32800 RequestCancelled` (`REQ-1299`)                                                                                                                                                                                                  |
-| Newer `textDocument/completion` for same document, or `didClose` of it | Earlier completion superseded immediately; unclaimed snapshot released, rerun receiver dropped, worker flag tripped; `-32800 RequestCancelled` (`REQ-1355`)                                                                                             |
-| New revision during a server-cancellable request                       | `-32802 ServerCancelled` (`REQ-9816`)                                                                                                                                                                                                                   |
-| Project reload or configuration change mid-request                     | `-32801 ContentModified` (`REQ-9817`); `workspace/willRenameFiles` re-prepares against the rebuilt workspace once a usable index is installed, and fails explicitly (`-32803 RequestFailed` / `-32603 InternalError`) if indexing is cancelled or fails |
-| Document edit mid-request, for any other request                       | Rerun on the new revision; returns fresh result (`REQ-9818`)                                                                                                                                                                                            |
-| >16 outstanding snapshots at a database mutation                       | Unclaimed queued snapshots dropped and running work cancelled by the write; each run then follows the cancellation rows above, logged via `window/logMessage`; `window/showMessage` warning at 3+ breaches in 60 s (`REQ-8796`)                         |
-| Handler panic                                                          | `-32603 InternalError`; server continues serving (`REQ-1297`); a panic inside `vlie_service::completion` instead answers an empty incomplete list (`SPC-0300`)                                                                                          |
-| Notification or loopback event handler panic                           | Reported through `window/logMessage` and `window/showMessage`; server continues serving; a document whose change didn't finish answers `-32801 ContentModified` until a `didOpen` of it returns (`REQ-9942`)                                            |
-| Panic propagated from a Salsa cycle head                               | `-32603 InternalError`; first panic logged once (`REQ-8309`, `REQ-8311`); inside `vlie_service::completion` an empty incomplete list unless the revision was cancelled (`SPC-0300`)                                                                     |
-| Request before `initialize`                                            | `-32002 ServerNotInitialized` (`REQ-1296`)                                                                                                                                                                                                              |
-| Duplicate `initialize` or request after `shutdown`                     | `-32600 InvalidRequest` (`REQ-1296`)                                                                                                                                                                                                                    |
-| Client sends `exit`                                                    | Exit `0` after `shutdown`, `1` otherwise                                                                                                                                                                                                                |
-| Client process exits or stdio closes before `exit`                     | Exit `1`, `runtime.shutdown_background` abandons in-flight background work within 5 s (`REQ-8794`, `REQ-9959`)                                                                                                                                          |
-| Capability or wire form undeclared by client                           | Stripped or downgraded by `CapabilityFilter` (`REQ-9819`, `REQ-9820`)                                                                                                                                                                                   |
-| Client lists no supported position encoding                            | Defaults to UTF-16 (`REQ-9814`)                                                                                                                                                                                                                         |
+| Source                                                                 | Behavior                                                                                                                                                                                                                                                                                    |
+| ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Client `$/cancelRequest`                                               | Future dropped; `-32800 RequestCancelled` (`REQ-1299`)                                                                                                                                                                                                                                      |
+| Newer `textDocument/completion` for same document, or `didClose` of it | Earlier completion superseded immediately; unclaimed snapshot released, rerun receiver dropped, worker flag tripped; `-32800 RequestCancelled` (`REQ-1355`)                                                                                                                                 |
+| New revision during a server-cancellable request                       | `-32802 ServerCancelled` (`REQ-9816`)                                                                                                                                                                                                                                                       |
+| Project reload or configuration change mid-request                     | `-32801 ContentModified` (`REQ-9817`); references, available code lenses, and `workspace/willRenameFiles` re-prepare against the rebuilt workspace once a usable index is installed, and fail explicitly (`-32803 RequestFailed` / `-32603 InternalError`) if indexing is canceled or fails |
+| Document edit mid-request, for any other request                       | Rerun on the new revision; returns fresh result (`REQ-9818`)                                                                                                                                                                                                                                |
+| >16 outstanding snapshots at a database mutation                       | Unclaimed queued snapshots dropped and running work cancelled by the write; each run then follows the cancellation rows above, logged via `window/logMessage`; `window/showMessage` warning at 3+ breaches in 60 s (`REQ-8796`)                                                             |
+| Handler panic                                                          | `-32603 InternalError`; server continues serving (`REQ-1297`); a panic inside `vlie_service::completion` instead answers an empty incomplete list (`SPC-0300`)                                                                                                                              |
+| Notification or loopback event handler panic                           | Reported through `window/logMessage` and `window/showMessage`; server continues serving; a document whose change didn't finish answers `-32801 ContentModified` until a `didOpen` of it returns (`REQ-9942`)                                                                                |
+| Panic propagated from a Salsa cycle head                               | `-32603 InternalError`; first panic logged once (`REQ-8309`, `REQ-8311`); inside `vlie_service::completion` an empty incomplete list unless the revision was cancelled (`SPC-0300`)                                                                                                         |
+| Request before `initialize`                                            | `-32002 ServerNotInitialized` (`REQ-1296`)                                                                                                                                                                                                                                                  |
+| Duplicate `initialize` or request after `shutdown`                     | `-32600 InvalidRequest` (`REQ-1296`)                                                                                                                                                                                                                                                        |
+| Client sends `exit`                                                    | Exit `0` after `shutdown`, `1` otherwise                                                                                                                                                                                                                                                    |
+| Client process exits or stdio closes before `exit`                     | Exit `1`, `runtime.shutdown_background` abandons in-flight background work within 5 s (`REQ-8794`, `REQ-9959`)                                                                                                                                                                              |
+| Capability or wire form undeclared by client                           | Stripped or downgraded by `CapabilityFilter` (`REQ-9819`, `REQ-9820`)                                                                                                                                                                                                                       |
+| Client lists no supported position encoding                            | Defaults to UTF-16 (`REQ-9814`)                                                                                                                                                                                                                                                             |

@@ -9,6 +9,7 @@ states:
     REQ-1335,
     REQ-1336,
     REQ-1337,
+    REQ-1338,
     REQ-1339,
     REQ-1340,
     REQ-3900,
@@ -26,7 +27,7 @@ states:
 
 | Aspect                | State                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Owning crates         | `crates/vlie-service/src/{references,word_filter,usages,spelling,symbol}.rs`, `crates/vlie-service/src/references/`, `crates/vlie-lsp/src/{navigation,usages,registration}.rs`                                                                                                                                                                                                                                                                                                               |
+| Owning crates         | `crates/vlie-service/src/{references,word_filter,usages,spelling,symbol}.rs`, `crates/vlie-service/src/{references,usages}/`, `crates/vlie-lsp/src/{navigation,usages,registration}.rs`                                                                                                                                                                                                                                                                                                      |
 | Provided capabilities | Visibility-scoped workspace search (`Local`, `Private`, `PackagePrivate`, `Public`/`Protected`, `Internal`), LMDB-persisted Bloom word filter (`Table::WordIndex`), stamp-validated persisted usage index (`Table::Usage`), semantic confirmation via `file_references`, method and property override families, cross-language Kotlin JVM spellings (`REQ-9905`, `REQ-9929`), Java annotation element value references (`REQ-1334`), library-document lookups, and `textDocument/references` |
 
 ## Scope
@@ -74,7 +75,11 @@ In `crates/vlie-lsp`:
 - `registration.rs` registers `textDocument/references`
   (`referencesProvider: true`) at `AvailabilityLevel::FullSemantic`.
 - `navigation.rs` handles `textDocument/references` through
-  `executor::on_document` on a Salsa snapshot:
+  `executor::on_snapshot_to_completion` on a Salsa snapshot, preparing
+  the document and URI mapper from current server state for every
+  attempt. A request waits for the full workspace index; failed or
+  canceled indexing returns an explicit error. A model change retries
+  the request.
 - For a workspace file, it resolves `symbols_at` and runs
   `find_references_by_file_in` over all of them with the file's declared
   class view, which lists each use once (`SPC-0280`).
@@ -84,7 +89,10 @@ In `crates/vlie-lsp`:
   `include_declaration` is true.
 - With a `partialResultToken`, each file's batch is converted and sent
   as it becomes available. The final result is empty and follows the
-  last batch (`REQ-9827`).
+  last batch (`REQ-9827`). A retry deduplicates already streamed
+  locations and checks that every earlier location belongs to the
+  completed answer. If an edit or model change removed one, it returns
+  `ContentModified` so the client discards the obsolete partial results.
 
 ## Behaviour
 
@@ -105,10 +113,11 @@ flowchart TD
  Names --> Bloom
  Bloom -->|"may_contain = true"| Kind{"Has SymbolId key?"}
  Kind -->|"Type / Member"| Usages["usages::for_key (archived Usage with a current stamp)"]
- Usages -->|"Stale / missing"| Fresh["file_usages"]
- Fresh -->|"No current archive"| Contexts["file_references_with_contexts (index + usage contexts)"]
+ Usages -->|"Stale / missing"| Fresh["confirmed_references (owned keys)"]
+ Fresh -->|"No current memo"| Contexts["file_references (semantic index)"]
  Kind -->|"DefKind::Local"| FileRefs["file_references (inference + type/import resolution)"]
  Usages --> Out["Sort by (file, range.start) and dedup"]
+ Fresh --> Out
  Contexts --> Out
  FileRefs --> Out
 ```
@@ -135,16 +144,20 @@ flowchart TD
    semantic index to distinguish extension receivers when the persisted
    property key is ambiguous. The internal search retains the member
    each reference names, including short Kotlin template entries, for
-   rename.
+   rename. Static and private members do not traverse the override
+   graph.
 4. **Visibility (`REQ-1335`)** combines the member's visibility with
-   every enclosing class before selecting candidate files.
+   every enclosing class before selecting candidate files. A body-local
+   or anonymous class and its members can only be named in their
+   declaring file. Named ancestors in an override family retain their
+   own visibility scopes.
 
-| Visibility                                      | Candidate files searched                                                               |
-| ----------------------------------------------- | -------------------------------------------------------------------------------------- |
-| `DefKind::Local` or `Visibility::Private`       | Declaring file only                                                                    |
-| `Visibility::PackagePrivate`                    | Workspace files with matching `file_package`                                           |
-| `Visibility::Protected` or `Visibility::Public` | All workspace files (JLS 6.6.2 allows subclasses in any package)                       |
-| Kotlin `Visibility::Internal`                   | Declaring module and unassigned files, or all files when the declaration is unassigned |
+| Visibility                                                                    | Candidate files searched                                                               |
+| ----------------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| `DefKind::Local`, body-local/anonymous class member, or `Visibility::Private` | Declaring file only                                                                    |
+| `Visibility::PackagePrivate`                                                  | Workspace files with matching `file_package`                                           |
+| `Visibility::Protected` or `Visibility::Public`                               | All workspace files (JLS 6.6.2 allows subclasses in any package)                       |
+| Kotlin `Visibility::Internal`                                                 | Declaring module and unassigned files, or all files when the declaration is unassigned |
 
 1. **Bloom word-filter pre-screening (`REQ-7431`)**: For each candidate
    file, `word_filter::may_spell` probes the archived Bloom bits in
@@ -168,7 +181,15 @@ flowchart TD
 - For types and members, `usages::for_key` scans the validated archive
   for the target `SymbolId::index_key` while the list's stamp holds
   (`SPC-0270`). It emits only matching ranges and reference kinds. A
-  stale or missing archive falls back to `file_usages`.
+  stale or missing archive falls back to the in-process confirmed keys
+  of the file. The key index is built from `file_references`, sorted by
+  stable usage key, and read by binary search. It contains only owned
+  keys, ranges, and reference kinds. The per-file Salsa slot depends on
+  the file's own text, language, path, target versions, and the
+  workspace declaration fingerprint. A comment or method-body edit in
+  another file leaves its slot valid. A declaration change invalidates
+  the slot conservatively, and persisted closure-stamped lists can still
+  answer without resolution.
 - For `DefKind::Local` (which has no `SymbolId`), it reads
   `file_references(db, source)` directly.
 
@@ -283,9 +304,10 @@ current archive or a fresh semantic query.
 - `usage_counts_for` leaves `ReferenceKind::Operator` out, because
   completion ranks the names a project writes.
 - `for_key` and `usage_counts_for` read current `FileUsages` directly
-  from the memory map. Callers that need an owned list use
+  from the memory map. Callers that need completion contexts use
   `file_usages`, which deserializes a matching archive without running
-  inference.
+  inference. On a missing or stale archive, reference searches read the
+  in-process confirmed keys, while usage collection reads `file_usages`.
 - When absent or stale, `file_usages` recomputes through
   `references::file_references_with_contexts`, which also gives each use
   a `UsageContext { receiver, expected }` for completion ranking. Only
@@ -299,7 +321,7 @@ current archive or a fresh semantic query.
   member, is stale after any declaration edit. `SPC-0270` defines the
   closure and the `Stamp`. Background aggregation omits invalid archives
   for unopened files; explicit reference searches resolve and confirm
-  those files on demand.
+  those files on demand through the context-free index.
 - The LSP collector (`REQ-3988`) runs after indexing, on document open
   and close, on save, and when edits pause. It writes missing content
   indexes for saved files and missing or stale usage lists for saved
@@ -408,18 +430,27 @@ document highlights, and rename agree (`REQ-1336`, `REQ-9905`,
 
 The nightly release benchmark checks the Java private-symbol target at
 p95 using the facts-derived positions and answer validation in SPC-0830.
+A separate exact-answer reference benchmark checks the package-private
+and common public symbol targets at p95 for repeated searches on
+generated Java, Kotlin, and mixed workspaces, checks the first complete
+common-public answer after indexing the fixed 2,000-source mixed
+workspace, and records the open, index, and edit latencies. Debug-level
+`vlie_service::references` logging reports candidate, archive,
+resolution and result-delivery times, and counts of candidate probes,
+archived, cached, and freshly resolved file searches.
 
-| Scope                          | Target                    |
-| ------------------------------ | ------------------------- |
-| Private symbol                 | Under 20 ms (`REQ-3900`)  |
-| Package-private symbol         | Under 50 ms (`REQ-1339`)  |
-| Public symbol with common name | Under 200 ms (`REQ-1340`) |
+| Scope                                                         | Target                       |
+| ------------------------------------------------------------- | ---------------------------- |
+| Private symbol                                                | Under 20 ms (`REQ-3900`)     |
+| Package-private symbol                                        | Under 50 ms (`REQ-1339`)     |
+| Public symbol with common name                                | Under 200 ms (`REQ-1340`)    |
+| First common public search after indexing the mixed benchmark | Under 5 seconds (`REQ-1338`) |
 
 ## Failure paths
 
-| Condition                                                          | Result                                                                                                                                                                                                          |
-| ------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Cursor on no symbol, or unnamed symbol (`Spellings::of` is `None`) | `null` (LSP) / `[]` (service)                                                                                                                                                                                   |
-| Single-file body edit                                              | Invalidates only the edited file's `file_word_filter` and `file_references`; other files reuse stored `FileUsages`, whose stamps a body edit leaves unchanged                                                   |
-| Declaration edit                                                   | Makes stale the `file_usages` of the files whose closure holds the declaration, and of the files stamped with `workspace_declaration_fingerprint`, which are recomputed on demand                               |
-| Salsa cancellation mid-request                                     | Unwinds `salsa::Cancelled`; `vlie_lsp::executor` reruns after document edits, including a write the snapshot mutation guard sheds snapshots for, and returns `ContentModified` on internal changes (`SPC-0260`) |
+| Condition                                                          | Result                                                                                                                                                                                                                       |
+| ------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Cursor on no symbol, or unnamed symbol (`Spellings::of` is `None`) | `null` (LSP) / `[]` (service)                                                                                                                                                                                                |
+| Single-file body edit                                              | The search rebuilds the edited file's word filter and confirmed keys as needed. Unchanged files use their valid stored lists or existing confirmed keys.                                                                     |
+| Declaration edit                                                   | Makes stale the `file_usages` of the files whose closure holds the declaration, and of the files stamped with `workspace_declaration_fingerprint`, and invalidates in-process confirmed keys, which are recomputed on demand |
+| Salsa cancellation mid-request                                     | Unwinds `salsa::Cancelled`; `vlie_lsp::executor` reruns after document edits and internal changes, including workspace reloads, on the new snapshot (`SPC-0260`)                                                             |

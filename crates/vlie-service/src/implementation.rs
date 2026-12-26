@@ -253,9 +253,10 @@ pub fn is_implemented<'db>(
     match symbol {
         DefKind::Type(tid) => !subtypes(db, *tid).is_empty(),
         DefKind::Function(member) | DefKind::Property(member) => {
-            for_each_subtype(db, member.owner, |sub| {
-                !related_members(db, view, sub, *symbol, Direction::Below).is_empty()
-            })
+            instance_member(db, view, *member)
+                && for_each_subtype(db, member.owner, |sub| {
+                    !related_members(db, view, sub, *symbol, Direction::Below).is_empty()
+                })
         }
         _ => false,
     }
@@ -290,6 +291,11 @@ pub fn overriders<'db>(
     let (DefKind::Function(member) | DefKind::Property(member)) = symbol else {
         return Vec::new();
     };
+    // JLS 8.4.8.1: static and private members cannot participate in an
+    // override relation. Avoid enumerating workspace subtypes for them.
+    if !instance_member(db, view, member) {
+        return Vec::new();
+    }
     all_subtypes(db, member.owner)
         .into_iter()
         .flat_map(|sub| related_members(db, view, sub, symbol, Direction::Below))
@@ -305,6 +311,11 @@ pub fn overridden<'db>(
     let (DefKind::Function(member) | DefKind::Property(member)) = symbol else {
         return Vec::new();
     };
+    // JLS 8.4.8.1: static and private members cannot participate in an
+    // override relation. Avoid enumerating workspace subtypes for them.
+    if !instance_member(db, view, member) {
+        return Vec::new();
+    }
     all_supertypes(db, view, member.owner)
         .into_iter()
         .flat_map(|sup| related_members(db, view, sup, symbol, Direction::Above))
@@ -721,6 +732,62 @@ mod tests {
         assert_eq!(targets.len(), 1);
         assert_eq!(targets[0].file, kt_id);
         assert_eq!(targets[0].focus_range.start(), at(kt, "name", 0));
+    }
+
+    #[test]
+    fn non_overridable_members_do_not_search_subtypes() {
+        use crate::references::{Reference, ReferenceKind, find_references};
+        use parking_lot::Mutex;
+        use rowan::TextRange;
+        use std::sync::Arc;
+
+        let at = |text: &str, name: &str, nth| {
+            TextSize::from(text.match_indices(name).nth(nth).unwrap().0 as u32)
+        };
+        for (text, kotlin, name) in [
+            (
+                "class A { private void secret() {} void use() { secret(); } }",
+                false,
+                "secret",
+            ),
+            (
+                "class A { static void secret() {} void use() { secret(); } }",
+                false,
+                "secret",
+            ),
+            (
+                "class A { private fun secret() {} fun use() { secret() } }",
+                true,
+                "secret",
+            ),
+        ] {
+            let logs = Arc::new(Mutex::new(None));
+            let mut db = TestDb::with_logs(logs.clone());
+            let (file, id) = if kotlin {
+                db.add_kotlin(text)
+            } else {
+                db.add_java(text)
+            };
+            db.add_java("class Other { void secret() {} }");
+            db.seal_workspace();
+            let symbol = symbol_at(db.db(), file, at(text, name, 0)).unwrap();
+            *logs.lock() = Some(Vec::new());
+            let found = find_references(db.db(), &symbol, false);
+            let ran = logs.lock().take().unwrap();
+            assert_eq!(
+                found,
+                [Reference {
+                    file: id,
+                    range: TextRange::at(at(text, name, 1), TextSize::of(name)),
+                    kind: ReferenceKind::Read
+                }]
+            );
+            assert!(
+                !ran.iter().any(|e| e.contains("workspace_spelled_subtypes")
+                    || e.contains("anonymous_subtypes")),
+                "{ran:?}"
+            );
+        }
     }
 
     #[test]

@@ -14,12 +14,12 @@ use async_lsp::{ErrorCode, ResponseError};
 use gen_lsp_types::{CodeLens, CodeLensRequest, CodeLensResolveRequest, Uri};
 use serde_json::{Value, json};
 use vlie_salsa::VlieDatabase;
-use vlie_service::lenses::{LensKind, code_lenses, lens_targets, library_code_lenses};
+use vlie_service::lenses::{LensKind, code_lenses, lens_targets_shared, library_code_lenses};
 use vlie_service::symbol::SymbolId;
 
 use crate::convert::Converter;
 use crate::document::Document;
-use crate::executor::{available, on_document};
+use crate::executor::{available, on_document_to_completion};
 use crate::resolve::{ResolveData, ResolveItem};
 use crate::router::Router;
 use crate::server::ServerState;
@@ -40,9 +40,9 @@ fn counted(
     // The count is the places the command opens; one the converter can't
     // name, such as a file gone since the usages were stored, is left out
     // of both and logged, so the lens never counts what it can't show.
-    let locations: Vec<Value> = lens_targets(db, symbol, kind)
-        .into_iter()
-        .filter_map(|(file, range)| match cx.range(file, range) {
+    let locations: Vec<Value> = lens_targets_shared(db, symbol, kind)
+        .iter()
+        .filter_map(|&(file, range)| match cx.range(file, range) {
             Ok(location) => serde_json::to_value(location).ok(),
             Err(e) => {
                 tracing::warn!("a lens left out a location it can't name: {e:?}");
@@ -88,12 +88,11 @@ pub fn register(router: &mut Router<ServerState>) {
     router.request::<CodeLensRequest, _>(|state, params| {
         let uri = params.text_document.uri.clone();
         let eager = !resolves_commands(state);
-        let uris = state.uri_mapper();
-        on_document::<CodeLensRequest, _, _>(
+        on_document_to_completion::<CodeLensRequest, _, _>(
             state,
             &params.text_document.uri,
             None,
-            move |db, document, text| {
+            move |db, document, text, uris| {
                 let (hash, lenses) = match document {
                     Document::Workspace(file) => (
                         vlie_common::ContentHash::of(file.content(db)),
@@ -104,7 +103,7 @@ pub fn register(router: &mut Router<ServerState>) {
                         library_code_lenses(db, library),
                     ),
                 };
-                let mut cx = Converter::new(db, &uris, text.encoding);
+                let mut cx = Converter::new(db, uris, text.encoding);
                 let lenses = lenses
                     .into_iter()
                     .filter_map(|lens| {
@@ -137,12 +136,11 @@ pub fn register(router: &mut Router<ServerState>) {
         let Some(data) = data.filter(|_| available::<CodeLensResolveRequest>(state)) else {
             return futures::future::Either::Left(async move { Ok(lens) });
         };
-        let uris = state.uri_mapper();
-        let answered = on_document::<CodeLensResolveRequest, _, _>(
+        let answered = on_document_to_completion::<CodeLensResolveRequest, _, _>(
             state,
             &data.document(),
             None,
-            move |db, document, text| {
+            move |db, document, text, uris| {
                 let ResolveItem::Lens {
                     symbol,
                     counts: kind,
@@ -166,7 +164,7 @@ pub fn register(router: &mut Router<ServerState>) {
                         return None;
                     }
                 }
-                let mut cx = Converter::new(db, &uris, text.encoding);
+                let mut cx = Converter::new(db, uris, text.encoding);
                 let uri = data.document();
                 Some(
                     serde_json::to_value(&lens)
