@@ -4852,6 +4852,7 @@ version = "0.0.3-pre-alpha"
 dependencies = [
  "parking_lot 0.13.0",
  "serde_json",
+ "thiserror",
  "vlie-common",
 ]
 

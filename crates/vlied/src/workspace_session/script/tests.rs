@@ -177,7 +177,7 @@ fn folder() -> (tempfile::TempDir, PathBuf, PathBuf) {
 }
 
 fn run(
-    endpoint: &SessionEndpoint,
+    endpoint: &Arc<SessionEndpoint>,
     root: &Path,
     source: TextSource,
     script: &str,
@@ -226,6 +226,56 @@ fn a_run_restarts_on_a_copy_that_no_later_edit_cancels() {
     .unwrap();
     assert_eq!(output.output.result.unwrap().text, r#"["Renamed"]"#);
     assert_eq!(output.unsaved, [file]);
+    assert_eq!(sources, [RunSource::Editor, RunSource::EditorCopy]);
+}
+
+/// REQ-0788: an editor edit that arrives while a script is inside an overlay
+/// check cancels the private check promptly and restarts the script on a copy
+/// of the new revision.
+#[test]
+fn an_overlay_call_restarts_when_an_editor_edit_arrives() {
+    let (_dir, root, file) = folder();
+    let mut editor = Editor::open(&[&root]);
+    editor.edit(&file, "class First {}");
+    editor.has_applied(&root, &file, "class First {}");
+    let endpoint = Arc::clone(&editor.endpoint);
+    let script = "\
+def run():
+    d = workspace.diagnostics(overlays = [{'path': 'A.java', 'text': 'class Proposed { boolean x = 1; }'}])
+    return ([x.code for x in d.items], [x.name for x in workspace.file('A.java').declarations()])
+run()";
+    let mut sources = Vec::new();
+    let output = run(
+        &endpoint,
+        &root,
+        TextSource::Overlay,
+        script,
+        &mut |source| {
+            sources.push(source);
+            if source == RunSource::Editor {
+                editor.edit(&file, "class Renamed {}");
+            }
+        },
+    )
+    .unwrap();
+    let value: serde_json::Value =
+        serde_json::from_str(&output.output.result.unwrap().text).unwrap();
+    assert!(
+        value[0]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|code| code == "J08001"),
+        "{value}"
+    );
+    assert!(
+        value[1]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|name| name == "Renamed"),
+        "{value}"
+    );
     assert_eq!(sources, [RunSource::Editor, RunSource::EditorCopy]);
 }
 

@@ -17,8 +17,8 @@ use vlie_common::{ContentHash, FileId};
 use vlie_project::config::MAX_SCRIPT_TICKS;
 use vlie_salsa::{Db as _, VlieDatabase};
 use vlie_script::{
-    Analysis, Arguments, Attached, Fixes, Invocation, Limits, PackagedScriptInfo, PackagedScripts,
-    RunOutput, Script, ScriptError, SemanticGate, Snapshot,
+    Analysis, Arguments, Attached, Fixes, Invocation, Limits, OverlayDiagnostics, OverlayError,
+    PackagedScriptInfo, PackagedScripts, RunOutput, Script, ScriptError, SemanticGate, Snapshot,
 };
 use vlie_vfs::{ChangeKind, FileDurability, FileLanguage, ValidatedChange, Vfs};
 use vlie_workspace::PackagedScript;
@@ -169,7 +169,11 @@ pub struct ScriptWorkspace {
 #[derive(Clone)]
 pub(crate) struct CheckSettings {
     pub(crate) project_root: PathBuf,
+    pub(crate) config_path: Option<PathBuf>,
     pub(crate) jobs: vlie_analysis::Jobs,
+    pub(crate) is_base: bool,
+    pub(crate) editor: Option<Arc<vlie_lsp::session::SessionEndpoint>>,
+    pub(crate) unsaved_paths: Arc<[PathBuf]>,
 }
 
 /// One call of a script over a workspace.
@@ -252,12 +256,17 @@ impl ScriptWorkspace {
             &loaded.source_roots,
             &mut on_warning,
         );
+        let unsaved_paths: Arc<[PathBuf]> = buffers.iter().map(|(path, _)| path.clone()).collect();
         Ok(ScriptWorkspace {
             live,
             limits,
             check: CheckSettings {
                 project_root: loaded.project_root,
+                config_path: config_path.map(Path::to_path_buf),
                 jobs: loaded.jobs,
+                is_base: false,
+                editor: None,
+                unsaved_paths,
             },
             layout: loaded.layout,
             _prefetch: loaded.prefetch,
@@ -294,7 +303,11 @@ impl ScriptWorkspace {
             limits,
             check: CheckSettings {
                 project_root: loaded.project_root,
+                config_path: config_path.map(Path::to_path_buf),
                 jobs: loaded.jobs,
+                is_base: true,
+                editor: None,
+                unsaved_paths: Arc::from([]),
             },
             layout: loaded.layout,
             _prefetch: loaded.prefetch,
@@ -477,7 +490,9 @@ impl Analysis for CheckAnalysis {
         files: &[FileId],
         fixes: Fixes,
     ) -> Option<Vec<serde_json::Value>> {
-        let CheckSettings { project_root, jobs } = &self.settings;
+        let CheckSettings {
+            project_root, jobs, ..
+        } = &self.settings;
         // A script names a file once, and each compilation that reads it has
         // a view of its own.
         let units: Vec<vlie_salsa::SourceFile> = files
@@ -518,5 +533,80 @@ impl Analysis for CheckAnalysis {
         let mut found = render_merged_files(db, &self.vfs, found);
         found.extend(compilation);
         Some(output::json_objects(&found))
+    }
+
+    fn overlay_diagnostics(
+        &self,
+        overlays: &[(PathBuf, Arc<str>)],
+        paths: Option<&dyn Fn(&str) -> bool>,
+        cancellation: Arc<vlie_salsa::CallCancellation>,
+    ) -> Result<OverlayDiagnostics, OverlayError> {
+        let CheckSettings {
+            project_root,
+            config_path,
+            jobs,
+            is_base,
+            editor,
+            unsaved_paths,
+        } = &self.settings;
+        if *is_base {
+            return Err(OverlayError::Invalid(
+                "overlays cannot be used with `base`".to_owned(),
+            ));
+        }
+        let _batch = Scheduler::current()
+            .filter(|(_, lane)| *lane == Lane::Interactive)
+            .map(|(scheduler, _)| scheduler.enter(Lane::Batch));
+        let mut session = crate::WorkspaceSession::default();
+        session.set_cancellation(Some(cancellation));
+        session.set_editor(editor.clone());
+        let request = crate::CheckRequest {
+            project_dir: project_root,
+            config_path: config_path.as_deref(),
+            jobs_flag: Some(jobs.threads()),
+            scope: crate::CheckScope::WorkingSet,
+            min_severity: None,
+            reporting: crate::CheckReporting {
+                measure: crate::Measure::default(),
+                format: vlie::cli::OutputFormat::Json,
+            },
+        };
+        let mut outcome = session
+            .check_overlays_with_filter(request, overlays, paths, |_| {})
+            .map_err(|error| match error {
+                CheckError::Overlay(err) => OverlayError::Invalid(err.to_string()),
+                CheckError::Analysis(vlie_analysis::DriverError::Cancelled) => {
+                    OverlayError::Cancelled
+                }
+                other => OverlayError::Failed(other.to_string()),
+            })?;
+        if !unsaved_paths.is_empty() {
+            let reported: rustc_hash::FxHashSet<PathBuf> = outcome
+                .text_sources
+                .iter()
+                .map(|(path, _)| path.clone())
+                .collect();
+            for path in unsaved_paths.iter() {
+                if path.starts_with(project_root) {
+                    let rel = crate::relativize(path, project_root);
+                    if !reported.contains(&rel) {
+                        outcome
+                            .text_sources
+                            .push((rel, vlie_lsp::session::TextSource::Disk));
+                    }
+                }
+            }
+        }
+        outcome.text_sources.sort_by(|a, b| a.0.cmp(&b.0));
+        outcome.text_sources.dedup();
+        let text_sources = outcome
+            .text_sources
+            .iter()
+            .map(|(path, source)| (output::path_to_json_string(path), source.name().to_owned()))
+            .collect();
+        Ok(OverlayDiagnostics {
+            diagnostics: output::json_objects(&outcome.diagnostics),
+            text_sources,
+        })
     }
 }

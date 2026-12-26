@@ -99,6 +99,9 @@ pub struct RunResult {
     /// With [`Attached::Diagnostics`], each diagnostic the value holds as
     /// `vlie check --format json` prints it, its fixes included.
     pub diagnostics: Vec<serde_json::Value>,
+    /// Text provenance `(relative_path, source_name)` recorded by overlay
+    /// diagnostic calls during this run (REQ-0767, SPC-0760).
+    pub overlay_text_sources: Vec<(String, String)>,
     /// A returned edit set, validated on the run's snapshot.
     pub transaction: Option<Box<RefactoringTransaction>>,
     /// Whether the transform requests another pass on its staged output.
@@ -334,6 +337,8 @@ fn attempt(
             run.stop(Stop::Cancelled);
         } else if started.elapsed() >= limits.deadline {
             run.stop_for_deadline();
+        } else if run.is_outdated() {
+            run.stop(Stop::Changed);
         }
     };
     let result = watched(look, || {
@@ -360,6 +365,7 @@ fn attempt(
             ticks: limits.ticks,
             call: Some(call.to_owned()),
         }),
+        Some(Stop::InvalidOverlay(message)) => Err(ScriptError::InvalidOverlay(message)),
     };
     Attempt::Done(RunOutput {
         log: log.text.into_inner(),
@@ -530,6 +536,7 @@ fn evaluate<'v>(
         Ok(RunResult {
             text: rendered.text,
             diagnostics,
+            overlay_text_sources: run.take_overlay_text_sources(),
             transaction,
             next_pass,
         })

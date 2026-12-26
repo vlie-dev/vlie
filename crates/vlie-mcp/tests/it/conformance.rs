@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use vlie_mcp::{
-    Code, EvalContext, EvalHost, EvalItem, EvalOptions, EvalOutcome, PackagedScript, Untrusted,
+    Code, EvalContext, EvalError, EvalHost, EvalItem, EvalOptions, EvalOutcome, PackagedScript,
     serve,
 };
 
@@ -38,11 +38,11 @@ impl EvalHost for Fixture {
         code: &Code,
         options: &EvalOptions,
         context: &EvalContext<'_>,
-    ) -> Result<EvalOutcome, Untrusted> {
+    ) -> Result<EvalOutcome, EvalError> {
         let script = match code {
             Code::Inline(script) => script.as_str(),
             Code::Packaged(name) if name == "untrusted" => {
-                return Err(Untrusted("run 'vlie sync --trust'".into()));
+                return Err(EvalError::Untrusted("run 'vlie sync --trust'".into()));
             }
             Code::Packaged(name) => {
                 return Ok(EvalOutcome::success(vec![EvalItem::Result(format!(
@@ -80,6 +80,12 @@ impl EvalHost for Fixture {
                 EvalOutcome::success(vec![EvalItem::Text("cancelled".into())])
             }
             "error" => EvalOutcome::error("invalid Starlark"),
+            "invalid-overlay" => {
+                return Err(EvalError::InvalidParams {
+                    message: "overlay path escapes workspace root".into(),
+                    log: "before invalid overlay\n".into(),
+                });
+            }
             "disk" => EvalOutcome::success(vec![EvalItem::Result(options.disk.to_string())]),
             "sources" => EvalOutcome::success(vec![
                 EvalItem::Result("1".into()),
@@ -806,4 +812,27 @@ fn the_disk_argument_defaults_to_false_and_is_a_boolean() {
     assert_eq!(text(2), "true");
     assert_eq!(reply(&output, 3)["result"]["isError"], true);
     assert_eq!(text(3), "disk must be a boolean");
+}
+
+/// REQ-0671, REQ-0790: invalid parameters reported by the evaluator (such as
+/// an invalid overlay) are answered as protocol-level JSON-RPC `-32602` errors
+/// rather than tool results, after delivering any log printed before failure.
+#[test]
+fn evaluator_invalid_params_becomes_json_rpc_error() {
+    let mut call_params = params(json!({"script":"invalid-overlay"}));
+    call_params["_meta"]["io.modelcontextprotocol/logLevel"] = json!("info");
+    let call = request(1, "tools/call", call_params, MODERN);
+    let output = exchange(&Fixture::default(), frames(&[call]), 2);
+    assert_eq!(output[0]["method"], "notifications/message", "{output:?}");
+    assert_eq!(
+        output[0]["params"]["data"], "before invalid overlay\n",
+        "{output:?}"
+    );
+    let response = reply(&output, 1);
+    assert!(response.get("result").is_none(), "{response}");
+    assert_eq!(response["error"]["code"], -32602, "{response}");
+    assert_eq!(
+        response["error"]["message"], "overlay path escapes workspace root",
+        "{response}"
+    );
 }

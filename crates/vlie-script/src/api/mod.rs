@@ -281,6 +281,7 @@ mod tests {
             let checked = match p.ty {
                 "any" | "Location | tuple" | "Diagnostic" => None,
                 "list[str]" => Some("list[str] | tuple[str, ...]"),
+                "list[dict]" => Some("list | tuple"),
                 "Declaration" => Some("declaration"),
                 other => Some(other),
             };

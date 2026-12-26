@@ -99,16 +99,22 @@ workspace.symbols("Shape")
 
 ### `workspace.diagnostics`
 
-`diagnostics(paths: list[str] = [], *, limit: int = 1000) -> Page[Diagnostic]`
+`diagnostics(paths: list[str] = [], *, overlays: list[dict] = [], limit: int = 1000) -> Page[Diagnostic]`
 (stable)
 
 The diagnostics of the files the globs match, as
 `vlie check --format json` prints them, without `fixes`.
 
-- `paths`: Globs of the files to check; none means every file.
+- `paths`: Globs of the files to check; none means every file, or with
+  `overlays` the proposed files and their dependents in the working set.
+- `overlays`: Proposed file texts, each a `{"path": str, "text": str}`
+  dict or struct, checked against saved files in a private snapshot
+  without writing to disk.
 - `limit`: The most items returned, at least 1; `total` still counts all
   of them.
 - Fails when a glob is malformed.
+- Fails when an overlay is malformed, outside the root, not
+  `.java`/`.kt`, over the size limit, or combined with `base`.
 - Fails when `limit` is below 1.
 
 Limits: At most `limit` items, with `total` and `truncated`; 100 ticks,

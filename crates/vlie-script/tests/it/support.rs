@@ -9,8 +9,8 @@ use std::sync::atomic::AtomicBool;
 use vlie_common::{FileId, Language};
 use vlie_salsa::{TestDb, VlieDatabase};
 use vlie_script::{
-    Analysis, Arguments, Attached, Fixes, Invocation, Limits, RunOutput, Script, ScriptError,
-    Snapshot,
+    Analysis, Arguments, Attached, Fixes, Invocation, Limits, OverlayDiagnostics, OverlayError,
+    RunOutput, Script, ScriptError, Snapshot,
 };
 
 /// The workspace root every test file is below.
@@ -42,6 +42,40 @@ impl Analysis for OnePerFile {
             }))
         };
         Some(files.iter().filter_map(record).collect())
+    }
+
+    fn overlay_diagnostics(
+        &self,
+        overlays: &[(std::path::PathBuf, Arc<str>)],
+        paths: Option<&dyn Fn(&str) -> bool>,
+        _: Arc<vlie_salsa::CallCancellation>,
+    ) -> Result<OverlayDiagnostics, OverlayError> {
+        let mut diagnostics = Vec::new();
+        let mut text_sources = Vec::new();
+        for (path, text) in overlays {
+            let path = path.to_string_lossy().into_owned();
+            if path.starts_with("..") {
+                return Err(OverlayError::Invalid(
+                    "overlay path escapes workspace root".to_owned(),
+                ));
+            }
+            text_sources.push((path.clone(), "overlay".to_owned()));
+            if paths.is_none_or(|matches| matches(&path)) {
+                diagnostics.push(serde_json::json!({
+                    "file": path,
+                    "severity": "error",
+                    "code": "J1",
+                    "message": if text.is_empty() { "wrong".to_owned() } else { format!("overlay: {text}") },
+                    "fixes": [{"id": "overlay-fix", "title": "Fix overlay", "edit": {}}],
+                    "range": {"start": {"line": 0, "character": 0},
+                              "end": {"line": 0, "character": 5}},
+                }));
+            }
+        }
+        Ok(OverlayDiagnostics {
+            diagnostics,
+            text_sources,
+        })
     }
 }
 

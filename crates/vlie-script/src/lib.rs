@@ -85,6 +85,7 @@ pub use script::{
     try_run,
 };
 pub use snapshot::{
-    Analysis, Fixes, PackagedScriptInfo, PackagedScripts, Snapshot, packaged_scripts,
+    Analysis, Fixes, OverlayDiagnostics, OverlayError, PackagedScriptInfo, PackagedScripts,
+    Snapshot, packaged_scripts,
 };
 pub use watch::cancellable;

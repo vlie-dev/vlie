@@ -66,6 +66,15 @@ impl RpcError {
         }
     }
 
+    /// The refusal of a call with invalid parameters (REQ-0671).
+    pub(crate) fn invalid_params(message: String) -> Self {
+        Self {
+            code: -32602,
+            message: Cow::Owned(message),
+            data: None,
+        }
+    }
+
     fn with_data(mut self, data: Value) -> Self {
         self.data = Some(data);
         self

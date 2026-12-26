@@ -5,6 +5,7 @@
 
 use crate::api::Me;
 use crate::api::{LIMIT, Method, PAGED, PLAIN, Param, Pass, Type, field, record};
+use std::path::PathBuf;
 use std::sync::Arc;
 use vlie_starlark::Stability;
 
@@ -14,8 +15,9 @@ use smol_str::SmolStr;
 use starlark::any::ProvidesStaticType;
 use starlark::environment::{GlobalsBuilder, Methods, MethodsBuilder, MethodsStatic};
 use starlark::eval::Evaluator;
+use starlark::values::dict::DictRef;
 use starlark::values::list_or_tuple::UnpackListOrTuple;
-use starlark::values::structs::AllocStruct;
+use starlark::values::structs::{AllocStruct, StructRef};
 use starlark::values::{Heap, NoSerialize, StarlarkValue, Value, starlark_value};
 use starlark::{starlark_module, starlark_simple_value};
 use vlie_ext_abi::FilePrecondition;
@@ -28,8 +30,8 @@ use crate::file::FileValue;
 use crate::key::{self, Key};
 use crate::paged::{Limit, Page, sorted_page};
 use crate::place::Place;
-use crate::run::{Run, refuse};
-use crate::snapshot::Fixes;
+use crate::run::{Run, Stop, refuse, stopped};
+use crate::snapshot::{Fixes, OverlayError};
 
 /// The workspace a run reads.
 #[derive(Debug, ProvidesStaticType, NoSerialize, Allocative)]
@@ -127,6 +129,74 @@ fn files(run: &Run, db: &VlieDatabase, globs: &GlobSet) -> Vec<SourceFile> {
         .collect();
     found.sort_by(|a, b| a.path(db).cmp(b.path(db)));
     found
+}
+
+/// Unpacks the proposed overlays passed to `workspace.diagnostics`. Each entry
+/// must be a dict or struct with string `path` and `text` fields and no others.
+fn unpack_overlays(items: &[Value<'_>]) -> Result<Vec<(PathBuf, Arc<str>)>, OverlayError> {
+    let mut overlays = Vec::with_capacity(items.len());
+    for item in items {
+        let mut path = None;
+        let mut text = None;
+        if let Some(dict) = DictRef::from_value(*item) {
+            for (key, value) in dict.iter() {
+                let Some(key) = key.unpack_str() else {
+                    return Err(OverlayError::Invalid(
+                        "each overlay must have string `path` and `text` fields".to_owned(),
+                    ));
+                };
+                let Some(value) = value.unpack_str() else {
+                    return Err(OverlayError::Invalid(format!(
+                        "overlay `{key}` must be a string"
+                    )));
+                };
+                match key {
+                    "path" => path = Some(value),
+                    "text" => text = Some(value),
+                    other => {
+                        return Err(OverlayError::Invalid(format!(
+                            "unknown overlay field `{other}`"
+                        )));
+                    }
+                }
+            }
+        } else if let Some(fields) = StructRef::from_value(*item) {
+            for (key, value) in fields.iter() {
+                let Some(value) = value.unpack_str() else {
+                    return Err(OverlayError::Invalid(format!(
+                        "overlay `{}` must be a string",
+                        key.as_str()
+                    )));
+                };
+                match key.as_str() {
+                    "path" => path = Some(value),
+                    "text" => text = Some(value),
+                    other => {
+                        return Err(OverlayError::Invalid(format!(
+                            "unknown overlay field `{other}`"
+                        )));
+                    }
+                }
+            }
+        } else {
+            return Err(OverlayError::Invalid(format!(
+                "each overlay must be a dict or struct with `path` and `text`, not `{}`",
+                item.get_type()
+            )));
+        }
+        let Some(path) = path else {
+            return Err(OverlayError::Invalid(
+                "overlay is missing `path`".to_owned(),
+            ));
+        };
+        let Some(text) = text else {
+            return Err(OverlayError::Invalid(
+                "overlay is missing `text`".to_owned(),
+            ));
+        };
+        overlays.push((PathBuf::from(path), Arc::from(text)));
+    }
+    Ok(overlays)
 }
 
 #[starlark_module]
@@ -230,21 +300,49 @@ pub(crate) fn workspace_methods(builder: &mut MethodsBuilder) {
         Ok(page.alloc(run, heap, |key| heap.alloc(DeclarationValue::new(run, key))))
     }
 
-    /// The diagnostics of the files some globs match.
+    /// The diagnostics of the files some globs match, optionally over proposed
+    /// source overlays checked in a private snapshot.
     fn diagnostics<'v>(
         this: Me<'v, WorkspaceValue>,
         #[starlark(default = UnpackListOrTuple::default())] paths: UnpackListOrTuple<&'v str>,
+        #[starlark(require = named, default = UnpackListOrTuple::default())]
+        overlays: UnpackListOrTuple<Value<'v>>,
         #[starlark(require = named, default = 1000)] limit: i32,
         eval: &mut Evaluator<'v, '_, '_>,
     ) -> starlark::Result<Value<'v>> {
         let limit = Limit::new(limit)?;
-        let globs = if paths.items.is_empty() {
-            globs(["**"])?
-        } else {
+        let has_paths = !paths.items.is_empty();
+        let globs = if has_paths {
             globs(paths.items.iter().copied())?
+        } else {
+            globs(["**"])?
         };
         let run = &this.run;
         run.enter("workspace.diagnostics", eval)?;
+        let overlays = match unpack_overlays(&overlays.items) {
+            Ok(overlays) => overlays,
+            Err(OverlayError::Invalid(message)) => {
+                run.stop(Stop::InvalidOverlay(message));
+                return Err(stopped());
+            }
+            Err(other) => return Err(refuse(other.to_string())),
+        };
+        if !overlays.is_empty() {
+            if run.selection.is_some() {
+                run.stop(Stop::InvalidOverlay(
+                    "overlays cannot be used in a packaged transform with applies_to preconditions"
+                        .to_owned(),
+                ));
+                return Err(stopped());
+            }
+            let matcher = |path: &str| globs.is_match(path);
+            let paths_filter: Option<&dyn Fn(&str) -> bool> = has_paths.then_some(&matcher);
+            let found = run.analyze_overlays(&overlays, paths_filter)?;
+            let total = found.len();
+            let heap = eval.heap();
+            let page = Page::new(found, total, limit);
+            return Ok(page.alloc(run, heap, |d| heap.alloc(DiagnosticValue::new_complete(d))));
+        }
         let ids: Vec<_> = run.read(|db| {
             let found = self::files(run, db, &globs);
             let ids = found.iter().map(|file| file.file_id(db)).collect();
@@ -412,13 +510,24 @@ pub(crate) const WORKSPACE: Type = Type {
                     ty: "list[str]",
                     default: Some("[]"),
                     passed: Pass::Either,
-                    doc: "Globs of the files to check; none means every file.",
+                    doc: "Globs of the files to check; none means every file, or with `overlays` the proposed files and their dependents in the working set.",
+                },
+                Param {
+                    name: "overlays",
+                    ty: "list[dict]",
+                    default: Some("[]"),
+                    passed: Pass::Named,
+                    doc: "Proposed file texts, each a `{\"path\": str, \"text\": str}` dict or struct, checked against saved files in a private snapshot without writing to disk.",
                 },
                 LIMIT,
             ],
             returns: "Page[Diagnostic]",
             doc: "The diagnostics of the files the globs match, as `vlie check --format json` prints them, without `fixes`.",
-            errors: &["a glob is malformed", "`limit` is below 1"],
+            errors: &[
+                "a glob is malformed",
+                "an overlay is malformed, outside the root, not `.java`/`.kt`, over the size limit, or combined with `base`",
+                "`limit` is below 1",
+            ],
             limits: PAGED,
             stability: Stability::Stable,
             example: "workspace.diagnostics([\"src/**\"])",

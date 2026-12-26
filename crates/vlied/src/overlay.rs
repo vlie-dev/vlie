@@ -110,6 +110,46 @@ fn validate(root: &Path, buffers: &[(PathBuf, Arc<str>)]) -> io::Result<Vec<(Pat
     Ok(validated)
 }
 
+fn load_for_overlay(
+    call: Option<&Arc<crate::CallCancellation>>,
+    request: CheckRequest<'_>,
+    on_warning: &mut dyn FnMut(&str),
+) -> Result<(crate::Loaded, crate::LoadTimings), CheckError> {
+    let Some(call) = call else {
+        return crate::load(
+            request.project_dir,
+            request.config_path,
+            request.jobs_flag,
+            request.min_severity,
+            on_warning,
+        )
+        .map_err(CheckError::from);
+    };
+    let loaded = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        call.scoped(|| {
+            vlie_common::cancellation::checkpoint();
+            crate::load(
+                request.project_dir,
+                request.config_path,
+                request.jobs_flag,
+                request.min_severity,
+                on_warning,
+            )
+        })
+    }));
+    let (loaded, timings) = match loaded {
+        Ok(loaded) => loaded?,
+        Err(payload) if call.is_cancelled() && crate::is_interruption(payload.as_ref()) => {
+            return Err(vlie_analysis::DriverError::Cancelled.into());
+        }
+        Err(payload) => std::panic::resume_unwind(payload),
+    };
+    if call.is_cancelled() {
+        return Err(vlie_analysis::DriverError::Cancelled.into());
+    }
+    Ok((loaded, timings))
+}
+
 impl WorkspaceSession {
     /// Check proposed source buffers in a private, disk-based workspace. The
     /// working-set scope selects changed files and their dependents.
@@ -120,6 +160,23 @@ impl WorkspaceSession {
         &self,
         request: CheckRequest<'_>,
         buffers: &[(PathBuf, Arc<str>)],
+        on_warning: impl FnMut(&str),
+    ) -> Result<CheckOutcome, CheckError> {
+        self.check_overlays_with_filter(request, buffers, None, on_warning)
+    }
+
+    /// Check proposed source buffers in a private, disk-based workspace,
+    /// optionally selecting files whose workspace-relative path satisfies
+    /// `paths_filter` instead of the default changed-files-and-dependents
+    /// scope.
+    ///
+    /// # Errors
+    /// Returns validation, configuration or analysis errors.
+    pub fn check_overlays_with_filter(
+        &self,
+        request: CheckRequest<'_>,
+        buffers: &[(PathBuf, Arc<str>)],
+        paths_filter: Option<&dyn Fn(&str) -> bool>,
         mut on_warning: impl FnMut(&str),
     ) -> Result<CheckOutcome, CheckError> {
         if buffers.is_empty() || matches!(request.scope, CheckScope::Text(_)) {
@@ -128,13 +185,8 @@ impl WorkspaceSession {
         let buffers = validate(request.project_dir, buffers)?;
         let work_before = vlie_analysis::counters::work_counts();
         let checks_before = crate::check_snapshot();
-        let (mut loaded, timings) = crate::load(
-            request.project_dir,
-            request.config_path,
-            request.jobs_flag,
-            request.min_severity,
-            &mut on_warning,
-        )?;
+        let (mut loaded, timings) =
+            load_for_overlay(self.cancellation.as_ref(), request, &mut on_warning)?;
         loaded.db.set_call(self.cancellation.clone());
         // Proposed texts must never update the checkout's persisted indexes.
         loaded.store = None;
@@ -182,7 +234,20 @@ impl WorkspaceSession {
             .workspace()
             .map(|workspace| workspace.files(&loaded.db).to_vec())
             .unwrap_or_default();
-        let selected = if matches!(request.scope, CheckScope::WorkingSet) {
+        let selected = if let Some(matches_path) = paths_filter {
+            Some(
+                loaded
+                    .files_indexed
+                    .iter()
+                    .copied()
+                    .filter(|id| {
+                        let rel =
+                            crate::relativize(loaded.vfs.file_path(*id), &loaded.project_root);
+                        matches_path(&crate::output::path_to_json_string(&rel))
+                    })
+                    .collect(),
+            )
+        } else if matches!(request.scope, CheckScope::WorkingSet) {
             let dependents = dependent_files(&loaded.db, &changes);
             let changed: FxHashSet<_> = buffers
                 .iter()
@@ -309,5 +374,35 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    #[test]
+    fn overlay_load_honors_cancellation() {
+        let root = tempfile::tempdir().unwrap();
+        std::fs::write(root.path().join("A.java"), "class A {}").unwrap();
+        let cancellation = Arc::new(crate::CallCancellation::default());
+        cancellation.cancel();
+        let mut session = WorkspaceSession::default();
+        session.set_cancellation(Some(cancellation));
+        let request = CheckRequest {
+            project_dir: root.path(),
+            config_path: None,
+            jobs_flag: Some(1),
+            scope: CheckScope::WorkingSet,
+            min_severity: None,
+            reporting: crate::CheckReporting {
+                measure: crate::Measure::default(),
+                format: vlie::cli::OutputFormat::Json,
+            },
+        };
+        let result = session.check_overlays(
+            request,
+            &[(PathBuf::from("A.java"), Arc::from("class A { int x = 1; }"))],
+            |_| {},
+        );
+        assert!(matches!(
+            result,
+            Err(CheckError::Analysis(vlie_analysis::DriverError::Cancelled))
+        ));
     }
 }
