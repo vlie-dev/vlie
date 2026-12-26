@@ -28,7 +28,7 @@ use crate::error::ScriptError;
 use crate::limits::{Limits, MAX_LOG_BYTES};
 use crate::render::render;
 use crate::run::{Host, Run, Stop};
-use crate::snapshot::{Analysis, Fixes, PackagedScripts, Snapshot};
+use crate::snapshot::{Analysis, Fixes, PackagedScripts, Snapshot, StagedTurns};
 use crate::top_level::{ARGS, MAIN, TopLevel};
 use crate::watch::watched;
 use crate::workspace::{self, WorkspaceValue};
@@ -252,8 +252,10 @@ pub fn try_run<E>(
     for _ in 0..2 {
         match attempt(invocation, cancelled, snapshots()?, false) {
             Attempt::Done(output) => return Ok(output),
-            // Only a run with no workspace ends for want of one.
-            Attempt::Changed
+            // A staging run conflicts with a change, but not with another
+            // call's write turn, which left every input as it was. Only a run
+            // with no workspace ends for want of one.
+            Attempt::Changed { by_turn: false }
                 if invocation
                     .script
                     .evaluation
@@ -264,7 +266,7 @@ pub fn try_run<E>(
                     result: Err(ScriptError::Conflict),
                 });
             }
-            Attempt::NeedsWorkspace | Attempt::Changed => {}
+            Attempt::NeedsWorkspace | Attempt::Changed { .. } => {}
         }
     }
     Ok(RunOutput {
@@ -357,7 +359,7 @@ pub fn run_without_workspace(
     };
     match attempt(invocation, cancelled, snapshot, true) {
         Attempt::Done(output) => Some(output),
-        Attempt::NeedsWorkspace | Attempt::Changed => None,
+        Attempt::NeedsWorkspace | Attempt::Changed { .. } => None,
     }
 }
 
@@ -377,7 +379,11 @@ impl Analysis for NoAnalysis {
 
 enum Attempt {
     Done(RunOutput),
-    Changed,
+    /// A write cancelled the run, one that was another call's turn and left
+    /// every input as it was when `by_turn`.
+    Changed {
+        by_turn: bool,
+    },
     NeedsWorkspace,
 }
 
@@ -432,10 +438,14 @@ fn attempt(
     })
     .and_then(|result| result);
     let stop = run.stop_reason();
+    let by_turn = run
+        .analysis()
+        .staged_turns()
+        .is_some_and(StagedTurns::cancelled_by_turn);
     drop(run);
     let result = match stop {
         None => result,
-        Some(Stop::Changed) => return Attempt::Changed,
+        Some(Stop::Changed) => return Attempt::Changed { by_turn },
         Some(Stop::NeedsWorkspace) => return Attempt::NeedsWorkspace,
         Some(Stop::Panicked) => {
             std::panic::resume_unwind(Box::new(salsa::Cancelled::PropagatedPanic))

@@ -28,7 +28,7 @@ use crate::bridge::Client;
 use crate::cancellation::revision_cancelled;
 use crate::guard::Claim;
 use crate::server::ServerState;
-use crate::session::GateMark;
+use crate::session::{GateMark, TurnCause};
 
 /// How a run's resuming work asks for newer snapshots: the loopback to the
 /// main loop, the run's rerun rules, and the revision of the last snapshot
@@ -77,9 +77,10 @@ impl Resume {
         self.latest.lock().version
     }
 
-    /// Whether a semantic gate cancelled the last snapshot the run took.
-    pub(super) fn is_gated(&self) -> bool {
-        self.latest.lock().gate.is_gated()
+    /// The script's write turn that cancelled the last snapshot the run
+    /// took, if one did.
+    pub(super) fn turn_cause(&self) -> Option<TurnCause> {
+        self.latest.lock().gate.cause()
     }
 
     /// The run starts on a snapshot of `state`'s revision.

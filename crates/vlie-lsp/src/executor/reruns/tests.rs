@@ -132,7 +132,7 @@ async fn only_a_run_a_gate_ended_names_the_gate() {
         wait_started.recv().unwrap();
         gate(&mut state);
         let ended = run.await;
-        assert_eq!(matches!(ended, Err(Run::Gated)), gated, "{reruns:?}");
+        assert_eq!(matches!(ended, Err(Run::Gated(_))), gated, "{reruns:?}");
         assert_eq!(matches!(ended, Err(Run::Cancelled)), !gated, "{reruns:?}");
     }
 }

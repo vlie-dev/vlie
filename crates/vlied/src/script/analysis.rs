@@ -11,7 +11,7 @@ use vlie_common::FileId;
 use vlie_common::scheduler::{Lane, Scheduler};
 use vlie_salsa::{Db as _, DiagnosticsConfig, VlieDatabase};
 use vlie_script::{
-    Analysis, Fixes, OverlayDiagnostics, OverlayError, StagedChange, StagedSnapshot,
+    Analysis, Fixes, OverlayDiagnostics, OverlayError, StagedChange, StagedSnapshot, StagedTurns,
     TransactionHostError,
 };
 use vlie_service::transaction::RefactoringTransaction;
@@ -34,9 +34,29 @@ pub(super) struct CheckAnalysis {
     pub(super) settings: CheckSettings,
     pub(super) formats: vlie_project::FormatConfigs,
     pub(super) prepared: Arc<Mutex<Option<transaction::Prepared>>>,
+    pub(super) turns: Option<Arc<dyn StagedTurns>>,
 }
 
 impl CheckAnalysis {
+    /// The analysis of a staged state, which reports on it and stages nothing
+    /// further.
+    pub(super) fn staged(
+        settings: CheckSettings,
+        vfs: Arc<Vfs>,
+        layout: Arc<SourceLayout>,
+        config: DiagnosticsConfig,
+    ) -> Self {
+        Self {
+            vfs,
+            layout,
+            config,
+            settings,
+            formats: vlie_project::FormatConfigs::default(),
+            prepared: Arc::new(Mutex::new(None)),
+            turns: None,
+        }
+    }
+
     fn reports(
         &self,
         db: &VlieDatabase,
@@ -281,6 +301,10 @@ impl Analysis for CheckAnalysis {
         .map_err(map_overlay_error)
     }
 
+    fn staged_turns(&self) -> Option<&dyn StagedTurns> {
+        self.turns.as_deref()
+    }
+
     fn staged_snapshot(
         &self,
         base: &VlieDatabase,
@@ -304,14 +328,12 @@ impl Analysis for CheckAnalysis {
             &cancellation,
         )
         .map_err(map_overlay_error)?;
-        let analysis = CheckAnalysis {
-            vfs: staged.vfs,
-            layout: Arc::clone(&self.layout),
-            config: staged.config,
-            settings: self.settings.clone(),
-            formats: vlie_project::FormatConfigs::default(),
-            prepared: Arc::new(Mutex::new(None)),
-        };
+        let analysis = CheckAnalysis::staged(
+            self.settings.clone(),
+            staged.vfs,
+            Arc::clone(&self.layout),
+            staged.config,
+        );
         Ok(StagedSnapshot {
             db: staged.db,
             analysis: Some(Arc::new(analysis)),
@@ -320,7 +342,7 @@ impl Analysis for CheckAnalysis {
     }
 }
 
-fn map_overlay_error(error: CheckError) -> OverlayError {
+pub(super) fn map_overlay_error(error: CheckError) -> OverlayError {
     match error {
         CheckError::Overlay(err) => OverlayError::Invalid(err.to_string()),
         CheckError::Analysis(vlie_analysis::DriverError::Cancelled) => OverlayError::Cancelled,

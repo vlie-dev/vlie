@@ -22,7 +22,7 @@ pub(crate) mod overlays;
 pub(crate) use actor::SessionRouter;
 pub use actor::WorkspaceActor;
 pub(crate) use gate::GateTurns;
-pub use gate::{GateMark, GateWorkspace};
+pub use gate::{GateMark, GateWorkspace, TurnCause};
 
 /// Lookup callback finding a warm sibling base snapshot in `partition` whose
 /// root differs from `target_root`.
@@ -167,6 +167,49 @@ impl SessionEndpoint {
         cancellation: &Arc<vlie_salsa::CallCancellation>,
         work: impl FnOnce(&mut ServerState) -> T + Send + 'static,
     ) -> Result<T, SessionError> {
+        self.submit(root, cancellation, work)?.wait(cancellation)
+    }
+
+    /// Submit a turn that lends this thread a value and lasts until
+    /// `borrow` has used it. The turn calls [`Lender::lend`] at most once,
+    /// and the workspace does nothing else until `borrow` returns or unwinds.
+    /// Returns what the turn gave, and what `borrow` gave if it ran.
+    ///
+    /// # Errors
+    /// As [`call`](Self::call).
+    pub fn lend<L: Send + 'static, T: Send + 'static, R>(
+        &self,
+        root: PathBuf,
+        cancellation: &Arc<vlie_salsa::CallCancellation>,
+        turn: impl FnOnce(&mut ServerState, Lender<L>) -> T + Send + 'static,
+        borrow: impl FnOnce(L) -> R,
+    ) -> Result<(T, Option<R>), SessionError> {
+        let (lent, loan) = mpsc::sync_channel(1);
+        let (returned, on_return) = mpsc::sync_channel::<()>(1);
+        let lender = Lender { lent, on_return };
+        let pending = self.submit(root, cancellation, move |state| turn(state, lender))?;
+        // The loan ends without a value when the turn does not lend one.
+        let borrowed = loop {
+            match loan.recv_timeout(Duration::from_millis(10)) {
+                Ok(value) => break Some(borrow(value)),
+                Err(mpsc::RecvTimeoutError::Disconnected) => break None,
+                Err(mpsc::RecvTimeoutError::Timeout) if pending.abandoned(cancellation) => {
+                    return Err(SessionError::Cancelled);
+                }
+                Err(mpsc::RecvTimeoutError::Timeout) => {}
+            }
+        };
+        // Ends the turn, which waits for this.
+        drop(returned);
+        Ok((pending.wait(cancellation)?, borrowed))
+    }
+
+    fn submit<T: Send + 'static>(
+        &self,
+        root: PathBuf,
+        cancellation: &Arc<vlie_salsa::CallCancellation>,
+        work: impl FnOnce(&mut ServerState) -> T + Send + 'static,
+    ) -> Result<Pending<T>, SessionError> {
         let client = self.client.lock().clone().ok_or(SessionError::Closed)?;
         let (sender, receiver) = mpsc::sync_channel(1);
         let cancelled = cancellation.clone();
@@ -209,18 +252,49 @@ impl SessionEndpoint {
             let _ = sender.send(answer);
         })
         .map_err(|_| SessionError::Closed)?;
+        Ok(Pending { receiver, admitted })
+    }
+}
+
+/// A turn that was submitted to the editor's workspace.
+struct Pending<T> {
+    receiver: mpsc::Receiver<Result<T, SessionError>>,
+    admitted: Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl<T> Pending<T> {
+    /// Whether the caller stops waiting for a turn that has not started.
+    fn abandoned(&self, cancellation: &vlie_salsa::CallCancellation) -> bool {
+        cancellation.is_cancelled() && !self.admitted.load(std::sync::atomic::Ordering::Acquire)
+    }
+
+    fn wait(self, cancellation: &vlie_salsa::CallCancellation) -> Result<T, SessionError> {
         loop {
-            match receiver.recv_timeout(Duration::from_millis(10)) {
+            match self.receiver.recv_timeout(Duration::from_millis(10)) {
                 Ok(answer) => return answer,
                 Err(mpsc::RecvTimeoutError::Disconnected) => return Err(SessionError::Closed),
-                Err(mpsc::RecvTimeoutError::Timeout)
-                    if cancellation.is_cancelled()
-                        && !admitted.load(std::sync::atomic::Ordering::Acquire) =>
-                {
+                Err(mpsc::RecvTimeoutError::Timeout) if self.abandoned(cancellation) => {
                     return Err(SessionError::Cancelled);
                 }
                 Err(mpsc::RecvTimeoutError::Timeout) => {}
             }
+        }
+    }
+}
+
+/// Lends a value from a workspace turn to the thread that submitted it
+/// ([`SessionEndpoint::lend`]).
+pub struct Lender<L> {
+    lent: mpsc::SyncSender<L>,
+    on_return: mpsc::Receiver<()>,
+}
+
+impl<L> Lender<L> {
+    /// Hands `value` over and waits until the borrower is done with it.
+    pub fn lend(self, value: L) {
+        if self.lent.send(value).is_ok() {
+            // An error says the borrower is gone, which ends the loan too.
+            let _ = self.on_return.recv();
         }
     }
 }
@@ -244,6 +318,10 @@ pub enum SessionError {
         "a script's semantic gate cancelled the command twice; run it again once the script ends"
     )]
     Gate,
+    #[error(
+        "a script's staged read cancelled the command twice; run it again once the script ends"
+    )]
+    StagedRead,
     #[error("the workspace writer is waiting for active snapshots")]
     Busy,
     #[error("the workspace index is being refreshed")]
@@ -271,8 +349,8 @@ impl SessionError {
     }
 
     /// Whether the command should retry admission on the current revision.
-    /// A gate isn't among them, because a command starts again after one
-    /// gate alone.
+    /// A gate or a staged read isn't among them, because a command starts
+    /// again after one of those alone.
     pub fn can_retry(&self) -> bool {
         matches!(self, Self::Refreshing | Self::RevisionChanged)
     }

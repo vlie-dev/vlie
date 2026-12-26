@@ -642,26 +642,31 @@ confinement apply to all staging modes.
 
 After any `tx` staging call in `dry_run` or `commit` mode, subsequent
 host reads (`workspace`/`ws`, `file`, `declaration`, `rename_preview`)
-and `tx.check(paths)` run on a per-call isolated overlay snapshot
-rebuilt from the run's captured snapshot revision via `rebuild_into`,
-reflecting the merged staged edits, creates, renames, and deletes
-without reloading from disk (`REQ-0665`, `REQ-0668`). Because the staged
-snapshot is rebuilt from the captured revision, unsaved editor buffers
-remain visible and base `FileId`s stay aligned. Declaration and location
-handles record the staging version from which they were read; reads
-through a handle captured before a later `tx` staging call fail with a
-stale-handle error rather than resolving shifted offsets. Transform
-`ctx.edits` staging stays bound to the base snapshot and refuses handles
-captured after `tx` staging. When `paths` is empty, `tx.check()` checks
-the staged files and their dependents in the working set; when `paths`
-is given, it checks staged workspace files matching those globs. The
-shared VFS never sees staged texts, and staged snapshots are dropped
-with the run rather than published or cached as workspace state. Staging
-primitives continue to compute coordinates against the original snapshot
-so multi-primitive merges preserve snapshot offsets. Each re-snapshot
-after further staging is charged 10,000 ticks against the run's tick
-budget (`REQ-0784`), so a script that stages and reads in a loop stops
-at its budget.
+and `tx.check(paths)` run on a per-call state reflecting the merged
+staged edits, creates, renames, and deletes without reloading from disk
+(`REQ-0665`, `REQ-0668`). In `vlied` and the language server, each such
+call takes the write turn of the workspace the script read (`SPC-0350`):
+the turn installs the staged texts as temporary overlays, the call
+analyzes them, and the turn removes them. A run on an independent copy
+of a workspace, and a run of an application that gives the host no write
+turn, rebuilds a private database from the captured revision with
+`rebuild_into` instead. Either way unsaved editor buffers remain
+visible, base `FileId`s stay aligned, and the answer is the same.
+Declaration and location handles record the staging version from which
+they were read; reads through a handle captured before a later `tx`
+staging call fail with a stale-handle error rather than resolving
+shifted offsets. Transform `ctx.edits` staging stays bound to the base
+snapshot and refuses handles captured after `tx` staging. When `paths`
+is empty, `tx.check()` checks the staged files and their dependents in
+the working set; when `paths` is given, it checks staged workspace files
+matching those globs. The shared VFS never sees staged texts, and staged
+snapshots are dropped with the run rather than published or cached as
+workspace state. Staging primitives continue to compute coordinates
+against the original snapshot so multi-primitive merges preserve
+snapshot offsets. Each such call is charged 1,000 ticks, and the first
+one after further staging another 10,000, against the run's tick budget
+(`REQ-0784`), so a script that stages and reads in a loop stops at its
+budget.
 
 The embedding host prepares an owned write batch and unified diff on
 that snapshot before releasing it. Only an explicit `commit` in a
@@ -866,14 +871,14 @@ is dropped, and nothing is added after that.
 
 One native call is one evaluator tick however much it does, so the host
 also charges 100 ticks for each call that reads the workspace, one for
-each item it returns, and 10,000 ticks each time a read or `tx.check`
-rebuilds the per-call staged overlay snapshot after staging. The budget
-bounds the sum of both counts. The host compares the sum at each host
-call, before rebuilding a staged snapshot, and once more when the script
-has ended and its result is rendered, so no run whose sum is over the
-budget succeeds. Between two host calls the evaluator compares its own
-count alone, which stops a loop that calls nothing at the budget. Both
-points are the same on every machine.
+each item it returns, 1,000 ticks for each read or `tx.check` of staged
+state, and another 10,000 ticks for the first such call after further
+staging. The budget bounds the sum of both counts. The host compares the
+sum at each host call, before reading staged state, and once more when
+the script has ended and its result is rendered, so no run whose sum is
+over the budget succeeds. Between two host calls the evaluator compares
+its own count alone, which stops a loop that calls nothing at the
+budget. Both points are the same on every machine.
 
 The deadline is a backstop for a native call that no tick count bounds.
 It covers one attempt of the run, from the reading of its declaration to
@@ -893,16 +898,15 @@ of this heap.
 
 One run reads one captured Salsa snapshot revision from start to end
 (`REQ-0665`), and after `tx` staging, host reads project the staged
-edits onto an isolated per-call overlay snapshot rebuilt from that
-captured revision rather than reloading from disk. Each run has its own
-evaluator, heap, budgets, and database handle (`REQ-0666`). A thread
-watches each run. To stop one it cancels a
-`vlie_salsa::CallCancellation`, to which the run's handle belongs and
-with it every handle cloned from that one, so the workers of a parallel
-analysis unwind too. It repeats the request every 10 ms until the run
-ends, because Salsa drops one that arrives between two queries. A run
-ends early in one of these ways, and each releases the snapshot
-(`REQ-0788`):
+edits onto that captured revision, in a write turn or a private copy,
+rather than reloading from disk. Each run has its own evaluator, heap,
+budgets, and database handle (`REQ-0666`). A thread watches each run. To
+stop one it cancels a `vlie_salsa::CallCancellation`, to which the run's
+handle belongs and with it every handle cloned from that one, so the
+workers of a parallel analysis unwind too. It repeats the request every
+10 ms until the run ends, because Salsa drops one that arrives between
+two queries. A run ends early in one of these ways, and each releases
+the snapshot (`REQ-0788`):
 
 - **The caller cancels it.** The host catches Salsa's unwind before it
   reaches an evaluator frame, and the run returns

@@ -405,11 +405,13 @@ pub(crate) fn edit_methods(builder: &mut MethodsBuilder) {
 /// Merge the returned set and validate it before exposing any of it.
 pub(crate) fn finish(run: &Run) -> starlark::Result<(RefactoringTransaction, bool)> {
     let (primitives, format, organize, next_pass) = {
-        let mut edits = run.edits.lock();
+        // The staged edits stay: rendering and completing the result still
+        // read the staged state.
+        let edits = run.edits.lock();
         (
-            std::mem::take(&mut edits.primitives),
-            std::mem::take(&mut edits.format),
-            std::mem::take(&mut edits.organize),
+            edits.primitives.clone(),
+            edits.format.clone(),
+            edits.organize.clone(),
             edits.next_pass,
         )
     };

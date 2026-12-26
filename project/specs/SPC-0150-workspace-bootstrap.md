@@ -129,9 +129,12 @@ proposed text, path, create, and delete changes. It places text overlays
 in a clone of the file table, installs those texts in every compilation
 view of each edited file and updates moved paths. It places created
 files through `apply_validated_changes`, adds them to workspace
-membership for the trial, and removes deleted members. The callback
-reads the trial database and receives the trial database, the temporary
-file table, and the IDs of created views.
+membership for the trial, and removes deleted members. A created file
+the layout does not admit takes the placement `add_text_file` would give
+it. A create can name the id an earlier revision gave its path, so a
+handle made on that revision resolves in this one. The callback reads
+the trial database and receives the trial database, the temporary file
+table, and the IDs of created views.
 
 The workspace bridge saves the original source inputs and placement
 records before mutation. On return or unwind it restores the original

@@ -12,21 +12,23 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
+use parking_lot::Mutex;
+
 use vlie_analysis::DriverError;
-use vlie_common::evaluation::EvalMode;
 use vlie_lsp::session::{CommandSnapshot, Isolation, SessionEndpoint, SessionError, TextSource};
 use vlie_salsa::{DiagnosticsConfig, VlieDatabase};
-use vlie_script::{DiagnosticsDelta, Limits, RunOutput, ScriptError};
-use vlie_service::transaction::RefactoringTransaction;
+use vlie_script::{RunOutput, ScriptError, StagedTurns};
 use vlie_vfs::Vfs;
 use vlie_workspace::SourceLayout;
 
 use super::WorkspaceSession;
 use super::editor::snapshot_result;
+use crate::overlay::CreatedFiles;
 use crate::script::live::Revision;
+use crate::script::staged_turns::{EditorTurns, SessionTurns};
 use crate::script::{
-    CheckSettings, Gated, OpenError, ScriptCall, apply_buffers, finish_staged, limits_of,
-    run_on_prepared, transaction_of,
+    CheckSettings, Gated, OpenError, ScriptCall, apply_buffers, finish_staged, is_staging,
+    limits_of, run_on, transaction_of,
 };
 use crate::{CheckError, Sources};
 
@@ -111,12 +113,22 @@ impl WorkspaceSession {
             editor: self.editor.clone(),
             unsaved_paths,
         };
-        let revision = Revision {
-            db: loaded.db.clone(),
-            vfs: Arc::new(loaded.vfs.clone()),
-            layout: Arc::new(loaded.layout.clone()),
-            config: loaded.config,
-        };
+        let vfs = Arc::new(loaded.vfs.clone());
+        let layout = Arc::new(loaded.layout.clone());
+        // A staging script reads its staged edits in this database, so the
+        // turns hold it for the run.
+        let turns = is_staging(call.script).then(|| {
+            // A turn's first write would cancel the store's writer.
+            loaded.pending_persist.join();
+            Arc::new(SessionTurns {
+                settings: settings.clone(),
+                db: Mutex::new(std::mem::replace(&mut loaded.db, VlieDatabase::new())),
+                vfs: Arc::clone(&vfs),
+                layout: Arc::clone(&layout),
+                config: loaded.config,
+                created: CreatedFiles::default(),
+            })
+        });
         let limits = limits_of(&loaded.starlark);
         on_start(if warm {
             RunSource::WarmSession
@@ -124,42 +136,34 @@ impl WorkspaceSession {
             RunSource::ColdSession
         });
         let mut started = Instant::now();
-        let Ok((mut output, prepared)) = run_on_prepared(&settings, limits, call, &mut || {
+        let Ok((mut output, prepared)) = run_on(&settings, limits, call, &mut || {
             started = Instant::now();
-            Ok::<_, Infallible>(revision.clone())
+            Ok::<_, Infallible>(Revision {
+                db: match &turns {
+                    Some(turns) => turns.db.lock().clone(),
+                    None => loaded.db.clone(),
+                },
+                vfs: Arc::clone(&vfs),
+                layout: Arc::clone(&layout),
+                config: loaded.config,
+                turns: turns.clone().map(|turns| turns as Arc<dyn StagedTurns>),
+            })
         });
-        drop(revision);
-        if call
-            .script
-            .evaluation()
-            .is_some_and(|(mode, _)| mode != EvalMode::ReadOnly)
-        {
+        if let Some(turns) = &turns {
+            loaded.db = std::mem::replace(&mut *turns.db.lock(), VlieDatabase::new());
+        }
+        let budget = (started, limits);
+        let cancelled = || call.cancelled.load(Ordering::Acquire);
+        // The gate's first write would cancel the store's writer, so each
+        // gate waits for it first.
+        if is_staging(call.script) {
             finish_staged(&settings, call.script, &mut output, prepared, |tx| {
-                // The gate's first write would cancel the store's writer.
                 loaded.pending_persist.join();
-                let workspace = Gated {
-                    db: &mut loaded.db,
-                    vfs: &loaded.vfs,
-                    layout: &loaded.layout,
-                    config: loaded.config,
-                };
-                settings.gate_delta(workspace, tx, (started, limits), || {
-                    call.cancelled.load(Ordering::Acquire)
-                })
+                settings.gate_delta(Gated::of(loaded), tx, budget, cancelled)
             });
         } else if let Some(tx) = transaction_of(&output, call.script) {
-            // The gate's first write would cancel the store's writer.
             loaded.pending_persist.join();
-            let workspace = Gated {
-                db: &mut loaded.db,
-                vfs: &loaded.vfs,
-                layout: &loaded.layout,
-                config: loaded.config,
-            };
-            let checked = settings.gate(workspace, tx, (started, limits), || {
-                call.cancelled.load(Ordering::Acquire)
-            });
-            if let Err(error) = checked {
+            if let Err(error) = settings.gate(Gated::of(loaded), tx, budget, cancelled) {
                 output.result = Err(error);
             }
         }
@@ -249,15 +253,11 @@ pub fn run_script_with_editor(
     };
     let limits = limits_of(&config.starlark);
     let config = Arc::new(config);
-    let staging = call
-        .script
-        .evaluation()
-        .is_some_and(|(mode, _)| mode != EvalMode::ReadOnly);
     let mut isolation = Isolation::Shared;
     let mut unsaved = Vec::new();
     loop {
         let mut read = None;
-        let (mut output, prepared) = run_on_prepared(&settings, limits, call, &mut || {
+        let (mut output, prepared) = run_on(&settings, limits, call, &mut || {
             let snapshot = editor_snapshot(
                 editor,
                 &settings.project_root,
@@ -283,6 +283,18 @@ pub fn run_script_with_editor(
             on_start(source);
             let vfs = Arc::new(snapshot.vfs);
             let layout = Arc::new(snapshot.layout);
+            // A shared snapshot is of the editor's own database, which only
+            // its writer can give the staged texts.
+            let turns = (is_staging(call.script) && snapshot.private.is_none()).then(|| {
+                Arc::new(EditorTurns {
+                    settings: settings.clone(),
+                    editor: Arc::clone(editor),
+                    layout: Arc::clone(&layout),
+                    revision: snapshot.revision,
+                    mark: Mutex::new(snapshot.gate.clone()),
+                    created: CreatedFiles::default(),
+                }) as Arc<dyn StagedTurns>
+            });
             read = Some(EditorRead {
                 started: Instant::now(),
                 state: match snapshot.private {
@@ -300,31 +312,45 @@ pub fn run_script_with_editor(
                 vfs,
                 layout,
                 config,
+                turns,
             })
         })?;
-        if staging {
-            finish_staged(&settings, call.script, &mut output, prepared, |tx| {
-                let Some(read) = read.take() else {
-                    return Err(ScriptError::Conflict);
-                };
-                match read.gate_delta(editor, &settings, tx, limits, call.cancelled) {
-                    Ok(answer) => answer,
-                    Err(SessionError::RevisionChanged) => Err(ScriptError::Conflict),
-                    Err(SessionError::Cancelled) => Err(ScriptError::Cancelled),
-                    Err(error) => Err(ScriptError::Raised(error.to_string())),
+        if let Some(read) = read {
+            let budget = (read.started, limits);
+            let (root, cancelled) = (&settings.project_root, call.cancelled);
+            if is_staging(call.script) {
+                let mut failed = None;
+                finish_staged(&settings, call.script, &mut output, prepared, |tx| {
+                    let (settings, tx) = (settings.clone(), tx.clone());
+                    read.gate(editor, root, cancelled, move |workspace, stopped| {
+                        settings.gate_delta(workspace, &tx, budget, stopped)
+                    })
+                    .unwrap_or_else(|error| {
+                        Err(match error {
+                            SessionError::RevisionChanged => ScriptError::Conflict,
+                            error => {
+                                let raised = ScriptError::Raised(error.to_string());
+                                failed = Some(error);
+                                raised
+                            }
+                        })
+                    })
+                });
+                if let Some(error) = failed {
+                    return Err(CheckError::Editor(error).into());
                 }
-            });
-            return Ok(EditorRun { output, unsaved });
-        }
-        if let Some(tx) = transaction_of(&output, call.script)
-            && let Some(read) = read
-        {
-            match read.gate(editor, &settings, tx, limits, call.cancelled) {
-                Ok(Ok(_)) => {}
-                Ok(Err(error)) => output.result = Err(error),
-                // The next attempt reads a copy, which nothing changes.
-                Err(SessionError::RevisionChanged) => continue,
-                Err(error) => return Err(CheckError::Editor(error).into()),
+            } else if let Some(tx) = transaction_of(&output, call.script) {
+                let (settings, tx) = (settings.clone(), tx.clone());
+                let checked = read.gate(editor, root, cancelled, move |workspace, stopped| {
+                    settings.gate(workspace, &tx, budget, stopped)
+                });
+                match checked {
+                    Ok(Ok(_)) => {}
+                    Ok(Err(error)) => output.result = Err(error),
+                    // The next attempt reads a copy, which nothing changes.
+                    Err(SessionError::RevisionChanged) => continue,
+                    Err(error) => return Err(CheckError::Editor(error).into()),
+                }
             }
         }
         return Ok(EditorRun { output, unsaved });
@@ -352,17 +378,18 @@ struct EditorCopy {
 }
 
 impl EditorRead {
-    /// Runs the semantic gate of `tx` on what the script read. The outer
-    /// error says why the editor's workspace gave no turn.
-    fn gate(
+    /// Runs the semantic gate `work` on what the script read: in a write turn
+    /// of the editor's workspace, or on the copy. The outer error says why
+    /// the editor's workspace gave no turn.
+    fn gate<T: Send + 'static>(
         self,
         editor: &SessionEndpoint,
-        settings: &CheckSettings,
-        tx: &RefactoringTransaction,
-        limits: Limits,
+        root: &Path,
         cancelled: &AtomicBool,
-    ) -> Result<Result<RefactoringTransaction, ScriptError>, SessionError> {
-        let budget = (self.started, limits);
+        work: impl FnOnce(Gated<'_>, &(dyn Fn() -> bool + Send + Sync)) -> Result<T, ScriptError>
+        + Send
+        + 'static,
+    ) -> Result<Result<T, ScriptError>, SessionError> {
         match self.state {
             EditorState::Copy(mut copy) => {
                 let workspace = Gated {
@@ -371,14 +398,14 @@ impl EditorRead {
                     layout: &copy.layout,
                     config: copy.config,
                 };
-                Ok(settings.gate(workspace, tx, budget, || cancelled.load(Ordering::Acquire)))
+                Ok(work(workspace, &|| cancelled.load(Ordering::Acquire)))
             }
             EditorState::Shared(revision) => {
                 let turn = vlie_script::cancellable(cancelled, |stop| {
                     // The turn runs on the editor's thread, so it owns its
                     // inputs, and it ends before this call does.
-                    let (settings, tx, stopped) = (settings.clone(), tx.clone(), Arc::clone(stop));
-                    editor.call(settings.project_root.clone(), stop, move |state| {
+                    let stopped = Arc::clone(stop);
+                    editor.call(root.to_path_buf(), stop, move |state| {
                         state.gate_turn(revision, |workspace| {
                             let workspace = Gated {
                                 db: workspace.db,
@@ -386,58 +413,7 @@ impl EditorRead {
                                 layout: workspace.layout,
                                 config: workspace.config,
                             };
-                            settings.gate(workspace, &tx, budget, || stopped.is_cancelled())
-                        })
-                    })
-                });
-                match turn {
-                    Ok(Ok(Err(SessionError::Cancelled)) | Err(SessionError::Cancelled)) => {
-                        Ok(Err(ScriptError::Cancelled))
-                    }
-                    Ok(answer) => answer?,
-                    Err(error) => Ok(Err(error)),
-                }
-            }
-        }
-    }
-
-    /// Runs the `no_new_errors` semantic gate of staged `tx` on what the
-    /// script read. The outer error says why the editor's workspace gave no
-    /// turn.
-    fn gate_delta(
-        self,
-        editor: &SessionEndpoint,
-        settings: &CheckSettings,
-        tx: &RefactoringTransaction,
-        limits: Limits,
-        cancelled: &AtomicBool,
-    ) -> Result<Result<DiagnosticsDelta, ScriptError>, SessionError> {
-        let budget = (self.started, limits);
-        match self.state {
-            EditorState::Copy(mut copy) => {
-                let workspace = Gated {
-                    db: &mut copy.db,
-                    vfs: &copy.vfs,
-                    layout: &copy.layout,
-                    config: copy.config,
-                };
-                Ok(
-                    settings
-                        .gate_delta(workspace, tx, budget, || cancelled.load(Ordering::Acquire)),
-                )
-            }
-            EditorState::Shared(revision) => {
-                let turn = vlie_script::cancellable(cancelled, |stop| {
-                    let (settings, tx, stopped) = (settings.clone(), tx.clone(), Arc::clone(stop));
-                    editor.call(settings.project_root.clone(), stop, move |state| {
-                        state.gate_turn(revision, |workspace| {
-                            let workspace = Gated {
-                                db: workspace.db,
-                                vfs: workspace.vfs,
-                                layout: workspace.layout,
-                                config: workspace.config,
-                            };
-                            settings.gate_delta(workspace, &tx, budget, || stopped.is_cancelled())
+                            work(workspace, &|| stopped.is_cancelled())
                         })
                     })
                 });

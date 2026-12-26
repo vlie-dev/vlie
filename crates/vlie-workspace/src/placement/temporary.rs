@@ -37,6 +37,9 @@ pub enum TemporarySource {
         path: SmolStr,
         /// The initial text.
         text: Arc<str>,
+        /// The id an earlier revision gave the path. A handle made on that
+        /// revision then resolves in this one. `None` allocates a new id.
+        file: Option<FileId>,
     },
 }
 
@@ -156,10 +159,10 @@ impl Trial<'_> {
                     .collect();
                 self.workspace.set_files(db).to(files);
             }
-            TemporarySource::Create { path, text } => {
+            TemporarySource::Create { path, text, file } => {
                 let path = Path::new(path.as_str());
                 let language = FileLanguage::from_path(path);
-                let file = self.vfs.intern_file(path, language);
+                let file = self.vfs.intern_file_with_id(path, language, *file);
                 if self
                     .vfs
                     .ids_of(file)
@@ -183,7 +186,12 @@ impl Trial<'_> {
                 let summary = apply_validated_changes(db, &mut self.vfs, layout, vec![change]);
                 if summary.added.is_empty() {
                     // A proposed source outside the scanned roots must still
-                    // be checked. Include it for this revision alone.
+                    // be checked. Include it for this revision alone, placed
+                    // as `add_text_file` places it.
+                    let mut placed = Inputs::read(db);
+                    let members = self.workspace.files(db).clone();
+                    placed.place_beside_neighbor(&self.vfs, &members, file, language);
+                    write_existing(db, placed);
                     let mut files = self.workspace.files(db).to_vec();
                     files.extend(self.vfs.ids_of(file));
                     self.workspace.set_files(db).to(files.into());
@@ -208,14 +216,14 @@ impl Drop for Trial<'_> {
             self.workspace.set_files(self.db).to(self.members.clone());
         }
         if let Some(inputs) = self.inputs.take() {
-            restore_placement(self.db, inputs);
+            write_existing(self.db, inputs);
         }
     }
 }
 
 // SourceLayout only updates placement inputs that already exist. Restore
 // those same inputs without installing any singleton the snapshot lacked.
-fn restore_placement(db: &mut VlieDatabase, inputs: Inputs) {
+fn write_existing(db: &mut VlieDatabase, inputs: Inputs) {
     if let Some(input) = db.language_versions()
         && input.overrides(db) != &inputs.overrides
     {

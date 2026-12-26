@@ -148,20 +148,36 @@ turn of the workspace:
   revision. Otherwise a returned transform starts again on an
   independent copy, and a staging evaluation ends with `conflict`.
 - **An independent copy of the editor's workspace**, which a run reads
-  after an edit restarted it and for the text on disk. The gate writes
-  to that copy, and no other call reads it.
+  after its first snapshot was cancelled and for the text on disk. The
+  gate writes to that copy, and no other call reads it.
 
 Turns on one workspace are serialized. During a turn, the writer handles
 no watcher event, request or call, and hands out no snapshot, so nothing
 computed on the proposed texts is published, sent to a client or stored
-as the workspace's state. The gate's first write cancels the snapshots
-other calls read. A gate leaves every input as it was, so it isn't a new
+as the workspace's state. The turn's first write cancels the snapshots
+other calls read. A turn leaves every input as it was, so it isn't a new
 revision of the workspace: a second script's gate and the next wave of a
 check go ahead on the revision they started from. SPC-0260 and SPC-0755
 define how the cancelled work goes on.
 
 A gate analyzes on its own thread and on the batch workers that are free
 (SPC-0755).
+
+A read or `tx.check` after `tx` staging (SPC-0330) takes the same turn,
+for one call at a time: the turn installs the staged texts, the call
+reads them, and the turn removes them before the writer applies queued
+watcher events or answers other calls (`REQ-0668`, `REQ-6221`).
+`ServerState::staged_read_turn` is that turn on an attached editor's
+workspace. A staging evaluation whose revision moved before a turn ends
+with `conflict`. One whose snapshot another call's turn cancelled starts
+again, because a turn changes no input.
+
+A host call that reads staged state takes one turn, and so do completing
+the diagnostics of a result and showing each returned declaration
+(SPC-0330). The staged edits stay until the result is rendered and
+completed. The file table gives an id out once, so each turn of a run
+gives a created or renamed file the id its first turn gave it, and the
+run's handles on that file resolve in later turns.
 
 Staging evaluations use the selected `verify` option described in
 SPC-0330; under `verify = "no_new_errors"`, `SemanticGate::check_delta`
@@ -184,12 +200,13 @@ The gate analyzes that set before and after installing the proposed
 texts as temporary VFS overlays in the same database via
 `with_temporary_sources`. Created files join the workspace with the
 source-root placement and compilation views of their paths; a proposed
-file outside the scanned roots is included in the trial as well. The
-gate analyzes every created file, and excludes deleted files from the
-second analysis. The workspace bridge restores all changed source
-inputs, placement and membership and drops the trial file table on
-return or unwind (SPC-0150). The on-disk files and any original overlays
-retain their text.
+file outside the scanned roots is included in the trial as well, placed
+beside the nearest built source (SPC-0150). The gate analyzes every
+created file, and excludes deleted files from the second analysis. The
+workspace bridge restores all changed source inputs, placement and
+membership and drops the trial file table on return or unwind
+(SPC-0150). The on-disk files and any original overlays retain their
+text.
 
 Both analyses use the configured diagnostic levels and the normal source
 diagnostic pipeline. A partial or capped analysis refuses the

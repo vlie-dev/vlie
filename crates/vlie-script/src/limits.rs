@@ -25,6 +25,11 @@ pub(crate) const CALL_TICKS: u64 = 100;
 /// multi-step scripts.
 pub(crate) const RESNAPSHOT_TICKS: u64 = 10_000;
 
+/// What one read of staged state costs on top of its host call. In a daemon
+/// or a language server it takes a write turn of the workspace. Every host
+/// charges it, so a script costs the same with and without a daemon.
+pub(crate) const STAGED_READ_TICKS: u64 = 1_000;
+
 /// The bounds of one run.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 pub struct Limits {
