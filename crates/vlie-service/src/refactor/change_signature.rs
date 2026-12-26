@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Rewrites of a function's parameter list and of every call: remove a
-//! parameter the body never reads, and swap two neighbors.
+//! parameter the body never reads, swap two neighbors, or insert a Kotlin
+//! defaulted parameter.
 //!
 //! An offer reads the declaration only. The calls are searched for when the
 //! editor applies the action, so one that can't be rewritten refuses there,
@@ -11,6 +12,7 @@
 mod call;
 mod conflicts;
 mod declaration;
+mod defaults;
 mod doc;
 mod edits;
 mod effects;
@@ -58,9 +60,21 @@ pub enum Refusal {
     /// The function has a context parameter.
     #[error("the function has a context parameter")]
     ContextParameter,
-    /// A call can leave an argument out.
-    #[error("the function has a default parameter value or `@JvmOverloads`")]
+    /// The inserted parameter would duplicate an existing parameter name.
+    #[error("the function already has a parameter with that name")]
+    DuplicateParameter,
+    /// The inserted parameter gives no default expression.
+    #[error("the added parameter needs a default value")]
+    MissingDefault,
+    /// An omitted default cannot be expressed as a Java constant.
+    #[error("a Java call needs a default value that cannot be written as a constant")]
     DefaultValue,
+    /// Reordering would put a parameter after a default that reads it.
+    #[error("a default value depends on a parameter that would move after it")]
+    DefaultDependency,
+    /// Removing an omitted argument would skip evaluation of its default.
+    #[error("removing the parameter would skip a default value's effects")]
+    DefaultEffect,
     /// The function overrides or implements another, or the other way round.
     #[error("the function overrides or implements another one, or is overridden")]
     Overrides,
@@ -106,6 +120,9 @@ pub enum Refusal {
     /// A name can't be given to an argument of a call.
     #[error("the arguments of a call can't be named")]
     Unnameable,
+    /// The inserted parameter would capture a name in the declaration.
+    #[error("the added parameter would shadow an existing name")]
+    Shadowing,
     /// Another declaration has the new signature.
     #[error("another declaration has the new parameters")]
     SignatureTaken,
@@ -129,11 +146,39 @@ pub enum MoveDirection {
 
 /// A change of a parameter list.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
-enum Change {
+enum Change<'a> {
     /// The parameter at the index goes.
     Remove(usize),
     /// The parameters at the index and after it trade places.
     Swap(usize),
+    Add(&'a defaults::AddedParameter),
+}
+
+/// Insert a defaulted value parameter at `index` in a Kotlin function and
+/// update its Java callers. `parameter` is a complete Kotlin parameter declaration
+/// including its type and default expression.
+///
+/// # Errors
+///
+/// The symbol is stale, the parameter is invalid, or the change cannot
+/// preserve the existing calls.
+pub fn add_default_parameter(
+    db: &dyn Db,
+    file: SourceFile,
+    function: &SymbolId,
+    index: usize,
+    parameter: &str,
+) -> Result<RefactoringTransaction, TransactionError> {
+    let declaration = Declaration::named(db, file, function)
+        .ok_or_else(|| TransactionError::StaleContent(file.file_id(db)))?;
+    declaration.is_free()?;
+    let added = defaults::AddedParameter::parse(&declaration, index, parameter)?;
+    rewrite::rewrite(
+        &declaration,
+        Change::Add(&added),
+        "Add defaulted parameter".to_owned(),
+    )?
+    .validate(db)
 }
 
 /// Removes a parameter its function never uses.
@@ -337,7 +382,7 @@ fn swap(
     declaration: &Declaration<'_>,
     index: usize,
     direction: MoveDirection,
-) -> Result<Change, Refusal> {
+) -> Result<Change<'static>, Refusal> {
     let left = match direction {
         MoveDirection::Left => index.checked_sub(1),
         MoveDirection::Right => (index + 1 < declaration.parameters.len()).then_some(index),
@@ -346,6 +391,7 @@ fn swap(
     if declaration.is_vararg(left) || declaration.is_vararg(left + 1) {
         return Err(Refusal::Vararg);
     }
+    declaration.check_default_order(left)?;
     Ok(Change::Swap(left))
 }
 

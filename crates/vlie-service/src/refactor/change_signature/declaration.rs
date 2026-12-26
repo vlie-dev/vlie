@@ -122,6 +122,121 @@ impl<'db> Declaration<'db> {
             .contains(Modifiers::VARARG)
     }
 
+    pub(super) fn has_default(&self, index: usize) -> bool {
+        self.item.params[index].has_default()
+    }
+
+    pub(super) fn jvm_overloads(&self) -> bool {
+        self.is_kotlin() && self.annotated("JvmOverloads")
+    }
+
+    /// The Java value parameter indices after omitting the rightmost defaults.
+    pub(super) fn java_parameters(&self, count: usize) -> Option<Vec<usize>> {
+        let mut kept: Vec<_> = (0..self.parameters.len()).collect();
+        if count < kept.len() && !self.jvm_overloads() {
+            return None;
+        }
+        while count < kept.len() {
+            let position = kept.iter().rposition(|&index| self.has_default(index))?;
+            kept.remove(position);
+        }
+        Some(kept)
+    }
+
+    /// A default can only read a parameter that precedes it.
+    pub(super) fn check_default_order(&self, left: usize) -> Result<(), Refusal> {
+        let (Some(value), Some(name)) = (self.default_value(left + 1), self.name(left)) else {
+            return Ok(());
+        };
+        let parameter = symbol_at(self.db, self.file, name.text_range().start());
+        let spelled = vlie_parser::identifier_name(name.text());
+        let depends = value
+            .descendants_with_tokens()
+            .filter_map(rowan::NodeOrToken::into_token)
+            .filter(|token| match token.kind() {
+                SyntaxKind::STRING_REF => {
+                    vlie_parser::kotlin_string_ref_name(token.text()) == spelled
+                }
+                SyntaxKind::IDENT => names(token, spelled) && !is_argument_label(token),
+                _ => false,
+            })
+            .any(|token| {
+                symbol_at(self.db, self.file, token.text_range().start())
+                    .is_none_or(|symbol| Some(symbol) == parameter)
+            });
+        if depends {
+            return Err(Refusal::DefaultDependency);
+        }
+        Ok(())
+    }
+
+    pub(super) fn default_value(&self, index: usize) -> Option<SyntaxNode> {
+        vlie_def::decl_syntax::default_value_node(
+            &self.parameters[index],
+            self.file.language(self.db),
+        )
+    }
+
+    pub(super) fn default_effects(&self, index: usize) -> super::effects::Effects {
+        let Some(value) = self.default_value(index) else {
+            return super::effects::Effects::NONE;
+        };
+        let Some(root) = self.node.ancestors().last() else {
+            return super::effects::Effects::RUN;
+        };
+        super::effects::Evaluation {
+            db: self.db,
+            file: self.file,
+            root: &root,
+        }
+        .of(&value)
+    }
+
+    /// Whether a new parameter name can capture a reference in the body
+    /// or in a default of a parameter following the insertion point.
+    pub(super) fn may_shadow(&self, index: usize, name: &str) -> bool {
+        let start = self
+            .parameters
+            .get(index)
+            .map_or(self.list.text_range().end(), |parameter| {
+                parameter.text_range().start()
+            });
+        self.node
+            .descendants_with_tokens()
+            .filter_map(rowan::NodeOrToken::into_token)
+            .filter(|token| token.text_range().start() >= start)
+            .any(|token| {
+                if token.kind() == SyntaxKind::STRING_REF {
+                    return vlie_parser::kotlin_string_ref_name(token.text()) == name;
+                }
+                if token.kind() != SyntaxKind::IDENT
+                    || !names(&token, name)
+                    || is_argument_label(&token)
+                {
+                    return false;
+                }
+                let Some(reference) = token.parent().filter(|node| {
+                    matches!(
+                        node.kind(),
+                        SyntaxKind::KT_NAME_REF | SyntaxKind::KT_NAME_EXPR
+                    )
+                }) else {
+                    return false;
+                };
+                let expression = reference
+                    .parent()
+                    .filter(|node| node.kind() == SyntaxKind::KT_NAME_EXPR)
+                    .unwrap_or(reference);
+                // A qualified selector still names the member of its receiver.
+                !expression.parent().is_some_and(|parent| {
+                    matches!(
+                        parent.kind(),
+                        SyntaxKind::KT_DOT_EXPR | SyntaxKind::KT_SAFE_ACCESS_EXPR
+                    ) && parent.last_child().as_ref() == Some(&expression)
+                })
+            })
+    }
+
     /// Whether passing null to the parameter at `index` throws at the call, as
     /// for a Java primitive.
     pub(super) fn takes_primitive(&self, index: usize) -> bool {
@@ -179,9 +294,6 @@ impl<'db> Declaration<'db> {
         }
         if !self.item.context_params.is_empty() {
             return Err(Refusal::ContextParameter);
-        }
-        if self.item.params.iter().any(|p| p.has_default()) || self.annotated("JvmOverloads") {
-            return Err(Refusal::DefaultValue);
         }
         self.overrides_nothing()
     }

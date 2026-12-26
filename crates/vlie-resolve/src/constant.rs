@@ -137,6 +137,17 @@ pub fn kotlin_constant_value<'db>(
     kotlin::value(db, func, expr)
 }
 
+/// Evaluate the root of a detached Kotlin default lowered in `func`'s
+/// declaration scope, using its parameter's expected type.
+pub fn kotlin_default_value<'db>(
+    db: &'db dyn Db,
+    func: FunctionLoc<'db>,
+    body: &BodyWithSourceMap<'db>,
+    expected: &vlie_def::TypeRef,
+) -> Option<Constant> {
+    kotlin::default_value(db, func, body, expected)
+}
+
 /// Whether a switch case's guard restricts the case: a case with a guard
 /// that is not the constant expression `true` (JLS 14.11.1). A guard that is
 /// a compile-time `true` leaves the case unguarded for coverage and

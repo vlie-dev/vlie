@@ -229,6 +229,21 @@ impl List {
         swaps
     }
 
+    /// Insert one item before the given index, or append at the end.
+    pub(super) fn insert_at(&self, edits: &mut super::edits::Edits, index: usize, text: &str) {
+        if index < self.len() {
+            edits.insert(self.item(index).start(), &format!("{text}, "));
+        } else {
+            self.append(edits, text);
+        }
+    }
+
+    /// Append one item, keeping an existing trailing comma.
+    pub(super) fn append(&self, edits: &mut super::edits::Edits, text: &str) {
+        let prefix = if self.items.is_empty() { "" } else { ", " };
+        edits.insert(self.end(), &format!("{prefix}{text}"));
+    }
+
     /// The offset past the last item, for one written after it, or past the
     /// opening parenthesis of an empty list.
     pub(super) fn end(&self) -> TextSize {

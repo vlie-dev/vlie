@@ -48,7 +48,7 @@ pub use lower::{
     FieldInit, FieldInitBody, JavaFieldInitLowering, anonymous_method_item, declaring_function,
     function_declaration_node, inner_field_item, inner_member_item, inner_method_info,
     inner_property_item, is_default_constructor, is_enum_constant, is_initializer,
-    is_static_inner_member,
+    is_static_inner_member, lower_kotlin_default,
 };
 mod pat;
 mod scope_index;

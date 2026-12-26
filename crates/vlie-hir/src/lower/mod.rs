@@ -36,3 +36,23 @@ pub(crate) use util::{
     node_ident_text, parse_java_int_literal, parse_kotlin_int_literal,
     parse_kotlin_unsigned_literal, ptr_of,
 };
+
+/// Lower a detached Kotlin parameter list in the scope of `func`, with the
+/// last parameter's default expression as the body's root. The caller owns
+/// the syntax nodes and this operation does not enter a tracked query.
+pub fn lower_kotlin_default<'db>(
+    db: &'db dyn vlie_salsa::Db,
+    func: crate::FunctionLoc<'db>,
+    parameters: impl IntoIterator<Item = vlie_parser::SyntaxNode>,
+) -> Option<crate::BodyWithSourceMap<'db>> {
+    let mut ctx = LoweringCtx::new(db, func);
+    let params: Box<[_]> = parameters
+        .into_iter()
+        .map(|parameter| lower_kotlin::lower_param(&mut ctx, &parameter))
+        .collect();
+    let &(parameter, default) = ctx.param_defaults.last()?;
+    if params.last() != Some(&parameter) {
+        return None;
+    }
+    Some(ctx.finish(params, Some(default)))
+}

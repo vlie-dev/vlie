@@ -211,7 +211,7 @@ flowchart LR
 - Every method in the override family checks its declaring type in that
   file's compilation for a method with its new declared spelling and the
   same erased parameter signature (JLS 8.4.2). The comparison uses
-  `crate::moniker::param_erasures` with type-variable erasure and
+  `crate::moniker::erased_parameters` with type-variable erasure and
   written-type fallback.
 
 1. **Collect affected ranges** (`REQ-1455`, `REQ-8754`):
