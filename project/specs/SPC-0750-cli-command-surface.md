@@ -681,8 +681,11 @@ global `--format` doesn't change the result.
   formatted in place. `--check` exits `1` when a file would change,
   `--diff` prints unified diffs, `--no-cache` changes nothing because
   `vlie fmt` keeps no cache, and `--changed-since <REF>` keeps the files
-  changed since `git merge-base HEAD <REF>` (`REQ-3203`, `REQ-8202`,
-  `REQ-8216`, `REQ-8854`).
+  changed between `git merge-base HEAD <REF>` and HEAD using the trusted
+  workspace Git scope (`SPC-0150`). Uncommitted build or project
+  configuration changes do not affect this selection. A Git scope
+  failure exits with status `2` (`REQ-3203`, `REQ-8202`, `REQ-8216`,
+  `REQ-8854`).
 - **`--organize-imports`**: Runs the `OrganizeImports` edit (`SPC-0370`)
   on every selected Java and Kotlin file, with the file's resolved
   import layout, and formats the organized text, so `--check` and

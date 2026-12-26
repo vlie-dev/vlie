@@ -440,6 +440,10 @@ Output is plain when piped. Pass `--color always|never|auto` to
 override, or set `NO_COLOR` to turn `auto` off; no command prompts when
 it has no terminal.
 
+`vlie fmt --changed-since <REF>` formats existing source files changed
+between the merge base of the ref and HEAD. It requires a trusted Git
+workspace.
+
 `vlie fmt` and the editor format each file with the same settings. Set
 them in the `[format]` table of `.vlie.toml`, with `[format.java]` and
 `[format.kotlin]` for one language (`.kts` scripts follow Kotlin), or in

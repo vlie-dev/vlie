@@ -14,7 +14,6 @@ mod organize;
 
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 pub(crate) use options::{options_for, options_or_default};
 use rustc_hash::FxHashSet;
@@ -144,7 +143,20 @@ fn run_fmt_with<R: std::io::Read>(
 
     if let Some(git_ref) = &options.changed_since {
         let base_dir = first_directory(&raw_paths);
-        let changed = git_changed_files(&base_dir, git_ref)?;
+        let repo = vlie_project::discover_git_dirs(&base_dir)
+            .ok_or_else(|| FmtError::Git(vlie_workspace::GitFallback::NotWorkTree.to_string()))?;
+        let reader = vlie_workspace::GitScope::new(&repo.top)
+            .map_err(|error| FmtError::Git(error.to_string()))?;
+        let changed: FxHashSet<_> = reader
+            .changed_since(git_ref)
+            .map_err(|error| FmtError::Git(error.to_string()))?
+            .into_iter()
+            .filter_map(|path| {
+                let full = reader.root().join(path);
+                let canonical = full.canonicalize().unwrap_or(full);
+                canonical.starts_with(reader.root()).then_some(canonical)
+            })
+            .collect();
         targets.retain(|(path, _)| {
             let canon = path.canonicalize().unwrap_or_else(|_| path.clone());
             changed.contains(&canon)
@@ -457,84 +469,6 @@ fn first_directory(paths: &[PathBuf]) -> PathBuf {
         .find(|dir| dir.is_dir())
         .unwrap_or(Path::new("."))
         .to_path_buf()
-}
-
-/// Resolves canonical paths of files changed since `git merge-base HEAD <REF>`
-/// (`REQ-8854`).
-fn git_changed_files(dir: &Path, git_ref: &str) -> Result<FxHashSet<PathBuf>, FmtError> {
-    let top_out = Command::new("git")
-        .arg("-C")
-        .arg(dir)
-        .args(["rev-parse", "--show-toplevel"])
-        .output()
-        .map_err(|e| FmtError::Git(format!("failed to execute git: {e}")))?;
-    if !top_out.status.success() {
-        return Err(FmtError::Git(
-            String::from_utf8_lossy(&top_out.stderr).trim().to_owned(),
-        ));
-    }
-    let repo_root = git_path(
-        top_out
-            .stdout
-            .strip_suffix(b"\n")
-            .unwrap_or(&top_out.stdout),
-    )?;
-
-    let base_out = Command::new("git")
-        .arg("-C")
-        .arg(repo_root)
-        .args(["merge-base", "--", "HEAD", git_ref])
-        .output()
-        .map_err(|e| FmtError::Git(format!("failed to execute git merge-base: {e}")))?;
-    if !base_out.status.success() {
-        return Err(FmtError::Git(format!(
-            "cannot resolve git merge-base HEAD {git_ref}: {}",
-            String::from_utf8_lossy(&base_out.stderr).trim()
-        )));
-    }
-    let merge_base = String::from_utf8_lossy(&base_out.stdout).trim().to_owned();
-
-    let diff_out = Command::new("git")
-        .arg("-C")
-        .arg(repo_root)
-        .args([
-            "diff",
-            "-z",
-            "--name-only",
-            "--diff-filter=ACMR",
-            &merge_base,
-            "--",
-        ])
-        .output()
-        .map_err(|e| FmtError::Git(format!("failed to execute git diff: {e}")))?;
-    if !diff_out.status.success() {
-        return Err(FmtError::Git(
-            String::from_utf8_lossy(&diff_out.stderr).trim().to_owned(),
-        ));
-    }
-
-    let mut changed = FxHashSet::default();
-    for name in diff_out.stdout.split(|&byte| byte == 0) {
-        if name.is_empty() {
-            continue;
-        }
-        let full = repo_root.join(git_path(name)?);
-        changed.insert(full.canonicalize().unwrap_or(full));
-    }
-    Ok(changed)
-}
-
-/// Git emits unquoted native path bytes with `-z`, including embedded newlines.
-fn git_path(bytes: &[u8]) -> Result<&Path, FmtError> {
-    #[cfg(unix)]
-    {
-        use std::os::unix::ffi::OsStrExt;
-        Ok(Path::new(std::ffi::OsStr::from_bytes(bytes)))
-    }
-    #[cfg(not(unix))]
-    std::str::from_utf8(bytes)
-        .map(Path::new)
-        .map_err(|e| FmtError::Git(format!("invalid path from git: {e}")))
 }
 
 /// Appends a unified diff with three lines of context comparing `old` and

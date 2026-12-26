@@ -1,0 +1,525 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! Git-backed source selection for a trusted workspace.
+
+use std::io::{BufRead, Cursor, Read, Write};
+use std::path::{Component, Path, PathBuf};
+use std::process::{Command, Stdio};
+
+use rustc_hash::FxHashMap;
+use vlie_project::{discover_git_dirs, is_workspace_trusted};
+
+use crate::delta::is_build_delta_path;
+
+#[cfg(test)]
+mod tests;
+
+/// Why a Git scope cannot safely select files.
+#[derive(Debug, thiserror::Error)]
+pub enum GitFallback {
+    /// Git is unavailable.
+    #[error("git is not installed")]
+    MissingGit,
+    /// The workspace is outside a Git working tree.
+    #[error("workspace is not in a git work tree")]
+    NotWorkTree,
+    /// No initial commit exists.
+    #[error("git HEAD is unborn")]
+    UnbornHead,
+    /// Repository configuration may execute commands.
+    #[error("workspace is not trusted")]
+    Untrusted,
+    /// A project or configuration input changed.
+    #[error("build or configuration input changed: {}", .0.display())]
+    BuildInputChanged(PathBuf),
+    /// Git refused the operation or returned unexpected data.
+    #[error("git failed: {0}")]
+    GitFailed(String),
+}
+
+/// The kind of source change, relative to HEAD.
+#[derive(Debug, PartialEq, Eq)]
+pub enum GitChangeKind {
+    /// A source with no HEAD counterpart.
+    Added,
+    /// A tracked source changed.
+    Modified,
+    /// A tracked source was removed.
+    Deleted,
+    /// A source moved from the given workspace-relative path.
+    Renamed(PathBuf),
+}
+
+/// Which changes to select relative to HEAD.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum GitChangeScope {
+    /// Both index and working-tree changes, including untracked sources.
+    WorkingTree,
+    /// Index changes only.
+    Staged,
+}
+
+/// A changed source and its raw HEAD bytes, if present.
+#[derive(Debug, PartialEq, Eq)]
+pub struct GitChange {
+    /// Workspace-relative path (destination of a rename).
+    pub path: PathBuf,
+    /// The change relative to HEAD.
+    pub kind: GitChangeKind,
+    /// Unfiltered HEAD blob, from the original path for a rename.
+    pub head: Option<Vec<u8>>,
+}
+
+struct PendingChange {
+    change: GitChange,
+    head_oid: Option<String>,
+}
+
+/// A Git reader restricted to one trusted workspace.
+pub struct GitScope {
+    root: PathBuf,
+    top: PathBuf,
+    executable: PathBuf,
+}
+
+impl GitScope {
+    /// Open a workspace's Git scope using per-user workspace trust.
+    ///
+    /// # Errors
+    /// Returns the reason the workspace cannot use Git.
+    pub fn new(root: &Path) -> Result<Self, GitFallback> {
+        Self::open(root, is_workspace_trusted)
+    }
+
+    fn open(root: &Path, trusted: impl Fn(&Path) -> bool) -> Result<Self, GitFallback> {
+        let dirs = discover_git_dirs(root).ok_or(GitFallback::NotWorkTree)?;
+        let root = root.canonicalize().map_err(|_| GitFallback::NotWorkTree)?;
+        if !trusted(&root) || root != dirs.top && !trusted(&dirs.top) {
+            return Err(GitFallback::Untrusted);
+        }
+        Ok(Self {
+            root,
+            top: dirs.top,
+            executable: PathBuf::from("git"),
+        })
+    }
+
+    /// Canonical workspace root for resolving returned relative paths.
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
+    fn command(&self) -> Command {
+        let mut command = Command::new(&self.executable);
+        command
+            .current_dir(&self.root)
+            .args(["-c", "core.fsmonitor=false", "--no-optional-locks"])
+            .arg("--work-tree")
+            .arg(&self.top)
+            .env("GIT_TERMINAL_PROMPT", "0")
+            .env("GIT_NO_LAZY_FETCH", "1");
+        // Ambient repository selectors must not redirect a trusted read.
+        for name in [
+            "GIT_DIR",
+            "GIT_WORK_TREE",
+            "GIT_INDEX_FILE",
+            "GIT_COMMON_DIR",
+            "GIT_OBJECT_DIRECTORY",
+            "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+            "GIT_PREFIX",
+            "GIT_CEILING_DIRECTORIES",
+        ] {
+            command.env_remove(name);
+        }
+        command
+    }
+
+    fn output(&self, args: &[&str]) -> Result<Vec<u8>, GitFallback> {
+        let output = self
+            .command()
+            .args(args)
+            .output()
+            .map_err(|error| spawn_error(&error))?;
+        if !output.status.success() {
+            return Err(GitFallback::GitFailed(
+                String::from_utf8_lossy(&output.stderr).trim().to_owned(),
+            ));
+        }
+        Ok(output.stdout)
+    }
+
+    /// Read working-tree changes, or just index changes, as selected by `scope`.
+    /// Paths are relative to the workspace root. Ignored untracked files are excluded.
+    ///
+    /// # Errors
+    /// Returns a reason to check the whole workspace instead.
+    pub fn changes(&self, scope: GitChangeScope) -> Result<Vec<GitChange>, GitFallback> {
+        let output = self.status()?;
+        let mut entries = self.parse_status(&output, scope)?;
+        let blobs =
+            self.head_blobs(entries.iter().filter_map(|entry| entry.head_oid.as_deref()))?;
+        let mut blobs = blobs.into_iter();
+        for entry in &mut entries {
+            if entry.head_oid.is_some() {
+                entry.change.head = blobs.next();
+            }
+        }
+        entries.sort_unstable_by(|left, right| left.change.path.cmp(&right.change.path));
+        Ok(entries.into_iter().map(|entry| entry.change).collect())
+    }
+
+    fn status(&self) -> Result<Vec<u8>, GitFallback> {
+        self.output(&[
+            "status",
+            "--porcelain=v2",
+            "-z",
+            "--branch",
+            "--untracked-files=all",
+            "--renames",
+            "--ignore-submodules=all",
+            "--",
+            ".",
+        ])
+    }
+
+    fn relative(&self, bytes: &[u8]) -> Result<Option<PathBuf>, GitFallback> {
+        let path = native_path(bytes)?;
+        if path.as_os_str().is_empty()
+            || path
+                .components()
+                .any(|component| !matches!(component, Component::Normal(_)))
+        {
+            return Err(invalid_output());
+        }
+        Ok(self
+            .top
+            .join(path)
+            .strip_prefix(&self.root)
+            .ok()
+            .map(Path::to_path_buf))
+    }
+
+    fn parse_status(
+        &self,
+        output: &[u8],
+        scope: GitChangeScope,
+    ) -> Result<Vec<PendingChange>, GitFallback> {
+        if output.last() != Some(&0) {
+            return Err(invalid_output());
+        }
+        let mut records = output
+            .split(|byte| *byte == 0)
+            .filter(|record| !record.is_empty());
+        let mut entries: Vec<PendingChange> = Vec::new();
+        let staged = scope == GitChangeScope::Staged;
+        let mut removed: FxHashMap<PathBuf, usize> = FxHashMap::default();
+        let mut saw_head = false;
+        while let Some(record) = records.next() {
+            if let Some(oid) = record.strip_prefix(b"# branch.oid ") {
+                if oid == b"(initial)" {
+                    return Err(GitFallback::UnbornHead);
+                }
+                object_id(oid)?;
+                saw_head = true;
+                continue;
+            }
+            if record.starts_with(b"# ") {
+                continue;
+            }
+            if let Some(path) = record.strip_prefix(b"? ") {
+                if let Some(path) = self.relative(path)? {
+                    check_build(&path)?;
+                    if !staged {
+                        // A staged deletion followed by recreation has a HEAD
+                        // counterpart even though Git also lists it as untracked.
+                        if let Some(entry) =
+                            removed.get(&path).and_then(|&index| entries.get_mut(index))
+                        {
+                            if matches!(entry.change.kind, GitChangeKind::Renamed(_)) {
+                                entry.change.kind = GitChangeKind::Added;
+                                let oid = entry.head_oid.take();
+                                push_change(&mut entries, path, GitChangeKind::Modified, oid);
+                            } else {
+                                entry.change.kind = GitChangeKind::Modified;
+                            }
+                        } else {
+                            push_change(&mut entries, path, GitChangeKind::Added, None);
+                        }
+                    }
+                }
+                continue;
+            }
+            let rename = record.starts_with(b"2 ");
+            if !rename && !record.starts_with(b"1 ") {
+                return Err(invalid_output());
+            }
+            let field_count = if rename { 10 } else { 9 };
+            let fields: Vec<_> = record.splitn(field_count, |byte| *byte == b' ').collect();
+            if fields.len() != field_count {
+                return Err(invalid_output());
+            }
+            let status = fields
+                .get(1)
+                .filter(|status| status.len() == 2)
+                .ok_or_else(invalid_output)?;
+            let path = self.relative(fields.last().ok_or_else(invalid_output)?)?;
+            let original = if rename {
+                self.relative(records.next().ok_or_else(invalid_output)?)?
+            } else {
+                None
+            };
+            for path in path.iter().chain(original.iter()) {
+                check_build(path)?;
+            }
+            if staged && status[0] == b'.' {
+                continue;
+            }
+            let oid = object_id(fields[6])?;
+            let oid = if oid.bytes().all(|byte| byte == b'0') {
+                None
+            } else {
+                Some(oid)
+            };
+            let deleted = status[0] == b'D' || !staged && status[1] == b'D';
+            if let Some(original) = original {
+                if source(&original) {
+                    removed.insert(original.clone(), entries.len());
+                }
+                match path {
+                    Some(path) if source(&original) && !deleted && source(&path) => {
+                        push_change(&mut entries, path, GitChangeKind::Renamed(original), oid);
+                    }
+                    path => {
+                        push_change(&mut entries, original, GitChangeKind::Deleted, oid);
+                        if !deleted && let Some(path) = path {
+                            push_change(&mut entries, path, GitChangeKind::Added, None);
+                        }
+                    }
+                }
+            } else if let Some(path) = path {
+                let oid = if rename { None } else { oid };
+                let kind = if deleted {
+                    GitChangeKind::Deleted
+                } else if oid.is_none() {
+                    GitChangeKind::Added
+                } else {
+                    GitChangeKind::Modified
+                };
+                if !deleted || oid.is_some() {
+                    if kind == GitChangeKind::Deleted && source(&path) {
+                        removed.insert(path.clone(), entries.len());
+                    }
+                    push_change(&mut entries, path, kind, oid);
+                }
+            }
+        }
+        if !saw_head {
+            return Err(invalid_output());
+        }
+        Ok(entries)
+    }
+
+    fn head_blobs<'a>(
+        &self,
+        ids: impl Iterator<Item = &'a str>,
+    ) -> Result<Vec<Vec<u8>>, GitFallback> {
+        let mut input = String::new();
+        let mut count = 0;
+        for id in ids {
+            input.push_str(id);
+            input.push('\n');
+            count += 1;
+        }
+        if count == 0 {
+            return Ok(Vec::new());
+        }
+        let mut child = self
+            .command()
+            .args(["cat-file", "--batch"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map_err(|error| spawn_error(&error))?;
+        let mut stdin = child.stdin.take().ok_or_else(invalid_output)?;
+        let output = std::thread::scope(|scope| {
+            let writer = scope.spawn(move || stdin.write_all(input.as_bytes()));
+            let output = child
+                .wait_with_output()
+                .map_err(|error| spawn_error(&error))?;
+            let written = writer.join().map_err(|_| invalid_output())?;
+            // An early Git failure can close the input pipe before all OIDs
+            // are sent. Preserve its stderr instead of reporting that closure.
+            if let Err(error) = written
+                && (output.status.success() || error.kind() != std::io::ErrorKind::BrokenPipe)
+            {
+                return Err(spawn_error(&error));
+            }
+            Ok(output)
+        })?;
+        if !output.status.success() {
+            return Err(GitFallback::GitFailed(
+                String::from_utf8_lossy(&output.stderr).trim().to_owned(),
+            ));
+        }
+        let mut reader = Cursor::new(output.stdout.as_slice());
+        let mut blobs = Vec::with_capacity(count);
+        for _ in 0..count {
+            let mut header = String::new();
+            reader
+                .read_line(&mut header)
+                .map_err(|error| spawn_error(&error))?;
+            let mut fields = header.split_whitespace();
+            fields.next().ok_or_else(invalid_output)?;
+            if fields.next() != Some("blob") {
+                return Err(invalid_output());
+            }
+            let len: usize = fields
+                .next()
+                .and_then(|len| len.parse().ok())
+                .ok_or_else(invalid_output)?;
+            let start = usize::try_from(reader.position()).map_err(|_| invalid_output())?;
+            let end = start.checked_add(len).ok_or_else(invalid_output)?;
+            let bytes = output.stdout.get(start..end).ok_or_else(invalid_output)?;
+            blobs.push(bytes.to_vec());
+            reader.set_position(u64::try_from(end).map_err(|_| invalid_output())?);
+            let mut terminator = [0];
+            reader
+                .read_exact(&mut terminator)
+                .map_err(|error| spawn_error(&error))?;
+            if terminator != *b"\n" {
+                return Err(invalid_output());
+            }
+        }
+        if reader.position() != u64::try_from(output.stdout.len()).map_err(|_| invalid_output())? {
+            return Err(invalid_output());
+        }
+        Ok(blobs)
+    }
+
+    /// List Java, Kotlin and Kotlin script paths changed between the merge base
+    /// of `reference` and HEAD.
+    /// Deleted paths are excluded because they have no source at HEAD.
+    ///
+    /// # Errors
+    /// Returns the Git failure or fallback reason.
+    pub fn changed_since(&self, reference: &str) -> Result<Vec<PathBuf>, GitFallback> {
+        // Only committed revisions determine this scope. Checking HEAD must
+        // not scan the working tree or apply the working-tree build fallback.
+        let head = self
+            .command()
+            .args(["rev-parse", "--verify", "--quiet", "HEAD"])
+            .output()
+            .map_err(|error| spawn_error(&error))?;
+        if !head.status.success() {
+            return if head.stderr.is_empty() {
+                Err(GitFallback::UnbornHead)
+            } else {
+                Err(GitFallback::GitFailed(
+                    String::from_utf8_lossy(&head.stderr).trim().to_owned(),
+                ))
+            };
+        }
+        object_id(head.stdout.trim_ascii())?;
+        let base = self.output(&["merge-base", "--", "HEAD", reference])?;
+        let base = object_id(base.trim_ascii())?;
+        let output = self.output(&[
+            "diff",
+            "--no-ext-diff",
+            "--no-textconv",
+            "--no-renames",
+            "--no-relative",
+            "--diff-filter=ACMRT",
+            "--name-only",
+            "-z",
+            &base,
+            "HEAD",
+            "--",
+            ".",
+        ])?;
+        if !output.is_empty() && output.last() != Some(&0) {
+            return Err(invalid_output());
+        }
+        let mut paths = Vec::new();
+        for name in output
+            .split(|byte| *byte == 0)
+            .filter(|record| !record.is_empty())
+        {
+            if let Some(path) = self.relative(name)?
+                && matches!(
+                    path.extension().and_then(|ext| ext.to_str()),
+                    Some("java" | "kt" | "kts")
+                )
+            {
+                paths.push(path);
+            }
+        }
+        paths.sort_unstable();
+        Ok(paths)
+    }
+}
+
+fn native_path(bytes: &[u8]) -> Result<&Path, GitFallback> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        Ok(Path::new(std::ffi::OsStr::from_bytes(bytes)))
+    }
+    #[cfg(not(unix))]
+    {
+        std::str::from_utf8(bytes)
+            .map(Path::new)
+            .map_err(|_| invalid_output())
+    }
+}
+
+fn object_id(bytes: &[u8]) -> Result<String, GitFallback> {
+    if !matches!(bytes.len(), 40 | 64) || !bytes.iter().all(u8::is_ascii_hexdigit) {
+        return Err(invalid_output());
+    }
+    String::from_utf8(bytes.to_vec()).map_err(|_| invalid_output())
+}
+
+fn invalid_output() -> GitFallback {
+    GitFallback::GitFailed("unexpected git output".into())
+}
+fn spawn_error(error: &std::io::Error) -> GitFallback {
+    if error.kind() == std::io::ErrorKind::NotFound {
+        GitFallback::MissingGit
+    } else {
+        GitFallback::GitFailed(error.to_string())
+    }
+}
+fn source(path: &Path) -> bool {
+    matches!(
+        path.extension().and_then(|ext| ext.to_str()),
+        Some("java" | "kt")
+    )
+}
+fn check_build(path: &Path) -> Result<(), GitFallback> {
+    if path.ends_with(".vlie.toml")
+        || path.ends_with(".vlie/project.json")
+        || is_build_delta_path(path)
+    {
+        return Err(GitFallback::BuildInputChanged(path.to_path_buf()));
+    }
+    Ok(())
+}
+fn push_change(
+    entries: &mut Vec<PendingChange>,
+    path: PathBuf,
+    kind: GitChangeKind,
+    oid: Option<String>,
+) {
+    if source(&path) {
+        entries.push(PendingChange {
+            change: GitChange {
+                path,
+                kind,
+                head: None,
+            },
+            head_oid: oid,
+        });
+    }
+}

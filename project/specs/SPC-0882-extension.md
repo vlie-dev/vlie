@@ -361,12 +361,17 @@ ranked threats:
    build process, refusing untrusted syncs immediately without prompting
    and with exit code `2` on the CLI (`REQ-0669`, `REQ-0756`,
    `REQ-0757`, `REQ-0913`).
-2. **Agent-driven self-trust or extension trust escalation:** Granting
+2. **Repository-controlled Git configuration:** The workspace Git scope
+   requires per-user workspace trust before invoking Git. Every
+   invocation disables `core.fsmonitor` and optional locks. HEAD
+   contents come from raw blobs through `git cat-file --batch`, without
+   filter conversion.
+3. **Agent-driven self-trust or extension trust escalation:** Granting
    and revoking trust (`vlie sync --trust`, `vlie trust --grant`,
    `vlie trust --revoke`) exist only as CLI verbs; the Starlark
    extension runtime (`vlie-starlark`) exposes no trust-grant or
    trust-mutation capability (`REQ-0758`).
-3. **Repository-controlled trust list location, nested clone, or symlink
+4. **Repository-controlled trust list location, nested clone, or symlink
    escape:** Any `trust.toml` path resolving inside the workspace (such
    as through a repository-supplied `XDG_CONFIG_HOME`) is ignored on
    lookup and rejected on grant, workspace roots are canonicalized with
@@ -374,11 +379,11 @@ ranked threats:
    root stays untrusted, and nested builds inherit outer trust only
    inside the trusted root and without crossing into a separate nested
    VCS root (`REQ-0758`).
-4. **Workspace-chosen server binary:** Workspace values of
+5. **Workspace-chosen server binary:** Workspace values of
    `vlie.server.path`, `vlie.server.source`, and `vlie.daemon.address`
    are ignored in Restricted Mode (REQ-0914). Project pins and system
    discovery are disabled in untrusted workspaces (REQ-0756).
-5. **Workspace-chosen environment variables:** Workspace values of
+6. **Workspace-chosen environment variables:** Workspace values of
    `vlie.server.env` (for example `LD_PRELOAD`) are ignored in
    Restricted Mode (`REQ-0914`).
 
