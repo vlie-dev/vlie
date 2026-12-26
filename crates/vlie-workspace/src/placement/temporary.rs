@@ -55,7 +55,8 @@ pub enum TemporarySourceError {
 }
 
 /// Installs edits as overlays and calls `analyze` on the resulting database.
-/// The second argument to `analyze` contains every created compilation view.
+/// The callback receives the trial database, the temporary [`Vfs`] holding
+/// created files and overlays, and every created compilation view ID.
 /// Restores source inputs and membership on return or unwind. The caller must
 /// own the only database handle and must release any clones made by `analyze`
 /// before it returns. The VFS's original overlays and disk state are preserved.
@@ -70,7 +71,7 @@ pub fn with_temporary_sources<R>(
     vfs: &Vfs,
     layout: &SourceLayout,
     changes: &[TemporarySource],
-    analyze: impl FnOnce(&VlieDatabase, &[FileId]) -> R,
+    analyze: impl FnOnce(&VlieDatabase, &Vfs, &[FileId]) -> R,
 ) -> Result<R, TemporarySourceError> {
     let workspace = db
         .workspace()
@@ -97,7 +98,7 @@ pub fn with_temporary_sources<R>(
         .iter()
         .flat_map(|&id| trial.vfs.ids_of(id))
         .collect();
-    Ok(analyze(trial.db, &created))
+    Ok(analyze(trial.db, &trial.vfs, &created))
 }
 
 struct Trial<'a> {

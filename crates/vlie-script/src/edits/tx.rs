@@ -13,15 +13,18 @@ use starlark::environment::{Methods, MethodsBuilder, MethodsStatic};
 use starlark::eval::Evaluator;
 use starlark::values::list_or_tuple::UnpackListOrTuple;
 use starlark::values::none::NoneType;
-use starlark::values::{NoSerialize, StarlarkValue, starlark_value};
+use starlark::values::{NoSerialize, StarlarkValue, Value, starlark_value};
 use starlark::{starlark_module, starlark_simple_value};
 use vlie_salsa::{Db as _, SourceFile, VlieDatabase};
 use vlie_service::file_moves::{FileMove, moved_files};
 use vlie_service::transaction::RefactoringTransaction;
+use vlie_starlark::Stability;
 
 use super::{EditsValue, method, param, rename_declaration};
-use crate::api::{Me, Param, Pass, Type};
+use crate::api::{LIMIT, Me, Method, PAGED, Param, Pass, Type};
 use crate::declaration::DeclarationValue;
+use crate::diagnostic::DiagnosticValue;
+use crate::paged::{Limit, Page};
 use crate::run::{Run, refuse};
 
 #[derive(Debug, ProvidesStaticType, NoSerialize, Allocative)]
@@ -73,7 +76,10 @@ impl TransactionValue {
         EditsValue {
             run: Arc::clone(&self.run),
         }
-        .stage(name, query)
+        .stage(name, query)?;
+        let mut edits = self.run.edits.lock();
+        edits.staged_version = edits.staged_version.saturating_add(1);
+        Ok(NoneType)
     }
 
     fn text(
@@ -124,7 +130,7 @@ impl TransactionValue {
     fn postprocess(&self, paths: &[&str], format: bool) -> starlark::Result<NoneType> {
         let ids = self
             .run
-            .read(|db| {
+            .read_base(|db| {
                 paths
                     .iter()
                     .map(|path| self.file(db, path).map(|file| file.file_id(db)))
@@ -137,6 +143,9 @@ impl TransactionValue {
             edits.format.extend(ids);
         } else {
             edits.organize.extend(ids);
+        }
+        if self.run.is_staging() {
+            edits.staged_version = edits.staged_version.saturating_add(1);
         }
         Ok(NoneType)
     }
@@ -282,7 +291,7 @@ pub(crate) fn tx_methods(builder: &mut MethodsBuilder) {
             let [key] = keys.as_slice() else {
                 return Err("target must select exactly one declaration".to_owned());
             };
-            let declaration = DeclarationValue::new(&this.run, key.clone());
+            let declaration = DeclarationValue::on_base(&this.run, key.clone());
             rename_declaration(db, &declaration, new_name)
         })
     }
@@ -321,12 +330,46 @@ pub(crate) fn tx_methods(builder: &mut MethodsBuilder) {
         this.run.enter("tx.organize_imports", eval)?;
         this.postprocess(&paths.items, false)
     }
+
+    /// Check diagnostics on the staged workspace state without writing to disk.
+    fn check<'v>(
+        this: Me<'v, TransactionValue>,
+        #[starlark(default = UnpackListOrTuple::default())] paths: UnpackListOrTuple<&'v str>,
+        #[starlark(require = named, default = 1000)] limit: i32,
+        eval: &mut Evaluator<'v, '_, '_>,
+    ) -> starlark::Result<Value<'v>> {
+        let limit = Limit::new(limit)?;
+        let globs = if paths.items.is_empty() {
+            None
+        } else {
+            Some(crate::workspace::globs(paths.items.iter().copied())?)
+        };
+        let run = &this.run;
+        run.enter("tx.check", eval)?;
+        let found = run.check_staged(globs.as_ref())?;
+        let total = found.len();
+        let heap = eval.heap();
+        let page = Page::new(found, total, limit);
+        Ok(page.alloc(run, heap, |d| heap.alloc(DiagnosticValue::new_complete(d))))
+    }
 }
 
 const PATH: Param = param("path", "str", "A workspace source path.");
-const START: Param = param("start", "int", "Inclusive start.");
-const END: Param = param("end", "int", "Exclusive end.");
-const OFFSET: Param = param("offset", "int", "A UTF-8 byte offset.");
+const START: Param = param(
+    "start",
+    "int",
+    "Inclusive start in the original snapshot before staging.",
+);
+const END: Param = param(
+    "end",
+    "int",
+    "Exclusive end in the original snapshot before staging.",
+);
+const OFFSET: Param = param(
+    "offset",
+    "int",
+    "A UTF-8 byte offset in the original snapshot before staging.",
+);
 const TEXT: Param = param("text", "str", "Replacement text.");
 const PATHS: Param = param("paths", "list[str]", "Existing snapshot source paths.");
 const UPDATE: Param = Param {
@@ -347,25 +390,25 @@ pub(crate) const TX: Type = Type {
         method(
             "replace",
             &[PATH, START, END, TEXT],
-            "Replace a half-open UTF-8 byte range.",
+            "Replace a half-open UTF-8 byte range in the original snapshot.",
             "tx.replace('src/p/Shape.java', 0, 0, '// note\\n')",
         ),
         method(
             "replace_lines",
             &[PATH, START, END, TEXT],
-            "Replace whole lines, one-based, end exclusive.",
+            "Replace whole lines (one-based, end exclusive) in the original snapshot.",
             "tx.replace_lines('src/p/Shape.java', 1, 2, 'package p;\\n')",
         ),
         method(
             "insert",
             &[PATH, OFFSET, TEXT],
-            "Insert at a UTF-8 byte offset.",
+            "Insert at a UTF-8 byte offset in the original snapshot.",
             "tx.insert('src/p/Shape.java', 0, '// note\\n')",
         ),
         method(
             "delete",
             &[PATH, START, END],
-            "Delete a half-open UTF-8 byte range.",
+            "Delete a half-open UTF-8 byte range in the original snapshot.",
             "tx.delete('src/p/Shape.java', 0, 0)",
         ),
         method(
@@ -421,5 +464,28 @@ pub(crate) const TX: Type = Type {
             "Organize imports in the staged text of existing snapshot files.",
             "tx.organize_imports(['src/p/Shape.java'])",
         ),
+        Method {
+            name: "check",
+            params: &[
+                Param {
+                    name: "paths",
+                    ty: "list[str]",
+                    default: Some("[]"),
+                    passed: Pass::Either,
+                    doc: "Globs of the files to check; empty checks staged files and their dependents in the working set.",
+                },
+                LIMIT,
+            ],
+            returns: "Page[Diagnostic]",
+            doc: "Check diagnostics on the current staged state in an isolated overlay snapshot.",
+            errors: &[
+                "a glob is malformed",
+                "`limit` is below 1",
+                "staged edits conflict or cannot be merged",
+            ],
+            limits: PAGED,
+            stability: Stability::Experimental,
+            example: "tx.check(['src/p/Shape.java'])",
+        },
     ],
 };

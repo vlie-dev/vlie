@@ -113,6 +113,7 @@ pub(crate) fn configure(
     let verify = match evaluation.verify {
         TransactionVerify::None => Verify::None,
         TransactionVerify::ParseOk => Verify::ParseOk,
+        TransactionVerify::NoNewErrors => Verify::NoNewErrors,
     };
     let transform_apply = options.transform.is_some_and(|transform| transform.apply);
     let transform_output = options
@@ -393,6 +394,11 @@ fn report_output(output: RunOutput, rendered: Option<String>, options: Options<'
         let diff = value["tx"]["diff"].as_str().unwrap_or_default();
         if let Some(error) = value["tx"]["error"].as_str() {
             report(format_args!("{error}"));
+        }
+        if let Some(introduced) = value["tx"]["diagnostics_delta"]["introduced"].as_array() {
+            for diagnostic in introduced {
+                report(format_args!("{}", vlied::output::text_of_json(diagnostic)));
+            }
         }
         if value["truncated"] == true {
             report(format_args!("transaction output truncated"));

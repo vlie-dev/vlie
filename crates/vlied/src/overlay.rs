@@ -8,12 +8,17 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use rustc_hash::{FxHashMap, FxHashSet};
+use salsa::Setter as _;
 use vlie_common::filesystem::{canonical_target, require_under};
-use vlie_salsa::Db as _;
+use vlie_common::{ContentHash, FileId};
+use vlie_salsa::{Db as _, DiagnosticsConfig, VfsChange, VlieDatabase, apply_vfs_changes};
 use vlie_service::dependents::{ChangedFile, dependent_files};
+use vlie_vfs::{ChangeKind, FileDurability, FileLanguage, ValidatedChange, Vfs};
+use vlie_workspace::SourceLayout;
 
 use crate::{
-    CheckError, CheckOutcome, CheckRequest, CheckScope, LoadedCheckContext, WorkspaceSession,
+    CheckError, CheckOutcome, CheckRequest, CheckScope, LoadedCheckContext, Reporter,
+    WorkspaceSession, compilation_reports_with_class_files, output, render_merged_files,
 };
 
 const MAX_TEXT: usize = 8 * 1024 * 1024;
@@ -150,6 +155,385 @@ fn load_for_overlay(
     Ok((loaded, timings))
 }
 
+/// Private workspace state constructed by [`build_staged_snapshot`] for
+/// script reads after staging and `tx.check(paths)`.
+pub(crate) struct StagedLoaded {
+    pub(crate) db: VlieDatabase,
+    pub(crate) vfs: Arc<Vfs>,
+    pub(crate) config: DiagnosticsConfig,
+    /// Declaring [`FileId`]s of staged files and their dependents in the
+    /// working set.
+    pub(crate) checked: Vec<FileId>,
+}
+
+/// Runs `work` inside `cancellation`'s scope, converting Salsa cancellations
+/// and `vlie_common::cancellation::checkpoint()` unwinds into
+/// `DriverError::Cancelled` so no cancellation unwind escapes as a panic.
+fn run_cancellable<T>(
+    cancellation: &Arc<crate::CallCancellation>,
+    work: impl FnOnce() -> Result<T, CheckError>,
+) -> Result<T, CheckError> {
+    // Work runs on a private rebuilt database and returns owned data, so an
+    // unwind leaves no shared state half-updated.
+    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        cancellation.scoped(|| {
+            vlie_common::cancellation::checkpoint();
+            work()
+        })
+    }));
+    match result {
+        Ok(answer) => {
+            if cancellation.is_cancelled() {
+                Err(vlie_analysis::DriverError::Cancelled.into())
+            } else {
+                answer
+            }
+        }
+        Err(payload) if crate::is_interruption(payload.as_ref()) => {
+            Err(vlie_analysis::DriverError::Cancelled.into())
+        }
+        Err(payload) => std::panic::resume_unwind(payload),
+    }
+}
+
+/// Installs `text` at `path` into `(db, vfs)` using `layout`, adding a text
+/// file directly if `path` lies outside discovered source roots.
+fn apply_text_to_db(
+    db: &mut VlieDatabase,
+    vfs: &mut Vfs,
+    layout: &SourceLayout,
+    path: &Path,
+    text: &Arc<str>,
+) -> io::Result<()> {
+    let language = FileLanguage::from_path(path);
+    if !matches!(
+        language,
+        FileLanguage::Java | FileLanguage::Kotlin | FileLanguage::KotlinScript
+    ) {
+        return Ok(());
+    }
+    let file = vfs.intern_file(path, language);
+    let exists = db
+        .workspace()
+        .is_some_and(|workspace| workspace.files(db).contains(&file));
+    vfs.set_overlay(file, Arc::clone(text));
+    let change = ValidatedChange {
+        file,
+        new_content: Arc::clone(text),
+        new_hash: ContentHash::of(text),
+        kind: if exists {
+            ChangeKind::Modified
+        } else {
+            ChangeKind::Created
+        },
+        language,
+        path: vlie_common::logical_path(vfs.file_path(file)),
+        durability: FileDurability::Low,
+        undecodable: None,
+    };
+    vlie_workspace::apply_validated_changes(db, vfs, layout, vec![change]);
+    let member = vfs.lookup(path).is_some_and(|id| {
+        db.workspace()
+            .is_some_and(|workspace| workspace.files(db).contains(&id))
+    });
+    if !member {
+        vlie_workspace::add_text_file(db, vfs, path, language, Arc::clone(text))
+            .ok_or_else(|| invalid("overlay workspace is unavailable"))?;
+    }
+    Ok(())
+}
+
+/// Removes `path` and every compilation view of it from `(db, vfs)`.
+fn delete_path_from_db(db: &mut VlieDatabase, vfs: &mut Vfs, path: &Path) -> Option<Arc<str>> {
+    let file = vfs.lookup(path)?;
+    let before = db.lookup_file(file).map(|sf| Arc::clone(sf.content(db)));
+    let ids = vfs.ids_of(file);
+    let _ = vfs.remove_overlay(file);
+    vfs.mark_deleted(file);
+    for &id in &ids {
+        if db.lookup_file(id).is_some() {
+            apply_vfs_changes(db, &[VfsChange::delete(id)]);
+        }
+    }
+    if let Some(workspace) = db.workspace() {
+        let kept: Arc<[FileId]> = workspace
+            .files(db)
+            .iter()
+            .copied()
+            .filter(|id| !ids.contains(id))
+            .collect();
+        workspace.set_files(db).to(kept);
+    }
+    before
+}
+
+/// Applies `changes` onto `(db, vfs)` and returns the change records and
+/// touched declaring file IDs for dependent-file selection.
+fn apply_staged_changes(
+    db: &mut VlieDatabase,
+    vfs: &mut Vfs,
+    layout: &SourceLayout,
+    changes: &[vlie_script::StagedChange],
+) -> io::Result<(Vec<ChangedFile>, FxHashSet<FileId>)> {
+    let mut changed_files = Vec::new();
+    let mut touched = FxHashSet::default();
+    for change in changes {
+        match change {
+            vlie_script::StagedChange::Edit {
+                path,
+                new_path,
+                text,
+            } if new_path == path => {
+                let before = vfs
+                    .lookup(path)
+                    .and_then(|id| db.lookup_file(id))
+                    .map(|sf| Arc::clone(sf.content(db)));
+                apply_text_to_db(db, vfs, layout, path, text)?;
+                if let Some(id) = vfs.lookup(path) {
+                    touched.insert(vfs.file_of(id));
+                }
+                changed_files.push(ChangedFile {
+                    path: vlie_common::logical_path(path),
+                    before,
+                    after: Some(Arc::clone(text)),
+                });
+            }
+            vlie_script::StagedChange::Edit {
+                path,
+                new_path,
+                text,
+            } => {
+                let before = delete_path_from_db(db, vfs, path);
+                changed_files.push(ChangedFile {
+                    path: vlie_common::logical_path(path),
+                    before,
+                    after: None,
+                });
+                apply_text_to_db(db, vfs, layout, new_path, text)?;
+                if let Some(id) = vfs.lookup(new_path) {
+                    touched.insert(vfs.file_of(id));
+                }
+                changed_files.push(ChangedFile {
+                    path: vlie_common::logical_path(new_path),
+                    before: None,
+                    after: Some(Arc::clone(text)),
+                });
+            }
+            vlie_script::StagedChange::Delete(path) => {
+                let before = delete_path_from_db(db, vfs, path);
+                changed_files.push(ChangedFile {
+                    path: vlie_common::logical_path(path),
+                    before,
+                    after: None,
+                });
+            }
+            vlie_script::StagedChange::Create { path, text } => {
+                apply_text_to_db(db, vfs, layout, path, text)?;
+                if let Some(id) = vfs.lookup(path) {
+                    touched.insert(vfs.file_of(id));
+                }
+                changed_files.push(ChangedFile {
+                    path: vlie_common::logical_path(path),
+                    before: None,
+                    after: Some(Arc::clone(text)),
+                });
+            }
+        }
+    }
+    Ok((changed_files, touched))
+}
+
+/// Shared selection of touched files and their dependents within the workspace
+/// working set (used by `--overlay`, staged snapshots, and layered overlays).
+fn select_dependent_scope(
+    db: &VlieDatabase,
+    vfs: &Vfs,
+    project_dir: &Path,
+    files_indexed: &[FileId],
+    config: DiagnosticsConfig,
+    changed_files: &[ChangedFile],
+    touched: &FxHashSet<FileId>,
+) -> Vec<FileId> {
+    let dependents = dependent_files(db, changed_files);
+    let whole_workspace = dependents.whole_workspace_reason.is_some();
+    let dependents: FxHashSet<_> = dependents.files.into_iter().collect();
+    let working_set: FxHashSet<_> =
+        crate::working_set_for_check(db, project_dir, files_indexed, config)
+            .into_iter()
+            .collect();
+    files_indexed
+        .iter()
+        .copied()
+        .filter(|id| {
+            touched.contains(&vfs.file_of(*id))
+                || (working_set.contains(id) && (whole_workspace || dependents.contains(id)))
+        })
+        .collect()
+}
+
+/// Build an isolated per-call overlay snapshot from the captured revision
+/// `(base_db, base_vfs, layout)` with `changes` applied, without reading disk,
+/// mutating the shared VFS, or writing persisted indexes (REQ-0665, REQ-0668).
+pub(crate) fn build_staged_snapshot(
+    base_db: &VlieDatabase,
+    base_vfs: &Vfs,
+    layout: &SourceLayout,
+    project_root: &Path,
+    changes: &[vlie_script::StagedChange],
+    cancellation: &Arc<crate::CallCancellation>,
+) -> Result<StagedLoaded, CheckError> {
+    run_cancellable(cancellation, || {
+        let mut db = base_db.rebuild_into(VlieDatabase::new());
+        db.set_call(Some(Arc::clone(cancellation)));
+        let mut vfs = Vfs::clone(base_vfs);
+        let (changed_files, touched) = apply_staged_changes(&mut db, &mut vfs, layout, changes)?;
+        let config = db
+            .diagnostics_config()
+            .ok_or_else(|| invalid("diagnostics configuration is unavailable"))?;
+        let files_indexed = db
+            .workspace()
+            .map(|workspace| workspace.files(&db).to_vec())
+            .unwrap_or_default();
+        let mut checked: Vec<FileId> = select_dependent_scope(
+            &db,
+            &vfs,
+            project_root,
+            &files_indexed,
+            config,
+            &changed_files,
+            &touched,
+        )
+        .into_iter()
+        .map(|id| vfs.file_of(id))
+        .collect();
+        checked.sort_unstable();
+        checked.dedup();
+        Ok(StagedLoaded {
+            db,
+            vfs: Arc::new(vfs),
+            config,
+            checked,
+        })
+    })
+}
+
+/// Check explicit `overlays` layered on top of a staged snapshot `(staged_db,
+/// staged_vfs)` without mutating disk or losing staged edits.
+pub(crate) fn check_staged_overlays(
+    staged_db: &VlieDatabase,
+    staged_vfs: &Vfs,
+    layout: &SourceLayout,
+    settings: &crate::script::CheckSettings,
+    overlays: &[(PathBuf, Arc<str>)],
+    paths_filter: Option<&dyn Fn(&str) -> bool>,
+    cancellation: &Arc<crate::CallCancellation>,
+) -> Result<vlie_script::OverlayDiagnostics, CheckError> {
+    if overlays.is_empty() {
+        return Err(invalid("overlay checks require proposed files in a workspace").into());
+    }
+    let project_root = &settings.project_root;
+    let buffers = validate(project_root, overlays)?;
+    run_cancellable(cancellation, || {
+        let mut db = staged_db.rebuild_into(VlieDatabase::new());
+        db.set_call(Some(Arc::clone(cancellation)));
+        let mut vfs = Vfs::clone(staged_vfs);
+        let mut changed_files = Vec::new();
+        let mut touched = FxHashSet::default();
+        for (path, text) in &buffers {
+            let before = vfs
+                .lookup(path)
+                .and_then(|id| db.lookup_file(id))
+                .map(|sf| Arc::clone(sf.content(&db)));
+            apply_text_to_db(&mut db, &mut vfs, layout, path, text)?;
+            if let Some(id) = vfs.lookup(path) {
+                touched.insert(vfs.file_of(id));
+            }
+            changed_files.push(ChangedFile {
+                path: vlie_common::logical_path(path),
+                before,
+                after: Some(Arc::clone(text)),
+            });
+        }
+        let config = db
+            .diagnostics_config()
+            .ok_or_else(|| invalid("diagnostics configuration is unavailable"))?;
+        let files_indexed = db
+            .workspace()
+            .map(|workspace| workspace.files(&db).to_vec())
+            .unwrap_or_default();
+        let selected: Vec<FileId> = if let Some(matches_path) = paths_filter {
+            files_indexed
+                .iter()
+                .copied()
+                .filter(|id| {
+                    let rel = crate::relativize(vfs.file_path(*id), project_root);
+                    matches_path(&output::path_to_json_string(&rel))
+                })
+                .collect()
+        } else {
+            select_dependent_scope(
+                &db,
+                &vfs,
+                project_root,
+                &files_indexed,
+                config,
+                &changed_files,
+                &touched,
+            )
+        };
+        let units: Vec<_> = selected
+            .into_iter()
+            .filter_map(|id| db.lookup_file(id))
+            .collect();
+        let reports = vlie_analysis::diagnostics_for(
+            &db,
+            &units,
+            &vlie_analysis::Schedule::LongestFirst,
+            settings.jobs,
+        )?;
+        let formats = vlie_project::FormatConfigs::default();
+        let reporter = Reporter {
+            fixes: true,
+            db: &db,
+            vfs: &vfs,
+            project_root,
+            config,
+            formats: &formats,
+        };
+        let mut completed = vlie_analysis::CompletedClassFiles::new();
+        let mut found = Vec::new();
+        for report in &reports {
+            completed.record_report(&db, report);
+            reporter.append(report, &mut found);
+        }
+        let compilation = compilation_reports_with_class_files(
+            &db,
+            project_root,
+            found.iter().map(|(file, d)| (*file, d)),
+            config,
+            completed.into_diagnostics(&db),
+            None,
+        );
+        let mut found = render_merged_files(&db, &vfs, found);
+        found.extend(compilation);
+        let mut text_sources: Vec<(String, String)> = buffers
+            .iter()
+            .map(|(path, _)| {
+                (
+                    output::path_to_json_string(&crate::relativize(path, project_root)),
+                    vlie_lsp::session::TextSource::Overlay.name().to_owned(),
+                )
+            })
+            .collect();
+        text_sources.sort();
+        text_sources.dedup();
+        Ok(vlie_script::OverlayDiagnostics {
+            diagnostics: output::json_objects(&found),
+            text_sources,
+        })
+    })
+}
+
 impl WorkspaceSession {
     /// Check proposed source buffers in a private, disk-based workspace. The
     /// working-set scope selects changed files and their dependents.
@@ -248,33 +632,19 @@ impl WorkspaceSession {
                     .collect(),
             )
         } else if matches!(request.scope, CheckScope::WorkingSet) {
-            let dependents = dependent_files(&loaded.db, &changes);
             let changed: FxHashSet<_> = buffers
                 .iter()
-                .filter_map(|(path, _)| loaded.vfs.lookup(path))
+                .filter_map(|(path, _)| loaded.vfs.lookup(path).map(|id| loaded.vfs.file_of(id)))
                 .collect();
-            let whole_workspace = dependents.whole_workspace_reason.is_some();
-            let dependents: FxHashSet<_> = dependents.files.into_iter().collect();
-            let working_set: FxHashSet<_> = crate::working_set_for_check(
+            Some(select_dependent_scope(
                 &loaded.db,
+                &loaded.vfs,
                 request.project_dir,
                 &loaded.files_indexed,
                 loaded.config,
-            )
-            .into_iter()
-            .collect();
-            Some(
-                loaded
-                    .files_indexed
-                    .iter()
-                    .copied()
-                    .filter(|id| {
-                        changed.contains(&loaded.vfs.file_of(*id))
-                            || (working_set.contains(id)
-                                && (whole_workspace || dependents.contains(id)))
-                    })
-                    .collect(),
-            )
+                &changes,
+                &changed,
+            ))
         } else {
             None
         };

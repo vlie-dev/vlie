@@ -139,6 +139,15 @@ pub struct RunResult {
     pub transaction_report: Option<Box<TransactionReport>>,
 }
 
+/// Diagnostic delta reported by the `no_new_errors` semantic gate.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct DiagnosticsDelta {
+    /// Count of baseline error-level diagnostics resolved by the transaction.
+    pub fixed: usize,
+    /// Error-level diagnostics introduced by the transaction, in CLI JSON shape.
+    pub introduced: Vec<serde_json::Value>,
+}
+
 /// A transaction's reported outcome after validation and optional writing.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TransactionReport {
@@ -150,6 +159,8 @@ pub struct TransactionReport {
     pub diff: String,
     /// Failure or recovery information, when present.
     pub error: Option<String>,
+    /// Semantic diagnostic delta when verified with `no_new_errors`.
+    pub diagnostics_delta: Option<DiagnosticsDelta>,
 }
 
 /// What a run gives apart from its result's text.
@@ -439,6 +450,7 @@ fn attempt(
             call: Some(call.to_owned()),
         }),
         Some(Stop::InvalidOverlay(message)) => Err(ScriptError::InvalidOverlay(message)),
+        Some(Stop::Raised(message)) => Err(ScriptError::Raised(message)),
     };
     Attempt::Done(RunOutput {
         log: log.text.into_inner(),
@@ -622,7 +634,7 @@ fn evaluate<'v>(
             ));
         }
         if staging && let Some(tx) = transaction.as_deref() {
-            run.read(|db| run.analysis().prepare_transaction(db, tx))
+            run.read_base(|db| run.analysis().prepare_transaction(db, tx))
                 .map_err(|e| ScriptError::Raised(e.to_string()))?
                 .map_err(|e| ScriptError::Raised(e.to_string()))?;
         }

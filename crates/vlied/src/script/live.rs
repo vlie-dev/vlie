@@ -20,11 +20,13 @@ use vlie_vfs::{
 
 use crate::watch::start_watcher;
 
-/// One state of the workspace: the database and the files behind it.
+/// One state of the workspace: the database, file table, layout, and config.
 #[derive(Clone)]
 pub(crate) struct Revision {
     pub(crate) db: VlieDatabase,
     pub(crate) vfs: Arc<Vfs>,
+    /// Source-root placement rules of `db`.
+    pub(crate) layout: Arc<vlie_workspace::SourceLayout>,
     /// The diagnostics configuration of `db`.
     pub(crate) config: DiagnosticsConfig,
 }
@@ -91,11 +93,13 @@ impl LiveWorkspace {
     pub(super) fn read_only(
         db: VlieDatabase,
         vfs: Vfs,
+        layout: vlie_workspace::SourceLayout,
         config: vlie_salsa::DiagnosticsConfig,
     ) -> LiveWorkspace {
         let current = Arc::new(Mutex::new(Revision {
             db,
             vfs: Arc::new(vfs),
+            layout: Arc::new(layout),
             config,
         }));
         LiveWorkspace {

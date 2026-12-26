@@ -897,7 +897,7 @@ API, their budgets, and the trust a workspace's own scripts need
 | `--no-sync`              | `run`, `eval` | Answer from the last synced model (`REQ-0678`).                                                                             |
 | `--base <REF>`           | `run`, `eval` | Analyze a trusted repository's Git `<REF>` through a read-only overlay without a worktree (`SPC-0140`, `REQ-6223`).         |
 | `--mode <MODE>`          | `run`, `eval` | `read-only` (default), `dry-run`, or `commit`.                                                                              |
-| `--verify <VERIFY>`      | `run`, `eval` | `parse_ok` (default) or `none`.                                                                                             |
+| `--verify <VERIFY>`      | `run`, `eval` | `parse_ok` (default), `none`, or `no_new_errors`.                                                                           |
 | `--allow-dirty`          | `run`, `eval` | Permit dirty files or workspaces without Git for `--apply` or `--mode commit`.                                              |
 | `--format <FORMAT>`      | `run`, `eval` | `plain` (also `text`, the default) or `json`.                                                                               |
 | `--max-output-bytes <N>` | `run`, `eval` | Bound the evaluation output; 256–262,144, default 262,144.                                                                  |
@@ -1302,7 +1302,7 @@ discovery. It evaluates inline text and packaged scripts (`REQ-0779`):
 | `disk`             | boolean | Analyze saved files where an editor has an unsaved buffer; `false` by default (`REQ-0767`).                                                              |
 | `base`             | string  | Analyze a trusted repository's Git ref through a read-only overlay without a worktree (`SPC-0140`, `REQ-6223`); conflicts with `disk` and staging modes. |
 | `mode`             | string  | `read_only` (default), `dry_run`, or `commit`. A commit requires workspace trust.                                                                        |
-| `verify`           | string  | `parse_ok` (default) or `none`, applied to staged edits.                                                                                                 |
+| `verify`           | string  | `parse_ok` (default), `none`, or `no_new_errors`, applied to staged edits.                                                                               |
 | `allow_dirty`      | boolean | Permit a commit to modify uncommitted files; defaults to `false`.                                                                                        |
 | `max_output_bytes` | integer | 256–262,144, defaults to 262,144; bounds the serialized result including its diff.                                                                       |
 | `max_steps`        | integer | The run's tick budget, in place of `[starlark].script_ticks` and up to that key's maximum.                                                               |
@@ -1348,20 +1348,30 @@ CLI JSON result and the MCP `structuredContent` share the fields `ok`,
 `result`, `tx`, `truncated`, and `stats`. `result` is the Starlark
 value. `tx` contains `status`, `files_changed` (the number of files in
 the proposed edit, counting a rename once), and `diff` (a unified diff
-relative to the workspace root). `stats.diff_bytes` counts the complete
-UTF-8 diff. The status is `read_only`, `dry_run`, `committed`,
-`conflict`, `rolled_back`, `refused`, or `restore_incomplete`. A failed
-transaction has `ok: false` and an error in the transaction object when
-space allows. An incomplete restoration preserves the writer's recovery
-copies. A cleanup failure after committing retains status `committed`
-and reports the recovery information. The byte limit shortens the diff
-on a UTF-8 boundary and sets `truncated`. An oversized value is omitted
-and reported as an error, with its size in `stats.result_bytes` and the
-byte limit in `stats.max_output_bytes` when space permits. A default
-read-only call refuses every staging primitive. Dry runs and
-unsuccessful validation perform no source writes. Commits write only the
-validated, admitted batch through the atomic writer (REQ-6221, REQ-0747,
-REQ-0754).
+relative to the workspace root). Under `verify = "no_new_errors"`, `tx`
+also carries `diagnostics_delta: {fixed, introduced}`, where `fixed`
+counts baseline error-level diagnostics resolved by the transaction and
+`introduced` lists each newly introduced error-level diagnostic in the
+CLI's JSON shape; any introduced error rolls the transaction back
+(`status: "rolled_back"`, `ok: false`) with zero disk writes.
+`stats.diff_bytes` counts the complete UTF-8 diff. The status is
+`read_only`, `dry_run`, `committed`, `conflict`, `rolled_back`,
+`refused`, or `restore_incomplete`. A failed transaction has `ok: false`
+and an error in the transaction object when space allows. An incomplete
+restoration preserves the writer's recovery copies. A cleanup failure
+after committing retains status `committed` and reports the recovery
+information. The byte limit shortens the diff on a UTF-8 boundary, trims
+trailing entries of `tx.diagnostics_delta.introduced` when needed, and
+sets `truncated`. An oversized value is omitted and reported as an
+error, with its size in `stats.result_bytes` and the byte limit in
+`stats.max_output_bytes` when space permits. A default read-only call
+refuses every staging primitive. Dry runs and unsuccessful validation
+perform no source writes. Commits write only the validated, admitted
+batch through the atomic writer (REQ-6221, REQ-0747, REQ-0754). After
+any staging call, subsequent `workspace`/`ws` reads and
+`tx.check(paths)` in the same evaluation run against an isolated
+per-call overlay snapshot of the staged texts without mutating the
+shared VFS or disk (`SPC-0330`, `REQ-0668`).
 
 `resources/list` yields `vlie://api`, plain text that holds what `api()`
 returns and how to explore further from a script (`REQ-6231`), and

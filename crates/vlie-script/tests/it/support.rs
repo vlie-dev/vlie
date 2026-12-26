@@ -7,10 +7,10 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
 use vlie_common::{FileId, Language};
-use vlie_salsa::{TestDb, VlieDatabase};
+use vlie_salsa::{Db as _, TestDb, VfsChange, VlieDatabase, apply_vfs_changes};
 use vlie_script::{
     Analysis, Arguments, Attached, Fixes, Invocation, Limits, OverlayDiagnostics, OverlayError,
-    RunOutput, Script, ScriptError, Snapshot,
+    RunOutput, Script, ScriptError, Snapshot, StagedChange, StagedSnapshot,
 };
 
 /// The workspace root every test file is below.
@@ -76,6 +76,129 @@ impl Analysis for OnePerFile {
             diagnostics,
             text_sources,
         })
+    }
+
+    fn staged_snapshot(
+        &self,
+        base: &VlieDatabase,
+        changes: &[StagedChange],
+        cancellation: Arc<vlie_salsa::CallCancellation>,
+    ) -> Result<StagedSnapshot, OverlayError> {
+        test_staged_snapshot(base, changes, cancellation)
+    }
+}
+
+/// Test-only helper that rebuilds an isolated `VlieDatabase` from `base` via
+/// `rebuild_into` and applies `changes` without touching disk.
+pub fn test_staged_snapshot(
+    base: &VlieDatabase,
+    changes: &[StagedChange],
+    cancellation: Arc<vlie_salsa::CallCancellation>,
+) -> Result<StagedSnapshot, OverlayError> {
+    use salsa::Setter as _;
+
+    let mut db = base.rebuild_into(VlieDatabase::new());
+    db.set_call(Some(cancellation));
+    let mut ids: Vec<FileId> = db
+        .workspace()
+        .map(|ws| ws.files(&db).to_vec())
+        .unwrap_or_default();
+    let mut next_id = ids
+        .iter()
+        .map(|id| id.index().saturating_add(1))
+        .max()
+        .unwrap_or(0);
+    let mut path_to_id: rustc_hash::FxHashMap<String, FileId> = ids
+        .iter()
+        .filter_map(|&id| {
+            let sf = db.lookup_file(id)?;
+            Some((sf.path(&db).to_string(), id))
+        })
+        .collect();
+    let mut checked = Vec::new();
+    let mut vfs_changes = Vec::new();
+
+    for change in changes {
+        match change {
+            StagedChange::Edit {
+                path,
+                new_path,
+                text,
+            } => {
+                let logical = vlie_common::logical_path(path).to_string();
+                let new_logical = vlie_common::logical_path(new_path).to_string();
+                let lang = language_of(new_path);
+                if new_logical == logical {
+                    if let Some(&id) = path_to_id.get(&logical) {
+                        vfs_changes.push(VfsChange::modify(
+                            id,
+                            Arc::clone(text),
+                            salsa::Durability::LOW,
+                        ));
+                        checked.push(id);
+                    }
+                } else {
+                    if let Some(old_id) = path_to_id.remove(&logical) {
+                        vfs_changes.push(VfsChange::delete(old_id));
+                        ids.retain(|id| *id != old_id);
+                    }
+                    let id = FileId::new(next_id);
+                    next_id = next_id.saturating_add(1);
+                    vfs_changes.push(VfsChange::create(
+                        id,
+                        Arc::clone(text),
+                        lang,
+                        new_logical.clone().into(),
+                        salsa::Durability::LOW,
+                    ));
+                    ids.push(id);
+                    path_to_id.insert(new_logical, id);
+                    checked.push(id);
+                }
+            }
+            StagedChange::Delete(path) => {
+                let logical = vlie_common::logical_path(path).to_string();
+                if let Some(old_id) = path_to_id.remove(&logical) {
+                    vfs_changes.push(VfsChange::delete(old_id));
+                    ids.retain(|id| *id != old_id);
+                }
+            }
+            StagedChange::Create { path, text } => {
+                let logical = vlie_common::logical_path(path).to_string();
+                let id = FileId::new(next_id);
+                next_id = next_id.saturating_add(1);
+                vfs_changes.push(VfsChange::create(
+                    id,
+                    Arc::clone(text),
+                    language_of(path),
+                    logical.clone().into(),
+                    salsa::Durability::LOW,
+                ));
+                ids.push(id);
+                path_to_id.insert(logical, id);
+                checked.push(id);
+            }
+        }
+    }
+
+    if !vfs_changes.is_empty() {
+        apply_vfs_changes(&mut db, &vfs_changes);
+    }
+    if let Some(ws) = db.workspace() {
+        ws.set_files(&mut db).to(Arc::from(ids));
+    }
+    Ok(StagedSnapshot {
+        db,
+        analysis: None,
+        checked,
+    })
+}
+
+fn language_of(path: &std::path::Path) -> Language {
+    match path.extension().and_then(|ext| ext.to_str()) {
+        Some("kt") => Language::Kotlin,
+        Some("kts") => Language::KotlinScript,
+        _ => Language::Java,
     }
 }
 

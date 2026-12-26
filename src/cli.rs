@@ -789,6 +789,9 @@ pub enum TransactionVerify {
     /// Also check parse errors.
     #[value(name = "parse_ok", alias = "parse-ok")]
     ParseOk,
+    /// Also refuse new error-level diagnostics in touched and dependent files.
+    #[value(name = "no_new_errors", alias = "no-new-errors")]
+    NoNewErrors,
 }
 
 /// Transaction and output options of a script evaluation.
@@ -798,7 +801,7 @@ pub struct EvaluationOptions {
     #[arg(long, value_enum, default_value = "read-only")]
     pub mode: TransactionMode,
 
-    /// Verify the staged edits (none or parse_ok).
+    /// Verify the staged edits (none, parse_ok, or no_new_errors).
     #[arg(long, value_enum, default_value = "parse_ok")]
     pub verify: TransactionVerify,
 

@@ -26,9 +26,12 @@ schemas, extension APIs, LSP custom requests) only with an entry under a
   dependents, or `--changed-since <REF>` for merge-base changes alone.
 - **Script evaluation transaction modes.** `vlie_eval` accepts
   `read_only`, `dry_run`, and `commit` modes and string verification
-  values `none` or `parse_ok`. CLI `eval --format json` and MCP
-  `structuredContent` carry the evaluation and transaction object.
-  Default read-only evaluations refuse staging calls.
+  values `none`, `parse_ok`, or `no_new_errors`. CLI
+  `eval --format json` and MCP `structuredContent` carry the evaluation
+  and transaction object, including `diagnostics_delta` under
+  `no_new_errors`. Reads after `tx` staging and `tx.check` inspect the
+  staged state without writing to disk. Default read-only evaluations
+  refuse staging calls.
 - **`vlie check` lists at most 50 diagnostics.** In `text`, `compact`,
   `json` and `agent` output it keeps the most severe, and a line on
   stderr says how many it left out. A script or CI job that reads the

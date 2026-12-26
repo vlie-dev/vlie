@@ -31,7 +31,11 @@ applies the whole edit in a trusted workspace. It refuses dirty files
 unless `allow_dirty: true` is explicit. Read
 `structuredContent.tx.status` and `tx.diff` and check `truncated` before
 using the result. A conflict or rollback means the edits did not land.
-Use `verify: "parse_ok"` (the default) for syntax verification.
+Use `verify: "parse_ok"` (the default) for syntax verification, or
+`verify: "no_new_errors"` to roll back on any introduced error-level
+diagnostic and inspect `tx.diagnostics_delta`. After staging edits,
+subsequent workspace reads and `tx.check` in the same script inspect the
+staged state without touching disk.
 
 ## Explore first
 

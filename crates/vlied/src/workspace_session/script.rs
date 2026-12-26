@@ -13,9 +13,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
 use vlie_analysis::DriverError;
+use vlie_common::evaluation::EvalMode;
 use vlie_lsp::session::{CommandSnapshot, Isolation, SessionEndpoint, SessionError, TextSource};
 use vlie_salsa::{DiagnosticsConfig, VlieDatabase};
-use vlie_script::{Limits, RunOutput, ScriptError};
+use vlie_script::{DiagnosticsDelta, Limits, RunOutput, ScriptError};
 use vlie_service::transaction::RefactoringTransaction;
 use vlie_vfs::Vfs;
 use vlie_workspace::SourceLayout;
@@ -24,7 +25,8 @@ use super::WorkspaceSession;
 use super::editor::snapshot_result;
 use crate::script::live::Revision;
 use crate::script::{
-    CheckSettings, Gated, OpenError, ScriptCall, apply_buffers, limits_of, run_on, transaction_of,
+    CheckSettings, Gated, OpenError, ScriptCall, apply_buffers, finish_staged, limits_of,
+    run_on_prepared, transaction_of,
 };
 use crate::{CheckError, Sources};
 
@@ -112,6 +114,7 @@ impl WorkspaceSession {
         let revision = Revision {
             db: loaded.db.clone(),
             vfs: Arc::new(loaded.vfs.clone()),
+            layout: Arc::new(loaded.layout.clone()),
             config: loaded.config,
         };
         let limits = limits_of(&loaded.starlark);
@@ -121,12 +124,30 @@ impl WorkspaceSession {
             RunSource::ColdSession
         });
         let mut started = Instant::now();
-        let Ok(mut output) = run_on(&settings, limits, call, &mut || {
+        let Ok((mut output, prepared)) = run_on_prepared(&settings, limits, call, &mut || {
             started = Instant::now();
             Ok::<_, Infallible>(revision.clone())
         });
         drop(revision);
-        if let Some(tx) = transaction_of(&output, call.script) {
+        if call
+            .script
+            .evaluation()
+            .is_some_and(|(mode, _)| mode != EvalMode::ReadOnly)
+        {
+            finish_staged(&settings, call.script, &mut output, prepared, |tx| {
+                // The gate's first write would cancel the store's writer.
+                loaded.pending_persist.join();
+                let workspace = Gated {
+                    db: &mut loaded.db,
+                    vfs: &loaded.vfs,
+                    layout: &loaded.layout,
+                    config: loaded.config,
+                };
+                settings.gate_delta(workspace, tx, (started, limits), || {
+                    call.cancelled.load(Ordering::Acquire)
+                })
+            });
+        } else if let Some(tx) = transaction_of(&output, call.script) {
             // The gate's first write would cancel the store's writer.
             loaded.pending_persist.join();
             let workspace = Gated {
@@ -228,11 +249,15 @@ pub fn run_script_with_editor(
     };
     let limits = limits_of(&config.starlark);
     let config = Arc::new(config);
+    let staging = call
+        .script
+        .evaluation()
+        .is_some_and(|(mode, _)| mode != EvalMode::ReadOnly);
     let mut isolation = Isolation::Shared;
     let mut unsaved = Vec::new();
     loop {
         let mut read = None;
-        let mut output = run_on(&settings, limits, call, &mut || {
+        let (mut output, prepared) = run_on_prepared(&settings, limits, call, &mut || {
             let snapshot = editor_snapshot(
                 editor,
                 &settings.project_root,
@@ -257,13 +282,14 @@ pub fn run_script_with_editor(
             unsaved = snapshot.unsaved;
             on_start(source);
             let vfs = Arc::new(snapshot.vfs);
+            let layout = Arc::new(snapshot.layout);
             read = Some(EditorRead {
                 started: Instant::now(),
                 state: match snapshot.private {
-                    Some(layout) => EditorState::Copy(Box::new(EditorCopy {
+                    Some(private_layout) => EditorState::Copy(Box::new(EditorCopy {
                         db: snapshot.db.clone(),
                         vfs: Arc::clone(&vfs),
-                        layout,
+                        layout: private_layout,
                         config,
                     })),
                     None => EditorState::Shared(snapshot.revision),
@@ -272,9 +298,24 @@ pub fn run_script_with_editor(
             Ok::<_, OpenError>(Revision {
                 db: snapshot.db,
                 vfs,
+                layout,
                 config,
             })
         })?;
+        if staging {
+            finish_staged(&settings, call.script, &mut output, prepared, |tx| {
+                let Some(read) = read.take() else {
+                    return Err(ScriptError::Conflict);
+                };
+                match read.gate_delta(editor, &settings, tx, limits, call.cancelled) {
+                    Ok(answer) => answer,
+                    Err(SessionError::RevisionChanged) => Err(ScriptError::Conflict),
+                    Err(SessionError::Cancelled) => Err(ScriptError::Cancelled),
+                    Err(error) => Err(ScriptError::Raised(error.to_string())),
+                }
+            });
+            return Ok(EditorRun { output, unsaved });
+        }
         if let Some(tx) = transaction_of(&output, call.script)
             && let Some(read) = read
         {
@@ -346,6 +387,57 @@ impl EditorRead {
                                 config: workspace.config,
                             };
                             settings.gate(workspace, &tx, budget, || stopped.is_cancelled())
+                        })
+                    })
+                });
+                match turn {
+                    Ok(Ok(Err(SessionError::Cancelled)) | Err(SessionError::Cancelled)) => {
+                        Ok(Err(ScriptError::Cancelled))
+                    }
+                    Ok(answer) => answer?,
+                    Err(error) => Ok(Err(error)),
+                }
+            }
+        }
+    }
+
+    /// Runs the `no_new_errors` semantic gate of staged `tx` on what the
+    /// script read. The outer error says why the editor's workspace gave no
+    /// turn.
+    fn gate_delta(
+        self,
+        editor: &SessionEndpoint,
+        settings: &CheckSettings,
+        tx: &RefactoringTransaction,
+        limits: Limits,
+        cancelled: &AtomicBool,
+    ) -> Result<Result<DiagnosticsDelta, ScriptError>, SessionError> {
+        let budget = (self.started, limits);
+        match self.state {
+            EditorState::Copy(mut copy) => {
+                let workspace = Gated {
+                    db: &mut copy.db,
+                    vfs: &copy.vfs,
+                    layout: &copy.layout,
+                    config: copy.config,
+                };
+                Ok(
+                    settings
+                        .gate_delta(workspace, tx, budget, || cancelled.load(Ordering::Acquire)),
+                )
+            }
+            EditorState::Shared(revision) => {
+                let turn = vlie_script::cancellable(cancelled, |stop| {
+                    let (settings, tx, stopped) = (settings.clone(), tx.clone(), Arc::clone(stop));
+                    editor.call(settings.project_root.clone(), stop, move |state| {
+                        state.gate_turn(revision, |workspace| {
+                            let workspace = Gated {
+                                db: workspace.db,
+                                vfs: workspace.vfs,
+                                layout: workspace.layout,
+                                config: workspace.config,
+                            };
+                            settings.gate_delta(workspace, &tx, budget, || stopped.is_cancelled())
                         })
                     })
                 });

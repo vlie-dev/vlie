@@ -556,6 +556,7 @@ fn mcp_transaction_read_only_refuses_every_call() {
         "apply_fix('missing')",
         "format(['src/p/Shape.java'])",
         "organize_imports(['src/p/Shape.java'])",
+        "check()",
     ];
     for call in calls {
         let result = mcp.eval(&json!({"script":format!("tx.{call}"), "no_sync":true}));
@@ -961,6 +962,338 @@ fn mcp_transaction_preview_keeps_overlay_diagnostics_and_provenance() {
     assert_eq!(
         std::fs::read_to_string(root.path().join("src/p/Shape.java")).unwrap(),
         JAVA
+    );
+    mcp.finish();
+}
+
+/// REQ-6221: staging a rename that swaps two names gets `rolled_back` under
+/// `verify = "no_new_errors"`, with both introduced errors in CLI JSON shape
+/// and zero disk writes, through both `vlie eval` without a daemon and
+/// in-process `vlie mcp`.
+#[test]
+fn eval_and_mcp_no_new_errors_rolls_back_name_swap_with_both_errors() {
+    let config = tempfile::tempdir().unwrap();
+    let root = tempfile::tempdir().unwrap();
+    let pair = "package p;\n\npublic class Pair {\n    public int first = 1;\n    public boolean second = true;\n}\n";
+    let use_java = "package p;\n\nclass Use {\n    int a = new Pair().first;\n    boolean b = new Pair().second;\n}\n";
+    write(root.path(), "src/p/Pair.java", pair);
+    write(root.path(), "src/p/Use.java", use_java);
+    assert!(
+        run(config.path(), root.path(), &["trust", "--grant"])
+            .status
+            .success()
+    );
+
+    let first_start = pair.find("first").unwrap();
+    let second_start = pair.find("second").unwrap();
+    let script = format!(
+        "tx.replace('src/p/Pair.java', {first_start}, {}, 'second')\n\
+         tx.replace('src/p/Pair.java', {second_start}, {}, 'first')\n\
+         'swapped'",
+        first_start + "first".len(),
+        second_start + "second".len(),
+    );
+
+    // 1. `vlie eval` without a daemon (`commit` + `dry-run` under `no_new_errors`).
+    for mode in ["dry-run", "commit"] {
+        let output = run(
+            config.path(),
+            root.path(),
+            &[
+                "eval",
+                "--mode",
+                mode,
+                "--verify",
+                "no_new_errors",
+                "--allow-dirty",
+                "--no-sync",
+                "--format",
+                "json",
+                &script,
+            ],
+        );
+        assert_eq!(
+            output.status.code(),
+            Some(2),
+            "mode={mode}: {}",
+            stderr(&output)
+        );
+        let value: Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert_eq!(value["ok"], false, "mode={mode}: {value}");
+        assert_eq!(value["result"], "swapped", "mode={mode}: {value}");
+        assert_eq!(value["tx"]["status"], "rolled_back", "mode={mode}: {value}");
+        assert_eq!(value["tx"]["files_changed"], 1, "mode={mode}: {value}");
+        let delta = &value["tx"]["diagnostics_delta"];
+        assert_eq!(delta["fixed"], 0, "mode={mode}: {value}");
+        let introduced = delta["introduced"].as_array().unwrap();
+        assert_eq!(introduced.len(), 2, "mode={mode}: {introduced:?}");
+        for diag in introduced {
+            assert_eq!(diag["file"], "src/p/Use.java", "{diag}");
+            assert_eq!(diag["severity"], "error", "{diag}");
+            assert!(diag["code"].is_string(), "{diag}");
+            assert!(diag["message"].is_string(), "{diag}");
+            assert!(diag["range"]["start"]["line"].is_u64(), "{diag}");
+            assert!(diag["fixes"].is_array(), "{diag}");
+        }
+        assert_eq!(
+            std::fs::read_to_string(root.path().join("src/p/Pair.java")).unwrap(),
+            pair
+        );
+        assert_eq!(
+            std::fs::read_to_string(root.path().join("src/p/Use.java")).unwrap(),
+            use_java
+        );
+    }
+
+    // 2. In-process `vlie mcp` (`commit` under `no_new_errors`).
+    let mut mcp = McpClient::start(vlie(config.path()), root.path());
+    let answer = mcp.eval(&json!({
+        "script": script,
+        "mode": "commit",
+        "verify": "no_new_errors",
+        "allow_dirty": true,
+        "no_sync": true
+    }));
+    assert_eq!(answer["isError"], true, "{answer}");
+    let structured = &answer["structuredContent"];
+    assert_eq!(structured["ok"], false, "{answer}");
+    assert_eq!(structured["tx"]["status"], "rolled_back", "{answer}");
+    assert_eq!(
+        structured["tx"]["diagnostics_delta"]["fixed"], 0,
+        "{answer}"
+    );
+    let introduced = structured["tx"]["diagnostics_delta"]["introduced"]
+        .as_array()
+        .unwrap();
+    assert_eq!(introduced.len(), 2, "{introduced:?}");
+    for diag in introduced {
+        assert_eq!(diag["file"], "src/p/Use.java", "{diag}");
+        assert_eq!(diag["severity"], "error", "{diag}");
+        assert!(diag["range"]["start"]["line"].is_u64(), "{diag}");
+        assert!(diag["fixes"].is_array(), "{diag}");
+    }
+    assert_eq!(
+        std::fs::read_to_string(root.path().join("src/p/Pair.java")).unwrap(),
+        pair
+    );
+    assert_eq!(
+        std::fs::read_to_string(root.path().join("src/p/Use.java")).unwrap(),
+        use_java
+    );
+    mcp.finish();
+}
+
+/// REQ-6221, REQ-0668: staging an import fix and calling `tx.check` (and `ws`
+/// reads) sees the diagnostic gone while the file on disk stays unchanged,
+/// through both `vlie eval` without a daemon and in-process `vlie mcp`.
+#[test]
+fn eval_and_mcp_staged_import_fix_and_tx_check_see_diagnostic_gone() {
+    let config = tempfile::tempdir().unwrap();
+    let root = crate::smoke::import_fix_project("");
+    let original = std::fs::read_to_string(root.path().join("A.java")).unwrap();
+    assert!(!original.contains("import p.Single"));
+    assert!(
+        run(config.path(), root.path(), &["trust", "--grant"])
+            .status
+            .success()
+    );
+
+    let script = concat!(
+        "before = len([d for d in ws.diagnostics(['A.java']).items if d.file == 'A.java'])\n",
+        "tx.apply_fix('add-import:p.Single')\n",
+        "check_scoped = len([d for d in tx.check(['A.java']).items if d.file == 'A.java'])\n",
+        "check_default = len([d for d in tx.check().items if d.file == 'A.java'])\n",
+        "ws_after = len([d for d in ws.diagnostics(['A.java']).items if d.file == 'A.java'])\n",
+        "file_after = len(ws.file('A.java').diagnostics())\n",
+        "{'before': before, 'check_scoped': check_scoped, 'check_default': check_default, 'ws_after': ws_after, 'file_after': file_after}\n",
+    );
+
+    // 1. `vlie eval` without a daemon (dry_run + verify = no_new_errors).
+    let output = run(
+        config.path(),
+        root.path(),
+        &[
+            "eval",
+            "--mode",
+            "dry-run",
+            "--verify",
+            "no_new_errors",
+            "--no-sync",
+            "--format",
+            "json",
+            script,
+        ],
+    );
+    assert!(output.status.success(), "{}", stderr(&output));
+    let cli: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(cli["ok"], true, "{cli}");
+    assert_eq!(cli["tx"]["status"], "dry_run", "{cli}");
+    assert_eq!(cli["tx"]["diagnostics_delta"]["fixed"], 1, "{cli}");
+    assert_eq!(
+        cli["tx"]["diagnostics_delta"]["introduced"],
+        json!([]),
+        "{cli}"
+    );
+    assert!(cli["result"]["before"].as_u64().unwrap() >= 1, "{cli}");
+    assert_eq!(cli["result"]["check_scoped"], 0, "{cli}");
+    assert_eq!(cli["result"]["check_default"], 0, "{cli}");
+    assert_eq!(cli["result"]["ws_after"], 0, "{cli}");
+    assert_eq!(cli["result"]["file_after"], 0, "{cli}");
+    assert_eq!(
+        std::fs::read_to_string(root.path().join("A.java")).unwrap(),
+        original
+    );
+
+    // 2. In-process `vlie mcp` (dry_run + verify = no_new_errors).
+    let mut mcp = McpClient::start(vlie(config.path()), root.path());
+    let answer = mcp.eval(&json!({
+        "script": script,
+        "mode": "dry_run",
+        "verify": "no_new_errors",
+        "no_sync": true
+    }));
+    assert_eq!(answer["isError"], false, "{answer}");
+    let structured = &answer["structuredContent"];
+    assert_eq!(structured["ok"], true, "{answer}");
+    assert_eq!(structured["tx"]["status"], "dry_run", "{answer}");
+    assert_eq!(
+        structured["tx"]["diagnostics_delta"]["fixed"], 1,
+        "{answer}"
+    );
+    assert_eq!(
+        structured["tx"]["diagnostics_delta"]["introduced"],
+        json!([]),
+        "{answer}"
+    );
+    assert!(
+        structured["result"]["before"].as_u64().unwrap() >= 1,
+        "{answer}"
+    );
+    assert_eq!(structured["result"]["check_scoped"], 0, "{answer}");
+    assert_eq!(structured["result"]["check_default"], 0, "{answer}");
+    assert_eq!(structured["result"]["ws_after"], 0, "{answer}");
+    assert_eq!(structured["result"]["file_after"], 0, "{answer}");
+    assert_eq!(
+        std::fs::read_to_string(root.path().join("A.java")).unwrap(),
+        original
+    );
+
+    // 3. Committing the verified fix under `no_new_errors` lands it cleanly.
+    let committed = mcp.eval(&json!({
+        "script": "tx.apply_fix('add-import:p.Single')",
+        "mode": "commit",
+        "verify": "no_new_errors",
+        "allow_dirty": true,
+        "no_sync": true
+    }));
+    assert_eq!(committed["isError"], false, "{committed}");
+    assert_eq!(
+        committed["structuredContent"]["tx"]["status"], "committed",
+        "{committed}"
+    );
+    assert_eq!(
+        committed["structuredContent"]["tx"]["diagnostics_delta"]["fixed"], 1,
+        "{committed}"
+    );
+    assert_eq!(
+        committed["structuredContent"]["tx"]["diagnostics_delta"]["introduced"],
+        json!([]),
+        "{committed}"
+    );
+    assert!(
+        std::fs::read_to_string(root.path().join("A.java"))
+            .unwrap()
+            .contains("import p.Single;")
+    );
+    mcp.finish();
+}
+
+/// REQ-0668, REQ-6221: through the real `vlied` host, reads after staging see
+/// creates, renames, deletes, and symbol edits without touching disk, and
+/// explicit `ws.diagnostics(..., overlays = [...])` layers on top of staged
+/// edits instead of discarding them.
+#[test]
+fn mcp_staged_reads_and_layered_overlays_preserve_staged_edits() {
+    let config = tempfile::tempdir().unwrap();
+    let root = crate::smoke::import_fix_project("");
+    write(root.path(), "B.java", "class B {}\n");
+    write(root.path(), "Extra.java", "class Extra {}\n");
+    write(root.path(), "OldName.java", "class OldName {}\n");
+    let original_a = std::fs::read_to_string(root.path().join("A.java")).unwrap();
+
+    let mut mcp = McpClient::start(vlie(config.path()), root.path());
+
+    // 1. Staged reads over create, rename, delete, and symbol edit.
+    let staged_script = concat!(
+        "tx.apply_fix('add-import:p.Single')\n",
+        "tx.create_file('Added.java', 'class Added { int v; }\\n')\n",
+        "tx.delete_file('Extra.java')\n",
+        "tx.rename_file('OldName.java', 'NewName.java', update_references = False)\n",
+        "tx.rename_symbol('p.Single', 'Renamed')\n",
+        "{\n",
+        "    'added': [d.name for d in ws.file('Added.java').declarations()],\n",
+        "    'deleted_gone': ws.file('Extra.java') == None,\n",
+        "    'old_gone': ws.file('OldName.java') == None,\n",
+        "    'new_present': ws.file('NewName.java') != None,\n",
+        "    'renamed': ws.find('p.Renamed').total,\n",
+        "}\n",
+    );
+    let answer = mcp.eval(&json!({
+        "script": staged_script,
+        "mode": "dry_run",
+        "no_sync": true
+    }));
+    assert_eq!(answer["isError"], false, "{answer}");
+    assert_eq!(
+        answer["structuredContent"]["result"],
+        json!({
+            "added": ["Added", "v"],
+            "deleted_gone": true,
+            "old_gone": true,
+            "new_present": true,
+            "renamed": 1,
+        }),
+        "{answer}"
+    );
+    assert!(!root.path().join("Added.java").exists());
+    assert!(root.path().join("Extra.java").exists());
+    assert!(root.path().join("OldName.java").exists());
+
+    // 2. Explicit overlays layer on top of staged edits without losing them.
+    let layered_script = concat!(
+        "tx.apply_fix('add-import:p.Single')\n",
+        "diags = ws.diagnostics(['A.java', 'B.java'], overlays = [{'path': 'B.java', 'text': 'class B { boolean x = 1; }\\n'}]).items\n",
+        "{'a_count': len([d for d in diags if d.file == 'A.java']), 'b_codes': [d.code for d in diags if d.file == 'B.java'], 'diags': diags}\n",
+    );
+    let layered = mcp.eval(&json!({
+        "script": layered_script,
+        "mode": "dry_run",
+        "no_sync": true
+    }));
+    assert_eq!(layered["isError"], false, "{layered}");
+    let structured = &layered["structuredContent"];
+    assert_eq!(structured["result"]["a_count"], 0, "{layered}");
+    assert!(
+        structured["result"]["b_codes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|code| code == "J08001"),
+        "{layered}"
+    );
+    assert!(
+        structured["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|diag| diag["file"] == "B.java"
+                && diag["code"] == "J08001"
+                && diag["text_source"] == "overlay"),
+        "{layered}"
+    );
+    assert_eq!(
+        std::fs::read_to_string(root.path().join("A.java")).unwrap(),
+        original_a
     );
     mcp.finish();
 }

@@ -7,13 +7,18 @@
 use std::path::{Path, PathBuf};
 
 use rustc_hash::FxHashSet;
-use vlie_common::evaluation::EvalMode;
+use serde_json::{Value, json};
+use vlie_common::evaluation::{EvalMode, Verify};
 use vlie_common::filesystem::{canonical_target, require_under};
+use vlie_common::{Diagnostic, FileId, Severity};
 use vlie_salsa::VlieDatabase;
-use vlie_script::TransactionReport;
+use vlie_script::{DiagnosticsDelta, RunOutput, Script, ScriptError, TransactionReport};
 use vlie_service::transaction::RefactoringTransaction;
 use vlie_vfs::Vfs;
 use vlie_workspace::write::{WriteBatch, WriteError, WriteOptions, WriteOutcome};
+
+use super::CheckSettings;
+use crate::{FileDiagnostic, RelatedLocation, output, relativize, render_merged_files};
 
 /// Why a script transaction could not be prepared.
 #[derive(Debug, thiserror::Error)]
@@ -41,7 +46,7 @@ pub(super) fn path(root: &Path, candidate: &Path) -> Result<PathBuf, PrepareErro
     Ok(target)
 }
 
-pub(super) struct Prepared {
+pub(crate) struct Prepared {
     batch: WriteBatch,
     report: TransactionReport,
 }
@@ -85,8 +90,28 @@ impl Prepared {
             files_changed: files.len(),
             diff: crate::transaction::render_unified_diff(db, tx, Some(root))?,
             error: None,
+            diagnostics_delta: None,
         };
         Ok(Self { batch, report })
+    }
+
+    pub(super) fn set_diagnostics_delta(&mut self, delta: DiagnosticsDelta) {
+        self.report.diagnostics_delta = Some(delta);
+    }
+
+    pub(super) fn roll_back(mut self, delta: DiagnosticsDelta) -> TransactionReport {
+        let count = delta.introduced.len();
+        self.report.status = "rolled_back";
+        self.report.error = Some(format!(
+            "transaction introduces {count} error-level {}",
+            if count == 1 {
+                "diagnostic"
+            } else {
+                "diagnostics"
+            }
+        ));
+        self.report.diagnostics_delta = Some(delta);
+        self.report
     }
 
     pub(super) fn finish(
@@ -133,6 +158,154 @@ impl Prepared {
             }
         }
     }
+}
+
+/// The shared CLI JSON and MCP evaluation object, including transaction status.
+pub fn evaluation_result(output: &RunOutput) -> Value {
+    match &output.result {
+        Ok(result) => {
+            let tx = result.transaction_report.as_deref();
+            let mut value = json!({
+                "ok": tx.is_none_or(|tx| tx.error.is_none()),
+                "result": serde_json::from_str::<Value>(&result.text).unwrap_or(Value::Null),
+                "tx": {
+                    "status": tx.map_or("read_only", |tx| tx.status),
+                    "files_changed": tx.map_or(0, |tx| tx.files_changed),
+                    "diff": tx.map_or("", |tx| tx.diff.as_str()),
+                },
+                "truncated": false,
+                "stats": {"diff_bytes": tx.map_or(0, |tx| tx.diff.len())},
+            });
+            if let Some(delta) = tx.and_then(|tx| tx.diagnostics_delta.as_ref()) {
+                value["tx"]["diagnostics_delta"] = json!({
+                    "fixed": delta.fixed,
+                    "introduced": delta.introduced,
+                });
+            }
+            if let Some(error) = tx.and_then(|tx| tx.error.as_ref()) {
+                value["tx"]["error"] = json!(error);
+            }
+            value
+        }
+        Err(error) => {
+            json!({
+                "ok": false,
+                "result": null,
+                "tx": {
+                    "status": if matches!(error, ScriptError::Conflict) { "conflict" } else { "refused" },
+                    "files_changed": 0,
+                    "diff": "",
+                    "error": error.to_string(),
+                },
+                "truncated": false,
+                "stats": {"diff_bytes": 0},
+            })
+        }
+    }
+}
+
+/// Finishes a prepared transaction after evaluation, running the semantic
+/// gate when `verify = "no_new_errors"` before `dry_run` returns or `commit`
+/// writes.
+pub(crate) fn finish_staged(
+    settings: &CheckSettings,
+    script: &Script,
+    output: &mut RunOutput,
+    prepared: Option<Prepared>,
+    gate: impl FnOnce(&RefactoringTransaction) -> Result<DiagnosticsDelta, ScriptError>,
+) {
+    let Ok(result) = &mut output.result else {
+        return;
+    };
+    let Some((mode, verify)) = script.evaluation() else {
+        return;
+    };
+    let Some(mut prepared) = prepared else {
+        return;
+    };
+    if verify == Verify::NoNewErrors
+        && let Some(tx) = result.transaction.as_deref()
+    {
+        match gate(tx) {
+            Ok(delta) if !delta.introduced.is_empty() => {
+                result.transaction_report = Some(Box::new(prepared.roll_back(delta)));
+                return;
+            }
+            Ok(delta) => prepared.set_diagnostics_delta(delta),
+            Err(error) => {
+                output.result = Err(error);
+                return;
+            }
+        }
+    }
+    result.transaction_report = Some(Box::new(prepared.finish(
+        &settings.project_root,
+        mode,
+        script.allow_dirty(),
+    )));
+}
+
+/// Renders error-level diagnostics introduced by a transaction in the CLI's
+/// JSON shape, merging multi-compilation views and attaching quick fixes.
+pub(crate) fn render_introduced_diagnostics(
+    db: &VlieDatabase,
+    vfs: &Vfs,
+    project_root: &Path,
+    introduced: &[(FileId, Diagnostic)],
+) -> Vec<Value> {
+    let formats = vlie_project::FormatConfigs::default();
+    let mut by_file: Vec<(FileId, Vec<&Diagnostic>)> = Vec::new();
+    for (file_id, diagnostic) in introduced {
+        if let Some((_, list)) = by_file.iter_mut().find(|(id, _)| id == file_id) {
+            list.push(diagnostic);
+        } else {
+            by_file.push((*file_id, vec![diagnostic]));
+        }
+    }
+    let mut reported = Vec::with_capacity(introduced.len());
+    for (file_id, diagnostics) in by_file {
+        let Some(sf) = db.lookup_file(file_id) else {
+            continue;
+        };
+        let file_path = Path::new(sf.path(db).as_str());
+        let path = relativize(file_path, project_root);
+        let source = sf.content(db).clone();
+        let language = sf.language(db);
+        let options = crate::fmt::options_or_default(&formats, file_path, language);
+        let fixes = output::quick_fixes(db, sf, diagnostics.iter().copied(), &options);
+        for (diagnostic, fixes) in diagnostics.into_iter().zip(fixes) {
+            let related = diagnostic
+                .related()
+                .iter()
+                .filter_map(|rel| {
+                    let target = db.lookup_file(rel.file)?;
+                    Some(RelatedLocation {
+                        path: relativize(Path::new(target.path(db).as_str()), project_root),
+                        source: target.content(db).clone(),
+                        range: rel.range,
+                        message: rel.message.to_string(),
+                    })
+                })
+                .collect();
+            reported.push((
+                file_id,
+                FileDiagnostic {
+                    path: path.clone(),
+                    source: source.clone(),
+                    language,
+                    related,
+                    fixes,
+                    diagnostic: diagnostic.clone(),
+                    partial: false,
+                    severity: Severity::Error,
+                    compilations: Vec::new(),
+                    module: None,
+                },
+            ));
+        }
+    }
+    let merged = render_merged_files(db, vfs, reported);
+    output::json_objects(&merged)
 }
 
 #[cfg(test)]
@@ -200,6 +373,7 @@ mod tests {
                 files_changed: 2,
                 diff: String::new(),
                 error: None,
+                diagnostics_delta: None,
             },
         };
         prepared.record_write(Err(WriteError::RolledBack {

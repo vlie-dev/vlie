@@ -45,10 +45,10 @@ states:
 
 ## Status
 
-| Aspect         | Current state                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation | **Implemented** — `RefactoringTransaction`, syntax-only validation, `admit` (`AdmitError`, `RefusedOrigin`), `vlie_lsp::edits::to_workspace_edit`, the shared atomic disk writer (`vlie_workspace::write`), host-layer conversion and unified-diff preview (`vlied::transaction`), and `vlied::refactor` (`vlie refactor --apply`) serve rename, quick fixes, import edits, file moves, completion imports, and CLI range refactorings. The script host merges and validates its edit sets in the same transaction type and runs the semantic gate for returned transform edit sets in the workspace write turn.                                                                                               |
-| Owning crates  | `crates/vlie-service/src/transaction.rs` (transaction data model, builder, validation, `admit`, `apply`), `crates/vlie-service/src/transaction/splice.rs` (`Splice`, `splice`, `create`), `crates/vlie-lsp/src/edits.rs` (`EditContext`, `to_workspace_edit`), `crates/vlie-script/src/edits/{merge,semantic}.rs` (script edit-set union and semantic gate), `crates/vlie-workspace/src/write.rs` (atomic disk writer, git dirty query, `restore`, `discard`), `crates/vlied/src/transaction.rs` (`write_batch`, `to_write_batch`, `render_unified_diff`), `crates/vlied/src/editor_session.rs` (the unsaved-buffer query), `crates/vlied/src/refactor.rs` (`vlie refactor` preview and `--apply` disk writer) |
+| Aspect         | Current state                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation | **Implemented** — `RefactoringTransaction`, syntax-only validation, `admit` (`AdmitError`, `RefusedOrigin`), `vlie_lsp::edits::to_workspace_edit`, the shared atomic disk writer (`vlie_workspace::write`), host-layer conversion and unified-diff preview (`vlied::transaction`), and `vlied::refactor` (`vlie refactor --apply`) serve rename, quick fixes, import edits, file moves, completion imports, and CLI range refactorings. The script host merges and validates its edit sets in the same transaction type and runs the semantic gate (`SemanticGate::validate_for_write` and `SemanticGate::check_delta`) for returned transform edit sets and `verify = "no_new_errors"` staging evaluations in the workspace write turn. |
+| Owning crates  | `crates/vlie-service/src/transaction.rs` (transaction data model, builder, validation, `admit`, `apply`), `crates/vlie-service/src/transaction/splice.rs` (`Splice`, `splice`, `create`), `crates/vlie-lsp/src/edits.rs` (`EditContext`, `to_workspace_edit`), `crates/vlie-script/src/edits/{merge,semantic}.rs` (script edit-set union and semantic gate), `crates/vlie-workspace/src/write.rs` (atomic disk writer, git dirty query, `restore`, `discard`), `crates/vlied/src/transaction.rs` (`write_batch`, `to_write_batch`, `render_unified_diff`), `crates/vlied/src/editor_session.rs` (the unsaved-buffer query), `crates/vlied/src/refactor.rs` (`vlie refactor` preview and `--apply` disk writer)                           |
 
 ## Scope
 
@@ -90,9 +90,9 @@ flowchart LR
  Tx --> Val["RefactoringTransaction::validate(db)"]
  Val -->|"Ok(validated)"| Lsp["vlie_lsp::edits::to_workspace_edit(db, tx, cx)"]
  Val -->|"Ok(validated)"| Host["Script host transaction"]
- Host -->|"Returned transform: write turn of CLI, retained session, editor or copy"| Gate["SemanticGate::validate_for_write"]
- Host -->|"Staging: selected verification and admission"| Preview
- Gate -->|"Admitted physical transaction"| Preview["CLI diff or atomic writer"]
+ Host -->|"Returned transform or verify=no_new_errors: write turn of CLI, retained session, editor or copy"| Gate["SemanticGate (validate_for_write / check_delta)"]
+ Host -->|"Staging (parse_ok / none): selected verification and admission"| Preview
+ Gate -->|"Admitted physical transaction / zero introduced errors"| Preview["CLI diff or atomic writer"]
  Gate -->|"New error"| Err
  Val -->|"Ok(validated)"| Admit["vlie_service::transaction::admit(db, tx)"]
  Val -->|"Err(TransactionError)"| Err["Refuse whole edit (no partial edits)"]
@@ -125,16 +125,19 @@ pass uses the staged output of the preceding pass (SPC-0330).
 
 ### Script semantic gate
 
-The script host's `SemanticGate::validate_for_write` refuses a returned
-transform edit set that introduces an error-level diagnostic in an
-edited, created, or dependent source file (`REQ-0643`, `REQ-0652`). A
-snapshot can't take overlays, so the gate needs the writable database at
-the revision the script read. The run finishes evaluation and releases
-its snapshot, and the gate then takes the write turn of the workspace:
+The script host's `SemanticGate` (`validate_for_write` for returned
+transform edit sets and `check_delta` for `verify = "no_new_errors"`
+staging evaluations) checks for error-level diagnostics introduced in
+edited, created, or dependent source files (`REQ-0643`, `REQ-0652`,
+`REQ-6221`). A snapshot can't take overlays, so the gate needs the
+writable database at the revision the script read. The run finishes
+evaluation and releases its snapshot, and the gate then takes the write
+turn of the workspace:
 
 - **A script's own workspace** (`run` and `eval`). The turn holds the
   lock under which disk changes are applied. A disk change between
-  evaluation and the turn retries the run on the current revision.
+  evaluation and the turn retries a returned transform on the current
+  revision, or ends a staging evaluation with `conflict`.
 - **The daemon's retained command session** (`vlie_eval`). The call
   holds the session from its disk refresh until the gate ends. Changes
   on disk are applied before the next call, and calls on the same root
@@ -142,7 +145,8 @@ its snapshot, and the gate then takes the write turn of the workspace:
 - **An attached editor's workspace** (`vlie_eval`).
   `ServerState::gate_turn` runs the gate as one turn of the workspace
   writer (SPC-0260), if the workspace still stands at the script's
-  revision. Otherwise the run starts again on an independent copy.
+  revision. Otherwise a returned transform starts again on an
+  independent copy, and a staging evaluation ends with `conflict`.
 - **An independent copy of the editor's workspace**, which a run reads
   after an edit restarted it and for the text on disk. The gate writes
   to that copy, and no other call reads it.
@@ -160,7 +164,11 @@ A gate analyzes on its own thread and on the batch workers that are free
 (SPC-0755).
 
 Staging evaluations use the selected `verify` option described in
-SPC-0330.
+SPC-0330; under `verify = "no_new_errors"`, `SemanticGate::check_delta`
+runs before `dry_run` returns or `commit` writes, returning
+`diagnostics_delta: {fixed, introduced}` in CLI JSON shape and rolling
+back with status `rolled_back` and zero writes when any new error-level
+diagnostic appears.
 
 The gate validates the transaction and its origins again, normalizes
 compilation views to their physical files, and computes each resulting
@@ -173,14 +181,15 @@ Otherwise the set includes its result and every touched file, including
 every compilation view.
 
 The gate analyzes that set before and after installing the proposed
-texts as temporary VFS overlays in the same database. Created files join
-the workspace with the source-root placement and compilation views of
-their paths; a proposed file outside the scanned roots is included in
-the trial as well. The gate analyzes every created file, and excludes
-deleted files from the second analysis. The workspace bridge restores
-all changed source inputs, placement and membership and drops the trial
-file table on return or unwind (SPC-0150). The on-disk files and any
-original overlays retain their text.
+texts as temporary VFS overlays in the same database via
+`with_temporary_sources`. Created files join the workspace with the
+source-root placement and compilation views of their paths; a proposed
+file outside the scanned roots is included in the trial as well. The
+gate analyzes every created file, and excludes deleted files from the
+second analysis. The workspace bridge restores all changed source
+inputs, placement and membership and drops the trial file table on
+return or unwind (SPC-0150). The on-disk files and any original overlays
+retain their text.
 
 Both analyses use the configured diagnostic levels and the normal source
 diagnostic pipeline. A partial or capped analysis refuses the
@@ -197,12 +206,21 @@ and equal sibling ordinals. Diagnostics outside declarations belong to
 the file. The diagnostic's own range is used for ordering and reporting.
 Each baseline identity matches at most one finding.
 
-When the second analysis contains any unmatched error, the gate refuses
-the entire transaction, listing the new errors with their paths,
-positions, codes and messages. The gate accepts a transaction whose
-errors all match baseline errors, including a clean transaction in a
-workspace with existing errors. The caller's cancellation or the
-attempt’s wall-clock deadline stops the analysis and restores the
+Unmatched baseline errors (deduplicated across compilation views of the
+same physical file) give the `fixed` count, and unmatched post-edit
+errors are rendered while the trial revision is active in the CLI's JSON
+diagnostic shape (merging compilation views and attaching quick fixes)
+to form `diagnostics_delta: {fixed, introduced}`. For a returned
+transform, `SemanticGate::validate` refuses the entire transaction when
+any unmatched error appears, listing the new errors with their paths,
+positions, codes and messages. For `verify = "no_new_errors"`, any
+introduced error sets `tx.status` to `rolled_back` with `ok: false` and
+prevents `commit` from writing any file; when `introduced` is empty,
+`dry_run` returns `dry_run` and `commit` proceeds to the atomic disk
+writer with `diagnostics_delta` attached. The gate accepts a transaction
+whose errors all match baseline errors, including a clean transaction in
+a workspace with existing errors. The caller's cancellation or the
+attempt's wall-clock deadline stops the analysis and restores the
 original revision.
 
 ### Core types and builder API (`crates/vlie-service/src/transaction.rs`)
@@ -629,6 +647,7 @@ admits the physical transaction before staging any trial text.
 | Patched file has more parse errors than original                       | `TransactionError::BreaksSyntax(file)` (`REQ-1438`)                                                                        |
 | A change of a signature can't keep what the program does               | `TransactionError::Refused(reason)`, whose text names the reason (`SPC-0370`, `REQ-1440`)                                  |
 | A transform adds an error-level diagnostic to its workspace            | The script gate returns `ScriptError::Raised` listing the new errors (`REQ-0643`, `REQ-0652`)                              |
+| A `verify = "no_new_errors"` transaction introduces an error           | Returns `rolled_back` with `diagnostics_delta: {fixed, introduced}` in CLI JSON shape; nothing written (`REQ-6221`)        |
 | Transaction touches a generated, library or decompiled file            | `AdmitError::NotWritten { path, origin }` (`REQ-0651`)                                                                     |
 | Missing or unsuitable answer to a refactoring option                   | `TransactionError::InvalidOption { key, reason }` (`REQ-1440`)                                                             |
 | Client lacks `"create"` or `"delete"` resource op                      | `to_workspace_edit` returns `REQUEST_FAILED` and sends no partial edit (`REQ-6047`, `REQ-6048`)                            |

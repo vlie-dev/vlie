@@ -400,6 +400,7 @@ fn transaction_calls_require_an_explicit_staging_mode() {
         "apply_fix('missing')",
         "format(['C.java'])",
         "organize_imports(['C.java'])",
+        "check()",
     ];
     for call in calls {
         let error = crate::support::eval(&db, &format!("tx.{call}"))
@@ -596,4 +597,263 @@ fn transaction_rename_file_can_skip_reference_updates() {
     assert!(tx.file_edits.is_empty());
     assert_eq!(tx.moves.len(), 1);
     assert_eq!(tx.moves[0].1, "D.java");
+}
+
+#[test]
+fn reads_after_staging_see_staged_edits_creates_renames_and_deletes() {
+    use vlie_common::evaluation::{EvalMode, Verify};
+
+    let db = workspace(&[
+        (
+            "p/C.java",
+            "package p;\npublic class C { public static int old() { return 1; } }\n",
+        ),
+        ("q/Use.kt", "package q\nimport p.C\nfun use() = C.old()\n"),
+        ("q/Extra.kt", "package q\nclass Extra\n"),
+        ("q/OldName.java", "package q;\npublic class OldName {}\n"),
+    ]);
+    let script = Script::text(
+        "read_after_stage",
+        r#"
+before_old = ws.find('p.C#old').total
+tx.rename_symbol('p.C#old', 'fresh')
+after_old = ws.find('p.C#old').total
+after_fresh = ws.find('p.C#fresh').total
+refs = ws.find('p.C#fresh').items[0].refs().total
+tx.create_file('p/Added.java', 'package p;\npublic class Added {}\n')
+added_decls = [d.name for d in ws.file('p/Added.java').declarations()]
+tx.delete_file('q/Extra.kt')
+deleted_file = ws.file('q/Extra.kt')
+tx.rename_file('q/OldName.java', 'NewName.java', update_references = False)
+old_name_gone = ws.file('q/OldName.java') == None
+new_name_exists = ws.file('q/NewName.java') != None
+{
+    'before_old': before_old,
+    'after_old': after_old,
+    'after_fresh': after_fresh,
+    'refs': refs,
+    'added_decls': added_decls,
+    'deleted_gone': deleted_file == None,
+    'old_name_gone': old_name_gone,
+    'new_name_exists': new_name_exists,
+}
+"#,
+    )
+    .with_evaluation(EvalMode::DryRun, Verify::ParseOk);
+    let result = run_with(&db, &script, &[], Limits::default())
+        .result
+        .unwrap();
+    let value: serde_json::Value = serde_json::from_str(&result.text).unwrap();
+    assert_eq!(
+        value,
+        serde_json::json!({
+            "before_old": 1,
+            "after_old": 0,
+            "after_fresh": 1,
+            "refs": 1,
+            "added_decls": ["Added"],
+            "deleted_gone": true,
+            "old_name_gone": true,
+            "new_name_exists": true,
+        }),
+        "{value}"
+    );
+    // Base snapshot remains untouched.
+    assert!(
+        db.lookup_file(vlie_common::FileId::new(0))
+            .unwrap()
+            .content(&*db)
+            .contains("old()")
+    );
+}
+
+#[test]
+fn tx_check_analyzes_staged_state_without_mutating_base() {
+    use std::sync::Arc;
+    use std::sync::atomic::AtomicBool;
+    use vlie_common::FileId;
+    use vlie_common::evaluation::{EvalMode, Verify};
+    use vlie_script::{Analysis, Fixes, Snapshot};
+
+    struct RealAnalysis;
+    impl Analysis for RealAnalysis {
+        fn diagnostics(
+            &self,
+            db: &VlieDatabase,
+            files: &[FileId],
+            _: Fixes,
+        ) -> Option<Vec<serde_json::Value>> {
+            let mut out = Vec::new();
+            for &id in files {
+                let Some(sf) = db.lookup_file(id) else {
+                    continue;
+                };
+                let path = sf
+                    .path(db)
+                    .strip_prefix("/w/")
+                    .unwrap_or(sf.path(db).as_str())
+                    .to_owned();
+                for diag in vlie_analysis::all_diagnostics(db, sf).iter() {
+                    out.push(serde_json::json!({
+                        "file": path,
+                        "range": {"start": {"line": 0, "character": 0}, "end": {"line": 0, "character": 1}},
+                        "severity": "error",
+                        "code": diag.code(),
+                        "message": diag.message(),
+                        "fixes": [],
+                    }));
+                }
+            }
+            Some(out)
+        }
+
+        fn staged_snapshot(
+            &self,
+            base: &VlieDatabase,
+            changes: &[vlie_script::StagedChange],
+            cancellation: Arc<vlie_salsa::CallCancellation>,
+        ) -> Result<vlie_script::StagedSnapshot, vlie_script::OverlayError> {
+            crate::support::test_staged_snapshot(base, changes, cancellation)
+        }
+    }
+
+    let db = workspace(&[
+        ("p/Single.java", "package p;\npublic class Single {}\n"),
+        ("A.java", "class A { Single s; }\n"),
+    ]);
+    let script = Script::text(
+        "check_staged",
+        r#"
+before = len(ws.diagnostics(['A.java']).items)
+tx.insert('A.java', 0, 'import p.Single;\n')
+after_scoped = len(tx.check(['A.java']).items)
+after_default = len(tx.check().items)
+after_ws = len(ws.file('A.java').diagnostics())
+{'before': before, 'scoped': after_scoped, 'default': after_default, 'ws': after_ws}
+"#,
+    )
+    .with_evaluation(EvalMode::DryRun, Verify::ParseOk);
+    let output = vlie_script::run(
+        crate::support::invocation(&script, Limits::default()),
+        &AtomicBool::new(false),
+        &mut || Snapshot {
+            db: db.db().clone(),
+            root: crate::support::ROOT.into(),
+            analysis: Arc::new(RealAnalysis),
+            scripts: vlie_script::packaged_scripts(Vec::new),
+        },
+    );
+    let result = output.result.unwrap();
+    let value: serde_json::Value = serde_json::from_str(&result.text).unwrap();
+    assert!(value["before"].as_u64().unwrap() >= 1, "{value}");
+    assert_eq!(value["scoped"], 0, "{value}");
+    assert_eq!(value["default"], 0, "{value}");
+    assert_eq!(value["ws"], 0, "{value}");
+    assert_eq!(
+        db.lookup_file(FileId::new(1))
+            .unwrap()
+            .content(&*db)
+            .as_ref(),
+        "class A { Single s; }\n"
+    );
+}
+
+#[test]
+fn ctx_edits_loop_keeps_snapshot_coordinates_in_staging_modes() {
+    use vlie_common::evaluation::{EvalMode, Verify};
+
+    let db = workspace(&[(
+        "A.java",
+        "class A {\n    void alpha() {}\n    void beta() {}\n    void gamma() {}\n}\n",
+    )]);
+    let source = r#"
+def run():
+    for name in ['alpha', 'beta', 'gamma']:
+        d = ctx.find('A#' + name).items[0]
+        ctx.edits.insert_before(d.location, '/* ' + name + ' */ ')
+run()
+ctx.edits
+"#;
+    for mode in [EvalMode::DryRun, EvalMode::Commit] {
+        let script = Script::text("edits_loop", source).with_evaluation(mode, Verify::ParseOk);
+        let result = run_with(&db, &script, &[], Limits::default())
+            .result
+            .unwrap();
+        let tx = result.transaction.unwrap();
+        let out = changed(&db, &tx, "A.java");
+        assert_eq!(
+            out,
+            "class A {\n    void /* alpha */ alpha() {}\n    void /* beta */ beta() {}\n    void /* gamma */ gamma() {}\n}\n",
+            "mode={mode:?}"
+        );
+    }
+}
+
+#[test]
+fn mixing_tx_and_ctx_edits_refuses_post_staging_handles() {
+    use vlie_common::evaluation::{EvalMode, Verify};
+
+    let db = workspace(&[("A.java", "class A { void f() {} }\n")]);
+    for code in [
+        "tx.insert('A.java', 0, '// staged\\n')\nws.edits.rename(ws.find('A#f').items[0], 'g')",
+        "tx.insert('A.java', 0, '// staged\\n')\nws.edits.replace(ws.find('A#f').items[0].location, 'g')",
+        "tx.insert('A.java', 0, '// staged\\n')\nws.edits.add_import(ws.file('A.java'), 'java.util.List')",
+    ] {
+        let script = Script::text("mix", code).with_evaluation(EvalMode::DryRun, Verify::ParseOk);
+        let error = run_with(&db, &script, &[], Limits::default())
+            .result
+            .unwrap_err()
+            .to_string();
+        assert!(
+            error.contains("staged snapshot") || error.contains("base snapshot"),
+            "code={code}\nerror={error}"
+        );
+    }
+}
+
+#[test]
+fn stale_declaration_and_location_handles_fail_after_tx_staging() {
+    use vlie_common::evaluation::{EvalMode, Verify};
+
+    let db = workspace(&[(
+        "A.java",
+        "class A {\n    void alpha() {}\n    void beta() {}\n}\n",
+    )]);
+    for (label, code) in [
+        (
+            "decl.name",
+            "d = ws.find('A#beta').items[0]\ntx.insert('A.java', 10, '    void added() {}\\n')\nd.name",
+        ),
+        (
+            "decl.target",
+            "d = ws.find('A#beta').items[0]\ntx.insert('A.java', 10, '    void added() {}\\n')\nd.target",
+        ),
+        (
+            "decl.location",
+            "d = ws.find('A#beta').items[0]\ntx.insert('A.java', 10, '    void added() {}\\n')\nd.location",
+        ),
+        (
+            "decl.refs",
+            "d = ws.find('A#beta').items[0]\ntx.insert('A.java', 10, '    void added() {}\\n')\nd.refs()",
+        ),
+        (
+            "rename_preview",
+            "d = ws.find('A#beta').items[0]\ntx.insert('A.java', 10, '    void added() {}\\n')\nrename_preview(d, 'gamma')",
+        ),
+        (
+            "rename_file",
+            "d = ws.find('A#beta').items[0]\ntx.rename_file('A.java', 'B.java', update_references = False)\nd.name",
+        ),
+        (
+            "location",
+            "loc = ws.find('A#beta').items[0].location\ntx.insert('A.java', 10, '    void added() {}\\n')\nws.file('A.java').node_at(loc)",
+        ),
+    ] {
+        let script = Script::text(label, code).with_evaluation(EvalMode::DryRun, Verify::ParseOk);
+        let error = run_with(&db, &script, &[], Limits::default())
+            .result
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("stale"), "label={label}\nerror={error}");
+    }
 }
