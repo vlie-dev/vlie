@@ -672,12 +672,13 @@ the changed file.
 
 - class: functional
 - status: approved
-- revised: 2026-12-24
+- revised: 2026-12-26
 - verification: judgement
 - verifier: person
 - tests: [crates/vlie-parser/tests/it/java_make.rs,
   crates/vlie-parser/tests/it/kotlin_make.rs,
-  crates/vlie-service/tests/splice.rs]
+  crates/vlie-service/tests/splice.rs,
+  crates/vlie-service/src/refactor/types/tests.rs]
 
 A refactoring MUST produce its edit as CST nodes built from HIR analysis
 and spliced into the tree, with the formatter normalizing the result.

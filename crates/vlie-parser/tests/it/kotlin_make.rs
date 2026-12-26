@@ -95,6 +95,8 @@ fn types_preserve_segments_projections_and_function_type_grouping() {
     );
     let nullable = KtType::KtNullableType(nullable_type(&text));
     round_trip(&nullable, "typealias X=", "", "String?");
+    let definitely = definitely_non_null_type(&simple("T"), &simple("Any"));
+    round_trip(&definitely, "fun <T> f(t:", ")=t", "T & Any");
     let projections = [
         type_projection(Projection::Invariant(&int)),
         type_projection(Projection::In(&int)),

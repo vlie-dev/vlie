@@ -46,19 +46,20 @@ states:
 
 ## Status
 
-| Property      | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| State         | Implemented (provider registry, `ImportBlock`, eight built-in providers, and LSP delivery, resolve, command fallback, and kind documentation)                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| Owning crates | `vlie-service` (`crates/vlie-service/src/fixes.rs`, `crates/vlie-service/src/fixes/import.rs`, `crates/vlie-service/src/fixes/quick.rs`, `crates/vlie-service/src/add_override.rs`, `crates/vlie-service/src/imports.rs`, `crates/vlie-service/src/imports/organize.rs`, `crates/vlie-service/src/imports/resolution.rs`, `crates/vlie-service/src/imports/expand.rs`, `crates/vlie-service/src/importable.rs`, `crates/vlie-service/src/callables.rs`), `vlie-lsp` (`crates/vlie-lsp/src/actions.rs`, `crates/vlie-lsp/src/resolve.rs`, `crates/vlie-lsp/src/commands.rs`, `crates/vlie-lsp/src/capabilities.rs`) |
+| Property      | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| State         | Implemented (provider registry, `ImportBlock`, eight built-in providers, and LSP delivery, resolve, command fallback, and kind documentation)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| Owning crates | `vlie-service` (`crates/vlie-service/src/fixes.rs`, `crates/vlie-service/src/fixes/import.rs`, `crates/vlie-service/src/fixes/quick.rs`, `crates/vlie-service/src/add_override.rs`, `crates/vlie-service/src/imports.rs`, `crates/vlie-service/src/imports/organize.rs`, `crates/vlie-service/src/imports/resolution.rs`, `crates/vlie-service/src/imports/expand.rs`, `crates/vlie-service/src/importable.rs`, `crates/vlie-service/src/callables.rs`, `crates/vlie-service/src/refactor/types.rs`), `vlie-lsp` (`crates/vlie-lsp/src/actions.rs`, `crates/vlie-lsp/src/resolve.rs`, `crates/vlie-lsp/src/commands.rs`, `crates/vlie-lsp/src/capabilities.rs`) |
 
 ## Scope
 
 This specification defines the code-action and quick-fix engine: the
 `FixProvider` registry in `vlie-service`, the shared `ImportBlock` model
-for Java and Kotlin import edits, built-in quick fixes and source
-actions, the options a refactoring declares, and LSP
-`textDocument/codeAction`, `codeAction/resolve`, fallback command
-delivery and `vlie.refactorWithOptions`.
+for Java and Kotlin import edits, the writing of semantic types as Java
+and Kotlin type nodes, built-in quick fixes and source actions, the
+options a refactoring declares, and LSP `textDocument/codeAction`,
+`codeAction/resolve`, fallback command delivery and
+`vlie.refactorWithOptions`.
 
 Transaction validation and `WorkspaceEdit` encoding are specified in
 `SPC-0350`. Symbol rename is specified in `SPC-0360`.
@@ -504,8 +505,99 @@ ending in `Override` blocks the action if it resolves to
 Resolve looks up the method's `SymbolId` in the current document and
 repeats the checks. It inserts the annotation after documentation and
 before the first declaration token, followed by the file's line ending
-and the declaration's indentation. If another type binds the simple
-name, the spelling is `@java.lang.Override`.
+and the declaration's indentation. The annotation is `@Override` where
+the simple name means `java.lang.Override` or nothing at the method, by
+the scope check of "Writing types", else `@java.lang.Override` where no
+type is named `java` there. The action is not offered where neither
+spelling resolves.
+
+### Writing types (`vlie_service::refactor::types`)
+
+A refactoring starts from semantic types and writes source (`REQ-8359`).
+`type_node(db, file, Scope { at, slot }, ty)` gives the type node of the
+file's language, built with `vlie_parser::ast::{java,kotlin}::make`, and
+the qualified names the edit has to import. `import_edit` turns those
+names into one `ImportBlock::edit` laid out by the file's format
+options. `TypeWriter` writes the several types of one edit at one place,
+so the imports of one type are known to the next. `Slot::Local` is the
+type of a local variable with an initializer; `Slot::Other` is any other
+type position.
+
+#### Names and scope
+
+A type that resolves to another class at its new place changes the
+program's meaning (`REQ-1440`), so each class name is checked at `at`.
+The innermost binding of a simple name wins (JLS 6.4.1): type
+parameters, local classes declared before the place, the member types of
+each enclosing class, then what the file's imports, package and default
+imports give. For a named class its own member types come first, then a
+Kotlin typealias that the class or a superclass declares, its
+companion's classes and the member types it inherits. A name two
+supertypes each give is ambiguous and counts as another binding, as does
+any member of a supertype of a local or anonymous class. A type
+parameter or local class is the one meant only where its own declaration
+binds the name, not a namesake in a sibling block or method.
+
+The name written starts at the outermost class that carries type
+arguments or encloses an inner class, else at the class itself, and the
+writer takes the first of these spellings that applies:
+
+1. The simple name, where it means that class.
+2. The simple name with an import, where the name is free: no binding at
+   the place, no import or earlier written type under it, no earlier
+   qualified name starting with it, no type of that name declared
+   anywhere in the file, and nothing else it means at file level. A
+   class of the unnamed package is never imported, and neither is one
+   that only the code at the place can access.
+3. The qualified name, where its first package segment names no type,
+   one that an earlier written type imports included.
+
+A source typealias of the name counts as another binding in Kotlin; a
+standard library alias of a Java class names that class.
+
+Access is checked for the class and each class around it from the place
+(JLS 6.6). A private member class is visible inside its top-level class
+in Java and inside its containing class in Kotlin. A protected member
+class is visible inside a subclass of its containing class, and in Java
+in its package. A type is refused with `Unrepresentable` when:
+
+| Refusal        | Cause                                                                                                                           |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------- |
+| `Shadowed`     | No spelling resolves to the class at the place                                                                                  |
+| `Inaccessible` | The class or a class around it is not visible at the place                                                                      |
+| `OutOfScope`   | A type parameter or local class the place doesn't see, static contexts included                                                 |
+| `Anonymous`    | An anonymous class or object                                                                                                    |
+| `Intersection` | An intersection, except Kotlin's `T & Any` from language version 1.7                                                            |
+| `NotDenotable` | The type of `null`, an unresolved type, an inference constant or variable, a Kotlin capture, or a type nested more than 64 deep |
+| `Void`         | Java's `void`, which is a method result and no type node                                                                        |
+| `InvalidName`  | A name that the language level reserves                                                                                         |
+
+#### Java
+
+Each node of the type is read as Java reads it when the writer reaches
+it (`vlie_infer::type_node_for_java_source`), so
+`kotlin.collections.List<Int>` is `java.util.List<Integer>` and
+`IntArray` is `int[]`. A wildcard argument is `?`, `? extends B` or
+`? super B`. A captured variable as a type argument is the wildcard with
+its bound, `?` where the bound is `Object` or an intersection; anywhere
+else it is the erasure of its upper bound. A capture met again inside
+its own bound is `?` or `Object`. `Slot::Local` is `var` when the file's
+release is 10 or later, which needs no names and has no depth bound. The
+whole type is still checked, the bounds of captures, platform types and
+aliases included: intersections, anonymous classes, `void`, unresolved
+types, inference constants and variables and `null` are refused. An
+intersection that bounds a captured variable is accepted, and its parts
+are checked.
+
+#### Kotlin
+
+Each node of the type is read as Kotlin reads it when the writer reaches
+it (`vlie_infer::type_node_for_kotlin_source`), so `int` is `Int`,
+`java.lang.String` is `String` and `java.util.List` is `MutableList`.
+Nullable and platform types take `?`; a platform type takes the
+classifier of its lower bound. Arguments are written plain, `out`, `in`
+or `*`, and a raw Java class takes `*` for each parameter. Function
+types keep their receiver, parameters and `suspend`.
 
 ### Import block model (`vlie_service::imports::ImportBlock`)
 

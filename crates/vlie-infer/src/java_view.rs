@@ -28,6 +28,34 @@ pub(crate) fn kotlin_type_for_java<'db>(db: &'db dyn Db, ty: Type<'db>) -> Type<
 }
 
 fn convert<'db>(db: &'db dyn Db, ty: Type<'db>, position: Position) -> Type<'db> {
+    convert_node(db, ty, position, &|part, position| {
+        convert(db, part, position)
+    })
+}
+
+/// The outermost type of `ty`, a type argument or array element when
+/// `reference` is set, as Java reads it. Its parts stay as they are, for a
+/// caller that walks them under its own depth bound.
+pub(crate) fn kotlin_node_for_java<'db>(
+    db: &'db dyn Db,
+    ty: Type<'db>,
+    reference: bool,
+) -> Type<'db> {
+    let position = if reference {
+        Position::Reference
+    } else {
+        Position::Top
+    };
+    convert_node(db, ty, position, &|part, _| part)
+}
+
+/// [`convert`] of the outermost type, with `part` reading each type inside.
+fn convert_node<'db>(
+    db: &'db dyn Db,
+    ty: Type<'db>,
+    position: Position,
+    part: &dyn Fn(Type<'db>, Position) -> Type<'db>,
+) -> Type<'db> {
     let nullability = ty.nullability(db);
     match ty.kind(db) {
         TypeKind::Applied { base, args, outer } => {
@@ -52,17 +80,22 @@ fn convert<'db>(db: &'db dyn Db, ty: Type<'db>, position: Position) -> Type<'db>
                     .unwrap_or(ty)
                 };
             }
+            // `IntArray` and its siblings are the JVM's primitive arrays.
+            if let Some(element) = kotlin_primitive_array(&name) {
+                let element = Type::new_primitive(db, element);
+                return Type::new(db, TypeKind::Array(element), nullability);
+            }
             if name == "kotlin.Nothing" {
                 return named(db, "java.lang", "Void", Vec::new(), nullability).unwrap_or(ty);
             }
             if name == "kotlin.Array"
                 && let [TypeArg::Invariant(element) | TypeArg::Covariant(element)] = &args[..]
             {
-                let element = convert(db, *element, Position::Reference);
+                let element = part(*element, Position::Reference);
                 return Type::new(db, TypeKind::Array(element), nullability);
             }
-            let args: Box<[TypeArg<'db>]> = args.iter().map(|arg| argument(db, arg)).collect();
-            let outer = outer.map(|o| convert(db, o, Position::Reference));
+            let args: Box<[TypeArg<'db>]> = args.iter().map(|arg| argument(arg, part)).collect();
+            let outer = outer.map(|o| part(o, Position::Reference));
             let mapped = vlie_def::jvm_mapped_name(&name, vlie_salsa::TargetPlatform::Jvm);
             let base = if mapped == name {
                 *base
@@ -79,8 +112,10 @@ fn convert<'db>(db: &'db dyn Db, ty: Type<'db>, position: Position) -> Type<'db>
             nullability,
         )
         .unwrap_or(ty),
+        // A primitive array is Java's own type, which keeps its element.
+        TypeKind::Array(element) if matches!(element.kind(db), TypeKind::Primitive(_)) => ty,
         TypeKind::Array(element) => {
-            let element = convert(db, *element, Position::Reference);
+            let element = part(*element, Position::Reference);
             Type::new(db, TypeKind::Array(element), nullability)
         }
         // `Nothing` and `Nothing?` are both `Void`, as kotlinc writes them.
@@ -88,7 +123,7 @@ fn convert<'db>(db: &'db dyn Db, ty: Type<'db>, position: Position) -> Type<'db>
         TypeKind::Unit if position == Position::Reference => {
             named(db, "kotlin", "Unit", Vec::new(), Nullability::NotNull).unwrap_or(ty)
         }
-        TypeKind::Alias { expansion, .. } => convert(db, *expansion, position),
+        TypeKind::Alias { expansion, .. } => part(*expansion, position),
         TypeKind::Function {
             receiver,
             params,
@@ -99,7 +134,7 @@ fn convert<'db>(db: &'db dyn Db, ty: Type<'db>, position: Position) -> Type<'db>
                 .iter()
                 .chain(params.iter())
                 .chain(std::iter::once(ret))
-                .map(|part| TypeArg::Invariant(convert(db, *part, Position::Reference)))
+                .map(|each| TypeArg::Invariant(part(*each, Position::Reference)))
                 .collect();
             let class = format!("Function{}", parts.len() - 1);
             named(db, "kotlin.jvm.functions", &class, parts, nullability).unwrap_or(ty)
@@ -108,11 +143,15 @@ fn convert<'db>(db: &'db dyn Db, ty: Type<'db>, position: Position) -> Type<'db>
     }
 }
 
-fn argument<'db>(db: &'db dyn Db, arg: &TypeArg<'db>) -> TypeArg<'db> {
+fn argument<'db>(
+    arg: &TypeArg<'db>,
+    part: &dyn Fn(Type<'db>, Position) -> Type<'db>,
+) -> TypeArg<'db> {
+    let part = |t: &Type<'db>| part(*t, Position::Reference);
     match arg {
-        TypeArg::Invariant(t) => TypeArg::Invariant(convert(db, *t, Position::Reference)),
-        TypeArg::Covariant(t) => TypeArg::Covariant(convert(db, *t, Position::Reference)),
-        TypeArg::Contravariant(t) => TypeArg::Contravariant(convert(db, *t, Position::Reference)),
+        TypeArg::Invariant(t) => TypeArg::Invariant(part(t)),
+        TypeArg::Covariant(t) => TypeArg::Covariant(part(t)),
+        TypeArg::Contravariant(t) => TypeArg::Contravariant(part(t)),
         TypeArg::Star => TypeArg::Star,
     }
 }
@@ -172,6 +211,11 @@ fn kotlin_primitive(name: &str) -> Option<PrimitiveType> {
         "kotlin.Char" => PrimitiveType::Char,
         _ => return None,
     })
+}
+
+fn kotlin_primitive_array(name: &str) -> Option<PrimitiveType> {
+    let element = name.strip_suffix("Array")?;
+    kotlin_primitive(element)
 }
 
 fn primitive_wrapper(primitive: PrimitiveType) -> &'static str {

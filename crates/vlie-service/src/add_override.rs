@@ -6,15 +6,16 @@
 use rowan::TextRange;
 use smol_str::SmolStr;
 use vlie_common::{JavaVersion, Language, SyntaxKind};
-use vlie_def::{DeclKind, MemberItem, Modifiers, Name, TypeRef, Visibility};
+use vlie_def::{DeclKind, MemberItem, Modifiers, Visibility};
 use vlie_hir::DefKind;
 use vlie_parser::ast::java::{make, modifier_annotations};
-use vlie_parser::{AstNode, SyntaxNode};
-use vlie_salsa::{Db, SourceFile, WellKnownAnnotation};
+use vlie_parser::{AstNode, SyntaxNode, SyntaxToken};
+use vlie_salsa::{Db, FqName, SourceFile, WellKnownAnnotation};
 
 use crate::fixes::{ActionKind, FixData, FixProvider, LanguageLevel};
 use crate::formatting::FormatOptions;
 use crate::navigation;
+use crate::refactor::types::scope::NameScope;
 use crate::symbol::SymbolId;
 use crate::transaction::{RefactoringTransaction, Splice, TransactionError};
 
@@ -115,6 +116,8 @@ fn eligible(db: &dyn Db, file: SourceFile, method: &SyntaxNode) -> Option<Symbol
         return None;
     }
     let token = navigation::header_name(method)?;
+    // No action where neither spelling of the annotation resolves.
+    spelling(db, file, &token)?;
     let owner = navigation::source_type(db, file, &class)?;
     let tree = vlie_def::queries::item_tree(db, file);
     let item = vlie_def::class_item_for_fqn(tree, &owner.fqn(db))?;
@@ -170,6 +173,12 @@ fn eligible(db: &dyn Db, file: SourceFile, method: &SyntaxNode) -> Option<Symbol
     )
 }
 
+/// The name that means `java.lang.Override` at the method `name` declares.
+fn spelling(db: &dyn Db, file: SourceFile, name: &SyntaxToken) -> Option<SmolStr> {
+    let names = NameScope::new(db, file, name.text_range().start());
+    names.spelling(&FqName::from_segments("java.lang", &["Override"]))
+}
+
 fn current_method(db: &dyn Db, file: SourceFile, method: &SymbolId) -> Option<SyntaxNode> {
     let symbol = method.resolve(db)?;
     let location = navigation::def_location(db, &symbol)?;
@@ -196,21 +205,9 @@ fn insert(
     let span = (declared.text_range(), declared.kind());
     let node = navigation::declaration_node_at(&root, span).ok_or_else(stale)?;
     let name = navigation::header_name(&node).ok_or_else(stale)?;
-    let imports = vlie_resolve::file_import_map(db, file);
-    let binding = vlie_resolve::resolve_type_ref_to_id_in_class_scope(
-        db,
-        &imports,
-        &TypeRef::named([], Name::new("Override")),
-        &navigation::enclosing_class_path(&name),
-    );
-    let shadowed =
-        binding.is_some_and(|ty| !ty.fqn(db).is_annotation(WellKnownAnnotation::Override));
+    let spelled = spelling(db, file, &name).ok_or_else(stale)?;
     let release = vlie_salsa::resolve_target_versions(db, id).java;
-    let segments: &[&str] = if shadowed {
-        &["java", "lang", "Override"]
-    } else {
-        &["Override"]
-    };
+    let segments: Vec<&str> = spelled.split('.').collect();
     let segments = segments
         .iter()
         .map(|segment| make::Identifier::new(segment, release, make::NameContext::Ordinary))
@@ -415,6 +412,12 @@ mod tests {
                 format!("class B {{ void run() {{}} }} class C extends B {{ {declaration} }}");
             assert_eq!(rewrite(&text, at), None, "{declaration}");
         }
+    }
+
+    #[test]
+    fn override_is_not_offered_when_no_spelling_resolves() {
+        let text = "interface I { void run(); } class C implements I { @interface Override {} class java {}\n    public void run() {} }";
+        assert_eq!(rewrite(text, "run"), None);
     }
 
     #[test]
