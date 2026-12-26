@@ -30,6 +30,8 @@ enum Trigger {
     File,
     /// A refactoring: the cursor, before the first occurrence of the text.
     Cursor(&'static str),
+    /// A refactoring that requires option answers before computing its edit.
+    CursorWithOptions(&'static str, &'static [(&'static str, &'static str)]),
 }
 
 /// A source on which one provider offers at least one action.
@@ -186,13 +188,15 @@ fn verify_action(
         failure,
         text,
     };
-    let transaction = match compute_with(
-        registry,
-        db,
-        primary,
-        &action.data,
-        &FormatOptions::default(),
-    ) {
+    let mut data = action.data.clone();
+    if let Trigger::CursorWithOptions(_, pairs) = fixture.trigger
+        && let FixData::ChangeSignature { options, .. } = &mut data
+    {
+        for &(k, v) in pairs {
+            options.insert(SmolStr::new(k), SmolStr::new(v));
+        }
+    }
+    let transaction = match compute_with(registry, db, primary, &data, &FormatOptions::default()) {
         Ok(transaction) => transaction,
         Err(error) => return vec![failed(Failure::Compute(error), old_texts[0].clone())],
     };
@@ -275,7 +279,7 @@ fn offers(
     let file = writer.source_file(0);
     let diagnostics = analyze(writer).swap_remove(0);
     let range = match fixture.trigger {
-        Trigger::Cursor(needle) => {
+        Trigger::Cursor(needle) | Trigger::CursorWithOptions(needle, _) => {
             let at = file.content(db).find(needle).expect("the cursor's text");
             Some(TextRange::empty((at as u32).into()))
         }
@@ -283,7 +287,7 @@ fn offers(
     };
     let offered = match fixture.trigger {
         Trigger::Diagnostics => diagnostics.as_ref(),
-        Trigger::File | Trigger::Cursor(_) => &[],
+        Trigger::File | Trigger::Cursor(_) | Trigger::CursorWithOptions(_, _) => &[],
     };
     let layout = ImportLayout::default;
     let source = SourceContext {
@@ -401,6 +405,7 @@ fn every_provider_keeps_its_identifiers() {
             "AddImport Kotlin add-import:qualify:p.Helper",
             "AddImport KotlinScript add-import:p.Helper",
             "AddOverride Java add-override",
+            "ChangeSignature Java change-signature",
             "ExpandOnDemandImport Java expand-on-demand-import",
             "ExpandStaticImport Java expand-static-import",
             "ExtractLocal Java extract-local-variable",

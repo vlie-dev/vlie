@@ -252,7 +252,7 @@ mod tests {
         let file = db.add_java(text).0;
         db.seal_workspace();
         let offset = TextSize::of(&text[..text.rfind(at).unwrap()]);
-        let actions = code_actions(
+        let actions: Vec<_> = code_actions(
             db.db(),
             file,
             Some(TextRange::empty(offset)),
@@ -260,7 +260,10 @@ mod tests {
             &[],
             &|kind| kind == ActionKind::Rewrite,
             &ImportLayout::default,
-        );
+        )
+        .into_iter()
+        .filter(|action| action.id == "add-override")
+        .collect();
         let action = actions.first()?;
         assert_eq!(actions.len(), 1);
         assert_eq!(action.title, "Add '@Override'");
@@ -308,7 +311,7 @@ mod tests {
                     Default::default(),
                 );
                 db.db_mut().set_language_versions(versions);
-                let actions = code_actions(
+                let actions: Vec<_> = code_actions(
                     db.db(),
                     file,
                     Some(TextRange::empty(offset)),
@@ -316,7 +319,10 @@ mod tests {
                     &[],
                     &|kind| kind == ActionKind::Rewrite,
                     &ImportLayout::default,
-                );
+                )
+                .into_iter()
+                .filter(|action| action.id == "add-override")
+                .collect();
                 assert_eq!(
                     actions.len(),
                     usize::from(release >= minimum),
@@ -350,7 +356,7 @@ mod tests {
         let start = TextSize::of(&text[..text.find("public").unwrap()]);
         for (selection, expected) in [("public void run()", 1), ("public void run() {", 0)] {
             let range = TextRange::at(start, TextSize::of(selection));
-            let actions = code_actions(
+            let actions: Vec<_> = code_actions(
                 db.db(),
                 file,
                 Some(range),
@@ -358,7 +364,10 @@ mod tests {
                 &[],
                 &|_| true,
                 &ImportLayout::default,
-            );
+            )
+            .into_iter()
+            .filter(|action| action.id == "add-override")
+            .collect();
             assert_eq!(actions.len(), expected, "{selection}");
         }
     }

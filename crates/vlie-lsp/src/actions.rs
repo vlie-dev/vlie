@@ -389,6 +389,7 @@ pub(crate) fn current_fix(
             | FixData::ExtractLocal { .. }
             | FixData::RemoveParameter { .. }
             | FixData::MoveParameter { .. }
+            | FixData::ChangeSignature { .. }
     ) || (data.is_current(file.content(db)) && !needs_complete)
     {
         return Some(fix.clone());

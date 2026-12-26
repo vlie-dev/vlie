@@ -9,15 +9,15 @@
 //! editor applies the action, so one that can't be rewritten refuses there,
 //! with a [`Refusal`] and no edit (REQ-1440).
 
-mod call;
-mod conflicts;
+pub(super) mod call;
+pub(super) mod conflicts;
 mod declaration;
 mod defaults;
-mod doc;
-mod edits;
-mod effects;
-mod hoist;
-mod list;
+pub(super) mod doc;
+pub(super) mod edits;
+pub(super) mod effects;
+pub(super) mod hoist;
+pub(super) mod list;
 mod rewrite;
 #[cfg(test)]
 mod tests;
@@ -132,6 +132,27 @@ pub enum Refusal {
     /// A call could mean another overload.
     #[error("a call could mean another overload of `{0}`")]
     OtherOverload(SmolStr),
+    /// A member of the override family is outside workspace sources.
+    #[error("an overridden or overriding method is outside workspace sources")]
+    LibraryMember,
+    /// A method or callable reference would change its functional shape.
+    #[error("a method or callable reference would change its signature")]
+    MethodReference,
+    /// A caller-supplied refactoring option is invalid.
+    #[error("invalid signature option: {0}")]
+    InvalidOption(SmolStr),
+    /// The requested access modifier is illegal for this declaration or family.
+    #[error("the requested access modifier is not allowed for this method")]
+    InvalidAccess,
+    /// A semantic type needed for a generated declaration or local cannot be written.
+    #[error("a required type cannot be written in this scope")]
+    UnrepresentableType,
+    /// The requested signature is identical to the current signature.
+    #[error("the new signature matches the current signature")]
+    NoChange,
+    /// A caller does not catch or declare a newly added checked exception.
+    #[error("a caller does not handle newly added checked exception `{0}`")]
+    UnhandledException(SmolStr),
 }
 
 /// The side a parameter moves to.

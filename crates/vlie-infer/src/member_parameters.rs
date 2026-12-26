@@ -103,6 +103,113 @@ pub fn kotlin_member_type<'db>(
 /// A method type parameter's name and its declared bounds.
 pub(crate) type DeclaredTypeParam = (String, Box<[TypeRef]>);
 
+/// Resolves `type_ref` in the scope of member `member_index` of `owner`, with
+/// both the declaring class's type parameters (including enclosing classes)
+/// and the member's own type parameters in scope. Returns `None` if any type
+/// inside `type_ref` fails to resolve.
+pub fn resolve_member_type_ref<'db>(
+    db: &'db dyn Db,
+    fim: &FileImportMap<'db>,
+    owner: TypeId<'db>,
+    member_index: u32,
+    type_ref: &TypeRef,
+) -> Option<Type<'db>> {
+    read_as_member(db, fim, owner, owner, member_index, |read| {
+        (read.resolve)(type_ref)
+    })
+}
+
+/// Identifies a source member declaration for cross-hierarchy type adaptation.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub struct MemberRef<'db> {
+    /// Declaring source file.
+    pub file: vlie_common::FileId,
+    /// Declaring class, interface, enum, or anonymous/local type.
+    pub owner: TypeId<'db>,
+    /// Member index within `owner`.
+    pub index: u32,
+}
+
+/// Adapts a semantic type `ty` resolved in `from` to an override-family member
+/// `to`, substituting `from.owner`'s class type parameters with the arguments
+/// `to.owner` supplies to `from.owner` (or erasing when `to.owner` reaches
+/// `from.owner` raw) and remapping positional method type parameters
+/// (`<T>` -> `<U>`).
+pub fn adapt_member_type<'db>(
+    db: &'db dyn Db,
+    from: MemberRef<'db>,
+    to: MemberRef<'db>,
+    mut ty: Type<'db>,
+) -> Option<Type<'db>> {
+    if !ty.has_type_param(db) {
+        return Some(ty);
+    }
+    let to_view = vlie_def::ClassViewKey::of_file(db, to.file);
+    if from.owner != to.owner
+        && let Some(reach) = crate::override_return::owner_reach(db, to_view, to.owner, from.owner)
+    {
+        ty = match reach {
+            Some(args) => substitute_owner_type_params(db, from.owner, ty, &args, None),
+            None => erasure(db, to_view, ty)?,
+        };
+    }
+    if from.owner == to.owner && from.index == to.index {
+        return Some(ty);
+    }
+    let from_view = vlie_def::ClassViewKey::of_file(db, from.file);
+    let from_name = member_owner_name(db, from_view, from.owner, from.index)?;
+    let to_name = member_owner_name(db, to_view, to.owner, to.index)?;
+    let from_method_owner =
+        vlie_def::method_type_param_owner(db, from.file, from.owner, from.index, &from_name);
+    let to_method_owner =
+        vlie_def::method_type_param_owner(db, to.file, to.owner, to.index, &to_name);
+    let from_sig = declared_signature(db, from_view, from.owner, from.index)?;
+    let to_sig = declared_signature(db, to_view, to.owner, to.index)?;
+    if !from_sig.type_params.is_empty() {
+        let mapped: Vec<Type<'db>> = (0..to_sig.type_params.len())
+            .map(|i| {
+                Type::new(
+                    db,
+                    TypeKind::TypeParam {
+                        owner: to_method_owner,
+                        index: i as u16,
+                    },
+                    Nullability::NotNull,
+                )
+            })
+            .collect();
+        ty = substitute_owner_type_params(db, from_method_owner, ty, &mapped, None);
+    }
+    Some(ty)
+}
+
+fn member_owner_name<'db>(
+    db: &'db dyn Db,
+    view: vlie_def::ClassViewKey<'db>,
+    owner: TypeId<'db>,
+    member_index: u32,
+) -> Option<SmolStr> {
+    let decl = vlie_def::type_decl_in(db, view, owner);
+    if let Some(member) = decl.member(db, member_index) {
+        return Some(match member.kind {
+            MemberDeclKind::Constructor { .. } => SmolStr::new_static(vlie_def::CONSTRUCTOR_NAME),
+            _ => SmolStr::new(member.name.as_str()),
+        });
+    }
+    if matches!(
+        owner.origin(db),
+        DeclOrigin::Local { .. } | DeclOrigin::Anonymous { .. }
+    ) {
+        let members = vlie_hir::local_or_anon_members(db, owner)?;
+        return Some(SmolStr::new(
+            members
+                .get(member_index as usize)?
+                .type_param_owner_name()?,
+        ));
+    }
+    None
+}
+
 /// The parameter types of the method at `member_index` of `owner`, read as
 /// a member of `class`, a subtype of `owner` or `owner` itself: `owner`'s
 /// type variables take the arguments `class` gives it through its supertype

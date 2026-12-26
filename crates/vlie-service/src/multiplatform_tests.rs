@@ -373,7 +373,7 @@ fn a_shared_java_method_is_offered_override_in_every_view() {
     for set in [COMMON, THREADED, JVM] {
         let file = views.view("A.java", set).0;
         let rewrites = |kind| kind == ActionKind::Rewrite;
-        let actions = code_actions(
+        let actions: Vec<_> = code_actions(
             db,
             file,
             Some(TextRange::empty(at)),
@@ -381,7 +381,10 @@ fn a_shared_java_method_is_offered_override_in_every_view() {
             &[],
             &rewrites,
             &vlie_formatter::imports::ImportLayout::default,
-        );
+        )
+        .into_iter()
+        .filter(|action| action.id == "add-override")
+        .collect();
         assert_eq!(actions.len(), 1, "{set}");
         let fix = compute_fix(db, file, &actions[0].data, &FormatOptions::default()).unwrap();
         let fixed = crate::transaction::apply(text, &fix.file_edits[0].edits);

@@ -2,7 +2,7 @@
 id: SPC-0460
 artifact: spec
 status: live
-revised: 2026-12-24
+revised: 2026-12-26
 states:
   [
     REQ-9462,
@@ -166,12 +166,14 @@ insertion.
   following infix operator cannot enter an expression-bodied lambda at
   the right edge of a cast, conditional, binary, or unary operand.
 - `local_variable`, `expression_statement`, `return_statement`, and
-  `block` construct statements. `parameter`, `type_parameter`, `method`,
-  `annotation_element`, `annotation`, and `interface` construct
-  declarations and their parts. `modifier_list` constructs the modifier
-  list of a declaration from keywords and annotations. Methods accept
-  modifiers, type parameters, a result type or `void`, parameters,
-  thrown types, and a block or bodyless signature. Interfaces accept
+  `block` construct statements. `parameter`, `vararg_parameter`,
+  `type_parameter`, `method`, `constructor`, `annotation_element`,
+  `annotation`, and `interface` construct declarations and their parts.
+  `modifier_list` constructs the modifier list of a declaration from
+  keywords and annotations. Methods accept modifiers, type parameters, a
+  result type or `void`, parameters, thrown types, and a block or
+  bodyless signature. Constructors accept modifiers, type parameters,
+  class name, parameters, thrown types, and a block. Interfaces accept
   method, constant, and nested type members.
 
 The Java constructor integration tests print fragments in minimal
