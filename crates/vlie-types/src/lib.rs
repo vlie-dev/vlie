@@ -18,7 +18,10 @@ mod type_arg;
 
 pub use flags::TypeFlags;
 pub use infer_ty::{InferTy, InferenceVarId};
-pub use kind::{CaptureSite, InferVarFlavour, InferVarId, IntegerConstant, Type, TypeKind};
+pub use kind::{
+    CaptureSite, InferVarFlavour, InferVarId, IntegerConstant, Type, TypeKind, WarningEnhancement,
+    WarningEnhancementOrigin,
+};
 pub use nullability::Nullability;
 pub use primitive::PrimitiveType;
 pub use type_arg::TypeArg;

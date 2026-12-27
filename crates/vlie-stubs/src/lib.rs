@@ -47,10 +47,10 @@ mod timing;
 /// Core data model for bytecode stubs.
 pub use class_stub::{
     AnnotationEnumConstant, ArrayParamElement, ClassKind, ClassStub, ConstantValue, Deprecation,
-    FqName, InvocationKind, KotlinClassInfo, KotlinClassKind, KotlinValueParam, MemberKind,
-    MemberNullability, MemberSignature, MemberStub, Modality, Nullability, PreviewApi,
-    ProcessorSupport, ReadNotes, RequiresIdentity, TypeArg, TypeKind, TypeParam, TypeRef,
-    Visibility, is_signature_polymorphic,
+    FqName, InvocationKind, JavaNullabilityAnnotation, KotlinClassInfo, KotlinClassKind,
+    KotlinValueParam, MemberKind, MemberNullability, MemberSignature, MemberStub, Modality,
+    Nullability, PreviewApi, ProcessorSupport, ReadNotes, RequiresIdentity, TypeArg, TypeKind,
+    TypeParam, TypeRef, Visibility, is_signature_polymorphic,
 };
 
 /// The outside classes an archive's class files name.

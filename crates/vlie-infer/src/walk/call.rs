@@ -1757,7 +1757,7 @@ pub(super) fn get_class_at<'db>(
 /// The extensions named `name` a Kotlin call through a receiver of type
 /// `receiver` can invoke at `expr`, those of the nearest scope that has one.
 /// Lambda inference and final selection both choose among these.
-pub(super) fn extensions_in_scope<'db>(
+pub(crate) fn extensions_in_scope<'db>(
     ctx: &InferenceContext<'db>,
     expr: ExprId<'db>,
     name: &str,
@@ -3638,6 +3638,25 @@ fn infer_call<'db>(
     record_call_resolution(ctx, expr_id, &best);
     record_value_callee(ctx, expr_id, &best);
 
+    if let (Some(r), Some(rt)) = (receiver, receiver_ty.as_ref())
+        && !kotlin_selection
+            .as_ref()
+            .is_some_and(|selection| selection.applicable_candidate().is_none())
+    {
+        crate::java_nullability::check_enhanced_dispatch_receiver(
+            ctx,
+            expr_id,
+            r,
+            rt,
+            &crate::java_nullability::SelectedReceiverTarget {
+                resolved: &best,
+                member_name: method_name,
+                arity: args.len(),
+                is_property: false,
+            },
+        );
+    }
+
     if let Some(selection) = &kotlin_selection {
         check_ambiguous_context_argument(ctx, expr_id, selection.context_parameters(&best));
     }
@@ -3863,6 +3882,24 @@ pub(super) fn finish_receiver_call<'db>(
         });
     let mut result = result;
     if let Some(best) = best {
+        if let Expr::Call {
+            receiver: Some(r), ..
+        } = ctx.bwsm.body.exprs[expr_id]
+        {
+            let recv_ty = ctx.call_receiver_ty(expr_id, r);
+            crate::java_nullability::check_enhanced_dispatch_receiver(
+                ctx,
+                expr_id,
+                r,
+                &recv_ty,
+                &crate::java_nullability::SelectedReceiverTarget {
+                    resolved: &best,
+                    member_name: call.method_name,
+                    arity: call.args.len(),
+                    is_property: false,
+                },
+            );
+        }
         // Selection ran after the call was typed, so an unchecked invocation
         // infers its type arguments again from its arguments alone (JLS
         // 18.5.2.1); what that typing reports was reported the first time.
@@ -4083,11 +4120,11 @@ pub(super) fn infer_call_result<'db>(
         }
         candidate
     });
-    if let Some(candidate) = candidate
+    if let Some(candidate) = &candidate
         && let Some(generic_result) = resolve_generic_method(
             ctx,
             expr_id,
-            &candidate,
+            candidate,
             &arg_tys,
             args,
             type_args,
@@ -4098,6 +4135,15 @@ pub(super) fn infer_call_result<'db>(
             maybe_emit_platform_coercion(ctx, expr_id, &recv_ty);
         }
         return generic_result;
+    }
+    if let Some(candidate) = &candidate {
+        crate::java_nullability::check_call_arguments_for_warning_mismatch(
+            ctx,
+            &candidate.params,
+            candidate.varargs,
+            args,
+            &arg_tys,
+        );
     }
 
     // The receiver type to substitute an inherited member's owner-class type
@@ -4338,9 +4384,26 @@ fn infer_constructor_call<'db>(
         );
     }
     let Some(constructors) = constructors else {
+        if kind == vlie_def::DeclKind::Interface && !super::flow::is_java(ctx) {
+            return crate::java_nullability::infer_sam_constructor_call(
+                ctx,
+                call.expr_id,
+                tid,
+                class,
+                call.type_args,
+                call.args,
+            );
+        }
         return class;
     };
     if let Some(constructor) = selected {
+        crate::java_nullability::check_call_arguments_for_warning_mismatch(
+            ctx,
+            &constructor.params,
+            constructor.varargs,
+            call.args,
+            call.arg_tys,
+        );
         if !ctx.in_progress.call_candidates.contains_key(&expr_id) {
             match constructor.name {
                 ResolvedName::Member {
@@ -4610,10 +4673,22 @@ fn resolve_generic_method<'db>(
         // is not a type at all — either way an `Error` witness substitutes
         // straight into the return type.
         let at = ctx.expr_position(expr_id);
-        let witnesses: Vec<Type<'db>> = call_type_args
+        let raw_witnesses: Vec<Type<'db>> = call_type_args
             .iter()
             .map(|tr| super::resolve::resolve_type_ref_in_body_scope(ctx, tr, at))
             .collect();
+        let callee_is_java = match &candidate.name {
+            ResolvedName::Member { owner, .. }
+            | ResolvedName::Extension {
+                receiver: owner, ..
+            } => owner_is_java(ctx, *owner),
+            _ => false,
+        };
+        let witnesses = crate::java_nullability::adapt_explicit_java_type_args(
+            ctx,
+            callee_is_java,
+            &raw_witnesses,
+        );
         let sol = super::solve::solve(
             ctx,
             &super::solve::Problem {
@@ -4645,6 +4720,17 @@ fn resolve_generic_method<'db>(
             ctx.in_progress
                 .method_type_args
                 .insert(expr_id, (tp_owner, witnesses.clone()));
+            let substituted_params: Vec<Type<'db>> = param_types
+                .iter()
+                .map(|p| substitute_type_params(ctx, tp_owner, *p, &witnesses))
+                .collect();
+            crate::java_nullability::check_call_arguments_for_warning_mismatch(
+                ctx,
+                &substituted_params,
+                candidate.varargs,
+                args,
+                arg_tys,
+            );
         }
         return Some(InferTy::Resolved(substitute_type_params(
             ctx, tp_owner, ret_ty, &witnesses,
@@ -4858,6 +4944,17 @@ fn resolve_generic_method<'db>(
         ctx.in_progress
             .method_type_args
             .insert(expr_id, (tp_owner, solved.clone()));
+        let substituted_params: Vec<Type<'db>> = param_types
+            .iter()
+            .map(|p| substitute_type_params(ctx, tp_owner, *p, &solved))
+            .collect();
+        crate::java_nullability::check_call_arguments_for_warning_mismatch(
+            ctx,
+            &substituted_params,
+            candidate.varargs,
+            args,
+            arg_tys,
+        );
     }
     Some(InferTy::Resolved(substitute_type_params(
         ctx, tp_owner, ret_ty, &solved,
@@ -5698,17 +5795,27 @@ pub(crate) fn substitute_solved_infer_vars<'db>(
     if !ty.has_infer_var(db) {
         return ty;
     }
-    let recur = |t| substitute_solved_infer_vars(db, t, solved);
+    let warning = ty
+        .warning_enhancement(db)
+        .map(|ew| vlie_types::WarningEnhancement {
+            ty: substitute_solved_infer_vars(db, ew.ty, solved),
+            origin: ew.origin,
+        });
+    let recur = |t: Type<'db>| substitute_solved_infer_vars(db, t, solved);
     let kind = match ty.kind(db) {
         // Any flavour, not just `BuilderReceiver`: invariant 2 of
         // `SPC-0570` ("Invariants") is that no inference variable escapes a
         // call's own resolution, so an unsolved one becomes `Error` here
         // rather than reaching `InferenceResult` or a diagnostic message.
         TypeKind::InferVar { id, .. } => {
-            return solved
+            let base = solved
                 .get(id)
                 .copied()
                 .unwrap_or_else(|| Type::new_error(db));
+            return match warning {
+                Some(ew) => base.with_warning_enhancement(db, ew.ty, ew.origin),
+                None => base,
+            };
         }
         TypeKind::Applied { base, args, outer } => TypeKind::Applied {
             base: *base,
@@ -5767,9 +5874,14 @@ pub(crate) fn substitute_solved_infer_vars<'db>(
         | TypeKind::Unit
         | TypeKind::Primitive(_)
         | TypeKind::IntegerLiteral(_)
-        | TypeKind::TypeParam { .. } => return ty,
+        | TypeKind::TypeParam { .. } => {
+            return match warning {
+                Some(ew) => ty.with_warning_enhancement(db, ew.ty, ew.origin),
+                None => ty,
+            };
+        }
     };
-    Type::new(db, kind, ty.nullability(db))
+    Type::new_with_warning(db, kind, ty.nullability(db), warning)
 }
 
 pub(super) fn type_arg_inner<'db>(arg: &TypeArg<'db>) -> Option<Type<'db>> {
@@ -6210,7 +6322,7 @@ fn report_hidden_constructors<'db>(
 }
 
 /// Whether `owner` is declared in Java, in source or on the classpath.
-pub(super) fn owner_is_java(ctx: &InferenceContext<'_>, owner: TypeId<'_>) -> bool {
+pub(crate) fn owner_is_java(ctx: &InferenceContext<'_>, owner: TypeId<'_>) -> bool {
     vlie_def::declaring_language(ctx.db, ctx.view, owner) == Some(vlie_salsa::Language::Java)
 }
 
@@ -6829,6 +6941,13 @@ pub(super) fn type_selected_member<'db>(
             ctx.postponed_bindings.entry(id).or_default().push(ty);
         }
     }
+    crate::java_nullability::check_call_arguments_for_warning_mismatch(
+        ctx,
+        &candidate.params,
+        candidate.varargs,
+        args,
+        arg_tys,
+    );
     Some(InferTy::Resolved(candidate.result.read(ctx)))
 }
 

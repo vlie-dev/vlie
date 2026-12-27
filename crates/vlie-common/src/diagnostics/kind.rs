@@ -535,6 +535,27 @@ diagnostics! {
     KComponentFunctionOnNullable = "K12010" => kotlinc["COMPONENT_FUNCTION_ON_NULLABLE"], "Cannot destructure a nullable value. Guard with a null check before destructuring.";
     /// A bound callable reference is taken on a nullable receiver.
     KUnsafeCallableReference = "K12011" => kotlinc["UNSAFE_CALLABLE_REFERENCE"], "Bound callable reference on a nullable receiver of type '{0}'. Assert non-null, or guard before '::'.";
+    /// A Java nullability or mutability annotation in warning mode rejects an
+    /// expression's type where the flexible Java type still fits.
+    KTypeMismatchBasedOnJavaAnnotations = "K12013" => kotlinc["TYPE_MISMATCH_BASED_ON_JAVA_ANNOTATIONS"], "Java type mismatch: inferred type is '{0}', but '{1}' was expected.",
+        level = Warning;
+    /// A member or extension call targets a flexible Java receiver whose
+    /// warning-mode Java nullability annotation marks it nullable.
+    KReceiverNullabilityMismatchBasedOnJavaAnnotations = "K12014" => kotlinc["RECEIVER_NULLABILITY_MISMATCH_BASED_ON_JAVA_ANNOTATIONS"], "Only safe (?.) or non-null asserted (!!.) calls are allowed on a nullable receiver of type '{0}'.",
+        level = Warning;
+    /// A mutating member is called on a Java collection whose warning-mode
+    /// mutability annotation marks it read-only.
+    KReceiverMutabilityMismatchBasedOnJavaAnnotations = "K12015" => kotlinc["RECEIVER_MUTABILITY_MISMATCH_BASED_ON_JAVA_ANNOTATIONS"], "Java type mismatch: inferred receiver type is '{0}', but a member from '{1}' is called on it.",
+        level = Warning;
+    /// An explicit nullable type argument to a Java generic made flexible
+    /// synthetically mismatches a non-null target or receiver.
+    KNullabilityMismatchBasedOnExplicitTypeArgumentsForJava = "K12016" => kotlinc["NULLABILITY_MISMATCH_BASED_ON_EXPLICIT_TYPE_ARGUMENTS_FOR_JAVA"], "Java type mismatch because of nullable type argument '{0}', as not-null '{1}' was expected.",
+        level = Warning;
+    /// A lambda passed to a Java SAM constructor returns a value whose
+    /// nullability does not match the SAM method's non-null return type when
+    /// flexibility changes.
+    KTypeMismatchWhenFlexibilityChanges = "K12017" => kotlinc["TYPE_MISMATCH_WHEN_FLEXIBILITY_CHANGES"], "Argument type mismatch: actual type is '{0}', but '{1}' was expected.",
+        level = Warning;
 
     // Kotlin Smart casts — inference by-product
     /// A smart cast is required but the target member property is a mutable

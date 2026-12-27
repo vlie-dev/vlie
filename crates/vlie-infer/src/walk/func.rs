@@ -5805,7 +5805,7 @@ fn type_arg_inner_ty<'db>(arg: &TypeArg<'db>) -> Option<Type<'db>> {
 pub(crate) use super::functional::function_type;
 
 /// [`function_type`]'s parameter and return types.
-pub(super) fn extract_sam_signature<'db>(
+pub(crate) fn extract_sam_signature<'db>(
     ty: Type<'db>,
     ctx: &InferenceContext<'db>,
 ) -> Option<(Vec<Type<'db>>, Type<'db>)> {

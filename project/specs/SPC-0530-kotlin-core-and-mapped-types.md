@@ -2,7 +2,7 @@
 id: SPC-0530
 artifact: spec
 status: live
-revised: 2026-12-24
+revised: 2026-12-27
 states:
   [
     REQ-2150,
@@ -23,12 +23,12 @@ states:
 
 ## Status
 
-| Field                     | Value                                                                                                                                                                                                                                                                                                                            |
-| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| State                     | Partially implemented                                                                                                                                                                                                                                                                                                            |
-| Owning crates and modules | `vlie-stubs` (`kotlin_builtins.rs`), `vlie-def` (`decl_provider/kotlin_builtins.rs`: `KotlinBuiltinDecl`, `kotlin_builtin_type_id`; `decl_provider.rs`: `jvm_mapped_name`, `kotlin_mapped_name`, `same_mapped_type`; `jvm_projection.rs`), `vlie-infer` (`kotlin_view.rs`, `subtype_checker/mod.rs`, `infer/constraints/mod.rs`) |
-| Parent specification      | `SPC-0500` (type representation)                                                                                                                                                                                                                                                                                                 |
-| Related specifications    | `SPC-0510` (subtype checker and assignability), `SPC-0520` (type printer), `SPC-0570` (constraint inference engine), `SPC-0730` (bytecode stubs and Kotlin metadata)                                                                                                                                                             |
+| Field                     | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| ------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| State                     | Partially implemented                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| Owning crates and modules | `vlie-common` (`java_nullability.rs`), `vlie-salsa` (`kotlinc_options.rs`), `vlie-stubs` (`kotlin_builtins.rs`, `nullability.rs`), `vlie-def` (`decl_provider/kotlin_builtins.rs`: `KotlinBuiltinDecl`, `kotlin_builtin_type_id`; `decl_provider.rs`: `jvm_mapped_name`, `kotlin_mapped_name`, `same_mapped_type`, `java_member_nullability_info`; `jvm_projection.rs`), `vlie-infer` (`kotlin_view.rs`, `java_nullability/`, `subtype_checker/mod.rs`, `infer/constraints/mod.rs`) |
+| Parent specification      | `SPC-0500` (type representation)                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
+| Related specifications    | `SPC-0510` (subtype checker and assignability), `SPC-0520` (type printer), `SPC-0570` (constraint inference engine), `SPC-0730` (bytecode stubs and Kotlin metadata)                                                                                                                                                                                                                                                                                                                |
 
 Classpath `.kotlin_builtins` decoding, the synthesized function classes,
 the classpath-less `KotlinBuiltinDecl` fallback, the `jvm_mapped_name`
@@ -315,6 +315,45 @@ and a mapped class of `java.lang` as its Kotlin name.
 `counter.count.plus(1)` on a Java `int` field therefore resolves against
 `kotlin.Int`. A mapped collection interface keeps its Java name, since
 it stands for the read-only and the mutable interface at once.
+
+### Java nullability and mutability annotation modes
+
+When Kotlin reads a Java source or bytecode declaration,
+`vlie_salsa::java_nullability_settings_of` computes the compilation's
+per-annotation report mode (`strict`, `warn`, or `ignore`) from
+`-Xjsr305`, `-Xjspecify-annotations`, `-Xnullability-annotations`, and
+the compilation's Kotlin language version
+(`vlie-common::java_nullability`):
+
+- Direct nullability annotations (`org.jetbrains.annotations.*`,
+  `javax.annotation.{Nonnull,Nullable,CheckForNull}`, `androidx.*`,
+  `android.annotation.{NonNull,Nullable}`, `org.eclipse.jdt.*`,
+  `org.checkerframework.*`, `edu.umd.cs.findbugs.*`, `lombok.NonNull`,
+  `io.reactivex.rxjava3.annotations.*`) default to `strict` and accept
+  per-annotation or per-package overrides via
+  `-Xnullability-annotations`.
+- JSR-305 qualifiers (`@ParametersAreNonnullByDefault`,
+  `@ParametersAreNullableByDefault`, custom `@TypeQualifierNickname` and
+  `@TypeQualifierDefault` annotations, Spring `@NonNullApi` and
+  `@NonNullFields`) default to `warn` and follow `-Xjsr305` (global,
+  `under-migration:`, and `@<fqn>:` overrides) and `@UnderMigration`.
+- JSpecify (`org.jspecify.annotations.*`, `org.jspecify.nullness.*`) and
+  Jakarta (`jakarta.annotation.*`) default to `warn` before Kotlin 2.1
+  and `strict` from Kotlin 2.1 onward; JSpecify follows
+  `-Xjspecify-annotations` and `-Xnullability-annotations`.
+- Android `@RecentlyNullable` and `@RecentlyNonNull` default to `warn`.
+- JetBrains `@Unmodifiable` and `@UnmodifiableView` default to `warn`
+  and map a Java collection to its read-only Kotlin interface when in
+  `warn` or `strict` mode (overridable to `ignore` or `strict` via
+  `-Xnullability-annotations`).
+
+`vlie_infer::java_nullability` applies the resolved mode to both Java
+source signatures (`enhance_java_member_signature`,
+`enhance_java_field_type`) and bytecode stubs
+(`DeclProvider::java_member_nullability_info`): `strict` updates the
+type directly, `ignore` leaves it flexible, and `warn` keeps the
+flexible type for inference while attaching a `WarningEnhancement`
+(`SPC-0500`) checked for `K12013`–`K12017` (`SPC-1630`).
 
 Java's primitive-member diagnostic (`J08003`) runs on Java files only.
 

@@ -441,9 +441,10 @@ fn parse_options(
             continue;
         }
         // A kotlinc opt-in flag, as `-Xwhen-guards`, turns its feature on,
-        // `-Wextra` turns on the warnings kotlinc reports only under it, and
+        // `-Wextra` turns on the warnings kotlinc reports only under it,
         // `-Xuse-fir-experimental-checkers` those only its experimental
-        // checkers report.
+        // checkers report, and `-Xjsr305`/`-Xjspecify-annotations`/
+        // `-Xnullability-annotations` set Java nullability annotation modes.
         if let Some(features) = language_features.as_deref_mut()
             && vlie_common::is_kotlin_fixture_option(word)
         {

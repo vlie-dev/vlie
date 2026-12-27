@@ -29,6 +29,26 @@ use crate::type_arg::TypeArg;
 // `unsafe(non_update_types)` opt-out this used to need under Salsa's old
 // `Update` assertion: the derive verifies the requirement structurally through
 // the type's own fields rather than asserting it by hand.
+/// Why a flexible Java [`Type`] carries a stricter warning-mode enhancement.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, salsa::SalsaValue)]
+pub enum WarningEnhancementOrigin {
+    /// From a Java nullability or mutability annotation evaluated in `warn` mode.
+    JavaAnnotation,
+    /// From an explicit nullable type argument to a Java generic made flexible
+    /// synthetically (`NULLABILITY_MISMATCH_BASED_ON_EXPLICIT_TYPE_ARGUMENTS_FOR_JAVA`).
+    ExplicitTypeArgument,
+}
+
+/// The stricter type checked for warning-mode diagnostics while inference
+/// continues to use the outer flexible Java [`Type`].
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, salsa::SalsaValue)]
+pub struct WarningEnhancement<'db> {
+    /// The enhanced type compared when checking for warning-mode mismatches.
+    pub ty: Type<'db>,
+    /// What produced this warning-mode enhancement.
+    pub origin: WarningEnhancementOrigin,
+}
+
 #[salsa::interned(debug, constructor = new_raw)]
 pub struct Type<'db> {
     /// Salsa 0.28 returns fields by reference by default, and this field is the
@@ -46,6 +66,11 @@ pub struct Type<'db> {
     /// [`Type::new`] computes from `kind` (ADR-0872).
     #[returns(copy)]
     pub flags: TypeFlags,
+    /// Optional warning-mode enhancement next to a flexible Java type, used by
+    /// Kotlin warning-mode nullability and mutability checks while inference
+    /// keeps reading `kind` and `nullability`.
+    #[returns(copy)]
+    pub warning_enhancement: Option<WarningEnhancement<'db>>,
 }
 
 /// A Kotlin integer constant that has no type yet.
@@ -256,26 +281,200 @@ impl<'db> Type<'db> {
     /// `Error`, `Unit`, and `Primitive` require. Prefer the `Type::new_*`
     /// helpers, which can't get the nullability argument wrong. Every type is
     /// interned here, because this is where its [`TypeFlags`] are computed.
+    pub fn new(db: &'db dyn vlie_salsa::Db, kind: TypeKind<'db>, nullability: Nullability) -> Self {
+        Self::new_with_warning(db, kind, nullability, None)
+    }
+
+    /// Interns a `Type` carrying an optional [`WarningEnhancement`].
     #[expect(
         clippy::disallowed_methods,
-        reason = "the one constructor allowed to intern, because it computes the flags"
+        reason = "constructor allowed to intern, because it computes the flags"
     )]
-    pub fn new(db: &'db dyn vlie_salsa::Db, kind: TypeKind<'db>, nullability: Nullability) -> Self {
-        if let Some(non_null) = Self::settled_non_null(db, &kind) {
+    pub fn new_with_warning(
+        db: &'db dyn vlie_salsa::Db,
+        kind: TypeKind<'db>,
+        nullability: Nullability,
+        warning_enhancement: Option<WarningEnhancement<'db>>,
+    ) -> Self {
+        if warning_enhancement.is_none()
+            && let Some(non_null) = Self::settled_non_null(db, &kind)
+        {
             return non_null;
         }
         debug_assert!(
             Self::is_canonical(&kind, nullability),
             "non-canonical nullability {nullability:?} for {kind:?}"
         );
-        let flags = Self::flags_of(db, &kind);
+        let mut flags = Self::flags_of(db, &kind);
+        if let Some(ew) = warning_enhancement {
+            flags = flags | TypeFlags::HAS_ENHANCED_FOR_WARNING | ew.ty.flags(db);
+        }
         // Counts *entries*, not the argument slice: `TypeKind::Applied`'s
         // `Box<[TypeArg]>` is built by the caller and moved in, so the
         // allocation that matters happens before this frame. The entry count is
         // the number wanted — how many types a run constructs.
         vlie_salsa::alloc_stats::measure_allocs(vlie_salsa::alloc_stats::Phase::TypeIntern, || {
-            Self::new_raw(db, kind, nullability, flags)
+            Self::new_raw(db, kind, nullability, flags, warning_enhancement)
         })
+    }
+
+    /// Returns this type with `warning_enhancement` attached (keeping its
+    /// flexible `kind` and `nullability`). If `enhanced` is identical to
+    /// `self` with no enhancement, returns `self` unchanged.
+    pub fn with_warning_enhancement(
+        self,
+        db: &'db dyn vlie_salsa::Db,
+        enhanced: Type<'db>,
+        origin: WarningEnhancementOrigin,
+    ) -> Self {
+        let base = self.without_warning_enhancement(db);
+        if enhanced == base {
+            return self;
+        }
+        Self::new_with_warning(
+            db,
+            self.kind(db).clone(),
+            self.nullability(db),
+            Some(WarningEnhancement {
+                ty: enhanced,
+                origin,
+            }),
+        )
+    }
+
+    /// Returns this type with its top-level warning enhancement stripped.
+    pub fn without_warning_enhancement(self, db: &'db dyn vlie_salsa::Db) -> Self {
+        if self.warning_enhancement(db).is_none() {
+            return self;
+        }
+        Self::new(db, self.kind(db).clone(), self.nullability(db))
+    }
+
+    /// Whether this type or any descendant carries a [`WarningEnhancement`].
+    pub fn has_enhanced_for_warning(self, db: &'db dyn vlie_salsa::Db) -> bool {
+        self.flags(db)
+            .intersects(TypeFlags::HAS_ENHANCED_FOR_WARNING)
+    }
+
+    /// Recursively substitutes every [`WarningEnhancement`] in this type with
+    /// its enhanced counterpart, returning `self` in O(1) when no enhancement
+    /// is present anywhere in the type.
+    pub fn enhanced_for_warning(self, db: &'db dyn vlie_salsa::Db) -> Self {
+        self.enhanced_for_warning_impl(db, None)
+    }
+
+    /// Recursively substitutes only [`WarningEnhancement`] entries whose origin
+    /// equals `origin`, leaving enhancements of other origins unapplied so
+    /// callers can attribute a mismatch to the specific enhancement that caused
+    /// it.
+    pub fn enhanced_for_warning_with_origin(
+        self,
+        db: &'db dyn vlie_salsa::Db,
+        origin: WarningEnhancementOrigin,
+    ) -> Self {
+        self.enhanced_for_warning_impl(db, Some(origin))
+    }
+
+    fn enhanced_for_warning_impl(
+        self,
+        db: &'db dyn vlie_salsa::Db,
+        only_origin: Option<WarningEnhancementOrigin>,
+    ) -> Self {
+        if !self.has_enhanced_for_warning(db) {
+            return self;
+        }
+        if let Some(ew) = self.warning_enhancement(db)
+            && only_origin.is_none_or(|wanted| ew.origin == wanted)
+        {
+            return ew.ty.enhanced_for_warning_impl(db, only_origin);
+        }
+        let recur = |t: Type<'db>| t.enhanced_for_warning_impl(db, only_origin);
+        let kind = match self.kind(db) {
+            TypeKind::Applied { base, args, outer } => TypeKind::Applied {
+                base: *base,
+                args: args
+                    .iter()
+                    .map(|a| match a {
+                        TypeArg::Invariant(t) => TypeArg::Invariant(recur(*t)),
+                        TypeArg::Covariant(t) => TypeArg::Covariant(recur(*t)),
+                        TypeArg::Contravariant(t) => TypeArg::Contravariant(recur(*t)),
+                        TypeArg::Star => TypeArg::Star,
+                    })
+                    .collect(),
+                outer: outer.map(recur),
+            },
+            TypeKind::Array(elem) => TypeKind::Array(recur(*elem)),
+            TypeKind::Function {
+                receiver,
+                params,
+                ret,
+                suspend,
+            } => TypeKind::Function {
+                receiver: receiver.map(recur),
+                params: params.iter().map(|p| recur(*p)).collect(),
+                ret: recur(*ret),
+                suspend: *suspend,
+            },
+            TypeKind::Intersection(parts) => {
+                TypeKind::Intersection(parts.iter().map(|p| recur(*p)).collect())
+            }
+            TypeKind::Flexible { lower, upper } => TypeKind::Flexible {
+                lower: recur(*lower),
+                upper: recur(*upper),
+            },
+            TypeKind::Alias {
+                alias_id,
+                expansion,
+            } => TypeKind::Alias {
+                alias_id: *alias_id,
+                expansion: recur(*expansion),
+            },
+            TypeKind::Captured {
+                owner,
+                index,
+                upper,
+                lower,
+                site,
+            } => TypeKind::Captured {
+                owner: *owner,
+                index: *index,
+                upper: recur(*upper),
+                lower: lower.map(recur),
+                site: *site,
+            },
+            _ => return self.without_warning_enhancement(db),
+        };
+        Type::new(db, kind, self.nullability(db))
+    }
+
+    /// Whether this type or any descendant carries a warning enhancement whose
+    /// origin is [`WarningEnhancementOrigin::ExplicitTypeArgument`].
+    pub fn has_explicit_type_arg_warning_enhancement(self, db: &'db dyn vlie_salsa::Db) -> bool {
+        if !self.has_enhanced_for_warning(db) {
+            return false;
+        }
+        if let Some(ew) = self.warning_enhancement(db) {
+            return ew.origin == WarningEnhancementOrigin::ExplicitTypeArgument
+                || ew.ty.has_explicit_type_arg_warning_enhancement(db);
+        }
+        let recur = |t: Type<'db>| t.has_explicit_type_arg_warning_enhancement(db);
+        match self.kind(db) {
+            TypeKind::Applied { args, outer, .. } => {
+                args.iter().filter_map(TypeArg::inner).any(recur) || outer.is_some_and(recur)
+            }
+            TypeKind::Array(elem) => recur(*elem),
+            TypeKind::Function {
+                receiver,
+                params,
+                ret,
+                ..
+            } => receiver.is_some_and(recur) || params.iter().copied().any(recur) || recur(*ret),
+            TypeKind::Intersection(parts) => parts.iter().copied().any(recur),
+            TypeKind::Flexible { lower, upper } => recur(*lower) || recur(*upper),
+            TypeKind::Alias { expansion, .. } => recur(*expansion),
+            TypeKind::Captured { upper, lower, .. } => recur(*upper) || lower.is_some_and(recur),
+            _ => false,
+        }
     }
 
     /// The type `kind` is where it is Kotlin's `T & Any` with a `T` that is no
@@ -486,6 +685,11 @@ impl<'db> Type<'db> {
     /// are. A kind that can't have that nullability, such as `Error` or a
     /// primitive, stays as it is. An inference variable takes any, `α!`
     /// included.
+    ///
+    /// An attached [`WarningEnhancement`] is transformed to the same top-level
+    /// nullability so independent mutability or nested enhancements survive
+    /// `!!`, `?.`, and smart casts, while a pure-nullability enhancement that
+    /// now matches the base type is dropped cleanly.
     pub fn with_top_nullability(
         self,
         db: &'db dyn vlie_salsa::Db,
@@ -495,7 +699,18 @@ impl<'db> Type<'db> {
         if !Self::is_canonical(kind, nullability) {
             return self;
         }
-        Type::new(db, kind.clone(), nullability)
+        let base = Type::new(db, kind.clone(), nullability);
+        match self.warning_enhancement(db) {
+            Some(ew) => {
+                let enhanced = ew.ty.with_top_nullability(db, nullability);
+                if enhanced == base {
+                    base
+                } else {
+                    base.with_warning_enhancement(db, enhanced, ew.origin)
+                }
+            }
+            None => base,
+        }
     }
 
     /// This type, or for a capture the upper bound of the capture, repeated
@@ -683,6 +898,9 @@ impl<'db> Type<'db> {
             return false;
         }
         let recur = |t: &Type<'db>| t.mentions_type_param_where(db, wanted);
+        if self.warning_enhancement(db).is_some_and(|ew| recur(&ew.ty)) {
+            return true;
+        }
         match self.kind(db) {
             TypeKind::TypeParam { owner, index } => wanted(*owner, *index),
             TypeKind::Applied { args, outer, .. } => {
@@ -1107,6 +1325,159 @@ mod tests {
         assert_eq!(error.or_null(db.db()), error);
         let never = Type::new_never(db.db(), Nullability::NotNull);
         assert_eq!(never.or_null(db.db()), Type::null_type(db.db()));
+    }
+
+    #[test]
+    fn warning_enhancement_substitutes_recursively_and_sets_flag() {
+        let db = TestDb::default();
+        let string_id = TypeId::new(
+            db.db(),
+            DeclOrigin::Bytecode,
+            vlie_salsa::FqName::from_segments("kotlin", &["String"]),
+        );
+        let list_id = TypeId::new(
+            db.db(),
+            DeclOrigin::Bytecode,
+            vlie_salsa::FqName::from_segments("java.util", &["List"]),
+        );
+        let flex_string = Type::new(
+            db.db(),
+            TypeKind::Applied {
+                base: string_id,
+                args: Box::default(),
+                outer: None,
+            },
+            Nullability::Unknown,
+        );
+        let nullable_string = Type::new(
+            db.db(),
+            TypeKind::Applied {
+                base: string_id,
+                args: Box::default(),
+                outer: None,
+            },
+            Nullability::Nullable,
+        );
+        assert!(!flex_string.has_enhanced_for_warning(db.db()));
+        assert_eq!(flex_string.enhanced_for_warning(db.db()), flex_string);
+
+        let warned_string = flex_string.with_warning_enhancement(
+            db.db(),
+            nullable_string,
+            WarningEnhancementOrigin::JavaAnnotation,
+        );
+        assert!(warned_string.has_enhanced_for_warning(db.db()));
+        assert_eq!(warned_string.nullability(db.db()), Nullability::Unknown);
+        assert_eq!(warned_string.enhanced_for_warning(db.db()), nullable_string);
+        assert!(!warned_string.has_explicit_type_arg_warning_enhancement(db.db()));
+
+        let list_of_warned = Type::new(
+            db.db(),
+            TypeKind::Applied {
+                base: list_id,
+                args: Box::new([TypeArg::Invariant(warned_string)]),
+                outer: None,
+            },
+            Nullability::Unknown,
+        );
+        assert!(list_of_warned.has_enhanced_for_warning(db.db()));
+        let expected_list = Type::new(
+            db.db(),
+            TypeKind::Applied {
+                base: list_id,
+                args: Box::new([TypeArg::Invariant(nullable_string)]),
+                outer: None,
+            },
+            Nullability::Unknown,
+        );
+        assert_eq!(list_of_warned.enhanced_for_warning(db.db()), expected_list);
+
+        let explicit = flex_string.with_warning_enhancement(
+            db.db(),
+            nullable_string,
+            WarningEnhancementOrigin::ExplicitTypeArgument,
+        );
+        assert!(explicit.has_explicit_type_arg_warning_enhancement(db.db()));
+
+        // Pure-nullability enhancement drops when top-level nullability settles
+        // to the same non-null type, whereas an independent mutability
+        // enhancement survives with its top-level nullability updated.
+        let non_null_string = flex_string.with_top_nullability(db.db(), Nullability::NotNull);
+        assert_eq!(
+            warned_string.with_top_nullability(db.db(), Nullability::NotNull),
+            non_null_string
+        );
+        let ro_list_id = TypeId::new(
+            db.db(),
+            DeclOrigin::Bytecode,
+            vlie_salsa::FqName::from_segments("kotlin.collections", &["List"]),
+        );
+        let flex_list = Type::new(
+            db.db(),
+            TypeKind::Applied {
+                base: list_id,
+                args: Box::new([TypeArg::Invariant(flex_string)]),
+                outer: None,
+            },
+            Nullability::Unknown,
+        );
+        let ro_list_nullable = Type::new(
+            db.db(),
+            TypeKind::Applied {
+                base: ro_list_id,
+                args: Box::new([TypeArg::Invariant(flex_string)]),
+                outer: None,
+            },
+            Nullability::Nullable,
+        );
+        let unmod_nullable = flex_list.with_warning_enhancement(
+            db.db(),
+            ro_list_nullable,
+            WarningEnhancementOrigin::JavaAnnotation,
+        );
+        let asserted = unmod_nullable.with_top_nullability(db.db(), Nullability::NotNull);
+        assert_eq!(asserted.nullability(db.db()), Nullability::NotNull);
+        let expected_ro_nn = ro_list_nullable.with_top_nullability(db.db(), Nullability::NotNull);
+        assert_eq!(asserted.enhanced_for_warning(db.db()), expected_ro_nn);
+
+        // Origin-filtered enhancement separates JavaAnnotation from ExplicitTypeArgument.
+        let mixed = Type::new(
+            db.db(),
+            TypeKind::Applied {
+                base: list_id,
+                args: Box::new([TypeArg::Invariant(explicit)]),
+                outer: None,
+            },
+            Nullability::Unknown,
+        )
+        .with_warning_enhancement(
+            db.db(),
+            Type::new(
+                db.db(),
+                TypeKind::Applied {
+                    base: list_id,
+                    args: Box::new([TypeArg::Invariant(explicit)]),
+                    outer: None,
+                },
+                Nullability::Nullable,
+            ),
+            WarningEnhancementOrigin::JavaAnnotation,
+        );
+        assert_eq!(
+            mixed
+                .enhanced_for_warning_with_origin(db.db(), WarningEnhancementOrigin::JavaAnnotation)
+                .nullability(db.db()),
+            Nullability::Nullable
+        );
+        assert_eq!(
+            mixed
+                .enhanced_for_warning_with_origin(
+                    db.db(),
+                    WarningEnhancementOrigin::ExplicitTypeArgument
+                )
+                .nullability(db.db()),
+            Nullability::Unknown
+        );
     }
 
     #[test]

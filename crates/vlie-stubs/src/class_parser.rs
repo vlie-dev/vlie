@@ -690,11 +690,12 @@ fn parse_members(class_file: &ClassFile, stub: &mut ClassStub, inner_outer_fqn: 
         .access_flags
         .contains(ClassAccessFlags::INTERFACE);
     let owner_local = is_directly_or_indirectly_local(class_file);
-    let (nullability_default, params_nonnull) =
-        crate::nullability::class_defaults(&class_file.attributes);
-    if nullability_default != crate::class_stub::Nullability::Unknown {
-        stub.nullability_default = nullability_default;
+    let defaults = crate::nullability::class_defaults(&class_file.attributes);
+    if defaults.nullability_default != crate::class_stub::Nullability::Unknown {
+        stub.nullability_default = defaults.nullability_default;
     }
+    stub.nullability_default_annotation = defaults.nullability_default_annotation;
+    stub.params_default_annotation = defaults.params_default_annotation.clone();
     for method in &class_file.methods {
         if let Some(mut member) = parse_method(method, inner_outer_fqn, &stub.fqn, owner_interface)
         {
@@ -711,17 +712,20 @@ fn parse_members(class_file: &ClassFile, stub: &mut ClassStub, inner_outer_fqn: 
                     stub.requires_identity.params.push((index, param));
                 }
             }
-            member.param_nullability = crate::nullability::parameter_nullability(
-                &method.attributes,
-                member.signature.param_types.len(),
-                |entries| {
-                    shape
-                        .as_ref()
-                        .map(|s| parameter_annotation_slots(entries, s))
-                        .unwrap_or_default()
-                },
-                params_nonnull,
-            );
+            let (param_nullability, param_nullability_annotations) =
+                crate::nullability::parameter_nullability_info(
+                    &method.attributes,
+                    member.signature.param_types.len(),
+                    |entries| {
+                        shape
+                            .as_ref()
+                            .map(|s| parameter_annotation_slots(entries, s))
+                            .unwrap_or_default()
+                    },
+                    defaults.params_default_annotation.as_ref(),
+                );
+            member.param_nullability = param_nullability;
+            member.param_nullability_annotations = param_nullability_annotations;
             for type_param in identity_type_params(&method.attributes) {
                 stub.requires_identity
                     .method_type_params
@@ -1075,14 +1079,18 @@ fn parse_field(field: &FieldInfo) -> Option<MemberStub> {
         ..Default::default()
     };
 
+    let (nullability, nullability_annotation) =
+        crate::nullability::declared_nullability_info(&field.attributes);
     Some(MemberStub {
         name: SmolStr::from(name),
         kind,
         visibility,
         modality,
         signature,
-        nullability: crate::nullability::declared_nullability(&field.attributes),
+        nullability,
         param_nullability: Vec::new(),
+        nullability_annotation,
+        param_nullability_annotations: Vec::new(),
         jvm_descriptor: SmolStr::new(field.descriptor.to_string()),
         kotlin_info: None,
         deprecation: deprecation(&field.attributes),
@@ -1663,14 +1671,18 @@ fn parse_method(
         }
     }
 
+    let (nullability, nullability_annotation) =
+        crate::nullability::declared_nullability_info(&method.attributes);
     Some(MemberStub {
         name: SmolStr::from(name),
         kind,
         visibility,
         modality,
         signature,
-        nullability: crate::nullability::declared_nullability(&method.attributes),
+        nullability,
         param_nullability: Vec::new(),
+        nullability_annotation,
+        param_nullability_annotations: Vec::new(),
         jvm_descriptor: SmolStr::new(desc_str),
         kotlin_info: None,
         deprecation: deprecation(&method.attributes),

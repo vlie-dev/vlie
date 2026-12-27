@@ -41,6 +41,7 @@ mod import_order;
 mod indent;
 pub mod isolation;
 mod java_charset;
+mod java_nullability;
 mod javac_args;
 mod jvm_string;
 pub mod kmp;
@@ -74,6 +75,10 @@ pub use generated::{GENERATED_SOURCE_DIRS, is_generated_source_path, may_hold_ge
 pub use import_order::{AliasImports, StaticImports};
 pub use indent::IndentStyle;
 pub use java_charset::java_charset;
+pub use java_nullability::{
+    JavaAnnotationKind, JavaAnnotationReportLevel, JavaNullabilitySettings, is_jspecify_fqn,
+    is_known_jsr305_qualifier_fqn, is_mutability_annotation_fqn,
+};
 pub use javac_args::javac_option_takes_value;
 pub use jvm_string::JvmString;
 pub use kmp::{

@@ -22,7 +22,7 @@
 use rustc_hash::FxHashMap;
 use vlie_def::ClassViewKey;
 use vlie_salsa::Db;
-use vlie_types::{Type, TypeArg, TypeKind};
+use vlie_types::{Type, TypeArg, TypeKind, WarningEnhancement};
 
 /// `ty` as `view`'s compilation reads it: each workspace class at any depth
 /// that the view reads from its platform replaced by that platform class,
@@ -50,6 +50,9 @@ pub(crate) fn canonicalize_type_in_view<'db>(
         if !ready {
             stack.push((current, true));
             let mut push = |child| stack.push((child, false));
+            if let Some(ew) = current.warning_enhancement(db) {
+                push(ew.ty);
+            }
             match current.kind(db) {
                 TypeKind::Applied { args, outer, .. } => {
                     outer.iter().copied().for_each(&mut push);
@@ -97,10 +100,17 @@ fn replace<'db>(
     ty: Type<'db>,
     recur: impl Fn(Type<'db>) -> Type<'db> + Copy,
 ) -> Type<'db> {
+    let warning = ty.warning_enhancement(db).map(|ew| WarningEnhancement {
+        ty: recur(ew.ty),
+        origin: ew.origin,
+    });
     if crate::kotlin_view::is_kotlin(view)
         && let Some(read) = crate::kotlin_view::java_type_for_kotlin(db, view, ty, recur)
     {
-        return read;
+        return match warning {
+            Some(ew) => read.with_warning_enhancement(db, ew.ty, ew.origin),
+            None => read,
+        };
     }
     let kind = match ty.kind(db) {
         TypeKind::Applied { base, args, outer } => TypeKind::Applied {
@@ -155,11 +165,18 @@ fn replace<'db>(
             alias_id: *alias_id,
             expansion: recur(*expansion),
         },
-        _ => return ty,
+        _ => {
+            return match warning {
+                Some(ew) if ty.warning_enhancement(db) != Some(ew) => {
+                    ty.with_warning_enhancement(db, ew.ty, ew.origin)
+                }
+                _ => ty,
+            };
+        }
     };
-    if &kind == ty.kind(db) {
+    if &kind == ty.kind(db) && warning == ty.warning_enhancement(db) {
         ty
     } else {
-        Type::new(db, kind, ty.nullability(db))
+        Type::new_with_warning(db, kind, ty.nullability(db), warning)
     }
 }

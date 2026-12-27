@@ -441,17 +441,24 @@ them preserves `.vlie.toml` override precedence:
   `text-blocks`, `identity`, `classfile`, `auxiliaryclass`,
   `missing-explicit-ctor`, `always`), `-Xdoclint` (`syntax` and
   `missing`), and `-XD*` options.
-- **Kotlin compiler warnings**: Sixteen configurable
+- **Kotlin compiler warnings**: Twenty-one configurable
   `Counterpart::Kotlinc` warnings are implemented:
   `K03006 KOperatorRenamedOnImport`, `K09018 KRedundantProjection`,
   `K11010 KTailRecursionInTry`, `K12012 KNullableTypeMultiple`,
-  `K19008 KDuplicateLabel`, `K20003 KUnreachableCode`,
-  `K01066 KWrappedLhsInAssignment`, which is a warning only in a file
-  that doesn't enable `ForbidParenthesizedLhsInAssignments`,
-  `K32001 KDivisionByZero` and `K32003 KTrimMarginBlankPrefix`
-  (`SPC-1932`), which are on by default, and the six theme-29 warnings
-  `K29001 KUnusedVariable`, `K29002 KVariableNeverRead`,
-  `K29003 KAssignedValueIsNeverRead`,
+  `K12013 KTypeMismatchBasedOnJavaAnnotations`,
+  `K12014 KReceiverNullabilityMismatchBasedOnJavaAnnotations`,
+  `K12015 KReceiverMutabilityMismatchBasedOnJavaAnnotations`,
+  `K12016 KNullabilityMismatchBasedOnExplicitTypeArgumentsForJava`,
+  `K12017 KTypeMismatchWhenFlexibilityChanges` (`SPC-1630`, governed by
+  per-compilation Java annotation modes from `-Xjsr305`,
+  `-Xjspecify-annotations`, `-Xnullability-annotations`, and Kotlin
+  language version), `K19008 KDuplicateLabel`,
+  `K20003 KUnreachableCode`, `K01066 KWrappedLhsInAssignment`, which is
+  a warning only in a file that doesn't enable
+  `ForbidParenthesizedLhsInAssignments`, `K32001 KDivisionByZero` and
+  `K32003 KTrimMarginBlankPrefix` (`SPC-1932`), which are on by default,
+  and the six theme-29 warnings `K29001 KUnusedVariable`,
+  `K29002 KVariableNeverRead`, `K29003 KAssignedValueIsNeverRead`,
   `K29004 KVariableInitializerIsRedundant`,
   `K29005 KRedundantReturnUnitType` and
   `K29006 KRedundantSetterParameterType` (`SPC-1929`), which kotlinc
@@ -466,7 +473,9 @@ them preserves `.vlie.toml` override precedence:
   (`DiagnosticKind::kotlinc_experimental_checker`,
   `KotlincOptions::experimental_checkers`; `check_enabled` reads the
   file's kotlinc options inside the calling query, so changing the
-  arguments re-runs exactly those checks).
+  arguments re-runs exactly those checks, and `-nowarn` silences every
+  `Counterpart::Kotlinc` warning when no explicit `[lint.rules]`
+  override sets its level).
 - **Built-in advisory diagnostics (`Counterpart::VlieOnly`, themes
   `40`–`83`)**: Seventeen advisory codes are implemented:
 - `J50001 UnusedImport` (`50-unused-code`, `Information`, tagged

@@ -644,13 +644,16 @@ pub(super) fn maybe_emit_return_platform_coercion<'db>(
     let Some(expected) = kotlin_declared_return_ty(ctx) else {
         return;
     };
-    if expected.nullability(ctx.db) != Nullability::NotNull {
-        return;
-    }
     let InferTy::Resolved(actual) = value_ty else {
         return;
     };
-    if actual.nullability(ctx.db) != Nullability::Unknown {
+    crate::java_nullability::check_enhanced_type_mismatch(ctx, value, *actual, expected);
+    if expected.nullability(ctx.db) != Nullability::NotNull {
+        return;
+    }
+    if actual.nullability(ctx.db) != Nullability::Unknown
+        || actual.warning_enhancement(ctx.db).is_some()
+    {
         return;
     }
     if !super::flow::platform_coercion_checked(ctx) {
@@ -813,6 +816,8 @@ pub(crate) fn walk_body<'db>(ctx: &mut InferenceContext<'db>) {
     if matches!(ctx.fim().language, vlie_common::Language::Java) {
         super::func::check_java_lambda_congruence(ctx);
         super::functional::check_java_functional_exprs(ctx);
+    } else {
+        crate::java_nullability::check_kotlin_lambda_returns(ctx);
     }
 }
 

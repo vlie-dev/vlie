@@ -49,14 +49,24 @@ pub(crate) fn substitute_owner_type_params<'db>(
         return ty;
     }
     let recur = |t: Type<'db>| substitute_owner_type_params(db, owner, t, solved, on_missing);
+    let warning = ty
+        .warning_enhancement(db)
+        .map(|ew| vlie_types::WarningEnhancement {
+            ty: recur(ew.ty),
+            origin: ew.origin,
+        });
     let kind = match ty.kind(db) {
         TypeKind::TypeParam { owner: o, index }
             if *o == owner && !ty.is_capture_placeholder_of(db, owner) =>
         {
-            return match solved.get(*index as usize).copied().or(on_missing) {
+            let substituted = match solved.get(*index as usize).copied().or(on_missing) {
                 Some(t) if ty.nullability(db) == Nullability::Nullable => nullable_type(db, t),
                 Some(t) => t,
                 None => ty,
+            };
+            return match warning {
+                Some(ew) => substituted.with_warning_enhancement(db, ew.ty, ew.origin),
+                None => substituted,
             };
         }
         TypeKind::Applied { base, args, outer } => TypeKind::Applied {
@@ -117,9 +127,14 @@ pub(crate) fn substitute_owner_type_params<'db>(
         | TypeKind::Primitive(_)
         | TypeKind::IntegerLiteral(_)
         | TypeKind::TypeParam { .. }
-        | TypeKind::InferVar { .. } => return ty,
+        | TypeKind::InferVar { .. } => {
+            return match warning {
+                Some(ew) => ty.with_warning_enhancement(db, ew.ty, ew.origin),
+                None => ty,
+            };
+        }
     };
-    Type::new(db, kind, ty.nullability(db))
+    Type::new_with_warning(db, kind, ty.nullability(db), warning)
 }
 
 /// Kotlin's `T?` for the type `T`, as a safe call, a safe cast and a type

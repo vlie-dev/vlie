@@ -2112,12 +2112,22 @@ pub(super) fn member_type_from_index<'db>(
                 .flatten()
                 .or_else(|| decl.member_type_ref(ctx.db, member_index));
             return match ty {
-                Some(type_ref) => InferTy::Resolved(crate::context::resolve_type_ref_with_owner(
-                    ctx.db,
-                    ctx.fim(),
-                    &type_ref,
-                    Some(owner),
-                )),
+                Some(type_ref) => {
+                    let resolved = crate::context::resolve_type_ref_with_owner(
+                        ctx.db,
+                        ctx.fim(),
+                        &type_ref,
+                        Some(owner),
+                    );
+                    let canonical =
+                        crate::context::canonicalize_type_in_view(ctx.db, ctx.view, resolved);
+                    InferTy::Resolved(crate::java_nullability::enhance_java_field_type(
+                        ctx,
+                        owner,
+                        member_index,
+                        canonical,
+                    ))
+                }
                 None => ctx.error_ty(),
             };
         }
@@ -2167,7 +2177,13 @@ pub(super) fn member_type_from_index<'db>(
     let member = &cls.members[member_index as usize];
     match member {
         MemberItem::Field(f) => {
-            InferTy::Resolved(resolve_member_type_ref(ctx, owner, &owner_fim, &f.type_ref))
+            let resolved = resolve_member_type_ref(ctx, owner, &owner_fim, &f.type_ref);
+            InferTy::Resolved(crate::java_nullability::enhance_java_field_type(
+                ctx,
+                owner,
+                member_index,
+                resolved,
+            ))
         }
         MemberItem::Property(p) => {
             let ty = match super::property::read_type_ref(ctx, Some(owner), file_id, p) {
@@ -3935,12 +3951,23 @@ pub(super) fn lookup_field_in_type<'db>(
                         .flatten()
                         .or_else(|| decl.member_type_ref(ctx.db, m.member_index));
                     let ty = match type_ref {
-                        Some(type_ref) => crate::context::resolve_type_ref_with_owner(
-                            ctx.db,
-                            ctx.fim(),
-                            &type_ref,
-                            Some(tid),
-                        ),
+                        Some(type_ref) => {
+                            let resolved = crate::context::resolve_type_ref_with_owner(
+                                ctx.db,
+                                ctx.fim(),
+                                &type_ref,
+                                Some(tid),
+                            );
+                            let canonical = crate::context::canonicalize_type_in_view(
+                                ctx.db, ctx.view, resolved,
+                            );
+                            crate::java_nullability::enhance_java_field_type(
+                                ctx,
+                                tid,
+                                m.member_index,
+                                canonical,
+                            )
+                        }
                         None if kotlin => Type::new_error(ctx.db),
                         None => return None,
                     };
@@ -3983,7 +4010,16 @@ pub(super) fn lookup_field_in_type<'db>(
         };
         if name.as_str() == field_name {
             let resolved_ty = match ty {
-                Some(tr) => resolve_member_type_ref(ctx, tid, &owner_fim, tr),
+                Some(tr) => {
+                    let resolved = resolve_member_type_ref(ctx, tid, &owner_fim, tr);
+                    if matches!(member, MemberItem::Field(_)) {
+                        crate::java_nullability::enhance_java_field_type(
+                            ctx, tid, idx as u32, resolved,
+                        )
+                    } else {
+                        resolved
+                    }
+                }
                 // A property no body gives a type is still a member, whose
                 // type is a missing fact.
                 None => vlie_def::locate_class_path(tree, &owner_fqn.class_path)

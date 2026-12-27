@@ -630,6 +630,39 @@ pub(super) fn post_expr<'db>(
             super::overload::maybe_emit_platform_coercion(ctx, expr_id, &recv_ty);
             let ty = super::class_ref::java_class_of_kclass(ctx, &recv_ty, name)
                 .unwrap_or_else(|| infer_field_access(ctx, expr_id, receiver, &recv_ty, name));
+            let resolved = ctx
+                .in_progress
+                .field_resolutions
+                .get(expr_id)
+                .and_then(|r| {
+                    r.map(|(owner, member_index)| vlie_resolve::ResolvedName::Member {
+                        owner,
+                        member_index,
+                    })
+                })
+                .or_else(|| {
+                    ctx.in_progress.call_resolutions.get(expr_id).and_then(|r| {
+                        r.map(|(owner, member_index)| vlie_resolve::ResolvedName::Member {
+                            owner,
+                            member_index,
+                        })
+                    })
+                })
+                .or_else(|| ctx.in_progress.path_resolutions.get(expr_id).cloned());
+            if let Some(resolved) = resolved {
+                crate::java_nullability::check_enhanced_dispatch_receiver(
+                    ctx,
+                    expr_id,
+                    receiver,
+                    &recv_ty,
+                    &crate::java_nullability::SelectedReceiverTarget {
+                        resolved: &resolved,
+                        member_name: name,
+                        arity: 0,
+                        is_property: true,
+                    },
+                );
+            }
             ctx.in_progress.record_expr(expr_id, ty);
         }
 
@@ -709,7 +742,16 @@ pub(super) fn post_expr<'db>(
                 {
                     super::flow::settle_unstable_in_nullable_value(ctx, value);
                 }
+                let target_ty = ctx.expr_ty(target);
                 let stored = ctx.expr_ty(value);
+                if let (InferTy::Resolved(actual), InferTy::Resolved(expected)) = (
+                    ctx.table.shallow_resolve(stored.clone()),
+                    ctx.table.shallow_resolve(target_ty),
+                ) {
+                    crate::java_nullability::check_enhanced_type_mismatch(
+                        ctx, value, actual, expected,
+                    );
+                }
                 let _ = super::flow::narrow_to_assigned(ctx, target, Some(stored));
             }
             let ty = if java {
@@ -879,6 +921,22 @@ pub(super) fn post_expr<'db>(
         Expr::Throw(e) => {
             let operand_ty = ctx.expr_ty(*e);
             maybe_emit_throwable_type_mismatch(ctx, *e, &operand_ty);
+            if !super::flow::is_java(ctx)
+                && let InferTy::Resolved(actual) = ctx.table.shallow_resolve(operand_ty)
+                && let Some(throwable_id) =
+                    vlie_def::kotlin_builtin_type_id_in_view(ctx.db, ctx.view, "Throwable")
+            {
+                let throwable = Type::new(
+                    ctx.db,
+                    TypeKind::Applied {
+                        base: throwable_id,
+                        args: Box::default(),
+                        outer: None,
+                    },
+                    Nullability::NotNull,
+                );
+                crate::java_nullability::check_enhanced_type_mismatch(ctx, *e, actual, throwable);
+            }
             ctx.in_progress.record_expr(
                 expr_id,
                 InferTy::Resolved(Type::new_never(ctx.db, Nullability::NotNull)),
@@ -2156,7 +2214,9 @@ fn maybe_emit_assign_platform_coercion<'db>(
     let InferTy::Resolved(actual) = ctx.expr_ty(value) else {
         return;
     };
-    if actual.nullability(ctx.db) != Nullability::Unknown {
+    if actual.nullability(ctx.db) != Nullability::Unknown
+        || actual.warning_enhancement(ctx.db).is_some()
+    {
         return;
     }
     if !super::flow::platform_coercion_checked(ctx) {

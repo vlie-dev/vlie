@@ -296,13 +296,27 @@ pub(crate) fn unsigned_name<'db>(db: &'db dyn Db, ty: Type<'db>) -> Option<&'sta
 }
 
 /// `ty` with null left out, as `ty!!` is: Kotlin's `T & Any` for a type
-/// variable whose bounds hold null.
+/// variable whose bounds hold null. Preserves an independent
+/// [`vlie_types::WarningEnhancement`] (such as read-only collection mutability)
+/// with its own top-level nullability narrowed, dropping any pure-nullability
+/// enhancement that now matches the narrowed base type.
 pub(crate) fn non_null<'db>(db: &'db dyn Db, view: ClassViewKey<'db>, ty: Type<'db>) -> Type<'db> {
-    let non_null = Type::new(db, ty.kind(db).clone(), Nullability::NotNull);
-    if holds_null(db, view, non_null) {
-        definitely_non_null(db, view, non_null)
+    let base = Type::new(db, ty.kind(db).clone(), Nullability::NotNull);
+    let base = if holds_null(db, view, base) {
+        definitely_non_null(db, view, base)
     } else {
-        non_null
+        base
+    };
+    match ty.warning_enhancement(db) {
+        Some(ew) => {
+            let enhanced = non_null(db, view, ew.ty);
+            if enhanced == base {
+                base
+            } else {
+                base.with_warning_enhancement(db, enhanced, ew.origin)
+            }
+        }
+        None => base,
     }
 }
 

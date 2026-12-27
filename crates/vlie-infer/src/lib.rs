@@ -28,6 +28,7 @@ mod delegates;
 pub mod identity;
 mod infer;
 mod java_body_class_signature;
+pub(crate) mod java_nullability;
 mod java_view;
 mod kotlin_view;
 mod member_parameters;
@@ -764,10 +765,13 @@ const KOTLIN_CODES: &[vlie_common::DiagnosticKind] = {
         K::KNonVarargSpread,
         K::KNullForNonNullType,
         K::KNullabilityMismatch,
+        K::KNullabilityMismatchBasedOnExplicitTypeArgumentsForJava,
         K::KObjectOrInterfaceInstantiated,
         K::KOpenPropertySmartcastImpossible,
         K::KOverloadResolutionAmbiguity,
         K::KPlatformTypeCoercion,
+        K::KReceiverMutabilityMismatchBasedOnJavaAnnotations,
+        K::KReceiverNullabilityMismatchBasedOnJavaAnnotations,
         K::KRecursionInImplicitTypes,
         K::KRecursionInInline,
         K::KResolutionToClassifier,
@@ -776,6 +780,8 @@ const KOTLIN_CODES: &[vlie_common::DiagnosticKind] = {
         K::KSpreadOfNullableArray,
         K::KThrowableTypeMismatch,
         K::KTypeMismatch,
+        K::KTypeMismatchBasedOnJavaAnnotations,
+        K::KTypeMismatchWhenFlexibilityChanges,
         K::KTypeParameterNotAValue,
         K::KUnexpectedSafeCall,
         K::KUnknownNamedArgument,
