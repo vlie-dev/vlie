@@ -12,8 +12,9 @@
 through an editor session, and through an agent's Starlark scripts. Every
 scenario runs twice, first with an empty cache (a cold start) and then with
 the cache the first pass left (a warm one). Nothing writes to a project's
-sources. A crash, a scenario that gets no answer, or a missing project fails
-the run, because a profile of less work would optimize for something else.
+sources; a `.vlie.toml` with a longer script deadline is there for the run.
+A crash, a scenario that gets no answer, or a missing project fails the run,
+because a profile of less work would optimize for something else.
 
 With `--profiles`, each scenario's raw profiles go to a directory of its own,
 so `tools/pgo.sh merge` can weigh them: a whole-project check runs far more
@@ -85,6 +86,10 @@ BOLT = ("jsoup", "vavr", "jackson-databind", "hoplite", "ktlint", "kotlin-result
         "jackson-module-kotlin", "moshi", "mapstruct")
 
 TIMEOUT = 1800
+
+# An instrumented engine is several times slower, so a script that takes ten
+# seconds for a user can pass the default deadline of a minute here.
+CONFIG = "[starlark]\nscript_deadline_seconds = 600\n"
 # Requests that may meet a file still being analyzed answer with these codes
 # and expect the client to ask again (LSP 3.18, ContentModified and
 # ServerCancelled).
@@ -399,7 +404,7 @@ class Trainer:
         server.request("textDocument/inlayHint", {"textDocument": document, "range": whole})
         server.request("textDocument/formatting", {
             "textDocument": document, "options": {"tabSize": 4, "insertSpaces": True}})
-        for position, word in source.words(8):
+        for position, word in source.words(4):
             at = {"textDocument": document, "position": position}
             for method in ("hover", "definition", "typeDefinition", "implementation",
                            "documentHighlight", "signatureHelp", "prepareRename"):
@@ -416,7 +421,7 @@ class Trainer:
     def type(server, source, document):
         """Types a member access one key at a time, completes it, erases it."""
         version = 1
-        for position, word in source.words(3):
+        for position, word in source.words(2):
             line = position["line"]
             typed = f"{word[:3]}."
             for key in range(len(typed)):
@@ -456,15 +461,12 @@ class Trainer:
             return answered
 
         evaluate("overview")
-        # Each dry run checks the project again, so one file of each language
-        # stages the edits.
-        edited = {source.language: source for source in reversed(files)}.values()
-        for source in files:
+        # A question about relations reads the whole project and each dry run
+        # checks it again, so one file of each language is enough.
+        for source in {source.language: source for source in reversed(files)}.values():
             path = source.path.relative_to(root).as_posix()
             evaluate("relations", path=path)
             evaluate("diagnostics", path=path)
-            if source not in edited:
-                continue
             # Some targets can't be renamed, as an override of a library
             # method, and that refusal is an answer too.
             evaluate("rename", needed=False, path=path, index=0)
@@ -479,14 +481,25 @@ class Trainer:
             raise Failure(f"training project {name} is missing from {self.corpus}")
         root = root.resolve()
         files = sources(root)
-        for scenario in ("cli", "lsp", "mcp"):
-            for attempt in (1, 2, 3):
-                try:
-                    self.starts(root, files, scenario)
-                    break
-                except UnusableProfile:
-                    if attempt == 3:
-                        raise Failure(f"{name}, {scenario}: BOLT wrote no usable profile") from None
+        config = root / ".vlie.toml"
+        written = not config.exists()
+        if written:
+            config.write_text(CONFIG, encoding="utf-8")
+        try:
+            for scenario in ("cli", "lsp", "mcp"):
+                self.scenario(root, files, scenario)
+        finally:
+            if written:
+                config.unlink()
+
+    def scenario(self, root, files, scenario):
+        for attempt in (1, 2, 3):
+            try:
+                self.starts(root, files, scenario)
+                return
+            except UnusableProfile:
+                if attempt == 3:
+                    raise Failure(f"{root.name}, {scenario}: BOLT wrote no usable profile") from None
 
     def starts(self, root, files, scenario):
         """One scenario from an empty cache, then from the one it left."""

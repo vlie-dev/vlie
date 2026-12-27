@@ -11,5 +11,5 @@
         "subtypes": len(d.subtypes().items) if d.kind in ("class", "interface") else 0,
         "supertypes": len(d.supertypes().items) if d.kind in ("class", "interface") else 0,
     }
-    for d in workspace.file(path).declarations()[:6]
+    for d in workspace.file(path).declarations()[:3]
 ]
