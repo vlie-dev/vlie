@@ -473,7 +473,7 @@ pub fn flow_diagnostics<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Arc<[Di
                 // fall-through fact, where a call of type `Nothing`, `TODO()`,
                 // ends its path as a `throw` does.
                 if let Some((name, ty)) = kotlin_function_returns_value(db, func)
-                    && falls_through(db, &cfg, &infer)
+                    && falls_through(db, &cfg, &bwsm.body, &infer)
                 {
                     let range = bwsm
                         .body
@@ -615,6 +615,7 @@ fn function_returns_value<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> bool 
 fn falls_through<'db>(
     db: &'db dyn Db,
     cfg: &crate::Cfg<'db>,
+    body: &Body<'db>,
     infer: &InferenceResult<'db>,
 ) -> bool {
     use crate::Terminator;
@@ -623,7 +624,10 @@ fn falls_through<'db>(
         block.ops.iter().any(|op| match op {
             // An abrupt edge already models a Nothing call, including its
             // exceptional continuation. Preserve divergence of other values.
-            crate::CfgOp::Expr(e) if !matches!(block.terminator, Terminator::Throw { .. }) => {
+            crate::CfgOp::Expr(e)
+                if !matches!(body.exprs[*e], Expr::Call { .. })
+                    && !matches!(block.terminator, Terminator::Throw { .. }) =>
+            {
                 infer.expr_types.get(*e).is_some_and(|ty| ty.is_nothing(db))
             }
             crate::CfgOp::Nested(index) => {

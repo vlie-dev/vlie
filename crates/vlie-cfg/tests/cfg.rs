@@ -2259,6 +2259,8 @@ fn kotlin_do_while_recovers_without_a_block_body() {
         let (_, func) = collect_kotlin_functions(&db, file)[0];
         let graph = FlowBody::prepare(db.db(), func).unwrap().graph();
         assert!(graph.blocks.len() > 2);
+        assert!(graph.completes_normally(), "{source}");
+        assert!(flow_diagnostics(db.db(), func).is_empty(), "{source}");
     }
 }
 

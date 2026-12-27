@@ -111,9 +111,13 @@ and arguments, emits the call, and ends the block with a throw edge to
 the active handler or exit. The following code lowers through a dead
 successor, preserving Kotlin's definite-assignment state for unreachable
 code. Nested lambda graphs receive the same set of non-returning calls.
-A do-while loop uses the generic loop body and step representation, so
-it accepts a recovered or non-block body without requiring a specific
-synthetic block shape.
+The set excludes calls with an unresolved receiver type, since inference
+can select `Nothing` from a fallback lambda alone. It also excludes
+calls whose in-place lambda jumps to an enclosing loop: nested graphs
+have separate loop stacks, so the call retains a conservative
+continuation. A do-while loop uses the generic loop body and step
+representation, so it accepts a recovered or non-block body without
+requiring a specific synthetic block shape.
 
 ## Boundary
 

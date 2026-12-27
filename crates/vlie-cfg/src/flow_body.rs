@@ -21,7 +21,8 @@ use std::sync::Arc;
 
 use rustc_hash::FxHashSet;
 use vlie_hir::{
-    BodyScopes, BodyWithSourceMap, Expr, ExprId, FunctionLoc, InferenceResult, function_body,
+    Body, BodyScopes, BodyWithSourceMap, Expr, ExprId, FunctionLoc, InferenceResult, WalkStep,
+    function_body, walk_body,
 };
 use vlie_resolve::FileImportMap;
 use vlie_resolve::constant::BodyConstants;
@@ -112,15 +113,86 @@ pub(crate) fn nothing_calls<'db>(
     bwsm: &BodyWithSourceMap<'db>,
     infer: &InferenceResult<'db>,
 ) -> FxHashSet<ExprId<'db>> {
-    bwsm.body
+    let mut calls: FxHashSet<_> = bwsm
+        .body
         .exprs
         .iter()
         .filter_map(|(id, expr)| {
-            (matches!(expr, Expr::Call { .. })
-                && infer.expr_types.get(id).is_some_and(|ty| ty.is_nothing(db)))
+            let Expr::Call { receiver, .. } = expr else {
+                return None;
+            };
+            // A generic extension can infer Nothing from its fallback lambda
+            // alone when the receiver's type is missing. That is insufficient
+            // evidence that the actual call never returns.
+            (infer.expr_types.get(id).is_some_and(|ty| ty.is_nothing(db))
+                && receiver.is_none_or(|receiver| {
+                    infer
+                        .expr_types
+                        .get(receiver)
+                        .is_some_and(|ty| !ty.has_error(db))
+                }))
             .then_some(id)
         })
-        .collect()
+        .collect();
+    if !calls.is_empty() {
+        let escaping = loop_escaping_lambdas(&bwsm.body, infer);
+        calls.retain(|id| {
+            let Expr::Call { args, .. } = &bwsm.body.exprs[*id] else {
+                return false;
+            };
+            !args.iter().any(|arg| escaping.contains(arg))
+        });
+    }
+    calls
+}
+
+/// The nested graphs have separate loop stacks. Keep the enclosing call's
+/// continuation when a lambda can jump to a loop outside its own graph.
+fn loop_escaping_lambdas<'db>(
+    body: &Body<'db>,
+    infer: &InferenceResult<'db>,
+) -> FxHashSet<ExprId<'db>> {
+    let mut frames = Vec::new();
+    let mut escaping = FxHashSet::default();
+    walk_body(body, |step| {
+        let (node, entering) = match step {
+            WalkStep::Enter(node) => (node, true),
+            WalkStep::Exit(node) => (node, false),
+        };
+        let Some(id) = node.as_expr() else { return };
+        match &body.exprs[id] {
+            Expr::Loop { .. } | Expr::Lambda { .. } => {
+                if entering {
+                    frames.push(id);
+                } else {
+                    frames.pop();
+                }
+            }
+            Expr::Break { label, .. } | Expr::Continue { label } if entering => {
+                // Find the actual target before recording crossed lambdas;
+                // a jump to a loop inside the lambda does not escape it.
+                let mut crossed = Vec::new();
+                for &frame in frames.iter().rev() {
+                    match &body.exprs[frame] {
+                        Expr::Loop { label: target, .. } if label.is_none() || label == target => {
+                            escaping.extend(crossed);
+                            break;
+                        }
+                        Expr::Lambda { .. } if infer.is_called_in_place(frame) => {
+                            crossed.push(frame)
+                        }
+                        Expr::Lambda { .. } => break,
+                        _ => {}
+                    }
+                }
+            }
+            Expr::Annotated { expr, .. } if !entering && escaping.contains(expr) => {
+                escaping.insert(id);
+            }
+            _ => {}
+        }
+    });
+    escaping
 }
 
 /// One function body with the inputs its flow passes read.

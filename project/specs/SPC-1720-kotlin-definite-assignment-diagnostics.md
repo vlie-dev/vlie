@@ -38,19 +38,20 @@ expression. Three error codes (`K21001` through `K21003`) are defined.
   `InferenceResult` as explicit side inputs: compound-assignment
   rebinding, so in-place `*Assign` mutations do not emit local writes,
   whether a lambda is run in place, and the set of calls inferred to
-  have non-null `Nothing`. Such calls end normal flow, so a branch
-  containing one imposes no assignment requirement on a live join.
-  Conditions that the shared CFG cannot detect soundly without risking
-  false positives (such as uninitialized properties, uninitialized enum
-  entries, and captured `val` initialization inside closures) are
-  omitted from this stage rather than approximated with heuristics.
+  have non-null `Nothing` with reliable normal-completion information
+  (`SPC-0620`). Such calls end normal flow, so a branch containing one
+  imposes no assignment requirement on a live join. Conditions that the
+  shared CFG cannot detect soundly without risking false positives (such
+  as uninitialized properties, uninitialized enum entries, and captured
+  `val` initialization inside closures) are omitted from this stage
+  rather than approximated with heuristics.
 - Kotlin flow analysis diverges from the shared Java CFG only when a
   Kotlin HIR construct is mis-modeled by Java CFG semantics (for
   example, `when` break targets, elvis control flow, or inline
   scope-function lambdas) or when a Kotlin flow rule requires type-model
-  facts inside CFG construction. Flow analysis supplies the necessary
-  type and exhaustiveness facts as explicit inputs to the type-free CFG
-  builder.
+  facts inside CFG construction. Flow analysis supplies the
+  compound-assignment rebinding predicate, the in-place lambda
+  predicate, and non-returning call IDs to the type-free CFG builder.
 - `K21002` for the property of a Java getter runs in type inference
   (`crates/vlie-infer/src/walk/setter_access.rs`), which resolves the
   setter a write calls.
