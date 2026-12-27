@@ -25,6 +25,10 @@ import {
   packageVersion,
 } from "../scripts/release-assets.ts";
 
+import { useReleaseXtask } from "./release-xtask.ts";
+
+useReleaseXtask();
+
 const root = join(import.meta.dirname, "..");
 const manifest = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as {
   version: string;
@@ -36,8 +40,6 @@ function packageFixture(cleanup: (callback: () => void) => void, packageManifest
   cleanup(() => rmSync(dir, { recursive: true, force: true }));
   const editor = join(dir, "editors", "vscode");
   mkdirSync(editor, { recursive: true });
-  mkdirSync(join(dir, "tools"));
-  cpSync(join(root, "../../tools/release_version.py"), join(dir, "tools/release_version.py"));
   writeFileSync(join(editor, "package.json"), JSON.stringify(packageManifest));
   return editor;
 }

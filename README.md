@@ -941,8 +941,8 @@ mise exec cargo:cargo-fuzz -- rustup run nightly-2026-12-23 cargo fuzz run \
 ```
 
 Release maintainers can preview patch, minor, or major releases with
-`python3 tools/release-notes.py prepare` and select a specific version
-with `--version 0.1.0-alpha`. See
+`cargo xtask release-notes prepare` and select a specific version with
+`--version 0.1.0-alpha`. See
 [the release workflow](WORKFLOW.md#releases) for channel validation and
 applying the version updates.
 

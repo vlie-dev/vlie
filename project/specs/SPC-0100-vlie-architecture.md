@@ -345,13 +345,14 @@ declared in `Cargo.toml`. A plain `cargo build` builds `vlie` and
 
 Every development job starts through `cargo xtask <job>`, which runs
 `codegen`, `check-jobs`, `check-contribution`, `check-editor-protocol`,
-`check-zed`, `editor-test`, `license-headers`, `server-notices`,
-`sweep`, `verify`, and `worktree-seed` directly and forwards `corpus`,
-`check-corpus`, `bench`, `oracle`, and `verdict` to their own crates in
-its active build profile (`REQ-9460`). Hot-loop tasks in `mise.toml`
-invoke `vlie-corpus`, `vlie-bench`, and `vlie-oracle` directly to avoid
-nested `cargo run` overhead while `cargo xtask <job>` remains the single
-CLI entry point forwarding every job. Because `vlie-xtask` links no
+`check-zed`, `editor-test`, `license-headers`, `release-version`,
+`release-notes`, `release-sbom`, `server-notices`, `sweep`, `verify`,
+and `worktree-seed` directly and forwards `corpus`, `check-corpus`,
+`bench`, `oracle`, and `verdict` to their own crates in its active build
+profile (`REQ-9460`). Hot-loop tasks in `mise.toml` invoke
+`vlie-corpus`, `vlie-bench`, and `vlie-oracle` directly to avoid nested
+`cargo run` overhead while `cargo xtask <job>` remains the single CLI
+entry point forwarding every job. Because `vlie-xtask` links no
 workspace crate at all (only third-party crates), `cargo xtask codegen`
 builds and runs even when `vlie-parser` or `vlie-common` does not
 compile, and edits to analysis crates leave `vlie-xtask` nothing to

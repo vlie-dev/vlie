@@ -3,7 +3,6 @@
 
 """Regression checks for the release scripts."""
 
-from contextlib import contextmanager
 import hashlib
 import io
 import json
@@ -20,12 +19,7 @@ import zipfile
 from unittest import mock
 from pathlib import Path
 
-from release_version import parse_version
-
-
 TOOLS = Path(__file__).resolve().parent
-RELEASE = runpy.run_path(TOOLS / "release-notes.py")
-SBOM = runpy.run_path(TOOLS / "release-sbom.py")
 ACCEPTANCE = runpy.run_path(TOOLS / "acceptance/run.py")
 
 
@@ -36,264 +30,6 @@ def release_workflows():
     directory = TOOLS.parent / ".github/workflows"
     names = ("release", "release-build", "release-verify", "release-publish")
     return "\n".join((directory / f"{name}.yml").read_text() for name in names)
-
-
-class Versions(unittest.TestCase):
-    def test_release_metadata(self):
-        for text, stage in (
-            ("0.0.2-pre-alpha", "pre-alpha"),
-            ("0.1.0-alpha", "alpha"),
-            ("0.1.1-alpha", "alpha"),
-            ("0.22.0-beta", "beta"),
-            ("0.23.0-rc", "rc"),
-            ("1.0.0", "stable"),
-        ):
-            with self.subTest(version=text):
-                version = parse_version(text)
-                self.assertEqual(version.full, text)
-                self.assertEqual(version.stage, stage)
-                self.assertEqual(version.numeric, text.split("-")[0])
-                self.assertEqual(version.prerelease, stage != "stable")
-                self.assertEqual(version.npm_tag, "latest" if stage == "stable" else "next")
-        self.assertLess(parse_version("1.0.0-rc").order, parse_version("1.0.0").order)
-        with self.assertRaises(ValueError):
-            parse_version("0.1.0-alpha.2")
-
-    @contextmanager
-    def release_repo(self, tags, files=None):
-        with tempfile.TemporaryDirectory() as repo:
-            root = Path(repo)
-            subprocess.run(["git", "init", "-q", root], check=True)
-
-            def git(*args):
-                return subprocess.check_output(
-                    ["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
-                     "-c", "commit.gpgsign=false", "-c", "tag.gpgSign=false",
-                     "-c", "core.hooksPath=.no-hooks", *args],
-                    cwd=root, text=True,
-                )
-
-            (root / "tools").mkdir()
-            script = root / "tools/release-notes.py"
-            (root / "tools/release_version.py").write_bytes((TOOLS / "release_version.py").read_bytes())
-            script.write_bytes((TOOLS / script.name).read_bytes())
-            (root / "CHANGELOG.md").write_text("## [Unreleased]\n\n### Fixed\n\n- Manual entry.\n")
-            for name, contents in (files or {}).items():
-                path = root / name
-                path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_text(contents)
-            git("add", ".")
-            git("commit", "-qm", "feat(cli): old entry")
-            for tag in tags:
-                git("tag", tag)
-            git("commit", "--allow-empty", "-qm", "fix(cli): new entry")
-            yield root
-
-    def prepare(self, tags, *options):
-        with self.release_repo(tags) as root:
-            return self.run_prepare(root, *options)
-
-    def run_prepare(self, root, *options):
-        return subprocess.run(
-            [sys.executable, "-B", root / "tools/release-notes.py", "prepare", *options], cwd=root,
-            text=True, capture_output=True, check=False,
-        )
-
-    def test_apply_updates_full_and_registry_versions(self):
-        manifest_paths = (
-            "editors/vscode/package.json",
-            "editors/vscode/package-lock.json",
-            "editors/vim/coc-vlie/package.json",
-            "editors/vim/coc-vlie/package-lock.json",
-            "editors/sublime/package.json",
-            "grammars/package.json",
-            "grammars/package-lock.json",
-        )
-        files = {}
-        for name in manifest_paths:
-            manifest = {"version": "0.0.1"}
-            if name.endswith("-lock.json"):
-                manifest["packages"] = {"": {"version": "0.0.1"}}
-            if name == "editors/vscode/package.json":
-                manifest.update(vlieVersion="0.0.1", description="Vlie server. Vlie version 0.0.1.")
-            files[name] = json.dumps(manifest, indent=2)
-        files.update({
-            "Cargo.toml": '[package]\nname = "vlie"\nversion.workspace = true\n[workspace.package]\nversion = "0.0.1"\n',
-            "src/lib.rs": "",
-            "editors/zed/Cargo.toml": '[package]\nname = "vlie-zed"\nversion = "0.0.1"\n',
-            "editors/zed/Cargo.lock": '[[package]]\nname = "vlie-zed"\nversion = "0.0.1"\n',
-            "editors/zed/extension.toml": 'version = "0.0.1"\n',
-            "editors/neovim/lua/vlie/version.lua": "return '0.0.1'\n",
-            "skills/vlie-cli/SKILL.md": (
-                "---\nname: vlie-cli\nvlie-skill-version: 0.0.1\n---\n\n"
-                "Body mentioning vlie-skill-version: 0.0.1 stays untouched.\n"
-            ),
-            "skills/vlie-mcp/SKILL.md": "---\nname: vlie-mcp\nvlie-skill-version: \"0.0.1\"\n---\n\nBody.\n",
-        })
-        full = "0.0.2-pre-alpha"
-        with self.release_repo(["v0.0.1"], files) as root:
-            result = self.run_prepare(root, "--apply", "--version", full)
-            self.assertEqual(result.returncode, 0, result.stderr)
-            for name in manifest_paths:
-                with self.subTest(path=name):
-                    manifest = json.loads((root / name).read_text())
-                    version = "0.0.2" if name.startswith("editors/vscode/") else full
-                    self.assertEqual(manifest["version"], version)
-                    if name.endswith("-lock.json"):
-                        self.assertEqual(manifest["packages"][""]["version"], version)
-                    if name == "editors/vscode/package.json":
-                        self.assertEqual(manifest["vlieVersion"], full)
-                        self.assertEqual(manifest["description"], f"Vlie server. Vlie version {full}.")
-            for name in ("Cargo.toml", "Cargo.lock", "editors/zed/Cargo.toml",
-                         "editors/zed/Cargo.lock", "editors/zed/extension.toml"):
-                self.assertIn(f'version = "{full}"', (root / name).read_text(), name)
-            self.assertIn(f"return '{full}'",
-                          (root / "editors/neovim/lua/vlie/version.lua").read_text())
-            cli_skill = (root / "skills/vlie-cli/SKILL.md").read_text()
-            self.assertIn(f"vlie-skill-version: {full}\n---", cli_skill)
-            self.assertIn("Body mentioning vlie-skill-version: 0.0.1 stays untouched.", cli_skill)
-            self.assertIn(
-                f"vlie-skill-version: {full}\n---",
-                (root / "skills/vlie-mcp/SKILL.md").read_text(),
-            )
-            self.assertIn(f"## [{full}]", (root / "CHANGELOG.md").read_text())
-
-    def test_update_skill_version_rejects_invalid_and_noncanonical_frontmatter(self):
-        update_skill_version = RELEASE["update_skill_version"]
-        cases = (
-            ("# No frontmatter\n", "no YAML frontmatter"),
-            ("---\nname: a\n---\n\nBody.\n", "no vlie-skill-version"),
-            ("---\nname: a\ndescription: [unterminated\nvlie-skill-version: 0.0.1\n---\n", "malformed YAML"),
-            ("---\nname: a\ndescription: \"unterminated\nvlie-skill-version: 0.0.1\n---\n", "malformed YAML"),
-            ("---\nname: a\nvlie-skill-version: 0.0.1\nvlie-skill-version: 0.0.1\n---\n", "duplicate vlie-skill-version"),
-            ("---\nname: a\n\"vlie-skill-version\": 0.0.1\n---\n", "unquoted vlie-skill-version"),
-            ("---\nname: a\n'vlie-skill-version': 0.0.1\n---\n", "unquoted vlie-skill-version"),
-            ("---\nname: a\nvlie-skill-version: >-\n  0.0.1\n---\n", "single-line vlie-skill-version"),
-            ("---\nname: a\nvlie-skill-version:\n  0.0.1\n---\n", "single-line vlie-skill-version"),
-        )
-        for text, pattern in cases:
-            with self.subTest(text=text):
-                with self.assertRaisesRegex(ValueError, pattern):
-                    update_skill_version("skills/a/SKILL.md", text, "0.0.2-pre-alpha")
-
-    def test_apply_leaves_manifests_and_skills_untouched_on_invalid_skill_frontmatter(self):
-        manifest_paths = (
-            "editors/vscode/package.json",
-            "editors/vscode/package-lock.json",
-            "editors/vim/coc-vlie/package.json",
-            "editors/vim/coc-vlie/package-lock.json",
-            "editors/sublime/package.json",
-            "grammars/package.json",
-            "grammars/package-lock.json",
-        )
-        files = {}
-        for name in manifest_paths:
-            manifest = {"version": "0.0.1"}
-            if name.endswith("-lock.json"):
-                manifest["packages"] = {"": {"version": "0.0.1"}}
-            if name == "editors/vscode/package.json":
-                manifest.update(vlieVersion="0.0.1", description="Vlie server. Vlie version 0.0.1.")
-            files[name] = json.dumps(manifest, indent=2)
-        files.update({
-            "Cargo.toml": '[package]\nname = "vlie"\nversion.workspace = true\n[workspace.package]\nversion = "0.0.1"\n',
-            "src/lib.rs": "",
-            "editors/zed/Cargo.toml": '[package]\nname = "vlie-zed"\nversion = "0.0.1"\n',
-            "editors/zed/Cargo.lock": '[[package]]\nname = "vlie-zed"\nversion = "0.0.1"\n',
-            "editors/zed/extension.toml": 'version = "0.0.1"\n',
-            "editors/neovim/lua/vlie/version.lua": "return '0.0.1'\n",
-            "skills/vlie-cli/SKILL.md": "---\nname: vlie-cli\nvlie-skill-version: 0.0.1\n---\n\nBody.\n",
-            "skills/vlie-mcp/SKILL.md": (
-                "---\nname: vlie-mcp\ndescription: [unterminated\nvlie-skill-version: 0.0.1\n---\n\nBody.\n"
-            ),
-        })
-        with self.release_repo(["v0.0.1"], files) as root:
-            result = self.run_prepare(root, "--apply", "--version", "0.0.2-pre-alpha")
-            self.assertEqual(result.returncode, 1)
-            self.assertIn("malformed YAML", result.stderr)
-            status = subprocess.check_output(["git", "status", "--porcelain"], cwd=root, text=True)
-            self.assertEqual(status, "")
-
-    def test_release_workflow_tag_check_allows_reruns_but_rejects_reuse(self):
-        for tags, status in (
-            ("v0.0.2\n", 1),
-            ("v0.0.2-pre-alpha\n", 0),
-            ("v0.0.1\nunrelated\n", 0),
-        ):
-            with self.subTest(tags=tags):
-                result = subprocess.run(
-                    [sys.executable, TOOLS / "release_version.py", "0.0.2-pre-alpha", "check-tags"],
-                    input=tags, text=True, capture_output=True, check=False,
-                )
-                self.assertEqual(result.returncode, status, result.stderr)
-                if status:
-                    self.assertIn("reuses numeric version", result.stderr)
-
-    def test_prepares_releases_from_the_highest_numeric_tag(self):
-        cases = (
-            ([], (), "0.0.1-pre-alpha"),
-            (["v0.0.1"], ("--channel", "pre-release"), "0.0.2-pre-alpha"),
-            (["v0.0.1", "v0.0.2-pre-alpha"], (), "0.0.3-pre-alpha"),
-            (["v0.0.2-pre-alpha"], ("--version", "0.1.0-alpha", "--channel", "pre-release"), "0.1.0-alpha"),
-            (["v0.1.0-alpha", "v0.0.9"], (), "0.1.1-alpha"),
-            (["v0.1.9"], ("--next", "minor", "--channel", "release"), "0.2.0"),
-            (["v0.2.4"], ("--next", "major", "--channel", "release"), "1.0.0"),
-            (["v0.9.9", "v0.10.3", "v2.0.0-rc.1", "v3.00.0"], (), "0.10.4"),
-            (["v0.2.4"], ("--next", "major", "--version", "0.3.2"), "0.3.2"),
-            (["v0.23.0-rc"], ("--next", "major", "--version", "1.0.0"), "1.0.0"),
-        )
-        for tags, options, expected in cases:
-            with self.subTest(tags=tags, options=options):
-                result = self.prepare(tags, *options)
-                self.assertEqual(result.returncode, 0, result.stderr)
-                self.assertRegex(result.stdout, rf"^## \[{re.escape(expected)}\] - \d{{4}}-\d{{2}}-\d{{2}}")
-                self.assertIn("- Manual entry.", result.stdout)
-                if tags:
-                    self.assertIn("- New entry", result.stdout)
-                    self.assertNotIn("- Old entry", result.stdout)
-
-    def test_refuses_invalid_versions_and_channel_mismatches(self):
-        cases = (
-            (["v0.23.0-rc"], ("--next", "major"), "--version"),
-            (["v0.0.5-pre-alpha"], ("--next", "minor"), "--version"),
-            (["v0.0.1"], ("--channel", "release"), "requires the pre-release channel"),
-            (["v0.2.4"], ("--version", "0.2.4-alpha"), "reuses numeric version"),
-            (["v0.1.0-alpha"], ("--version", "0.1.1-beta"), "must retain the stage"),
-            (["v0.2.4"], ("--version", "0.2.3"), "greater than"),
-            (["v0.2.4"], ("--version", "0.03.0"), "Invalid release version"),
-            (["v0.2.4-alpha"], ("--next", "minor", "--channel", "release"), "pre-release"),
-            (["v0.2.4"], ("--next", "major", "--channel", "pre-release"), "release channel"),
-            (["v0.2.4"], ("--version", "0.4.0", "--channel", "pre-release"), "release channel"),
-        )
-        for tags, options, message in cases:
-            with self.subTest(tags=tags, options=options):
-                result = self.prepare(tags, *options)
-                self.assertEqual(result.returncode, 1, result.stderr)
-                self.assertIn(message, result.stderr)
-                self.assertEqual(result.stdout, "")
-
-    def test_uses_only_the_tagged_version_notes(self):
-        changelog = "## [Unreleased]\n\nNext\n\n## [0.0.1] - 2026-12-21\n\nFirst.\n\n## Older\n"
-        self.assertEqual(RELEASE["notes"](changelog, "0.0.1"), "First.")
-        with self.assertRaisesRegex(ValueError, "no release section"):
-            RELEASE["notes"](changelog, "0.0.2")
-
-
-    def draft(self, log, existing=""):
-        with mock.patch.dict(RELEASE["draft"].__globals__, {"git": lambda *args: log}):
-            return RELEASE["draft"]("v0.0.1", existing)
-
-    def test_a_breaking_commit_goes_under_the_breaking_heading(self):
-        log = "feat(cli)!: drop the old flag\x00Refs: #5\x1efix(cli): keep going\x00\x1e"
-        drafted = self.draft(log)
-        self.assertTrue(drafted.startswith("### Breaking\n\n- Drop the old flag (#5)"))
-        self.assertIn("### Fixed\n\n- Keep going", drafted)
-        self.assertNotIn("**Breaking:**", drafted)
-
-    def test_a_hand_written_breaking_section_after_fixed_is_kept_apart(self):
-        existing = "### Fixed\n\n- Old fix.\n\n### Breaking\n\n- Old break."
-        drafted = self.draft("fix(cli): new fix\x00\x1e", existing)
-        self.assertIn("### Breaking\n\n- Old break.", drafted)
-        self.assertIn("### Fixed\n\n- Old fix.\n- New fix", drafted)
 
 
 class ReleaseSmoke(unittest.TestCase):
@@ -804,9 +540,16 @@ case "$1" in
       test "$7 $8 $9 ${10}" = "--config about.toml --manifest-path crates/vlied/Cargo.toml" &&
       test -n "$ABOUT_OUTPUT" && printf '%s\n' "$ABOUT_OUTPUT"
     ;;
-  metadata) printf '%s\n' "$CARGO_METADATA_FIXTURE" ;;
+  metadata)
+    if [ "$5" = "--filter-platform" ]; then
+      printf '%s\n' "$SBOM_METADATA_FIXTURE"
+    else
+      printf '%s\n' "$CARGO_METADATA_FIXTURE"
+    fi ;;
+
   tree) printf '%s\n' 'fixture v1.0.0' ;;
-  --locked) test "$2 $3" = "xtask server-notices" && shift 3 && exec "$XTASK_BINARY" server-notices "$@" ;;
+  --locked) test "$2" = xtask && shift 2 && exec "$XTASK_BINARY" "$@" ;;
+
   *) exit 2 ;;
 esac
 """)
@@ -819,6 +562,15 @@ esac
                     "ABOUT_OUTPUT": about_output,
                     "XTASK_BINARY": self.xtask,
                     "CARGO_METADATA_FIXTURE": json.dumps(metadata),
+                    "SBOM_METADATA_FIXTURE": json.dumps({
+                        "packages": [
+                            {"id": name, "name": name, "version": "1.2.3", "source": None}
+                            for name in ("vlie", "vlied")
+                        ],
+                        "resolve": {"nodes": [
+                            {"id": name, "deps": []} for name in ("vlie", "vlied")
+                        ]},
+                    }),
                 },
                 capture_output=True,
                 text=True,
@@ -829,7 +581,10 @@ esac
                 return result.stderr
             files = sorted(path.name for path in out.iterdir())
             record = (out / f"{platform}.signing").read_text()
-            archive = out / next(name for name in files if name.startswith("vlie-"))
+            archive = out / next(name for name in files if name.endswith((".zip", ".tar.gz")))
+            inventory = json.loads((out / f"vlie-1.2.3-{platform}.cdx.json").read_text())
+            self.assertEqual(inventory["bomFormat"], "CycloneDX")
+            self.assertEqual([entry["name"] for entry in inventory["components"]], ["vlie", "vlied"])
             if archive.suffix == ".zip":
                 with zipfile.ZipFile(archive) as zf:
                     entries = {info.filename: zf.read(info) for info in zf.infolist()}
@@ -842,7 +597,7 @@ esac
 
     def test_tar_archive_has_an_executable_binary_and_the_license_at_its_root(self):
         files, record, entries, modes = self.package("darwin-arm64")
-        self.assertEqual(files, ["darwin-arm64.signing", "vlie-1.2.3-darwin-arm64.tar.gz"])
+        self.assertEqual(files, ["darwin-arm64.signing", "vlie-1.2.3-darwin-arm64.cdx.json", "vlie-1.2.3-darwin-arm64.tar.gz"])
         self.assertEqual(record, "signed and notarized\n")
         self.assertEqual(sorted(entries), ["LICENSE", "THIRD-PARTY-NOTICES.txt", "vlie", "vlied"])
         self.assertIn(b"crate license text", entries["THIRD-PARTY-NOTICES.txt"])
@@ -854,7 +609,7 @@ esac
 
     def test_windows_archive_is_a_zip_of_vlie_exe_and_the_license(self):
         files, record, entries, _ = self.package("win32-arm64")
-        self.assertEqual(files, ["vlie-1.2.3-win32-arm64.zip", "win32-arm64.signing"])
+        self.assertEqual(files, ["vlie-1.2.3-win32-arm64.cdx.json", "vlie-1.2.3-win32-arm64.zip", "win32-arm64.signing"])
         self.assertEqual(record, "signed and notarized\n")
         self.assertEqual(sorted(entries), ["LICENSE", "THIRD-PARTY-NOTICES.txt", "vlie.exe", "vlied.exe"])
         self.assertEqual(entries["vlie.exe"], b"vlie")
@@ -902,110 +657,6 @@ esac
             self.assertEqual(result.returncode, 1)
             self.assertIn("::error::darwin-x64", result.stderr)
             self.assertFalse((Path(root) / "dist").exists())
-
-
-class Inventories(unittest.TestCase):
-    @staticmethod
-    def dep(pkg, *kinds):
-        return {"pkg": pkg, "dep_kinds": [{"kind": kind} for kind in kinds]}
-
-    def metadata(self):
-        packages = [
-            {"id": "vlie", "name": "vlie", "version": "1.0.0", "license": "Apache-2.0", "source": None},
-            {"id": "vlied", "name": "vlied", "version": "1.0.0", "license": "Apache-2.0", "source": None},
-            {"id": "serde", "name": "serde", "version": "1.0.1", "license": "MIT/Apache-2.0",
-             "source": "registry+https://github.com/rust-lang/crates.io-index"},
-            {"id": "cc", "name": "cc", "version": "2.0.0", "license": "MIT", "source": "registry+x"},
-            {"id": "testonly", "name": "testonly", "version": "3.0.0", "license": "MIT", "source": "registry+x"},
-        ]
-        nodes = [
-            {"id": "vlie", "deps": []},
-            {"id": "vlied", "deps": [
-                self.dep("vlie", None), self.dep("serde", None),
-                self.dep("cc", "build"), self.dep("testonly", "dev"),
-            ]},
-            {"id": "serde", "deps": []},
-            {"id": "cc", "deps": []},
-            {"id": "testonly", "deps": []},
-        ]
-        return {"packages": packages}, {"nodes": nodes}
-
-    def test_server_lists_only_the_linked_dependency_closure(self):
-        metadata, resolve = self.metadata()
-        bom = SBOM["server"](metadata, resolve, "0.0.7")
-        self.assertEqual(bom["bomFormat"], "CycloneDX")
-        self.assertEqual([c["name"] for c in bom["components"]], ["serde", "vlie", "vlied"])
-        self.assertEqual(bom["components"][0]["purl"], "pkg:cargo/serde@1.0.1")
-        self.assertEqual(bom["components"][0]["licenses"], [{"expression": "MIT OR Apache-2.0"}])
-        self.assertEqual(bom["metadata"]["component"]["bom-ref"], "pkg:generic/vlie@0.0.7")
-        deps = {d["ref"]: d["dependsOn"] for d in bom["dependencies"]}
-        self.assertEqual(deps["pkg:generic/vlie@0.0.7"], ["pkg:cargo/vlie@1.0.0", "pkg:cargo/vlied@1.0.0"])
-        self.assertEqual(deps["pkg:cargo/vlied@1.0.0"], ["pkg:cargo/serde@1.0.1", "pkg:cargo/vlie@1.0.0"])
-
-    def test_every_inventory_has_the_fields_the_attest_action_requires(self):
-        metadata, resolve = self.metadata()
-        server = SBOM["server"](metadata, resolve, "0.0.7")
-        lock = '[[package]]\nname = "serde"\nversion = "1.0.1"\nchecksum = "' + "ab" * 32 + '"\n'
-        locked = SBOM["with_lock_checksums"](SBOM["server"](metadata, resolve, "0.0.7"), lock)
-        vsix = SBOM["vsix"](locked, {"packages": {}}, "0.0.7", "linux-x64")
-        serials = set()
-        for bom in (server, locked, vsix):
-            self.assertTrue(bom["bomFormat"] and bom["specVersion"])
-            self.assertRegex(bom["serialNumber"], r"^urn:uuid:[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$")
-            serials.add(bom["serialNumber"])
-        self.assertEqual(len(serials), 3)
-        self.assertEqual(SBOM["server"](metadata, resolve, "0.0.7"), server)
-
-    def test_lock_checksums_attach_to_registry_crates(self):
-        metadata, resolve = self.metadata()
-        bom = SBOM["server"](metadata, resolve, "0.0.7")
-        lock = '[[package]]\nname = "serde"\nversion = "1.0.1"\nchecksum = "' + "ab" * 32 + '"\n'
-        bom = SBOM["with_lock_checksums"](bom, lock)
-        self.assertEqual(bom["components"][0]["hashes"], [{"alg": "SHA-256", "content": "ab" * 32}])
-
-    def test_vsix_combines_the_server_and_production_npm_packages(self):
-        metadata, resolve = self.metadata()
-        server = SBOM["server"](metadata, resolve, "0.0.7")
-        lock = {"packages": {
-            "": {"name": "vlie"},
-            "node_modules/vscode-languageclient": {
-                "version": "12.0.0", "license": "MIT", "integrity": "sha512-AAAA"},
-            "node_modules/@types/node": {"version": "9.9.9", "dev": True},
-            "node_modules/vscode-languageclient/node_modules/@scope/pkg": {"version": "1.2.3"},
-        }}
-        bom = SBOM["vsix"](server, lock, "0.0.7", "linux-x64-glibc")
-        refs = [c["bom-ref"] for c in bom["components"]]
-        self.assertIn("pkg:generic/vlie@0.0.7", refs)
-        self.assertIn("pkg:cargo/serde@1.0.1", refs)
-        self.assertIn("pkg:npm/vscode-languageclient@12.0.0", refs)
-        self.assertIn("pkg:npm/%40scope/pkg@1.2.3", refs)
-        self.assertNotIn("pkg:npm/%40types/node@9.9.9", refs)
-        self.assertEqual(bom["metadata"]["component"]["name"], "vlie-vscode-linux-x64-glibc")
-        self.assertEqual(refs, sorted(refs))
-
-    def test_linked_set_drops_packages_outside_the_vlie_resolution(self):
-        metadata, resolve = self.metadata()
-        bom = SBOM["server"](metadata, resolve, "0.0.7", linked={("vlie", "1.0.0")})
-        self.assertEqual([c["name"] for c in bom["components"]], ["vlie", "vlied"])
-        tree = "vlie v1.0.0 (/w)\nserde v1.0.1\nsyn v2.0.0 (proc-macro) (*)\n"
-        self.assertEqual(
-            SBOM["parse_tree"](tree), {("vlie", "1.0.0"), ("serde", "1.0.1"), ("syn", "2.0.0")}
-        )
-
-    def test_cargo_output_is_decoded_as_utf8_whatever_the_locale(self):
-        text = json.dumps({"packages": [], "note": "\u201dquoted\u201d"}, ensure_ascii=False)
-        with mock.patch.object(subprocess, "check_output", return_value=text.encode("utf-8")):
-            self.assertEqual(SBOM["cargo_metadata"]("x86_64-pc-windows-msvc")["note"], "\u201dquoted\u201d")
-            self.assertEqual(SBOM["cargo_linked"]("x86_64-pc-windows-msvc"), set())
-
-
-class ReleaseNotes(unittest.TestCase):
-    def test_verification_links_the_run_and_shows_the_commands(self):
-        text = RELEASE["verification"]("v0.0.2", "vlie-dev/vlie", "https://github.com/vlie-dev/vlie/actions/runs/9")
-        self.assertIn("(https://github.com/vlie-dev/vlie/actions/runs/9)", text)
-        self.assertIn("https://github.com/vlie-dev/vlie/attestations", text)
-        self.assertIn("gh attestation verify <asset> --repo vlie-dev/vlie --source-ref refs/tags/v0.0.2", text)
-        self.assertIn("tools/verify-release.sh v0.0.2 <directory> vlie-dev/vlie", text)
 
 
 class VerifyRelease(unittest.TestCase):

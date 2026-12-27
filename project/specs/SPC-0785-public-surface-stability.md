@@ -62,9 +62,10 @@ column states what the surface offers today.
 - Before 1.0, a release (a `0.0.N-pre-alpha` pre-alpha release or a
   minor release) may break a surface only with an entry under a
   `Breaking` heading in its `CHANGELOG.md` section (`REQ-0806`). The
-  heading comes first, before `Added`. `tools/release-notes.py` places a
-  breaking commit there. This is the only exception to the obligations
-  above, and it never permits reusing a retired diagnostic code.
+  heading comes first, before `Added`. `cargo xtask release-notes`
+  places a breaking commit there. This is the only exception to the
+  obligations above, and it never permits reusing a retired diagnostic
+  code.
 - From 1.0, a breaking change ships in a major release.
 
 ## Failure paths

@@ -1,0 +1,451 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! Reviewed changelog notes and release preparation.
+
+mod skill;
+use super::{output, version};
+use anyhow::{Context, Result, ensure};
+use clap::{Args, Subcommand, ValueEnum};
+use regex::Regex;
+use semver::{Prerelease, Version};
+use serde_json::Value;
+use std::{
+    fs,
+    path::{Path, PathBuf},
+    process::Command,
+};
+
+const SECTIONS: [&str; 7] = [
+    "Breaking",
+    "Added",
+    "Changed",
+    "Deprecated",
+    "Removed",
+    "Fixed",
+    "Security",
+];
+
+#[derive(Args)]
+pub(crate) struct NotesArgs {
+    #[command(subcommand)]
+    command: NotesCommand,
+}
+
+#[derive(Subcommand)]
+enum NotesCommand {
+    Prepare(Prepare),
+    Notes {
+        version: String,
+    },
+    Verification {
+        tag: String,
+        repo: String,
+        run_url: String,
+    },
+}
+
+#[derive(Clone, Copy, ValueEnum)]
+enum Bump {
+    Patch,
+    Minor,
+    Major,
+}
+#[derive(Clone, Copy, ValueEnum)]
+enum Channel {
+    PreRelease,
+    Release,
+}
+
+#[derive(Args)]
+struct Prepare {
+    #[arg(long)]
+    apply: bool,
+    #[arg(long, default_value = "patch")]
+    next: Bump,
+    #[arg(long)]
+    version: Option<String>,
+    #[arg(long)]
+    channel: Option<Channel>,
+}
+
+pub(crate) fn run(args: NotesArgs) -> Result<()> {
+    let root = crate::workspace::workspace_root()?;
+    match args.command {
+        NotesCommand::Prepare(args) => prepare(&root, &args),
+        NotesCommand::Notes { version: text } => {
+            version::parse(&text)?;
+            println!("{}", notes(&read_text(&root.join("CHANGELOG.md"))?, &text)?);
+            Ok(())
+        }
+        NotesCommand::Verification { tag, repo, run_url } => {
+            println!("{}", verification(&tag, &repo, &run_url));
+            Ok(())
+        }
+    }
+}
+
+fn notes(changelog: &str, version: &str) -> Result<String> {
+    let v = regex::escape(version);
+    let heading = Regex::new(&format!(r"(?m)^## (?:\[{v}\]|{v})(?: - [\d-]+)?$"))?;
+    let found = heading
+        .find(changelog)
+        .with_context(|| format!("CHANGELOG.md has no release section for {version}"))?;
+    let body = changelog[found.end()..]
+        .split("\n## ")
+        .next()
+        .unwrap_or_default()
+        .trim();
+    ensure!(
+        !body.is_empty(),
+        "CHANGELOG.md has an empty release section for {version}"
+    );
+    Ok(body.to_owned())
+}
+
+fn verification(tag: &str, repo: &str, run_url: &str) -> String {
+    format!(
+        "### Verify this release\n\nEvery archive and VSIX has a CycloneDX SBOM (`.cdx.json`) and signed attestations from [this workflow run]({run_url}), listed at https://github.com/{repo}/attestations.\n\nVerify one download (GitHub CLI 2.68 or later):\n\n\x60\x60\x60sh\ngh attestation verify <asset> --repo {repo} --source-ref refs/tags/{tag}\n\x60\x60\x60\n\nVerify every asset, its checksum and its SBOM from a directory holding all of them and `SHA256SUMS`:\n\n\x60\x60\x60sh\ntools/verify-release.sh {tag} <directory> {repo}\n\x60\x60\x60"
+    )
+}
+
+fn select(base: &Version, args: &Prepare) -> Result<Version> {
+    let v = if let Some(text) = &args.version {
+        version::parse(text)?
+    } else {
+        ensure!(
+            !(matches!(args.next, Bump::Major) && !base.pre.is_empty()
+                || matches!(args.next, Bump::Minor) && base.pre.as_str() == "pre-alpha"),
+            "Select the next stage explicitly with --version after {base}"
+        );
+        let mut v = base.clone();
+        match args.next {
+            Bump::Patch => {
+                v.patch = v.patch.checked_add(1).context("patch overflow")?;
+                if matches!(base.to_string().as_str(), "0.0.0" | "0.0.1") {
+                    v.pre = Prerelease::new("pre-alpha")?;
+                }
+            }
+            Bump::Minor => {
+                v.minor = v.minor.checked_add(1).context("minor overflow")?;
+                v.patch = 0;
+            }
+            Bump::Major => {
+                v.major = v.major.checked_add(1).context("major overflow")?;
+                v.minor = 0;
+                v.patch = 0;
+            }
+        }
+        v
+    };
+    ensure!(
+        version::numbers(&v) > version::numbers(base),
+        "Release version {v} must be greater than {base}"
+    );
+    let starts_pre_alpha =
+        matches!(base.to_string().as_str(), "0.0.0" | "0.0.1") && v.pre.as_str() == "pre-alpha";
+    ensure!(
+        (v.major, v.minor) != (base.major, base.minor) || v.pre == base.pre || starts_pre_alpha,
+        "Release version {v} must retain the stage of {base}"
+    );
+    if let Some(channel) = args.channel {
+        let expected = if v.pre.is_empty() {
+            "release"
+        } else {
+            "pre-release"
+        };
+        let actual = match channel {
+            Channel::Release => "release",
+            Channel::PreRelease => "pre-release",
+        };
+        ensure!(
+            expected == actual,
+            "Version {v} requires the {expected} channel, got {actual}"
+        );
+    }
+    Ok(v)
+}
+
+fn draft(log: &str, existing: &str) -> Result<String> {
+    let commit =
+        Regex::new(r"^(feat|fix|perf|docs|refactor|test|build|ci|chore)\([^)]+\)(!)?: (.+)$")?;
+    let breaking = Regex::new(r"(?m)^BREAKING[ -]CHANGE:")?;
+    let reference = Regex::new(r"#\d+")?;
+    let trailing = Regex::new(r" \(#\d+\)$")?;
+    let headings =
+        Regex::new(r"(?m)^### (Breaking|Added|Changed|Deprecated|Removed|Fixed|Security)\s*$")?;
+    let mut entries: [Vec<String>; 7] = Default::default();
+    for record in log.split('\x1e') {
+        let (subject, body) = record
+            .trim()
+            .split_once('\0')
+            .unwrap_or((record.trim(), ""));
+        let Some(m) = commit.captures(subject) else {
+            continue;
+        };
+        let section = if m.get(2).is_some() || breaking.is_match(body) {
+            0
+        } else {
+            match &m[1] {
+                "feat" => 1,
+                "perf" => 2,
+                "fix" => 5,
+                _ => continue,
+            }
+        };
+        let mut refs = Vec::new();
+        for line in body.lines().filter(|line| line.starts_with("Refs: ")) {
+            for found in reference.find_iter(line) {
+                if !refs.contains(&found.as_str()) {
+                    refs.push(found.as_str());
+                }
+            }
+        }
+        if refs.iter().any(|r| existing.contains(r)) {
+            continue;
+        }
+        let desc = trailing.replace(&m[3], "");
+        let mut chars = desc.chars();
+        let Some(first) = chars.next() else { continue };
+        let links = if refs.is_empty() {
+            String::new()
+        } else {
+            format!(" ({})", refs.join(", "))
+        };
+        entries[section].push(format!(
+            "- {}{}{links}",
+            first.to_uppercase(),
+            chars.as_str()
+        ));
+    }
+    let mut parts = Vec::new();
+    let mut start = 0;
+    let mut section = None;
+    for m in headings.captures_iter(existing.trim()) {
+        let found = m.get(0).context("changelog heading")?;
+        let text = existing.trim()[start..found.start()].trim();
+        insert_section(&mut entries, &mut parts, section, text);
+        section = SECTIONS.iter().position(|s| *s == &m[1]);
+        start = found.end();
+    }
+    insert_section(
+        &mut entries,
+        &mut parts,
+        section,
+        existing.trim()[start..].trim(),
+    );
+    for (heading, items) in SECTIONS.iter().zip(entries) {
+        if !items.is_empty() {
+            parts.push(format!("### {heading}\n\n{}", items.join("\n")));
+        }
+    }
+    Ok(parts.join("\n\n"))
+}
+
+fn insert_section(
+    entries: &mut [Vec<String>; 7],
+    parts: &mut Vec<String>,
+    section: Option<usize>,
+    text: &str,
+) {
+    if !text.is_empty() {
+        if let Some(i) = section {
+            entries[i].insert(0, text.to_owned());
+        } else {
+            parts.push(text.to_owned());
+        }
+    }
+}
+
+fn prepare(root: &Path, args: &Prepare) -> Result<()> {
+    let releases: Vec<_> = version::tags(&output(root, "git", &["tag", "--list", "v*"])?).collect();
+    if let Some(v) = &args.version {
+        version::check_reuse(&version::parse(v)?, &releases, false)?;
+    }
+    let latest = releases.iter().max();
+    let v = select(latest.unwrap_or(&Version::new(0, 0, 0)), args)?;
+    let log = if let Some(latest) = latest {
+        let tag = format!("v{latest}");
+        output(root, "git", &["merge-base", "--is-ancestor", &tag, "HEAD"])?;
+        output(
+            root,
+            "git",
+            &[
+                "log",
+                "--first-parent",
+                "--format=%s%x00%b%x1e",
+                &format!("{tag}..HEAD"),
+            ],
+        )?
+    } else {
+        String::new()
+    };
+    let original = read_text(&root.join("CHANGELOG.md"))?;
+    let (prefix, rest) = original
+        .split_once("## [Unreleased]")
+        .context("CHANGELOG.md has no Unreleased heading")?;
+    let (current, history) = rest.split_once("\n## ").map_or((rest, ""), |(a, b)| (a, b));
+    ensure!(
+        !Regex::new(&format!(r"(?m)^## \[{}\]", regex::escape(&v.to_string())))?
+            .is_match(&original),
+        "CHANGELOG.md already has a section for {v}"
+    );
+    let proposed = if latest.is_some() {
+        draft(&log, current)?
+    } else {
+        current.trim().to_owned()
+    };
+    ensure!(!proposed.is_empty(), "No user-facing changes found for {v}");
+    let today = jiff::Timestamp::now()
+        .to_zoned_datetime(jiff::tz::TimeZone::UTC)
+        .date();
+    let entry = format!("## [{v}] - {today}\n\n{proposed}");
+    if !args.apply {
+        println!("{entry}");
+        return Ok(());
+    }
+    ensure!(
+        output(root, "git", &["status", "--porcelain"])?
+            .trim()
+            .is_empty(),
+        "Prepare release changes from a clean working tree"
+    );
+    let mut updated = manifests(root, &v)?;
+    let history = if history.is_empty() {
+        String::new()
+    } else {
+        format!("\n## {history}")
+    };
+    updated.push((
+        root.join("CHANGELOG.md"),
+        format!(
+            "{}\n",
+            format!("{prefix}## [Unreleased]\n\n{entry}\n{history}").trim_end()
+        ),
+    ));
+    for (path, text) in updated {
+        fs::write(path, text)?;
+    }
+    ensure!(
+        Command::new("cargo")
+            .args(["update", "--workspace", "--offline"])
+            .current_dir(root)
+            .status()?
+            .success(),
+        "cargo update failed"
+    );
+    println!("Prepared {v}. Review the changelog and manifests before tagging.");
+    Ok(())
+}
+
+// Match text-file reads with universal newline handling on every host.
+fn read_text(path: &Path) -> Result<String> {
+    Ok(fs::read_to_string(path)?
+        .replace("\r\n", "\n")
+        .replace('\r', "\n"))
+}
+
+fn replace(text: &str, pattern: &str, replacement: &str, count: usize) -> Result<String> {
+    Ok(Regex::new(pattern)?
+        .replacen(text, count, replacement)
+        .into_owned())
+}
+
+fn manifests(root: &Path, v: &Version) -> Result<Vec<(PathBuf, String)>> {
+    let mut updated = Vec::new();
+    for name in [
+        "editors/vscode/package.json",
+        "editors/vscode/package-lock.json",
+        "editors/vim/coc-vlie/package.json",
+        "editors/vim/coc-vlie/package-lock.json",
+        "editors/sublime/package.json",
+        "grammars/package.json",
+        "grammars/package-lock.json",
+    ] {
+        let path = root.join(name);
+        let text = read_text(&path)?;
+        let data: Value = serde_json::from_str(&text)?;
+        let old = data["version"]
+            .as_str()
+            .context("missing manifest version")?;
+        let value = if name.starts_with("editors/vscode/") {
+            version::numeric(v)
+        } else {
+            v.to_string()
+        };
+        let count = if data["packages"][""]["version"].as_str() == Some(old) {
+            2
+        } else {
+            1
+        };
+        let mut text = replace(
+            &text,
+            &format!(r#"("version": "){}(")"#, regex::escape(old)),
+            &format!("${{1}}{value}${{2}}"),
+            count,
+        )?;
+        if name == "editors/vscode/package.json" {
+            text = replace(
+                &text,
+                r#"("vlieVersion": ")[^"]+(")"#,
+                &format!("${{1}}{v}${{2}}"),
+                1,
+            )?;
+            let description = data["description"]
+                .as_str()
+                .context("missing description")?;
+            let base = description
+                .split(" Vlie version ")
+                .next()
+                .unwrap_or_default();
+            text = text.replacen(
+                &serde_json::to_string(description)?,
+                &serde_json::to_string(&format!("{base} Vlie version {v}."))?,
+                1,
+            );
+        }
+        updated.push((path, text));
+    }
+    for (name, pattern) in [
+        (
+            "Cargo.toml",
+            r#"(\[workspace\.package\]\n[^\[]*?\bversion = ")[^"]+(")"#,
+        ),
+        (
+            "editors/zed/extension.toml",
+            r#"(?m)^(version = ")[^"]+(")"#,
+        ),
+        ("editors/zed/Cargo.toml", r#"(?m)^(version = ")[^"]+(")"#),
+        (
+            "editors/zed/Cargo.lock",
+            r#"(name = "vlie-zed"\nversion = ")[^"]+(")"#,
+        ),
+        (
+            "editors/neovim/lua/vlie/version.lua",
+            r"(?m)^(return ')[^']+(')",
+        ),
+    ] {
+        let path = root.join(name);
+        updated.push((
+            path.clone(),
+            replace(&read_text(&path)?, pattern, &format!("${{1}}{v}${{2}}"), 1)?,
+        ));
+    }
+    let mut skills = Vec::new();
+    for entry in fs::read_dir(root.join("skills")).context("No skills/*/SKILL.md files found")? {
+        let path = entry?.path().join("SKILL.md");
+        if path.is_file() {
+            skills.push(path);
+        }
+    }
+    skills.sort();
+    ensure!(!skills.is_empty(), "No skills/*/SKILL.md files found");
+    for path in skills {
+        let text = skill::update(path.strip_prefix(root)?, &read_text(&path)?, &v.to_string())?;
+        updated.push((path, text));
+    }
+    Ok(updated)
+}
+
+#[cfg(test)]
+mod tests;

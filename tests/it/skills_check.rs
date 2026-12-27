@@ -334,7 +334,7 @@ fn check_metadata(
 }
 
 /// Ensures `vlie-skill-version` uses the canonical single-line form that
-/// `tools/release-notes.py prepare --apply` stamps on release.
+/// `cargo xtask release-notes prepare --apply` stamps on release.
 fn has_canonical_skill_version(yaml: &str, expected_version: &str) -> bool {
     let expected_line = format!("vlie-skill-version: {expected_version}");
     let lines: Vec<&str> = yaml.lines().collect();

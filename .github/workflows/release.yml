@@ -57,8 +57,8 @@ jobs:
             echo "::error::cargo metadata reported no version for the vlie package"
             exit 1
           fi
-          numeric=$(python3 tools/release_version.py "$version" numeric)
-          git tag --list 'v*' | python3 tools/release_version.py "$version" check-tags
+          numeric=$(cargo --locked xtask release-version "$version" numeric)
+          git tag --list 'v*' | cargo --locked xtask release-version "$version" check-tags
           test "$(jq -r .version editors/vscode/package.json)" = "$numeric" || {
             echo "::error::editors/vscode/package.json version must carry the numeric workspace version $numeric"
             exit 1
@@ -102,7 +102,7 @@ jobs:
                 echo "::error::run CI successfully on this exact main commit before tagging"
                 exit 1
               }
-            python3 tools/release-notes.py notes "$version" >/dev/null
+            cargo --locked xtask release-notes notes "$version" >/dev/null
             publish=true
             build_version="$version"
           fi

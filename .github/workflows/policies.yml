@@ -78,6 +78,8 @@ jobs:
             BASE=$(git rev-parse HEAD^1)
           fi
           cargo xtask check-editor-protocol --base "$BASE"
+      - name: Test release commands
+        run: cargo test --locked -p vlie-xtask release
       - name: Test repository scripts
         run: python3 tools/test-release-workflow.py
       - name: Test installers

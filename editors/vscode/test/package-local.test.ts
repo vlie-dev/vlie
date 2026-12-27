@@ -21,6 +21,10 @@ import {
   rustTarget,
 } from "../scripts/package-local.ts";
 
+import { useReleaseXtask } from "./release-xtask.ts";
+
+useReleaseXtask(true);
+
 const root = join(import.meta.dirname, "..");
 
 describe("the local package's platform and name (REQ-0962)", () => {

@@ -188,7 +188,7 @@ next pre-alpha release. The beta includes every planned feature and the
 release candidate contains fixes for the 1.0 criteria. Later previews
 also carry a suffix, such as `1.1.0-beta`.
 
-Run `python3 tools/release-notes.py prepare` to preview a release. The
+Run `cargo xtask release-notes prepare` to preview a release. The
 command starts from the highest SemVer tag. Use `--next minor` or
 `--next major` to increment that component and reset lower components.
 Specify a stage change with `--version`, for example

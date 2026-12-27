@@ -1124,7 +1124,7 @@ seconds, and it MUST never start a sync or build.
   crates/vlie-script/src/skills.rs, crates/vlie-script/tests/it/api.rs,
   src/agent_setup/skills.rs, tests/it/agent_setup_skills.rs,
   tests/it/script_cli.rs, tests/it/agent_page.rs,
-  tools/test-release-workflow.py]
+  crates/vlie-xtask/tests/it/release.rs]
 
 Vlie MUST ship and test canonical Agent Skill documents (`vlie-cli`,
 `vlie-mcp`, and `vlie-starlark`) teaching agents how to use the CLI,

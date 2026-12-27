@@ -1,0 +1,99 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! Release version policy shared by preparation and packaging.
+
+use anyhow::{Result, ensure};
+use clap::{Args, ValueEnum};
+use semver::Version;
+use std::io::{self, Read};
+
+#[derive(Args)]
+pub(crate) struct VersionArgs {
+    version: String,
+    field: Field,
+}
+
+#[derive(Clone, ValueEnum)]
+#[value(rename_all = "snake_case")]
+enum Field {
+    Numeric,
+    Prerelease,
+    Stage,
+    NpmTag,
+    #[value(name = "check-tags")]
+    CheckTags,
+}
+
+pub(super) fn parse(text: &str) -> Result<Version> {
+    let version = Version::parse(text).ok();
+    ensure!(
+        version.as_ref().is_some_and(|v| v.build.is_empty()
+            && matches!(v.pre.as_str(), "" | "pre-alpha" | "alpha" | "beta" | "rc")),
+        "Invalid release version: {text}"
+    );
+    version.ok_or_else(|| anyhow::anyhow!("Invalid release version: {text}"))
+}
+
+pub(super) fn numeric(v: &Version) -> String {
+    format!("{}.{}.{}", v.major, v.minor, v.patch)
+}
+
+pub(super) fn numbers(v: &Version) -> (u64, u64, u64) {
+    (v.major, v.minor, v.patch)
+}
+
+pub(super) fn tags(text: &str) -> impl Iterator<Item = Version> + '_ {
+    text.lines()
+        .filter_map(|line| parse(line.trim().strip_prefix('v')?).ok())
+}
+
+pub(super) fn check_reuse(v: &Version, releases: &[Version], allow_same: bool) -> Result<()> {
+    for old in releases {
+        ensure!(
+            numbers(v) != numbers(old) || (allow_same && v == old),
+            "Release version {v} reuses numeric version {old}"
+        );
+    }
+    Ok(())
+}
+
+pub(crate) fn run(args: &VersionArgs) -> Result<()> {
+    let v = parse(&args.version)?;
+    let prerelease = !v.pre.is_empty();
+    match args.field {
+        Field::Numeric => println!("{}", numeric(&v)),
+        Field::Prerelease => println!("{prerelease}"),
+        Field::Stage => println!("{}", if prerelease { v.pre.as_str() } else { "stable" }),
+        Field::NpmTag => println!("{}", if prerelease { "next" } else { "latest" }),
+        Field::CheckTags => {
+            let mut input = String::new();
+            io::stdin().read_to_string(&mut input)?;
+            check_reuse(&v, &tags(&input).collect::<Vec<_>>(), true)?;
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn release_metadata() {
+        for text in [
+            "0.0.2-pre-alpha",
+            "0.1.0-alpha",
+            "0.1.1-alpha",
+            "0.22.0-beta",
+            "0.23.0-rc",
+            "1.0.0",
+        ] {
+            let v = parse(text).unwrap();
+            assert_eq!(v.to_string(), text);
+            assert_eq!(numeric(&v), text.split('-').next().unwrap());
+        }
+        assert!(parse("1.0.0-rc").unwrap() < parse("1.0.0").unwrap());
+        assert!(parse("0.1.0-alpha.2").is_err());
+    }
+}

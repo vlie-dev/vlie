@@ -3,6 +3,7 @@
 
 //! `xtask license-headers` as a contributor and the pre-commit hook run it.
 
+use super::xtask;
 use std::path::Path;
 use std::process::{Command, Output};
 
@@ -23,14 +24,6 @@ fn repository() -> tempfile::TempDir {
     std::fs::write(repo.path().join("lib.rs"), "fn example() {}\n").expect("a source file");
     git(repo.path(), &["add", "lib.rs"]);
     repo
-}
-
-/// The `xtask` binary. A `cargo nextest` archive replayed on another runner
-/// names it at run time, where the compile-time path doesn't exist.
-fn xtask() -> std::ffi::OsString {
-    std::env::var_os("NEXTEST_BIN_EXE_xtask")
-        .or_else(|| std::env::var_os("CARGO_BIN_EXE_xtask"))
-        .unwrap_or_else(|| env!("CARGO_BIN_EXE_xtask").into())
 }
 
 fn license_headers(repo: &Path, args: &[&str]) -> Output {

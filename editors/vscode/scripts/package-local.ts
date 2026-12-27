@@ -80,7 +80,7 @@ if (import.meta.main) {
   const { values } = parseArgs({
     options: { server: { type: "string" }, out: { type: "string", default: "." } },
   });
-  const { version, args: versionArgs } = packageVersion(root);
+  const { version, args: versionArgs } = packageVersion(root, true);
   const out = resolve(values.out);
   const serverDir = join(root, "server");
   const vsce = (args: string[]) =>

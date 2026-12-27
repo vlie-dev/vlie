@@ -16,6 +16,10 @@ function read(name: string): string {
   ).replaceAll("\r\n", "\n");
 }
 
+const packageArchive = readFileSync(
+  join(import.meta.dirname, "../../../tools/package-server-archive.sh"),
+  "utf8",
+);
 const top = read("release");
 /** The workflows that `release.yml` calls, then `release.yml` itself. */
 const files = [read("release-build"), read("release-verify"), read("release-publish"), top];
@@ -69,7 +73,7 @@ describe("archives are built on Linux from the natively checked binaries (REQ-09
     expect(pack).toContain("tools/package-server-archive.sh");
     expect(pack).toContain("windows/signing-status dist");
     expect(pack).toContain("handoff handoff/signing dist");
-    expect(pack).toContain("tools/release-sbom.py server");
+    expect(packageArchive).toContain("cargo --locked xtask release-sbom server");
     for (const platform of PLATFORMS.map(archivePlatform)) {
       expect(pack, platform).toContain(`platform: ${platform},`);
     }
@@ -92,7 +96,7 @@ describe("archives are built on Linux from the natively checked binaries (REQ-09
       const native = job(name);
       expect(native, name).not.toContain("tar ");
       expect(native, name).not.toContain("Compress-Archive");
-      expect(native, name).not.toContain("release-sbom.py");
+      expect(native, name).not.toContain("release-sbom");
     }
     expect(job("build")).toContain("name: binary-${{ matrix.platform }}");
     expect(job("build")).not.toContain("EXE=");
@@ -239,8 +243,9 @@ describe.skipIf(!hasPwsh)("tools/verify-windows-release.ps1", () => {
 
 describe("SBOMs and attestations for the release assets (REQ-0964)", () => {
   it("inventories every server archive and every VSIX", () => {
-    expect(job("package")).toContain("tools/release-sbom.py server");
-    expect(job("vscode")).toContain("release-sbom.py vsix");
+    expect(job("package")).toContain("tools/package-server-archive.sh");
+    expect(packageArchive).toContain("cargo --locked xtask release-sbom server");
+    expect(job("vscode")).toContain("release-sbom vsix");
     expect(job("vscode")).toContain("node scripts/archive-platforms.ts");
     expect(job("vscode")).toContain("*.cdx.json");
     expect(job("bundle")).toContain('"${#inventories[@]}" -ne 16');
@@ -301,6 +306,6 @@ describe("SBOMs and attestations for the release assets (REQ-0964)", () => {
     expect(gate).toBeGreaterThan(-1);
     expect(publish).toBeGreaterThan(-1);
     expect(release.indexOf('"$RUNNER_TEMP/published"')).toBeGreaterThan(publish);
-    expect(draft).toContain("tools/release-notes.py verification");
+    expect(draft).toContain("cargo --locked xtask release-notes verification");
   });
 });
