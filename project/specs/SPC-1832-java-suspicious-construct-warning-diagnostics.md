@@ -2,7 +2,7 @@
 id: SPC-1832
 artifact: spec
 status: live
-revised: 2026-12-19
+revised: 2026-12-27
 states:
   [
     REQ-5711,
@@ -29,14 +29,13 @@ states:
   `dangling-doc-comments`, off by default).
 - **Reserved codes:** 0.
 - **Emitting crates:**
-- `vlie-parser` (`ExplicitCloseOfTryResource` in
-  `crates/vlie-parser/src/analysis/java/lint.rs` for `J32003`;
-  `DanglingDocComment` in
+- `vlie-parser` (`DanglingDocComment` in
   `crates/vlie-parser/src/analysis/java/dangling.rs` for `J32005`).
 - `vlie-infer` (`crates/vlie-infer/src/walk/expr.rs` for `J32001`;
   `crates/vlie-infer/src/walk/divzero.rs` for `J32002`;
   `crates/vlie-infer/src/walk/identity.rs` for `J32006`).
-- `vlie-cfg` (`crates/vlie-cfg/src/flow_diagnostics.rs` for `J32004`).
+- `vlie-cfg` (`crates/vlie-cfg/src/try_resources.rs` for `J32003` and
+  `J32004`).
 - `vlie-analysis` (`RequiresIdentityTypeCheck` in
   `crates/vlie-analysis/src/semantic/java/identity.rs` for `J32006`).
 
@@ -84,7 +83,7 @@ and takes javac 25's default state and lint category (`SPC-1000`).
 | -------- | --------------------------------- | ------- | ----------------------- | ------- | ---------------------------------- | --------------------------------------------------------- |
 | `J32001` | `SynchronizedOnValueBasedClass`   | Warning | `identity`              | on      | Type inference                     | `attempt.to.synchronize.on.instance.of.value.based.class` |
 | `J32002` | `DivisionByConstantZero`          | Warning | `divzero`               | off     | Type inference                     | `div.zero`                                                |
-| `J32003` | `ExplicitCloseOfTryResource`      | Warning | `try`                   | off     | CST validator                      | `try.explicit.close.call`                                 |
+| `J32003` | `ExplicitCloseOfTryResource`      | Warning | `try`                   | off     | Flow analysis                      | `try.explicit.close.call`                                 |
 | `J32004` | `UnusedTryResource`               | Warning | `try`                   | off     | Flow analysis                      | `try.resource.not.referenced`                             |
 | `J32005` | `DanglingDocComment`              | Warning | `dangling-doc-comments` | off     | CST validator                      | `dangling.doc.comment`                                    |
 | `J32006` | `ValueBasedWhereIdentityExpected` | Warning | `identity`              | on      | Semantic validator, Type inference | `attempt.to.use.value.based.where.identity.expected`      |
@@ -116,13 +115,22 @@ code is enabled. Level: Warning. Stage: type inference post-pass
 
 ### J32003 ExplicitCloseOfTryResource
 
-A zero-argument `r.close` call inside the `try` block of a
-try-with-resources statement declaring resource `r` fires at `close`
-(REQ-5302, JLS 14.20.3). `ExplicitCloseOfTryResource` matches the
-receiver identifier syntactically in `vlie-parser` against the declared
-resource names rather than resolving symbols. Level: Warning. Stage: CST
-validator (`vlie-parser`). Lint: `try` (off by default). javac ref:
-`compiler.warn.try.explicit.close.call`. Message:
+A zero-argument `close()` call whose receiver resolves to a resource
+declared by an enclosing try-with-resources statement — directly, in
+parentheses, in a lambda, in a local or anonymous class, or in a later
+resource's initializer — and whose resolved method is a non-static,
+non-private zero-argument `close()` on a subtype of
+`java.lang.AutoCloseable` (overriding `AutoCloseable.close()`) fires at
+`.close` (REQ-5302, JLS 14.20.3), matching javac's `Attr.visitSelect`.
+Flow analysis evaluates this over resolved local bindings
+(`BodyScopes::is_try_resource`), resolved call targets
+(`InferenceResult::call_resolutions`), and `AutoCloseable` subtyping,
+skipping synthetic closes recorded in `resource_closes`, shadowed locals
+or fields, aliases, expression resources (`try (outer)`), overloaded
+`close(...)` calls, method references, and calls whose target method or
+`AutoCloseable` subtype relationship cannot be established. Level:
+Warning. Stage: flow analysis (`vlie-cfg`). Lint: `try` (off by
+default). javac ref: `compiler.warn.try.explicit.close.call`. Message:
 `"This resource is closed explicitly inside the try-with-resources that already closes it. Remove the call."`
 
 ### J32004 UnusedTryResource
@@ -246,6 +254,9 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J32002` | `division-in-field-initializer`            | with `-Xlint:divzero`, an instance field's initializer divides by `0` and a static field's takes `%` by `(0)`, reported at its `(`                                                                                                                                                                                                  |
 | `J32003` | `resource-closed-inside-its-try`           | with `-Xlint:try`, `reader.close()` inside the try that declares `reader`                                                                                                                                                                                                                                                           |
 | `J32003` | `close-of-another-object`                  | near miss: a call of another method on the resource and of `close()` on another reader                                                                                                                                                                                                                                              |
+| `J32003` | `shadowed-or-aliased-name`                 | near miss: `this.reader.close()`, an alias local, a local class's parameter and field of the same name, an existing-variable resource `try (outer)`, an overloaded `close(1)`, and a method reference `reader::close`                                                                                                               |
+| `J32003` | `closed-in-nested-scope`                   | with `-Xlint:try`, `(reader).close()` and `reader.close()` inside a lambda, a local class, an anonymous class, and an anonymous class in a later resource's initializer                                                                                                                                                             |
+| `J32003` | `non-closeable-or-unresolved-method`       | near miss: `close()` on a try resource whose type does not implement `AutoCloseable` and `(r).close()` on an unresolved resource type                                                                                                                                                                                               |
 | `J32003` | `after-failed-parse`                       | a resource closed inside its `try`, in a file whose parse failed, which javac reports past the parse error                                                                                                                                                                                                                          |
 | `J32004` | `resource-never-referenced`                | with `-Xlint:try`, a lone resource and the second of two that is never named                                                                                                                                                                                                                                                        |
 | `J32004` | `resource-only-assigned`                   | with `-Xlint:try`, a resource whose only mention is `out = null`, which javac reports as unreferenced                                                                                                                                                                                                                               |

@@ -218,7 +218,7 @@ after reading a construct attach `Diagnostic::with_reported_at` via
 
 ### Built-in Java checks (`analysis/java/mod.rs`)
 
-`java::all_checks` registers **53** checks (`REQ-8146`, `REQ-8147`):
+`java::all_checks` registers **52** checks (`REQ-8146`, `REQ-8147`):
 
 - **Declarations, modifiers, and members**: `ModifierListCheck`
   (`J02008` duplicate, `J02012`–`J02014` for `abstract` with `native`,
@@ -262,8 +262,6 @@ after reading a construct attach `Diagnostic::with_reported_at` via
   `TrailingWhitespaceInTextBlock`, `InconsistentTextBlockIndentation`,
   `DanglingDocComment`, `DocCommentSyntax`,
   `MissingDeprecatedAnnotation`, `EmptyIfBody`,
-  `ExplicitCloseOfTryResource` (`J32003` in `analysis/java/lint.rs`,
-  matching try-resource receiver identifier text syntactically),
   `PossibleHeapPollutionVarargs`, `RedundantSafeVarargs`,
   `SafeVarargsOnNonVarargs`, `SafeVarargsOnOverridableMethod`,
   `SafeVarargsOnRecordComponent`, `IneffectiveDeprecatedAnnotation`.

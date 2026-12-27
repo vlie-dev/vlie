@@ -44,6 +44,7 @@ pub(crate) mod flow_body;
 mod liveness;
 mod reachability;
 mod ssa;
+mod try_resources;
 mod unused_locals;
 
 pub use bitset::BitSet;

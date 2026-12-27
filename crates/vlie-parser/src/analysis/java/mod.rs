@@ -135,7 +135,6 @@ pub(crate) fn all_checks() -> &'static [Box<dyn SyntaxCheck>] {
                     &[SyntaxKind::YIELD_STMT, SyntaxKind::CALL_EXPR],
                 ),
                 kind_scoped_check(lint::EmptyIfBody, &[SyntaxKind::IF_STMT]),
-                kind_scoped_check(lint::ExplicitCloseOfTryResource, &[SyntaxKind::TRY_STMT]),
                 kind_scoped_check(
                     text_block::TrailingWhitespaceInTextBlock,
                     &[SyntaxKind::LITERAL_EXPR],

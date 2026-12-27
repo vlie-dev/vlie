@@ -216,8 +216,18 @@ pub fn flow_diagnostics<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Arc<[Di
             let reassigned = Reassigned::new(&cfg, &uses);
             collect_effectively_final_captures(&bwsm, scopes, &cfg, &reassigned.in_body, &mut out);
             collect_inner_class_captures(&bwsm, &cfg, uses, &reassigned.anywhere, &mut out);
-            collect_resource_variables(&bwsm, &infer, &reassigned.in_body, &mut out);
-            collect_unreferenced_resources(db, func, &bwsm, scopes, &infer, &mut out);
+            crate::try_resources::collect_resource_variables(
+                &bwsm,
+                &infer,
+                &reassigned.in_body,
+                &mut out,
+            );
+            crate::try_resources::collect_explicit_close_of_try_resources(
+                db, fim, func, &bwsm, scopes, &infer, &mut out,
+            );
+            crate::try_resources::collect_unreferenced_resources(
+                db, func, &bwsm, scopes, &infer, &mut out,
+            );
 
             // J19007, J22009 and J20008 read whether a switch group or a
             // `finally` completes normally. javac reports them past a syntax
@@ -1192,191 +1202,6 @@ pub(crate) fn collect_effectively_final_captures<'db>(
         out,
     };
     collector.walk(root);
-}
-
-/// J32004, javac's `try` lint, off by default: a resource a
-/// try-with-resources declares, other than `_`, that no expression refers
-/// to, as javac's `Flow.AssignAnalyzer` finds it (`unrefdResources`). A
-/// reference is a name that resolves to the resource's variable, in a later
-/// resource's initializer or the block, a lambda's body or a class declared
-/// there included; the statement's `catch` clauses and `finally` block are
-/// outside the variable's scope (JLS 6.3), and the left side of a plain
-/// `=`, which `visitAssign` doesn't scan, refers to nothing. The closes the
-/// lowering adds have no source and count for nothing either (ADR-0534).
-fn collect_unreferenced_resources<'db>(
-    db: &'db dyn Db,
-    func: FunctionLoc<'db>,
-    bwsm: &BodyWithSourceMap<'db>,
-    scopes: &vlie_hir::BodyScopes<'db>,
-    infer: &InferenceResult<'db>,
-    out: &mut Vec<Diagnostic>,
-) {
-    use rustc_hash::FxHashSet;
-    use vlie_hir::DefKind;
-    let kind = DiagnosticKind::UnusedTryResource;
-    if !vlie_salsa::check_enabled(db, func.file(db), kind) {
-        return;
-    }
-    vlie_common::counters::record_check(kind);
-    let mut resources: Vec<BindingId<'db>> = bwsm
-        .source_map
-        .resource_closes
-        .values()
-        .filter_map(|close| match close {
-            vlie_hir::ResourceClose::Declared(binding) => Some(*binding),
-            vlie_hir::ResourceClose::Expression(_) => None,
-        })
-        .filter(|b| bwsm.body.bindings[*b].name.as_str() != "_")
-        .collect();
-    if resources.is_empty() {
-        return;
-    }
-    // The references of one body to the locals of `func`, the body's own
-    // or, for a class declared in it, captured ones.
-    let referenced_in = |body: &BodyWithSourceMap<'db>,
-                         infer: &InferenceResult<'db>,
-                         referenced: &mut FxHashSet<BindingId<'db>>| {
-        let assigned: FxHashSet<ExprId<'db>> = body
-            .body
-            .exprs
-            .iter()
-            .filter_map(|(_, e)| match e {
-                Expr::Assign { target, .. } => Some(*target),
-                _ => None,
-            })
-            .collect();
-        let sourced = |e: ExprId<'db>| {
-            !assigned.contains(&e)
-                && body
-                    .source_map
-                    .expr_map_back
-                    .get(e)
-                    .is_some_and(Option::is_some)
-        };
-        for (e, def) in infer.path_resolutions.iter() {
-            if let DefKind::Local {
-                body_owner,
-                binding,
-            } = &def.kind
-                && *body_owner == func
-                && sourced(e)
-            {
-                referenced.insert(*binding);
-            }
-        }
-        for (e, expr) in body.body.exprs.iter() {
-            if let Expr::LocalRef(binding) = expr
-                && sourced(e)
-            {
-                referenced.insert(*binding);
-            }
-        }
-    };
-    let mut referenced: FxHashSet<BindingId<'db>> = FxHashSet::default();
-    referenced_in(bwsm, infer, &mut referenced);
-    // A simple name resolves against the body's scopes whatever inference
-    // made of the expression around it: a lambda passed to a generic call
-    // that overload selection typed only speculatively keeps no resolution
-    // of the names in its body. The scope index answers each name from its
-    // own declarations, whatever the depth of the scope tree.
-    let plain_targets: FxHashSet<ExprId<'db>> = bwsm
-        .body
-        .exprs
-        .iter()
-        .filter_map(|(_, e)| match e {
-            Expr::Assign { target, .. } => Some(*target),
-            _ => None,
-        })
-        .collect();
-    for (e, expr) in bwsm.body.exprs.iter() {
-        let Expr::Path(path) = expr else {
-            continue;
-        };
-        if path.segments.len() != 1
-            || plain_targets.contains(&e)
-            || !bwsm
-                .source_map
-                .expr_map_back
-                .get(e)
-                .is_some_and(Option::is_some)
-        {
-            continue;
-        }
-        referenced.extend(scopes.local_named(e, &path.segments[0]));
-    }
-    let classes = (0..bwsm.body.anonymous_classes.len())
-        .map(|i| vlie_hir::InnerClass::Anonymous(i as u32))
-        .chain((0..bwsm.body.local_classes.len()).map(|i| vlie_hir::InnerClass::Local(i as u32)));
-    for class in classes {
-        for method in vlie_hir::inner_class_bodies(db, func, class) {
-            referenced_in(
-                &function_body(db, method),
-                &inference(db, method),
-                &mut referenced,
-            );
-        }
-    }
-    resources.retain(|b| !referenced.contains(b));
-    resources.sort_by_key(|b| bwsm.source_map.binding_names.get(*b).map(|r| r.start()));
-    for binding in resources {
-        if let Some(&at) = bwsm.source_map.binding_names.get(binding) {
-            out.push(Diagnostic::with_args(
-                kind,
-                at,
-                [bwsm.body.bindings[binding].name.clone()],
-            ));
-        }
-    }
-}
-
-/// J21010: a try-with-resources resource that names a local variable, as
-/// Java 9 allows, needs the variable final or effectively final (JLS
-/// 14.20.3), which javac's flow analysis checks as it checks a capture.
-/// The body source map records each such resource's expression with its
-/// implicit close (ADR-0534).
-fn collect_resource_variables<'db>(
-    bwsm: &BodyWithSourceMap<'db>,
-    infer: &vlie_hir::InferenceResult<'db>,
-    reassigned: &rustc_hash::FxHashSet<BindingId<'db>>,
-    out: &mut Vec<Diagnostic>,
-) {
-    use vlie_hir::DefKind;
-    if reassigned.is_empty() {
-        return;
-    }
-    let mut resources: Vec<ExprId<'db>> = bwsm
-        .source_map
-        .resource_closes
-        .values()
-        .filter_map(|close| match close {
-            vlie_hir::ResourceClose::Expression(expr) => Some(*expr),
-            vlie_hir::ResourceClose::Declared(_) => None,
-        })
-        .collect();
-    // In source order, so the diagnostics come out in a stable order.
-    resources.sort_by_key(|e| expr_range(&bwsm.source_map, *e).map(|r| r.start()));
-    for expr in &resources {
-        let binding = match &bwsm.body.exprs[*expr] {
-            Expr::LocalRef(b) => *b,
-            Expr::Path(_) => match infer.path_resolutions.get(*expr) {
-                Some(vlie_hir::DefId {
-                    kind: DefKind::Local { binding, .. },
-                }) => *binding,
-                _ => continue,
-            },
-            _ => continue,
-        };
-        if !reassigned.contains(&binding) {
-            continue;
-        }
-        if let Some(range) = expr_range(&bwsm.source_map, *expr) {
-            out.push(Diagnostic::with_args(
-                DiagnosticKind::TryResourceNotEffectivelyFinal,
-                range,
-                [bwsm.body.bindings[binding].name.clone()],
-            ));
-        }
-    }
 }
 
 /// Each statement JLS 14.22 makes unreachable in the Java body `bwsm`,
