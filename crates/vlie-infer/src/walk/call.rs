@@ -3910,13 +3910,12 @@ fn erased_invocation_type<'db>(
         _ => None,
     };
     if of_raw_type {
-        // A declared type naming the method's own type parameters doesn't
-        // resolve here; the method reached raw isn't generic, so its
-        // inferred type is its declared one.
-        return match super::resolve::member_type_from_index(ctx, owner, member_index) {
-            InferTy::Resolved(declared) => known_erasure(declared).or_else(erased_inferred),
-            _ => erased_inferred(),
-        };
+        // JLS 4.8, 6.4.1: a generic method's own type parameters shadow the
+        // class's, so erase the declared return through `erased_member_return`,
+        // which resolves method type parameters under their own owner.
+        return super::overload::erased_member_return(ctx, owner, member_index)
+            .filter(|erased| !erased.has_error(ctx.db))
+            .or_else(erased_inferred);
     }
     if is_unchecked_invocation(ctx, expr_id, best) {
         return erased_inferred();

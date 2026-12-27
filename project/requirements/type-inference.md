@@ -683,9 +683,10 @@ question the same way.
 
 - class: functional
 - status: approved
-- revised: 2026-11-14
+- revised: 2026-12-27
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/diagnostics.rs]
+- tests: [crates/vlie-testsuite/tests/diagnostics.rs,
+  tests/diagnostics/java/08-type-compatibility/TypeMismatch_raw_receiver_shadowing_method_type_param.java]
 
 When Java code accesses a non-static field or method through a raw type,
 the type inference MUST give the field, the method's parameters and the

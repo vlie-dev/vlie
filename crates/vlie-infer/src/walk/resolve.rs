@@ -1909,6 +1909,12 @@ pub(super) fn member_type_from_index<'db>(
     member_index: u32,
 ) -> InferTy<'db> {
     use vlie_def::MemberItem;
+    // Method returns go through the owner-aware candidate reader so generic
+    // method type parameters shadow the declaring class's across source,
+    // bytecode, and local/anonymous owners (JLS 6.4.1).
+    if let Some(ret) = super::candidate::declared_method_return(ctx, owner, member_index) {
+        return InferTy::Resolved(ret);
+    }
     let owner_fqn = owner.fqn(ctx.db);
     let file_id = match owner.origin(ctx.db) {
         DeclOrigin::Source(f) => f,
@@ -1920,8 +1926,9 @@ pub(super) fn member_type_from_index<'db>(
             return local_or_anon_member_type(ctx, owner, member_index);
         }
         _ => {
-            // A class file's member typed by one of its class's type
-            // variables names that variable, as a source member's does.
+            // A class file's non-method member (field or property) typed by
+            // one of its class's type variables names that variable, as a
+            // source member's does.
             let decl = ctx.type_decl(owner);
             let kotlin = ctx.view.source_view() == vlie_def::SourceView::Declared;
             let ty = kotlin
@@ -1993,20 +2000,6 @@ pub(super) fn member_type_from_index<'db>(
             };
             InferTy::Resolved(ty.unwrap_or_else(|| Type::new_error(ctx.db)))
         }
-        MemberItem::Method(m) => match &m.return_type {
-            Some(tr) => InferTy::Resolved(resolve_member_type_ref(ctx, owner, &owner_fim, tr)),
-            // A Kotlin expression-bodied method with no declared return type:
-            // infer it from the body tail via `fn_inferred_return_type`. One
-            // whose implicit type depends on itself has none (reported as
-            // K10001); a Java block-bodied `void` method keeps its `Unit`
-            // type.
-            None if m.has_expression_body => match ctx.inferred_return_type(sf, &loc, member_index)
-            {
-                Some(ty) => InferTy::Resolved(ty),
-                None => ctx.error_ty(),
-            },
-            None => InferTy::Resolved(ctx.unit_type()),
-        },
         // An enum constant is a `public static final` field of its enum's own
         // type (JLS 8.9.3), with a class body or without one.
         MemberItem::EnumConstant(_) => InferTy::Resolved(Type::new(
@@ -2022,27 +2015,14 @@ pub(super) fn member_type_from_index<'db>(
     }
 }
 
-/// The type of the member at `member_index` of `owner`, a local or an
-/// anonymous class, at the index name resolution reports it by: a method's
-/// return type, or a local class's field's type.
+/// The type of the non-method member at `member_index` of `owner`, a local or
+/// anonymous class: a local class's field or property type. Method returns are
+/// handled by [`super::candidate::declared_method_return`].
 fn local_or_anon_member_type<'db>(
     ctx: &InferenceContext<'db>,
     owner: TypeId<'db>,
     member_index: u32,
 ) -> InferTy<'db> {
-    if let Some(m) = vlie_hir::local_or_anon_member_method(ctx.db, owner, member_index) {
-        return match &m.return_type {
-            Some(tr) => InferTy::Resolved(resolve_body_class_signature_type(ctx, owner, tr)),
-            // A Kotlin expression body gives its function its type; one that
-            // can't be inferred, as a recursive one, is unknown.
-            None if m.has_expression_body && !super::flow::is_java(ctx) => {
-                vlie_hir::inner_member_function(ctx.db, owner, member_index)
-                    .and_then(|callee| ctx.implicit_return_type(callee))
-                    .map_or_else(|| ctx.error_ty(), InferTy::Resolved)
-            }
-            None => InferTy::Resolved(ctx.unit_type()),
-        };
-    }
     match vlie_hir::local_or_anon_member_field(ctx.db, owner, member_index) {
         Some(f) => InferTy::Resolved(resolve_body_class_signature_type(ctx, owner, &f.type_ref)),
         None => match vlie_hir::local_or_anon_members(ctx.db, owner)

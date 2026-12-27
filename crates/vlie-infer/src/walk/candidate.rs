@@ -699,6 +699,19 @@ enum Scope<'db> {
     Body,
 }
 
+/// The declared return type of the method at `member_index` of `owner`,
+/// resolved with the method's own type parameters under their own owner ahead
+/// of `owner`'s class type parameters (JLS 6.4.1). Returns `None` when the
+/// member is not a method (for example a field, property, constructor, or enum
+/// constant) or its declaration cannot be read.
+pub(super) fn declared_method_return<'db>(
+    ctx: &InferenceContext<'db>,
+    owner: TypeId<'db>,
+    member_index: u32,
+) -> Option<Type<'db>> {
+    Declared::member_result(ctx, owner, member_index).map(|result| result.read(ctx))
+}
+
 impl<'db> Declared<'db> {
     fn read(ctx: &InferenceContext<'db>, name: &ResolvedName<'db>) -> Option<Self> {
         match name {
@@ -733,6 +746,45 @@ impl<'db> Declared<'db> {
         member_index: u32,
         extension_receiver: Option<&TypeRef>,
     ) -> Option<Self> {
+        Self::with_member_scope(
+            ctx,
+            owner,
+            member_index,
+            extension_receiver,
+            |signature, method_owner, resolve, result| {
+                Self::finish(ctx, signature, method_owner, resolve, result)
+            },
+        )
+    }
+
+    /// The declared return type of the method at `member_index` of `owner`,
+    /// or `None` for a constructor or non-method member.
+    fn member_result(
+        ctx: &InferenceContext<'db>,
+        owner: TypeId<'db>,
+        member_index: u32,
+    ) -> Option<CandidateResult<'db>> {
+        Self::with_member_scope(ctx, owner, member_index, None, |signature, _, _, result| {
+            (!signature.constructor).then_some(result)
+        })
+        .flatten()
+    }
+
+    /// Resolve a method or constructor's declaration scope and return type
+    /// once, then pass the resolved signature, method type-parameter owner,
+    /// scope resolver, and result to `build`.
+    fn with_member_scope<R>(
+        ctx: &InferenceContext<'db>,
+        owner: TypeId<'db>,
+        member_index: u32,
+        extension_receiver: Option<&TypeRef>,
+        build: impl FnOnce(
+            &DeclaredSignature,
+            Option<TypeId<'db>>,
+            &dyn Fn(&TypeRef) -> Type<'db>,
+            CandidateResult<'db>,
+        ) -> R,
+    ) -> Option<R> {
         let scope = match owner.origin(ctx.db) {
             DeclOrigin::Source(file) => Scope::Source(vlie_resolve::file_import_map(
                 ctx.db,
@@ -759,13 +811,13 @@ impl<'db> Declared<'db> {
         let class_refs: Vec<(&str, u16)> = class_params
             .iter()
             .enumerate()
-            .map(|(i, tp)| (tp.name.as_str(), i as u16))
+            .filter_map(|(i, tp)| u16::try_from(i).ok().map(|idx| (tp.name.as_str(), idx)))
             .collect();
         let method_names: Vec<(&str, u16)> = signature
             .type_params
             .iter()
             .enumerate()
-            .map(|(i, (name, _))| (name.as_str(), i as u16))
+            .filter_map(|(i, (name, _))| u16::try_from(i).ok().map(|idx| (name.as_str(), idx)))
             .collect();
         let resolve_declared = |r: &TypeRef| -> Type<'db> {
             match (&scope, method_owner) {
@@ -811,15 +863,7 @@ impl<'db> Declared<'db> {
                 (Scope::Body, None) => {
                     super::resolve::resolve_body_class_signature_type(ctx, owner, r)
                 }
-                (_, Some(m_owner)) if class_refs.is_empty() => resolve_type_ref_with_type_params(
-                    ctx.db,
-                    ctx.fim(),
-                    r,
-                    &method_names,
-                    m_owner,
-                    None,
-                ),
-                (_, Some(m_owner)) => resolve_type_ref_with_type_params(
+                (Scope::ClassFile, Some(m_owner)) => resolve_type_ref_with_type_params(
                     ctx.db,
                     ctx.fim(),
                     r,
@@ -827,15 +871,9 @@ impl<'db> Declared<'db> {
                     m_owner,
                     Some((class_refs.as_slice(), owner)),
                 ),
-                (_, None) if class_refs.is_empty() => resolve_type_ref_impl(ctx.db, ctx.fim(), r),
-                (_, None) => resolve_type_ref_with_type_params(
-                    ctx.db,
-                    ctx.fim(),
-                    r,
-                    &class_refs,
-                    owner,
-                    None,
-                ),
+                (Scope::ClassFile, None) => {
+                    resolve_type_ref_with_owner(ctx.db, ctx.fim(), r, Some(owner))
+                }
             }
         };
         // Another compilation's source member reads, in this compilation,
@@ -845,35 +883,22 @@ impl<'db> Declared<'db> {
             crate::context::canonicalize_type_in_view(ctx.db, ctx.view, resolve_declared(r))
         };
         let result = match &signature.ret {
-            Some(r) => resolve(r),
-            None if signature.constructor => ctx.unit_type(),
+            Some(r) => CandidateResult::declared(resolve(r)),
+            None if signature.constructor => CandidateResult::declared(ctx.unit_type()),
             // A class file's member always states its return type, `void`
             // included, so one without came from Kotlin `@Metadata` alone, an
             // `@InlineOnly` function with no method to read: unknown.
-            None if matches!(scope, Scope::ClassFile) => Type::new_error(ctx.db),
+            None if matches!(scope, Scope::ClassFile) => {
+                CandidateResult::declared(Type::new_error(ctx.db))
+            }
             // A Kotlin function with an expression body has its body's type;
             // one whose type can't be inferred, as a recursive one, is
             // unknown and never `void`.
-            None if signature.expression_body => {
-                let result = expression_body_result(ctx, owner, member_index)
-                    .unwrap_or_else(|| CandidateResult::declared(Type::new_error(ctx.db)));
-                return Some(Self::finish(
-                    ctx,
-                    &signature,
-                    method_owner,
-                    &resolve,
-                    result,
-                ));
-            }
-            None => ctx.unit_type(),
+            None if signature.expression_body => expression_body_result(ctx, owner, member_index)
+                .unwrap_or_else(|| CandidateResult::declared(Type::new_error(ctx.db))),
+            None => CandidateResult::declared(ctx.unit_type()),
         };
-        Some(Self::finish(
-            ctx,
-            &signature,
-            method_owner,
-            &resolve,
-            CandidateResult::declared(result),
-        ))
+        Some(build(&signature, method_owner, &resolve, result))
     }
 
     /// The top-level function at `item_index` of `file`, as a static method
