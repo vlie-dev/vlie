@@ -99,6 +99,7 @@ pub const VALUE_OPTIONS: &[&str] = &[
     "--add-exports",
     "--add-reads",
     "--add-opens",
+    "-d",
     "-encoding",
     "-profile",
     "-m",

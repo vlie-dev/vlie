@@ -46,6 +46,9 @@
 //! | Every failed stage remains visible alongside a source error at the same position. | an error path that no source file can reach | REQ-1228 | `driver::unit::tests::multiple_stage_errors_survive_suppression_and_a_shared_source_error_position` |
 //! | Both analysis pool schedules carry the caller's tracing context to worker events. | concurrency or cancellation | REQ-8875 | `tests/jobs_invariance.rs::analysis_workers_inherit_the_callers_tracing_context` |
 //! | Shared scheduler workers enter the coordinator's tracing span. | concurrency or cancellation | REQ-8875 | `driver::pool::tests::shared_pass_uses_exactly_the_session_jobs` |
+//! | Class output directory containment normalizes dot/parent segments and roots and enforces path boundaries. | pure data structure or algorithm | REQ-6836 | `module_graph::tests::path_under_dir_normalizes_dot_parent_and_root_paths` |
+//! | A compilation's class output directory exempts only files in that compilation from J25047. | pure data structure or algorithm | REQ-6836 | `module_graph::tests::file_not_on_source_path_isolates_class_output_dir_across_compilations` |
+//! | Mutating a compilation's class output directory recomputes J25047. | incremental recomputation | REQ-6836 | `module_graph::tests::file_not_on_source_path_recomputes_when_class_output_dir_changes` |
 
 pub mod argument_labels;
 pub mod body_classes;

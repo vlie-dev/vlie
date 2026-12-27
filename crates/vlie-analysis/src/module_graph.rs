@@ -1829,7 +1829,9 @@ pub(crate) fn file_module(db: &dyn Db, file: SourceFile) -> Option<SmolStr> {
 /// module is named when the compilation compiles a descriptor no placement
 /// moves, or, with none, when the source path holds one at an entry's root,
 /// as `ModuleFinder.findSingleModule` reads it. A file the build patches
-/// into a module lies in the patch location, which javac accepts.
+/// into a module lies in the patch location, and a file under the
+/// compilation's class output directory (`-d`) lies in `CLASS_OUTPUT`, both
+/// of which javac's `Modules.checkSourceLocation` accepts.
 fn file_not_on_source_path(db: &dyn Db, file: SourceFile, graph: &ModuleGraph) -> bool {
     let own = file.file_id(db);
     if placement(db, file).is_some()
@@ -1838,6 +1840,7 @@ fn file_not_on_source_path(db: &dyn Db, file: SourceFile, graph: &ModuleGraph) -
             .and_then(|p| p.entries_of(db, own))
             .is_none()
         || vlie_resolve::source_path::on_source_path(db, own, file.path(db))
+        || on_class_output_dir(db, file)
     {
         return false;
     }
@@ -1852,6 +1855,81 @@ fn file_not_on_source_path(db: &dyn Db, file: SourceFile, graph: &ModuleGraph) -
                     .is_some_and(|descriptor| placement(db, descriptor).is_none())
         });
     compiles_descriptor || vlie_resolve::source_path::module_on_source_path(db, own)
+}
+
+/// Whether `file` lies under its compilation's class output directory (`-d`),
+/// which javac's `Modules.checkSourceLocation` exempts from the source-path
+/// check.
+fn on_class_output_dir(db: &dyn Db, file: SourceFile) -> bool {
+    let own = file.file_id(db);
+    let Some(compilations) = db.file_compilations() else {
+        return false;
+    };
+    let Some(id) = compilations.compilation_of(db, own) else {
+        return false;
+    };
+    let Some(output_dir) = compilations
+        .compilations(db)
+        .get(&id)
+        .and_then(|c| c.class_output_dir.as_deref())
+    else {
+        return false;
+    };
+    path_under_dir(file.path(db), output_dir)
+}
+
+/// Whether `/`-separated logical `path` lies inside `dir`.
+fn path_under_dir(path: &str, dir: &std::path::Path) -> bool {
+    use std::path::Component;
+
+    if dir.as_os_str().is_empty() {
+        return false;
+    }
+    let mut prefix = String::new();
+    let mut has_root = false;
+    let mut segments: Vec<std::borrow::Cow<'_, str>> = Vec::new();
+    for comp in dir.components() {
+        match comp {
+            Component::Prefix(p) => {
+                prefix.push_str(&p.as_os_str().to_string_lossy());
+            }
+            Component::RootDir => {
+                has_root = true;
+            }
+            Component::CurDir => {}
+            Component::ParentDir => {
+                if segments.pop().is_none() && !has_root {
+                    return false;
+                }
+            }
+            Component::Normal(s) => {
+                segments.push(s.to_string_lossy());
+            }
+        }
+    }
+    if has_root {
+        prefix.push('/');
+    }
+    for (i, seg) in segments.iter().enumerate() {
+        if i > 0 || (!prefix.is_empty() && !prefix.ends_with('/')) {
+            prefix.push('/');
+        }
+        prefix.push_str(seg);
+    }
+    if prefix.is_empty() {
+        // Normalized to the relative root (such as `.` or `target/..`): matches
+        // any non-empty relative logical path, not an absolute or drive-prefixed one.
+        let is_drive_prefixed = path
+            .as_bytes()
+            .get(..2)
+            .is_some_and(|b| b[0].is_ascii_alphabetic() && b[1] == b':');
+        return !path.is_empty() && !path.starts_with('/') && !is_drive_prefixed;
+    }
+    if prefix.ends_with('/') {
+        return path.starts_with(prefix.as_str()) && path.len() > prefix.len();
+    }
+    path.strip_prefix(prefix.as_str())
+        .is_some_and(|rest| rest.starts_with('/'))
 }
 
 /// Where the project model places `file` in the module system.
@@ -3325,5 +3403,287 @@ mod tests {
                 "with_same_module={with_same_module}"
             );
         }
+    }
+
+    /// J25047 (`FileNotOnSourcePath`) exempts compiled source files located
+    /// under the compilation's class output directory (`-d`), matching javac's
+    /// `Modules.checkSourceLocation`, while still reporting files outside it
+    /// (including sibling directories that only share a string prefix).
+    #[test]
+    fn file_not_on_source_path_exempts_files_under_class_output_dir() {
+        use vlie_salsa::{Compilation, CompilationId, FileCompilations};
+
+        let main = CompilationId {
+            module: ":app".into(),
+            name: "main".into(),
+        };
+        let count_j25047 = |db: &vlie_salsa::TestDb, file: SourceFile| {
+            module_diagnostics(db.db(), file)
+                .iter()
+                .filter(|d| d.kind == DiagnosticKind::FileNotOnSourcePath)
+                .count()
+        };
+
+        let mut db = vlie_salsa::TestDb::new();
+        let (_, sp_descriptor) = db.add_file_at(
+            "/workspace/sourcepath/module-info.java",
+            "module m {}",
+            Language::Java,
+        );
+        let (in_output, in_output_id) = db.add_file_at(
+            "/workspace/target/classes/com/x/Generated.java",
+            "package com.x; public class Generated {}",
+            Language::Java,
+        );
+        let (sibling_prefix, sibling_prefix_id) = db.add_file_at(
+            "/workspace/target/classes_extra/com/x/Sibling.java",
+            "package com.x; public class Sibling {}",
+            Language::Java,
+        );
+        let (outside, outside_id) = db.add_file_at(
+            "/workspace/other/com/x/Outside.java",
+            "package com.x; public class Outside {}",
+            Language::Java,
+        );
+        db.seal_workspace();
+
+        let entries = vec![SmolStr::new("/workspace/sourcepath")];
+        let paths = vlie_salsa::SourcePaths::new(
+            db.db(),
+            BTreeMap::new(),
+            Some(entries),
+            [sp_descriptor].into_iter().collect(),
+        );
+        vlie_salsa::Db::set_source_paths(db.db_mut(), paths);
+
+        let compilation = Compilation {
+            class_output_dir: Some(PathBuf::from("/workspace/target/classes")),
+            ..Default::default()
+        };
+        let compilations = FileCompilations::new(
+            db.db(),
+            BTreeMap::from([
+                (in_output_id, main.clone()),
+                (sibling_prefix_id, main.clone()),
+                (outside_id, main.clone()),
+            ]),
+            BTreeMap::from([(main, compilation)]),
+        );
+        vlie_salsa::Db::set_file_compilations(db.db_mut(), compilations);
+
+        assert_eq!(
+            count_j25047(&db, in_output),
+            0,
+            "file under the compilation's class_output_dir must be exempted from J25047"
+        );
+        assert_eq!(
+            count_j25047(&db, sibling_prefix),
+            1,
+            "sibling directory sharing a string prefix with class_output_dir must still report J25047"
+        );
+        assert_eq!(
+            count_j25047(&db, outside),
+            1,
+            "file outside source path and class_output_dir must still report J25047"
+        );
+    }
+
+    /// `path_under_dir` lexically normalizes `.` and `..` segments, handles
+    /// relative and absolute roots, rejects empty or escaping directories, and
+    /// requires a `/` path boundary.
+    #[test]
+    fn path_under_dir_normalizes_dot_parent_and_root_paths() {
+        let cases = [
+            ("com/x/A.java", ".", true),
+            ("A.java", ".", true),
+            ("com/x/A.java", "target/..", true),
+            ("com/x/A.java", "./target/..", true),
+            ("/abs/A.java", ".", false),
+            ("com/x/A.java", "", false),
+            ("com/x/A.java", "..", false),
+            ("com/x/A.java", "target/../..", false),
+            (
+                "/workspace/target/classes/com/x/A.java",
+                "/workspace/sub/../target/./classes/",
+                true,
+            ),
+            (
+                "/workspace/target/classes_extra/com/x/A.java",
+                "/workspace/sub/../target/classes",
+                false,
+            ),
+            ("/workspace/A.java", "/", true),
+            ("workspace/A.java", "/", false),
+            ("target/classes/A.java", "target/classes", true),
+            ("target/classes", "target/classes", false),
+        ];
+        for (path, dir, expected) in cases {
+            assert_eq!(
+                path_under_dir(path, std::path::Path::new(dir)),
+                expected,
+                "path={path:?}, dir={dir:?}"
+            );
+        }
+    }
+
+    /// A compilation's `class_output_dir` exempts only files belonging to that
+    /// compilation, never a file belonging to a sibling compilation.
+    #[test]
+    fn file_not_on_source_path_isolates_class_output_dir_across_compilations() {
+        use vlie_salsa::{Compilation, CompilationId, FileCompilations};
+
+        let app_a = CompilationId {
+            module: ":a".into(),
+            name: "main".into(),
+        };
+        let app_b = CompilationId {
+            module: ":b".into(),
+            name: "main".into(),
+        };
+        let mut db = vlie_salsa::TestDb::new();
+        let (_, sp_descriptor) = db.add_file_at(
+            "/workspace/sourcepath/module-info.java",
+            "module m {}",
+            Language::Java,
+        );
+        let (in_a_out, in_a_out_id) = db.add_file_at(
+            "/workspace/a/classes/com/x/InA.java",
+            "package com.x; public class InA {}",
+            Language::Java,
+        );
+        let (b_in_a_out, b_in_a_out_id) = db.add_file_at(
+            "/workspace/a/classes/com/x/FromB.java",
+            "package com.x; public class FromB {}",
+            Language::Java,
+        );
+        db.seal_workspace();
+
+        let entries = vec![SmolStr::new("/workspace/sourcepath")];
+        let paths = vlie_salsa::SourcePaths::new(
+            db.db(),
+            BTreeMap::new(),
+            Some(entries),
+            [sp_descriptor].into_iter().collect(),
+        );
+        vlie_salsa::Db::set_source_paths(db.db_mut(), paths);
+
+        let compilations = FileCompilations::new(
+            db.db(),
+            BTreeMap::from([(in_a_out_id, app_a.clone()), (b_in_a_out_id, app_b.clone())]),
+            BTreeMap::from([
+                (
+                    app_a,
+                    Compilation {
+                        class_output_dir: Some(PathBuf::from("/workspace/a/classes")),
+                        ..Default::default()
+                    },
+                ),
+                (
+                    app_b,
+                    Compilation {
+                        class_output_dir: Some(PathBuf::from("/workspace/b/classes")),
+                        ..Default::default()
+                    },
+                ),
+            ]),
+        );
+        vlie_salsa::Db::set_file_compilations(db.db_mut(), compilations);
+
+        let count_j25047 = |file: SourceFile| {
+            module_diagnostics(db.db(), file)
+                .iter()
+                .filter(|d| d.kind == DiagnosticKind::FileNotOnSourcePath)
+                .count()
+        };
+        assert_eq!(count_j25047(in_a_out), 0, "file in its own output dir");
+        assert_eq!(
+            count_j25047(b_in_a_out),
+            1,
+            "file in another compilation's output dir must still report J25047"
+        );
+    }
+
+    /// REQ-9422: mutating a compilation's `class_output_dir` in
+    /// `FileCompilations` invalidates `module_diagnostics` and toggles J25047.
+    #[test]
+    fn file_not_on_source_path_recomputes_when_class_output_dir_changes() {
+        use salsa::Setter;
+        use vlie_salsa::{Compilation, CompilationId, FileCompilations};
+
+        let main = CompilationId {
+            module: ":app".into(),
+            name: "main".into(),
+        };
+        let mut db = vlie_salsa::TestDb::new();
+        let (_, sp_descriptor) = db.add_file_at(
+            "/workspace/sourcepath/module-info.java",
+            "module m {}",
+            Language::Java,
+        );
+        let (generated, generated_id) = db.add_file_at(
+            "/workspace/target/classes/com/x/Generated.java",
+            "package com.x; public class Generated {}",
+            Language::Java,
+        );
+        db.seal_workspace();
+
+        let entries = vec![SmolStr::new("/workspace/sourcepath")];
+        let paths = vlie_salsa::SourcePaths::new(
+            db.db(),
+            BTreeMap::new(),
+            Some(entries),
+            [sp_descriptor].into_iter().collect(),
+        );
+        vlie_salsa::Db::set_source_paths(db.db_mut(), paths);
+
+        let compilations = FileCompilations::new(
+            db.db(),
+            BTreeMap::from([(generated_id, main.clone())]),
+            BTreeMap::from([(main.clone(), Compilation::default())]),
+        );
+        vlie_salsa::Db::set_file_compilations(db.db_mut(), compilations);
+
+        let count_j25047 = |db: &vlie_salsa::TestDb| {
+            module_diagnostics(db.db(), generated)
+                .iter()
+                .filter(|d| d.kind == DiagnosticKind::FileNotOnSourcePath)
+                .count()
+        };
+
+        assert_eq!(
+            count_j25047(&db),
+            1,
+            "without class_output_dir, file outside source path reports J25047"
+        );
+
+        compilations
+            .set_compilations(db.db_mut())
+            .to(BTreeMap::from([(
+                main.clone(),
+                Compilation {
+                    class_output_dir: Some(PathBuf::from("/workspace/target/classes")),
+                    ..Default::default()
+                },
+            )]));
+        assert_eq!(
+            count_j25047(&db),
+            0,
+            "setting class_output_dir covering the file clears J25047"
+        );
+
+        compilations
+            .set_compilations(db.db_mut())
+            .to(BTreeMap::from([(
+                main,
+                Compilation {
+                    class_output_dir: Some(PathBuf::from("/workspace/other/classes")),
+                    ..Default::default()
+                },
+            )]));
+        assert_eq!(
+            count_j25047(&db),
+            1,
+            "moving class_output_dir away restores J25047"
+        );
     }
 }
