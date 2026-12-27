@@ -300,7 +300,7 @@ pub(super) fn post_call_receiver<'db>(
     // builder inference G2).
     let expected = callee.expected(ctx, expr_id, args, &no_known_args);
     // Inventory row 28: no target where the overloads disagree.
-    let disagree = callee.disagreements(ctx, expr_id, args);
+    let disagree = callee.disagreements(ctx, expr_id, args, &no_known_args);
     let expected_at = |i: usize| agreed_expected(&expected, &disagree, i);
 
     // A callback argument (lambda/method-ref literal) — purely
@@ -356,13 +356,7 @@ pub(super) fn post_call_receiver<'db>(
         .collect();
 
     push_post(stack, PostStep::CallAfterArgs(expr_id));
-    push_post(
-        stack,
-        PostStep::CallAfterPlainArgs {
-            expr: expr_id,
-            disagree: disagree.into_boxed_slice(),
-        },
-    );
+    push_post(stack, PostStep::CallAfterPlainArgs(expr_id));
     for (a, expected) in plain_scheduled.into_iter().rev() {
         sched_child_with_expected(stack, a, expected);
     }
@@ -391,14 +385,12 @@ pub(super) fn is_callback_argument<'db>(ctx: &InferenceContext<'db>, arg: ExprId
 }
 
 /// A Kotlin call's step once its plain arguments are typed: resolve the
-/// signature again from their types and schedule each callback argument
-/// with its per-parameter expected type, none at a position in `disagree`,
-/// the positions [`post_call_receiver`] scheduled the plain arguments under.
+/// signature and candidate disagreements again from their types and schedule
+/// each callback argument with its per-parameter expected type.
 pub(super) fn post_call_plain_args<'db>(
     ctx: &mut InferenceContext<'db>,
     stack: &mut Vec<Step<'db>>,
     expr_id: ExprId<'db>,
-    disagree: &[bool],
 ) {
     let hir = Arc::clone(&ctx.bwsm);
     let Some((receiver, method_name, args)) = call_parts(&hir, expr_id) else {
@@ -417,11 +409,12 @@ pub(super) fn post_call_plain_args<'db>(
         })
         .collect();
     let expected = callee.expected(ctx, expr_id, args, &known_arg_tys);
+    let disagree = callee.disagreements(ctx, expr_id, args, &known_arg_tys);
     for (i, &a) in args.iter().enumerate().rev() {
         if !is_callback_argument(ctx, a) {
             continue;
         }
-        let expected = agreed_expected(&expected, disagree, i);
+        let expected = agreed_expected(&expected, &disagree, i);
         sched_child_with_expected(stack, a, expected);
     }
     let plain = known_arg_tys.iter().copied().flatten();
@@ -1027,6 +1020,7 @@ impl<'db> Callee<'_, 'db> {
         ctx: &InferenceContext<'db>,
         expr_id: ExprId<'db>,
         args: &[ExprId<'db>],
+        known_arg_tys: &[Option<Type<'db>>],
     ) -> Vec<bool> {
         match self {
             Self::Function(receiver, name) => super::func::positions_candidates_disagree_on(
@@ -1035,6 +1029,7 @@ impl<'db> Callee<'_, 'db> {
                 receiver.as_ref(),
                 name,
                 args,
+                known_arg_tys,
             ),
             Self::Value(_) => vec![false; args.len()],
         }

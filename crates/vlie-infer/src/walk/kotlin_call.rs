@@ -10,7 +10,7 @@ mod diagnostics;
 mod selection;
 
 pub(super) use diagnostics::{
-    KotlinChoice, declared_param_refs, diagnose_kt_arity, diagnose_kt_inapplicable_candidate,
+    KotlinChoice, diagnose_kt_arity, diagnose_kt_inapplicable_candidate,
     diagnose_kt_named_arguments, diagnose_kt_spread_errors, kotlin_choice,
     kotlin_overload_ambiguity, kt_argument_mapping, kt_arguments_are_judged, kt_candidate_params,
     mentions_function_type, report_kotlin_overload, required_parameters,

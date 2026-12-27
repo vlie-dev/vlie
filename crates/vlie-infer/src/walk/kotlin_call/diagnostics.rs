@@ -178,28 +178,6 @@ fn kt_parameters<'a, 'db>(
     }
 }
 
-/// The types the declaration of the function `name` writes for its value
-/// parameters, an extension's receiver left out.
-pub(in crate::walk) fn declared_param_refs<'db>(
-    ctx: &InferenceContext<'db>,
-    name: &ResolvedName<'db>,
-) -> Option<Vec<vlie_def::TypeRef>> {
-    if let Some(params) = kt_parameters(ctx, name) {
-        return Some(params.iter().map(|p| p.type_ref.clone()).collect());
-    }
-    let ResolvedName::Member {
-        owner,
-        member_index,
-    } = *name
-    else {
-        return None;
-    };
-    let decl = ctx.type_decl(owner);
-    let params = decl.member_param_type_refs(ctx.db, member_index);
-    let receiver = usize::from(decl.kotlin_receiver_type(member_index).is_some());
-    Some(params.iter().skip(receiver).cloned().collect())
-}
-
 /// How many arguments a call must give the function `name` of a source file,
 /// those its parameters with default values and its `vararg` leave out.
 /// `None` for a declaration whose parameters no source file writes.

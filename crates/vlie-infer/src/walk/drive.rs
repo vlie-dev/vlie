@@ -102,12 +102,8 @@ pub(super) enum PostStep<'db> {
         lub_from_first: bool,
     },
     /// A Kotlin call's callback arguments, scheduled once its plain arguments
-    /// are typed, with the positions where its overloads disagree, which
-    /// depend on the candidates and the argument count alone.
-    CallAfterPlainArgs {
-        expr: ExprId<'db>,
-        disagree: Box<[bool]>,
-    },
+    /// are typed.
+    CallAfterPlainArgs(ExprId<'db>),
     /// A call's type, once its receiver and arguments are typed.
     CallAfterArgs(ExprId<'db>),
     /// The callback operand of a Kotlin operator that stands for a call,
@@ -266,8 +262,8 @@ fn run_post<'db>(ctx: &mut InferenceContext<'db>, post: PostStep<'db>, stack: &m
             result,
             lub_from_first,
         } => super::flow::post_match_arm(ctx, stack, expr, arm, result, lub_from_first),
-        PostStep::CallAfterPlainArgs { expr, disagree } => {
-            super::call::post_call_plain_args(ctx, stack, expr, &disagree);
+        PostStep::CallAfterPlainArgs(expr) => {
+            super::call::post_call_plain_args(ctx, stack, expr);
         }
         PostStep::CallAfterArgs(expr) => super::call::post_call_args(ctx, expr),
         PostStep::OperatorCallback(expr) => {
