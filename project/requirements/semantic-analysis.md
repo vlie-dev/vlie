@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: semantic-analysis
-revised: 2026-12-24
+revised: 2026-12-27
 ---
 
 # Semantic Analysis requirements
@@ -1189,9 +1189,11 @@ A Kotlin index assignment `base[i] = v` MUST dispatch to the receiver's
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-27
 - verification: behavioural
-- tests: [crates/vlie-types/tests/cross_language_mapping.rs]
+- tests: [crates/vlie-types/tests/cross_language_mapping.rs,
+  crates/vlie-infer/src/subtype_checker/tests.rs,
+  tests/diagnostics/java/10-type-inference/CapturedIntersectionPlatformNullabilityIsClean.java]
 
 The assignability check MUST accept a `List<String>` where a
 `List<? extends CharSequence>` is expected.

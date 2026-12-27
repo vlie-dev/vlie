@@ -2,7 +2,7 @@
 id: SPC-1610
 artifact: spec
 status: live
-revised: 2026-12-24
+revised: 2026-12-27
 states:
   [
     REQ-6051,
@@ -120,8 +120,9 @@ for source builders.
   receiver-member source builder infers its type argument from receiver
   calls inside the lambda body with no diagnostic.
   `InferenceContext::fixup` runs `substitute_solved_infer_vars`
-  unconditionally so any unsolved `BuilderReceiver` variable becomes
-  `TypeKind::Error` and never escapes into `InferenceResult`.
+  unconditionally throughout compound types, including definitely
+  non-null intersections, so any unsolved `BuilderReceiver` variable
+  becomes `TypeKind::Error` and never escapes into `InferenceResult`.
 - Expected-context gate: `resolve_generic_method` checks `K10003` and
   `K10007`–`K10009` only when there is no expected-type frame. Typed
   initializers, expression bodies and `return` values with a declared

@@ -34,6 +34,8 @@ pub(crate) mod constraints;
 pub(crate) mod java;
 pub(crate) mod kotlin;
 
+mod substitution;
+
 pub(crate) use bounds::{Bound, BoundKind, BoundSource, VarBounds};
 
 /// One inference variable owned by a session.
@@ -429,39 +431,6 @@ impl<'db> InferenceSession<'db> {
         }
     }
 
-    /// Whether `t` mentions `id` anywhere in its structure — javac's occurs
-    /// check, and the test that makes a bound "non-ground".
-    pub(crate) fn mentions(&self, db: &'db dyn Db, t: Type<'db>, id: InferVarId) -> bool {
-        if !t.has_infer_var(db) {
-            return false;
-        }
-        match t.kind(db) {
-            TypeKind::InferVar { id: other, .. } => *other == id,
-            TypeKind::Applied { args, .. } => args.iter().any(|a| match a {
-                TypeArg::Invariant(x) | TypeArg::Covariant(x) | TypeArg::Contravariant(x) => {
-                    self.mentions(db, *x, id)
-                }
-                TypeArg::Star => false,
-            }),
-            TypeKind::Array(elem) => self.mentions(db, *elem, id),
-            TypeKind::Function {
-                receiver,
-                params,
-                ret,
-                ..
-            } => {
-                receiver.is_some_and(|r| self.mentions(db, r, id))
-                    || params.iter().any(|p| self.mentions(db, *p, id))
-                    || self.mentions(db, *ret, id)
-            }
-            TypeKind::Intersection(parts) => parts.iter().any(|p| self.mentions(db, *p, id)),
-            TypeKind::Captured { upper, lower, .. } => {
-                self.mentions(db, *upper, id) || lower.is_some_and(|l| self.mentions(db, l, id))
-            }
-            _ => false,
-        }
-    }
-
     /// Whether `t` is *ground* — mentions no unfixed variable of this session.
     /// javac's `BoundFilter`; only ground bounds may be used to resolve.
     pub(crate) fn is_ground(&self, db: &'db dyn Db, t: Type<'db>) -> bool {
@@ -791,65 +760,6 @@ impl<'db> InferenceSession<'db> {
         }
     }
 
-    /// `t` with the variable `id` replaced by `with` wherever it occurs.
-    fn replace_var(
-        &self,
-        db: &'db dyn Db,
-        t: Type<'db>,
-        id: InferVarId,
-        with: Type<'db>,
-    ) -> Type<'db> {
-        if !self.mentions(db, t, id) {
-            return t;
-        }
-        let replace = |x: Type<'db>| self.replace_var(db, x, id, with);
-        let kind = match t.kind(db) {
-            TypeKind::InferVar { .. } => return Self::occurrence(db, t, with),
-            TypeKind::Applied { base, args, outer } => TypeKind::Applied {
-                base: *base,
-                args: args
-                    .iter()
-                    .map(|a| match a {
-                        TypeArg::Invariant(x) => TypeArg::Invariant(replace(*x)),
-                        TypeArg::Covariant(x) => TypeArg::Covariant(replace(*x)),
-                        TypeArg::Contravariant(x) => TypeArg::Contravariant(replace(*x)),
-                        TypeArg::Star => TypeArg::Star,
-                    })
-                    .collect(),
-                outer: outer.map(replace),
-            },
-            TypeKind::Array(elem) => TypeKind::Array(replace(*elem)),
-            TypeKind::Function {
-                receiver,
-                params,
-                ret,
-                suspend,
-            } => TypeKind::Function {
-                receiver: receiver.map(replace),
-                params: params.iter().map(|p| replace(*p)).collect(),
-                ret: replace(*ret),
-                suspend: *suspend,
-            },
-            TypeKind::Intersection(parts) => {
-                TypeKind::Intersection(parts.iter().map(|p| replace(*p)).collect())
-            }
-            _ => return t,
-        };
-        Type::new(db, kind, t.nullability(db))
-    }
-
-    /// What `with` gives at the variable's occurrence `var`: `α?` makes it
-    /// nullable, a platform `α!` makes it platform, and `α` keeps the
-    /// nullability of `with`. The null type stays nullable.
-    fn occurrence(db: &'db dyn Db, var: Type<'db>, with: Type<'db>) -> Type<'db> {
-        match var.nullability(db) {
-            Nullability::NotNull => with,
-            Nullability::Nullable => with.or_null(db),
-            Nullability::Unknown if matches!(with.kind(db), TypeKind::Never) => with,
-            Nullability::Unknown => with.with_top_nullability(db, Nullability::Unknown),
-        }
-    }
-
     /// The variable `id` when `t` is `id?`, in a system that tells it from
     /// `id`.
     pub(crate) fn nullable_var_of(&self, db: &'db dyn Db, t: Type<'db>) -> Option<InferVarId> {
@@ -860,46 +770,6 @@ impl<'db> InferenceSession<'db> {
                 self.index_of.contains_key(id).then_some(*id)
             }
             _ => None,
-        }
-    }
-
-    /// Substitute every fixed variable into `t`.
-    pub(crate) fn substitute(&self, db: &'db dyn Db, t: Type<'db>) -> Type<'db> {
-        if !t.has_infer_var(db) {
-            return t;
-        }
-        match t.kind(db) {
-            TypeKind::InferVar { id, .. } => match self.var(*id).and_then(|v| v.instantiation) {
-                Some(instantiation) => Self::occurrence(db, t, instantiation),
-                None => t,
-            },
-            TypeKind::Applied { base, args, outer } => {
-                let new_args: Box<[TypeArg<'db>]> = args
-                    .iter()
-                    .map(|a| match a {
-                        TypeArg::Invariant(x) => TypeArg::Invariant(self.substitute(db, *x)),
-                        TypeArg::Covariant(x) => TypeArg::Covariant(self.substitute(db, *x)),
-                        TypeArg::Contravariant(x) => {
-                            TypeArg::Contravariant(self.substitute(db, *x))
-                        }
-                        TypeArg::Star => TypeArg::Star,
-                    })
-                    .collect();
-                Type::new(
-                    db,
-                    TypeKind::Applied {
-                        base: *base,
-                        args: new_args,
-                        outer: outer.map(|o| self.substitute(db, o)),
-                    },
-                    t.nullability(db),
-                )
-            }
-            TypeKind::Array(elem) => {
-                let e = self.substitute(db, *elem);
-                Type::new(db, TypeKind::Array(e), t.nullability(db))
-            }
-            _ => t,
         }
     }
 

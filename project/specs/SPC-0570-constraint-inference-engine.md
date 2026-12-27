@@ -48,10 +48,10 @@ states:
 
 ## Status
 
-| Property                 | Value                                                                                                                                                 |
-| ------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state     | **Implemented** (Java JLS §18 constraint engine and Kotlin policy on the shared bound-set engine)                                                     |
-| Owning crate and modules | `vlie-infer`: `infer/mod.rs`, `infer/bounds.rs`, `infer/constraints/mod.rs`, `infer/java.rs`, `infer/kotlin.rs`, `walk/solve.rs`, `walk/java_call.rs` |
+| Property                 | Value                                                                                                                                                                          |
+| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Implementation state     | **Implemented** (Java JLS §18 constraint engine and Kotlin policy on the shared bound-set engine)                                                                              |
+| Owning crate and modules | `vlie-infer`: `infer/mod.rs`, `infer/bounds.rs`, `infer/constraints/mod.rs`, `infer/java.rs`, `infer/kotlin.rs`, `infer/substitution.rs`, `walk/solve.rs`, `walk/java_call.rs` |
 
 All generic calls—source and bytecode methods, diamond constructors,
 method references, overload applicability and most-specific checks, and
@@ -74,14 +74,14 @@ relation.
 ## Boundary
 
 The core engine lives in `crates/vlie-infer/src/infer/` (`mod.rs`,
-`bounds.rs`, `constraints/mod.rs`, `java.rs`, `kotlin.rs`) and is
-entered from body inference exclusively through
-`crates/vlie-infer/src/walk/solve.rs` (with Java's multi-round check
-phase orchestrated by `walk/java_call.rs`). Vlie uses a custom bound-set
-engine rather than an external unification solver (such as Chalk)
-because JLS §18 requires bound sets with capture conversion and three
-applicability phases rather than trait or goal unification, and a custom
-engine avoids pulling a large solver dependency into the hottest
+`bounds.rs`, `constraints/mod.rs`, `java.rs`, `kotlin.rs`,
+`substitution.rs`) and is entered from body inference exclusively
+through `crates/vlie-infer/src/walk/solve.rs` (with Java's multi-round
+check phase orchestrated by `walk/java_call.rs`). Vlie uses a custom
+bound-set engine rather than an external unification solver (such as
+Chalk) because JLS §18 requires bound sets with capture conversion and
+three applicability phases rather than trait or goal unification, and a
+custom engine avoids pulling a large solver dependency into the hottest
 analysis path.
 
 ### Consumers
@@ -131,11 +131,12 @@ analysis path.
    Structurally, Java overload selection is read-only
    (`&InferenceContext`) and only the check phase writes final
    expression types into `InferenceResult` (`REQ-5831`), while
-   `InferenceContext::fixup` maps any surviving `InferVar` to `Error`
-   and asserts `!contains_infer_var` on `expr_types` in debug builds.
-   Only expression-level Java captures (`CaptureSite::Expression(u32)`)
-   reach `InferenceResult` (`REQ-6845`); invocation-internal captures
-   are projected out before returning.
+   `InferenceContext::fixup` substitutes each surviving `InferVar`
+   throughout compound types with its solved binding or `Error` and
+   checks `!Type::has_solver_state` at the fixup boundary. Only
+   expression-level Java captures (`CaptureSite::Expression(u32)`) reach
+   `InferenceResult` (`REQ-6845`); invocation-internal captures are
+   projected out before returning.
 3. **Outcome-driven diagnostics**: diagnostics are emitted from
    `Solution` outcomes, never from intermediate solver states
    (`REQ-2402`).
@@ -156,8 +157,8 @@ TypeKind::InferVar {
 avoiding a `vlie-types` to `vlie-hir` dependency cycle.
 `InferVarFlavour::Invocation` represents ordinary call inference
 variables; `InferVarFlavour::BuilderReceiver` represents Kotlin
-postponed builder variables. `InferenceResult` fixup maps any surviving
-`InferVar` to `Error` (`REQ-2401`).
+postponed builder variables. `InferenceResult` fixup maps each remaining
+`InferVar` to its solved binding or `Error` (`REQ-2401`).
 
 A variable's occurrence carries its own nullability, which substitution
 keeps (SPC-0510).
@@ -185,6 +186,14 @@ flowchart LR
   nested calls solve independently under
   `CompletionMode::Applicability`. Sessions never outlive one
   `inference` query run (`REQ-2410`).
+- **Structural variable operations (`infer/substitution.rs`)**:
+  `mentions` supplies the occurs check and ground-bound test. It
+  examines all compound type children, including enclosing types, both
+  captured and flexible bounds, and alias expansions. `substitute`
+  rewrites fixed variables and `replace_var` rewrites occurrences of the
+  selected variable for incorporation across the same structure
+  (SPC-0500). Both preserve occurrence nullability in Java and Kotlin
+  (SPC-0510).
 - **`InferVar<'db>` and `Bound<'db>`**:
 - `Bound<'db>` holds
   `{ kind: BoundKind, ty: Type<'db>, source: BoundSource }` with

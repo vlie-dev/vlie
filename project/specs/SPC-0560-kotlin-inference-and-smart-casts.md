@@ -239,8 +239,9 @@ return the property's type with receiver arguments substituted.
   facades such as `buildList`/`buildMap`), and `resolve_generic_method`
   skips `K10003`–`K10009` for bytecode callees.
 - `InferenceContext::fixup` runs `substitute_solved_infer_vars`
-  unconditionally so any unsolved `BuilderReceiver` variable becomes
-  `TypeKind::Error` and never escapes into `InferenceResult`
+  unconditionally throughout compound types, including definitely
+  non-null intersections, so any unsolved `BuilderReceiver` variable
+  becomes `TypeKind::Error` and never escapes into `InferenceResult`
   (`REQ-8467`, `REQ-2401`).
 - **Lambda inference cases (`walk/func.rs`, `walk/entry.rs`)**:
 - **Case A**: Every parameter type is explicit in source (including
