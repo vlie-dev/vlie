@@ -25,8 +25,16 @@ fn repository() -> tempfile::TempDir {
     repo
 }
 
+/// The `xtask` binary. A `cargo nextest` archive replayed on another runner
+/// names it at run time, where the compile-time path doesn't exist.
+fn xtask() -> std::ffi::OsString {
+    std::env::var_os("NEXTEST_BIN_EXE_xtask")
+        .or_else(|| std::env::var_os("CARGO_BIN_EXE_xtask"))
+        .unwrap_or_else(|| env!("CARGO_BIN_EXE_xtask").into())
+}
+
 fn license_headers(repo: &Path, args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_xtask"))
+    Command::new(xtask())
         .arg("license-headers")
         .args(args)
         .current_dir(repo)
