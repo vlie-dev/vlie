@@ -16,6 +16,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - run: rustup toolchain install
       - name: Install Emacs
         run: |
           set -euo pipefail
@@ -40,7 +41,7 @@ jobs:
       - name: Check the client
         run: |
           VLIE_TEST_PLUGINS="$RUNNER_TEMP/plugins" VLIE_TEST_REQUIRE=1 \
-            python3 editors/emacs/test/test_client.py
+            cargo xtask editor-test emacs
 
   # Not written yet: #2244.
   java:

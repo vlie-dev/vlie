@@ -24,6 +24,7 @@ mod check_zed;
 mod codegen;
 mod contribution;
 mod editor_protocol;
+mod editor_test;
 mod license_headers;
 mod server_notices;
 mod slots;
@@ -60,6 +61,8 @@ enum Command {
     CheckContribution(contribution::CheckContributionArgs),
     /// Require an editor protocol bump for changes to its wire surface.
     CheckEditorProtocol(editor_protocol::CheckEditorProtocolArgs),
+    /// Test the editor clients and prepare their end-to-end projects.
+    EditorTest(editor_test::EditorTestArgs),
     /// Check the Zed extension against the grammar pins and the server version.
     CheckZed(check_zed::CheckZedArgs),
     /// Check or add SPDX headers on the source files Git selects.
@@ -116,6 +119,7 @@ fn main() -> Result<ExitCode> {
         }
         Command::CheckContribution(args) => contribution::run(&args),
         Command::CheckEditorProtocol(args) => editor_protocol::run(&args),
+        Command::EditorTest(args) => editor_test::run(args),
         Command::CheckZed(args) => check_zed::run(args),
         Command::LicenseHeaders(args) => license_headers::run(&args),
         Command::ServerNotices(args) => server_notices::run(&args),

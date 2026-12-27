@@ -2,8 +2,8 @@
 ;; SPDX-FileCopyrightText: 2026 Vlie Development Team
 ;; SPDX-License-Identifier: Apache-2.0
 
-;; `test_client.py' runs this with a `vlie' on PATH that only asks
-;; `vlie/inputRequest' and reports to VLIE_TEST_REPORT.
+;; `cargo xtask editor-test emacs' runs this with a `vlie' on PATH that only
+;; asks `vlie/inputRequest' and reports to VLIE_TEST_REPORT.
 
 (require 'ert)
 (require 'cl-lib)

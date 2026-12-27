@@ -85,7 +85,7 @@ without replacing the IDE's own analysis.
 - status: approved
 - revised: 2026-12-25
 - verification: behavioural
-- tests: [editors/neovim/test/test_client.py,
+- tests: [crates/vlie-xtask/src/editor_test/neovim.rs,
   editors/neovim/test/spec/unit.lua,
   editors/neovim/test/spec/client.lua,
   editors/neovim/test/spec/trust.lua,
@@ -106,7 +106,8 @@ subcommands for sync, restart, trust, log and info, and
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [editors/emacs/test/test_client.py]
+- tests: [crates/vlie-xtask/src/editor_test/emacs.rs,
+  editors/emacs/test/vlie-input-test.el]
 
 Emacs users SHOULD be able to run Vlie through both lsp-mode and eglot
 for Java and Kotlin buffers, with `M-x vlie-sync` running `vlie sync`
@@ -118,7 +119,7 @@ and restarting the server.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [editors/helix/test/test_client.py]
+- tests: [crates/vlie-xtask/src/editor_test/helix.rs]
 
 A documented `languages.toml` snippet SHOULD make Helix start `vlie lsp`
 for Java files, with diagnostics, completion, definition, hover, and
@@ -181,7 +182,7 @@ Vlie completions below the IDE's own.
 - verification: behavioural
 - tests: [editors/vscode/test/manifest.test.ts,
   editors/vscode/test/assets.test.ts,
-  editors/neovim/test/test_client.py]
+  crates/vlie-xtask/src/editor_test/neovim.rs]
 
 Each editor plugin MUST carry the exact SemVer version of the `vlie`
 server release it ships, so plugin `0.4.2` installs and targets server

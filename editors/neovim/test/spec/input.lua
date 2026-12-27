@@ -8,7 +8,6 @@ H.load()
 
 H.case('the client declares input requests and answers or dismisses them', function()
   local report = H.work .. '/input.json'
-  local server = H.root .. '/../testing/input_server.py'
   local config = require('vlie.client').config
 
   -- The real prompt, with the keys a user would type waiting for it: accept
@@ -23,7 +22,7 @@ H.case('the client declares input requests and answers or dismisses them', funct
 
   local client = assert(vim.lsp.start({
     name = 'vlie',
-    cmd = { vim.env.VLIE_TEST_PYTHON, server, report },
+    cmd = { assert(vim.env.VLIE_TEST_XTASK), 'editor-test', 'input-server', report },
     root_dir = H.work,
     before_init = config.before_init,
     on_init = config.on_init,

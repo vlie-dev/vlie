@@ -166,6 +166,8 @@ jobs:
         with:
           name: ${{ inputs.artifact }}
           path: dist
+      # The run prepares Maven and opens Neovim with `cargo xtask`.
+      - run: rustup toolchain install
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
           version: 2026.12.5
