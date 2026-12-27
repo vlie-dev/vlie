@@ -23,7 +23,7 @@ keywords:
     refactor,
     fixes,
   ]
-vlie-skill-version: 0.0.3-pre-alpha
+vlie-skill-version: 0.0.4-pre-alpha
 ---
 
 # vlie command line
