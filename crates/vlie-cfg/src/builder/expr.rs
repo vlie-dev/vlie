@@ -8,7 +8,8 @@ use super::{CfgBuilder, Jump, Task};
 use crate::{BasicBlockId, CfgOp};
 
 impl<'a, 'db> CfgBuilder<'a, 'db> {
-    pub(super) fn lower_expr(&mut self, expr: ExprId<'db>, current: BasicBlockId<'db>) {
+    /// Record that `expr` is evaluated from `current`.
+    fn record_block(&mut self, expr: ExprId<'db>, current: BasicBlockId<'db>) {
         match self.expr_block_map.entry(expr) {
             std::collections::hash_map::Entry::Vacant(slot) => {
                 slot.insert(current);
@@ -17,6 +18,35 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
                 self.expr_copy_blocks.entry(expr).or_default().push(current);
             }
         }
+    }
+
+    /// Schedule the arguments of the call `expr` and then the call.
+    fn schedule_call(&mut self, expr: ExprId<'db>, args: &'a [ExprId<'db>]) {
+        // A call of non-null Nothing cannot complete normally (Kotlin
+        // specification, control-flow graph and kotlin.Nothing).
+        if self
+            .kotlin
+            .as_ref()
+            .is_some_and(|flow| flow.nothing_calls.contains(&expr))
+        {
+            self.tasks.push(Task::Jump(Jump::Throw));
+        }
+        self.tasks.push(Task::Emit(CfgOp::Expr(expr)));
+        self.schedule_exprs(args);
+    }
+
+    /// Lower the selector of a safe call, a call or a property read on the
+    /// receiver that the null test has evaluated.
+    pub(super) fn lower_selector(&mut self, selector: ExprId<'db>, current: BasicBlockId<'db>) {
+        self.record_block(selector, current);
+        match &self.body.exprs[selector] {
+            Expr::Call { args, .. } => self.schedule_call(selector, args),
+            _ => self.emit(current, CfgOp::Expr(selector)),
+        }
+    }
+
+    pub(super) fn lower_expr(&mut self, expr: ExprId<'db>, current: BasicBlockId<'db>) {
+        self.record_block(expr, current);
 
         // Arena entries outlive the worklist, so a sequence can borrow its
         // operands directly while the builder allocates blocks and edges.
@@ -68,17 +98,7 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
                 method_name,
                 ..
             } => {
-                // A call of non-null Nothing cannot complete normally (Kotlin
-                // specification, control-flow graph and kotlin.Nothing).
-                if self
-                    .kotlin
-                    .as_ref()
-                    .is_some_and(|flow| flow.nothing_calls.contains(&expr))
-                {
-                    self.tasks.push(Task::Jump(Jump::Throw));
-                }
-                self.tasks.push(Task::Emit(CfgOp::Expr(expr)));
-                self.schedule_exprs(args);
+                self.schedule_call(expr, args);
                 if let Some(receiver) = receiver {
                     self.tasks.push(Task::Expr(*receiver));
                 } else if self.kotlin.is_some()

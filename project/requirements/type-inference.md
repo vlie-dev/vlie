@@ -191,15 +191,22 @@ narrow the binding to `T` in the `then` branch and record that it is not
   tests/diagnostics/kotlin/17-smart-casts/CastSmartCastsStableMemberIsClean.kt,
   tests/diagnostics/kotlin/17-smart-casts/SafeCallSelectorSmartCastsReceiverIsClean.kt,
   tests/diagnostics/kotlin/17-smart-casts/SafeCallSmartCastEndsWithTheCall.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SafeCallChainSmartCastsReceiverIsClean.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SafeCallChainSmartCastEndsWithTheChain.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SafeCallResultSmartCastsReceiverIsClean.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SafeCallResultProvesNothing.kt,
+  crates/vlie-infer/tests/refinements.rs,
   tests/diagnostics/kotlin/17-smart-casts/QualifiedStablePathSmartcastIsClean.kt]
 
 When a binding is tested with `!= null` or `== null`, or asserted with
 `!!`, inference MUST narrow it to non-null in the branch or continuation
 where the test guarantees a value. The same holds after an Elvis whose
-fallback diverges, inside the selector of a safe call, and for a
-property read through a chain of stable values. A smart cast established
-inside a lambda MUST stay local to its body, even when a contract
-guarantees that the lambda runs.
+fallback diverges, inside the selector of a safe call and every later
+link of its chain, and for a property read through a chain of stable
+values. A non-null value of a safe call MUST narrow what the call's
+receiver names, as a non-null value of the receiver itself does. A smart
+cast established inside a lambda MUST stay local to its body, even when
+a contract guarantees that the lambda runs.
 
 ## REQ-2252
 

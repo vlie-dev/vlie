@@ -14,6 +14,8 @@ use vlie_hir::{BindingId, ExprId, LabelId, PatId, StmtId};
 pub(super) enum Task<'a, 'db> {
     Expr(ExprId<'db>),
     ExprAt(Option<ExprId<'db>>, BasicBlockId<'db>),
+    /// The selector of a safe call, whose receiver has been evaluated.
+    SelectorAt(ExprId<'db>, BasicBlockId<'db>),
     Exprs(&'a [ExprId<'db>]),
     Block {
         stmts: &'a [StmtId<'db>],
@@ -153,6 +155,10 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
             Task::ExprAt(expr, block) => {
                 self.current = Some(block);
                 self.tasks.extend(expr.map(Task::Expr));
+            }
+            Task::SelectorAt(selector, block) => {
+                self.current = Some(block);
+                self.lower_selector(selector, block);
             }
             Task::Exprs(exprs) => {
                 if self.current.is_some()

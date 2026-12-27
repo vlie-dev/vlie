@@ -10,7 +10,7 @@ use vlie_salsa::TypeId;
 use vlie_types::{InferTy, Nullability, Type, TypeKind};
 
 use crate::context::{InferenceContext, LambdaReceiver};
-use crate::refinements::{NarrowTarget, resolve_local};
+use crate::refinements::{NarrowTarget, place_read, resolve_local};
 
 use super::resolve::{
     declared_enclosing_classes, enclosing_class_type_with_identity_args,
@@ -769,7 +769,8 @@ pub(crate) fn resolve_narrow_target<'db>(
 /// property is judged by [`receiver_chain_stability`] once the receivers have
 /// been typed, so the write prepass can also resolve chains before typing and
 /// unstable intermediate receivers report `K17001`–`K17007` rather than going
-/// silent. A chain is walked with a loop, however long.
+/// silent. A link `a?.b` reads the same place as `a.b`. A chain is walked
+/// with a loop, however long.
 fn qualified_target<'db>(
     ctx: &InferenceContext<'db>,
     expr: ExprId<'db>,
@@ -783,7 +784,7 @@ fn qualified_target<'db>(
             break;
         }
         names.push(name.clone());
-        innermost = *receiver;
+        innermost = place_read(body, *receiver);
     }
     // The chain starts at a name, `it`, or a `this.x` read, none of which
     // leads back here.
@@ -839,14 +840,14 @@ pub(super) fn receiver_chain_stability<'db>(
     // Collect intermediate receivers from innermost to outermost so an earlier
     // unstable property along the chain reports first with its own name.
     let mut chain = Vec::new();
-    let mut cur = receiver;
+    let mut cur = place_read(body, receiver);
     loop {
         chain.push(cur);
         match &body.exprs[cur] {
             Expr::FieldAccess {
                 receiver: inner, ..
             } if !matches!(body.exprs[*inner], Expr::This { .. }) => {
-                cur = *inner;
+                cur = place_read(body, *inner);
             }
             _ => break,
         }
@@ -952,7 +953,7 @@ pub(super) fn callee_narrow_target<'db>(
         None => PropertyReceiver::Dispatch(dispatch_receiver_id(ctx, owner)),
         Some(recv) => {
             let Expr::This { qualifier } = &body.exprs[recv] else {
-                let base = resolve_narrow_target(ctx, recv)?;
+                let base = resolve_narrow_target(ctx, place_read(body, recv))?;
                 return Some(NarrowTarget::qualified(base, [method_name.clone()]));
             };
             kotlin_this(ctx, recv, qualifier.as_deref())?.0

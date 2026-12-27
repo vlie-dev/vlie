@@ -234,10 +234,11 @@ fail silently).
   expected types and return and yield targets, and dispatches
   continuations through `Post(PostStep)`.
 - `SaveRefinements` snapshots the facts before a conditional child runs.
-  `PostStep::JoinRefinements` keeps facts shared with the skipped path.
-  `FinishCatch` merges a handler's exit and restores the common entry
-  for the next handler. `ExceptionalExit` clears facts for targets that
-  an interrupted body could have written.
+  For a chain of safe calls, `SkipSafeCallLink` folds in the paths that
+  skip its next link, and `PostStep::JoinSafeCall` keeps the facts
+  shared with every skipped path. `FinishCatch` merges a handler's exit
+  and restores the common entry for the next handler. `ExceptionalExit`
+  clears facts for targets that an interrupted body could have written.
 - `run_worklist` skips `Step::Eval(id)` when `expr_tys` already has an
   entry for `id`, preventing duplicate evaluation and duplicate
   diagnostics when HIR desugaring shares a child expression (for example

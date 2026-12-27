@@ -252,10 +252,9 @@ fn each_expr_child<'db>(body: &Body<'db>, expr_id: ExprId<'db>, mut f: impl FnMu
         }
         // The `when` that holds the condition holds its subject.
         Expr::WhenIn { container, .. } => e(*container),
-        Expr::SafeCall { receiver, call } => {
-            e(*receiver);
-            e(*call);
-        }
+        // The selector holds the receiver as its own child. Yielding it here
+        // too would double a walk's visits with each link of a chain.
+        Expr::SafeCall { call, .. } => e(*call),
         Expr::Elvis { expr, fallback } => {
             e(*expr);
             e(*fallback);

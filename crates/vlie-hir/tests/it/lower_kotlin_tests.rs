@@ -68,6 +68,22 @@ fn kotlin_dot_call_lowers_to_method_call_on_receiver() {
     assert!(shapes.contains(&"Call recv trim".to_string()), "{shapes:?}");
 }
 
+/// REQ-2603: a selector holds the receiver of its safe call, so a walk that
+/// took it from the safe call as well would double with each link.
+#[test]
+fn kotlin_safe_call_chain_is_walked_once() {
+    let src = format!("fun t(a: A?) {{ a{} }}", "?.f(1)?.p".repeat(6));
+    let tc = LoweringTestCase::kotlin(&src, "t");
+    let result = vlie_hir::function_body(&*tc.db, tc.func());
+    let mut visits = vec![0; result.body.exprs.len()];
+    vlie_hir::walk_body(&result.body, |step| {
+        if let vlie_hir::WalkStep::Enter(vlie_hir::HirNode::Expr(expr)) = step {
+            visits[expr.into_raw().into_u32() as usize] += 1;
+        }
+    });
+    assert!(visits.iter().all(|&count| count == 1), "{visits:?}");
+}
+
 #[test]
 fn kotlin_safe_call_wraps_method_call() {
     let shapes = kotlin_body_exprs("fun t(a: String?) { a?.trim() }");

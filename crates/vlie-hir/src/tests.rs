@@ -324,6 +324,29 @@ fn validate_body_detects_safe_call_with_wrong_target() {
 }
 
 #[test]
+fn validate_body_detects_safe_call_whose_selector_reads_another_receiver() {
+    let mut exprs: Arena<Expr<'static>> = Arena::default();
+    let receiver = exprs.alloc(Expr::Missing);
+    let other = exprs.alloc(Expr::Missing);
+    let call = exprs.alloc(Expr::FieldAccess {
+        receiver: other,
+        name: "p".into(),
+    });
+    let safe = exprs.alloc(Expr::SafeCall { receiver, call });
+    let body = Body {
+        exprs,
+        body_expr: Some(safe),
+        ..Body::default()
+    };
+    let violations = validate_body(&body);
+    assert_eq!(violations.len(), 1, "{violations:?}");
+    assert!(
+        violations[0].contains("must read its receiver"),
+        "{violations:?}"
+    );
+}
+
+#[test]
 fn java_field_body_is_its_own_declarators_initializer() {
     use vlie_salsa::TestDb;
     let (mut db, sf) = TestDb::single_java("class C { static final int A = 1, B = A + 1; int c; }");

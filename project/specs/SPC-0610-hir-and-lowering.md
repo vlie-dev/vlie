@@ -2,7 +2,7 @@
 id: SPC-0610
 artifact: spec
 status: live
-revised: 2026-12-26
+revised: 2026-12-27
 states:
   [
     REQ-2600,
@@ -497,7 +497,10 @@ resolves back to a `SyntaxNode` in `O(depth)` by descending via
 `crates/vlie-hir/src/walk.rs` provides `HirNode::{Expr, Stmt}`,
 `each_child`, `each_pat_expr`, and `walk_body` so analyses traverse
 arbitrarily deep HIR trees (including pattern-embedded expressions)
-using an explicit worklist without risking stack overflow.
+using an explicit worklist without risking stack overflow. `each_child`
+yields each expression from one parent: the receiver of a `SafeCall` is
+the child of its selector only, so a walk visits each link of a chain
+once.
 
 ### Lowering driver and language lowering
 
@@ -1053,7 +1056,7 @@ ordinary operand, to `Expr::Missing`.
   `empty_body_with_source_map` (`body_expr: None`).
 - `validate_body` (`crates/vlie-hir/src/lib.rs`) checks arena index
   bounds (`REQ-2601`) and that every `Expr::SafeCall`'s `call` is an
-  `Expr::Call` or `Expr::FieldAccess` (`REQ-2603`);
+  `Expr::Call` or `Expr::FieldAccess` on the same receiver (`REQ-2603`);
   `lower_kt_safe_access_expr` always builds a `FieldAccess` on the
   receiver, so `a?.` with no member name lowers to `SafeCall` over a
   `FieldAccess` named `MISSING_NAME`; corpus checking

@@ -194,7 +194,11 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
             },
         );
         self.tasks.push(Task::Join(Some(skip)));
-        self.tasks.push(Task::ExprAt(Some(deferred), run));
+        self.tasks.push(if run_when_non_null {
+            Task::SelectorAt(deferred, run)
+        } else {
+            Task::ExprAt(Some(deferred), run)
+        });
     }
 
     pub(super) fn lower_loop(

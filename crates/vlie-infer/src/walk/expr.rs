@@ -333,21 +333,20 @@ fn eval_one_counted<'db>(
             }
         }
 
-        Expr::SafeCall { receiver, call } => {
+        Expr::SafeCall { .. } => {
+            let receiver = super::drive::sched_safe_chain(ctx, stack, expr_id);
             // K12003: a `?.` whose receiver is `super`, which can never be null —
             // a plain `.` is required. Structural (the receiver is the `super`
             // node), so zero false positives; no nullability or resolution needed.
-            if !super::flow::is_java(ctx) && matches!(hir.body.exprs[*receiver], Expr::Super { .. })
+            if !super::flow::is_java(ctx) && matches!(hir.body.exprs[receiver], Expr::Super { .. })
             {
                 ctx.in_progress
                     .diagnostics
                     .push(vlie_common::Diagnostic::new(
                         vlie_common::DiagnosticKind::KUnexpectedSafeCall,
-                        ctx.expr_diagnostic_range(*receiver),
+                        ctx.expr_diagnostic_range(receiver),
                     ));
             }
-            push_post(stack, PostStep::Expr(expr_id));
-            super::drive::sched_safe_selector(stack, *receiver, *call);
         }
 
         Expr::Elvis {
@@ -1273,6 +1272,13 @@ pub(super) fn post_expr<'db>(
                 InferTy::Resolved(t) => InferTy::Resolved(crate::context::nullable_type(ctx.db, t)),
                 other => other,
             };
+            // The value of `x?.y` is nullable whatever `y` is, so a smart
+            // cast `y` can't keep matters only where it names another class.
+            if let Some(cast) = ctx.in_progress.unstable_smartcasts.remove(call)
+                && ty != InferTy::Resolved(crate::context::nullable_type(ctx.db, cast.declared))
+            {
+                ctx.in_progress.unstable_smartcasts.insert(expr_id, cast);
+            }
             ctx.in_progress.record_expr(expr_id, ty);
         }
 
@@ -1311,10 +1317,7 @@ pub(super) fn post_expr<'db>(
                 }
                 other => other,
             };
-            if let Some(target) = super::resolve_narrow_target(ctx, *inner) {
-                ctx.refinements
-                    .narrow_target(target, crate::refinements::Narrowing::NotNull);
-            }
+            super::drive::assume_expr_non_null(ctx, *inner);
             ctx.in_progress.record_expr(expr_id, ty);
         }
 
@@ -1428,13 +1431,10 @@ pub(super) fn post_expr<'db>(
                 .record_expr(expr_id, InferTy::Resolved(result));
             // A Kotlin cast `x as T` that completes proves `x` a `T` for the
             // code that follows it, as `x!!` proves it non-null.
-            if !*safe
-                && !super::flow::is_java(ctx)
-                && !ty.has_error(ctx.db)
-                && let Some(target) = super::resolve_narrow_target(ctx, *operand)
-            {
-                ctx.refinements
-                    .narrow_target(target, crate::refinements::Narrowing::IsType(ty));
+            if !*safe && !super::flow::is_java(ctx) && !ty.has_error(ctx.db) {
+                for (target, fact) in crate::refinements::type_facts(ctx, *operand, ty) {
+                    ctx.refinements.narrow_target(target, fact);
+                }
             }
         }
 

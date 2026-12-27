@@ -305,6 +305,31 @@ fn java_folded_short_circuit_evaluates_each_operand_once() {
 }
 
 #[test]
+fn kotlin_safe_call_chain_evaluates_each_link_once() {
+    with_kotlin("fun t(a: A?) { a?.f(1)?.p?.f(2)?.p }", "t", |bwsm| {
+        let graph = cfg_of(bwsm);
+        let links = bwsm
+            .body
+            .exprs
+            .iter()
+            .filter(|(_, expr)| matches!(expr, vlie_hir::Expr::SafeCall { .. }));
+        assert_eq!(links.count(), 4);
+        assert!(
+            bwsm.body
+                .exprs
+                .iter()
+                .all(|(expr, _)| graph.expr_block_map.contains_key(&expr)),
+            "a link isn't evaluated"
+        );
+        assert!(
+            graph.expr_copy_blocks.is_empty(),
+            "a selector evaluated its receiver again: {:?}",
+            graph.expr_copy_blocks
+        );
+    });
+}
+
+#[test]
 fn return_from_a_finally_copy_runs_the_enclosing_finally() {
     with_java(
         "class C { void f() { int x; try { try { return; } finally { return; } } \

@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: hir
-revised: 2026-12-22
+revised: 2026-12-27
 ---
 
 # HIR requirements
@@ -43,13 +43,14 @@ the body source map's back-map.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-27
 - verification: behavioural
 - tests: [crates/vlie-hir/src/tests.rs,
   crates/vlie-hir/tests/it/lower_kotlin_tests.rs]
 
 The `call` of an `Expr::SafeCall` MUST be an `Expr::Call` or an
-`Expr::FieldAccess`.
+`Expr::FieldAccess` that reads the same receiver as the
+`Expr::SafeCall`, and a walk of the body MUST visit that receiver once.
 
 ## REQ-2604
 

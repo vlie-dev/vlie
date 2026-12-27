@@ -1036,15 +1036,23 @@ pub fn validate_body<'db>(body: &Body<'db>) -> Vec<String> {
             Expr::SafeCall { receiver, call } => {
                 check_expr!(*receiver, ctx);
                 check_expr!(*call, ctx);
-                if (call.into_raw().into_u32() as usize) < body.exprs.len()
-                    && !matches!(
-                        body.exprs[*call],
-                        Expr::Call { .. } | Expr::FieldAccess { .. }
-                    )
-                {
-                    violations.push(format!(
-                        "{ctx}: SafeCall target {call:?} must be Call or FieldAccess"
-                    ));
+                if (call.into_raw().into_u32() as usize) < body.exprs.len() {
+                    match &body.exprs[*call] {
+                        Expr::Call {
+                            receiver: Some(read),
+                            ..
+                        }
+                        | Expr::FieldAccess { receiver: read, .. } => {
+                            if read != receiver {
+                                violations.push(format!(
+                                    "{ctx}: SafeCall target {call:?} must read its receiver {receiver:?}"
+                                ));
+                            }
+                        }
+                        _ => violations.push(format!(
+                            "{ctx}: SafeCall target {call:?} must be Call or FieldAccess on its receiver"
+                        )),
+                    }
                 }
             }
             Expr::UnaryOp { expr: e, .. }

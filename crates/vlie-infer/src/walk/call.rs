@@ -12,7 +12,7 @@ use crate::context::{
     Expected, InferenceContext, resolve_type_ref_impl, resolve_type_ref_with_type_params,
 };
 use crate::declared_bounds::applied_bound_parts;
-use crate::refinements::{NarrowTarget, Narrowing};
+use crate::refinements::NarrowTarget;
 use crate::subtype_checker::SubtypeChecker;
 
 use super::drive::{PostStep, Step, push_post, sched_child_with_expected};
@@ -4523,9 +4523,7 @@ fn maybe_narrow_throw_contract<'db>(
     let Some(first_arg) = args.first() else {
         return;
     };
-    if let Some(target) = super::resolve_narrow_target(ctx, *first_arg) {
-        ctx.refinements.narrow_target(target, Narrowing::NotNull);
-    }
+    super::drive::assume_expr_non_null(ctx, *first_arg);
 }
 
 /// Apply Kotlin stdlib boolean-precondition contracts (`kotlin.require(cond)`
