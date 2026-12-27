@@ -883,7 +883,12 @@ a private scheduler and transport runtime:
   collects again. A discarded result emits no completion trace. A
   current result traces completion even when its counts and handles are
   unchanged. Only a change to counts or persisted handles triggers a
-  database mutation, memo sweep, and `UsagesCollected` refresh. The
+  database mutation, memo sweep, and `UsagesCollected` refresh.
+  `ServerState::usage_collection_ready` reports whether the initial
+  counts are installed and the collector is `Idle`. The attached-editor
+  script test fixture checks this state alongside the expected document
+  text before starting a script, since the initial, a running, or a
+  debounced collection can still change its captured revision. The
   collector belongs to the workspace actor and takes a permit for the
   canonical root of each folder, shared by the processes of one user
   cache independently of their daemon build and store format, so those
