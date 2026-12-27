@@ -170,6 +170,36 @@ mod tests {
         )
     }
 
+    fn with_suspend<'db>(db: &'db dyn Db, ty: Type<'db>, flag: bool) -> Type<'db> {
+        let mut kind = ty.kind(db).clone();
+        if let TypeKind::Function { suspend, .. } = &mut kind {
+            *suspend = flag;
+        }
+        Type::new(db, kind, ty.nullability(db))
+    }
+
+    /// The receiver lines up with the first parameter, in both directions,
+    /// with and without `suspend`, and no other parameter.
+    #[test]
+    fn a_receiver_is_the_first_parameter() {
+        let db = TestDb::new();
+        let db = db.db();
+        let view = ClassViewKey::POOL;
+        let [int, long, char] = [PrimitiveType::Int, PrimitiveType::Long, PrimitiveType::Char]
+            .map(|p| crate::kotlin_view::value_type(db, view, p));
+        let mut checker = SubtypeChecker::new(db, view);
+        for suspend in [false, true] {
+            let flagged = |ty| with_suspend(db, ty, suspend);
+            let extension = flagged(function(db, Some(int), &[long], char));
+            let plain = flagged(function(db, None, &[int, long], char));
+            let swapped = flagged(function(db, None, &[long, int], char));
+            assert!(checker.is_subtype(extension, plain));
+            assert!(checker.is_subtype(plain, extension));
+            assert!(!checker.is_subtype(extension, swapped));
+            assert!(!checker.is_subtype(swapped, extension));
+        }
+    }
+
     /// `A.(B) -> C`, `(A, B) -> C` and `Function2<A, B, C>` are one type.
     #[test]
     fn a_function_type_is_its_class() {

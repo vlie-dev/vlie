@@ -70,10 +70,11 @@ fn eval_one_counted<'db>(
     match &hir.body.exprs[expr_id] {
         Expr::FieldAccess { receiver, .. } => {
             push_post(stack, PostStep::Expr(expr_id));
-            // A field access's receiver is a standalone expression (JLS
-            // 15.11.1), so `int a = pair.apply(f)._2;` gives `apply` no
-            // target, where the `int` made its `U` an `Integer`.
-            super::drive::sched_operand(stack, *receiver, super::flow::is_java(ctx));
+            // A field access's receiver is a standalone expression in both
+            // languages (JLS 15.11.1), as a call's is: `int a =
+            // pair.apply(f)._2;` gives `apply` no target, nor does Kotlin's
+            // `val a: Int = make(sink).length` give `make` one.
+            super::drive::sched_child_with_expected(stack, *receiver, Expected::Nothing);
         }
 
         Expr::Index { base, index } => {

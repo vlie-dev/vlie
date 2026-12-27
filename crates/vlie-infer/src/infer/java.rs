@@ -1186,10 +1186,16 @@ pub(crate) fn reduce_with<'db>(
                     _ => false,
                 }
         }
-        // §18.2.1 for a lambda that is already typed: a function type is
-        // compatible with another when it accepts everything the other's
-        // receiver and parameters admit and its result is compatible with the
-        // other's — contravariant (by subtyping) in the inputs, covariant (by
+        // Two function types with as many inputs reduce part by part. A
+        // Kotlin extension function type's receiver is its first input, so
+        // `A.(B) -> C` meets `(A, B) -> C`, as `check_function_subtype` reads
+        // them; Java has no receiver. A `suspend` function type and a plain
+        // one are unrelated: Kotlin converts only an argument, before it is
+        // constrained.
+        //
+        // Under equality, as between two invariant type arguments, every part
+        // is equal. Under subtyping this is §18.2.1 for a lambda that is
+        // already typed: contravariant in the inputs, covariant (by
         // compatibility, so boxing) in the result. This is how a lambda's
         // return type reaches a variable in the callee's return position
         // (`<R> map(Function<T, R>)`'s `R`).
@@ -1198,20 +1204,24 @@ pub(crate) fn reduce_with<'db>(
                 receiver: lr,
                 params: lp,
                 ret: lret,
-                ..
+                suspend: ls,
             },
             TypeKind::Function {
                 receiver: rr,
                 params: rp,
                 ret: rret,
-                ..
+                suspend: rs,
             },
-        ) if c.rel == Rel::Subtype && lp.len() == rp.len() && lr.is_some() == rr.is_some() => {
-            let source = c.source;
-            let mut pairs: Vec<(Type<'db>, Type<'db>, Rel)> = Vec::with_capacity(lp.len() + 2);
-            if let (Some(l), Some(r)) = (lr, rr) {
-                pairs.push((*r, *l, Rel::Subtype));
+        ) if matches!(c.rel, Rel::Subtype | Rel::Equal)
+            && lr.iter().count() + lp.len() == rr.iter().count() + rp.len() =>
+        {
+            if ls != rs {
+                return false;
             }
+            let source = c.source;
+            let equal = c.rel == Rel::Equal;
+            let input_rel = if equal { Rel::Equal } else { Rel::Compatible };
+            let mut pairs: Vec<(Type<'db>, Type<'db>, Rel)> = Vec::with_capacity(lp.len() + 2);
             // §15.27.3: an explicitly-typed lambda parameter (and, by the
             // same rule, a method reference's own declared parameter) is
             // compatible with the function type's corresponding parameter
@@ -1223,10 +1233,11 @@ pub(crate) fn reduce_with<'db>(
             // rejected `Integer <: int` outright and failed the constraint
             // system before it ever reached the return position.
             pairs.extend(
-                rp.iter()
+                rr.iter()
+                    .chain(rp)
                     .copied()
-                    .zip(lp.iter().copied())
-                    .map(|(r, l)| (r, l, Rel::Compatible)),
+                    .zip(lr.iter().chain(lp).copied())
+                    .map(|(r, l)| (r, l, input_rel)),
             );
             // A `Unit`/`void` result accepts any lambda body: Kotlin coerces
             // the lambda's last expression to `Unit`, and a Java expression
@@ -1249,7 +1260,9 @@ pub(crate) fn reduce_with<'db>(
             let nested_functional = lang == Lang::Java
                 && matches!(lret.kind(db), TypeKind::Function { .. })
                 && !sess.is_ground(db, *rret);
-            if !matches!(rret.kind(db), TypeKind::Unit) && !nested_functional {
+            if equal {
+                pairs.push((*lret, *rret, Rel::Equal));
+            } else if !matches!(rret.kind(db), TypeKind::Unit) && !nested_functional {
                 pairs.push((*lret, *rret, Rel::Compatible));
             }
             pairs.into_iter().all(|(lhs, rhs, rel)| {

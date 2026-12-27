@@ -373,17 +373,19 @@ candidate.
   package-qualified static prefixes, Kotlin multi-file facades,
   inherited fields via `parameterized_supertypes`, and Java `getX`/`isX`
   getters read as Kotlin properties (`java_property::find`, REQ-9917).
-  In Kotlin, a field or property the code can't access yields to the
-  property of a getter it can access, then to an extension property.
-  When neither exists, the access resolves to the member, and one
-  declared in source is reported (`K04002`). A private member of a Java
-  class file is inaccessible, and so are a package-private one of
-  another package and a `protected` one outside its package and
-  subclasses. A Kotlin package-qualified selection can resolve to a
-  non-extension property declared in workspace source. A value or type
-  with the leading segment's name hides the package. Inference records
-  the declaring file facade and member index for the property and uses
-  its type from the declaring file.
+  In both languages the receiver is evaluated standalone, with no
+  expected type, so the type expected of the access binds no type
+  argument of the receiver. In Kotlin, a field or property the code
+  can't access yields to the property of a getter it can access, then to
+  an extension property. When neither exists, the access resolves to the
+  member, and one declared in source is reported (`K04002`). A private
+  member of a Java class file is inaccessible, and so are a
+  package-private one of another package and a `protected` one outside
+  its package and subclasses. A Kotlin package-qualified selection can
+  resolve to a non-extension property declared in workspace source. A
+  value or type with the leading segment's name hides the package.
+  Inference records the declaring file facade and member index for the
+  property and uses its type from the declaring file.
 - **Writes to the property of a Java getter (`walk/setter_access.rs`,
   `walk/java_property.rs`)**: A write to the property calls the setter
   named after the getter, `setName` for `getName` and `setOpen` for

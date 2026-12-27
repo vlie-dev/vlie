@@ -179,6 +179,103 @@ fn settled_literal<'db>(
 
 #[cfg(test)]
 mod tests {
+    use vlie_def::ClassViewKey;
+    use vlie_salsa::{Db, TestDb};
+    use vlie_types::{InferVarFlavour, Nullability, PrimitiveType, Type, TypeKind};
+
+    use super::super::bounds::{BoundKind, BoundSource};
+    use super::super::{Constraint, InferenceSession, Rel};
+    use super::KotlinPolicy;
+
+    fn function<'db>(
+        db: &'db dyn Db,
+        receiver: Option<Type<'db>>,
+        params: &[Type<'db>],
+        ret: Type<'db>,
+        suspend: bool,
+    ) -> Type<'db> {
+        let kind = TypeKind::Function {
+            receiver,
+            params: params.into(),
+            ret,
+            suspend,
+        };
+        Type::new(db, kind, Nullability::NotNull)
+    }
+
+    /// `A.(B) -> C` and `(A, B) -> C` bound each other's variables part by
+    /// part, the inputs from above and the result from below, or both equal.
+    /// A ground first parameter still has to meet the receiver, and a
+    /// `suspend` function type a `suspend` one.
+    #[test]
+    fn a_receiver_reduces_as_the_first_parameter() {
+        let db = TestDb::new();
+        let db = db.db();
+        let view = ClassViewKey::POOL;
+        let [int, long, char] = [PrimitiveType::Int, PrimitiveType::Long, PrimitiveType::Char]
+            .map(|p| crate::kotlin_view::value_type(db, view, p));
+        // `first`, then `long`, as a receiver function type or a plain one.
+        let shape = |extension: bool, first, ret, suspend| {
+            if extension {
+                function(db, Some(first), &[long], ret, suspend)
+            } else {
+                function(db, None, &[first, long], ret, suspend)
+            }
+        };
+        let cases = [false, true].into_iter().flat_map(|suspend| {
+            [(false, true), (true, false)].map(|(ground, open)| (suspend, ground, open))
+        });
+        for (suspend, ground_extension, open_extension) in cases {
+            for rel in [Rel::Subtype, Rel::Equal] {
+                let mut session = InferenceSession::new(view);
+                let flavour = InferVarFlavour::Invocation;
+                let [input, output] = [(); 2].map(|()| session.new_var(flavour));
+                let [a, r] = [input, output].map(|id| {
+                    Type::new(db, TypeKind::InferVar { id, flavour }, Nullability::NotNull)
+                });
+                let constraint = Constraint {
+                    lhs: shape(ground_extension, int, char, suspend),
+                    rhs: shape(open_extension, a, r, suspend),
+                    rel,
+                    source: BoundSource::Argument(0),
+                };
+                assert!(session.add_constraint(db, &KotlinPolicy, constraint));
+                let (input_bound, output_bound) = match rel {
+                    Rel::Equal => (BoundKind::Equal, BoundKind::Equal),
+                    _ => (BoundKind::Upper, BoundKind::Lower),
+                };
+                let bounds: Vec<_> = session
+                    .queue
+                    .iter()
+                    .map(|(id, bound)| (*id, bound.kind, bound.ty))
+                    .collect();
+                assert_eq!(
+                    bounds,
+                    [(input, input_bound, int), (output, output_bound, char)]
+                );
+
+                let mismatched_input = Constraint {
+                    rhs: function(db, None, &[a, char], r, suspend),
+                    lhs: shape(true, int, char, suspend),
+                    ..constraint
+                };
+                let mismatched_receiver = Constraint {
+                    rhs: function(db, Some(char), &[long], r, suspend),
+                    lhs: shape(false, int, char, suspend),
+                    ..constraint
+                };
+                let mismatched_suspend = Constraint {
+                    rhs: shape(open_extension, a, r, !suspend),
+                    ..constraint
+                };
+                for c in [mismatched_input, mismatched_receiver, mismatched_suspend] {
+                    assert!(!session.add_constraint(db, &KotlinPolicy, c));
+                }
+                assert_eq!(session.queue.len(), 2);
+            }
+        }
+    }
+
     /// ADR-0403 step 6 (REQ-9766): the Kotlin policy reaches the shared
     /// reduction and resolution only as `Lang::Kotlin`, borrows nothing of the
     /// Java policy but its declared-bound initialization, and every Java-only
