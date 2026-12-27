@@ -88,7 +88,7 @@ train() {
   # The engine reads this path itself, and a Windows program takes Git Bash's
   # `/d/a` for a folder on the current drive. `pwd -W` prints `D:/a` there.
   profiles=$(cd "$profiles" && { pwd -W 2> /dev/null || pwd; })
-  run_workload "$binary" --profiles "$profiles" "$@"
+  run_workload "$binary" --parallel --profiles "$profiles" "$@"
   local scenario
   for scenario in "${SCENARIOS[@]}"; do
     has_profiles "$profiles/$scenario" || fail "the $scenario training wrote no profile into $profiles"
@@ -168,7 +168,7 @@ bolt() {
       -instrumentation-file="$work/profile.fdata" \
       -instrumentation-file-append-pid
     chmod +x "$work/vlied.instrumented"
-    run_workload "$work/vlied.instrumented" --bolt
+    run_workload "$work/vlied.instrumented" --bolt --parallel
   fi
   compgen -G "$work/profile.fdata*" > /dev/null || fail "the BOLT training run wrote no profile"
   "$merge_fdata" "$work"/profile.fdata* > "$work/merged.fdata"

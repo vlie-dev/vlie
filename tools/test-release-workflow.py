@@ -1437,6 +1437,8 @@ if cache.is_dir():
     (cache / "vlie").mkdir(exist_ok=True)
 with open({str(self.log)!r}, "a") as log:
     log.write(" ".join([start, *args]) + "\\n")
+with open({str(self.dir / "jobs")!r}, "a") as jobs:
+    jobs.write(os.environ.get("VLIE_JOBS", "all") + "\\n")
 def answer(message):
     if message["method"] == {refuses!r}:
         return {{"error": {{"code": -32603, "message": "no"}}}}
@@ -1500,6 +1502,8 @@ sys.exit(0 if command in ("lsp", "mcp") else {status})
         status = subprocess.run(["git", "-C", self.corpus / "jsoup", "status", "--porcelain"],
                                 capture_output=True, text=True, check=True).stdout
         self.assertEqual(status.splitlines(), ["A  A.java", "A  B.kt"], "a source changed")
+        self.assertEqual(set((self.dir / "jobs").read_text().split()), {"1"},
+                         "the threads of an instrumented engine slow each other down")
 
     def test_training_fails_on_a_crash_or_a_missing_project_or_an_empty_profile(self):
         result = self.train(self.engine(status=3))

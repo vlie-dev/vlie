@@ -5,7 +5,7 @@
 """The workload that trains the release build's PGO and BOLT profiles.
 
     tools/pgo-train.py list [--bolt] [--language LANG]
-    tools/pgo-train.py run <vlied> [--bolt] [--project NAME]
+    tools/pgo-train.py run <vlied> [--bolt] [--project NAME] [--parallel]
         [--profiles DIR | --static-profile FILE --merge-fdata TOOL]
 
 `run` uses each training project the way people do: from the command line,
@@ -21,6 +21,11 @@ so `tools/pgo.sh merge` can weigh them: a whole-project check runs far more
 code than an editor session and would drown it. A run adds its counters to the
 scenario's file, because a profile takes 40 MB and there are thousands of runs.
 
+The threads of an instrumented engine share its counters and slow each other
+down: with four of them a check of vavr takes twice the processor time and is
+no faster. With `--parallel` each engine gets one thread, and as many projects
+as the machine has cores train at once.
+
 `--bolt` is the workload of BOLT's instrumented binary, which writes a profile
 of its own for each process: three projects of each kind, and one process for
 each scenario and start. `--static-profile` names the one path at which the
@@ -35,6 +40,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from queue import Empty, Queue
 from threading import Thread
@@ -276,6 +282,7 @@ class Trainer:
         self.corpus = corpus
         self.profiles = args.profiles and args.profiles.resolve()
         self.bolt = args.bolt
+        self.parallel = args.parallel
         self.static_profile = args.static_profile
         self.merge_fdata = args.merge_fdata
         self.collected = 0
@@ -284,6 +291,8 @@ class Trainer:
     def env(self, scenario, cache):
         env = {**os.environ, "XDG_CACHE_HOME": str(cache), "LOCALAPPDATA": str(cache),
                "VLIE_NO_DAEMON": "1"}
+        if self.parallel:
+            env["VLIE_JOBS"] = "1"
         if self.profiles:
             directory = self.profiles / scenario
             directory.mkdir(parents=True, exist_ok=True)
@@ -517,6 +526,17 @@ class Trainer:
             shutil.rmtree(cache, ignore_errors=True)
 
 
+    def run(self, names):
+        """Trains on every project; the first failure ends the run."""
+        workers = os.cpu_count() or 1 if self.parallel else 1
+        pool = ThreadPoolExecutor(workers)
+        try:
+            for project in as_completed([pool.submit(self.project, name) for name in names]):
+                project.result()
+        finally:
+            pool.shutdown(cancel_futures=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n", 1)[0])
     commands = parser.add_subparsers(dest="command", required=True)
@@ -525,6 +545,7 @@ def main():
         if name == "run":
             command.add_argument("binary")
             command.add_argument("--profiles", type=Path)
+            command.add_argument("--parallel", action="store_true")
             command.add_argument("--static-profile", type=Path)
             command.add_argument("--merge-fdata")
         command.add_argument("--bolt", action="store_true")
@@ -538,8 +559,7 @@ def main():
             return 0
         corpus = Path(os.environ.get("VLIE_PGO_CORPUS") or ROOT / "tests/.cache/check-corpus")
         trainer = Trainer(args.binary, corpus, args)
-        for name in names:
-            trainer.project(name)
+        trainer.run(names)
     except Failure as error:
         print(f"::error::pgo: {error}", file=sys.stderr)
         return 1

@@ -196,21 +196,23 @@ jobs:
           mise exec python -- python -c 'import os, sys; print(os.path.dirname(sys.executable))' \
             | tr -d '\r' >> "$GITHUB_PATH"
           cargo build --locked --release -p vlie-corpus --target "$TARGET"
-          # A build downloads its dependencies, and a repository can refuse a
-          # request when there are many, so a failed project gets two more tries.
-          mise exec python -- python tools/pgo-train.py list | tr -d '\r' > "$RUNNER_TEMP/training-projects"
-          failed=
-          while read -r project; do
+          # Two builds at a time: much of one is waiting for downloads. A
+          # repository can refuse a request when there are many, so a failed
+          # project gets two more tries.
+          prepare() {
             for attempt in 1 2 3; do
-              if "target/$TARGET/release/vlie-corpus" check-corpus --project "$project" --prepare < /dev/null; then
-                continue 2
+              if "target/$TARGET/release/vlie-corpus" check-corpus --project "$1" --prepare < /dev/null; then
+                return
               fi
               sleep $((attempt * 10))
             done
-            failed="$failed $project"
-          done < "$RUNNER_TEMP/training-projects"
-          if [ -n "$failed" ]; then
-            echo "::error::these training projects can't be prepared:$failed"
+            echo "$1" >> "$RUNNER_TEMP/unprepared-projects"
+          }
+          export -f prepare
+          mise exec python -- python tools/pgo-train.py list | tr -d '\r' \
+            | xargs -P 2 -I '{}' bash -c 'prepare "$1"' prepare '{}'
+          if [ -s "$RUNNER_TEMP/unprepared-projects" ]; then
+            echo "::error::these training projects can't be prepared: $(tr '\n' ' ' < "$RUNNER_TEMP/unprepared-projects")"
             exit 1
           fi
 
