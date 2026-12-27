@@ -240,4 +240,4 @@ jobs:
         if: github.event_name == 'pull_request' && github.event.pull_request.user.login == 'dependabot[bot]'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: cargo xtask check-contribution
+        run: ./target/debug/xtask check-contribution

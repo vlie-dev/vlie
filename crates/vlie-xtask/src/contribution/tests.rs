@@ -11,16 +11,20 @@ use super::{check_message, check_signoffs};
 
 #[test]
 fn closing_and_partial_changes() {
-    for body in [
-        "Fix the owner.\n\nCloses #12\nRefs: #12",
-        "First step.\n\nRefs: #12",
-    ] {
-        assert!(
-            check_message("fix(cli): handle input", body, 2).is_empty(),
-            "{body}"
-        );
-    }
-    assert!(!check_message("fix(cli): handle input", "Closes #12", 2).is_empty());
+    let title = "fix(resolve): accept qualified interface defaults";
+    let check = |trailers: &str| {
+        check_message(
+            title,
+            &format!("Review direct interfaces.\n\n{trailers}"),
+            2,
+        )
+    };
+    assert!(check("Closes #1\nRefs: #1").is_empty());
+    assert!(check("Refs: #1").is_empty());
+    assert_eq!(
+        check("Closes #2\nRefs: #1"),
+        ["List each closed issue in the Refs trailer as well."]
+    );
 }
 
 #[test]

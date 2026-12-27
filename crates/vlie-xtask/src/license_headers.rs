@@ -45,7 +45,7 @@ enum Source {
 
 pub(crate) fn run(args: &LicenseHeadersArgs) -> Result<ExitCode> {
     if let Some(notice) = &args.copyright
-        && (!args.apply || notice.trim().is_empty() || notice.contains(['\r', '\n']))
+        && (!args.apply || !is_one_line_notice(notice))
     {
         eprintln!("error: --copyright requires --apply and a non-empty single-line notice");
         return Ok(ExitCode::from(2));
@@ -61,7 +61,11 @@ pub(crate) fn run(args: &LicenseHeadersArgs) -> Result<ExitCode> {
         Source::Worktree
     };
     let cwd = std::env::current_dir().context("reading the current directory")?;
-    let report = check(&cwd, source, notice.as_deref().map(str::trim))?;
+    let report = check(
+        &cwd,
+        source,
+        notice.as_deref().map(|text| text.trim_matches(is_blank)),
+    )?;
     for line in &report.lines {
         println!("{line}");
     }
@@ -70,6 +74,28 @@ pub(crate) fn run(args: &LicenseHeadersArgs) -> Result<ExitCode> {
     } else {
         ExitCode::SUCCESS
     })
+}
+
+/// Whitespace in a notice, including the four ASCII information separators.
+fn is_blank(c: char) -> bool {
+    c.is_whitespace() || matches!(c, '\x1c'..='\x1f')
+}
+
+/// Every character a text reader may end a line at.
+fn is_line_break(c: char) -> bool {
+    matches!(
+        c,
+        '\n' | '\r' | '\x0b' | '\x0c' | '\x1c'..='\x1e' | '\u{85}' | '\u{2028}' | '\u{2029}'
+    )
+}
+
+/// Whether `notice` has text and fits on one line. It may end in one line
+/// break other than CR or LF, which trimming removes.
+fn is_one_line_notice(notice: &str) -> bool {
+    let line = notice.strip_suffix(is_line_break).unwrap_or(notice);
+    !notice.trim_matches(is_blank).is_empty()
+        && !notice.contains(['\r', '\n'])
+        && !line.contains(is_line_break)
 }
 
 /// Checks the repository holding `cwd`, and adds headers when `notice` is set.

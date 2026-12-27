@@ -119,34 +119,53 @@ fn read_toml(path: &Path) -> Result<toml::Table> {
     toml::from_str(&read(path)?).with_context(|| format!("parsing {}", path.display()))
 }
 
-fn licenses(value: Option<&toml::Value>) -> BTreeSet<&str> {
-    value
+/// The list of license names at `key`, refusing any other shape.
+fn licenses<'a>(table: &'a toml::Value, key: &str, owner: &str) -> Result<BTreeSet<&'a str>> {
+    table
+        .get(key)
         .and_then(toml::Value::as_array)
-        .into_iter()
-        .flatten()
-        .filter_map(toml::Value::as_str)
+        .with_context(|| format!("{owner} has no `{key}` list"))?
+        .iter()
+        .map(|license| {
+            license
+                .as_str()
+                .with_context(|| format!("{owner} has a `{key}` entry that is not a string"))
+        })
         .collect()
 }
 
 fn verify_policy(root: &Path) -> Result<()> {
     let deny = read_toml(&root.join("deny.toml"))?;
-    let about = read_toml(&root.join("about.toml"))?;
+    let about = toml::Value::Table(read_toml(&root.join("about.toml"))?);
     let deny = deny
         .get("licenses")
         .context("deny.toml has no [licenses]")?;
-    let exceptions: BTreeMap<&str, BTreeSet<&str>> = deny
+    let exceptions = deny
         .get("exceptions")
         .and_then(toml::Value::as_array)
         .context("deny.toml has no license exceptions list")?
         .iter()
-        .filter_map(|entry| Some((entry.get("crate")?.as_str()?, licenses(entry.get("allow")))))
-        .collect();
-    let overrides: BTreeMap<&str, BTreeSet<&str>> = about
-        .iter()
+        .map(|entry| {
+            let name = entry
+                .get("crate")
+                .and_then(toml::Value::as_str)
+                .context("a deny.toml license exception has no `crate` name")?;
+            Ok((
+                name,
+                licenses(entry, "allow", "a deny.toml license exception")?,
+            ))
+        })
+        .collect::<Result<BTreeMap<_, _>>>()?;
+    let overrides = about
+        .as_table()
+        .into_iter()
+        .flatten()
         .filter(|(_, config)| config.get("accepted").is_some())
-        .map(|(name, config)| (name.as_str(), licenses(config.get("accepted"))))
-        .collect();
-    if licenses(deny.get("allow")) != licenses(about.get("accepted")) || exceptions != overrides {
+        .map(|(name, config)| Ok((name.as_str(), licenses(config, "accepted", "about.toml")?)))
+        .collect::<Result<BTreeMap<_, _>>>()?;
+    if licenses(deny, "allow", "deny.toml")? != licenses(&about, "accepted", "about.toml")?
+        || exceptions != overrides
+    {
         bail!("about.toml accepted licenses must match deny.toml");
     }
     Ok(())

@@ -36,6 +36,6 @@ jobs:
       - run: rustup toolchain install
       # Built without the token, which only the run below receives.
       - run: cargo build --locked -p vlie-xtask
-      - run: cargo xtask check-contribution --normalize-dependabot
+      - run: ./target/debug/xtask check-contribution --normalize-dependabot
         env:
           GH_TOKEN: ${{ github.token }}

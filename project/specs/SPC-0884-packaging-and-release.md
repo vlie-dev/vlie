@@ -324,9 +324,12 @@ release or network access beyond already-installed dependencies:
   `server/vlie` and `server/vlied` (with `.exe` on Windows) with mode
   `0o755` on Unix, copies a nonempty adjacent `THIRD-PARTY-NOTICES.txt`
   into `server/` when present, or generates it offline for the
-  platform’s Rust target using mise’s installed cargo-about and Python
-  and cached Cargo dependencies, runs `scripts/check-package.ts`, and
-  packages `vlie-<version>-<platform>-local.vsix`.
+  platform’s Rust target with
+  `cargo --locked xtask server-notices --offline`, run through mise’s
+  installed cargo-about with `CARGO_NET_OFFLINE=true`, so it needs a
+  Rust toolchain and cached Cargo dependencies, including those of
+  `vlie-xtask`. It then runs `scripts/check-package.ts` and packages
+  `vlie-<version>-<platform>-local.vsix`.
 - **Without `--server`:** Removes `server/` and builds the fallback
   package `vlie-<version>-local.vsix`, which discovers `vlie` via
   `vlie.server.path` or `PATH`.

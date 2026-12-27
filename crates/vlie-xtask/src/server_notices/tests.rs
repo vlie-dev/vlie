@@ -95,6 +95,75 @@ fn license_policy_mismatch_fails_before_invoking_cargo() {
 }
 
 #[test]
+fn malformed_license_policy_fails_before_invoking_cargo() {
+    let deny =
+        |allow: &str, exceptions: &str| format!("[licenses]\n{allow}\nexceptions = {exceptions}");
+    let allow = r#"allow = ["MIT"]"#;
+    let cases = [
+        // Without its lists, each file would compare as empty and agree.
+        ("about.toml", String::new(), "no `accepted` list"),
+        (
+            "about.toml",
+            r#"accepted = "MIT""#.to_owned(),
+            "no `accepted` list",
+        ),
+        (
+            "about.toml",
+            r#"accepted = ["MIT", 1]"#.to_owned(),
+            "not a string",
+        ),
+        (
+            "about.toml",
+            "accepted = [\"MIT\"]\n[fixture]\naccepted = [1]".to_owned(),
+            "not a string",
+        ),
+        ("deny.toml", deny("", "[]"), "no `allow` list"),
+        (
+            "deny.toml",
+            deny(r#"allow = ["MIT", 1]"#, "[]"),
+            "not a string",
+        ),
+        (
+            "deny.toml",
+            "[licenses]\nallow = [\"MIT\"]".to_owned(),
+            "exceptions list",
+        ),
+        (
+            "deny.toml",
+            deny(allow, r#"[{ allow = ["MIT"] }]"#),
+            "no `crate` name",
+        ),
+        (
+            "deny.toml",
+            deny(allow, r#"[{ crate = 1, allow = [] }]"#),
+            "no `crate` name",
+        ),
+        (
+            "deny.toml",
+            deny(allow, r#"["fixture"]"#),
+            "no `crate` name",
+        ),
+        (
+            "deny.toml",
+            deny(allow, r#"[{ crate = "fixture" }]"#),
+            "no `allow` list",
+        ),
+        (
+            "deny.toml",
+            deny(allow, r#"[{ crate = "fixture", allow = [1] }]"#),
+            "not a string",
+        ),
+    ];
+    for (file, contents, expected) in cases {
+        let mut fixture = Fixture::new();
+        fixture.write(file, &contents);
+        let error = fixture.rejection("first-target");
+        assert!(error.contains(expected), "{file}: {contents}: {error}");
+        assert!(fixture.calls.is_empty(), "{file}: {contents}");
+    }
+}
+
+#[test]
 fn offline_generation_unions_targets_and_lists_workspace_crates() {
     let mut fixture = Fixture::new();
     let text = fixture
