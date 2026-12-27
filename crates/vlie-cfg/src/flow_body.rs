@@ -179,7 +179,7 @@ fn loop_escaping_lambdas<'db>(
                             break;
                         }
                         Expr::Lambda { .. } if infer.is_called_in_place(frame) => {
-                            crossed.push(frame)
+                            crossed.push(frame);
                         }
                         Expr::Lambda { .. } => break,
                         _ => {}
