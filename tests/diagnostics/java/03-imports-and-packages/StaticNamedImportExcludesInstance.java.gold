@@ -1,0 +1,22 @@
+## Source
+//! verdict: javac 25.0.5 reject h=c5f78304c68c4345 compiler.err.cant.resolve.location(compiler.misc.location,kindname.static)@12:1 compiler.err.cant.apply.symbol(compiler.misc.arg.length.mismatch,kindname.method)@15:28
+// ===== file: p/Util.java =====
+package p;
+public class Util {
+    public static int f(int x) { return x; }
+    public int f() { return 0; }
+    public int g() { return 0; }
+}
+// ===== file: q/Use.java =====
+package q;
+import static p.Util.f;
+import static p.Util.g; //~ J03001 instance-only-member
+class Use {
+    int valid() { return f(1); }
+    int invalid() { return f(); } //~ J11001 instance-overload-not-imported
+}
+
+## Diagnostics
+  (count: 2)
+J03001    UnresolvedImport                     Cannot resolve import 'p.Util.g'. Check the name and spelling, add the dependency that provides it, or remove the import.  12:1..12:24   "import static p.Util.g;"
+J11001    InvalidArgumentCount                 Method 'f' expects 1 argument but 0 were provided. Add or remove arguments to match a valid overload.  15:28..15:31  "f()"

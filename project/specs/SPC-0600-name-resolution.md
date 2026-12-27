@@ -372,9 +372,12 @@ pub struct FileImportMap<'db> {
 - **Java static named imports (`ImportItem::StaticNamed`)**: Resolves
   the owner (including nested owners) and collects all matching static
   members (methods, fields, and member types) so overloads are
-  preserved. Checks for clashes against `single_type_imports` for
-  imported member types; two single-static imports of the same name are
-  both retained so ambiguity is decided at the use site.
+  preserved. Instance fields and methods are excluded even when they
+  share the name of a static member. Emits `J03001` when a resolved
+  owner has no static member or member type of that name. Checks for
+  clashes against `single_type_imports` for imported member types; two
+  single-static imports of the same name are both retained so ambiguity
+  is decided at the use site.
 - **Java star imports (`ImportItem::Star`)**: If `package_exists`
   succeeds, records `StarImportSource::Package`; otherwise resolves the
   path as a type owner (`resolve_java_import_owner`) and records
@@ -410,19 +413,20 @@ pub struct FileImportMap<'db> {
   Kotlin's `K05002` is single-file only, `KConflictingImport` on alias
   clashes, `K06013`/`K06014` on corrupt/missing-dependency bytecode;
   source-vs-classpath collisions and star-import ambiguity follow
-  separate rules); (2) member(s) of a top-level
-  `object`/`companion object` or `static` member(s) of a Java class (all
-  overloads; emits `K03003` for non-object instance members); (3) source
-  top-level functions/properties, extensions among them, that the
-  importing file's compilation sees via `source_package_members`
-  (emitting `K04002` if all matches are `private` in another file or
-  `internal` to a module the file is no friend of, and binding them for
-  recovery), or classpath top-level members via
-  `classpath_package_member` when no source one matches; a common source
-  set therefore can't import a declaration only a source set refining it
-  declares; (4) existing bare package (emitting
+  separate rules); (2) source top-level functions/properties, extensions
+  among them, that the importing file's compilation sees via
+  `source_package_members` (emitting `K04002` if all matches are
+  `private` in another file or `internal` to a module the file is no
+  friend of, and binding them for recovery), or classpath top-level
+  members via `classpath_package_members` when no source one matches; a
+  common source set therefore can't import a declaration only a source
+  set refining it declares; (3) nested types, members of an
+  `object`/`companion object`, enum entries, or static members of a Java
+  class (all eligible overloads; emits `K03003` when only instance
+  members of a non-object match); (4) existing bare package (emitting
   `KPackageCannotBeImported`); (5) otherwise `K03001`
-  (`KUnresolvedImport`).
+  (`KUnresolvedImport`). An empty recovered import path contributes no
+  bindings or import diagnostics.
 - **Kotlin star imports (`ImportItem::Star`)**: Rejects `object` targets
   with `K03004` (`KCannotAllUnderImportFromSingleton`); records
   `StarImportSource::Package` if `package_exists` succeeds, else

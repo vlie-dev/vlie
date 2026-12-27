@@ -17,7 +17,8 @@ revised: 2026-12-20
   tests/diagnostics/java/11-call-application/InvalidArgumentCount_002.java,
   tests/diagnostics/java/11-call-application/InvalidArgumentCount_003.java,
   tests/diagnostics/java/11-call-application/InvalidArgumentCount_record_and_object_receivers.java,
-  tests/diagnostics/java/11-call-application/InvalidArgumentCount_record_and_object_receivers_negative.java]
+  tests/diagnostics/java/11-call-application/InvalidArgumentCount_record_and_object_receivers_negative.java,
+  tests/diagnostics/java/03-imports-and-packages/StaticNamedImportExcludesInstance.java]
 
 When overload selection rejects the lone candidate of a Java call purely
 on argument count, accounting for varargs, and the candidate infers

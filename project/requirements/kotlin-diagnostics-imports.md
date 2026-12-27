@@ -45,9 +45,10 @@ PackageCannotBeImported.
 - tests:
   [tests/diagnostics/kotlin/03-imports-and-packages/CannotBeImported.kt,
   tests/diagnostics/kotlin/03-imports-and-packages/CannotBeImported_002.kt,
-  tests/diagnostics/kotlin/03-imports-and-packages/CannotBeImported_003.kt]
+  tests/diagnostics/kotlin/03-imports-and-packages/CannotBeImported_003.kt,
+  tests/diagnostics/kotlin/03-imports-and-packages/NamedImportExcludesInstance.kt]
 
-When a Kotlin import names a non-static function or property whose
+When a Kotlin import names only instance functions or properties whose
 parent is a class that is not an object, the import map MUST report
 K03003 CannotBeImported.
 
