@@ -17,6 +17,9 @@ use crate::{Loaded, WatchOptions, emit_watch_output, load, stale_model_diagnosti
 /// Why `vlie check --watch` stopped.
 #[derive(Debug, thiserror::Error)]
 pub enum WatchError {
+    /// A source file or directory could not be read during discovery.
+    #[error("could not read workspace source or directory: {0}")]
+    IncompleteSources(PathBuf),
     /// `.vlie.toml` is malformed or holds an invalid value.
     #[error(transparent)]
     Config(#[from] vlie_project::ConfigError),
@@ -76,7 +79,8 @@ pub enum WatchError {
 /// # Errors
 ///
 /// Returns [`WatchError::Config`] if a `.vlie.toml` in effect fails to
-/// parse, [`WatchError::Interrupt`] if Ctrl+C can't be caught, and
+/// parse, [`WatchError::IncompleteSources`] if source discovery cannot
+/// read a source or directory, [`WatchError::Interrupt`] if Ctrl+C can't be caught, and
 /// [`WatchError::NoChangeSource`] if neither change source starts.
 pub fn run_check_watch(
     project_dir: &Path,
@@ -103,6 +107,9 @@ pub fn run_check_watch(
     let loaded = loaded?;
     if interrupted() {
         return Ok(());
+    }
+    if let Some(path) = loaded.layout.unread_paths().next() {
+        return Err(WatchError::IncompleteSources(path.to_path_buf()));
     }
     let source_roots = loaded.source_roots.clone();
     let files_indexed = loaded.files_indexed.clone();
@@ -172,6 +179,9 @@ pub fn run_check_watch(
             continue;
         }
         let batch = session.apply(changes);
+        if let Some(path) = batch.unread.into_iter().next() {
+            return Err(WatchError::IncompleteSources(path));
+        }
         if batch.affected.is_empty() && batch.removed.is_empty() && !batch.reverted {
             continue;
         }

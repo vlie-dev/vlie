@@ -54,9 +54,14 @@ pub struct Discovery {
 }
 
 impl Discovery {
-    /// The updated source layout of a single-root discovery.
-    pub fn layout(&self) -> Option<&crate::SourceLayout> {
-        self.roots.first().map(|root| &root.scan.layout)
+    /// Consume the discovery and merge every folder's layout in discovery order.
+    pub fn into_layout(self) -> crate::SourceLayout {
+        let mut layouts = self.roots.into_iter().map(|root| root.scan.layout);
+        let mut layout = layouts.next().unwrap_or_default();
+        for next in layouts {
+            layout.extend(next);
+        }
+        layout
     }
 
     /// Discover each root of `roots` as bootstrap does, with `reader`'s
@@ -487,7 +492,14 @@ pub fn reconcile_membership<D: Db>(
     discovery: &Discovery,
     arrived: &[FileId],
 ) -> ChangeSummary {
-    let mut summary = ChangeSummary::default();
+    let mut summary = ChangeSummary {
+        unread: discovery
+            .roots
+            .iter()
+            .flat_map(|root| root.scan.layout.unread_paths().map(Path::to_path_buf))
+            .collect(),
+        ..ChangeSummary::default()
+    };
     let Some(workspace) = db.workspace() else {
         return summary;
     };
@@ -558,8 +570,13 @@ pub fn reconcile_membership<D: Db>(
         let file = match known {
             Some(file) if placed_ahead => file,
             _ => match with_current_text(vfs, canonical) {
-                Some(file) => file,
-                None => continue,
+                Ok(Some(file)) => file,
+                Ok(None) => continue,
+                Err(error) if vlie_vfs::is_confirmed_absent(error.kind()) => continue,
+                Err(_) => {
+                    summary.unread.push(canonical.clone());
+                    continue;
+                }
             },
         };
         let (index, walked) = selected[canonical];
@@ -619,22 +636,22 @@ pub fn reconcile_membership<D: Db>(
 /// reading it when the VFS holds none or holds the file as deleted. A file
 /// that can't be read stays out, as bootstrap leaves out a file it can't
 /// read, and one over the size limit is never interned (REQ-1089).
-fn with_current_text(vfs: &mut Vfs, canonical: &Path) -> Option<FileId> {
+fn with_current_text(vfs: &mut Vfs, canonical: &Path) -> std::io::Result<Option<FileId>> {
     let known = vfs.lookup(canonical);
     if let Some(file) = known
         && !vfs.is_deleted(file)
         && !vfs.content_hash(file).is_unknown()
     {
-        return Some(file);
+        return Ok(Some(file));
     }
-    let read = vfs.disk_reader().read(canonical).ok()?;
+    let read = vfs.disk_reader().read(canonical)?;
     if read == DiskRead::TooLarge {
-        return None;
+        return Ok(None);
     }
     let file =
         known.unwrap_or_else(|| vfs.intern_file(canonical, FileLanguage::from_path(canonical)));
     vfs.install(file, read);
-    Some(file)
+    Ok(Some(file))
 }
 
 /// Record the members `discovery` kept a byte-identical copy out for, so a

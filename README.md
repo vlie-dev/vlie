@@ -423,7 +423,10 @@ workspace root.
 says on stderr how many it left out. Pass `--limit <N>` for another
 bound, or `--limit 0` to list them all. SARIF, GitHub Actions and GitLab
 Code Quality output is whole unless you pass `--limit`. The exit code
-counts every diagnostic either way.
+counts every diagnostic either way. If source discovery cannot read a
+workspace source file or directory, the check reports its path on stderr
+and exits with code `2`, including with `--quiet`. A path that
+disappears during discovery counts as absent.
 
 To check a snippet without writing a file, pipe it in:
 

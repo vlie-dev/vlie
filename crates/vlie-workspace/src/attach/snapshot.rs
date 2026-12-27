@@ -173,7 +173,8 @@ pub(super) fn capture_scan_template(root: &Path, scan: &WorkspaceScan) -> Option
         || !scan.source_path_roots.is_empty()
         || !scan.source_path_files.is_empty()
         || scan.captured.is_some()
-        || !scan.unread.is_empty()
+        || scan.layout.unread_paths().next().is_some()
+        || scan.discovered.iter().any(|(_, _, read)| read.is_err())
         || scan.layout.candidate_count() != scan.discovered.len()
     {
         return None;

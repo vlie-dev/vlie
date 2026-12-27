@@ -123,10 +123,9 @@ impl SourceOrder {
 
     /// Walk the same roots and compiler filters as discovery, including paths
     /// that deduplication may have omitted. No source text is read.
-    pub(crate) fn candidate_paths(&self) -> BTreeSet<PathBuf> {
-        let mut unread = Vec::new();
+    pub(crate) fn candidate_paths(&self, unread: &mut Vec<PathBuf>) -> BTreeSet<PathBuf> {
         let paths = self.roots.iter().flat_map(|root| {
-            crate::bootstrap::walk_source_files(&root.path, &mut unread)
+            crate::bootstrap::walk_source_files(&root.path, unread)
                 .into_iter()
                 .filter(move |(path, language)| {
                     (!root.java_only || *language == FileLanguage::Java)
@@ -141,7 +140,7 @@ impl SourceOrder {
 
     /// Return `true` if any walked, admitted source file under these roots is
     /// missing from `known_rels` (relative to `workspace_root`), or if a walk
-    /// encounters a symlink or non-`NotFound` I/O error that requires full
+    /// encounters a symlink or I/O error other than confirmed absence that requires full
     /// seeded discovery.
     pub(crate) fn has_unlisted_source(
         &self,
@@ -151,8 +150,11 @@ impl SourceOrder {
     ) -> bool {
         let mut covered: Vec<(&Path, bool)> = Vec::new();
         for root in &self.roots {
-            if !root.path.is_dir() {
-                continue;
+            match std::fs::metadata(&root.path) {
+                Ok(metadata) if metadata.is_dir() => {}
+                Ok(_) => continue,
+                Err(error) if vlie_vfs::is_confirmed_absent(error.kind()) => continue,
+                Err(_) => return true,
             }
             let walk = WalkDir::new(&root.path)
                 .follow_links(false)
@@ -195,7 +197,7 @@ impl SourceOrder {
                     Err(error) => {
                         let gone = error
                             .io_error()
-                            .is_some_and(|io| io.kind() == std::io::ErrorKind::NotFound);
+                            .is_some_and(|io| vlie_vfs::is_confirmed_absent(io.kind()));
                         if !gone {
                             return true;
                         }

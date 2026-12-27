@@ -324,7 +324,7 @@ impl BackgroundScanner {
             if stopped.load(Ordering::SeqCst) {
                 return false;
             }
-            if let Some(event) = known_change(&snapshot.reader, known) {
+            if let Ok(Some(event)) = known_change(&snapshot.reader, known) {
                 self.disk.send(event);
             }
         }
@@ -370,44 +370,54 @@ pub fn scan_source_names(
 /// Verify known files synchronously before answering a request. The same
 /// comparison drives the background scanner, including same-stamp edits.
 pub fn scan_known_files(snapshot: &ScanSnapshot) -> Vec<RawFileEvent> {
-    snapshot
-        .files
-        .iter()
-        .filter_map(|known| known_change(&snapshot.reader, known))
-        .collect()
+    scan_known_files_with_errors(snapshot).events
 }
 
-fn known_change(reader: &DiskReader, known: &KnownFile) -> Option<RawFileEvent> {
+/// What verifying known files against disk found.
+#[derive(Default)]
+pub struct KnownFileScan {
+    /// Changes to apply through disk validation.
+    pub events: Vec<RawFileEvent>,
+    /// Paths whose reads failed for a reason other than absence.
+    pub unread: Vec<PathBuf>,
+}
+
+/// Verify known files, retaining the paths that could not be verified.
+/// A finite check uses these paths to report an incomplete disk snapshot.
+pub fn scan_known_files_with_errors(snapshot: &ScanSnapshot) -> KnownFileScan {
+    let mut scan = KnownFileScan::default();
+    for known in &snapshot.files {
+        match known_change(&snapshot.reader, known) {
+            Ok(Some(event)) => scan.events.push(event),
+            Ok(None) => {}
+            Err(_) => scan.unread.push(known.path.clone()),
+        }
+    }
+    scan
+}
+
+fn known_change(reader: &DiskReader, known: &KnownFile) -> io::Result<Option<RawFileEvent>> {
     vlie_common::cancellation::checkpoint();
     if known.open {
-        return None;
+        return Ok(None);
     }
     let kind = match std::fs::metadata(&known.path) {
         Ok(meta) if meta.modified().ok() != known.mtime => ChangeKind::Modified,
-        Ok(_) if content_changed(reader, known) => ChangeKind::Modified,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => ChangeKind::Deleted,
-        _ => return None,
+        Ok(_) => match reader.read(&known.path) {
+            Ok(DiskRead::Loaded {
+                hash, undecodable, ..
+            }) if hash == known.hash && undecodable == known.undecodable => return Ok(None),
+            Ok(_) => ChangeKind::Modified,
+            Err(error) if crate::is_confirmed_absent(error.kind()) => ChangeKind::Deleted,
+            Err(error) => return Err(error),
+        },
+        Err(error) if crate::is_confirmed_absent(error.kind()) => ChangeKind::Deleted,
+        Err(error) => return Err(error),
     };
-    Some(RawFileEvent {
+    Ok(Some(RawFileEvent {
         path: known.path.clone(),
         kind,
-    })
-}
-
-/// Whether `known`'s text on disk differs from the text the VFS read, an
-/// edit that kept the file's modification time. A file the VFS read no text
-/// of has nothing to compare with.
-fn content_changed(reader: &DiskReader, known: &KnownFile) -> bool {
-    if known.hash.is_unknown() {
-        return false;
-    }
-    match reader.read(&known.path) {
-        Ok(DiskRead::Loaded {
-            hash, undecodable, ..
-        }) => hash != known.hash || undecodable != known.undecodable,
-        Ok(DiskRead::TooLarge) => true,
-        Err(_) => false,
-    }
+    }))
 }
 
 #[cfg(test)]
@@ -420,6 +430,51 @@ mod tests {
     fn idle_scanner(snap_tx: SyncSender<SnapshotRequest>) -> BackgroundScanner {
         let (disk_tx, _disk_rx) = disk_channel(8);
         BackgroundScanner::new(Vec::new, disk_tx, snap_tx)
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn known_scan_distinguishes_unreadable_sources_from_absence() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().canonicalize().unwrap();
+        let locked = dir.join("Locked.java");
+        let missing = dir.join("Missing.kt");
+        let parent = dir.join("parent");
+        std::fs::create_dir(&parent).unwrap();
+        let replaced = parent.join("Replaced.java");
+        let mut vfs = Vfs::new();
+        for path in [&locked, &missing, &replaced] {
+            std::fs::write(path, "class A {}").unwrap();
+            let id = vfs.intern_file(path, crate::FileLanguage::from_path(path));
+            vfs.load_file(id).unwrap();
+        }
+        let snapshot = vfs.snapshot_for_scanner();
+        std::fs::remove_file(&missing).unwrap();
+        std::fs::remove_file(&replaced).unwrap();
+        std::fs::remove_dir(&parent).unwrap();
+        std::fs::write(&parent, "replacement").unwrap();
+        let permissions = locked.metadata().unwrap().permissions();
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o0)).unwrap();
+        let denied = std::fs::read(&locked).is_err();
+        let KnownFileScan { events, unread } = scan_known_files_with_errors(&snapshot);
+        std::fs::set_permissions(&locked, permissions).unwrap();
+        assert_eq!(events.len(), 2);
+        assert!(
+            events
+                .iter()
+                .any(|e| e.path == missing && e.kind == ChangeKind::Deleted)
+        );
+        assert!(
+            events
+                .iter()
+                .any(|e| e.path == replaced && e.kind == ChangeKind::Deleted)
+        );
+        if denied {
+            assert_eq!(unread, vec![locked]);
+        }
+        assert!(scan_known_files_with_errors(&snapshot).unread.is_empty());
     }
 
     #[test]

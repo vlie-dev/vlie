@@ -26,6 +26,7 @@ pub struct SourceLayout {
     claims: Vec<RootClaim>,
     order: crate::layout::SourceOrder,
     candidates: BTreeMap<PathBuf, crate::layout::SourceFingerprint>,
+    unread: BTreeSet<PathBuf>,
 }
 
 /// One root's claim on the files under it.
@@ -107,7 +108,14 @@ impl SourceLayout {
     /// Indexed files have already been checked by the VFS scanner. Check
     /// omitted copies separately, since they have no VFS entry.
     pub fn discovery_changed(&self, snapshot: &vlie_vfs::ScanSnapshot) -> bool {
-        let paths = self.order.candidate_paths();
+        if !self.unread.is_empty() {
+            return true;
+        }
+        let mut unread = Vec::new();
+        let paths = self.order.candidate_paths(&mut unread);
+        if unread.iter().any(|path| !snapshot.reader.prunes(path)) {
+            return true;
+        }
         if paths.len() != self.candidates.len() || !paths.iter().eq(self.candidates.keys()) {
             return true;
         }
@@ -182,6 +190,7 @@ impl SourceLayout {
             claims,
             order,
             candidates,
+            unread: BTreeSet::new(),
         }
     }
 
@@ -191,6 +200,25 @@ impl SourceLayout {
         self.claims.extend(other.claims);
         self.order.append(other.order);
         self.candidates.extend(other.candidates);
+        self.unread.extend(other.unread);
+    }
+
+    /// Paths whose contents the scan could not establish.
+    pub fn unread_paths(&self) -> impl Iterator<Item = &Path> {
+        self.unread.iter().map(PathBuf::as_path)
+    }
+
+    /// Record paths whose reads failed while establishing this layout.
+    pub fn record_unread(&mut self, paths: impl IntoIterator<Item = PathBuf>) {
+        self.unread.extend(paths);
+    }
+
+    /// Whether a selected source could not be read for a reason other than absence.
+    pub(super) fn unread_candidate(&self, path: &Path) -> bool {
+        matches!(
+            self.candidates.get(path),
+            Some(crate::layout::SourceFingerprint::Unreadable(kind)) if !vlie_vfs::is_confirmed_absent(*kind)
+        )
     }
 
     /// Whether a disk file would be admitted by the same scan.
@@ -222,6 +250,7 @@ impl SourceLayout {
             claims: self.claims.clone(),
             order: self.order.clone(),
             candidates: BTreeMap::new(),
+            unread: BTreeSet::new(),
         }
     }
 
@@ -272,6 +301,7 @@ impl SourceLayout {
             claims,
             order,
             candidates,
+            unread: BTreeSet::new(),
         })
     }
 
@@ -585,6 +615,33 @@ mod tests {
             path: vlie_common::logical_path(vfs.file_path(file)),
             durability: FileDurability::Medium,
             undecodable: None,
+        }
+    }
+
+    /// An absent candidate is normal even when the file was listed before the read.
+    #[test]
+    fn only_genuine_fingerprint_read_failures_are_unreadable() {
+        use std::io::ErrorKind;
+        use std::path::PathBuf;
+
+        use crate::layout::SourceFingerprint;
+
+        use super::SourceLayout;
+
+        let path = PathBuf::from("A.java");
+        let mut layout = SourceLayout::default();
+        for kind in [
+            ErrorKind::NotFound,
+            ErrorKind::NotADirectory,
+            ErrorKind::PermissionDenied,
+        ] {
+            layout
+                .candidates
+                .insert(path.clone(), SourceFingerprint::Unreadable(kind));
+            assert_eq!(
+                layout.unread_candidate(&path),
+                kind == ErrorKind::PermissionDenied
+            );
         }
     }
 

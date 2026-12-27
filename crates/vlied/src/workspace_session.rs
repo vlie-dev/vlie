@@ -393,7 +393,10 @@ impl WorkspaceSession {
             // validation checks the current disk state, even for an old
             // deletion event. Discovery handles newly created paths.
             let snapshot = loaded.vfs.snapshot_for_scanner();
-            let mut events = vlie_vfs::scan_known_files(&snapshot);
+            let vlie_vfs::KnownFileScan {
+                mut events,
+                mut unread,
+            } = vlie_vfs::scan_known_files_with_errors(&snapshot);
             if let Some(watcher) = &self.watcher {
                 watcher.drain_known(&loaded.vfs, &mut events);
             }
@@ -403,6 +406,7 @@ impl WorkspaceSession {
                 let validated = loaded
                     .vfs
                     .validate_disk_events(&events, |_| FileDurability::Medium);
+                unread.extend(validated.unread);
                 let changes = vlie_workspace::apply_disk_changes(
                     &mut loaded.db,
                     &loaded.vfs,
@@ -413,16 +417,14 @@ impl WorkspaceSession {
             let mut disk_updated = !events.is_empty();
             if changes.needs_reconcile() || loaded.layout.discovery_changed(&snapshot) {
                 let discovery = vlie_workspace::Discovery::from_snapshot(&settings.root, &snapshot);
-                vlie_workspace::reconcile_membership(
+                let reconciled = vlie_workspace::reconcile_membership(
                     &mut loaded.db,
                     &mut loaded.vfs,
                     &discovery,
                     &changes.arrived,
                 );
-                loaded.layout = discovery
-                    .layout()
-                    .expect("single-root discovery carries its layout")
-                    .clone();
+                unread.extend(reconciled.unread);
+                loaded.layout = discovery.into_layout();
                 loaded.files_indexed = loaded
                     .db
                     .workspace()
@@ -430,6 +432,7 @@ impl WorkspaceSession {
                     .unwrap_or_default();
                 disk_updated = true;
             }
+            loaded.layout.record_unread(unread);
             if disk_updated
                 && let Some(sharing) = &self.sharing
                 && let Some(group) = self.repo_group

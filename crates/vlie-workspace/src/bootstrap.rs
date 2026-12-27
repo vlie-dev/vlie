@@ -934,7 +934,7 @@ fn discover_modules(
         }
     }
 
-    let layout = SourceLayout::new(
+    let mut layout = SourceLayout::new(
         &resolved.modules,
         &layout::ScanContext {
             workspace_root,
@@ -959,7 +959,7 @@ fn discover_modules(
             reader.admits(path, trusted.contains(path)) && fits
         })
         .collect();
-    let trusted_roots = resolved
+    let trusted_roots: Vec<_> = resolved
         .modules
         .iter()
         .take(resolved.synced_root_count)
@@ -971,6 +971,15 @@ fn discover_modules(
                 .flat_map(|m| m.source_path.iter().flatten().cloned()),
         )
         .collect();
+    let mut reader = reader.clone();
+    reader.set_trusted_roots(trusted_roots.iter().cloned());
+    layout.record_unread(unread.iter().filter(|path| !reader.prunes(path)).cloned());
+    let unread_files: Vec<_> = files
+        .iter()
+        .filter(|(path, _)| layout.unread_candidate(path))
+        .map(|(path, _)| path.clone())
+        .collect();
+    layout.record_unread(unread_files);
     span.record("file_count", files.len());
     DiscoveredWorkspace {
         scan: WorkspaceScan {
@@ -1153,7 +1162,7 @@ pub(crate) fn apply_workspace_scan_with_interner<D: Db>(
         source_path_files,
         captured,
         model_warning,
-        layout,
+        mut layout,
         copy_keepers,
         unread: _,
     } = scan;
@@ -1186,7 +1195,9 @@ pub(crate) fn apply_workspace_scan_with_interner<D: Db>(
             // is never interned.
             Ok(vlie_vfs::DiskRead::TooLarge) => continue,
             Ok(read) => read,
+            Err(e) if vlie_vfs::is_confirmed_absent(e.kind()) => continue,
             Err(e) => {
+                layout.record_unread([path.clone()]);
                 tracing::warn!(
                     path = %path.display(),
                     error = %e,
@@ -3376,7 +3387,7 @@ pub(crate) fn walk_source_files(
             Err(error) => {
                 let gone = error
                     .io_error()
-                    .is_some_and(|io| io.kind() == std::io::ErrorKind::NotFound);
+                    .is_some_and(|io| vlie_vfs::is_confirmed_absent(io.kind()));
                 if !gone {
                     unread.push(error.path().unwrap_or(root).to_path_buf());
                 }

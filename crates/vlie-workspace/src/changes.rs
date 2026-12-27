@@ -45,6 +45,8 @@ pub struct ChangeSummary {
     /// list or the metadata of a file, which changes results though no file
     /// joined or left: where two files declare one type, the earlier wins.
     pub rearranged: bool,
+    /// Sources and directories that could not be read while reconciling.
+    pub unread: Vec<PathBuf>,
 }
 
 impl ChangeSummary {
@@ -72,6 +74,7 @@ impl ChangeSummary {
         self.rejected.extend(reconciled.rejected);
         self.arrived = reconciled.arrived;
         self.rearranged |= reconciled.rearranged;
+        self.unread.extend(reconciled.unread);
     }
 }
 

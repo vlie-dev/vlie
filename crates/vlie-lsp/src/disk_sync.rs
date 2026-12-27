@@ -220,9 +220,9 @@ fn discovered(
         generation,
         discovery,
     }: Discovered,
-) {
+) -> Vec<PathBuf> {
     if generation != state.workspace.watch.generation() {
-        return;
+        return Vec::new();
     }
     state.workspace.membership.discovery_pending = false;
     let arrived = std::mem::take(&mut state.workspace.membership.arrived);
@@ -234,6 +234,7 @@ fn discovered(
         &discovery,
         &arrived,
     );
+    state.workspace.layout = discovery.into_layout();
     state.workspace.membership.arrived = std::mem::take(&mut summary.arrived);
     for &file in &summary.added {
         state.workspace.usages.track(&state.workspace.vfs, file);
@@ -242,6 +243,7 @@ fn discovered(
     if summary.changed_membership() || !summary.rejected.is_empty() {
         crate::delivery::files_changed(state);
     }
+    summary.unread
 }
 
 /// Register the handlers of the membership discoveries' and the rescans'
@@ -249,7 +251,8 @@ fn discovered(
 pub(crate) fn register(router: &mut Router<ServerState>) {
     crate::executor::on_job::<Option<Discovered>>(router, |state, result| {
         if let Some(result) = result {
-            discovered(state, result);
+            let unread = discovered(state, result);
+            state.workspace.layout.record_unread(unread);
         } else {
             state.workspace.membership.discovery_pending = false;
         }
@@ -285,13 +288,14 @@ pub(crate) fn is_build_file(path: &Path) -> bool {
 pub(crate) fn reconcile_now(state: &mut ServerState) {
     let discovery = Discovery::of(&state.roots, &state.workspace.vfs.disk_reader());
     let generation = state.workspace.watch.generation();
-    discovered(
+    let unread = discovered(
         state,
         Discovered {
             generation,
             discovery,
         },
     );
+    state.workspace.layout.record_unread(unread);
     crate::executor::resume_waiting(state);
 }
 

@@ -331,6 +331,9 @@ fn load_diagnostics_config(
 /// Distinct from a clean run: a failed check analyzed nothing it can vouch for.
 #[derive(Debug, thiserror::Error)]
 pub enum CheckError {
+    /// Source discovery could not establish the contents of the workspace.
+    #[error("could not read workspace source or directory: {0}")]
+    IncompleteSources(PathBuf),
     /// A proposed source overlay could not be validated or read.
     #[error(transparent)]
     Overlay(#[from] std::io::Error),
@@ -1252,8 +1255,8 @@ fn source_stats(db: &VlieDatabase, file_ids: &[FileId]) -> SourceStats {
 /// # Errors
 ///
 /// Returns `Err` if `.vlie.toml` is present but malformed or has an invalid
-/// `[lint.*]`/`[project.*]` value, or if analysis is canceled before every
-/// file is checked.
+/// `[lint.*]`/`[project.*]` value, source discovery cannot read a file or
+/// directory, or analysis is canceled before every file is checked.
 pub fn run_check(
     project_dir: &Path,
     config_path: Option<&Path>,
@@ -1437,7 +1440,8 @@ impl WorkspaceSession {
     /// Check a workspace using the analysis already held by this session.
     ///
     /// # Errors
-    /// Returns a configuration or analysis error as [`run_check_for_output`] does.
+    /// Returns a source discovery, configuration or analysis error as
+    /// [`run_check_for_output`] does.
     pub fn check(
         &mut self,
         request: CheckRequest<'_>,
@@ -1583,10 +1587,18 @@ struct LoadedCheckContext<'a> {
     selected: Option<Vec<FileId>>,
 }
 
+fn ensure_complete_sources(layout: &vlie_workspace::SourceLayout) -> Result<(), CheckError> {
+    match layout.unread_paths().next() {
+        Some(path) => Err(CheckError::IncompleteSources(path.to_path_buf())),
+        None => Ok(()),
+    }
+}
+
 fn run_loaded_check(
     loaded: &mut Loaded,
     context: LoadedCheckContext<'_>,
 ) -> Result<CheckOutcome, CheckError> {
+    ensure_complete_sources(&loaded.layout)?;
     let LoadedCheckContext {
         project_dir,
         scope,
