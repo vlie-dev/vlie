@@ -191,10 +191,11 @@ overridden member's visibility:
   found on the supertype paths, maps `internal` to `public` (matching
   `kotlinc`), and defaults to `public` when no supertype declares a
   matching member.
-- Only Java's JVM projection applies this inherited visibility
-  (preventing false `J13005` diagnostics on `protected` Java overrides);
-  the Kotlin view still reads unmarked overrides as `public` in the item
-  tree.
+- Java's JVM projection applies this inherited visibility (preventing
+  false `J13005` diagnostics on `protected` Java overrides), and so does
+  Kotlin's exposed-visibility check through
+  `vlie_def::overridden_visibility`, which keeps `internal`
+  (`SPC-1550`). The item tree reads unmarked overrides as `public`.
 
 ### J04001 InaccessibleMember
 

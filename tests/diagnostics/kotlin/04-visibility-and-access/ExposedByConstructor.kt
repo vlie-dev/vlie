@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=909c677beecb9bde EXPOSED_PARAMETER_TYPE@5:25 EXPOSED_PARAMETER_TYPE@6:23 EXPOSED_PROPERTY_TYPE_IN_CONSTRUCTOR_ERROR@8:58 EXPOSED_PROPERTY_TYPE_IN_CONSTRUCTOR_ERROR@11:21 EXPOSED_PARAMETER_TYPE@14:17
+//! verdict: kotlinc 2.4.20 reject h=89c5ebcbe96a1e8a EXPOSED_PARAMETER_TYPE@5:25 EXPOSED_PARAMETER_TYPE@6:23 EXPOSED_PROPERTY_TYPE_IN_CONSTRUCTOR_ERROR@8:58 EXPOSED_PROPERTY_TYPE_IN_CONSTRUCTOR_ERROR@11:21 EXPOSED_PARAMETER_TYPE@14:17
 private class Hidden
 internal class Module
 
@@ -14,3 +14,4 @@ class Secondary {
     constructor(hidden: Hidden) //~ K04001 secondary-constructor
     private constructor(hidden: Hidden, count: Int)
 }
+class PrivatePlainParameter private constructor(hidden: Hidden)

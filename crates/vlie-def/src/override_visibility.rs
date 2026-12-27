@@ -17,6 +17,7 @@ mod signature;
 use std::sync::Arc;
 
 use rustc_hash::FxHashSet;
+use vlie_parser::SyntaxNode;
 use vlie_salsa::{Db, DeclOrigin, FileId, TypeId};
 use vlie_stubs::kotlin_model::{
     KotlinMemberInfo, KotlinType, KotlinTypeParameter, KotlinValueParameter,
@@ -24,9 +25,10 @@ use vlie_stubs::kotlin_model::{
 
 use crate::decl_provider::{MemberDecl, MemberDeclKind, TypeDecl};
 use crate::item_tree::{
-    ItemTree, MemberItem, Modifiers, Name, ParamItem, TypeParam, TypeRef, Visibility,
+    FunctionItem, ItemTree, MemberItem, Modifiers, Name, ParamItem, PropertyItem, TypeParam,
+    TypeRef, Visibility,
 };
-use crate::{ClassViewKey, ItemLoc};
+use crate::{ClassViewKey, DeclarationNodeTable, ItemLoc};
 use signature::{Binding, Erased, Fit, Scope};
 
 /// What an override is: a function, which a supertype declares under its
@@ -51,11 +53,35 @@ pub(crate) struct Overriding<'a> {
     pub(crate) is_suspend: bool,
 }
 
+impl<'a> Overriding<'a> {
+    pub(crate) fn of_function(f: &'a FunctionItem) -> Self {
+        Self {
+            name: f.name.as_str(),
+            kind: OverrideKind::Function,
+            receiver: f.receiver_type.as_ref(),
+            context_params: &f.context_params,
+            params: &f.params,
+            type_params: &f.type_params,
+            is_suspend: f.modifiers.contains(Modifiers::SUSPEND),
+        }
+    }
+
+    pub(crate) fn of_property(p: &'a PropertyItem) -> Self {
+        Self {
+            name: p.name.as_str(),
+            kind: OverrideKind::Property,
+            receiver: p.receiver_type.as_ref(),
+            context_params: &p.context_params,
+            params: &[],
+            type_params: &p.type_params,
+            is_suspend: false,
+        }
+    }
+}
+
 /// The JVM visibility of `overriding`, a member of the class at `class` of
-/// `file`'s `tree` that writes none: the widest of the members it overrides,
-/// each the nearest one on its supertype path that writes a visibility,
-/// `internal` read as `public`, as kotlinc writes it, and `public` when no
-/// supertype declares one.
+/// `file`'s `tree` that writes none: that of [`widest_overridden`], with
+/// `internal` read as `public`, as kotlinc writes it.
 pub(crate) fn inherited_visibility(
     db: &dyn Db,
     file: FileId,
@@ -68,6 +94,57 @@ pub(crate) fn inherited_visibility(
         DeclOrigin::Source(file),
         crate::compute_fqn(file, tree, class),
     );
+    match widest_overridden(db, file, tree, owner, overriding) {
+        Visibility::Internal => Visibility::Public,
+        other => other,
+    }
+}
+
+/// The Kotlin visibility of `declaration`, an override that writes none, in
+/// the source class `owner`: that of [`widest_overridden`], and `public` when
+/// the class doesn't declare such a member.
+pub fn overridden_visibility(
+    db: &dyn Db,
+    owner: TypeId<'_>,
+    declaration: &SyntaxNode,
+) -> Visibility {
+    let DeclOrigin::Source(file) = owner.origin(db) else {
+        return Visibility::Public;
+    };
+    let Some(source) = db.lookup_file(file) else {
+        return Visibility::Public;
+    };
+    let tree = crate::queries::item_tree(db, source);
+    let Some(class) = crate::class_item_for_fqn(tree, &owner.fqn(db)) else {
+        return Visibility::Public;
+    };
+    let Some(root) = declaration.ancestors().last() else {
+        return Visibility::Public;
+    };
+    let declarations = DeclarationNodeTable::new(&root, source.language(db));
+    let overriding = class.members.iter().find_map(|member| {
+        let (id, overriding) = match member {
+            MemberItem::Method(f) => (f.ast_id, Overriding::of_function(f)),
+            MemberItem::Property(p) => (p.ast_id, Overriding::of_property(p)),
+            _ => return None,
+        };
+        (declarations.get(id) == Some(declaration)).then_some(overriding)
+    });
+    overriding.map_or(Visibility::Public, |overriding| {
+        widest_overridden(db, file, tree, owner, &overriding)
+    })
+}
+
+/// The widest visibility of the members `overriding`, a member of `owner`,
+/// overrides, each the nearest one on its supertype path that writes a
+/// visibility, and `public` when no supertype declares one.
+fn widest_overridden(
+    db: &dyn Db,
+    file: FileId,
+    tree: &ItemTree,
+    owner: TypeId<'_>,
+    overriding: &Overriding<'_>,
+) -> Visibility {
     let key = ClassViewKey::of_file(db, file).declared();
     let owner_decl = crate::type_decl_in(db, key, owner);
     let scope = Scope {
@@ -129,12 +206,8 @@ pub(crate) fn inherited_visibility(
         };
         match candidates.overridden() {
             Some(member) if !member.modifiers.contains(Modifiers::INHERITED_VISIBILITY) => {
-                let visibility = match member.visibility {
-                    Visibility::Internal => Visibility::Public,
-                    other => other,
-                };
-                if widest.is_none_or(|w| width(visibility) > width(w)) {
-                    widest = Some(visibility);
+                if widest.is_none_or(|w| width(member.visibility) > width(w)) {
+                    widest = Some(member.visibility);
                 }
             }
             // An override that writes none either: its own overridden
@@ -173,7 +246,8 @@ fn push_supertypes<'db>(
 
 fn width(visibility: Visibility) -> u8 {
     match visibility {
-        Visibility::Public | Visibility::Internal => 3,
+        Visibility::Public => 4,
+        Visibility::Internal => 3,
         Visibility::Protected => 2,
         Visibility::PackagePrivate => 1,
         Visibility::Private => 0,

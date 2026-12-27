@@ -28,7 +28,7 @@ use crate::item_tree::{
     TypeRef, Visibility, WildcardBound,
 };
 use crate::jvm_names::{self, Container, JvmNameKind};
-use crate::override_visibility::{OverrideKind, Overriding};
+use crate::override_visibility::Overriding;
 use crate::{ImportItem, ItemLoc};
 
 /// The Kotlin declaration a projected member comes from: the member at
@@ -525,18 +525,7 @@ impl Projector<'_> {
             projected.visibility = Visibility::Public;
         }
         if f.modifiers.contains(Modifiers::INHERITED_VISIBILITY) {
-            projected.visibility = (self.inherited)(
-                &kotlin.loc,
-                &Overriding {
-                    name: f.name.as_str(),
-                    kind: OverrideKind::Function,
-                    receiver: f.receiver_type.as_ref(),
-                    context_params: &f.context_params,
-                    params: &f.params,
-                    type_params: &f.type_params,
-                    is_suspend: f.modifiers.contains(Modifiers::SUSPEND),
-                },
-            );
+            projected.visibility = (self.inherited)(&kotlin.loc, &Overriding::of_function(f));
         }
         if in_interface && !f.has_body {
             projected.modifiers |= Modifiers::ABSTRACT;
@@ -654,18 +643,7 @@ impl Projector<'_> {
         let inherited;
         let p = if p.modifiers.contains(Modifiers::INHERITED_VISIBILITY) {
             inherited = PropertyItem {
-                visibility: (self.inherited)(
-                    &kotlin.loc,
-                    &Overriding {
-                        name: p.name.as_str(),
-                        kind: OverrideKind::Property,
-                        receiver: p.receiver_type.as_ref(),
-                        context_params: &p.context_params,
-                        params: &[],
-                        type_params: &p.type_params,
-                        is_suspend: false,
-                    },
-                ),
+                visibility: (self.inherited)(&kotlin.loc, &Overriding::of_property(p)),
                 ..p.clone()
             };
             &inherited

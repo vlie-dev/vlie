@@ -70,10 +70,7 @@ pub(super) fn last_ident(node: &SyntaxNode) -> Option<SmolStr> {
 /// to a bare `Dog` in the package whose supertypes declare nothing the class
 /// actually overrides.
 pub(crate) fn qualified_class_ref(node: &SyntaxNode) -> Option<TypeRef> {
-    let own = node
-        .children()
-        .find(|c| matches!(c.kind(), SyntaxKind::NAME | SyntaxKind::KT_NAME))
-        .and_then(|n| last_ident(&n))?;
+    let own = declared_name(node)?;
     let mut qualifier: Vec<vlie_def::Name> = node
         .ancestors()
         .skip(1) // `ancestors()` yields `node` itself first
@@ -89,15 +86,68 @@ pub(crate) fn qualified_class_ref(node: &SyntaxNode) -> Option<TypeRef> {
                     | SyntaxKind::KT_OBJECT_DECL
             )
         })
-        .filter_map(|a| {
-            a.children()
-                .find(|c| c.kind() == SyntaxKind::NAME)
-                .and_then(|n| last_ident(&n))
-        })
+        .filter_map(|a| declared_name(&a))
         .map(|n| vlie_def::Name::new(n.as_str()))
         .collect();
     qualifier.reverse(); // ancestors() is innermost-first; a qualifier is outermost-first
     Some(TypeRef::named(qualifier, vlie_def::Name::new(own.as_str())))
+}
+
+/// Whether the Kotlin declaration `node` is declared in a body, so it is
+/// visible there alone.
+pub(crate) fn is_kotlin_local(node: &SyntaxNode) -> bool {
+    node.ancestors().skip(1).any(|around| {
+        matches!(
+            around.kind(),
+            SyntaxKind::KT_FUN_DECL
+                | SyntaxKind::KT_ANONYMOUS_FUN_EXPR
+                | SyntaxKind::KT_LAMBDA_EXPR
+                | SyntaxKind::KT_OBJECT_LITERAL
+                | SyntaxKind::KT_SECONDARY_CONSTRUCTOR
+                | SyntaxKind::KT_GETTER
+                | SyntaxKind::KT_SETTER
+                | SyntaxKind::KT_INIT_BLOCK
+        )
+    })
+}
+
+/// The class `node` declares, identified by its file and class path: a lookup
+/// of its name can find a namesake, such as a member class named like the
+/// class around it. A local class has no class path, so its name is resolved
+/// where it is written.
+pub(crate) fn declared_class<'db>(
+    cx: &SemanticContext<'db>,
+    node: &SyntaxNode,
+) -> Option<TypeId<'db>> {
+    let self_ref = qualified_class_ref(node)?;
+    match &self_ref {
+        TypeRef::Named {
+            qualifier, name, ..
+        } if !is_kotlin_local(node) => {
+            let path: Vec<SmolStr> = qualifier
+                .iter()
+                .chain([name])
+                .map(|segment| SmolStr::new(segment.as_str()))
+                .collect();
+            Some(vlie_resolve::class_on_path(
+                cx.db(),
+                &cx.import_map(),
+                &path,
+            ))
+        }
+        _ => cx.resolve_type_ref_at(node, &self_ref),
+    }
+}
+
+/// The name the class `node` declares is known by.
+fn declared_name(node: &SyntaxNode) -> Option<SmolStr> {
+    node.children()
+        .find(|c| matches!(c.kind(), SyntaxKind::NAME | SyntaxKind::KT_NAME))
+        .and_then(|n| last_ident(&n))
+        // Only a companion object can be a class without a name.
+        .or_else(|| {
+            (node.kind() == SyntaxKind::KT_OBJECT_DECL).then(|| SmolStr::new_static("Companion"))
+        })
 }
 
 /// A bare `TypeRef::Named` from a simple class name, for resolution.
