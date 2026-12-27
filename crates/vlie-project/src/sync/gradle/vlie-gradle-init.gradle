@@ -305,19 +305,58 @@ def vlieJavacCommandLine = { task ->
     }
 }
 
-// Last `-d <dir>` value in javac arguments, resolved against `proj`, or null.
+// Whether a javac option takes its value as the next word, matching
+// `vlie_common::javac_option_takes_value`.
+def vlieJavacOptionTakesValue = { String word ->
+    if (word.startsWith('--') && word.contains('=')) {
+        return false
+    }
+    word in [
+        '-d', '-s', '-h',
+        '-cp', '-classpath', '--class-path',
+        '-sourcepath', '--source-path',
+        '--module-source-path',
+        '--module-path', '-p',
+        '--upgrade-module-path',
+        '--system', '--patch-module',
+        '-bootclasspath', '--boot-class-path',
+        '-extdirs', '-endorseddirs',
+        '-processor', '-processorpath', '--processor-path',
+        '--processor-module-path',
+        '-encoding',
+        '-source', '--source',
+        '-target', '--target',
+        '--release', '-profile',
+        '-Xmaxerrs', '-Xmaxwarns', '-Xstdout',
+        '--add-exports', '--add-reads', '--add-opens',
+        '--add-modules', '--limit-modules',
+        '-m', '--module', '--module-version',
+        '--default-module-for-created-files',
+        '--multi-release', '--debug', '--should-stop', '--diags',
+    ]
+}
+
+// Last `-d <dir>` value in javac arguments, resolved verbatim against `proj`, or null.
 def vlieJavacOutputDir = { proj, args ->
     def dir = null
     if (!args) {
         return null
     }
-    for (int i = 0; i < args.size(); i++) {
+    int i = 0
+    while (i < args.size()) {
         def arg = args[i].toString()
-        if (arg == '-d' && i + 1 < args.size()) {
-            def val = args[++i].toString().trim()
-            if (val) {
-                dir = proj.file(val)
+        if (arg == '-d') {
+            if (i + 1 < args.size()) {
+                def val = args[i + 1].toString()
+                if (!val.isEmpty()) {
+                    dir = proj.file(val)
+                }
             }
+            i += 2
+        } else if (vlieJavacOptionTakesValue(arg)) {
+            i += 2
+        } else {
+            i += 1
         }
     }
     dir
@@ -1117,11 +1156,39 @@ def vlieAndroidModel = { proj, module, ownerOf, internJar ->
         }
 
         def variantFiles = [:]
+        def variantOutputs = [:]
+        def readAndroidOutput = { String sourceSet, Object compileTask ->
+            if (compileTask == null) {
+                return null
+            }
+            def taskArgs = null
+            try {
+                taskArgs = vlieReadJavacArgs(proj, sourceSet, compileTask)
+            } catch (Exception ignored) {
+            }
+            def explicitDir = vlieJavacOutputDir(proj, taskArgs)
+            if (explicitDir != null) {
+                return explicitDir.absolutePath
+            }
+            try {
+                def outDir = compileTask.destinationDirectory?.asFile?.getOrNull()
+                if (outDir != null) {
+                    return outDir.absolutePath
+                }
+            } catch (Exception ignored) {
+            }
+            return null
+        }
         if (chosenVariant != null) {
             try {
+                def compileTask = chosenVariant.javaCompileProvider.get()
+                def outDir = readAndroidOutput('main', compileTask)
+                if (outDir != null) {
+                    variantOutputs['main'] = outDir
+                }
                 def mainFiles = []
                 mainFiles.addAll(bootJars)
-                mainFiles.addAll(chosenVariant.javaCompileProvider.get().classpath.files)
+                mainFiles.addAll(compileTask.classpath.files)
                 variantFiles['main'] = mainFiles
             } catch (Exception failure) {
                 def mainFiles = []
@@ -1132,9 +1199,14 @@ def vlieAndroidModel = { proj, module, ownerOf, internJar ->
             try {
                 def ut = chosenVariant.unitTestVariant
                 if (ut != null) {
+                    def compileTask = ut.javaCompileProvider.get()
+                    def outDir = readAndroidOutput('test', compileTask)
+                    if (outDir != null) {
+                        variantOutputs['test'] = outDir
+                    }
                     def testFiles = []
                     testFiles.addAll(bootJars)
-                    testFiles.addAll(ut.javaCompileProvider.get().classpath.files)
+                    testFiles.addAll(compileTask.classpath.files)
                     variantFiles['test'] = testFiles
                 }
             } catch (Exception failure) {
@@ -1146,9 +1218,14 @@ def vlieAndroidModel = { proj, module, ownerOf, internJar ->
             try {
                 def at = chosenVariant.testVariant
                 if (at != null) {
+                    def compileTask = at.javaCompileProvider.get()
+                    def outDir = readAndroidOutput('androidTest', compileTask)
+                    if (outDir != null) {
+                        variantOutputs['androidTest'] = outDir
+                    }
                     def atFiles = []
                     atFiles.addAll(bootJars)
-                    atFiles.addAll(at.javaCompileProvider.get().classpath.files)
+                    atFiles.addAll(compileTask.classpath.files)
                     variantFiles['androidTest'] = atFiles
                 }
             } catch (Exception failure) {
@@ -1165,7 +1242,6 @@ def vlieAndroidModel = { proj, module, ownerOf, internJar ->
                 variantFiles['testFixtures'] = allTf
             }
         } else {
-            def variantOutputs = [:]
             [
                 [name: 'main', task: 'compileDebugJavaWithJavac',
                         cfg: 'debugCompileClasspath'],
@@ -1181,12 +1257,9 @@ def vlieAndroidModel = { proj, module, ownerOf, internJar ->
                 try {
                     def compileTask = proj.tasks.findByName(spec.task)
                     if (compileTask != null) {
-                        try {
-                            def outDir = compileTask.destinationDirectory?.asFile?.getOrNull()
-                            if (outDir != null) {
-                                variantOutputs[spec.name] = outDir.absolutePath
-                            }
-                        } catch (Exception ignored) {
+                        def outDir = readAndroidOutput(spec.name, compileTask)
+                        if (outDir != null) {
+                            variantOutputs[spec.name] = outDir
                         }
                         def taskFiles = compileTask.classpath.files
                         if (!taskFiles.isEmpty()) {

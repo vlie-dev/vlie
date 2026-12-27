@@ -673,6 +673,7 @@ fall back gracefully when no convention matches.
 - revised: 2026-12-27
 - verification: behavioural
 - tests: [crates/vlie-project/src/sync/gradle.rs,
+  crates/vlie-project/src/sync/gradle/output_tests.rs,
   crates/vlie-project/src/sync/gradle/resolution_tests.rs,
   crates/vlie-project/src/sync/maven.rs,
   crates/vlie-project/src/sync/maven/pom_tests.rs,
@@ -680,6 +681,7 @@ fall back gracefully when no convention matches.
   crates/vlie-project/src/sync/nested.rs,
   crates/vlie-project/tests/kotlin_sync.rs,
   crates/vlie-salsa/src/javac_options.rs,
+  crates/vlie-service/src/portable.rs,
   crates/vlie-workspace/src/bootstrap/model_tests.rs]
 
 `vlie sync` MUST extract the resolved project model from Gradle or Maven

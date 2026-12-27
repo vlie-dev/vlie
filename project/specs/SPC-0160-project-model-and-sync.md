@@ -90,7 +90,7 @@ convention detection (`detect_project`), per-user workspace trust gating
 (`trust.rs`), Tier 2 `vlie sync` for Gradle and Maven, build-file
 xxHash3 staleness checking with exclusive `.vlie/sync.lock`
 serialization and failed-sync caching, nested-build merging, `javac`
-diagnostic capture, the `.vlie/project.json` schema (version 3), and how
+diagnostic capture, the `.vlie/project.json` schema (version 4), and how
 `vlie-workspace` projects the model into Salsa inputs. Workspace
 bootstrap and VFS change handling are specified in SPC-0150 and
 SPC-0140.
@@ -538,7 +538,7 @@ Doctor inspects the initial build launcher JVM from `JAVA_HOME` or the
 discovery, including the compiler needed to build it. Doctor does not
 use capture discovery to determine the launcher's JVM.
 
-### `.vlie/project.json` schema (version 3)
+### `.vlie/project.json` schema (version 4)
 
 The Vlie writer records its release in the optional top-level
 `writer_version` string. Doctor reports an unknown writer when the field
@@ -546,7 +546,7 @@ is absent.
 
 ```json
 {
-  "version": 3,
+  "version": 4,
   "writer_version": "0.0.1",
   "synced_at": "2026-06-07T12:00:00Z",
   "build_system": "gradle",
@@ -589,6 +589,7 @@ is absent.
           "name": "main",
           "source_roots": ["app/src/main/java"],
           "scopes": ["compile"],
+          "java_output": "/home/user/repo/app/build/classes/java/main",
           "classpath": [
             { "ref": 0 },
             { "module": ":core", "compilation": "main" }
@@ -1191,13 +1192,18 @@ drop):
   with a `--release`, a toolchain or a forked javac keeps its own home.
   The model also records `java_output` (each compilation's class output
   directory `-d` from `compileJava.destinationDirectory` or an explicit
-  `-d` in `compilerArgs`, omitted when unset and no `-d` is passed;
-  Maven records `<outputDirectory>`, `<testOutputDirectory>`, or an
-  extra execution's `<outputDirectory>`, and workspace bootstrap threads
-  it into `vlie_salsa::Compilation::class_output_dir`, letting an
-  explicit `-d` in `java_compiler_args` take precedence and leaving it
-  `None` when absent), `other_outputs`, ordered `classpath` (REQ-9995;
-  when resolving the compile task's classpath fails, for example on an
+  `-d` in `compilerArgs` scanned with javac's option-operand grammar and
+  preserving path spelling verbatim, omitted when unset and no `-d` is
+  passed; Android variant and fallback `JavaCompile` tasks use the same
+  rule for `main`, `test`, and `androidTest`; Maven resolves explicit
+  `-d` in `compilerArgs` ahead of `maven-compiler-plugin` execution or
+  plugin `<outputDirectory>` overrides and `<build>`
+  `<outputDirectory>`/`<testOutputDirectory>`, persisting the effective
+  directory; workspace bootstrap threads it into
+  `vlie_salsa::Compilation::class_output_dir`, letting an explicit `-d`
+  in `java_compiler_args` take precedence and leaving it `None` when
+  absent), `other_outputs`, ordered `classpath` (REQ-9995; when
+  resolving the compile task's classpath fails, for example on an
   unresolvable module or on an artifact transform that reads the
   project's unbuilt jar, the classpath is read part by part in order,
   with each configuration in it resolved leniently and every other part,

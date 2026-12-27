@@ -761,4 +761,59 @@ fn parse_reactor_records_default_and_custom_class_output_directories() {
             PathBuf::from("/r/app/out/test-classes"),
         ]
     );
+
+    let exec_override_xml = r#"<project xmlns="http://maven.apache.org/POM/4.0.0">
+        <groupId>com.example</groupId>
+        <artifactId>app</artifactId>
+        <version>1.0</version>
+        <build>
+          <directory>/r/app/target</directory>
+          <plugins><plugin>
+            <artifactId>maven-compiler-plugin</artifactId>
+            <configuration>
+              <outputDirectory>target/plugin-default</outputDirectory>
+            </configuration>
+            <executions>
+              <execution>
+                <id>default-compile</id>
+                <configuration>
+                  <outputDirectory>target/exec-main</outputDirectory>
+                </configuration>
+              </execution>
+              <execution>
+                <id>default-testCompile</id>
+                <configuration>
+                  <outputDirectory>target/exec-test</outputDirectory>
+                </configuration>
+              </execution>
+            </executions>
+          </plugin></plugins>
+        </build>
+      </project>"#;
+    let exec_proj = parse_reactor(exec_override_xml).remove(0);
+    assert_eq!(
+        exec_proj.outputs,
+        [
+            PathBuf::from("/r/app/target/exec-main"),
+            PathBuf::from("/r/app/target/exec-test"),
+        ]
+    );
+}
+
+#[test]
+fn explicit_javac_output_dir_respects_option_operands_and_preserves_spaces() {
+    let dir = Path::new("/r/app");
+    let args = |xs: &[&str]| xs.iter().map(|s| (*s).to_string()).collect::<Vec<_>>();
+    assert_eq!(
+        explicit_javac_output_dir(&args(&["-encoding", "-d", "not-a-dir"]), dir),
+        None
+    );
+    assert_eq!(
+        explicit_javac_output_dir(&args(&["-d", "first", "-d", " out dir "]), dir),
+        Some(PathBuf::from("/r/app/ out dir "))
+    );
+    assert_eq!(
+        explicit_javac_output_dir(&args(&["-d", "/abs/out"]), dir),
+        Some(PathBuf::from("/abs/out"))
+    );
 }

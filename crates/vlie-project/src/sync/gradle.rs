@@ -1332,6 +1332,8 @@ fn wrapper_in(dir: &Path) -> Result<Option<PathBuf>, SyncError> {
 mod failure_tests;
 
 #[cfg(test)]
+mod output_tests;
+#[cfg(test)]
 mod resolution_tests;
 
 #[cfg(test)]
@@ -4064,80 +4066,6 @@ exit 1
             home_of("executable").as_deref(),
             Some(exec_jdk.to_string_lossy().as_ref()),
             "a forking task's executable outranks its javaHome"
-        );
-    }
-
-    /// Gradle sync records each compilation's class output directory from
-    /// `compileJava.destinationDirectory` (default or custom), records `-d`
-    /// from forked `compilerArgs` when `destinationDirectory` is unset, and
-    /// records `None` when a forked compilation passes no `-d`.
-    #[test]
-    fn gradle_sync_records_class_output_dir_and_omits_when_forked_without_d() {
-        if lacks("gradle on PATH", which::which("gradle").is_ok()) {
-            return;
-        }
-        let tmp = tempfile::TempDir::new().unwrap();
-        let root = tmp.path().canonicalize().unwrap();
-        let write = |p: &str, text: &str| {
-            let path = root.join(p);
-            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-            std::fs::write(path, text).unwrap();
-        };
-        write("settings.gradle", "rootProject.name = 'p'\n");
-        write(
-            "build.gradle",
-            "plugins { id 'java' }\n\
-             sourceSets {\n\
-               forkedNoD {}\n\
-               forkedWithD {}\n\
-             }\n\
-             tasks.named('compileTestJava') {\n\
-               destinationDirectory.set(layout.buildDirectory.dir('custom-test-classes'))\n\
-             }\n\
-             tasks.named('compileForkedNoDJava') {\n\
-               options.fork = true\n\
-               options.forkOptions.executable = '/opt/jdk/bin/javac'\n\
-               destinationDirectory.convention((org.gradle.api.file.Directory) null)\n\
-               destinationDirectory.set((org.gradle.api.file.Directory) null)\n\
-             }\n\
-             tasks.named('compileForkedWithDJava') {\n\
-               options.fork = true\n\
-               options.forkOptions.executable = '/opt/jdk/bin/javac'\n\
-               destinationDirectory.convention((org.gradle.api.file.Directory) null)\n\
-               destinationDirectory.set((org.gradle.api.file.Directory) null)\n\
-               options.compilerArgs += ['-d', 'forked-out']\n\
-             }\n",
-        );
-        write("src/main/java/p/A.java", "package p; class A {}\n");
-        write("src/test/java/p/ATest.java", "package p; class ATest {}\n");
-        write("src/forkedNoD/java/p/N.java", "package p; class N {}\n");
-        write("src/forkedWithD/java/p/W.java", "package p; class W {}\n");
-
-        let mut options = SyncOptions::new(root.clone());
-        options.offline = true;
-        let config = sync_gradle(&root, &options).unwrap();
-        let comp = |name: &str| {
-            config.modules[0]
-                .compilations
-                .iter()
-                .find(|c| c.name == name)
-                .unwrap_or_else(|| panic!("missing compilation {name}"))
-        };
-
-        assert_eq!(
-            comp("main").java_output.as_deref().map(Path::new),
-            Some(root.join("build/classes/java/main").as_path())
-        );
-        assert_eq!(
-            comp("test").java_output.as_deref().map(Path::new),
-            Some(root.join("build/custom-test-classes").as_path())
-        );
-        assert!(comp("forkedNoD").java_compiler_command_line);
-        assert_eq!(comp("forkedNoD").java_output, None);
-        assert!(comp("forkedWithD").java_compiler_command_line);
-        assert_eq!(
-            comp("forkedWithD").java_output.as_deref().map(Path::new),
-            Some(root.join("forked-out").as_path())
         );
     }
 }
