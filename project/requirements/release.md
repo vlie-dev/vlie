@@ -46,7 +46,7 @@ authentic, officially released server binary.
 - verification: static
 - tests: [editors/vscode/test/release-assets.test.ts,
   editors/vscode/test/release-workflow.test.ts,
-  tools/test-release-workflow.py]
+  crates/vlie-xtask/tests/it/release_archives.rs]
 
 The `vlie` binary in each platform package for macOS and Linux MUST
 retain its executable permission bits once VS Code installs the package.
@@ -123,7 +123,7 @@ access tokens.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [tools/test-release-workflow.py,
+- tests: [crates/vlie-xtask/tests/it/release_workflow.rs,
   crates/vlie-xtask/tests/it/release.rs,
   editors/vscode/test/package.test.ts]
 
@@ -183,7 +183,9 @@ extension.
 - status: approved
 - revised: 2026-12-26
 - verification: evaluation
-- tests: [tools/acceptance/run.py, tools/test-release-workflow.py,
+- tests: [crates/vlie-xtask/src/release/acceptance.rs,
+  crates/vlie-xtask/src/release/acceptance/tests.rs,
+  crates/vlie-xtask/tests/it/release_workflow.rs,
   editors/vscode/scripts/e2e.ts]
 
 Before each release, verify that the bundled Vlie server starts after
@@ -262,7 +264,8 @@ through LSP stdio diagnostic pulls after initialization. It MUST
 complete LSP shutdown and exit with status 0. The macOS and Windows
 verification jobs MUST repeat the smoke test on the binaries extracted
 from the assembled archives. The probe and workflow wiring are covered
-by [the release workflow tests](../../tools/test-release-workflow.py).
+by
+[the release smoke tests](../../crates/vlie-xtask/tests/it/release_smoke.rs).
 
 The release MUST include POSIX and PowerShell installers that select the
 host archive, verify its checksum, and install the paired binaries. Both
@@ -270,8 +273,9 @@ MUST support an explicit version and destination, upgrade on repeated
 invocation, and require an explicit version to downgrade. A failed
 staging or engine replacement MUST preserve the installed pair. Native
 draft installer smoke tests MUST confirm the version and reject a
-corrupted archive. See [installer tests](../../tools/test-installers.py)
-and [draft smoke tests](../../tools/installer-smoke.py).
+corrupted archive. See
+[installer tests](../../crates/vlie-xtask/tests/it/installers.rs) and
+[draft smoke checks](../../crates/vlie-xtask/src/release/installer_smoke.rs).
 
 The Linux release acceptance job MUST install the assembled candidate,
 trust, sync and check mixed Java and Kotlin Maven and Gradle projects,
@@ -290,11 +294,12 @@ let users verify the published files.
 - status: approved
 - revised: 2026-12-24
 - verification: static
-- tests: [tools/test-release-workflow.py,
+- tests: [crates/vlie-xtask/tests/it/release_workflow.rs,
   crates/vlie-xtask/src/release/sbom/tests.rs,
   crates/vlie-xtask/src/release/notes/tests.rs,
   editors/vscode/test/release-workflow.test.ts,
-  tools/installer-smoke.py, tools/test-installers.py]
+  crates/vlie-xtask/src/release/installer_smoke.rs,
+  crates/vlie-xtask/tests/it/installers.rs]
 
 A published release MUST include a CycloneDX SBOM for each server
 archive and each VSIX package, and a signed attestation that binds each
@@ -321,7 +326,7 @@ they install.
 - revised: 2026-12-23
 - verification: behavioural
 - tests: [crates/vlie-xtask/src/server_notices/tests.rs,
-  tools/test-release-workflow.py,
+  crates/vlie-xtask/tests/it/release_archives.rs,
   editors/vscode/test/release-assets.test.ts,
   editors/vscode/test/package-local.test.ts,
   editors/vscode/test/package.test.ts, .github/workflows/policies.yml]

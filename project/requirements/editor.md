@@ -61,7 +61,8 @@ output log, and version command MUST show the full version.
 - verification: behavioural
 - tests: [editors/vscode/test/manifest.test.ts,
   editors/vscode/test/assets.test.ts,
-  editors/vscode/test/package.test.ts, tools/test-release-workflow.py,
+  editors/vscode/test/package.test.ts,
+  crates/vlie-xtask/tests/it/release_workflow.rs,
   crates/vlie-xtask/tests/it/release.rs]
 
 An editor plugin MUST publish a suffixed version only to a channel that
@@ -201,7 +202,8 @@ prevents version drift between plugins and server binaries.
 - verification: behavioural
 - tests: [editors/vscode/test/manifest.test.ts,
   editors/vscode/test/assets.test.ts,
-  editors/vscode/test/package.test.ts, tools/test-release-workflow.py,
+  editors/vscode/test/package.test.ts,
+  crates/vlie-xtask/tests/it/release_archives.rs,
   editors/vim/coc-vlie/test/server.test.ts,
   editors/neovim/test/spec/unit.lua]
 

@@ -74,6 +74,12 @@ enum Command {
     ReleaseNotes(release::notes::NotesArgs),
     /// Generate CycloneDX release inventories.
     ReleaseSbom(release::sbom::SbomArgs),
+    /// Exercise a release binary's CLI analysis and LSP stdio transport.
+    ReleaseSmoke(release::smoke::SmokeArgs),
+    /// Exercise the published installer in a temporary directory against a draft.
+    InstallerSmoke(release::installer_smoke::InstallerSmokeArgs),
+    /// Run the release acceptance scenario on the assembled Linux assets.
+    ReleaseAcceptance(release::acceptance::AcceptanceArgs),
     /// Generate the third-party notices for locked release targets.
     ServerNotices(server_notices::ServerNoticesArgs),
     /// Remove the build variants in `target/` no build has used for days.
@@ -132,6 +138,9 @@ fn main() -> Result<ExitCode> {
         Command::ReleaseVersion(args) => release_result(release::version::run(&args)),
         Command::ReleaseNotes(args) => release_result(release::notes::run(args)),
         Command::ReleaseSbom(args) => release_result(release::sbom::run(args)),
+        Command::ReleaseSmoke(args) => release::smoke::run(&args),
+        Command::InstallerSmoke(args) => release::installer_smoke::run(args),
+        Command::ReleaseAcceptance(args) => release_result(release::acceptance::run(&args)),
         Command::ServerNotices(args) => server_notices::run(&args),
         Command::Sweep(args) => {
             sweep::run(&args)?;

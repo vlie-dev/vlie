@@ -2,7 +2,7 @@
 id: SPC-0884
 artifact: spec
 status: live
-revised: 2026-12-24
+revised: 2026-12-27
 states:
   [
     REQ-0902,
@@ -34,10 +34,10 @@ states:
 
 ## Status
 
-| Field                | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state | **Partially implemented** (Linux packaging of server release archives from natively built binaries, multi-platform VSIX packaging script, tagged GitHub release packaging, local unpublished VSIX packaging, and package content check are implemented; extension registry publishing is not)                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| Owning paths         | `crates/vlie-xtask/src/release/`, `crates/vlie-xtask/src/server_notices.rs`, `tools/server-notices.hbs`, `tools/third-party/server-notices/`, `about.toml`, `tools/package-server-archive.sh`, `tools/release-smoke.sh`, `tools/release-smoke.ps1`, `tools/release-smoke.py`, `tools/verify-release.sh`, `tools/verify-server-pair.sh`, `editors/vscode/scripts/archive-platforms.ts`, `editors/vscode/scripts/package.ts`, `editors/vscode/scripts/package-local.ts`, `editors/vscode/scripts/release-assets.ts`, `editors/vscode/scripts/check-package.ts`, `editors/vscode/.vscodeignore`, `.github/workflows/release.yml`, `.github/workflows/release-build.yml`, `.github/workflows/release-verify.yml`, `.github/workflows/release-publish.yml` |
+| Field                | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state | **Partially implemented** (Linux packaging of server release archives from natively built binaries, multi-platform VSIX packaging script, tagged GitHub release packaging, local unpublished VSIX packaging, and package content check are implemented; extension registry publishing is not)                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| Owning paths         | `crates/vlie-xtask/src/release/`, `crates/vlie-xtask/src/server_notices.rs`, `tools/server-notices.hbs`, `tools/third-party/server-notices/`, `about.toml`, `tools/package-server-archive.sh`, `tools/release-smoke.sh`, `tools/release-smoke.ps1`, `tools/verify-release.sh`, `tools/verify-server-pair.sh`, `editors/vscode/scripts/archive-platforms.ts`, `editors/vscode/scripts/package.ts`, `editors/vscode/scripts/package-local.ts`, `editors/vscode/scripts/release-assets.ts`, `editors/vscode/scripts/check-package.ts`, `editors/vscode/.vscodeignore`, `.github/workflows/release.yml`, `.github/workflows/release-build.yml`, `.github/workflows/release-verify.yml`, `.github/workflows/release-publish.yml` |
 
 ## Scope
 
@@ -102,9 +102,12 @@ unsigned pairs. The musl legs verify both executables' static linkage
 and run the smoke test in a native Alpine container with networking
 disabled.
 
+`cargo xtask release-smoke <binary>` (invoked directly, or through
 `tools/release-smoke.sh <binary>` and
-`tools/release-smoke.ps1 -Binary <binary>` use Python 3 to run the same
-probe against a temporary project. The probe requires
+`tools/release-smoke.ps1 -Binary <binary>`, which dispatch to
+`VLIE_XTASK` when a prebuilt `xtask` binary is supplied) runs the same
+probe against a temporary project built from the embedded fixture in
+`tools/test-fixtures/release-smoke/`. The probe requires
 `vlie check --no-sync` to exit 1 with the expected type-mismatch error
 for each Java and Kotlin source (`J08001` and `K08001`), excluding any
 JSON skipped-extension notice from diagnostic comparison. The stdio
@@ -129,9 +132,10 @@ after a real registry installation remains the release evaluation in
 
 ### Release acceptance
 
-The Linux `acceptance` job downloads the assembled distribution after
-`verify` validates its checksums and attestations. It runs the scenario
-in `tools/acceptance/scenario.md` using `tools/acceptance/run.py`. The
+The Linux `acceptance` job downloads the assembled distribution and the
+`xtask-linux-x64-glibc` binary after `verify` validates the bundle's
+checksums and attestations. It runs the scenario in
+`tools/acceptance/scenario.md` using `xtask release-acceptance`. The
 installer from the assembled distribution accepts
 `--assets <directory> --version <version>` to install a local candidate
 into an empty home with checksum verification. The job uses the
@@ -233,13 +237,17 @@ which also provides `codesign` and `notarytool`.
 | `verify-installers`                                                                 | `ubuntu-24.04`, `ubuntu-24.04-arm`, `macos-15-intel`, `macos-15`, `windows-2025`, `windows-11-arm` | Exercises installation from the draft on each native architecture, including Alpine on Linux                                                          |
 | `verify-windows`                                                                    | `windows-2025`, `windows-11-arm`                                                                   | Opens each assembled `win32` archive on its own architecture and checks the build identity and smoke behavior, and verifies both signatures if signed |
 
-A native `build` leg never creates an archive. A Linux or macOS build
-leg uploads its final pair and signing status as `binary-<platform>`.
-Each Windows build leg uploads the unsigned pair. `sign-windows` signs
-both pairs when configured and includes a `signing-status` file. Each
-`check-windows` leg verifies the pair for its own architecture. A native
-job does not rebuild another target, so a failed native step is retried
-by re-running that job alone.
+A native `build` leg never creates an archive. Each build leg also
+compiles `vlie-xtask` for its target and uploads it as
+`xtask-<platform>` so downstream verification, acceptance, and
+installer-smoke jobs run `release-smoke`, `release-acceptance`, and
+`installer-smoke` without installing a Rust toolchain. A Linux or macOS
+build leg uploads its final pair and signing status as
+`binary-<platform>`. Each Windows build leg uploads the unsigned pair.
+`sign-windows` signs both pairs when configured and includes a
+`signing-status` file. Each `check-windows` leg verifies the pair for
+its own architecture. A native job does not rebuild another target, so a
+failed native step is retried by re-running that job alone.
 
 `package` waits for the build, signing and Windows check jobs. It runs
 `tools/package-server-archive.sh <platform> <version> <binary-dir> <status-file> <dir> <rust-target>`
@@ -424,16 +432,17 @@ repository, the `release.yml` signer workflow, and the source ref
 attestation and requires its predicate to equal the published
 `.cdx.json` file. The `draft` job downloads the draft assets and runs
 the script on them with `refs/tags/<tag>`. The `verify-installers` job
-downloads and exercises the installer assets on native Linux, macOS and
-Windows runners, including Alpine on both Linux architectures. It checks
-installation, reinstallation, and rejection of a corrupted archive. The
-offline installer tests exercise both POSIX sh and PowerShell 7,
-including default release selection, downgrade refusal, attestation
-availability and failure, and preservation of the installed pair when
-staging or replacing the engine fails. The `release` job requires the
-draft and installer checks to pass before publication. After publication
-it runs the script on a fresh download of the public release. The
-release notes end with a section from
+downloads `xtask-<platform>` (and `xtask-<musl-platform>` on Linux) and
+runs `xtask installer-smoke` to exercise the installer assets on native
+Linux, macOS and Windows runners, including Alpine on both Linux
+architectures. It checks installation, reinstallation, and rejection of
+a corrupted archive. The offline installer tests exercise both POSIX sh
+and PowerShell 7, including default release selection, downgrade
+refusal, attestation availability and failure, and preservation of the
+installed pair when staging or replacing the engine fails. The `release`
+job requires the draft and installer checks to pass before publication.
+After publication it runs the script on a fresh download of the public
+release. The release notes end with a section from
 `cargo xtask release-notes verification` that links the workflow run and
 the repository's attestations and shows the verification commands.
 
