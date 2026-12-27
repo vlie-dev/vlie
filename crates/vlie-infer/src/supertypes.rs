@@ -495,7 +495,7 @@ fn collect_supertypes<'db>(
 /// an unrelated top-level `WithMember` elsewhere in the same file's import
 /// set, made `new WithMember<Access>() { ... }`'s declared supertype
 /// `WithMember<Access>` project onto the wrong `WithMember` entirely, so the
-/// projection in `reduce_with`'s different-bases arm never found it and
+/// projection in `reduce_structural`'s different-bases arm never found it and
 /// silently degraded the anonymous instance's actual parameterization to
 /// `Object`.
 /// The member type `name` of `class`, declared or inherited (JLS 8.5). A

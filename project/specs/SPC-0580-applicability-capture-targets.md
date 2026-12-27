@@ -599,18 +599,19 @@ and `switch` leaves) propagates its `NestedCall` context via
   return-target constraint (`void_target` guard), mirroring javac's
   `ExpressionLambdaReturnContext.compatible`.
 - For non-`void` targets, `solve_with` adds `ret -> target` as
-  `Rel::Compatible` (not `Rel::Equal`), which `reduce_with` rewrites to
-  `Rel::Subtype` (yielding an upper bound on a bare return type
-  variable, except when the target is primitive where JLS §18.2.2
+  `Rel::Compatible` (not `Rel::Equal`), which `JavaPolicy::reduce`
+  rewrites to `Rel::Subtype` (yielding an upper bound on a bare return
+  type variable, except when the target is primitive where JLS §18.2.2
   reduces to `Rel::Equal` against `box(target)`), while every
-  decomposition path through `reduce_with` and `reduce_type_argument`
-  keeps nested bare type arguments at invariant type-parameter positions
-  as `Rel::Equal` so nested arguments do not loosen alongside bare
-  return variables (`REQ-2459`). Binding the target as a compatibility
-  constraint rather than equality prevents wider enclosing return types
-  from pinning bare return type parameters and violating their declared
-  bounds (for example, `<E extends Subscriber<...>> E subscribeWith(E)`
-  returned from a wider-typed method).
+  decomposition path through `constraints::reduce_structural` and
+  `reduce_type_argument` keeps nested bare type arguments at invariant
+  type-parameter positions as `Rel::Equal` so nested arguments do not
+  loosen alongside bare return variables (`REQ-2459`). Binding the
+  target as a compatibility constraint rather than equality prevents
+  wider enclosing return types from pinning bare return type parameters
+  and violating their declared bounds (for example,
+  `<E extends Subscriber<...>> E subscribeWith(E)` returned from a
+  wider-typed method).
 - In invocation contexts (argument or lambda result, `retry_for` ->
   `Retry::Never`) and during `attribute_in_order`, `solve_joint` never
   retries without its target. Only assignment and return contexts use

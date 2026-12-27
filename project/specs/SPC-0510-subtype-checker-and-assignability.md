@@ -279,7 +279,9 @@ and `unify` return `bool` and never panic (REQ-2013).
   `MutableList<Animal>`. The checker reads the declared variance
   whatever the language of the checked code; a type parameter declared
   in Java is always `Variance::Invariant`, and the constraint reducer
-  applies declared variance only under `Lang::Kotlin` (`SPC-0570`).
+  applies declared variance only when
+  `ReductionOptions::declaration_site_variance` is enabled
+  (`KotlinPolicy`, `SPC-0570`).
 - **Wildcards and platform nullability (`REQ-8473`)**: Checks
   `List<String> <: List<? extends CharSequence>` and wildcard
   containment; `bounded_arg_subtype` strips nullability deeply to

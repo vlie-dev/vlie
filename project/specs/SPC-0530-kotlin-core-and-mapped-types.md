@@ -23,12 +23,12 @@ states:
 
 ## Status
 
-| Field                     | Value                                                                                                                                                                                                                                                                                                                 |
-| ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| State                     | Partially implemented                                                                                                                                                                                                                                                                                                 |
-| Owning crates and modules | `vlie-stubs` (`kotlin_builtins.rs`), `vlie-def` (`decl_provider/kotlin_builtins.rs`: `KotlinBuiltinDecl`, `kotlin_builtin_type_id`; `decl_provider.rs`: `jvm_mapped_name`, `kotlin_mapped_name`, `same_mapped_type`; `jvm_projection.rs`), `vlie-infer` (`kotlin_view.rs`, `subtype_checker/mod.rs`, `infer/java.rs`) |
-| Parent specification      | `SPC-0500` (type representation)                                                                                                                                                                                                                                                                                      |
-| Related specifications    | `SPC-0510` (subtype checker and assignability), `SPC-0520` (type printer), `SPC-0570` (constraint inference engine), `SPC-0730` (bytecode stubs and Kotlin metadata)                                                                                                                                                  |
+| Field                     | Value                                                                                                                                                                                                                                                                                                                            |
+| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| State                     | Partially implemented                                                                                                                                                                                                                                                                                                            |
+| Owning crates and modules | `vlie-stubs` (`kotlin_builtins.rs`), `vlie-def` (`decl_provider/kotlin_builtins.rs`: `KotlinBuiltinDecl`, `kotlin_builtin_type_id`; `decl_provider.rs`: `jvm_mapped_name`, `kotlin_mapped_name`, `same_mapped_type`; `jvm_projection.rs`), `vlie-infer` (`kotlin_view.rs`, `subtype_checker/mod.rs`, `infer/constraints/mod.rs`) |
+| Parent specification      | `SPC-0500` (type representation)                                                                                                                                                                                                                                                                                                 |
+| Related specifications    | `SPC-0510` (subtype checker and assignability), `SPC-0520` (type printer), `SPC-0570` (constraint inference engine), `SPC-0730` (bytecode stubs and Kotlin metadata)                                                                                                                                                             |
 
 Classpath `.kotlin_builtins` decoding, the synthesized function classes,
 the classpath-less `KotlinBuiltinDecl` fallback, the `jvm_mapped_name`
@@ -61,8 +61,9 @@ It is a child of `SPC-0500`. General Kotlin-to-Java source projection
   Consume `jvm_mapped_name` when projecting Kotlin declarations and
   inferred types to Java callers.
 - **`vlie-infer::subtype_checker`** and
-  **`vlie-infer::infer::java::reduce_with`**: Consume `same_mapped_type`
-  for nominal identity and generic constraint decomposition.
+  **`vlie-infer::infer::constraints::reduce_structural`**: Consume
+  `same_mapped_type` for nominal identity and generic constraint
+  decomposition.
 - **`vlie-infer::kotlin_view`**: Builds each language's value types and
   reads a Java type as the Kotlin type it stands for.
 
@@ -250,9 +251,10 @@ Current consumers:
   `kotlin.collections.List<String>` share base identity and compare type
   arguments positionally (REQ-2151, REQ-2153).
 - **Constraint reduction**
-  (`crates/vlie-infer/src/infer/java.rs::reduce_with`): Decomposes type
-  arguments positionally when `lb != rb`, `la.len == ra.len`, and
-  `same_mapped_type(db, lb, rb)` holds (REQ-2153, REQ-2157).
+  (`crates/vlie-infer/src/infer/constraints/mod.rs::reduce_structural`):
+  Decomposes type arguments positionally when `lb != rb`,
+  `la.len == ra.len`, and `same_mapped_type(db, lb, rb)` holds
+  (REQ-2153, REQ-2157).
 - **`TypePrinter`** (`crates/vlie-infer/src/type_printer.rs`): Spells a
   mapped class in the requesting file's language, with
   `kotlin_mapped_name` in Kotlin style and `jvm_mapped_name` in Java

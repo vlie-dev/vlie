@@ -3,50 +3,117 @@
 
 //! Kotlin's inference policy, after K2's `resolution.common` constraint system.
 //!
-//! The engine, the bound algebra and the solve loop are shared with Java; the
-//! differences the research behind `SPC-0570` ("Language policy") found are
-//! all confined to how a constraint *reduces*:
+//! The engine (`infer/mod.rs`), bound representation (`infer/bounds.rs`), and
+//! neutral structural reduction/resolution helpers (`infer/constraints/mod.rs`)
+//! are shared with Java; Kotlin's own rules live here:
 //!
 //! - **Nullability is significant.** K2's `ConstraintInjector` keeps `String`
-//!   and `String?` apart, so a ground check here uses the subtype checker
-//!   as-is, where Java first takes both sides at platform nullability.
+//!   and `String?` apart, so ground checks compare types as-is, nullable
+//!   inference variables (`α?`) reduce directly, and a `Nothing?` lower bound
+//!   makes the resolved type nullable.
 //! - **No boxing.** Kotlin has no primitive/boxed split at the type level, so
-//!   compatibility (`S → T`) is plain subtyping instead of JLS §18.2.2's
-//!   boxing rewrites.
+//!   compatibility (`S → T`) is plain subtyping.
+//! - **Declaration-site variance.** Bare arguments at `out`/`in` parameters
+//!   relax under subtyping via `ReductionOptions::declaration_site_variance`.
 //!
 //! Scheduling follows K2's `VariableFixationFinder` readiness order,
-//! simplified to the states this model can tell apart. Resolution reuses
-//! §18.4's steps: `ResultTypeResolver` also takes the common supertype of the
-//! lower bounds before the upper bounds. Its `TypeVariableDirectionCalculator`,
-//! which resolves a variable occurring only contravariantly in the return type
-//! from its upper bounds first, is not modeled. A variable an integer literal
-//! type instantiates is approximated when it is resolved, and there are no
-//! captured types to approximate yet.
+//! simplified to the states this model can tell apart. Resolution prefers
+//! equality, then the least upper bound of lower bounds, then the first upper
+//! bound, settling integer literal types after resolution.
 
 use std::cmp::Reverse;
 
-use vlie_salsa::Db;
-use vlie_salsa::WellKnownType;
+use vlie_salsa::{Db, TypeId, WellKnownType};
 use vlie_types::{InferVarId, Nullability, Type, TypeKind};
 
-use super::bounds::{Bound, BoundSource};
-use super::java::{JavaPolicy, Lang, reduce_with, resolve_with};
-use super::{Constraint, InferVar, InferencePolicy, InferenceSession, Rel, Resolution, StepSet};
 use crate::kotlin_view;
-use crate::subtype_checker::integer_literal::default_type;
-use crate::subtype_checker::integer_literal::is_integer_type;
+use crate::subtype_checker::SubtypeChecker;
+use crate::subtype_checker::integer_literal::{default_type, is_integer_type};
+
+use super::bounds::{Bound, BoundSource};
+use super::constraints::{
+    ReductionOptions, captured_type, has_unreadable_bounds, preferring_proper, reduce_structural,
+    reduce_var_bound, resolve_lower_lub,
+};
+use super::{Constraint, InferVar, InferencePolicy, InferenceSession, Rel, Resolution, StepSet};
+
+const KOTLIN_REDUCTION: ReductionOptions = ReductionOptions {
+    declaration_site_variance: true,
+    skip_nested_functional_return: false,
+};
 
 /// K2 inference policy.
 pub(crate) struct KotlinPolicy;
+
+impl KotlinPolicy {
+    /// Reduction after Kotlin's pre-rewrite arms (`IntegerLiteral`,
+    /// `TypeParam <: α?`, `T & Any`).
+    fn reduce_core<'db>(
+        &self,
+        db: &'db dyn Db,
+        sess: &InferenceSession<'db>,
+        c: Constraint<'db>,
+        out: &mut Vec<(InferVarId, Bound<'db>)>,
+    ) -> bool {
+        // `Error` carries no information; constraining on it would let a
+        // missing fact masquerade as a bound.
+        if matches!(c.lhs.kind(db), TypeKind::Error) || matches!(c.rhs.kind(db), TypeKind::Error) {
+            return true;
+        }
+        if c.lhs == c.rhs {
+            return true;
+        }
+
+        let is_ground = sess.is_ground(db, c.lhs) && sess.is_ground(db, c.rhs);
+
+        // Kotlin has no primitive/boxed split at the type level, so
+        // compatibility is plain subtyping for non-ground constraints.
+        let c = if c.rel == Rel::Compatible && !is_ground {
+            Constraint {
+                rel: Rel::Subtype,
+                ..c
+            }
+        } else {
+            c
+        };
+
+        if let Some(holds) = reduce_nullable_variable(db, sess, c, out) {
+            return holds;
+        }
+
+        if reduce_var_bound(db, sess, c, out) {
+            return true;
+        }
+
+        if is_ground {
+            return reduce_ground_kotlin(db, sess.view, c);
+        }
+
+        // In Kotlin, `Array<T>` is a subtype of `kotlin.Any`.
+        if c.rel == Rel::Subtype
+            && matches!(c.lhs.kind(db), TypeKind::Array(_))
+            && let TypeKind::Applied { base, .. } = c.rhs.kind(db)
+            && is_kotlin_any(db, *base)
+        {
+            return true;
+        }
+
+        reduce_structural(self, db, sess, c, KOTLIN_REDUCTION, out)
+    }
+}
 
 impl<'db> InferencePolicy<'db> for KotlinPolicy {
     fn initial_bounds(
         &self,
         db: &'db dyn Db,
-        var: &InferVar<'db>,
+        _var: &InferVar<'db>,
         declared: &[Type<'db>],
     ) -> Vec<Bound<'db>> {
-        JavaPolicy.initial_bounds(db, var, declared)
+        declared
+            .iter()
+            .filter(|b| !b.is_bare(db, WellKnownType::JavaLangObject))
+            .map(|b| Bound::upper(*b, BoundSource::DeclaredBound))
+            .collect()
     }
 
     fn reduce(
@@ -58,8 +125,7 @@ impl<'db> InferencePolicy<'db> for KotlinPolicy {
     ) -> bool {
         // An untyped constant is comparable with whatever it turns out to be,
         // so `T : Comparable<T>` leaves `mx(1, 2)` a `Long` where one is
-        // expected. To any other class or array it
-        // is an `Int`.
+        // expected. To any other class or array it is an `Int`.
         if let TypeKind::IntegerLiteral(constant) = c.lhs.kind(db) {
             if let TypeKind::Applied { base, args, .. } = c.rhs.kind(db)
                 && base.is(db, WellKnownType::KotlinComparable)
@@ -83,7 +149,7 @@ impl<'db> InferencePolicy<'db> for KotlinPolicy {
             && matches!(c.lhs.kind(db), TypeKind::TypeParam { .. })
         {
             let lhs = kotlin_view::non_null(db, sess.view, c.lhs);
-            return reduce_with(self, Lang::Kotlin, db, sess, Constraint { lhs, ..c }, out);
+            return self.reduce_core(db, sess, Constraint { lhs, ..c }, out);
         }
         // `T & Any` is a type exactly where `T` is that type made nullable.
         if let TypeKind::Intersection(parts) = c.lhs.kind(db)
@@ -100,7 +166,7 @@ impl<'db> InferencePolicy<'db> for KotlinPolicy {
             };
             return self.reduce(db, sess, Constraint { lhs, rhs, rel, ..c }, out);
         }
-        reduce_with(self, Lang::Kotlin, db, sess, c, out)
+        self.reduce_core(db, sess, c, out)
     }
 
     /// K2's `VariableFixationFinder`: fix the variable of greatest readiness.
@@ -146,7 +212,8 @@ impl<'db> InferencePolicy<'db> for KotlinPolicy {
         var: &InferVar<'db>,
         steps: StepSet,
     ) -> Resolution<'db> {
-        match resolve_with(Lang::Kotlin, db, sess, var, steps) {
+        let resolved = resolve_kotlin(db, sess, var, steps);
+        match resolved {
             Resolution::Solved(t) => Resolution::Solved(settled_literal(db, sess, var, t)),
             unsolved => unsolved,
         }
@@ -154,6 +221,175 @@ impl<'db> InferencePolicy<'db> for KotlinPolicy {
 
     fn approximate(&self, _db: &'db dyn Db, t: Type<'db>) -> Type<'db> {
         t
+    }
+}
+
+/// Kotlin resolution steps: capture, equality, lower-bound `lub` (preserving
+/// `Nothing?` nullability), then first upper bound.
+fn resolve_kotlin<'db>(
+    db: &'db dyn Db,
+    sess: &InferenceSession<'db>,
+    var: &InferVar<'db>,
+    steps: StepSet,
+) -> Resolution<'db> {
+    if let Some(capture) = &var.capture {
+        if steps < StepSet::All {
+            return Resolution::NoBound;
+        }
+        return Resolution::Solved(captured_type(db, sess, var.id, capture));
+    }
+    let equalities = preferring_proper(db, sess, &var.bounds.equal);
+    if let Some(eq) = equalities.first() {
+        return Resolution::Solved(*eq);
+    }
+    let lowers = preferring_proper(db, sess, &var.bounds.lower);
+    if steps >= StepSet::EqLower && !lowers.is_empty() {
+        let lub = resolve_lower_lub(db, sess.view, &lowers);
+        if matches!(lub.kind(db), TypeKind::Error) {
+            return Resolution::Failed;
+        }
+        // The lub leaves the null type out, but Kotlin's `null` is
+        // `Nothing?`, whose lower bound makes the variable nullable:
+        // `T :> Nothing?, T :> Int` resolves `T = Int?`.
+        if lowers.iter().any(|t| {
+            matches!(t.kind(db), TypeKind::Never) && t.nullability(db) == Nullability::Nullable
+        }) {
+            return Resolution::Solved(kotlin_nullable(db, sess.view, lub));
+        }
+        return Resolution::Solved(lub);
+    }
+    if steps >= StepSet::All
+        && let Some(upper) = preferring_proper(db, sess, &var.bounds.upper)
+            .first()
+            .copied()
+    {
+        if matches!(upper.kind(db), TypeKind::Error) {
+            return Resolution::Failed;
+        }
+        return Resolution::Solved(upper);
+    }
+    Resolution::NoBound
+}
+
+/// Whether `tid` is `kotlin.Any`.
+fn is_kotlin_any<'db>(db: &'db dyn Db, tid: TypeId<'db>) -> bool {
+    let fqn = tid.fqn(db);
+    fqn.package.as_str() == "kotlin"
+        && fqn.class_path.len() == 1
+        && fqn.class_path[0].as_str() == "Any"
+}
+
+/// Reduce a constraint with Kotlin's `α?` on one side, or answer `None` for
+/// any other. `S <: α?` holds for `null` whatever `α` is, so it bounds `α` by
+/// the non-null part of `S`; `α? <: T` needs a `T` that takes `null` and
+/// bounds `α` by it; and an equality is both. Two variables bound each other
+/// as they are written.
+fn reduce_nullable_variable<'db>(
+    db: &'db dyn Db,
+    sess: &InferenceSession<'db>,
+    c: Constraint<'db>,
+    out: &mut Vec<(InferVarId, Bound<'db>)>,
+) -> Option<bool> {
+    let (lhs, rhs) = (
+        sess.nullable_var_of(db, c.lhs),
+        sess.nullable_var_of(db, c.rhs),
+    );
+    if lhs.is_none() && rhs.is_none() {
+        return None;
+    }
+    let takes_null = |t: Type<'db>| {
+        t.nullability(db) != Nullability::NotNull
+            || matches!(
+                t.kind(db),
+                TypeKind::TypeParam { .. } | TypeKind::InferVar { .. }
+            )
+    };
+    let non_null = |t: Type<'db>| Type::new(db, t.kind(db).clone(), Nullability::NotNull);
+    // Two nullable variables relate as the variables do.
+    if let (Some(a), Some(b)) = (lhs, rhs) {
+        let b = sess.var_type(db, b);
+        out.push((
+            a,
+            match c.rel {
+                Rel::Equal => Bound::equal(b, c.source),
+                Rel::Subtype | Rel::Compatible => Bound::upper(b, c.source),
+            },
+        ));
+        return Some(true);
+    }
+    if let Some(var) = lhs {
+        if !takes_null(c.rhs) {
+            return Some(false);
+        }
+        match sess.var_of(db, c.rhs) {
+            Some(above) => out.push((above, Bound::lower(c.lhs, c.source))),
+            None => out.push((var, Bound::upper(c.rhs, c.source))),
+        }
+        if c.rel == Rel::Equal {
+            out.push((var, Bound::lower(non_null(c.rhs), c.source)));
+        }
+    }
+    if let Some(var) = rhs {
+        if c.rel == Rel::Equal {
+            if !takes_null(c.lhs) {
+                return Some(false);
+            }
+            match sess.var_of(db, c.lhs) {
+                Some(above) => out.push((above, Bound::lower(c.rhs, c.source))),
+                None => out.push((var, Bound::upper(c.lhs, c.source))),
+            }
+        }
+        out.push((var, Bound::lower(non_null(c.lhs), c.source)));
+    }
+    Some(true)
+}
+
+/// Decide a ground constraint under Kotlin's rules: nullability is part of the
+/// question, so both sides are compared as they are.
+fn reduce_ground_kotlin<'db>(
+    db: &'db dyn Db,
+    view: vlie_def::ClassViewKey<'db>,
+    c: Constraint<'db>,
+) -> bool {
+    if has_unreadable_bounds(db, c.lhs) || has_unreadable_bounds(db, c.rhs) {
+        return true;
+    }
+    let mut checker = SubtypeChecker::new(db, view);
+    // A platform type `T!` is any type from `T` to `T?`, so it is a subtype
+    // of what its lower bound `T` is one of.
+    let lower = |t: Type<'db>| {
+        if t.nullability(db) == Nullability::Unknown {
+            Type::new(db, t.kind(db).clone(), Nullability::NotNull)
+        } else {
+            t
+        }
+    };
+    let mut is_subtype = |sub: Type<'db>, sup: Type<'db>| checker.is_subtype(lower(sub), sup);
+    match c.rel {
+        Rel::Subtype => is_subtype(c.lhs, c.rhs),
+        Rel::Equal => is_subtype(c.lhs, c.rhs) && is_subtype(c.rhs, c.lhs),
+        Rel::Compatible => checker.is_assignable(c.lhs, c.rhs),
+    }
+}
+
+/// `ty` as Kotlin's nullable type: a JVM primitive as the nullable Kotlin
+/// class it stands for (`int` as `Int?`), and `Nothing` as `Nothing?`.
+fn kotlin_nullable<'db>(
+    db: &'db dyn Db,
+    view: vlie_def::ClassViewKey<'db>,
+    ty: Type<'db>,
+) -> Type<'db> {
+    let ty = match ty.kind(db) {
+        TypeKind::Primitive(primitive) => {
+            crate::kotlin_view::builtin(db, view, primitive.kotlin_name())
+        }
+        // A literal that meets `null` takes its default type first.
+        TypeKind::IntegerLiteral(constant) => default_type(db, view, *constant),
+        _ => ty,
+    };
+    match ty.kind(db) {
+        TypeKind::Error | TypeKind::Unit => ty,
+        kind => Type::new(db, kind.clone(), Nullability::Nullable),
     }
 }
 
@@ -276,75 +512,43 @@ mod tests {
         }
     }
 
-    /// ADR-0403 step 6 (REQ-9766): the Kotlin policy reaches the shared
-    /// reduction and resolution only as `Lang::Kotlin`, borrows nothing of the
-    /// Java policy but its declared-bound initialization, and every Java-only
-    /// rule in `java.rs` sits behind a `Lang::Java` guard, so a Kotlin call
-    /// can't reach one.
+    /// REQ-9766: `infer/kotlin.rs` imports nothing from `infer/java.rs`, and
+    /// the neutral module `infer/constraints/mod.rs` imports neither language
+    /// policy, so no Java-only rule is reachable from `KotlinPolicy`.
     #[test]
     fn no_java_only_rule_is_reachable_from_the_kotlin_policy() {
         let kotlin = include_str!("kotlin.rs");
         let (policy, _) = kotlin
             .split_once("#[cfg(test)]")
             .expect("the test module follows the policy");
-        assert!(
-            !policy.contains("Lang::Java"),
-            "the Kotlin policy names Lang::Java"
-        );
-        for call in policy.match_indices("JavaPolicy.") {
-            let rest = &policy[call.0 + "JavaPolicy.".len()..];
+        for forbidden in [
+            "super::java",
+            "infer::java",
+            "java::",
+            "JavaPolicy",
+            "Lang::Java",
+        ] {
             assert!(
-                rest.starts_with("initial_bounds("),
-                "the Kotlin policy calls a Java policy method other than initial_bounds"
+                !policy.contains(forbidden),
+                "infer/kotlin.rs must not reference `{forbidden}`"
             );
         }
 
-        let java = include_str!("java.rs");
-        let lines: Vec<&str> = java.lines().collect();
-        // The lines of `impl InferencePolicy for JavaPolicy`, which only a
-        // Java call reaches.
-        let policy_start = lines
-            .iter()
-            .position(|l| l.starts_with("impl") && l.contains("for JavaPolicy {"))
-            .expect("java.rs implements the Java policy");
-        let policy_end = policy_start
-            + lines[policy_start..]
-                .iter()
-                .position(|l| *l == "}")
-                .expect("the Java policy's impl block closes");
-        let in_policy = |index: usize| (policy_start..=policy_end).contains(&index);
-        // Whether the free function holding line `index` is called only from
-        // the Java policy's methods, so its body needs no guard of its own.
-        let called_only_by_the_policy = |index: usize| {
-            let Some(name) = lines[..=index].iter().rev().find_map(|l| {
-                l.strip_prefix("fn ")
-                    .and_then(|rest| rest.split(['<', '(']).next())
-            }) else {
-                return false;
-            };
-            let call = format!("{name}(");
-            let mut callers = lines
-                .iter()
-                .enumerate()
-                .filter(|(_, l)| l.contains(&call) && !l.starts_with("fn "));
-            callers.clone().next().is_some() && callers.all(|(i, _)| in_policy(i))
-        };
-        for java_only in ["java_glb(db", "reduce_ground(db"] {
-            for (index, line) in lines.iter().enumerate() {
-                if !line.contains(java_only) || line.trim_start().starts_with("fn ") {
-                    continue;
-                }
-                let guarded = lines[index.saturating_sub(3)..=index]
-                    .iter()
-                    .any(|l| l.contains("Lang::Java"))
-                    || in_policy(index)
-                    || called_only_by_the_policy(index);
-                assert!(
-                    guarded,
-                    "java.rs:{} calls {java_only} without a Lang::Java guard",
-                    index + 1
-                );
-            }
+        let neutral = include_str!("constraints/mod.rs");
+        for forbidden in [
+            "super::java",
+            "infer::java",
+            "java::",
+            "JavaPolicy",
+            "super::kotlin",
+            "infer::kotlin",
+            "kotlin::",
+            "KotlinPolicy",
+        ] {
+            assert!(
+                !neutral.contains(forbidden),
+                "infer/constraints/mod.rs must stay language-neutral and not reference `{forbidden}`"
+            );
         }
     }
 }
