@@ -86,11 +86,11 @@ pub use decl_queries::{
     enclosing_instance_class_in, hierarchy_copies_differ, inherited_nested_types,
     inherited_nested_types_in, inherited_nested_types_through, is_friend_archive,
     is_importable_from, is_importable_from_in, is_internal_proprietary, later_copy_supertypes,
-    locate_class_path, method_type_param_owner, own_view_dependence, package_declares_types,
-    package_exists, resolve_nested_type, resolve_nested_type_in, resolve_type_id,
-    resolve_type_id_from, resolve_type_id_in_view, source_facade, source_facade_name,
-    source_facade_parts, source_method_type_param_owner, type_decl, type_decl_from, type_decl_in,
-    visible_types, workspace_type_index,
+    locate_class_path, method_type_param_owner, method_type_param_owner_in_view,
+    own_view_dependence, package_declares_types, package_exists, resolve_nested_type,
+    resolve_nested_type_in, resolve_type_id, resolve_type_id_from, resolve_type_id_in_view,
+    source_facade, source_facade_name, source_facade_parts, source_method_type_param_owner,
+    type_decl, type_decl_from, type_decl_in, visible_types, workspace_type_index,
 };
 pub use expanded_type::{ExpandedType, expand_kotlin_type, item_loc_class_path};
 pub use import_spans::{ImportSpan, LazyImportSpans};

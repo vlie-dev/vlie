@@ -39,6 +39,7 @@ use super::{Constraint, InferVar, InferencePolicy, InferenceSession, Rel, Resolu
 
 const KOTLIN_REDUCTION: ReductionOptions = ReductionOptions {
     declaration_site_variance: true,
+    strict_wildcard_containment: false,
     skip_nested_functional_return: false,
 };
 

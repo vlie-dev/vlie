@@ -3121,8 +3121,93 @@ pub(crate) fn resolve_type_ref_with_type_params_scoped<'db>(
     enclosing: EnclosingTypeParams<'_, 'db>,
     local_lookup: LocalTypeLookup<'_, 'db>,
 ) -> Type<'db> {
+    resolve_signature_type_ref(
+        db,
+        SignatureTypeScope {
+            view: view_of_import_map(db, file_import_map),
+            imports: Some(file_import_map),
+            local_lookup,
+        },
+        type_ref,
+        type_param_names,
+        owner,
+        enclosing,
+    )
+}
+
+/// Resolve a class-file signature in the reading class view. Its class names
+/// are qualified and do not depend on a source file's imports.
+pub(crate) fn resolve_classfile_type_ref<'db>(
+    db: &'db dyn Db,
+    view: vlie_def::ClassViewKey<'db>,
+    type_ref: &vlie_def::TypeRef,
+    type_param_names: &[(&str, u16)],
+    owner: vlie_salsa::TypeId<'db>,
+    enclosing: EnclosingTypeParams<'_, 'db>,
+) -> Type<'db> {
+    resolve_signature_type_ref(
+        db,
+        SignatureTypeScope {
+            view,
+            imports: None,
+            local_lookup: None,
+        },
+        type_ref,
+        type_param_names,
+        owner,
+        enclosing,
+    )
+}
+
+#[derive(Clone, Copy)]
+struct SignatureTypeScope<'a, 'db> {
+    view: vlie_def::ClassViewKey<'db>,
+    imports: Option<&'a FileImportMap<'db>>,
+    local_lookup: LocalTypeLookup<'a, 'db>,
+}
+
+/// Resolve the fully qualified name of a bytecode signature. Its qualifier
+/// can contain both the package and enclosing classes.
+fn qualified_signature_type_id<'db>(
+    db: &'db dyn Db,
+    view: vlie_def::ClassViewKey<'db>,
+    qualifier: &[vlie_def::Name],
+    name: &vlie_def::Name,
+) -> Option<vlie_salsa::TypeId<'db>> {
+    let parts: Vec<_> = qualifier.iter().chain([name]).collect();
+    for split in (0..parts.len()).rev() {
+        let package = parts[..split]
+            .iter()
+            .map(|s| s.as_str())
+            .collect::<Vec<_>>()
+            .join(".");
+        let Some(class) =
+            vlie_def::resolve_type_id_in_view(db, view, &package, parts[split].as_str())
+        else {
+            continue;
+        };
+        if let Some(resolved) =
+            member_type_path(db, view, class, parts[split + 1..].iter().copied())
+        {
+            return Some(resolved);
+        }
+    }
+    None
+}
+
+fn resolve_signature_type_ref<'db>(
+    db: &'db dyn Db,
+    scope: SignatureTypeScope<'_, 'db>,
+    type_ref: &vlie_def::TypeRef,
+    type_param_names: &[(&str, u16)],
+    owner: vlie_salsa::TypeId<'db>,
+    enclosing: EnclosingTypeParams<'_, 'db>,
+) -> Type<'db> {
     use vlie_def::TypeRef;
-    let view = view_of_import_map(db, file_import_map);
+    let view = scope.view;
+    let local_lookup = scope.local_lookup;
+    let resolve =
+        |r: &TypeRef| resolve_signature_type_ref(db, scope, r, type_param_names, owner, enclosing);
     match type_ref {
         TypeRef::Named {
             qualifier,
@@ -3175,145 +3260,91 @@ pub(crate) fn resolve_type_ref_with_type_params_scoped<'db>(
             // A local class declared in the enclosing body is the innermost
             // naming scope there is (JLS §6.5.5.1), so it is consulted before
             // the enclosing class's nested types and before imports.
-            let local_hit = match body_name {
-                Some(BodyTypeName::Class(tid)) => Some(tid),
-                _ => None,
-            };
-            if local_hit.is_none()
-                && let Some(aliased) = expand_member_alias(
-                    db,
-                    file_import_map,
-                    enclosing.map_or(owner, |(_, o)| o),
-                    type_ref,
-                )
-            {
-                return resolve_type_ref_with_type_params_scoped(
-                    db,
-                    file_import_map,
-                    &aliased,
-                    type_param_names,
-                    owner,
-                    enclosing,
-                    local_lookup,
-                );
-            }
-            let nested = local_hit.or_else(|| {
-                qualifier
-                    .is_empty()
-                    .then(|| enclosing.map(|(_, o)| o))
-                    .flatten()
-                    .and_then(|o| resolve_nested_in_lexical_scope(db, view, o, name.as_str()))
-            });
-            if nested.is_none()
-                && qualifier.is_empty()
-                && type_args.is_empty()
-                && let Some(tp) = enclosing_class_type_param(
-                    db,
-                    view,
-                    enclosing.map(|(_, o)| o).unwrap_or(owner),
-                    name.as_str(),
-                    *nullable,
-                )
-            {
-                return tp;
-            }
-            if nested.is_none()
-                && let Some(aliased) =
-                    vlie_def::expand_type_alias(db, file_import_map.file, type_ref)
-            {
-                return resolve_type_ref_with_type_params_scoped(
-                    db,
-                    file_import_map,
-                    &aliased,
-                    type_param_names,
-                    owner,
-                    enclosing,
-                    local_lookup,
-                );
-            }
-            let type_id = nested.or_else(|| {
-                vlie_resolve::resolve_type_ref_to_id(db, file_import_map, type_ref).or_else(|| {
-                    enclosing
-                        .map(|(_, o)| o)
-                        .into_iter()
-                        .chain([owner])
-                        .find_map(|o| {
-                            resolve_qualified_in_lexical_scope(
-                                db,
-                                file_import_map,
-                                view,
-                                o,
-                                type_ref,
-                                qualifier,
-                                name,
-                            )
-                        })
+            let type_id = if let Some(file_import_map) = scope.imports {
+                let local_hit = match body_name {
+                    Some(BodyTypeName::Class(tid)) => Some(tid),
+                    _ => None,
+                };
+                if local_hit.is_none()
+                    && let Some(aliased) = expand_member_alias(
+                        db,
+                        file_import_map,
+                        enclosing.map_or(owner, |(_, o)| o),
+                        type_ref,
+                    )
+                {
+                    return resolve(&aliased);
+                }
+                let nested = local_hit.or_else(|| {
+                    qualifier
+                        .is_empty()
+                        .then(|| enclosing.map(|(_, o)| o))
+                        .flatten()
+                        .and_then(|o| resolve_nested_in_lexical_scope(db, view, o, name.as_str()))
+                });
+                if nested.is_none()
+                    && qualifier.is_empty()
+                    && type_args.is_empty()
+                    && let Some(tp) = enclosing_class_type_param(
+                        db,
+                        view,
+                        enclosing.map(|(_, o)| o).unwrap_or(owner),
+                        name.as_str(),
+                        *nullable,
+                    )
+                {
+                    return tp;
+                }
+                if nested.is_none()
+                    && let Some(aliased) =
+                        vlie_def::expand_type_alias(db, file_import_map.file, type_ref)
+                {
+                    return resolve(&aliased);
+                }
+                nested.or_else(|| {
+                    vlie_resolve::resolve_type_ref_to_id(db, file_import_map, type_ref).or_else(
+                        || {
+                            enclosing
+                                .map(|(_, o)| o)
+                                .into_iter()
+                                .chain([owner])
+                                .find_map(|o| {
+                                    resolve_qualified_in_lexical_scope(
+                                        db,
+                                        file_import_map,
+                                        view,
+                                        o,
+                                        type_ref,
+                                        qualifier,
+                                        name,
+                                    )
+                                })
+                        },
+                    )
                 })
-            });
+            } else {
+                qualified_signature_type_id(db, view, qualifier, name)
+            };
             match type_id {
                 Some(tid) => {
-                    let resolve_arg = |a: &TypeRef| {
-                        resolve_type_arg_with_type_params_scoped(
-                            db,
-                            file_import_map,
-                            a,
-                            type_param_names,
-                            owner,
-                            enclosing,
-                            local_lookup,
-                        )
-                    };
+                    let resolve_arg = |a: &TypeRef| resolve_signature_type_arg(a, &resolve);
                     let args: Box<[TypeArg<'db>]> = type_args.iter().map(resolve_arg).collect();
                     let lexical = enclosing.map(|(_, o)| o).unwrap_or(owner);
                     let outer =
-                        enclosing_type_of_ref(db, view, tid, type_ref, Some(lexical), &|q| {
-                            resolve_type_ref_with_type_params_scoped(
-                                db,
-                                file_import_map,
-                                q,
-                                type_param_names,
-                                owner,
-                                enclosing,
-                                local_lookup,
-                            )
-                        });
+                        enclosing_type_of_ref(db, view, tid, type_ref, Some(lexical), &resolve);
                     class_type(db, tid, args, outer, *nullable)
                 }
                 None => Type::new_error(db),
             }
         }
         TypeRef::Array { element, nullable } => {
-            let elem_ty = resolve_type_ref_with_type_params_scoped(
-                db,
-                file_import_map,
-                element,
-                type_param_names,
-                owner,
-                enclosing,
-                local_lookup,
-            );
+            let elem_ty = resolve(element);
             Type::new(db, TypeKind::Array(elem_ty), *nullable)
         }
-        TypeRef::Annotated { inner, .. } => resolve_type_ref_with_type_params_scoped(
-            db,
-            file_import_map,
-            inner,
-            type_param_names,
-            owner,
-            enclosing,
-            local_lookup,
-        ),
+        TypeRef::Annotated { inner, .. } => resolve(inner),
         TypeRef::DefinitelyNonNull(inner) => {
-            let ty = resolve_type_ref_with_type_params_scoped(
-                db,
-                file_import_map,
-                inner,
-                type_param_names,
-                owner,
-                enclosing,
-                local_lookup,
-            );
-            crate::kotlin_view::definitely_non_null(db, view_of_import_map(db, file_import_map), ty)
+            let ty = resolve(inner);
+            crate::kotlin_view::definitely_non_null(db, view, ty)
         }
         TypeRef::Function {
             context,
@@ -3323,41 +3354,10 @@ pub(crate) fn resolve_type_ref_with_type_params_scoped<'db>(
             receiver,
             nullable,
         } => {
-            let receiver_ty = receiver.as_deref().map(|r| {
-                resolve_type_ref_with_type_params_scoped(
-                    db,
-                    file_import_map,
-                    r,
-                    type_param_names,
-                    owner,
-                    enclosing,
-                    local_lookup,
-                )
-            });
-            let params_ty: Box<[Type<'db>]> = context
-                .iter()
-                .chain(params.iter())
-                .map(|p| {
-                    resolve_type_ref_with_type_params_scoped(
-                        db,
-                        file_import_map,
-                        p,
-                        type_param_names,
-                        owner,
-                        enclosing,
-                        local_lookup,
-                    )
-                })
-                .collect();
-            let ret_ty = resolve_type_ref_with_type_params_scoped(
-                db,
-                file_import_map,
-                ret,
-                type_param_names,
-                owner,
-                enclosing,
-                local_lookup,
-            );
+            let receiver_ty = receiver.as_deref().map(&resolve);
+            let params_ty: Box<[Type<'db>]> =
+                context.iter().chain(params.iter()).map(&resolve).collect();
+            let ret_ty = resolve(ret);
             Type::new(
                 db,
                 TypeKind::Function {
@@ -3404,25 +3404,15 @@ pub(crate) fn resolve_type_ref_with_type_params_scoped<'db>(
         // Each type of an intersection sees the same type parameters, so
         // `N extends Node & Generic<N>` names `N` in its second bound.
         TypeRef::Intersection(parts) => {
-            let tys: Box<[Type<'db>]> = parts
-                .iter()
-                .map(|p| {
-                    resolve_type_ref_with_type_params_scoped(
-                        db,
-                        file_import_map,
-                        p,
-                        type_param_names,
-                        owner,
-                        enclosing,
-                        local_lookup,
-                    )
-                })
-                .collect();
+            let tys: Box<[Type<'db>]> = parts.iter().map(&resolve).collect();
             Type::new(db, TypeKind::Intersection(tys), Nullability::Unknown)
         }
-        TypeRef::Primitive(_) | TypeRef::Wildcard { .. } | TypeRef::Error => {
-            resolve_type_ref_impl(db, file_import_map, type_ref)
-        }
+        TypeRef::Primitive(p) => primitive_type(db, *p),
+        TypeRef::Wildcard { .. } => scope.imports.map_or_else(
+            || Type::new_error(db),
+            |imports| resolve_type_ref_impl(db, imports, type_ref),
+        ),
+        TypeRef::Error => Type::new_error(db),
     }
 }
 
@@ -3449,55 +3439,21 @@ pub(crate) fn resolve_type_arg<'db>(
     }
 }
 
-/// Like `resolve_type_arg` but also substitutes method/class type-param names
-/// with `TypeKind::TypeParam` placeholders for generic method resolution.
-///
-/// Used inside `resolve_type_ref_with_type_params` so that wildcard variance in
-/// nested type positions (e.g. `List<? extends T>` as a method return type) is
-/// preserved alongside type-param substitution.
-pub(crate) fn resolve_type_arg_with_type_params_scoped<'db>(
-    db: &'db dyn Db,
-    file_import_map: &FileImportMap<'db>,
+/// Preserve wildcard variance while resolving a signature's type arguments.
+fn resolve_signature_type_arg<'db>(
     type_ref: &vlie_def::TypeRef,
-    type_param_names: &[(&str, u16)],
-    owner: vlie_salsa::TypeId<'db>,
-    enclosing: EnclosingTypeParams<'_, 'db>,
-    local_lookup: LocalTypeLookup<'_, 'db>,
+    resolve: &impl Fn(&vlie_def::TypeRef) -> Type<'db>,
 ) -> TypeArg<'db> {
     use vlie_def::{TypeRef, WildcardBound};
     match type_ref.unannotated() {
         TypeRef::Wildcard { bound: None } => TypeArg::Star,
         TypeRef::Wildcard {
             bound: Some((WildcardBound::Extends, t)),
-        } => TypeArg::Covariant(resolve_type_ref_with_type_params_scoped(
-            db,
-            file_import_map,
-            t,
-            type_param_names,
-            owner,
-            enclosing,
-            local_lookup,
-        )),
+        } => TypeArg::Covariant(resolve(t)),
         TypeRef::Wildcard {
             bound: Some((WildcardBound::Super, t)),
-        } => TypeArg::Contravariant(resolve_type_ref_with_type_params_scoped(
-            db,
-            file_import_map,
-            t,
-            type_param_names,
-            owner,
-            enclosing,
-            local_lookup,
-        )),
-        other => TypeArg::Invariant(resolve_type_ref_with_type_params_scoped(
-            db,
-            file_import_map,
-            other,
-            type_param_names,
-            owner,
-            enclosing,
-            local_lookup,
-        )),
+        } => TypeArg::Contravariant(resolve(t)),
+        other => TypeArg::Invariant(resolve(other)),
     }
 }
 

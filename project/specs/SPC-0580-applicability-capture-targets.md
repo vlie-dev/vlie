@@ -117,8 +117,13 @@ in overload selection alongside members.
 - An ordinary Java variable-arity method competes in phases 1 and 2 when
   a single array is passed in the varargs slot (`of(arr)` sees both
   `of(T)` and `of(T...)`), expanding its tail only in phase 3
-  (`REQ-2433`). No ad-hoc fixed-arity preference is imposed
-  (`REQ-2434`).
+  (`REQ-2433`). The fixed-arity check rejects a single array argument
+  with fewer known array dimensions than the array parameter, even when
+  the element type is still being inferred. No ad-hoc fixed-arity
+  preference is imposed (`REQ-2434`). A method reference to a
+  variable-arity method admits an arity only when every required
+  non-varargs parameter can be supplied; an unbound instance reference
+  also requires a receiver parameter.
 - Kotlin selection checks a vararg parameter using its element type
   under the same applicability rule as fixed-arity candidates
   (`REQ-2435`, SPC-0550).
@@ -414,7 +419,8 @@ and `capture_java_type` (`crates/vlie-infer/src/walk/resolve.rs`,
   upper and `L` as lower (collapsing to `upper` when `lower == upper`,
   e.g., `? super Object` -> `Object`); `?` takes the declared bound
   (`star_capture_bound`, forming an intersection for multi-bound
-  parameters).
+  parameters). When a declared bound names another type parameter,
+  capture conversion substitutes that parameter's capture as its bound.
 - The meet compares the two bounds with a subtype checker that holds
   rigid every type variable in scope at the capture and the captured
   class's own self-placeholders. The narrower bound wins, and bounds

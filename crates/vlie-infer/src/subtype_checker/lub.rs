@@ -623,6 +623,21 @@ impl<'db> super::SubtypeChecker<'db> {
         if candidates.is_empty() {
             return args[0].clone();
         }
+        if candidates.len() > 1 && !crate::kotlin_view::is_kotlin(self.view) {
+            // Distinct captures participate in least containing type arguments
+            // through their wildcard bounds (JLS 4.10.4). A common lower
+            // bound such as String in two captures of ? super String survives.
+            candidates = distinct(candidates.into_iter().map(|arg| match arg {
+                TypeArg::Invariant(t) => match t.kind(db) {
+                    TypeKind::Captured {
+                        lower: Some(lower), ..
+                    } => TypeArg::Contravariant(*lower),
+                    TypeKind::Captured { upper, .. } => TypeArg::Covariant(*upper),
+                    _ => TypeArg::Invariant(t),
+                },
+                other => other,
+            }));
+        }
         // The containing argument, the widest nullness first among arguments
         // that contain each other, so `String!` and `String` keep `String!`
         // whatever order they came in.

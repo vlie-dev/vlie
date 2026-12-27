@@ -207,7 +207,9 @@ Java calls follow JLS §15.12.2 and §18.5:
    instantiated parameter type (REQ-5700), setting parameter types and
    target return type and recording the functional-interface type.
    Explicit method type arguments substitute into the formal parameters
-   before lambda attribution.
+   before lambda attribution. For ordinary arguments, the check phase
+   records unchecked conversion against the instantiated formal
+   parameter, including when the invocation is nested.
 
 For Java and Kotlin method and constructor calls with no applicable or
 uniquely most specific overload, selection retains the same-name
@@ -386,10 +388,10 @@ candidate.
 - Two passes of decreasing strictness prevent a same-named, inapplicable
   member on a subclass from shadowing an applicable inherited overload
   (REQ-2321).
-- `most_specific_inherited_result` implements JLS §15.12.2.5
-  (`Types.mergeAbstracts`) to pick the abstract superinterface method
-  with the most specific return type among override-equivalent
-  signatures.
+- `type_selection_among` retains distinct methods from all bounds of a
+  Java receiver; `merge_abstracts` applies JLS §15.12.2.5 to choose the
+  abstract method with the most specific result among
+  override-equivalent signatures.
 - Kotlin explicit-receiver calls select among all applicable members of
   the receiver type before consulting the scope tower for applicable
   extensions. Recovery among inapplicable members is available after the
@@ -627,6 +629,13 @@ instantiation and joint solving read the same signature:
   `Expr::MethodRef::type_ref` (`ArrayList<Double>::new`,
   `Foo<Integer>::valueOf`). The reference site records qualifier
   arguments separately from explicit arguments after `::` (REQ-2313).
+  The qualifier type retains enclosing class arguments, and an exact
+  unbound reference uses the qualifier type as its receiver parameter. A
+  bare generic inner class qualifier takes its class arguments from the
+  SAM receiver when that receiver is parameterized. When the instance
+  member is reached through a raw type, its parameter and return types
+  are erased to their declared bounds, including the method's own type
+  parameters (JLS 4.8, 15.13.1).
 - **Exactness and ambiguity**: `exact_method` and `exact_constructor`
   implement JLS §15.13.1 exactness; `overload::search_is_ambiguous`
   detects ambiguous compile-time declarations; inexact generic method

@@ -2447,6 +2447,17 @@ fn check_java_compound_assignment<'db>(
             let InferTy::Resolved(target_type) = target_ty else {
                 return;
             };
+            // The result of string concatenation undergoes the implicit cast
+            // to the left-hand type (JLS 15.26.2), including its supertypes.
+            if crate::castability::castability(
+                ctx.db,
+                ctx.view,
+                string_type(ctx.db, ctx.view),
+                target_type,
+            ) != crate::castability::Castability::Never
+            {
+                return;
+            }
             let want = ctx.type_printer().display_type(target_type);
             ctx.in_progress
                 .diagnostics

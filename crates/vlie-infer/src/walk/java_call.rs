@@ -1370,6 +1370,14 @@ fn check_against_formal<'db>(
                 mark_if_unchecked(ctx, call, leaf, ty, formal);
             }
         }
+        _ if proper => {
+            // A standalone argument can require an unchecked conversion to
+            // a formal instantiated by the enclosing target (JLS 18.5.2.1).
+            // Its selection saw only the open formal, not this instantiation.
+            if let InferTy::Resolved(ty) = ctx.expr_ty(leaf) {
+                mark_if_unchecked(ctx, call, leaf, ty, formal);
+            }
+        }
         _ => {}
     }
 }
@@ -1571,8 +1579,9 @@ pub(super) fn type_receiver_selection<'db>(
 /// those of every class type in `classes`, an intersection's parts or a type
 /// variable's bounds (JLS 4.4, 4.9), with the one of them the method it
 /// selects is a member of, which its diagnosis names. The call selects once
-/// among the methods of the name all of them have, a method two of them
-/// share by its erased signature met once, so `t.m(1, 2)` through
+/// among the methods of the name all of them have, deduplicating only
+/// identical declarations and retaining distinct methods with equal erasures.
+/// Thus `t.m(1, 2)` through
 /// `<T extends A & B>` selects `B.m(int, int)` beside `A.m(int)`. The
 /// selection is kept for the call's diagnosis. `None` when none of them has
 /// a method of the name.
@@ -1589,10 +1598,10 @@ pub(super) fn type_selection_among<'db>(
         return type_receiver_selection(ctx, lookup).map(|result| (lookup.site, result));
     }
     // Each candidate with the index of the lookup that reaches it.
-    let mut met: Vec<(usize, Vec<Type<'db>>, Candidate<'db>)> = Vec::new();
+    let mut met: Vec<(usize, Candidate<'db>)> = Vec::new();
     for (i, lookup) in lookups.iter().enumerate() {
         for name in super::call::receiver_call_candidates(ctx, lookup.tid, call.method_name) {
-            if met.iter().any(|(_, _, c)| c.name == name) {
+            if met.iter().any(|(_, c)| c.name == name) {
                 continue;
             }
             let site =
@@ -1600,24 +1609,16 @@ pub(super) fn type_selection_among<'db>(
             let Some(candidate) = Candidate::of(ctx, &name, site) else {
                 continue;
             };
-            let erased: Vec<Type<'db>> = candidate
-                .params
-                .iter()
-                .map(|p| super::overload::erasure(ctx, *p))
-                .collect();
-            let shared = met.iter().any(|(j, params, c)| {
-                *j != i && *params == erased && c.varargs == candidate.varargs
-            });
-            if !shared {
-                met.push((i, erased, candidate));
-            }
+            // Equal parameter erasures do not identify a declaration;
+            // most-specific selection considers covariant abstract results
+            // across the bounds (JLS 15.12.2.5).
+            met.push((i, candidate));
         }
     }
     if met.is_empty() {
         return None;
     }
-    let reached_by: Vec<usize> = met.iter().map(|(i, _, _)| *i).collect();
-    let lists: Vec<Candidate<'db>> = met.into_iter().map(|(_, _, c)| c).collect();
+    let (reached_by, lists): (Vec<usize>, Vec<Candidate<'db>>) = met.into_iter().unzip();
     let candidates: Vec<ResolvedName<'db>> = lists.iter().map(|c| c.name.clone()).collect();
     let type_args = super::overload::explicit_type_args_at(ctx, call.expr_id);
     let selection = super::overload::CallSelection::of_candidates(

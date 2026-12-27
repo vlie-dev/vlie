@@ -405,6 +405,15 @@ pub(super) fn single_vararg_binds_array<'db>(
     let primitive_mismatch = (matches!(arg_elem.kind(db), TypeKind::Primitive(_))
         || matches!(param_elem.kind(db), TypeKind::Primitive(_)))
         && arg_elem.kind(db) != param_elem.kind(db);
+    // A single array argument is only a fixed-arity pass if it has enough
+    // dimensions to meet the parameter, even before its element is inferred.
+    if matches!(param_elem.kind(db), TypeKind::Array(_)) {
+        return match arg_elem.kind(db) {
+            TypeKind::Array(_) => single_vararg_binds_array(db, *arg_elem, *param_elem),
+            TypeKind::Error | TypeKind::InferVar { .. } | TypeKind::TypeParam { .. } => true,
+            _ => false,
+        };
+    }
     !primitive_mismatch
 }
 

@@ -156,7 +156,9 @@ unqualified instance field read, instance method call, or unqualified
 inner-class creation in a constructor's prologue or explicit constructor
 invocation arguments fires `J24002` (REQ-5151, REQ-9752, REQ-6871, JLS
 8.8.7.1). Decided from statement order and resolution rather than a CFG
-fact.
+fact. An unqualified reference to a private member of an enclosing
+instance does not read the instance under construction, because the
+private member is not inherited (JLS 8.2).
 
 - Level: `Error` | Stage: semantic analysis and HIR analysis
   (`vlie-analysis`)

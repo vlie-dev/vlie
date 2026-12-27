@@ -490,13 +490,16 @@ the reference as that interface.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs,
-  crates/vlie-testsuite/tests/it/projects.rs]
+  crates/vlie-testsuite/tests/it/projects.rs,
+  tests/diagnostics/java/08-type-compatibility/TypeMismatch_generic_inner_method_reference.java,
+  tests/diagnostics/java/08-type-compatibility/TypeMismatch_raw_bounded_method_reference.java]
 
 When a method reference's target interface still carries an unresolved
 return, inference MUST describe the reference by the method it names,
 its declared parameter and return types with the owner's and the
 method's own type parameters solved from the target, so the enclosing
-call's type parameter is inferred from it.
+call's type parameter is inferred from it. An instance method reached
+through a raw receiver MUST contribute the erasure of its signature.
 
 ## REQ-2312
 

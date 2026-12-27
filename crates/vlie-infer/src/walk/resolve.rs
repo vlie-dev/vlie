@@ -509,7 +509,17 @@ pub(super) fn infer_path<'db>(
                 TypeKind::Applied {
                     base: companion_value.unwrap_or(tid),
                     args: Box::new([]),
-                    outer: None,
+                    outer: if super::flow::is_java(ctx) {
+                        crate::context::enclosing_type_of(
+                            ctx.db,
+                            ctx.view,
+                            tid,
+                            None,
+                            enclosing_owner_type_id(ctx),
+                        )
+                    } else {
+                        None
+                    },
                 },
                 Nullability::NotNull,
             ))
@@ -6442,11 +6452,17 @@ fn star_capture_bound<'db>(
     // of `?` for `<T extends Collection>` converts to a `Collection<String>`
     // unchecked (spring's `Jaxb2CollectionHttpMessageConverter<?>`); one known
     // only by its class keeps `?` for each argument.
-    let written = super::call::type_param_bound_types_as_written(ctx, owner, index);
+    let written =
+        crate::declared_bounds::declared_bounds_as_written(ctx.db, ctx.view, owner, index)
+            .or_else(|| super::call::type_param_bound_types_as_written(ctx, owner, index));
     let known_raw = written.is_some();
     let applied: Vec<Type<'db>> = written
         .unwrap_or_else(|| super::call::resolve_type_param_bound_types(ctx, owner, index))
         .into_iter()
+        .flat_map(|bound| match bound.kind(ctx.db) {
+            TypeKind::Intersection(parts) => parts.to_vec(),
+            _ => vec![bound],
+        })
         .filter_map(|bound| match bound.kind(ctx.db) {
             TypeKind::Applied { .. }
                 if known_raw && crate::supertypes::is_raw_class_type(ctx.db, ctx.view, bound) =>
@@ -6469,7 +6485,9 @@ fn star_capture_bound<'db>(
                     Nullability::NotNull,
                 ))
             }
-            TypeKind::Applied { .. } => Some(substitute_capture_args(ctx, bound, owner, args)),
+            TypeKind::Applied { .. } | TypeKind::TypeParam { .. } => {
+                Some(substitute_capture_args(ctx, bound, owner, args))
+            }
             _ => None,
         })
         .collect();
