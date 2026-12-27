@@ -5,6 +5,7 @@
 //! are built before these run: `cargo test -p vlie -p vlied`, or the whole
 //! workspace.
 
+mod agent_cli;
 mod agent_page;
 mod agent_setup_agents;
 mod agent_setup_patch;

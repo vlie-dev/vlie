@@ -111,10 +111,10 @@ states:
 
 ## Status
 
-| Field          | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| State          | **Implemented** — the thin `vlie` client, the `vlied` engine it runs, the core subcommands (`check`, `def`, `type-def`, `impls`, `refs`, `hierarchy`, `symbols`, `outline`, `hover`, `type-at`, `run`, `eval`, `fmt`, `fix`, `refactor`, `rename`, `sync`, `init`, `trust`, `doctor`, `daemon`, `lsp`, `version`, hidden `mcp`, `bench` and `panic-probe`) and the eight-platform release pipeline.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
-| Owning modules | Root `vlie` package (`src/main.rs`, `src/engine.rs`, `src/lib.rs`, `src/cli.rs`, `src/usage.rs`, `src/logging.rs`, `src/terminal.rs`, `src/handoff.rs`, `src/handoff/console.rs`, `src/client.rs`, `src/client/`, `src/daemon.rs`, `src/atomic_output.rs`, `src/agent_setup.rs`, `src/agent_setup/patch.rs`, `src/agent_setup/patch/`, `build.rs`), `crates/vlied` (`src/main.rs`, `src/lib.rs`, `src/check_fix.rs`, `src/project_cli.rs`, `src/init.rs`, `src/init_template.toml`, `src/doctor.rs`, `src/fmt.rs`, `src/fix.rs`, `src/refactor.rs`, `src/output.rs`, `src/navigation.rs`, `src/navigation/inspection.rs`, `src/query_cli.rs`, `src/agent.rs`, `src/cst_dump.rs`, `src/bench.rs`, `src/mcp.rs`, `src/script.rs`, `src/script_cli.rs`, `src/rename_cli.rs`, `src/streams.rs`, `src/workspace_session.rs`, `src/invocation.rs`, `src/logging.rs`, `src/timings.rs`, `src/allocator.rs`), `vlie-mcp`, `vlie-script`, `vlie-formatter`, `vlie-common` (`depth.rs`, `isolation.rs`), `vlie-analysis` (`driver.rs`), `vlie-workspace` (`bootstrap.rs`, `write.rs`), `vlie-lsp` (`server.rs`, `lifecycle.rs`), and `.github/workflows/release.yml`. |
+| Field          | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| State          | **Implemented** — the thin `vlie` client, the `vlied` engine it runs, the core subcommands (`check`, `def`, `type-def`, `impls`, `refs`, `hierarchy`, `symbols`, `outline`, `hover`, `type-at`, `run`, `eval`, `fmt`, `fix`, `refactor`, `rename`, `sync`, `init`, `trust`, `doctor`, `daemon`, `agent`, `lsp`, `version`, hidden `mcp`, `bench` and `panic-probe`) and the eight-platform release pipeline.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| Owning modules | Root `vlie` package (`src/main.rs`, `src/engine.rs`, `src/lib.rs`, `src/cli.rs`, `src/usage.rs`, `src/logging.rs`, `src/terminal.rs`, `src/handoff.rs`, `src/handoff/console.rs`, `src/client.rs`, `src/client/`, `src/daemon.rs`, `src/atomic_output.rs`, `src/agent_setup.rs`, `src/agent_setup/`, `build.rs`), `crates/vlied` (`src/main.rs`, `src/lib.rs`, `src/check_fix.rs`, `src/project_cli.rs`, `src/init.rs`, `src/init_template.toml`, `src/doctor.rs`, `src/fmt.rs`, `src/fix.rs`, `src/refactor.rs`, `src/output.rs`, `src/navigation.rs`, `src/navigation/inspection.rs`, `src/query_cli.rs`, `src/agent.rs`, `src/cst_dump.rs`, `src/bench.rs`, `src/mcp.rs`, `src/script.rs`, `src/script_cli.rs`, `src/rename_cli.rs`, `src/streams.rs`, `src/workspace_session.rs`, `src/invocation.rs`, `src/logging.rs`, `src/timings.rs`, `src/allocator.rs`), `vlie-mcp`, `vlie-script`, `vlie-formatter`, `vlie-common` (`depth.rs`, `isolation.rs`), `vlie-analysis` (`driver.rs`), `vlie-workspace` (`bootstrap.rs`, `write.rs`), `vlie-lsp` (`server.rs`, `lifecycle.rs`), and `.github/workflows/release.yml`. |
 
 ## Scope
 
@@ -157,24 +157,24 @@ none of these needs an engine. It sends `check`, `def`, `type-def`,
 `run`, `eval`, `fmt`, `fix`, `sync`, `trust`, `lsp`, and the hidden
 `mcp` and `bench query` to the user's background daemon, which it starts
 when none runs, as [SPC-0755](SPC-0755-daemon.md) defines. It handles
-explicit `daemon` lifecycle commands itself. With `--daemon-addr` or an
-address in the effective daemon configuration (`SPC-0770`), it sends the
-forwarded commands to the daemon at that address and starts none
-(`SPC-0755`). A client with a path map requires a reachable daemon.
-Explicit `--path-map` flags require a forwarded command and conflict
-with `--no-daemon` and effective configuration that disables daemon
-forwarding. A policy refusal ends the command with an error. Every other
-command, and any of those the daemon serves with `--no-daemon` or the
-effective daemon configuration disabling local forwarding, it runs as
-`vlied --oneshot`, the handoff, and its own arguments unchanged, in the
-same working directory, with the same environment and standard streams,
-and it exits with the engine's exit code. Such a command connects to no
-daemon and starts none, so it is one self-contained run (`REQ-0762`).
-With no divergent editor text, output and exit code agree with the
-standalone command (`REQ-0722`). An attached editor may change the
-result through its unsaved text, which the report identifies
-(`REQ-0767`). The rest of this section describes the run without a
-daemon.
+explicit `daemon` lifecycle commands and `agent` itself. With
+`--daemon-addr` or an address in the effective daemon configuration
+(`SPC-0770`), it sends the forwarded commands to the daemon at that
+address and starts none (`SPC-0755`). A client with a path map requires
+a reachable daemon. Explicit `--path-map` flags require a forwarded
+command and conflict with `--no-daemon` and effective configuration that
+disables daemon forwarding. A policy refusal ends the command with an
+error. Every other command, and any of those the daemon serves with
+`--no-daemon` or the effective daemon configuration disabling local
+forwarding, it runs as `vlied --oneshot`, the handoff, and its own
+arguments unchanged, in the same working directory, with the same
+environment and standard streams, and it exits with the engine's exit
+code. Such a command connects to no daemon and starts none, so it is one
+self-contained run (`REQ-0762`). With no divergent editor text, output
+and exit code agree with the standalone command (`REQ-0722`). An
+attached editor may change the result through its unsaved text, which
+the report identifies (`REQ-0767`). The rest of this section describes
+the run without a daemon.
 
 - **Finding the engine.** The engine is the file `vlied` (`vlied.exe` on
   Windows) beside the client's own executable, `std::env::current_exe()`
@@ -314,6 +314,7 @@ Invoking `vlie` with no subcommand prints the same version line as
 | `vlie doctor`      | Report workspace setup and model health                                                                                                                                       |
 | `vlie lsp`         | Serve LSP over stdio, or emit editor settings JSON Schema                                                                                                                     |
 | `vlie mcp`         | Hidden Model Context Protocol server over stdio                                                                                                                               |
+| `vlie agent`       | Detect coding agents and add, refresh, check or remove Vlie's MCP entry and Agent Skills                                                                                      |
 | `vlie version`     | Print `vlie <version>` (or JSON with `--json` / `--format json`)                                                                                                              |
 | `vlie bench`       | Hidden in-process workspace memory and latency benchmark                                                                                                                      |
 | `vlie panic-probe` | Hidden test hook: panics on a spawned thread, or with `--caught` inside an isolation boundary, to exercise the panic hook                                                     |
@@ -1287,6 +1288,86 @@ Doctor performs no builds or filesystem writes. It reads store metadata
 without opening the stores, and inspects model hashes without taking the
 sync lock.
 
+### `vlie agent <COMMAND>`
+
+`vlie agent` connects coding agents to Vlie (`REQ-6225`). The client
+runs it without an engine or a daemon, over the agent adapters,
+configuration patcher and skills installer described below. It supports
+`--format text` only.
+
+| Command     | Flags                                                                            |
+| ----------- | -------------------------------------------------------------------------------- |
+| `detect`    | none                                                                             |
+| `setup`     | `--agent`, `--scope`, `--skills-only` or `--mcp-only`, `--dry-run`, `--yes`/`-y` |
+| `update`    | `--agent`, `--scope`, `--force`, `--dry-run`, `--yes`/`-y`                       |
+| `status`    | `--agent`, `--scope`                                                             |
+| `uninstall` | `--agent`, `--scope`, `--dry-run`, `--yes`/`-y`                                  |
+
+`--agent` takes one adapter identifier or `all`, ignoring ASCII case.
+`--scope` is `user` or `project`, the current directory. `setup`,
+`update` and `uninstall` default to `user`; `status` reads both.
+
+- **Targets.** `setup` without `--agent` acts on the detected agents,
+  and adds the MCP entry and the skills. An agent without project-scope
+  MCP configuration gets only its skills, with a note on stderr.
+  `update`, `status` and `uninstall` act on what is installed, detected
+  or not: `update` refreshes existing `vlie` entries and skills
+  directories that have a manifest, and adds neither.
+- **The MCP entry** runs `vlie mcp`. A refresh keeps a command that runs
+  an executable named `vlie`, arguments that start with `mcp`,
+  `enabled`, `tools` and every key the agent's entry shape doesn't set.
+  A command that doesn't resolve to such an executable becomes `vlie`.
+- **Preview and confirmation.** Each mutating command first prints every
+  file it will create, change or delete, one line naming the verb and
+  the path, followed by its unified diff: configuration files, skill
+  files, skills manifests and its own record. A `.bak` backup and a
+  skills directory's lock file are named without a diff. A summary
+  counts the files to create, change and delete. `--dry-run` stops there
+  and writes nothing. Without `--yes`, a command whose stdin isn't a
+  terminal stops there too and exits `2`, even with nothing to change.
+  At a terminal it asks before applying, and any answer but `y` or `yes`
+  exits `2`. With nothing to change it prints `Nothing to change.` and
+  writes nothing, so a second `setup` is a no-op.
+- **Apply.** A configuration file is written only while it holds the
+  text the preview was made from. A skills directory is written only if,
+  under its lock, the same preview comes out again, and its files must
+  then hold what was previewed. Anything that changed since the preview
+  is reported and left as it is, and the command exits `2`.
+- **Failures.** A file or directory that can't be read, parsed or
+  written is reported on stderr and left alone. The other changes are
+  still previewed and applied, and the command exits `2`. An unreadable
+  record stops a mutating command before any change.
+- **The record** is `vlie/agent-setup.json` in the user's configuration
+  directory (`$XDG_CONFIG_HOME` or `~/.config`, `%APPDATA%` on Windows).
+  For each configuration file whose `vlie` entry Vlie added, it keeps
+  SHA-256 digests of the file before (none for a file Vlie created), of
+  the file as Vlie last wrote it, and of a `.bak` Vlie created. A write
+  to a file that changed in between drops its record. A file that
+  already had a `vlie` entry is never recorded, even when the entry
+  equals what Vlie writes. The record is deleted when it is empty.
+- **Uninstall** removes the `vlie` entry and the manifest-tracked
+  `vlie-*` skill files. While a file is as the record says Vlie last
+  wrote it, a file Vlie created is deleted, another gets the bytes it
+  had before (from the edit itself or from `.bak`), and a `.bak` Vlie
+  created is deleted. Any other file is kept and loses only the entry,
+  with the first-change `.bak`. Directories stay, except those inside a
+  skills directory.
+- **Shared skills.** A skills manifest lists the agents `setup`
+  installed it for, with or without their MCP entries.
+  `uninstall --agent NAME` takes that agent off the list and removes the
+  skills only when none is left. `uninstall` without `--agent`, or with
+  `all`, removes them.
+- **Detect** prints each detected agent and, per scope, its MCP entry
+  (`current`, `outdated`, `missing`, `can't start`, `not supported`,
+  `unreadable`) and skills (`current`, `outdated`, `newer`, `modified`,
+  `missing`, `unreadable`).
+- **Status** reports each installed entry and skills directory. It exits
+  `1` when an entry's command isn't an executable `vlie` or its shape is
+  outdated, when skills are outdated
+  (`installed vX.Y.Z < binary vA.B.C — run vlie agent update`), or when
+  a Vlie skill file was modified or removed. `update` keeps modified
+  files unless given `--force`.
+
 ### Hidden `vlie mcp [--root <DIR>]`
 
 `vlie mcp` serves newline-delimited UTF-8 JSON-RPC 2.0 over stdin and
@@ -1597,6 +1678,7 @@ formatted text; it carries no diagnostic code and no `error:` prefix
 | `vlie doctor`           | Workspace report written, regardless of section statuses                                                                                                                                                                       | —                                                                                                                                                                                        | Invalid arguments or workspace directory, output failure, or worker panic                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | `vlie lsp`              | Clean `shutdown` followed by `exit`, or `--settings-schema`                                                                                                                                                                    | `exit` without `shutdown`, stdin EOF, client process death, or transport failure                                                                                                         | Invalid `clap` arguments or worker panic                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | `vlie mcp`              | Clean input EOF after cancelling outstanding calls                                                                                                                                                                             | —                                                                                                                                                                                        | Invalid CLI arguments, invalid workspace directory, transport failure (including a closed stdout pipe on Unix), or worker panic                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `vlie agent`            | Report printed, preview printed by `--dry-run`, changes applied or nothing to change; `status` found nothing to fix                                                                                                            | `status` found a broken or outdated entry, or outdated or modified skills                                                                                                                | Invalid arguments, refused confirmation, no terminal without `--yes`, or a configuration file or skills directory that can't be read or written                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `vlie version`          | Always                                                                                                                                                                                                                         | —                                                                                                                                                                                        | Invalid `clap` arguments                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | `vlie bench`            | Benchmark completed                                                                                                                                                                                                            | —                                                                                                                                                                                        | Benchmark/child error or invalid arguments                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 
@@ -1656,8 +1738,9 @@ build-model reuse for trusted sibling roots, explicit `vlie sync` to run
 the build tool, `--resync` after incomplete models, and daemon lifetime,
 fallback and recovery (`SPC-0755`, `SPC-0160`). Longer workflows live in
 `references/`. It sends the agent to `vlie <command> --help` for flags,
-and its body is at most 120 lines. Users install it by copying the
-`skills/vlie-cli` directory into their agent's skills directory.
+and its body is at most 120 lines. `vlie agent setup` installs it, or
+users copy the `skills/vlie-cli` directory into their agent's skills
+directory.
 
 `vlie-mcp` (`skills/vlie-mcp/SKILL.md`) teaches an MCP agent to explore
 with `api()` level by level, name declarations with targets
@@ -1670,8 +1753,8 @@ Kotlin renames, an offered quick fix, and `tx.check` and workspace reads
 on the staged text. They also explain Java signature changes and Kotlin
 parameter additions. The skill describes recovery from conflicts,
 rollbacks, truncated results and script errors. Its body is at most 120
-lines. Users install it by copying the `skills/vlie-mcp` directory into
-their agent's skills directory.
+lines. `vlie agent setup` installs it, or users copy the
+`skills/vlie-mcp` directory into their agent's skills directory.
 
 The running binary embeds its own skill documents. The global script
 function `skills()` lists names, descriptions and read calls.
@@ -1699,16 +1782,17 @@ API from `api()`, which `vlie-cli` has the agent run as
 `vlie eval "api()"` and follow level by level.
 
 `skills/README.md`, which the repository README links from "Try it",
-says how to connect an agent by hand. It gives the generic MCP entry
-(command `vlie`, argument `mcp`, standard input and output, started in
-the project directory), that entry for Cursor (`.cursor/mcp.json`, which
-names the project with `--root`), Zed (`.zed/settings.json`) and
-OpenCode (`opencode.json`), each agent's skills directory, a first
-question with its expected answer, and `vlie doctor` and `vlie check`
-for troubleshooting. A test starts the server from every `json` block on
-the page with `initialize` and `tools/list`, calls `api()` through
-`vlie_eval`, and checks that every area in its answer appears on the
-page. The skill checker validates the page's `vlie` invocations.
+says how to connect an agent with `vlie agent setup` or by hand. It
+gives the generic MCP entry (command `vlie`, argument `mcp`, standard
+input and output, started in the project directory), that entry for
+Cursor (`.cursor/mcp.json`, which names the project with `--root`), Zed
+(`.zed/settings.json`) and OpenCode (`opencode.json`), each agent's
+skills directory, a first question with its expected answer, and
+`vlie doctor` and `vlie check` for troubleshooting. A test starts the
+server from every `json` block on the page with `initialize` and
+`tools/list`, calls `api()` through `vlie_eval`, and checks that every
+area in its answer appears on the page. The skill checker validates the
+page's `vlie` invocations.
 
 ### Agent configuration patcher
 
@@ -1720,7 +1804,10 @@ patcher in `vlie::agent_setup::patch` (`REQ-6225`). It edits JSON
 `upsert_segments`, `remove_segments`, `read_yaml_named_seq`,
 `upsert_yaml_named_seq`, `remove_yaml_named_seq`, `unified_diff`, and
 `apply_file`) backed by `jsonc-parser`, `toml_edit`, `oneyaml`, and
-`similar`. The `*_segments` entry points and
+`similar`. `commit` changes a file from exactly one text to another, or
+creates or deletes it, and returns `PatchError::Conflict` when the file
+holds something else. `backup_target` names the `.bak` of a path. The
+`*_segments` entry points and
 `PatchOp::{UpsertSegments, RemoveSegments}` match each path segment
 verbatim so keys containing literal dots (such as Amp's
 `amp.mcpServers`) patch without splitting on `.`. The `*_yaml_named_seq`
@@ -1782,7 +1869,8 @@ sharing one generic implementation in `src/agent_setup/agents.rs`:
 - **Detection:** `detect(&env)` checks each adapter's configured
   user-level config paths and executable names on `env.path_dirs`,
   requiring execute permissions on Unix and checking
-  `.exe`/`.cmd`/`.bat` suffixes on Windows.
+  `.exe`/`.cmd`/`.bat` suffixes on Windows (`HostEnv::find_executable`).
+  `EntryShape::launch` reads the command and arguments of an entry.
 - **Entry shapes and patching:** `McpServerSpec` renders through
   `EntryShape::{Standard, TypedLocal, TypedStdio, CommandArrayLocal, GooseExtension, ContinueServer}`
   so each agent receives its expected schema (`command`, `args`, and
@@ -1840,6 +1928,14 @@ updates, uninstallation, and status inspection through
   and never overwritten (even with `force`), emitting a `SkillWarning`
   instead. Re-running `install` on an up-to-date directory makes zero
   disk changes.
+- **Previews and approved writes:** `preview_update` and
+  `preview_uninstall` run the same decisions as `update` and `uninstall`
+  without creating, locking or writing anything, and report every file's
+  text before and after. `apply_update` and `apply_uninstall` take such
+  a report and, under the directory lock, write only if the same report
+  comes out again, else they return `SkillsError::Conflict`. The
+  manifest's optional `agents` list names the agents the skills were set
+  up for; releasing some of them keeps the files while one remains.
 - **Safe updates (`update` / `update_bundle`):** Rewrites untouched
   tracked Vlie files atomically in place, preserves locally modified
   tracked files with a warning unless `force` is `true`, preserves

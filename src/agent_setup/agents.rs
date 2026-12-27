@@ -9,16 +9,17 @@
 //! MCP configuration patching all run through the same generic methods on
 //! [`AgentAdapter`].
 
+mod entry;
 mod registry;
 
-use std::collections::BTreeMap;
 use std::path::Path;
 use std::path::PathBuf;
 
-use serde_json::Map;
 use serde_json::Value;
 use thiserror::Error;
 
+pub use self::entry::EntryShape;
+pub use self::entry::McpServerSpec;
 pub use self::registry::AGENTS;
 use super::patch::ApplyMode;
 use super::patch::FilePatchResult;
@@ -131,6 +132,33 @@ impl HostEnv {
             xdg_config_home: None,
             app_data: None,
             path_dirs,
+        }
+    }
+
+    /// The executable `name` in [`HostEnv::path_dirs`], as the target system
+    /// would find it.
+    #[must_use]
+    pub fn find_executable(&self, name: &str) -> Option<PathBuf> {
+        let suffixes: &[&str] = match self.os {
+            TargetOs::Windows => &["", ".exe", ".cmd", ".bat"],
+            TargetOs::Linux | TargetOs::MacOs => &[""],
+        };
+        self.path_dirs
+            .iter()
+            .flat_map(|dir| {
+                suffixes
+                    .iter()
+                    .map(move |suffix| dir.join(format!("{name}{suffix}")))
+            })
+            .find(|candidate| self.is_executable(candidate))
+    }
+
+    /// Whether `path` is a file the target system would run.
+    #[must_use]
+    pub fn is_executable(&self, path: &Path) -> bool {
+        match self.os {
+            TargetOs::Windows => path.is_file(),
+            TargetOs::Linux | TargetOs::MacOs => is_unix_executable(path),
         }
     }
 
@@ -259,120 +287,6 @@ pub struct DetectionProbe {
     pub binaries: &'static [&'static str],
 }
 
-/// Command, arguments, and optional environment variables for launching Vlie's
-/// MCP server.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct McpServerSpec {
-    /// Executable name or absolute path (for example `"vlie"`).
-    pub command: String,
-    /// Arguments passed to `command` (for example `["mcp"]`).
-    pub args: Vec<String>,
-    /// Optional environment variables passed to the server process.
-    pub env: BTreeMap<String, String>,
-}
-
-impl McpServerSpec {
-    /// Returns the default stdio specification (`vlie mcp`) with no extra
-    /// environment variables.
-    #[must_use]
-    pub fn default_vlie() -> Self {
-        Self {
-            command: "vlie".to_owned(),
-            args: vec!["mcp".to_owned()],
-            env: BTreeMap::new(),
-        }
-    }
-}
-
-/// Shape of the MCP server entry expected by an agent's configuration schema.
-#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
-pub enum EntryShape {
-    /// Standard `{ "command": ..., "args": [...], ["env": {...}] }` shape.
-    Standard,
-    /// Local CLI MCP config shape with explicit `"type": "local"` and wildcard
-    /// tool allowlist:
-    /// `{ "type": "local", "command": ..., "args": [...], "tools": ["*"], ["env": {...}] }`.
-    TypedLocal,
-    /// VS Code `.vscode/mcp.json` shape:
-    /// `{ "type": "stdio", "command": ..., "args": [...], ["env": {...}] }`.
-    TypedStdio,
-    /// OpenCode shape with command and arguments combined into one list:
-    /// `{ "type": "local", "command": [cmd, ...args], ["environment": {...}] }`.
-    CommandArrayLocal,
-    /// Goose extension shape:
-    /// `{ "name": "vlie", "type": "stdio", "enabled": true, "cmd": ..., "args": [...], ["envs": {...}] }`.
-    GooseExtension,
-    /// Continue YAML sequence entry shape:
-    /// `{ "name": "vlie", "command": ..., "args": [...], ["env": {...}] }`.
-    ContinueServer,
-}
-
-impl EntryShape {
-    /// Renders `spec` into the JSON value shape expected by this agent.
-    #[must_use]
-    pub fn build_entry(self, spec: &McpServerSpec) -> Value {
-        let mut obj = Map::new();
-        let args_val = Value::Array(spec.args.iter().cloned().map(Value::String).collect());
-        match self {
-            Self::Standard => {
-                obj.insert("command".to_owned(), Value::String(spec.command.clone()));
-                obj.insert("args".to_owned(), args_val);
-                insert_env(&mut obj, "env", &spec.env);
-            }
-            Self::TypedLocal => {
-                obj.insert("type".to_owned(), Value::String("local".to_owned()));
-                obj.insert("command".to_owned(), Value::String(spec.command.clone()));
-                obj.insert("args".to_owned(), args_val);
-                obj.insert(
-                    "tools".to_owned(),
-                    Value::Array(vec![Value::String("*".to_owned())]),
-                );
-                insert_env(&mut obj, "env", &spec.env);
-            }
-            Self::TypedStdio => {
-                obj.insert("type".to_owned(), Value::String("stdio".to_owned()));
-                obj.insert("command".to_owned(), Value::String(spec.command.clone()));
-                obj.insert("args".to_owned(), args_val);
-                insert_env(&mut obj, "env", &spec.env);
-            }
-            Self::CommandArrayLocal => {
-                let mut command_line = Vec::with_capacity(1 + spec.args.len());
-                command_line.push(Value::String(spec.command.clone()));
-                command_line.extend(spec.args.iter().cloned().map(Value::String));
-                obj.insert("type".to_owned(), Value::String("local".to_owned()));
-                obj.insert("command".to_owned(), Value::Array(command_line));
-                insert_env(&mut obj, "environment", &spec.env);
-            }
-            Self::GooseExtension => {
-                obj.insert("name".to_owned(), Value::String("vlie".to_owned()));
-                obj.insert("type".to_owned(), Value::String("stdio".to_owned()));
-                obj.insert("enabled".to_owned(), Value::Bool(true));
-                obj.insert("cmd".to_owned(), Value::String(spec.command.clone()));
-                obj.insert("args".to_owned(), args_val);
-                insert_env(&mut obj, "envs", &spec.env);
-            }
-            Self::ContinueServer => {
-                obj.insert("name".to_owned(), Value::String("vlie".to_owned()));
-                obj.insert("command".to_owned(), Value::String(spec.command.clone()));
-                obj.insert("args".to_owned(), args_val);
-                insert_env(&mut obj, "env", &spec.env);
-            }
-        }
-        Value::Object(obj)
-    }
-}
-
-fn insert_env(obj: &mut Map<String, Value>, key: &str, env: &BTreeMap<String, String>) {
-    if env.is_empty() {
-        return;
-    }
-    let map: Map<String, Value> = env
-        .iter()
-        .map(|(k, v)| (k.clone(), Value::String(v.clone())))
-        .collect();
-    obj.insert(key.to_owned(), Value::Object(map));
-}
-
 /// How an agent's MCP entry is located and patched inside its config file.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 pub enum PatchStrategy {
@@ -391,6 +305,44 @@ pub enum PatchStrategy {
         /// standalone YAML file from empty content.
         empty_doc_defaults: &'static [(&'static str, &'static str)],
     },
+}
+
+impl PatchStrategy {
+    /// The file operation that inserts or updates `entry`.
+    pub(crate) fn upsert_op(self, entry: &Value) -> PatchOp<'_> {
+        match self {
+            Self::KeySegments(segments) => PatchOp::UpsertSegments { segments, entry },
+            Self::YamlNamedSequence {
+                seq_segments,
+                match_field,
+                match_value,
+                empty_doc_defaults,
+            } => PatchOp::UpsertYamlNamedSeq {
+                seq_segments,
+                match_field,
+                match_value,
+                entry,
+                empty_doc_defaults,
+            },
+        }
+    }
+
+    /// The file operation that removes the entry.
+    pub(crate) fn remove_op(self) -> PatchOp<'static> {
+        match self {
+            Self::KeySegments(segments) => PatchOp::RemoveSegments { segments },
+            Self::YamlNamedSequence {
+                seq_segments,
+                match_field,
+                match_value,
+                ..
+            } => PatchOp::RemoveYamlNamedSeq {
+                seq_segments,
+                match_field,
+                match_value,
+            },
+        }
+    }
 }
 
 /// Format, patch strategy, and entry shape for one scope of an agent's MCP
@@ -492,7 +444,7 @@ impl AgentAdapter {
         self.probe
             .binaries
             .iter()
-            .any(|bin| binary_on_path(bin, env))
+            .any(|bin| env.find_executable(bin).is_some())
     }
 
     /// Returns the MCP target descriptor (format, patch strategy, entry shape)
@@ -603,11 +555,21 @@ impl AgentAdapter {
         doc: &str,
         spec: &McpServerSpec,
     ) -> Result<PatchResult, AdapterError> {
+        let entry = self.require_target(scope)?.entry_shape.build_entry(spec);
+        self.patch_mcp_value(scope, doc, &entry)
+    }
+
+    /// Upserts `entry`, already in this agent's shape, into `doc`.
+    pub(crate) fn patch_mcp_value(
+        &self,
+        scope: Scope,
+        doc: &str,
+        entry: &Value,
+    ) -> Result<PatchResult, AdapterError> {
         let target = self.require_target(scope)?;
-        let entry = target.entry_shape.build_entry(spec);
         match target.strategy {
             PatchStrategy::KeySegments(segments) => {
-                Ok(upsert_segments(target.format, doc, segments, &entry)?)
+                Ok(upsert_segments(target.format, doc, segments, entry)?)
             }
             PatchStrategy::YamlNamedSequence {
                 seq_segments,
@@ -619,7 +581,7 @@ impl AgentAdapter {
                 seq_segments,
                 match_field,
                 match_value,
-                &entry,
+                entry,
                 empty_doc_defaults,
             )?),
         }
@@ -669,24 +631,7 @@ impl AgentAdapter {
         let target = self.require_target(scope)?;
         let path = self.require_mcp_path(scope, env, project_root)?;
         let entry = target.entry_shape.build_entry(spec);
-        let op = match target.strategy {
-            PatchStrategy::KeySegments(segments) => PatchOp::UpsertSegments {
-                segments,
-                entry: &entry,
-            },
-            PatchStrategy::YamlNamedSequence {
-                seq_segments,
-                match_field,
-                match_value,
-                empty_doc_defaults,
-            } => PatchOp::UpsertYamlNamedSeq {
-                seq_segments,
-                match_field,
-                match_value,
-                entry: &entry,
-                empty_doc_defaults,
-            },
-        };
+        let op = target.strategy.upsert_op(&entry);
         Ok(apply_file(&path, target.format, op, mode)?)
     }
 
@@ -706,19 +651,7 @@ impl AgentAdapter {
     ) -> Result<FilePatchResult, AdapterError> {
         let target = self.require_target(scope)?;
         let path = self.require_mcp_path(scope, env, project_root)?;
-        let op = match target.strategy {
-            PatchStrategy::KeySegments(segments) => PatchOp::RemoveSegments { segments },
-            PatchStrategy::YamlNamedSequence {
-                seq_segments,
-                match_field,
-                match_value,
-                ..
-            } => PatchOp::RemoveYamlNamedSeq {
-                seq_segments,
-                match_field,
-                match_value,
-            },
-        };
+        let op = target.strategy.remove_op();
         Ok(apply_file(&path, target.format, op, mode)?)
     }
 
@@ -789,28 +722,6 @@ fn join_slash_path(base: &Path, relative: &str) -> PathBuf {
         }
     }
     out
-}
-
-fn binary_on_path(binary: &str, env: &HostEnv) -> bool {
-    for dir in &env.path_dirs {
-        match env.os {
-            TargetOs::Windows => {
-                for suffix in ["", ".exe", ".cmd", ".bat"] {
-                    let candidate = dir.join(format!("{binary}{suffix}"));
-                    if candidate.is_file() {
-                        return true;
-                    }
-                }
-            }
-            TargetOs::Linux | TargetOs::MacOs => {
-                let candidate = dir.join(binary);
-                if is_unix_executable(&candidate) {
-                    return true;
-                }
-            }
-        }
-    }
-    false
 }
 
 fn is_unix_executable(path: &Path) -> bool {

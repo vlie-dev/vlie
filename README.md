@@ -130,8 +130,8 @@ behavior and coverage.
 
 ## Try it
 
-To use Vlie from a coding agent, install it, then
-[connect the agent by hand](skills/README.md).
+To use Vlie from a coding agent, install it, then run `vlie agent setup`
+([details](#coding-agents)).
 
 Install the release for your host on Linux or macOS with:
 
@@ -697,6 +697,26 @@ versioned WIT interface under deterministic fuel and memory limits. The
 [extension interface specification](project/specs/SPC-0333-extension-interface.md)
 describes the runtime's current import-only boundary.
 
+## Coding agents
+
+`vlie agent setup` adds Vlie's MCP server entry and Agent Skills to the
+coding agents it detects, among 15 supported ones. It prints the diff
+and asks before it writes.
+
+```sh
+vlie agent detect
+vlie agent setup --dry-run
+vlie agent setup --agent cursor --scope project
+vlie agent status
+vlie agent update
+vlie agent uninstall
+```
+
+`--skills-only` and `--mcp-only` install one of the two, and `--yes`
+applies without asking, which a script needs: without a terminal the
+command only previews and exits 2. To edit the files yourself, see
+[connect the agent by hand](skills/README.md).
+
 ## Agent skills
 
 Scripts can discover the running binary's skills with `skills()`, read
@@ -712,16 +732,16 @@ semantic targets and what to do after each exit code. Its
 [worktree guide](skills/vlie-cli/references/worktrees.md) explains
 daemon inspection, sibling attachment from a stable shell using
 `vlie check --project <worktree>`, and build-model reuse with per-root
-trust grants. To install it, copy the `skills/vlie-cli` directory into
-your agent's skills directory.
+trust grants. `vlie agent setup` installs it, or copy the
+`skills/vlie-cli` directory into your agent's skills directory.
 
 The [`vlie-mcp` skill](skills/vlie-mcp/SKILL.md) teaches semantic
 queries and transaction modes with `vlie_eval`, including API discovery,
 batched reads and edits, dry-run previews with diagnostic verification,
 staged-state checks, and recovery from conflicts, rollbacks or truncated
 results. Its reference recipes cover Java and Kotlin renames, quick
-fixes, and API changes. Copy the `skills/vlie-mcp` directory into your
-agent's skills directory.
+fixes, and API changes. `vlie agent setup` installs it too, or copy the
+`skills/vlie-mcp` directory into your agent's skills directory.
 
 ## MCP protocol preview
 

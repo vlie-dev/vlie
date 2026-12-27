@@ -2,7 +2,9 @@
 
 `vlie mcp` is a Model Context Protocol (MCP) server over standard input
 and output. Its `vlie_eval` tool answers questions and stages edits in
-Java and Kotlin code. Connect it by hand as this page describes.
+Java and Kotlin code. Run `vlie agent setup` to add the server and the
+skills to the agents it detects, or connect one by hand as this page
+describes.
 
 [Install Vlie](../README.md#try-it) first. The agent must find `vlie` on
 its `PATH`. If it doesn't, which can happen with an app started from the
@@ -96,11 +98,12 @@ the project, or to `~/.config/opencode/skills/` for all your projects.
 
 ## Get the skills
 
-The two directories are in `skills/` of the
-[Vlie repository](https://github.com/vlie-dev/vlie). The release
-archives don't contain them. Clone the repository outside your project,
-then copy both directories whole. For example, for Cursor on Linux or
-macOS, from the project directory:
+`vlie agent setup --skills-only` writes the skills that the binary
+carries. To copy them by hand, take the two directories in `skills/` of
+the [Vlie repository](https://github.com/vlie-dev/vlie). The release
+archives don't contain them as files. Clone the repository outside your
+project, then copy both directories whole. For example, for Cursor on
+Linux or macOS, from the project directory:
 
 ```sh
 git clone --depth 1 https://github.com/vlie-dev/vlie ~/vlie-source

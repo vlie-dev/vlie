@@ -124,6 +124,7 @@ fn resolve_dangling_symlink(path: &Path) -> Result<PathBuf, PatchError> {
 pub(super) fn apply_file_write<P, H>(
     target: &ResolvedTarget,
     diff_label: &str,
+    backup: bool,
     patch_fn: P,
     before_persist: H,
 ) -> Result<FilePatchResult, PatchError>
@@ -132,7 +133,7 @@ where
     H: FnOnce(&Path) -> std::io::Result<()>,
 {
     if target.existed {
-        apply_existing_file(&target.path, diff_label, patch_fn, before_persist)
+        apply_existing_file(&target.path, diff_label, backup, patch_fn, before_persist)
     } else {
         apply_new_file(&target.path, diff_label, patch_fn, before_persist)
     }
@@ -141,6 +142,7 @@ where
 fn apply_existing_file<P, H>(
     path: &Path,
     diff_label: &str,
+    backup: bool,
     patch_fn: P,
     before_persist: H,
 ) -> Result<FilePatchResult, PatchError>
@@ -233,9 +235,12 @@ where
         });
     }
 
-    let bak = backup_path(path);
-    let backup_created =
-        write_backup_noclobber(&bak, before.as_bytes(), &locked_meta.permissions(), parent)?;
+    let backup_created = if backup {
+        let bak = backup_path(path);
+        write_backup_noclobber(&bak, before.as_bytes(), &locked_meta.permissions(), parent)?
+    } else {
+        None
+    };
 
     temp.persist(path).map_err(|err| PatchError::Io {
         path: path.to_path_buf(),
