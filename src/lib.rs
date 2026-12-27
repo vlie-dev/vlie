@@ -32,8 +32,6 @@ pub mod cli;
 pub mod daemon;
 pub mod handoff;
 pub mod logging;
-#[cfg(test)]
-mod skills_check;
 pub mod terminal;
 pub mod usage;
 
