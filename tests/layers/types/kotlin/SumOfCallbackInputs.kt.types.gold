@@ -1,0 +1,23 @@
+## Source
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+fun sumRows(grid: Array<IntArray>) = grid.sumOf { it.sum() }
+fun sumWide(grid: Array<IntArray>) = grid.sumOf { row -> row.sum().toLong() }
+
+## Inference: sumRows
+  130..135    " grid"               Path                Array<IntArray>
+  143..146    " it"                 Path                IntArray
+  143..152    " it.sum()"           Call                Int
+  143..152    " it.sum()"           Block               Int
+  141..154    " { it.sum() }"       Lambda              (IntArray) -> Int
+  130..154    " grid.sumOf { it.sum() }"  Call                Int
+
+## Inference: sumWide
+  191..196    " grid"               Path                Array<IntArray>
+  211..215    " row"                Path                IntArray
+  211..221    " row.sum()"          Call                Int
+  211..230    " row.sum().toLong()"  Call                Long
+  211..230    " row.sum().toLong()"  Block               Long
+  202..232    " { row -> row.sum().toLong() }"  Lambda              (IntArray) -> Long
+  191..232    " grid.sumOf { row -> row.sum().toLong() }"  Call                Long

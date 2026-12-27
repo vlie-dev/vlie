@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: kotlin-diagnostics-general
-revised: 2026-12-26
+revised: 2026-12-27
 ---
 
 # Kotlin Diagnostics General requirements
@@ -24,10 +24,14 @@ with deterministic, validated workspace edits.
 
 - class: functional
 - status: approved
-- revised: 2026-09-27
+- revised: 2026-12-27
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/diagnostics.rs,
   tests/diagnostics/kotlin/06-resolution/LocalClassConstructorsClean.kt,
+  tests/diagnostics/kotlin/06-resolution/FunctionOverSamClean.kt,
+  tests/diagnostics/kotlin/06-resolution/SamPriorityReviewClean.kt,
+  tests/diagnostics/kotlin/06-resolution/SamPriorityGenericOverrideClean.kt,
+  tests/diagnostics/kotlin/11-call-application/SumOfCallbackInputsClean.kt,
   tests/diagnostics/kotlin/18-operators-and-conventions/IncrementResultSmartCast.kt,
   tests/diagnostics/kotlin/18-operators-and-conventions/IncrementResultSmartCastIsFlagged.kt]
 

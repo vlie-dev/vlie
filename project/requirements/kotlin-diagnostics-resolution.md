@@ -146,7 +146,7 @@ type inference MUST report K06007 FunctionExpected.
 
 - class: functional
 - status: approved
-- revised: 2026-12-24
+- revised: 2026-12-27
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/06-resolution/SpecificOverloadBeatsSelfBoundedOneIsClean.kt,
@@ -168,6 +168,7 @@ type inference MUST report K06007 FunctionExpected.
   tests/diagnostics/kotlin/06-resolution/CallTowerReviewClean.kt,
   tests/diagnostics/kotlin/06-resolution/CallTowerReviewAmbiguity.kt,
   tests/diagnostics/kotlin/06-resolution/CallTowerReviewCascade.kt,
+  tests/diagnostics/kotlin/11-call-application/SumOfCallbackInputsClean.kt,
   tests/layers/types/kotlin/CallTowerLibrarySpecificity.kt]
 
 When two or more Kotlin overload candidates are applicable to a call's

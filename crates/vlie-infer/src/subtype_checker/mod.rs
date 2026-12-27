@@ -163,6 +163,8 @@ pub struct SubtypeChecker<'db> {
     /// Whether the check takes subtyping alone, with no unchecked conversion
     /// and with exact containment (see [`Self::strict`]).
     strict: bool,
+    /// Kotlin overload specificity compares platform nullability as flexible.
+    flexible_platform: bool,
     /// The rule deciding which interfaces a function-typed value converts to
     /// (see [`Self::with_sam_rule`]).
     sam_rule: SamRule,
@@ -182,6 +184,7 @@ impl<'db> SubtypeChecker<'db> {
             for_cast: false,
             distinct_rigid: false,
             strict: false,
+            flexible_platform: false,
             sam_rule: SamRule::Java,
         }
     }
@@ -218,6 +221,7 @@ impl<'db> SubtypeChecker<'db> {
             for_cast: false,
             distinct_rigid: false,
             strict: false,
+            flexible_platform: false,
             sam_rule: SamRule::Java,
         }
     }
@@ -255,6 +259,16 @@ impl<'db> SubtypeChecker<'db> {
     pub fn strict(self) -> Self {
         Self {
             strict: true,
+            ..self
+        }
+    }
+
+    /// Compare Kotlin parameter types during overload specificity using the
+    /// lower nullability bound of a platform subtype. The ordinary subtype
+    /// relation keeps platform-to-non-null coercion separate.
+    pub(crate) fn with_flexible_platform(self) -> Self {
+        Self {
+            flexible_platform: true,
             ..self
         }
     }
@@ -431,15 +445,17 @@ impl<'db> SubtypeChecker<'db> {
         // reported a type mismatch. Unlike Rule 4, nullability counts:
         // `String?` is an `Any?`, not an `Any`.
         // So is a type variable whose bounds hold null.
+        let nullability_compatible = sub_null.is_assignable_to(sup_null)
+            || (self.flexible_platform && sub_null == Nullability::Unknown);
         if sup.is_bare(self.db, WellKnownType::KotlinAny) {
-            return sub_null.is_assignable_to(sup_null)
+            return nullability_compatible
                 && (sub_null != Nullability::NotNull
                     || sup_null != Nullability::NotNull
                     || !crate::kotlin_view::holds_null(self.db, self.view, sub));
         }
 
         // Rule 5: Nullability — check nullability compatibility
-        if !sub_null.is_assignable_to(sup_null) {
+        if !nullability_compatible {
             return false;
         }
 

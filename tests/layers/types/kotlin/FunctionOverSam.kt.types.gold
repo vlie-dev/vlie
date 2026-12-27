@@ -1,0 +1,77 @@
+## Source
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+fun <T> choose(action: () -> T): T = action()
+fun choose(action: Runnable) { action.run() }
+fun text(): String = "value"
+fun samOnly(action: Runnable): Int { action.run(); return 1 }
+fun <T> arity(action: (Int) -> T): T = action(1)
+fun arity(action: Runnable): Int { action.run(); return 1 }
+
+fun lambda() = choose() { text() }
+fun reference() = choose(::text)
+fun functionValue(callback: () -> String) = choose(callback)
+fun converted() = samOnly { text() }
+fun onlyApplicable() = arity { -> text() }
+fun direct(task: Runnable) = choose(task)
+
+## Inference: choose
+  130..139    " action()"           Call                T0
+
+## Inference: choose
+  170..177    " action"             Path                Runnable
+  170..183    " action.run()"       Call                Unit
+  168..185    " { action.run() }"   Block               Unit
+
+## Inference: text
+  <no range>  <?>                   Literal             String
+  206..214    " \"value\""          StringConcat        String
+
+## Inference: samOnly
+  251..258    " action"             Path                Runnable
+  251..264    " action.run()"       Call                Unit
+  272..274    " 1"                  Literal             Int
+  265..274    " return 1"           Return              Nothing
+  249..276    " { action.run(); return 1 }"  Block               Nothing
+
+## Inference: arity
+  323..324    "1"                   Literal             Int
+  315..325    " action(1)"          Call                T0
+
+## Inference: arity
+  360..367    " action"             Path                Runnable
+  360..373    " action.run()"       Call                Unit
+  381..383    " 1"                  Literal             Int
+  374..383    " return 1"           Return              Nothing
+  358..385    " { action.run(); return 1 }"  Block               Nothing
+
+## Inference: lambda
+  412..419    " text()"             Call                String
+  412..419    " text()"             Block               String
+  410..421    " { text() }"         Lambda              () -> String
+  401..421    " choose() { text() }"  Call                String
+
+## Inference: reference
+  447..453    "::text"              MethodRef           () -> String
+  439..454    " choose(::text)"     Call                String
+
+## Inference: functionValue
+  506..514    "callback"            Path                () -> String
+  498..515    " choose(callback)"   Call                String
+
+## Inference: converted
+  543..550    " text()"             Call                String
+  543..550    " text()"             Block               String
+  541..552    " { text() }"         Lambda              Runnable
+  533..552    " samOnly { text() }"  Call                Int
+
+## Inference: onlyApplicable
+  586..593    " text()"             Call                String
+  586..593    " text()"             Block               String
+  581..595    " { -> text() }"      Lambda              Runnable
+  575..595    " arity { -> text() }"  Call                Int
+
+## Inference: direct
+  632..636    "task"                Path                Runnable
+  624..637    " choose(task)"       Call                Unit

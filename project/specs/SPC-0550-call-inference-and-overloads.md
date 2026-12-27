@@ -2,7 +2,7 @@
 id: SPC-0550
 artifact: spec
 status: live
-revised: 2026-12-24
+revised: 2026-12-27
 states:
   [
     REQ-7341,
@@ -239,7 +239,16 @@ before comparing applicability:
    callback function or SAM parameter types contain `Error` (the SAM
    return position is exempt because callee type parameters there solve
    from the callback body); if no candidate is usable, `None` is
-   returned so no broken target is pushed into a callback.
+   returned so no broken target is pushed into a callback. Receiver
+   calls falling through to extensions use the same mapped, potentially
+   applicable extension candidates for expected types and disagreements.
+   When those candidates disagree on a lambda parameter type, selection
+   retains their common function receiver, parameter types, and
+   suspension status after receiver and plain-argument inference if
+   every candidate gives the same known inputs. The lambda infers its
+   body without a candidate-specific return target, so the resulting
+   function type informs applicability, as in the result-type overloads
+   of `sumOf`.
 3. Split arguments syntactically into plain arguments and callbacks
    (`Expr::Lambda` / `Expr::MethodRef`): if both exist, evaluate plain
    arguments first in original order, re-resolve the signature with
@@ -610,6 +619,11 @@ compatibility (JLS §15.12.2.1):
   complete normally (JLS §15.27.2). A switch with a default and only
   throwing exits qualifies. A reachable break from that switch allows
   normal completion.
+- **Kotlin callback shape** checks the literal's parameter list against
+  the function or SAM signature, including an implicit `it`. Kotlin
+  lambda blocks return their last expression and may coerce it to
+  `Unit`, so Java's explicit-return body classification does not exclude
+  a Kotlin candidate.
 - **Unreadable-SAM tolerance and non-emptying fallback**: In
   `shape_matches`, when `extract_sam_signature` returns `None`, only
   types known to be non-functional (`is_never_functional`: in Java,
@@ -715,18 +729,32 @@ compiled declarations.
   declaration does not repeat the visible extension lookup for recovery.
   Member recovery and unresolved-call diagnostics consume the empty
   candidate set.
-- Within the first applicable level, selection compares receiver and
-  parameter specificity. Mutually specific candidates prefer a
-  non-generic declaration, then a declaration without varargs, then the
-  one with fewer omitted defaults. Effective generic signatures with
-  equivalent formal parameters and bounds after renaming their type
-  parameters compare as mutually specific. Mapped arguments retain their
-  declared vararg status and omitted-default count for specificity. An
-  ambiguity diagnostic reads the applicable candidates of the selected
-  level, including ordinary calls through a lambda receiver and
-  constructor calls, and the typing path can recover through an
-  applicable candidate. Error-typed effective parameters or receivers
-  suppress the ambiguity diagnosis.
+- Within the first applicable level, after checking accessibility,
+  selection prefers candidates that do not require a conversion to a
+  Java SAM for a Kotlin declaration. Java declarations and overrides of
+  Java methods retain ordinary priority, as do Kotlin `fun interface`
+  conversions. Java overrides are recognized using the Kotlin view of
+  inherited parameter signatures, including mapped primitive types and
+  the declaring class's supertype arguments. A member extension has its
+  own receiver and receives no Java override exemption. When every
+  candidate has the lower priority, selection compares all of them.
+  Passing an existing instance of the interface is an ordinary argument.
+  For specificity, a converted SAM parameter is compared as its function
+  type, including the function types of JVM function classes, using
+  flexible platform nullability. If the converted comparison yields no
+  unique winner, selection first tries the non-generic declarations. If
+  they supply no unique winner, selection retains candidates without SAM
+  conversions when any apply and compares the remaining declared types.
+  Mutually specific candidates prefer a non-generic declaration, then a
+  declaration without varargs, then the one with fewer omitted defaults.
+  Effective generic signatures with equivalent formal parameters and
+  bounds after renaming their type parameters compare as mutually
+  specific. Mapped arguments retain their declared vararg status and
+  omitted-default count for specificity. An ambiguity diagnostic reads
+  the applicable candidates of the selected level, including ordinary
+  calls through a lambda receiver and constructor calls, and the typing
+  path can recover through an applicable candidate. Error-typed
+  effective parameters or receivers suppress the ambiguity diagnosis.
 - Constructors use the same Kotlin applicability check, including the
   selection of a nested class's constructors through a qualified name.
   The constructor's type parameters and class type parameters
@@ -740,6 +768,22 @@ The scope-order and specificity contracts are exercised by
 and the `comparable_extrema_choose_fixed_library_overloads` inference
 test check the inferred result and chosen fixed overload of generic
 library extrema.
+`tests/diagnostics/kotlin/06-resolution/FunctionOverSamClean.kt` and
+`tests/layers/types/kotlin/FunctionOverSam.kt` cover a generic
+function-type overload competing with a Java SAM overload and the return
+types of the selected calls.
+`tests/diagnostics/kotlin/06-resolution/SamPriorityReviewClean.kt` and
+`tests/layers/types/kotlin/SamPriorityReview.kt` verify Java
+declarations and overrides, member extensions, Kotlin fun interfaces,
+competing SAM overloads and declaration order.
+`tests/diagnostics/kotlin/06-resolution/SamPriorityGenericOverrideClean.kt`
+and `tests/layers/types/kotlin/SamPriorityGenericOverride.kt` verify the
+Java override exemption when inherited generic parameters specialize to
+Kotlin primitive or reference types.
+`tests/diagnostics/kotlin/11-call-application/SumOfCallbackInputsClean.kt`
+and `tests/layers/types/kotlin/SumOfCallbackInputs.kt` verify common
+callback input types and independently inferred results of library
+extension overloads.
 
 ## Failure paths
 

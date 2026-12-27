@@ -332,20 +332,29 @@ extension called on an incompatible receiver type (`K06011`) (REQ-8498).
   overloads, constructors, written receiver calls, and ordinary calls
   through a lambda receiver. Synthesized convention calls use `K06015`.
   At least two signatures apply and there is no unique most specific
-  signature. Between mutually specific signatures, non-generic
-  declarations take precedence over generic declarations, followed by
-  fixed arity over variable arity and fewer omitted defaults. Distinct
-  source overloads whose argument mapping yields the same formal types
-  still compete. Mapped library extensions with the same formal types
-  and specificity rank are grouped when each is at least as specific as
-  the other (SPC-0550). An unresolved argument, receiver, or applicable
-  signature's effective parameter or receiver cannot establish ambiguity
-  (REQ-5858). Nor can a candidate with a type parameter bounded by
-  another of its own (`fun <T, S : T?> f(a: T, b: S)`), which kotlinc
-  rejects when the two are given types with no common value. A common
-  source set's function is one candidate in every source set that
-  refines it, because `source_package_members` gives it once, under its
-  declaring file (`SPC-0600`).
+  signature. The applicable pool excludes lower-priority Kotlin
+  declarations requiring Java SAM conversion when an ordinary candidate
+  applies at the same level (SPC-0550). Specificity compares the
+  function types of converted SAM parameters. If no unique winner
+  emerges, selection tries non-generic declarations and then the SAM
+  conversion preference and declared parameter types (SPC-0550). Between
+  mutually specific signatures, non-generic declarations take precedence
+  over generic declarations, followed by fixed arity over variable arity
+  and fewer omitted defaults. Distinct source overloads whose argument
+  mapping yields the same formal types still compete. Mapped library
+  extensions with the same formal types and specificity rank are grouped
+  when each is at least as specific as the other (SPC-0550). Extension
+  overloads that agree on a lambda's input types use those types to
+  infer its result for applicability, including the numeric result
+  overloads of `sumOf` (SPC-0550). An unresolved argument, receiver, or
+  applicable signature's effective parameter or receiver cannot
+  establish ambiguity (REQ-5858). Nor can a candidate with a type
+  parameter bounded by another of its own
+  (`fun <T, S : T?> f(a: T, b: S)`), which kotlinc rejects when the two
+  are given types with no common value. A common source set's function
+  is one candidate in every source set that refines it, because
+  `source_package_members` gives it once, under its declaring file
+  (`SPC-0600`).
 - Operators: an operator that several `operator` functions of one tier
   take, none of them the most specific, reports at the operator. So does
   a compound assignment whose assignment and value operators both apply
