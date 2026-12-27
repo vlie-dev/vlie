@@ -219,6 +219,67 @@ fn run(
     run_script_with_editor(endpoint, root, source, call, &mut |_| {}, on_start)
 }
 
+/// A staging test must wait for the initial usage collection as well as
+/// indexing. Its delivery can change the revision without an editor edit.
+#[test]
+fn editor_readiness_waits_for_initial_usage_collection() {
+    let (_dir, root, file) = folder();
+    let key = vlie_common::ContentHash::of_bytes(root.as_os_str().as_encoded_bytes());
+    let locks = vlie_common::user_cache_dir().join("usage-collection");
+    std::fs::create_dir_all(&locks).unwrap();
+    let permit = std::fs::File::options()
+        .create(true)
+        .truncate(false)
+        .read(true)
+        .write(true)
+        .open(locks.join(format!("{key}.lock")))
+        .unwrap();
+    permit.lock().unwrap();
+
+    let editor = Editor::open(&[&root]);
+    // Wait independently for indexing, while the initial collection cannot
+    // finish. Start the release timer only once the file is available.
+    let deadline = Instant::now() + PATIENCE;
+    loop {
+        let indexed = editor
+            .endpoint
+            .call(root.clone(), &Arc::default(), |state| {
+                state.command_snapshot(TextSource::Overlay, None, Isolation::Shared)
+            });
+        if matches!(indexed, Ok(Ok(snapshot)) if snapshot.vfs.all_files().any(|id| snapshot.db.lookup_file(id).is_some()))
+        {
+            break;
+        }
+        assert!(Instant::now() < deadline, "the editor indexes the folder");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+
+    // Release the collection even if readiness correctly waits for it.
+    // If readiness returns early, inspect its snapshot before releasing.
+    let (release, wait) = mpsc::channel::<()>();
+    let released = std::thread::spawn(move || {
+        let _ = wait.recv_timeout(Duration::from_secs(2));
+        drop(permit);
+    });
+    editor.has_applied(&root, &file, "class Saved {}");
+    let ready = editor
+        .endpoint
+        .call(root.clone(), &Arc::default(), |state| {
+            state.command_snapshot(TextSource::Overlay, None, Isolation::Shared)
+        })
+        .unwrap()
+        .unwrap()
+        .db
+        .completion_stats()
+        .is_some();
+    drop(release);
+    released.join().unwrap();
+    assert!(
+        ready,
+        "editor readiness returned before usage collection installed its counts"
+    );
+}
+
 /// REQ-6221: a parse-only staging preview on either retained workspace
 /// accepts a syntactically valid edit even if it breaks dependent calls.
 #[test]
