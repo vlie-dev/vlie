@@ -181,10 +181,14 @@ jobs:
           fi
           mise install java maven gradle python
           # The JDKs that some of the builds ask Gradle for. The sync finds them
-          # among mise's; Temurin lacks some of them for some platforms.
+          # among mise's; no vendor has all of them for Windows on ARM64.
           for major in 11 17 21 26; do
-            mise install "java@temurin-$major" || mise install "java@zulu-$major" \
-              || echo "::warning::no JDK $major for $PLATFORM"
+            for vendor in temurin zulu liberica microsoft; do
+              if mise install "java@$vendor-$major"; then
+                continue 2
+              fi
+            done
+            echo "::warning::no JDK $major for $PLATFORM"
           done
           JAVA_HOME=$(mise where java)
           export JAVA_HOME

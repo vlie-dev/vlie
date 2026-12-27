@@ -3,6 +3,7 @@
 
 //! Compatibility retries for legacy Gradle builds.
 
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 
 use rustc_hash::FxHashSet;
@@ -125,12 +126,36 @@ fn gradle_binary_in(install_dir: &Path) -> Option<(PathBuf, Option<(GradleReleas
 /// Only completed wrapper distributions can supply a Gradle 8 retry.
 pub(super) fn discover_gradle_installations() -> Vec<InstalledGradle> {
     dirs::home_dir().map_or_else(Vec::new, |home| {
-        discover_gradle_installations_under(&home, &gradle_user_home(&home))
+        let mise = mise_data_dir_from(&home, |name| std::env::var_os(name));
+        discover_gradle_installations_under(&mise, &gradle_user_home(&home))
     })
 }
 
-fn discover_gradle_installations_under(home: &Path, gradle: &Path) -> Vec<InstalledGradle> {
-    let mise = children(&home.join(".local/share/mise/installs/gradle"));
+/// The directory `mise` keeps its installs in, or `None` without a home
+/// directory.
+pub(super) fn mise_data_dir() -> Option<PathBuf> {
+    dirs::home_dir().map(|home| mise_data_dir_from(&home, |name| std::env::var_os(name)))
+}
+
+/// `MISE_DATA_DIR`, else `mise` in `XDG_DATA_HOME`, in `LOCALAPPDATA` on
+/// Windows, or in `~/.local/share`: the order `mise` itself looks in.
+pub(super) fn mise_data_dir_from(home: &Path, var: impl Fn(&str) -> Option<OsString>) -> PathBuf {
+    let set = |name| {
+        var(name)
+            .filter(|value| !value.is_empty())
+            .map(PathBuf::from)
+    };
+    if let Some(dir) = set("MISE_DATA_DIR") {
+        return dir;
+    }
+    set("XDG_DATA_HOME")
+        .or_else(|| set("LOCALAPPDATA").filter(|_| cfg!(windows)))
+        .unwrap_or_else(|| home.join(".local/share"))
+        .join("mise")
+}
+
+fn discover_gradle_installations_under(mise: &Path, gradle: &Path) -> Vec<InstalledGradle> {
+    let mise = children(&mise.join("installs/gradle"));
     let wrappers = children(&gradle.join("wrapper/dists")).flat_map(|dist| {
         let name = dist.file_name().unwrap_or_default().to_string_lossy();
         let marker = format!("{name}.zip.ok");

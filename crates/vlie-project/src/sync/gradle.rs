@@ -1252,26 +1252,22 @@ fn java_home_at_least(installed: &[PathBuf], major: u32) -> Option<PathBuf> {
 }
 
 /// Every distinct JDK installed under `mise`'s own install directory
-/// (`~/.local/share/mise/installs/java/*`), canonicalized and deduplicated —
+/// (`installs/java/*` in its data directory), canonicalized and deduplicated —
 /// `mise` keeps several version-alias entries (`21`, `21.0`, `21.0.2`, ...)
 /// as symlinks to the same real install, which Gradle's toolchain probing
 /// would otherwise see as separate (but identical) candidates. Other version
 /// managers (sdkman, jenv, ...) are not scanned. Returns an empty `Vec` when
-/// `$HOME` can't be read or `mise` has no Java installs at all — callers
+/// the home directory is unknown or `mise` has no Java installs at all — callers
 /// treat that as "nothing extra to advertise", not an error.
 fn discover_java_installations() -> Vec<PathBuf> {
-    match std::env::var_os("HOME").map(PathBuf::from) {
-        Some(home) => discover_java_installations_under(&home),
-        None => Vec::new(),
-    }
+    retry::mise_data_dir().map_or_else(Vec::new, |mise| discover_java_installations_under(&mise))
 }
 
-/// Core of [`discover_java_installations`], parameterized on the home
-/// directory to check against — split out so tests don't need to mutate the
-/// real `$HOME`.
-fn discover_java_installations_under(home: &Path) -> Vec<PathBuf> {
-    let mise_java_dir = home.join(".local/share/mise/installs/java");
-    let Ok(entries) = std::fs::read_dir(&mise_java_dir) else {
+/// Core of [`discover_java_installations`], parameterized on `mise`'s data
+/// directory — split out so tests don't need to mutate the environment.
+fn discover_java_installations_under(mise: &Path) -> Vec<PathBuf> {
+    let java = format!("java{}", std::env::consts::EXE_SUFFIX);
+    let Ok(entries) = std::fs::read_dir(mise.join("installs/java")) else {
         return Vec::new();
     };
 
@@ -1281,8 +1277,10 @@ fn discover_java_installations_under(home: &Path) -> Vec<PathBuf> {
         let Ok(canon) = entry.path().canonicalize() else {
             continue;
         };
-        if canon.join("bin").join("java").exists() && seen.insert(canon.clone()) {
-            paths.push(canon);
+        // Gradle's start script can't use a home with a verbatim prefix
+        let home = crate::trust::strip_verbatim_prefix(&canon);
+        if home.join("bin").join(&java).exists() && seen.insert(home.clone()) {
+            paths.push(home);
         }
     }
     paths
@@ -3873,18 +3871,21 @@ exit 1
         assert_eq!(toolchain_paths_arg(None, &[]), None);
     }
 
+    const JAVA: &str = if cfg!(windows) { "java.exe" } else { "java" };
+
     /// A JDK mise installed is found: without it, a build asking for a toolchain
     /// other than the one on `JAVA_HOME` could not be satisfied from an
     /// installed JDK, so Gradle failed or tried to download one.
     #[test]
     fn discover_java_installations_finds_a_mise_managed_jdk() {
         let tmp = tempfile::TempDir::new().unwrap();
-        let jdk_dir = tmp.path().join(".local/share/mise/installs/java/25.0.2");
+        let jdk_dir = tmp.path().join("installs/java/25.0.2");
         std::fs::create_dir_all(jdk_dir.join("bin")).unwrap();
-        std::fs::write(jdk_dir.join("bin").join("java"), "").unwrap();
+        std::fs::write(jdk_dir.join("bin").join(JAVA), "").unwrap();
 
         let found = discover_java_installations_under(tmp.path());
-        assert_eq!(found, vec![jdk_dir.canonicalize().unwrap()]);
+        let real = jdk_dir.canonicalize().unwrap();
+        assert_eq!(found, vec![crate::trust::strip_verbatim_prefix(&real)]);
     }
 
     /// A version-alias entry (`mise` symlinks `21`/`21.0`/`21.0.2` to the same
@@ -3893,21 +3894,52 @@ exit 1
     #[test]
     fn discover_java_installations_deduplicates_version_alias_symlinks() {
         let tmp = tempfile::TempDir::new().unwrap();
-        let real_jdk = tmp.path().join(".local/share/mise/installs/java/21.0.2");
+        let real_jdk = tmp.path().join("installs/java/21.0.2");
         std::fs::create_dir_all(real_jdk.join("bin")).unwrap();
-        std::fs::write(real_jdk.join("bin").join("java"), "").unwrap();
-        let java_dir = tmp.path().join(".local/share/mise/installs/java");
+        std::fs::write(real_jdk.join("bin").join(JAVA), "").unwrap();
         #[cfg(unix)]
         {
+            let java_dir = tmp.path().join("installs/java");
             std::os::unix::fs::symlink(&real_jdk, java_dir.join("21")).unwrap();
             std::os::unix::fs::symlink(&real_jdk, java_dir.join("21.0")).unwrap();
         }
 
         let found = discover_java_installations_under(tmp.path());
-        assert_eq!(found, vec![real_jdk.canonicalize().unwrap()]);
+        let real = real_jdk.canonicalize().unwrap();
+        assert_eq!(found, vec![crate::trust::strip_verbatim_prefix(&real)]);
     }
 
-    /// No `mise` Java installs at all (or no readable `$HOME`) is not an
+    /// `mise` moves its installs with `MISE_DATA_DIR` and keeps them outside
+    /// `~/.local/share` on Windows, where a build that needs another JDK or
+    /// Gradle found none of them.
+    #[test]
+    fn mise_installs_are_looked_up_where_mise_keeps_them() {
+        let dir = |vars: &[(&str, &str)]| {
+            retry::mise_data_dir_from(Path::new("home"), |name| {
+                let value = vars.iter().find(|(key, _)| *key == name)?.1;
+                Some(value.into())
+            })
+        };
+        let xdg = ("XDG_DATA_HOME", "xdg");
+        let local = ("LOCALAPPDATA", "local");
+        assert_eq!(
+            dir(&[("MISE_DATA_DIR", "own"), xdg, local]),
+            Path::new("own")
+        );
+        assert_eq!(
+            dir(&[("MISE_DATA_DIR", ""), xdg, local]),
+            Path::new("xdg/mise")
+        );
+        let expected = if cfg!(windows) {
+            "local/mise"
+        } else {
+            "home/.local/share/mise"
+        };
+        assert_eq!(dir(&[local]), Path::new(expected));
+        assert_eq!(dir(&[]), Path::new("home/.local/share/mise"));
+    }
+
+    /// No `mise` Java installs at all (or no known home directory) is not an
     /// error — callers must treat it as "nothing extra to advertise".
     #[test]
     fn discover_java_installations_is_empty_when_mise_has_no_java_installs() {
