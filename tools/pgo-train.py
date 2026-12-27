@@ -327,14 +327,18 @@ class Trainer:
         path.rename(f"{path}.{self.collected}")
 
     def command(self, env, *args, statuses=(0, 1)):
-        result = subprocess.run([self.binary, "--oneshot", *map(str, args)], env=env, check=False,
-                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=TIMEOUT)
+        # No pipes: the profile writer of a static binary holds them open until
+        # the binary is reaped, and a read to their end comes before that.
+        with tempfile.TemporaryFile() as log:
+            code = subprocess.run([self.binary, "--oneshot", *map(str, args)], env=env, check=False,
+                                  stdout=subprocess.DEVNULL, stderr=log, timeout=TIMEOUT).returncode
+            log.seek(0)
+            errors = log.read()
         # 1 means the command found something, as a check of a corpus project
         # does; anything else is a crash or a failed start.
         # 2 is also a wrong argument, which would train nothing.
-        if result.returncode not in statuses or b"usage: vlie" in result.stderr:
-            raise Failure(f"{args[0]} exited {result.returncode}\n"
-                          + result.stderr.decode("utf-8", errors="replace")[-4000:])
+        if code not in statuses or b"usage: vlie" in errors:
+            raise Failure(f"{args[0]} exited {code}\n" + errors.decode("utf-8", errors="replace")[-4000:])
         self.collect()
 
     def cli(self, root, files, cache):

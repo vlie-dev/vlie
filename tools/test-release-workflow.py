@@ -1562,8 +1562,9 @@ if [ -n "$instrument" ]; then
   if [ -z "{'1' if static else ''}" ] && [ -z "$pid" ]; then echo "needs append-pid" >&2; exit 1; fi
   target="$fdata"; [ -n "$pid" ] && target="$fdata.1"
   if [ -n "$sleep" ]; then
-    # The static runtime's watcher process outlives the run and writes last.
-    write='(echo cut > "%s"; sleep 0.2; echo trained > "%s") > /dev/null 2>&1 &'
+    # The static runtime's watcher process keeps the run's output open and
+    # writes last, once the run has ended and its caller has reaped it.
+    write='(echo cut > "%s"; while kill -0 $$ 2> /dev/null; do sleep 0.02; done; echo trained > "%s") &'
   else
     write='echo trained >> "%s"; : "%s"'
   fi
