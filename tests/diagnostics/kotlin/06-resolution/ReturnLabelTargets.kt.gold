@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 reject h=52d90a2eba6d91c0 UNRESOLVED_LABEL@19:22 UNRESOLVED_LABEL@35:25 UNRESOLVED_LABEL@41:17
+//! verdict: kotlinc 2.4.20 reject h=0fac51194107e0cb UNRESOLVED_LABEL@19:22 UNRESOLVED_LABEL@35:25 UNRESOLVED_LABEL@40:17
 inline fun run(block: () -> Unit) = block()
 inline fun <T> compute(block: () -> T): T = block()
 infix fun Int.apply(block: () -> Unit) = block()
@@ -31,10 +31,9 @@ class Members {
         run { return@method }
     }
 
-    val property: Int
+    val property: Unit
         get() {
             run { return@property } //~ K06002 accessor-has-no-label
-            return 1
         }
 }
 
@@ -46,4 +45,4 @@ fun unknown() {
   (count: 3)
 K06002    KUnresolvedLabel                     Unresolved label '@run'. No enclosing loop or function carries this label. Add a matching label, or use an in-scope one.  19:22..19:26  "@run"
 K06002    KUnresolvedLabel                     Unresolved label '@property'. No enclosing loop or function carries this label. Add a matching label, or use an in-scope one.  35:25..35:34  "@property"
-K06002    KUnresolvedLabel                     Unresolved label '@nowhere'. No enclosing loop or function carries this label. Add a matching label, or use an in-scope one.  41:17..41:25  "@nowhere"
+K06002    KUnresolvedLabel                     Unresolved label '@nowhere'. No enclosing loop or function carries this label. Add a matching label, or use an in-scope one.  40:17..40:25  "@nowhere"

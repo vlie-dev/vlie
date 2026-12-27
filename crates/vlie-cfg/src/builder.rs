@@ -70,9 +70,9 @@ pub fn cfg<'db>(
 
 /// The graph of a Kotlin body: [`cfg`]'s lowering, with a dead edge
 /// ([`BasicBlock::dead_successor`](crate::BasicBlock::dead_successor)) from
-/// each block a jump ends to a dead block, where lowering continues with
-/// whatever follows the jump: the rest of its expression, then the next
-/// statement. The assignment analyses check that code from the state the
+/// each block a jump or a call in `nothing_calls` ends to a dead block,
+/// where lowering continues with the rest of its expression and then
+/// the next statement. The assignment analyses check that code from the state the
 /// jump leaves, as kotlinc does. A Java graph has no dead edge: a jump has no
 /// continuation, and dead code starts from the vacuous state of JLS 16.
 pub(crate) fn kotlin_cfg<'db>(
@@ -80,6 +80,7 @@ pub(crate) fn kotlin_cfg<'db>(
     scopes: &BodyScopes<'db>,
     compound_assign_rebinds: &dyn Fn(ExprId<'db>, BindingId<'db>) -> bool,
     called_in_place: &dyn Fn(ExprId<'db>) -> bool,
+    nothing_calls: &FxHashSet<ExprId<'db>>,
 ) -> Cfg<'db> {
     let constants = Default::default();
     let exhaustive = Default::default();
@@ -87,6 +88,7 @@ pub(crate) fn kotlin_cfg<'db>(
     builder.kotlin = Some(KotlinFlow {
         compound_assign_rebinds,
         called_in_place,
+        nothing_calls,
         finallys: Vec::new(),
     });
     build_body(builder)
@@ -239,6 +241,8 @@ struct KotlinFlow<'a, 'db> {
     /// Whether the lambda is run at least once before the call it is passed
     /// to completes ([`crate::NestedGraph::called_in_place`]).
     called_in_place: &'a dyn Fn(ExprId<'db>) -> bool,
+    /// Calls whose inferred return type is non-null Nothing.
+    nothing_calls: &'a FxHashSet<ExprId<'db>>,
 }
 
 /// The copy of a `finally` that runs when its `try` completes normally.

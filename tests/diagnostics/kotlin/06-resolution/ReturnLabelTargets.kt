@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=52d90a2eba6d91c0 UNRESOLVED_LABEL@19:22 UNRESOLVED_LABEL@35:25 UNRESOLVED_LABEL@41:17
+//! verdict: kotlinc 2.4.20 reject h=0fac51194107e0cb UNRESOLVED_LABEL@19:22 UNRESOLVED_LABEL@35:25 UNRESOLVED_LABEL@40:17
 inline fun run(block: () -> Unit) = block()
 inline fun <T> compute(block: () -> T): T = block()
 infix fun Int.apply(block: () -> Unit) = block()
@@ -30,10 +30,9 @@ class Members {
         run { return@method }
     }
 
-    val property: Int
+    val property: Unit
         get() {
             run { return@property } //~ K06002 accessor-has-no-label
-            return 1
         }
 }
 

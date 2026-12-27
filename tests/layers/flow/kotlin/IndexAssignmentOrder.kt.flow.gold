@@ -1,0 +1,17 @@
+## Source
+fun f(a: IntArray, i: () -> Int, v: () -> Int) {
+    a[i()] = v()
+}
+
+## CFG (f)
+entry=bb0 exit=bb1 locals=3
+bb0:
+    read v0
+    read v1
+    expr e1
+    expr e2
+    read v2
+    expr e3
+    goto bb1
+bb1:
+    unreachable

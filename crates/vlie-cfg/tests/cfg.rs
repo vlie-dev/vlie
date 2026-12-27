@@ -200,6 +200,14 @@ fn kotlin_when_tests_alternatives_in_order() {
     let (db, file) =
         TestDb::single_kotlin("fun f(n: Int, x: Int, y: Int) = when (n) { x, y -> x; else -> y }");
     let (_, func) = collect_kotlin_functions(&db, file)[0];
+    let body = vlie_hir::function_body(db.db(), func);
+    assert!(body.body.exprs.iter().any(|(_, expr)| matches!(
+        expr,
+        vlie_hir::Expr::Match {
+            is_expression: true,
+            ..
+        }
+    )));
     let flow = FlowBody::prepare(db.db(), func).unwrap();
     expect![[r#"
         entry=bb0 exit=bb1 locals=3
@@ -2211,4 +2219,82 @@ fn straight_line_reassignment_is_still_flagged_not_effectively_final() {
         codes.contains(&"J21007"),
         "an unconditionally reassigned captured local must still be flagged, got {codes:?}"
     );
+}
+
+#[test]
+fn kotlin_nothing_call_ends_normal_flow() {
+    let mut db = TestDb::new();
+    let (file, _) =
+        db.add_kotlin("fun stop(): Nothing = error(\"stop\")\nfun f(): Int { stop(); return 1 }");
+    db.seal_workspace();
+    let (_, func) = collect_kotlin_functions(&db, file)
+        .into_iter()
+        .find(|(name, _)| name.ends_with("f"))
+        .unwrap();
+    let graph = FlowBody::prepare(db.db(), func).unwrap().graph();
+    let body = vlie_hir::function_body(db.db(), func);
+    let call = body
+        .body
+        .exprs
+        .iter()
+        .find_map(|(id, expr)| matches!(expr, vlie_hir::Expr::Call { .. }).then_some(id))
+        .unwrap();
+    let block = graph.expr_block_map[&call];
+    assert!(matches!(
+        graph.blocks[block].terminator,
+        Terminator::Throw { .. }
+    ));
+    assert!(graph.blocks[block].dead_successor.is_some());
+    assert!(!graph.completes_normally());
+}
+
+#[test]
+fn kotlin_do_while_recovers_without_a_block_body() {
+    for source in [
+        "fun f() { do while (false); }",
+        "fun f() { do println() while (false) }",
+        "fun f() { do {} while () }",
+    ] {
+        let (db, file) = TestDb::single_kotlin(source);
+        let (_, func) = collect_kotlin_functions(&db, file)[0];
+        let graph = FlowBody::prepare(db.db(), func).unwrap().graph();
+        assert!(graph.blocks.len() > 2);
+        assert!(graph.completes_normally(), "{source}");
+        assert!(flow_diagnostics(db.db(), func).is_empty(), "{source}");
+    }
+}
+
+#[test]
+fn kotlin_index_assignment_evaluates_target_before_value() {
+    let (db, file) =
+        TestDb::single_kotlin("fun f(a: IntArray, i: () -> Int, v: () -> Int) { a[i()] = v() }");
+    let (_, func) = collect_kotlin_functions(&db, file)[0];
+    let graph = FlowBody::prepare(db.db(), func).unwrap().graph();
+    let body = vlie_hir::function_body(db.db(), func);
+    let calls: Vec<_> = graph.blocks[graph.entry]
+        .ops
+        .iter()
+        .filter_map(|op| {
+            let CfgOp::Expr(id) = op else { return None };
+            let vlie_hir::Expr::Call { method_name, .. } = &body.body.exprs[*id] else {
+                return None;
+            };
+            Some(method_name.as_str())
+        })
+        .collect();
+    assert_eq!(calls, ["i", "v"]);
+}
+
+#[test]
+fn kotlin_nothing_calls_preserve_exceptional_and_nullable_continuations() {
+    let source = r#"
+fun stop(): Nothing = error("stop")
+fun maybe(): Nothing? = null
+fun caught(): Int { try { stop() } catch (e: Exception) {} }
+fun nullable(): Int { maybe() }
+"#;
+    for name in ["caught", "nullable"] {
+        let codes = kotlin_flow_codes(source, name);
+        assert!(codes.contains(&"K20001"), "{name}: {codes:?}");
+    }
 }

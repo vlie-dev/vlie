@@ -307,6 +307,7 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
             finallys: Vec::new(),
             compound_assign_rebinds: flow.compound_assign_rebinds,
             called_in_place: flow.called_in_place,
+            nothing_calls: flow.nothing_calls,
         });
         // A local declared outside the lambda keeps how its declaration
         // assigned it, so assignment in the lambda can distinguish that case.
