@@ -541,8 +541,7 @@ pub enum InferTy<'db> {
 - `InferTy` lives strictly inside body inference
   (`vlie-infer/src/table.rs`) and never appears in a Salsa query output
   (REQ-2007). It derives `salsa::SalsaValue` despite not being stored in
-  Salsa, and `InferenceTable::{add_lower_bound, add_upper_bound}` carry
-  `#[expect(dead_code)]`.
+  Salsa.
 - `InferenceTable::resolve_completely` resolves every `InferTy` to a
   ground `Type<'db>` at fixup:
 - `LongLiteral` and `FloatLiteral` always resolve to `Primitive(Long)`

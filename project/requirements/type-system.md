@@ -679,7 +679,7 @@ chains.
 - revised: 2026-12-23
 - verification: behavioural
 - tests: [crates/vlie-infer/src/subtype_checker/tests.rs,
-  crates/vlie-infer/src/infer/java.rs,
+  crates/vlie-infer/src/infer/constraints/tests.rs,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/DeclaredVarianceArgumentIsClean.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/DeclaredVarianceArgumentAgainstVarianceIsFlagged.kt,
   tests/diagnostics/kotlin/10-type-inference/DeclaredOutVarianceInfersCommonSupertypeIsClean.kt,

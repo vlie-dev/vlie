@@ -30,6 +30,7 @@ use vlie_salsa::Db;
 use vlie_types::{InferVarFlavour, InferVarId, Nullability, Type, TypeArg, TypeKind};
 
 pub(crate) mod bounds;
+pub(crate) mod constraints;
 pub(crate) mod java;
 pub(crate) mod kotlin;
 
