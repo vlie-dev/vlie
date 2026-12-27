@@ -63,13 +63,18 @@ jobs:
         with:
           persist-credentials: false
       - run: rustup toolchain install
-      - run: cargo test --locked -p vlie-common --lib path::
-      - run: cargo test --locked -p vlie-service --lib transaction::
+      - run: |
+          cargo test --locked -p vlie-common --lib path::
+      - run: |
+          cargo test --locked -p vlie-service --lib transaction::
       - run: cargo test --locked -p vlie-script --test it -- staged_create_and_rename_work_under_canonical_workspace_root_for_java_and_kotlin
       - run: cargo test --locked -p vlie-lsp --lib uri_mapper
-      - run: cargo test --locked -p vlie-lsp --lib workspace::file_ops::
-      - run: cargo test --locked -p vlie-lsp --lib diagnostics::tests::related_information_maps_locations_through_uri_mapper
-      - run: cargo test --locked -p vlie-lsp --test it -- session::file_ops::
+      - run: |
+          cargo test --locked -p vlie-lsp --lib workspace::file_ops::
+      - run: |
+          cargo test --locked -p vlie-lsp --lib diagnostics::tests::related_information_maps_locations_through_uri_mapper
+      - run: |
+          cargo test --locked -p vlie-lsp --test it -- session::file_ops::
 
   daemon-upgrade:
     name: Daemon upgrade (${{ matrix.system }})
