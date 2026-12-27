@@ -1149,14 +1149,22 @@ impl<'db> SubtypeChecker<'db> {
     /// is a `MutableMap<String, List<String>>` and a `MutableMap<String,
     /// MutableList<String>>`.
     ///
-    /// The rigid-variable guard applies at every invariant position, including
-    /// array elements. Unresolved markers retain the applicability leniency,
-    /// including its indifference to nullability.
+    /// Aliases are transparent to invariant comparisons. The rigid-variable
+    /// guard applies at every invariant position, including array elements.
+    /// Unresolved markers retain the applicability leniency, including its
+    /// indifference to nullability.
     fn invariant_arg_compatible(&mut self, a: Type<'db>, b: Type<'db>) -> bool {
-        // A rigid type variable is one known type, never a class type, so
-        // `Class<T>` is no `Class<Class<?>>` inside the class declaring `T`
-        // (JLS 4.10.2). Under `distinct_rigid`, `List<T>` is no `List<U>`.
-        // Check before unresolved-marker absorption at every recursive level.
+        let expand_alias = |mut ty: Type<'db>| {
+            while let TypeKind::Alias { expansion, .. } = ty.kind(self.db) {
+                ty = *expansion;
+            }
+            ty
+        };
+        let (a, b) = (expand_alias(a), expand_alias(b));
+        // A rigid type variable names one unknown type and cannot equal a
+        // concrete type: `List<T>` is no `List<String[]>` (JLS 4.10.2).
+        // Under `distinct_rigid`, `List<T>` is no `List<U>` either. Check
+        // before unresolved-marker absorption at every recursive level.
         if (self.is_rigid_var(a) && self.rigid_mismatch(b)
             || self.is_rigid_var(b) && self.rigid_mismatch(a))
             && !self.same_type_variable(a, b)
@@ -1239,14 +1247,13 @@ impl<'db> SubtypeChecker<'db> {
         matches!(t.kind(self.db), TypeKind::TypeParam { owner, .. } if self.rigid.contains(owner))
     }
 
-    /// Whether `t`, set in an invariant position against a rigid type
-    /// variable, is a type that variable can't be: a class type, a capture,
-    /// which is one unknown type of its own (JLS 5.1.10), or under
-    /// `distinct_rigid` a rigid variable that isn't the same one.
+    /// Whether `t` can mismatch a rigid variable in an invariant position.
+    /// Concrete types and captures cannot equal a rigid variable. Under
+    /// `distinct_rigid`, a rigid variable must also have the same identity.
     fn rigid_mismatch(&self, t: Type<'db>) -> bool {
-        matches!(
+        !matches!(
             t.kind(self.db),
-            TypeKind::Applied { .. } | TypeKind::Captured { .. }
+            TypeKind::Error | TypeKind::InferVar { .. } | TypeKind::TypeParam { .. }
         ) || self.distinct_rigid && self.is_rigid_var(t)
     }
 

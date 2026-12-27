@@ -285,12 +285,14 @@ and `unify` return `bool` and never panic (REQ-2013).
   accepts unresolved markers (`Error`, `InferVar`, non-rigid
   `TypeParam`), tolerates platform nullability, recurses argument-wise
   for same-base non-empty `Applied` types and `Array` elements, and
-  checks exact `TypeKind` equality otherwise. The rigid type-variable
-  guard applies at each invariant position, including nested array
-  elements and enclosing types. A `Captured` type is distinct from a
-  rigid `TypeParam` in invariant type-argument positions
-  (`rigid_mismatch`, making `(List<T>) some` on `List<? extends T>`
-  unchecked `J09012`).
+  checks exact `TypeKind` equality otherwise. Aliases on either side
+  expand before the invariant comparison. The rigid type-variable guard
+  applies at each invariant position, including nested array elements
+  and enclosing types, and rejects every concrete type kind against a
+  rigid variable. Under `distinct_rigid`, distinct rigid variables also
+  fail to match. A `Captured` type is distinct from a rigid `TypeParam`
+  in invariant type-argument positions (`rigid_mismatch`, making
+  `(List<T>) some` on `List<? extends T>` unchecked `J09012`).
 
 1. **Arrays (JLS §4.10.3)**: `Array(A) <: Array(B)` iff `A <: B`
    (REQ-2052; distinct primitives are not subtypes, so primitive arrays

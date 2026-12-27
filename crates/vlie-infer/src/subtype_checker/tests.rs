@@ -553,31 +553,41 @@ fn aliases_are_transparent_before_top_nullability_and_type_parameter_rules() {
     };
     let string = applied_ty(db, make_type_id(db, "java.lang", "String"), &[]);
     let any = applied_ty(db, make_type_id(db, "kotlin", "Any"), &[]);
+    let nullable_string = nullable_ty(string, db);
     let mut chk = SubtypeChecker::with_rigid(db, ClassViewKey::POOL, FxHashSet::from_iter([owner]));
-    for (sub, sup) in [
-        (int_ty(db), object_ty(db)),
-        (nullable_ty(string, db), any),
-        (string, nullable_ty(string, db)),
-        (nullable_ty(string, db), string),
-        (variable, variable),
-        (never_nullable(db), int_ty(db)),
+    // The alias wrapper's nullability must never decide the relation.
+    for (case, sub, sup, expected) in [
+        ("nullable identity", nullable_string, nullable_string, true),
+        ("Java top", int_ty(db), object_ty(db), false),
+        ("Kotlin top", nullable_string, any, false),
+        ("nullable target", string, nullable_string, true),
+        ("non-null target", nullable_string, string, false),
+        ("nullable bottom", never_nullable(db), nullable_string, true),
+        ("rigid variable", variable, variable, true),
+        ("primitive target", never_nullable(db), int_ty(db), false),
     ] {
-        let expected = chk.is_subtype(sub, sup);
         assert_eq!(
-            chk.is_subtype(alias(sub, Nullability::NotNull), sup),
-            expected
+            chk.is_subtype(sub, sup),
+            expected,
+            "rigid: {case}: no alias"
         );
-        assert_eq!(
-            chk.is_subtype(sub, alias(sup, Nullability::NotNull)),
-            expected
-        );
-        assert_eq!(
-            chk.is_subtype(
-                alias(sub, Nullability::NotNull),
-                alias(sup, Nullability::NotNull)
-            ),
-            expected
-        );
+        for nullability in [Nullability::NotNull, Nullability::Nullable] {
+            assert_eq!(
+                chk.is_subtype(alias(sub, nullability), sup),
+                expected,
+                "rigid: {case}: source alias {nullability:?}"
+            );
+            assert_eq!(
+                chk.is_subtype(sub, alias(sup, nullability)),
+                expected,
+                "rigid: {case}: target alias {nullability:?}"
+            );
+            assert_eq!(
+                chk.is_subtype(alias(sub, nullability), alias(sup, nullability)),
+                expected,
+                "rigid: {case}: both aliases {nullability:?}"
+            );
+        }
     }
 }
 
@@ -596,21 +606,180 @@ fn rigid_type_variables_stay_rigid_inside_invariant_arrays() {
     };
     let string = applied_ty(db, make_type_id(db, "java.lang", "String"), &[]);
     let array = |element| Type::new(db, TypeKind::Array(element), Nullability::NotNull);
-    let arg = |element| applied_ty(db, list, &[TypeArg::Invariant(array(array(element)))]);
+    let arg = |element| applied_ty(db, list, &[TypeArg::Invariant(element)]);
+    let t = variable(0);
     let rigid = FxHashSet::from_iter([owner]);
-    for mut chk in [
-        SubtypeChecker::with_rigid(db, ClassViewKey::POOL, rigid.clone()),
-        SubtypeChecker::with_rigid(db, ClassViewKey::POOL, rigid.clone()).strict(),
-        SubtypeChecker::with_distinct_rigid(db, ClassViewKey::POOL, rigid.clone()),
+    // An invariant array argument cannot change its element type or rank.
+    let cases = [
+        ("class element", array(t), array(string)),
+        (
+            "nested class element",
+            array(array(t)),
+            array(array(string)),
+        ),
+        ("primitive element", array(t), array(int_ty(db))),
+        ("different rank, class", array(t), array(array(string))),
+        ("different rank, rigid variable", array(t), array(array(t))),
+        ("bare rigid variable", t, array(string)),
+    ];
+    for (mode, mut chk) in [
+        (
+            "rigid",
+            SubtypeChecker::with_rigid(db, ClassViewKey::POOL, rigid.clone()),
+        ),
+        (
+            "strict",
+            SubtypeChecker::with_rigid(db, ClassViewKey::POOL, rigid.clone()).strict(),
+        ),
+        (
+            "distinct",
+            SubtypeChecker::with_distinct_rigid(db, ClassViewKey::POOL, rigid.clone()),
+        ),
     ] {
-        assert!(!chk.is_subtype(arg(variable(0)), arg(string)));
-        assert!(!chk.is_subtype(arg(string), arg(variable(0))));
-        assert!(chk.is_subtype(arg(variable(0)), arg(variable(0))));
+        for (case, a, b) in cases {
+            assert!(!chk.is_subtype(arg(a), arg(b)), "{mode}: {case}, forward");
+            assert!(!chk.is_subtype(arg(b), arg(a)), "{mode}: {case}, reverse");
+        }
+        assert!(
+            chk.is_subtype(arg(array(t)), arg(array(t))),
+            "{mode}: same variable"
+        );
     }
     let mut chk = SubtypeChecker::with_distinct_rigid(db, ClassViewKey::POOL, rigid);
-    assert!(!chk.is_subtype(arg(variable(0)), arg(variable(1))));
+    assert!(
+        !chk.is_subtype(arg(array(t)), arg(array(variable(1)))),
+        "distinct: different rigid variables"
+    );
     let mut chk = SubtypeChecker::new(db, ClassViewKey::POOL);
-    assert!(chk.is_subtype(arg(variable(0)), arg(string)));
+    assert!(
+        chk.is_subtype(arg(array(t)), arg(array(string))),
+        "unresolved: non-rigid type parameter can meet a class element"
+    );
+}
+
+#[test]
+fn rigid_invariant_arguments_reject_concrete_types() {
+    let mut db = new_db();
+    let (_, file) = db.add_kotlin("class Owner<T>");
+    db.seal_workspace();
+    let db = db.db();
+    let view = ClassViewKey::of_file(db, file);
+    let owner = make_type_id(db, "p", "Owner");
+    let list = make_type_id(db, "kotlin.collections", "MutableList");
+    let t = Type::new(
+        db,
+        TypeKind::TypeParam { owner, index: 0 },
+        Nullability::NotNull,
+    );
+    let string = applied_ty(db, make_type_id(db, "kotlin", "String"), &[]);
+    let of_kind = |kind| Type::new(db, kind, Nullability::NotNull);
+    let arg = |element| applied_ty(db, list, &[TypeArg::Invariant(element)]);
+    let function = of_kind(TypeKind::Function {
+        receiver: None,
+        params: Box::new([]),
+        ret: unit_ty(db),
+        suspend: false,
+    });
+    let cases = [
+        ("class", string),
+        ("primitive", int_ty(db)),
+        ("function", function),
+        (
+            "intersection",
+            of_kind(TypeKind::Intersection(Box::new([string, object_ty(db)]))),
+        ),
+        ("unit", unit_ty(db)),
+        ("bottom", never_ty(db)),
+        (
+            "integer literal",
+            of_kind(TypeKind::IntegerLiteral(vlie_types::IntegerConstant {
+                value: Some(1),
+                unsigned: false,
+            })),
+        ),
+        (
+            "flexible",
+            of_kind(TypeKind::Flexible {
+                lower: string,
+                upper: nullable_ty(string, db),
+            }),
+        ),
+        (
+            "capture",
+            of_kind(TypeKind::Captured {
+                owner: list,
+                index: 0,
+                upper: object_ty(db),
+                lower: None,
+                site: vlie_types::CaptureSite::Receiver,
+            }),
+        ),
+    ];
+    let alias = |expansion| {
+        of_kind(TypeKind::Alias {
+            alias_id: make_type_id(db, "p", "Alias"),
+            expansion,
+        })
+    };
+    let rigid = FxHashSet::from_iter([owner]);
+    for (mode, mut chk) in [
+        ("rigid", SubtypeChecker::with_rigid(db, view, rigid.clone())),
+        (
+            "strict",
+            SubtypeChecker::with_rigid(db, view, rigid.clone()).strict(),
+        ),
+        (
+            "distinct",
+            SubtypeChecker::with_distinct_rigid(db, view, rigid.clone()),
+        ),
+    ] {
+        for (case, concrete) in cases {
+            assert!(
+                !chk.is_subtype(arg(t), arg(concrete)),
+                "{mode}: {case}, forward"
+            );
+            assert!(
+                !chk.is_subtype(arg(concrete), arg(t)),
+                "{mode}: {case}, reverse"
+            );
+        }
+        for (case, unresolved) in [
+            ("error", error_ty(db)),
+            ("inference variable", postponed_ty(db, 0)),
+            (
+                "non-rigid variable",
+                of_kind(TypeKind::TypeParam {
+                    owner: list,
+                    index: 0,
+                }),
+            ),
+        ] {
+            assert!(
+                chk.is_subtype(arg(t), arg(unresolved)),
+                "{mode}: {case}, forward"
+            );
+            assert!(
+                chk.is_subtype(arg(unresolved), arg(t)),
+                "{mode}: {case}, reverse"
+            );
+        }
+        assert!(
+            chk.is_subtype(arg(alias(t)), arg(t)),
+            "{mode}: alias of same variable"
+        );
+        assert!(
+            chk.is_subtype(arg(string), arg(alias(string))),
+            "{mode}: alias of same class"
+        );
+        assert!(
+            !chk.is_subtype(arg(alias(t)), arg(function)),
+            "{mode}: alias of rigid variable against function"
+        );
+        assert!(
+            !chk.is_subtype(arg(t), arg(alias(function))),
+            "{mode}: rigid variable against alias of function"
+        );
+    }
 }
 
 // ── Assignability: widening ───────────────────────────────────────────
