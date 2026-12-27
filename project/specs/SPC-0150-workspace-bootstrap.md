@@ -2,7 +2,7 @@
 id: SPC-0150
 artifact: spec
 status: live
-revised: 2026-12-26
+revised: 2026-12-27
 states:
   [
     REQ-8875,
@@ -291,10 +291,16 @@ Salsa inputs from the resolved roots:
 - **Unknown-module semantics**: Module-comparing diagnostics treat an
   unknown or unassigned module as non-firing (REQ-1112):
   `K14036 SealedInheritorInDifferentModule` fires only when both sides
-  resolve to different known modules, and `J05001 DuplicateClass` treats
-  two declarations as belonging to the same compilation unless they
-  carry different known compilations or, when either lacks a
-  compilation, different known modules.
+  resolve to different known modules. Compilation-scoped Java checks
+  (`J05001 DuplicateClass`, `J05015 DuplicatePackageInfo`, `J06010`
+  deduplication, and `J25047` compiled-descriptor matching) compare
+  files by `CompilationScope` equality (`Compilation(CompilationId)`,
+  else `BuildModule(SmolStr)`, else `Workspace`), excluding source-path
+  files: a file in a recorded compilation or a known build module never
+  matches an unassigned file (satisfying REQ-1112 when one side has an
+  unknown module), while two unassigned files in an unsynced workspace
+  with neither compilations nor module assignments both have `Workspace`
+  scope and compare workspace-wide.
 - **Scoped type visibility**: `vlie-def` scopes declaration visibility
   by module dependencies and compilation edges recorded in
   `ModuleAssignments` and `FileCompilations`. Unassigned catch-all files

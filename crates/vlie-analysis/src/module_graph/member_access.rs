@@ -12,10 +12,11 @@ use vlie_common::{Diagnostic, DiagnosticKind, SyntaxKind};
 use vlie_parser::SyntaxNode;
 use vlie_salsa::TypeId;
 
-use super::membership::{Membership, NamedOwner, same_compilation};
+use super::membership::{Membership, NamedOwner};
 use super::ownership::{ClassModule, ModuleKind, ModuleRef, class_module};
 use super::placement;
 use super::visibility::{Checks, ReportedVisibility, labelled, not_exported};
+use crate::same_compilation;
 
 /// Where a member's declaring class has its signature read.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]

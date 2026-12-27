@@ -1146,10 +1146,11 @@ impl SemanticVisitor for CrossUnitDuplicateVisitor {
         // a test utility between them is ordinary: byte-buddy carries the same
         // `net.bytebuddy.test.utility.IntegrationRule` in `byte-buddy-dep` and
         // in `byte-buddy-gradle-plugin`, and javac compiles each module
-        // without complaint. Only same-module copies are reported; a file
-        // whose module is unknown (no synced project model — every gold
-        // fixture) keeps the workspace-wide comparison, which is the best
-        // available answer there.
+        // without complaint. Only files sharing the same `CompilationScope`
+        // (recorded compilation, else build module, else workspace) are
+        // compared, so a file in a recorded compilation or known build module
+        // never matches an unassigned file, while an unsynced workspace with
+        // neither keeps workspace-wide comparison.
         let files = filter_same_compilation(cx, &files);
         // javac's `Enter.visitClassDef` reports `duplicate.class` at each
         // copy after the first it enters, in the order of its command line,
@@ -1269,42 +1270,28 @@ fn package_info_seen_before(cx: &SemanticContext<'_>, package: &str) -> bool {
         .any(|f| module_of(f) == own_module)
 }
 
-/// Keep only the files that share the analyzed file's *compilation*: its
-/// compilation where both files have one (ADR-0437), else its build module,
-/// per [`vlie_salsa::ModuleAssignments`].
+/// Keep only the files that share the analyzed file's [`crate::CompilationScope`]:
+/// its recorded compilation, else its build module, else the workspace.
 ///
-/// A module's `main` and `test` compile separately, so a test class may
-/// share a main class's name, and two views of one shared file are one
-/// declaration compiled twice, never a duplicate.
+/// A module's `main` and `test` compile separately, so a test class may share a
+/// main class's name, two views of one shared file are one declaration compiled
+/// twice, and a file in a recorded compilation never matches a file outside it.
 ///
-/// A file whose module is unknown is kept: without a synced project model
-/// (every gold fixture, a single loose directory) the workspace *is* the one
-/// compilation, so dropping it would silently stop reporting a real duplicate.
+/// Without a synced project model (every gold fixture, a single loose
+/// directory), every file has workspace scope, so workspace-wide comparison
+/// still reports real duplicates.
 fn filter_same_compilation(
     cx: &SemanticContext<'_>,
     files: &[vlie_salsa::FileId],
 ) -> Vec<vlie_salsa::FileId> {
     let db = cx.db();
     let own_file = cx.file().file_id(db);
-    let compilations = db.file_compilations();
-    let own_compilation = compilations.and_then(|c| c.compilation_of(db, own_file));
-    let assignments = db.module_assignments();
-    let own_module = assignments.and_then(|a| a.module_of(db, own_file));
     files
         .iter()
         .copied()
         // A source path file is compiled by no compilation (ADR-0570).
         .filter(|&f| !vlie_salsa::is_source_path_file(db, f))
-        .filter(|&f| {
-            let compilation = compilations.and_then(|c| c.compilation_of(db, f));
-            if let (Some(a), Some(b)) = (&own_compilation, &compilation) {
-                return a == b;
-            }
-            match (&own_module, assignments.and_then(|a| a.module_of(db, f))) {
-                (Some(a), Some(b)) => *a == b,
-                _ => true,
-            }
-        })
+        .filter(|&f| crate::same_compilation(db, own_file, f))
         .collect()
 }
 
@@ -1329,7 +1316,7 @@ mod tests {
     use std::collections::BTreeMap;
 
     use vlie_common::DiagnosticKind;
-    use vlie_salsa::{Compilation, CompilationId, FileCompilations, TestDb};
+    use vlie_salsa::{Compilation, CompilationId, FileCompilations, ModuleAssignments, TestDb};
 
     fn compilation(name: &str) -> CompilationId {
         CompilationId {
@@ -1342,6 +1329,13 @@ mod tests {
         crate::all_diagnostics(db.db(), file)
             .iter()
             .filter(|d| d.kind == DiagnosticKind::DuplicateClass)
+            .count()
+    }
+
+    fn duplicate_package_infos(db: &TestDb, file: vlie_salsa::SourceFile) -> usize {
+        crate::all_diagnostics(db.db(), file)
+            .iter()
+            .filter(|d| d.kind == DiagnosticKind::DuplicatePackageInfo)
             .count()
     }
 
@@ -1407,5 +1401,177 @@ mod tests {
         let (java, _) = db.add_java("package p; public class Config {}");
         db.seal_workspace();
         assert_eq!(duplicates(&db, java), 0);
+    }
+
+    /// A file in a recorded compilation never shares a javac run with a file
+    /// outside any recorded compilation, whether or not both share a build
+    /// module assignment, and regardless of workspace file order.
+    #[test]
+    fn duplicate_class_recorded_compilation_does_not_match_unrecorded() {
+        for with_same_module in [false, true] {
+            let mut db = TestDb::new();
+            let (rec_first, rec_first_id) = db.add_file_at(
+                "/w/a/p/A.java",
+                "package p; public class A {}",
+                vlie_salsa::Language::Java,
+            );
+            let (unrec_second, unrec_second_id) = db.add_file_at(
+                "/w/b/p/A.java",
+                "package p; public class A {}",
+                vlie_salsa::Language::Java,
+            );
+            let (unrec_first, unrec_first_id) = db.add_file_at(
+                "/w/c/p/B.java",
+                "package p; public class B {}",
+                vlie_salsa::Language::Java,
+            );
+            let (rec_second, rec_second_id) = db.add_file_at(
+                "/w/d/p/B.java",
+                "package p; public class B {}",
+                vlie_salsa::Language::Java,
+            );
+            db.seal_workspace();
+
+            let by_file = BTreeMap::from([
+                (rec_first_id, compilation("main")),
+                (rec_second_id, compilation("main")),
+            ]);
+            let table = BTreeMap::from([(compilation("main"), Compilation::default())]);
+            let input = FileCompilations::new(db.db(), by_file, table);
+            db.db_mut().set_file_compilations(input);
+
+            if with_same_module {
+                let modules = ModuleAssignments::new(
+                    db.db(),
+                    BTreeMap::from([
+                        (rec_first_id, ":app".into()),
+                        (unrec_second_id, ":app".into()),
+                        (unrec_first_id, ":app".into()),
+                        (rec_second_id, ":app".into()),
+                    ]),
+                    BTreeMap::new(),
+                );
+                db.db_mut().set_module_assignments(modules);
+            }
+
+            assert_eq!(
+                duplicates(&db, rec_first),
+                0,
+                "with_same_module={with_same_module}"
+            );
+            assert_eq!(
+                duplicates(&db, unrec_second),
+                0,
+                "with_same_module={with_same_module}"
+            );
+            assert_eq!(
+                duplicates(&db, unrec_first),
+                0,
+                "with_same_module={with_same_module}"
+            );
+            assert_eq!(
+                duplicates(&db, rec_second),
+                0,
+                "with_same_module={with_same_module}"
+            );
+        }
+    }
+
+    /// Two `package-info.java` files for one package report J05015 only when
+    /// both belong to the same compilation scope; a recorded compilation never
+    /// matches an unrecorded file.
+    #[test]
+    fn duplicate_package_info_recorded_compilation_does_not_match_unrecorded() {
+        for with_same_module in [false, true] {
+            let mut db = TestDb::new();
+            let (rec_first, rec_first_id) = db.add_file_at(
+                "/w/a/p/package-info.java",
+                "package p;",
+                vlie_salsa::Language::Java,
+            );
+            let (unrec_second, unrec_second_id) = db.add_file_at(
+                "/w/b/p/package-info.java",
+                "package p;",
+                vlie_salsa::Language::Java,
+            );
+            let (unrec_first, unrec_first_id) = db.add_file_at(
+                "/w/c/q/package-info.java",
+                "package q;",
+                vlie_salsa::Language::Java,
+            );
+            let (rec_second, rec_second_id) = db.add_file_at(
+                "/w/d/q/package-info.java",
+                "package q;",
+                vlie_salsa::Language::Java,
+            );
+            let (same_first, same_first_id) = db.add_file_at(
+                "/w/e/r/package-info.java",
+                "package r;",
+                vlie_salsa::Language::Java,
+            );
+            let (same_second, same_second_id) = db.add_file_at(
+                "/w/f/r/package-info.java",
+                "package r;",
+                vlie_salsa::Language::Java,
+            );
+            db.seal_workspace();
+
+            let by_file = BTreeMap::from([
+                (rec_first_id, compilation("main")),
+                (rec_second_id, compilation("main")),
+                (same_first_id, compilation("main")),
+                (same_second_id, compilation("main")),
+            ]);
+            let table = BTreeMap::from([(compilation("main"), Compilation::default())]);
+            let input = FileCompilations::new(db.db(), by_file, table);
+            db.db_mut().set_file_compilations(input);
+
+            if with_same_module {
+                let modules = ModuleAssignments::new(
+                    db.db(),
+                    BTreeMap::from([
+                        (rec_first_id, ":app".into()),
+                        (unrec_second_id, ":app".into()),
+                        (unrec_first_id, ":app".into()),
+                        (rec_second_id, ":app".into()),
+                        (same_first_id, ":app".into()),
+                        (same_second_id, ":app".into()),
+                    ]),
+                    BTreeMap::new(),
+                );
+                db.db_mut().set_module_assignments(modules);
+            }
+
+            assert_eq!(
+                duplicate_package_infos(&db, rec_first),
+                0,
+                "with_same_module={with_same_module}"
+            );
+            assert_eq!(
+                duplicate_package_infos(&db, unrec_second),
+                0,
+                "with_same_module={with_same_module}"
+            );
+            assert_eq!(
+                duplicate_package_infos(&db, unrec_first),
+                0,
+                "with_same_module={with_same_module}"
+            );
+            assert_eq!(
+                duplicate_package_infos(&db, rec_second),
+                0,
+                "with_same_module={with_same_module}"
+            );
+            assert_eq!(
+                duplicate_package_infos(&db, same_first),
+                0,
+                "with_same_module={with_same_module}"
+            );
+            assert_eq!(
+                duplicate_package_infos(&db, same_second),
+                1,
+                "with_same_module={with_same_module}"
+            );
+        }
     }
 }

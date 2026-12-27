@@ -2,7 +2,7 @@
 id: SPC-0240
 artifact: spec
 status: live
-revised: 2026-12-26
+revised: 2026-12-27
 states:
   [
     REQ-1228,
@@ -178,10 +178,12 @@ and source-path-only requests before measuring a full parse.
   `(code, feature_name)` for single-report Java version gates,
   preferring syntax-stage detections over later stages.
 - `keep_first_source_path_miss`: keeps `J06010`
-  (`SourceFileWithoutClass`) once per compilation per class, preferring
-  declaration signatures over bodies and earlier files eligible for full
-  semantic analysis in workspace order. Capped earlier files do not
-  suppress a later eligible finding.
+  (`SourceFileWithoutClass`) once per compilation scope
+  (`same_compilation` over `CompilationScope`: recorded compilation,
+  else build module, else workspace, excluding source-path files) per
+  class, preferring declaration signatures over bodies and earlier files
+  eligible for full semantic analysis in workspace order. Capped earlier
+  files do not suppress a later eligible finding.
 - **Kotlin and KotlinScript**: Drops a curated set of flow, resolution,
   receiver, and type-position codes whenever `syntax_diagnostics` holds
   a finding of `Error` severity (`has_syntax_errors`); warning-only

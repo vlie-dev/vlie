@@ -2197,24 +2197,12 @@ fn file_not_on_source_path(db: &dyn Db, file: SourceFile, graph: &ModuleGraph) -
     {
         return false;
     }
-    let compilations = db.file_compilations();
-    let assignments = db.module_assignments();
-    let same_compilation =
-        |other: FileId| match compilations.and_then(|c| c.compilation_of(db, own)) {
-            Some(compilation) => {
-                compilations.and_then(|c| c.compilation_of(db, other)) == Some(compilation)
-            }
-            None => {
-                assignments.and_then(|a| a.module_of(db, other))
-                    == assignments.and_then(|a| a.module_of(db, own))
-            }
-        };
     let compiles_descriptor = graph
         .modules
         .iter()
         .flat_map(|m| m.descriptors.iter())
         .any(|d| {
-            same_compilation(d.file)
+            crate::same_compilation(db, own, d.file)
                 && db
                     .lookup_file(d.file)
                     .is_some_and(|descriptor| placement(db, descriptor).is_none())
@@ -3715,5 +3703,87 @@ mod tests {
             Some(Deprecation::ForRemoval)
         );
         assert_eq!(deprecation("@A module m { requires java.base; }"), None);
+    }
+
+    /// J25047 (`FileNotOnSourcePath`) matches a compiled `module-info.java`
+    /// only when it shares the file's `CompilationScope`: an unrecorded file
+    /// never treats a recorded descriptor as part of its compilation, even
+    /// with the same build module assignment.
+    #[test]
+    fn file_not_on_source_path_requires_same_compilation_scope() {
+        use vlie_salsa::{Compilation, CompilationId, FileCompilations, ModuleAssignments};
+
+        let main = CompilationId {
+            module: ":app".into(),
+            name: "main".into(),
+        };
+        let count_j25047 = |db: &vlie_salsa::TestDb, file: SourceFile| {
+            module_diagnostics(db.db(), file)
+                .iter()
+                .filter(|d| d.kind == DiagnosticKind::FileNotOnSourcePath)
+                .count()
+        };
+
+        for with_same_module in [false, true] {
+            let mut db = vlie_salsa::TestDb::new();
+            let (_, sp_unused) = db.add_file_at(
+                "sourcepath/r/Unused.java",
+                "package r; class Unused {}",
+                Language::Java,
+            );
+            let (_, descriptor_id) =
+                db.add_file_at("m/module-info.java", "module m {}", Language::Java);
+            let (unrecorded, unrecorded_id) = db.add_file_at(
+                "m/q/Unrecorded.java",
+                "package q; class Unrecorded {}",
+                Language::Java,
+            );
+            let (recorded, recorded_id) = db.add_file_at(
+                "m/q/Recorded.java",
+                "package q; class Recorded {}",
+                Language::Java,
+            );
+            db.seal_workspace();
+
+            let entries = vec![SmolStr::new("sourcepath")];
+            let paths = vlie_salsa::SourcePaths::new(
+                db.db(),
+                BTreeMap::from([(SmolStr::new(":app"), entries.clone())]),
+                Some(entries),
+                [sp_unused].into_iter().collect(),
+            );
+            vlie_salsa::Db::set_source_paths(db.db_mut(), paths);
+
+            let compilations = FileCompilations::new(
+                db.db(),
+                BTreeMap::from([(descriptor_id, main.clone()), (recorded_id, main.clone())]),
+                BTreeMap::from([(main.clone(), Compilation::default())]),
+            );
+            vlie_salsa::Db::set_file_compilations(db.db_mut(), compilations);
+
+            if with_same_module {
+                let modules = ModuleAssignments::new(
+                    db.db(),
+                    BTreeMap::from([
+                        (descriptor_id, ":app".into()),
+                        (unrecorded_id, ":app".into()),
+                        (recorded_id, ":app".into()),
+                    ]),
+                    BTreeMap::new(),
+                );
+                db.db_mut().set_module_assignments(modules);
+            }
+
+            assert_eq!(
+                count_j25047(&db, unrecorded),
+                0,
+                "with_same_module={with_same_module}"
+            );
+            assert_eq!(
+                count_j25047(&db, recorded),
+                1,
+                "with_same_module={with_same_module}"
+            );
+        }
     }
 }
