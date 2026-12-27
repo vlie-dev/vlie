@@ -7,7 +7,11 @@ use vlie_salsa::TestDb;
 const DECLARATIONS: &str = r#"
 package p
 
-class Point {
+open class Shape {
+    var inherited: Int = 0
+}
+
+class Point : Shape() {
     val x: Int = 1
     var y: Int = 2
 }
@@ -48,10 +52,12 @@ fun Point.bare() {
     x
     y = 3
     y += 1
+    inherited
+    inherited = 4
 }
 
 fun inLambda(point: Point) {
-    point.configure { x; y = 3 }
+    point.configure { x; y = 3; inherited; inherited = 4 }
 }
 
 fun Point.configure(block: Point.() -> Unit) {}
@@ -86,6 +92,10 @@ fun Point.configure(block: Point.() -> Unit) {}
     assert_eq!(
         paths,
         [
+            "inherited: property Shape.inherited",
+            "inherited: property Shape.inherited",
+            "inherited: property Shape.inherited",
+            "inherited: property Shape.inherited",
             "length: property File0Kt.length",
             "x: property Point.x",
             "x: property Point.x",
