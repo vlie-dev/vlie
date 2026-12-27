@@ -95,7 +95,9 @@ pub use path::{
 };
 pub use syntax_kind::SyntaxKind;
 pub use undecodable::{Undecodable, UndecodableSequence};
-pub use verdict::{Verdict, VerdictDiagnostic, fixture_header_line, fixture_source_hash};
+pub use verdict::{
+    Verdict, VerdictDiagnostic, fixture_header_line, fixture_source_hash, is_kotlin_fixture_option,
+};
 pub use version::{
     FeatureStatus, JAVA_FEATURES, JavaFeature, JavaFeatureRow, JavaVersion, KotlinVersion,
     ParseKotlinVersionError, TargetVersions, jdk_feature_version,

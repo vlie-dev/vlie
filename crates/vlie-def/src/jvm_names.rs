@@ -11,10 +11,11 @@
 //! which records them directly.
 //!
 //! `internal` members get a module suffix on the JVM (`getName$core`), which
-//! the projection doesn't add: the suffix depends on the module name the
-//! build gives, and only the server's word index needs it, as a prefix match.
+//! Java projection adds when the owning compilation supplies its module name.
+//! Navigation and rename read the names computed by Java projection.
 
-use smol_str::SmolStr;
+use smol_str::{SmolStr, format_smolstr};
+use unicode_general_category::{GeneralCategory, get_general_category};
 
 use crate::{Annotation, ClassItem, ClassKind, FunctionItem, Item, ItemTree, PropertyItem};
 use crate::{Modifiers, Visibility};
@@ -55,6 +56,8 @@ pub struct JvmName {
     /// Whether `@JvmName` or `@file:JvmName` fixed the name, so a rename of
     /// the Kotlin declaration leaves it as written.
     pub pinned: bool,
+    /// JVM signature hash and module suffix retained when the source name changes.
+    pub suffix: SmolStr,
 }
 
 impl JvmName {
@@ -64,8 +67,68 @@ impl JvmName {
             name: name.into(),
             is_static,
             pinned,
+            suffix: SmolStr::default(),
         }
     }
+}
+
+/// Normalize a Kotlin JVM module name using kotlinc's identifier rule.
+/// Unicode letters, ASCII digits and underscores survive; other characters
+/// become underscores (including non-ASCII digits and combining marks).
+pub(super) fn normalize_module_name(module: &str) -> SmolStr {
+    module
+        .chars()
+        .map(|c| {
+            if c.is_ascii_digit()
+                || c == '_'
+                || matches!(
+                    get_general_category(c),
+                    GeneralCategory::UppercaseLetter
+                        | GeneralCategory::LowercaseLetter
+                        | GeneralCategory::TitlecaseLetter
+                        | GeneralCategory::ModifierLetter
+                        | GeneralCategory::OtherLetter
+                )
+            {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect::<String>()
+        .into()
+}
+
+/// Apply the JVM mangling of a member's name. A value-class signature hash
+/// precedes the internal module suffix, and an explicit JVM name replaces both.
+pub(super) fn mangle(jvm: &mut JvmName, hash: Option<&str>, module: Option<&str>) {
+    if jvm.pinned {
+        return;
+    }
+    if let Some(hash) = hash {
+        jvm.suffix = format_smolstr!("-{hash}");
+    }
+    if let Some(module) = module {
+        jvm.suffix = format_smolstr!("{}${module}", jvm.suffix);
+    }
+    if !jvm.suffix.is_empty() {
+        jvm.name = format_smolstr!("{}{}", jvm.name, jvm.suffix);
+    }
+}
+
+/// The module suffix of a non-top-level internal declaration. Published API
+/// members retain their accessible base name, and a missing module is unknown.
+pub(super) fn internal_module_suffix<'a>(
+    module: Option<&'a str>,
+    container: Container,
+    visibility: Visibility,
+    annotations: &[Annotation],
+) -> Option<&'a str> {
+    module.filter(|_| {
+        container != Container::TopLevel
+            && visibility == Visibility::Internal
+            && !has(annotations, "PublishedApi", None)
+    })
 }
 
 /// Where a declaration sits, which decides how Java reaches it.
@@ -387,6 +450,12 @@ mod tests {
                 _ => None,
             })
             .unwrap()
+    }
+
+    #[test]
+    fn module_names_follow_kotlinc_normalization() {
+        assert_eq!(normalize_module_name("core-lib.é$foo"), "core_lib_é_foo");
+        assert_eq!(normalize_module_name("9-é²٢中𐐀́"), "9_é__中𐐀_");
     }
 
     #[test]

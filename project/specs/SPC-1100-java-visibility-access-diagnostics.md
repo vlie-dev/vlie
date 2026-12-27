@@ -187,10 +187,14 @@ overridden member's visibility:
   name when both state one, and by simple name otherwise. An unresolved
   supertype argument matches any type.
 - The walk goes past intermediate overrides carrying
-  `INHERITED_VISIBILITY`, takes the widest visibility of the members
-  found on the supertype paths, maps `internal` to `public` (matching
-  `kotlinc`), and defaults to `public` when no supertype declares a
-  matching member.
+  `INHERITED_VISIBILITY` and takes the widest declared visibility of the
+  members found on the supertype paths, preferring `public` to
+  `internal` when both occur. It defaults to `public` when no supertype
+  declares a matching member. For a property, the setter inherits its
+  visibility independently, following an intermediate override's
+  implicit setter even if that property states its own visibility. The
+  JVM projection retains `internal` until it determines the
+  module-suffixed name (SPC-0700), then exposes it as `public`.
 - Java's JVM projection applies this inherited visibility (preventing
   false `J13005` diagnostics on `protected` Java overrides), and so does
   Kotlin's exposed-visibility check through

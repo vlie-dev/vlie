@@ -63,7 +63,7 @@ including negative cases.
 | `J06002` | `JUndefinedLabel`                  | Error | 5        | `vlie-parser`                                 |
 | `J06003` | `AmbiguousReference`               | Error | 14       | `vlie-infer`, `vlie-analysis`                 |
 | `J06004` | `UnresolvedName`                   | Error | 53       | `vlie-infer`, `vlie-analysis`                 |
-| `J06005` | `UnresolvedMethod`                 | Error | 84       | `vlie-infer` (aggregated in `vlie-analysis`)  |
+| `J06005` | `UnresolvedMethod`                 | Error | 90       | `vlie-infer` (aggregated in `vlie-analysis`)  |
 | `J06006` | `UnresolvedField`                  | Error | 8        | `vlie-infer`, `vlie-analysis`                 |
 | `J06007` | `UnresolvedTypeRef`                | Error | 70       | `vlie-infer`, `vlie-analysis`                 |
 | `J06008` | `IllegalReferenceToRestrictedType` | Error | 1        | `vlie-analysis`                               |
@@ -289,6 +289,11 @@ parameters (`F extends Enum<F> & ConfigFeature`) and transitive
 type-variable bounds, captured type variables' upper bounds plus
 `Object`, and all intersection components; regressing any of these
 shapes directly produces `J06005` false positives.
+
+For a Kotlin internal member with a known module name, Java lookup reads
+its JVM name from the declaration projection (SPC-0700). The unsuffixed
+source name fails lookup and the module-suffixed name resolves. When no
+module name is known, the unsuffixed projected name resolves.
 
 A Java call whose receiver type is `TypeKind::Error` is silent
 (REQ-4407): an unknown receiver cannot establish whether the method
@@ -527,6 +532,9 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | Code     | Condition                                                       | What the fixture shows                                                                                                                                                                                                                                                                                                                                            |
 | -------- | --------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `J06003` | `release-on-demand-type`                                        | near miss: Only types available in the compilation's JDK API participate in on-demand import ambiguity.                                                                                                                                                                                                                                                           |
+| `J06005` | `kotlin-internal-module-name`                                   | near miss: A Java call uses the Kotlin member or accessor's normalized module-suffixed JVM name.                                                                                                                                                                                                                                                                  |
+| `J06005` | `kotlin-internal-overload`                                      | near miss: An internal overload has the module suffix and the public overload retains its name and covariant return type.                                                                                                                                                                                                                                         |
+| `J06005` | `kotlin-internal-unknown-module`                                | near miss: A Kotlin member with no known module name retains its unsuffixed name.                                                                                                                                                                                                                                                                                 |
 | `J06005` | `enum-super-method`                                             | near miss: In an enum `E`, `super` exposes the instance methods of `Enum<E>`.                                                                                                                                                                                                                                                                                     |
 | `J06006` | `array-switch-length`                                           | near miss: A switch joining unrelated reference arrays retains the array member `length`.                                                                                                                                                                                                                                                                         |
 | `J06001` | `leading-segment-neither-type-nor-package`                      | the first segment of a qualified name is neither a type nor a package                                                                                                                                                                                                                                                                                             |

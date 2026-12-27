@@ -36,14 +36,16 @@ pub struct FixtureFile {
     pub first_line: usize,
 }
 
-/// Whether a fixture split into `files` carries a recorded javac verdict
-/// (REQ-9423): only when every file it embeds is Java. javac can't compile a
-/// Kotlin file, and Kotlin conformance is postponed, so a fixture with one
-/// records no verdict, and the verdict command and the gold harness both read
-/// that from here (ADR-0772). An empty list carries one, since it embeds no
-/// Kotlin, though no split returns one.
-pub fn carries_javac_verdict(files: &[FixtureFile]) -> bool {
+/// Whether a fixture carries a recorded javac verdict (REQ-9423): all-Java
+/// fixtures and mixed fixtures ending in Java with an explicit Kotlin module
+/// name, whose Kotlin sources compile before javac runs.
+pub fn carries_javac_verdict(files: &[FixtureFile], kotlin_module_named: bool) -> bool {
     files.iter().all(|f| f.language == Language::Java)
+        || (kotlin_module_named
+            && files.last().is_some_and(|f| f.language == Language::Java)
+            && files
+                .iter()
+                .all(|f| matches!(f.language, Language::Java | Language::Kotlin)))
 }
 
 /// The fixture's build modules in dependency order, each with the modules it
@@ -475,25 +477,28 @@ fn source_language(name: &str) -> Option<Language> {
 mod tests {
     use super::*;
 
-    /// A fixture carries a javac verdict when all its files are Java, and
-    /// none once it embeds a Kotlin file (ADR-0772).
+    /// An explicitly configured Kotlin compilation supplies javac's class path.
     #[test]
-    fn only_an_all_java_fixture_carries_a_javac_verdict() {
+    fn mixed_fixtures_need_a_kotlin_module_name_for_a_javac_verdict() {
         let java = "// ===== file: A.java =====\nclass A {}\n";
         let mixed =
             "// ===== file: k/K.kt =====\nclass K\n// ===== file: A.java =====\nclass A {}\n";
-        assert!(carries_javac_verdict(&split_multi_file_fixture(
-            java,
-            Language::Java
-        )));
-        assert!(!carries_javac_verdict(&split_multi_file_fixture(
-            mixed,
-            Language::Java
-        )));
-        assert!(!carries_javac_verdict(&split_multi_file_fixture(
-            "class K",
-            Language::Kotlin
-        )));
+        assert!(carries_javac_verdict(
+            &split_multi_file_fixture(java, Language::Java),
+            false
+        ));
+        assert!(!carries_javac_verdict(
+            &split_multi_file_fixture(mixed, Language::Java),
+            false
+        ));
+        assert!(carries_javac_verdict(
+            &split_multi_file_fixture(mixed, Language::Java),
+            true
+        ));
+        assert!(!carries_javac_verdict(
+            &split_multi_file_fixture("class K", Language::Kotlin),
+            false
+        ));
     }
 
     #[test]
@@ -543,7 +548,7 @@ mod tests {
         let files = split_multi_file_fixture(src, Language::Java);
         assert_eq!(files[0].language, Language::KotlinScript);
         assert!(!files[0].is_project_file());
-        assert!(!carries_javac_verdict(&files));
+        assert!(!carries_javac_verdict(&files, false));
     }
 
     #[test]

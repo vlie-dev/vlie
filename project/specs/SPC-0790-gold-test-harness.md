@@ -2,7 +2,7 @@
 id: SPC-0790
 artifact: spec
 status: live
-revised: 2026-12-24
+revised: 2026-12-27
 states:
   [
     REQ-0518,
@@ -330,6 +330,7 @@ rewrites only `.gold` sidecars and never edits fixture files
 | `enable:`              | Turns on default-off configurable codes without a javac lint category (comma/space separated), such as `J50002`, at their own level. The harness rejects an unknown code, one on by default or not configurable, and one with a javac lint, which `xlint:` turns on.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | `module-source-path:`  | Accepts `none`; compiles a fixture containing `<dir>/module-info.java` in javac single-module mode instead of multi-module (`REQ-6783`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `options:`             | Extra javac arguments (`VALUE_OPTIONS`, `OWN_WORD_OPTIONS`, `-Werror`, `-nowarn`, or class-name operands) (`REQ-9990`), and Kotlin `-XXLanguage:+Feature` / `-XXLanguage:-Feature` switches, validated against `vlie_common::KOTLIN_FEATURES` and applied as the fixture's Kotlin language features rather than passed to javac (`REQ-3418`), and `-Wextra`, which gives the fixture's compilation kotlinc arguments so the theme-29 warnings run as they do in a module built with it, and `-Xuse-fir-experimental-checkers`, which does the same for `K32002` (`REQ-9721`).                                                                                                                                                                       |
+| `kotlin-module-name:`  | Nonempty Kotlin JVM module name passed to the gold compilation and kotlinc before capturing a mixed-source javac verdict.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | `module-options:`      | `:mod <options>` passing per-build-module javac options after `options:` for multi-module fixtures.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `test-modules:`        | Names the build modules (comma/space separated, as `// MODULE:` lines name them, such as `:a-test`) whose compilation compiles tests: the harness gives every build module of the fixture a compilation and marks these in `FileCompilations::tests`. It leaves the verdict unchanged, because `verdict` compiles each build module apart either way. The harness reports a header error where the two would compile the fixture differently: a named module no file is of, `module-source-path: none`, a `patcharchive/` file, or `// MODULE:` lines that don't state the complete graph `vlie_common::build_modules` orders for both (every file naming its module and its dependencies, each dependency a module of the fixture, with no cycle). |
 | `processors:`          | Bundled Starlark processor plugin IDs (such as `lombok`) enabled in the database’s installed host and `ActiveExtensions` input and run by `verdict` via `reference.toml`.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
@@ -371,16 +372,14 @@ javac verdicts locally:
 - Verifies the `--java` launcher (or `$JAVA_HOME/bin/java` / `java` on
   `PATH`) matches the version pinned in `tests/oracle/reference.toml`
   (`javac 25.0.5`).
-- Uses `vlie_common::carries_javac_verdict` as the single shared
-  predicate deciding verdict eligibility (true iff every embedded file
-  is Java). Both `cargo xtask verdict` and the gold harness
-  (`diagnostics.rs`) consult it over the same embedded file set so the
-  verdict generator and CI harness never disagree about whether a
-  fixture requires a verdict. Mixed Java+Kotlin fixtures (testing Java
-  analysis against Kotlin source declarations) stay in
-  `tests/diagnostics/java/` and rely on their `.gold` sidecars alone
-  without a compiler verdict because `javac` cannot compile the Kotlin
-  side.
+- Uses `vlie_common::carries_javac_verdict` as the shared predicate
+  deciding verdict eligibility. All-Java fixtures require a verdict, as
+  do mixed fixtures ending in Java with a `kotlin-module-name:` header.
+  For the latter, kotlinc compiles the Kotlin sources with that module
+  name, the stated `language-version:` and Kotlin-specific `options:`
+  before javac reads the emitted classes. Kotlin flags do not reach
+  javac. Mixed fixtures without the module name rely on their gold
+  sidecars.
 - Compiles each fixture alone in an isolated scratch directory
   (`REQ-9427`) at its stated `release:` / `source:` / `preview:` /
   `xlint:` / `options:` / `module-options:` / `processors:` level
@@ -399,15 +398,16 @@ holds, the harness verifies without invoking a compiler that
 `//! verdict:` is present, matches `reference.toml`'s javac version, and
 matches `vlie_common::fixture_source_hash` (first 8 bytes of xxh3-128
 over the `release:`, `source:`, `preview:`, `xlint:`, `options:`,
-`module-options:`, `module-source-path:` and `processors:` header lines,
-in order, followed by the fixture bytes after the `//!` header; a change
-to any other header line keeps the hash), naming
+`module-options:`, `kotlin-module-name:`, `module-source-path:` and
+`processors:` header lines and `language-version:` when a Kotlin module
+name is stated, in order, followed by the fixture bytes after the `//!`
+header; a change to any other header line keeps the hash), naming
 `cargo xtask verdict <path>` on failure (`REQ-9423`, `REQ-9425`).
 
 Kotlin version-gate fixtures may also record a direct kotlinc run in the
 same header grammar. They name the compiler version, outcome, fixture
 hash and any source-positioned diagnostics. The javac freshness check
-applies only to all-Java fixtures.
+applies to fixtures eligible for a javac verdict.
 
 ### Multi-file fixtures, classpaths, and encodings
 

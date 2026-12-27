@@ -79,25 +79,35 @@ impl<'a> Overriding<'a> {
     }
 }
 
+/// The independently inherited visibility of the member and its setter.
+#[derive(Copy, Clone, Debug)]
+pub(crate) struct VisibilityPair {
+    pub(crate) member: Visibility,
+    pub(crate) setter: Option<Visibility>,
+}
+
+/// The declared member and setter visibilities inherited by `overriding`.
+///
 /// The JVM visibility of `overriding`, a member of the class at `class` of
 /// `file`'s `tree` that writes none: that of [`widest_overridden`], with
 /// `internal` read as `public`, as kotlinc writes it.
+///
+/// Projection needs the declared visibility intact to compute the JVM name
+/// before that conversion. A property's setter inherits independently,
+/// including when the property itself states a visibility.
 pub(crate) fn inherited_visibility(
     db: &dyn Db,
     file: FileId,
     tree: &ItemTree,
     class: &ItemLoc,
     overriding: &Overriding<'_>,
-) -> Visibility {
+) -> VisibilityPair {
     let owner = TypeId::new(
         db,
         DeclOrigin::Source(file),
         crate::compute_fqn(file, tree, class),
     );
-    match widest_overridden(db, file, tree, owner, overriding) {
-        Visibility::Internal => Visibility::Public,
-        other => other,
-    }
+    widest_overridden(db, file, tree, owner, overriding)
 }
 
 /// The Kotlin visibility of `declaration`, an override that writes none, in
@@ -131,20 +141,22 @@ pub fn overridden_visibility(
         (declarations.get(id) == Some(declaration)).then_some(overriding)
     });
     overriding.map_or(Visibility::Public, |overriding| {
-        widest_overridden(db, file, tree, owner, &overriding)
+        widest_overridden(db, file, tree, owner, &overriding).member
     })
 }
 
 /// The widest visibility of the members `overriding`, a member of `owner`,
 /// overrides, each the nearest one on its supertype path that writes a
 /// visibility, and `public` when no supertype declares one.
+/// The setter is resolved independently and is absent when no matching
+/// setter is found.
 fn widest_overridden(
     db: &dyn Db,
     file: FileId,
     tree: &ItemTree,
     owner: TypeId<'_>,
     overriding: &Overriding<'_>,
-) -> Visibility {
+) -> VisibilityPair {
     let key = ClassViewKey::of_file(db, file).declared();
     let owner_decl = crate::type_decl_in(db, key, owner);
     let scope = Scope {
@@ -172,12 +184,22 @@ fn widest_overridden(
         .chain(member_scope.params(overriding.params))
         .collect();
 
-    let mut seen: FxHashSet<TypeId<'_>> = FxHashSet::default();
+    let mut seen = FxHashSet::default();
     let mut stack = Vec::new();
-    push_supertypes(db, key, &owner_decl, &class_bindings, &mut stack);
+    let pending = PendingVisibility {
+        member: true,
+        setter: overriding.kind == OverrideKind::Property,
+    };
+    push_supertypes(db, key, &owner_decl, &class_bindings, pending, &mut stack);
     let mut widest: Option<Visibility> = None;
-    while let Some((tid, arguments)) = stack.pop() {
-        if !seen.insert(tid) {
+    let mut widest_setter: Option<Visibility> = None;
+    while let Some(Supertype {
+        tid,
+        arguments,
+        mut pending,
+    }) = stack.pop()
+    {
+        if !seen.insert((tid, pending)) {
             continue;
         }
         let decl = crate::type_decl_in(db, key, tid);
@@ -205,28 +227,67 @@ fn widest_overridden(
             wanted: &wanted,
         };
         match candidates.overridden() {
-            Some(member) if !member.modifiers.contains(Modifiers::INHERITED_VISIBILITY) => {
-                if widest.is_none_or(|w| width(member.visibility) > width(w)) {
-                    widest = Some(member.visibility);
+            Some(member) => {
+                let inherits_member = member.modifiers.contains(Modifiers::INHERITED_VISIBILITY);
+                if pending.member && !inherits_member {
+                    keep_widest(&mut widest, member.visibility);
+                    pending.member = false;
+                }
+                // A property's getter and setter may inherit independently. Even
+                // after its written visibility stops the member walk, an override
+                // with an implicit setter must find the overridden setter.
+                if pending.setter {
+                    match member.kind {
+                        MemberDeclKind::Property { is_var: true, .. } => {
+                            let setter = member.setter_visibility.or_else(|| {
+                                (!inherits_member
+                                    && !member.modifiers.contains(Modifiers::OVERRIDE))
+                                .then_some(member.visibility)
+                            });
+                            if let Some(setter) = setter {
+                                keep_widest(&mut widest_setter, setter);
+                                pending.setter = false;
+                            }
+                        }
+                        _ => pending.setter = false,
+                    }
+                }
+                if pending.member || pending.setter {
+                    push_supertypes(db, key, &decl, &bindings, pending, &mut stack);
                 }
             }
-            // An override that writes none either: its own overridden
-            // member decides, further up.
-            _ => push_supertypes(db, key, &decl, &bindings, &mut stack),
+            None => push_supertypes(db, key, &decl, &bindings, pending, &mut stack),
         }
     }
-    widest.unwrap_or(Visibility::Public)
+    VisibilityPair {
+        member: widest.unwrap_or(Visibility::Public),
+        setter: widest_setter,
+    }
+}
+
+/// Which visibilities remain unsettled on a supertype path. The cycle guard
+/// distinguishes paths that still need the member from those needing only
+/// its setter.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+struct PendingVisibility {
+    member: bool,
+    setter: bool,
 }
 
 /// A supertype still to read, with the erasure of each type argument given
-/// to it.
-type Supertype<'db> = (TypeId<'db>, Arc<[Option<Erased>]>);
+/// to it and the visibilities that remain to be inherited.
+struct Supertype<'db> {
+    tid: TypeId<'db>,
+    arguments: Arc<[Option<Erased>]>,
+    pending: PendingVisibility,
+}
 
 fn push_supertypes<'db>(
     db: &'db dyn Db,
     key: ClassViewKey<'db>,
     decl: &TypeDecl,
     bindings: &[Binding],
+    pending: PendingVisibility,
     stack: &mut Vec<Supertype<'db>>,
 ) {
     let interfaces = decl.interfaces(db);
@@ -240,7 +301,17 @@ fn push_supertypes<'db>(
             .iter()
             .map(|arg| signature::argument(db, arg, bindings))
             .collect();
-        stack.push((crate::canonical_in_view(db, key, supertype), arguments));
+        stack.push(Supertype {
+            tid: crate::canonical_in_view(db, key, supertype),
+            arguments,
+            pending,
+        });
+    }
+}
+
+fn keep_widest(widest: &mut Option<Visibility>, visibility: Visibility) {
+    if widest.is_none_or(|w| width(visibility) > width(w)) {
+        *widest = Some(visibility);
     }
 }
 

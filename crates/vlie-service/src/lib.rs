@@ -41,7 +41,7 @@
 //! | An import counts for the declarations that spell the name it binds. | a pure data structure or algorithm | REQ-0734 | `declarations::each::tests::an_import_counts_for_the_declarations_that_use_it` |
 //! | A body edit keeps a file's per-declaration hashes and a signature edit replaces them. | incremental recomputation | REQ-0734 | `declarations::each::tests::an_edit_in_one_database_hashes_the_new_text` |
 //! | A caller depends on a changed signature, and no file on a changed block body. | incremental recomputation | REQ-0734 | `dependents::tests::a_caller_depends_on_a_signature_and_not_on_a_body` |
-//! | A changed declaration is found by every name another file can spell it by. | a pure data structure or algorithm | REQ-0734 | `dependents::tests::a_declaration_is_found_by_each_of_its_spellings` |
+//! | A changed declaration is found by every name another file can spell it by. | a pure data structure or algorithm | REQ-0734 | `src/dependents/tests/spellings.rs::a_declaration_is_found_by_each_of_its_spellings` |
 //! | Name widening reaches transitive workspace subtypes. | a pure data structure or algorithm | REQ-0734 | `src/dependents/tests/widening.rs::widening_follows_subtypes` |
 //! | SAM parameter widening reaches lambda callers through JVM spellings. | a pure data structure or algorithm | REQ-0734 | `src/dependents/tests/widening.rs::widening_follows_functional_interface_parameters` |
 //! | Projected setters inherit functional-interface parameter bounds from their class. | a pure data structure or algorithm | REQ-0734 | `src/dependents/tests/widening.rs::widening_follows_generic_projected_setter_parameters` |

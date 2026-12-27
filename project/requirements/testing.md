@@ -646,15 +646,19 @@ over-invalidation.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-27
 - verification: static
+- tests: [crates/vlie-common/src/fixture.rs,
+  crates/vlie-common/src/verdict.rs, crates/vlie-oracle/src/verdict.rs,
+  crates/vlie-testsuite/tests/diagnostics.rs]
 
 Every diagnostics fixture whose embedded files are all Java MUST carry,
 as committed data, the verdict of the reference `javac` version on it,
-recording each compiler diagnostic key and its position. A fixture that
-embeds any Kotlin file carries no committed verdict until Kotlin
-conformance begins, because `javac` cannot compile Kotlin sources and
-`kotlinc` verdicts are deferred.
+recording each compiler diagnostic key and its position. A mixed fixture
+ending in Java with an explicit `kotlin-module-name:` MUST carry a javac
+verdict obtained against the Kotlin classes compiled with that module
+name, the fixture's Kotlin language version and its Kotlin compiler
+options. Other mixed fixtures do not require a javac verdict.
 
 A verdict is committed data: captured once where a reference compiler
 runs, it lets CI compare Vlie against the compiler's output on every run

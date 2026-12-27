@@ -93,6 +93,10 @@ The fixture can also open with `//!` header lines:
   fixture carries one, and the harness fails a Java fixture whose
   verdict is missing, was captured on other source text or with another
   javac, so editing a Java fixture means recording its verdict again.
+- `//! kotlin-module-name: core-lib` specifies a Kotlin JVM module name
+  for the fixture's Kotlin compilation. A mixed fixture ending in Java
+  records javac's verdict against classes compiled by kotlinc with that
+  module name.
 - `//! from:` names the upstream test a reduced fixture came from.
 - `//! enable:` turns on configurable codes that are off by default,
   such as `J50002`. Separate codes with commas or spaces. For a code

@@ -699,7 +699,12 @@ on them and not on what the store last persisted.
   which an extension can generate them; a name such as `isOpen` counts
   both whole and without its `is`. An enum constant adds the other
   constants, because an exhaustive `switch` spells those and neither the
-  enum nor a constant it misses.
+  enum nor a constant it misses. For an internal Kotlin function or
+  accessor, or an override that can inherit internal visibility, the
+  known normalized module name of the owning file supplies additional
+  module-suffixed probes. The dependent search keeps both base and
+  possible suffixed names when comparing detached text; a pinned JVM
+  name or a field has no such suffix.
 - **Widening.** A worklist of new names expands the seed set to a
   fixpoint. Each declaration it reaches adds the same spellings as a
   seed declaration:
@@ -756,10 +761,12 @@ on them and not on what the store last persisted.
   `iterator()` or `close()` without parameters, which a Java enhanced
   `for` or try-with-resources statement calls; and for a changed file
   that others resolve against without naming it
-  (`DeclarationLinks::implicit`). An `override` of an operator function
-  without the modifier, and a generated `componentN`, set no reason,
-  because the filter holds the convention names of a Kotlin operator and
-  of a destructuring declaration.
+  (`DeclarationLinks::implicit`); and for a removed Kotlin file with
+  potentially module-suffixed declarations whose compilation is unknown.
+  An `override` of an operator function without the modifier, and a
+  generated `componentN`, set no reason, because the filter holds the
+  convention names of a Kotlin operator and of a destructuring
+  declaration.
 
 ### Trigram text search (`crates/vlie-service/src/text_search.rs`)
 

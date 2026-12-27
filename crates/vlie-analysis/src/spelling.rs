@@ -138,10 +138,13 @@ impl Spellings {
                 // An object's `INSTANCE` field keeps its name whatever the
                 // object is called.
                 Some(jvm) if jvm.kind == JvmNameKind::InstanceField => Ok(None),
-                Some(jvm) => Ok((!jvm.pinned).then(|| match jvm.kind {
-                    JvmNameKind::Getter => SmolStr::new(getter_name(new_name)),
-                    JvmNameKind::Setter => SmolStr::new(setter_name(new_name)),
-                    _ => SmolStr::new(new_name),
+                Some(jvm) => Ok((!jvm.pinned).then(|| {
+                    let base = match jvm.kind {
+                        JvmNameKind::Getter => SmolStr::new(getter_name(new_name)),
+                        JvmNameKind::Setter => SmolStr::new(setter_name(new_name)),
+                        _ => SmolStr::new(new_name),
+                    };
+                    smol_str::format_smolstr!("{}{}", base, jvm.suffix)
                 })),
                 None => Ok(Some(new_name.into())),
             },
@@ -765,6 +768,8 @@ fn jvm_spellings<'db>(
         DefKind::Property(member) | DefKind::Function(member) => *member,
         _ => return class.map(vlie_def::jvm_names::class).unwrap_or_default(),
     };
+    let projection = vlie_def::jvm_projection::jvm_projection(db, source);
+    let projected = |ast_id| projection.member_names(ast_id).map(<[_]>::to_vec);
     match class {
         Some(class) => {
             let container = match class.kind {
@@ -773,12 +778,10 @@ fn jvm_spellings<'db>(
                 _ => vlie_def::jvm_names::Container::Class,
             };
             match class.members.get(member.index as usize) {
-                Some(vlie_def::MemberItem::Property(p)) => {
-                    vlie_def::jvm_names::property(p, container)
-                }
-                Some(vlie_def::MemberItem::Method(f)) => {
-                    vlie_def::jvm_names::function(f, container)
-                }
+                Some(vlie_def::MemberItem::Property(p)) => projected(p.ast_id)
+                    .unwrap_or_else(|| vlie_def::jvm_names::property(p, container)),
+                Some(vlie_def::MemberItem::Method(f)) => projected(f.ast_id)
+                    .unwrap_or_else(|| vlie_def::jvm_names::function(f, container)),
                 _ => Vec::new(),
             }
         }
@@ -786,8 +789,10 @@ fn jvm_spellings<'db>(
         None => {
             let top_level = vlie_def::jvm_names::Container::TopLevel;
             match tree.items.get(member.index as usize) {
-                Some(vlie_def::Item::Property(p)) => vlie_def::jvm_names::property(p, top_level),
-                Some(vlie_def::Item::Function(f)) => vlie_def::jvm_names::function(f, top_level),
+                Some(vlie_def::Item::Property(p)) => projected(p.ast_id)
+                    .unwrap_or_else(|| vlie_def::jvm_names::property(p, top_level)),
+                Some(vlie_def::Item::Function(f)) => projected(f.ast_id)
+                    .unwrap_or_else(|| vlie_def::jvm_names::function(f, top_level)),
                 _ => Vec::new(),
             }
         }

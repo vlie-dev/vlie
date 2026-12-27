@@ -134,16 +134,25 @@ fn parse_entry(entry: &str) -> Result<VerdictDiagnostic, String> {
 
 /// The header keys whose lines change how the reference compiler runs on a
 /// fixture, so a verdict captured before one of them changed is stale.
-const VERDICT_INPUT_KEYS: [&str; 8] = [
+const VERDICT_INPUT_KEYS: [&str; 9] = [
     "release",
     "source",
     "preview",
     "xlint",
     "options",
     "module-options",
+    "kotlin-module-name",
     "module-source-path",
     "processors",
 ];
+
+/// Whether a fixture's compiler option is consumed by Kotlin. The header
+/// parser separately validates signed language-feature names.
+pub fn is_kotlin_fixture_option(word: &str) -> bool {
+    word.starts_with("-XXLanguage:")
+        || crate::KotlinFeatures::opt_in(word).is_some()
+        || matches!(word, "-Wextra" | "-Xuse-fir-experimental-checkers")
+}
 
 /// The key and value of a fixture's `//! <key>: <value>` header line, both
 /// trimmed, or `None` for any other line.
@@ -159,7 +168,9 @@ pub fn fixture_header_line(line: &str) -> Option<(&str, &str)> {
 /// The hash a verdict records of the fixture it was captured on: the first 8
 /// bytes, in hex, of the xxh3-128 hash of the header lines that change how
 /// the compiler runs (`release:`, `source:`, `preview:`, `xlint:`,
-/// `options:`, `module-options:`, `module-source-path:` and `processors:`),
+/// `options:`, `module-options:`, `kotlin-module-name:`, `module-source-path:`
+/// and `processors:`, plus `language-version:` for explicitly configured
+/// mixed JVM fixtures),
 /// in order, followed by the text after the leading run of `//!` header
 /// lines. Rewriting any other header line, such as the verdict itself, leaves
 /// it unchanged; a fixture with no input line hashes its body alone.
@@ -170,6 +181,11 @@ pub fn fixture_header_line(line: &str) -> Option<(&str, &str)> {
 pub fn fixture_source_hash(source: &[u8]) -> String {
     let mut hashed: Vec<u8> = Vec::new();
     let mut body_start = 0;
+    let mixed = source
+        .split_inclusive(|&b| b == b'\n')
+        .take_while(|line| line.starts_with(b"//!"))
+        .filter_map(|line| std::str::from_utf8(line).ok().and_then(fixture_header_line))
+        .any(|(key, _)| key == "kotlin-module-name");
     for line in source
         .split_inclusive(|&b| b == b'\n')
         .take_while(|line| line.starts_with(b"//!"))
@@ -178,7 +194,9 @@ pub fn fixture_source_hash(source: &[u8]) -> String {
         let is_input = std::str::from_utf8(line)
             .ok()
             .and_then(fixture_header_line)
-            .is_some_and(|(key, _)| VERDICT_INPUT_KEYS.contains(&key));
+            .is_some_and(|(key, _)| {
+                VERDICT_INPUT_KEYS.contains(&key) || mixed && key == "language-version"
+            });
         if is_input {
             hashed.extend_from_slice(line);
         }
@@ -274,6 +292,7 @@ mod tests {
             "//! source: 8\n",
             "//! processors: lombok\n",
             "//! module-options: :app -nowarn\n",
+            "//! kotlin-module-name: core-lib\n",
         ] {
             assert_ne!(
                 fixture_source_hash(body.as_bytes()),
@@ -293,6 +312,17 @@ mod tests {
                 "{input:?}"
             );
         }
+    }
+
+    #[test]
+    fn mixed_verdict_hash_tracks_kotlin_language_version() {
+        let source = |version| {
+            format!("//! kotlin-module-name: core\n//! language-version: {version}\nclass A {{}}\n")
+        };
+        assert_ne!(
+            fixture_source_hash(source("2.2").as_bytes()),
+            fixture_source_hash(source("2.4").as_bytes())
+        );
     }
 
     #[test]

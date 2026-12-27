@@ -431,11 +431,12 @@ without an extra round trip to discover available fixes.
 
 - class: functional
 - status: approved
-- revised: 2026-12-26
+- revised: 2026-12-27
 - verification: behavioural
 - tests: [crates/vlie-workspace/src/git_scope/tests.rs,
   crates/vlie-service/src/declarations/each/tests.rs,
   crates/vlie-service/src/dependents.rs,
+  crates/vlie-service/src/dependents/tests/spellings.rs,
   crates/vlie-service/src/dependents/tests/widening.rs,
   tests/it/smoke.rs]
 - imposed: the owner's instruction of 2026-12-06
@@ -458,8 +459,9 @@ changes its supertypes, users of workspace members whose declared type
 spells a type with a changed header (without expanding member-only edits
 of that type), lambda callers of methods and constructors taking changed
 functional interfaces, and users of Kotlin declarations whose inferred
-types can change. These routes MUST compose transitively and terminate
-even on cyclic declarations.
+types can change, including Java references that spell internal Kotlin
+members with their JVM module suffix. These routes MUST compose
+transitively and terminate even on cyclic declarations.
 
 ## REQ-0735
 

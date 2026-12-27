@@ -284,7 +284,9 @@ flowchart LR
   takes. `isCallback` spells both: renaming it to `getHandler` turns
   `j.isCallback(1)` into `j.handler(1)` and `j.isCallback()` into
   `j.getHandler()`.
-- Rewrites declaration-language uses to `new_name`.
+- Rewrites declaration-language uses to `new_name`. Java uses of a
+  Kotlin internal member take the new function or accessor name with its
+  projected JVM suffix preserved.
 - Writes a name in a Kotlin file in backticks where Kotlin needs them,
   at declarations, uses, imports, argument labels and short template
   entries. A use in a Java file whose new text is no Java identifier
