@@ -4136,12 +4136,6 @@ fn extract_function_type<'db>(
     }
 }
 
-/// The expected type at each argument of the Kotlin call `expr_id` to
-/// `method_name`, pushed into the arguments so a lambda gets its parameter
-/// types and a builder lambda its receiver (PCLA, G2): the parameter types
-/// of a method the call can invoke, read from its [`Candidate`] whatever
-/// declares it, a generic one's own type parameters solved from what the
-/// call already says. `None` when no method of the name fits.
 /// The mapped, arity-compatible candidates that a Kotlin call can invoke,
 /// shared between [`resolve_call_signature`] and
 /// [`positions_candidates_disagree_on`].
@@ -4197,12 +4191,9 @@ fn call_candidates<'db>(
             return CallCandidates::Functions(members);
         }
         if !super::flow::is_java(ctx)
-            && args.iter().any(|arg| {
-                matches!(
-                    ctx.bwsm.body.exprs[*arg],
-                    Expr::Lambda { .. } | Expr::MethodRef { .. }
-                )
-            })
+            && args
+                .iter()
+                .any(|&arg| super::call::is_callback_argument(ctx, arg))
         {
             let extensions = extension_callback_candidates(ctx, expr_id, recv, method_name, args);
             if !extensions.is_empty() {
@@ -4263,6 +4254,12 @@ fn call_candidates<'db>(
     CallCandidates::Functions(Vec::new())
 }
 
+/// The expected type at each argument of the Kotlin call `expr_id` to
+/// `method_name`, pushed into the arguments so a lambda gets its parameter
+/// types and a builder lambda its receiver (PCLA, G2): the parameter types
+/// of a method the call can invoke, read from its [`Candidate`] whatever
+/// declares it, a generic one's own type parameters solved from what the
+/// call already says. `None` when no method of the name fits.
 pub(super) fn resolve_call_signature<'db>(
     ctx: &InferenceContext<'db>,
     expr_id: ExprId<'db>,
