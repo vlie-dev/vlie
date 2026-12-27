@@ -254,6 +254,17 @@ class Server:
             raise Failure(f"the server exited {code}\n{log}")
 
 
+def callers():
+    """This process and those that started it, which name the binary as well."""
+    found = set()
+    process = str(os.getpid())
+    while process not in ("", "0", "1") and process not in found:
+        found.add(process)
+        process = subprocess.run(["ps", "-o", "ppid=", "-p", process], capture_output=True,
+                                 text=True, check=False).stdout.strip()
+    return found
+
+
 class Trainer:
     def __init__(self, binary, corpus, args):
         self.binary = str(Path(binary).resolve())
@@ -263,6 +274,7 @@ class Trainer:
         self.static_profile = args.static_profile
         self.merge_fdata = args.merge_fdata
         self.collected = 0
+        self.callers = callers() if self.static_profile else set()
 
     def env(self, scenario, cache):
         env = {**os.environ, "XDG_CACHE_HOME": str(cache), "LOCALAPPDATA": str(cache),
@@ -283,8 +295,9 @@ class Trainer:
         if not self.static_profile:
             return
         for _ in range(600):
-            if subprocess.run(["pgrep", "-f", self.binary], stdout=subprocess.DEVNULL,
-                              check=False).returncode != 0:
+            found = subprocess.run(["pgrep", "-f", self.binary], capture_output=True,
+                                   text=True, check=False).stdout.split()
+            if not set(found) - self.callers:
                 break
             sleep(0.1)
         else:
