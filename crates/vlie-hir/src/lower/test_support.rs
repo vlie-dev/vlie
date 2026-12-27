@@ -1,8 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Helpers for lowering hand-built green trees that no source file can
-//! produce: an expression whose operator token is absent.
+//! Helpers for lowering hand-built green trees: an expression whose
+//! operator token is absent, which no source file can produce, and operator
+//! chains of any length or nesting.
 
 use rowan::GreenNodeBuilder;
 use vlie_common::SyntaxKind;
@@ -54,4 +55,47 @@ pub(crate) fn assert_lowers_to_lone_missing(
     assert_eq!(ptr.kind, node.kind());
     assert_eq!(ptr.range, node.text_range());
     assert_eq!(ctx.source_map.expr_map.get(ptr), Some(&id));
+}
+
+/// A left-associative `1 + 1 + ... + 1` of `operands` literals, shaped as the
+/// parser produces it: each `binary` node's first child is the chain so far.
+pub(crate) fn left_chain(binary: SyntaxKind, literal: SyntaxKind, operands: usize) -> SyntaxNode {
+    let mut builder = GreenNodeBuilder::new();
+    let literal = |builder: &mut GreenNodeBuilder<'_>| {
+        builder.start_node(raw(literal));
+        builder.token(raw(SyntaxKind::INT_LITERAL), "1");
+        builder.finish_node();
+    };
+    for _ in 1..operands {
+        builder.start_node(raw(binary));
+    }
+    literal(&mut builder);
+    for _ in 1..operands {
+        builder.token(raw(SyntaxKind::PLUS), "+");
+        literal(&mut builder);
+        builder.finish_node();
+    }
+    SyntaxNode::new_root(builder.finish())
+}
+
+/// A right-nested `1 + (1 + (... + 1))` of `operands` literals: each
+/// `binary` node's second child is the rest of the chain, so every operand
+/// nests one level deeper than the one before it.
+pub(crate) fn right_chain(binary: SyntaxKind, literal: SyntaxKind, operands: usize) -> SyntaxNode {
+    let mut builder = GreenNodeBuilder::new();
+    let literal = |builder: &mut GreenNodeBuilder<'_>| {
+        builder.start_node(raw(literal));
+        builder.token(raw(SyntaxKind::INT_LITERAL), "1");
+        builder.finish_node();
+    };
+    for _ in 1..operands {
+        builder.start_node(raw(binary));
+        literal(&mut builder);
+        builder.token(raw(SyntaxKind::PLUS), "+");
+    }
+    literal(&mut builder);
+    for _ in 1..operands {
+        builder.finish_node();
+    }
+    SyntaxNode::new_root(builder.finish())
 }

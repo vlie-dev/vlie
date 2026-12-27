@@ -32,7 +32,7 @@ pub use inner::{
 pub use java_field_init::{FieldInitBody, JavaFieldInitLowering};
 pub use lower_java::FieldInit;
 pub(crate) use util::{
-    child_node, child_nodes, kt_value_arg_expr, kt_value_arg_name, node_ident_range,
+    child_node, child_nodes, kt_value_arg_expr, kt_value_arg_name, left_spine, node_ident_range,
     node_ident_text, parse_java_int_literal, parse_kotlin_int_literal,
     parse_kotlin_unsigned_literal, ptr_of,
 };

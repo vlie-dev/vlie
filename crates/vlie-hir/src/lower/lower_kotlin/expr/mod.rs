@@ -12,7 +12,7 @@ use vlie_parser::lexer::float_literal::{double_literal_value, float_literal_valu
 use vlie_parser::lexer::kotlin_literal::kotlin_char_value;
 
 use super::super::{
-    LoweringCtx, child_node, kt_value_arg_expr, kt_value_arg_name, node_ident_range,
+    LoweringCtx, child_node, kt_value_arg_expr, kt_value_arg_name, left_spine, node_ident_range,
     node_ident_text, parse_kotlin_int_literal, parse_kotlin_unsigned_literal,
 };
 use super::kind::{detect_kt_in_op, is_kt_type, kt_binary_op, kt_type_args, kt_type_ref};
@@ -173,26 +173,34 @@ fn lower_kt_name_expr<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -> Exp
     )
 }
 
+/// Lowers a binary expression, walking the left spine of a left-associative
+/// chain iteratively (`left_spine`) as Java lowering does: the innermost left
+/// operand first, then each right operand and node outward.
 fn lower_kt_binary_expr<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -> ExprId<'db> {
-    let op = node
-        .children_with_tokens()
-        .filter_map(|it| it.into_token())
-        .find_map(|t| kt_binary_op(t.kind()));
+    let spine = left_spine(node, |n| {
+        n.children_with_tokens()
+            .filter_map(|it| it.into_token())
+            .find_map(|t| kt_binary_op(t.kind()))
+    });
     // A node with no recognized operator comes from error recovery. Decided
     // before the operands, so none is left unreachable in the arena.
-    let Some(op) = op else {
+    let Some((innermost, _)) = spine.last() else {
         return ctx.alloc_expr_with_ptr(Expr::Missing, node);
     };
-    let mut children = node.children();
-    let lhs = children
+    let mut lhs = innermost
+        .children()
         .next()
         .map(|c| lower_expr(ctx, &c))
-        .unwrap_or_else(|| ctx.absent_expr(node));
-    let rhs = children
-        .next()
-        .map(|c| lower_expr(ctx, &c))
-        .unwrap_or_else(|| ctx.absent_expr(node));
-    ctx.alloc_expr_with_ptr(Expr::BinaryOp { lhs, rhs, op }, node)
+        .unwrap_or_else(|| ctx.absent_expr(innermost));
+    for (link, op) in spine.iter().rev() {
+        let rhs = link
+            .children()
+            .nth(1)
+            .map(|c| lower_expr(ctx, &c))
+            .unwrap_or_else(|| ctx.absent_expr(link));
+        lhs = ctx.alloc_expr_with_ptr(Expr::BinaryOp { lhs, rhs, op: *op }, link);
+    }
+    lhs
 }
 
 /// Lower a `KT_IN_EXPR` node — `x in range` or `x !in range`.

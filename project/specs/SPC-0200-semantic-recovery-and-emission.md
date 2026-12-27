@@ -301,7 +301,9 @@ thread-local recursion counter (`MAX_DEPTH = 2_000`) with an RAII
   `depth::enter`; on exhaustion calls `LoweringCtx::depth_exceeded`,
   allocating `Expr::Missing` and recording `JInternalLimit` or
   `KInternalLimit` at most once per body into
-  `BodySourceMap::diagnostics`.
+  `BodySourceMap::diagnostics`. Left-associative binary operator chains
+  walk their left spine iteratively (`left_spine`), consuming one depth
+  unit for the chain rather than one per operand (`SPC-0610`).
 - **Iterative walks**: Expression typing
   (`vlie-infer/src/walk/drive.rs`), the Java checked-exception
   diagnostic walk and thrown-set collection (`SPC-0650`), Java constant
