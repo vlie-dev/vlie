@@ -188,6 +188,9 @@ pub(super) fn merge_nested_builds(
                 options.report_warn(&format!(
                     "Warning: the nested build in {rel} didn't sync, so it keeps the outer model: {e}"
                 ));
+                // Any outer module or compilation claiming files under the
+                // failed nested build lacks that build's real model.
+                mark_failed_nested_incomplete(outer, &rel);
                 // The model says so, so a measurement over it reports the
                 // build that failed rather than reading its files as
                 // compiled with nothing (REQ-7067).
@@ -205,6 +208,28 @@ pub(super) fn merge_nested_builds(
         }
     }
     Ok(())
+}
+
+/// Mark every outer compilation whose module directory or source root lies
+/// inside the failed nested build at `rel` as `classpath_incomplete`, so files
+/// that fell back to the outer model do not report missing-model errors.
+fn mark_failed_nested_incomplete(outer: &mut ProjectConfig, rel: &str) {
+    for module in &mut outer.modules {
+        let module_under = module
+            .path
+            .as_deref()
+            .is_some_and(|p| ProjectConfig::path_is_within(p, rel));
+        for compilation in &mut module.compilations {
+            if module_under
+                || compilation
+                    .source_roots
+                    .iter()
+                    .any(|r| ProjectConfig::path_is_within(r, rel))
+            {
+                compilation.classpath_incomplete = true;
+            }
+        }
+    }
 }
 
 fn gradle_scripts(nested_dir: &Path) -> String {
@@ -469,6 +494,8 @@ mod tests {
             other_outputs: Vec::new(),
             classpath: Vec::new(),
             source_filter: None,
+            classpath_incomplete: false,
+            generated_sources_incomplete: false,
         }];
         outer.modules.push(built);
         outer
@@ -569,5 +596,50 @@ mod tests {
         assert_eq!(normalize_rel_path("../../x/src"), "../../x/src");
         assert_eq!(normalize_rel_path("lint/../core/"), "core");
         assert_eq!(normalize_rel_path(""), "");
+    }
+
+    #[test]
+    fn failed_nested_build_marks_outer_compilations_under_its_path_incomplete() {
+        let compilation = |name: &str, roots: &[&str]| CompilationConfig {
+            name: name.into(),
+            source_roots: roots.iter().map(|r| (*r).into()).collect(),
+            scopes: Vec::new(),
+            depends_on: Vec::new(),
+            target_platform: Default::default(),
+            friend_compilations: Vec::new(),
+            kmp_depends_on: Vec::new(),
+            kmp_variants: None,
+            kmp_default_source_set: false,
+            kotlin_compiler_args: None,
+            java_release: None,
+            java_source: None,
+            java_compiler_args: None,
+            java_compiler_command_line: false,
+            java_home: None,
+            java_output: None,
+            other_outputs: Vec::new(),
+            classpath: Vec::new(),
+            source_filter: None,
+            classpath_incomplete: false,
+            generated_sources_incomplete: false,
+        };
+        let mut outer = config("gradle");
+        let mut plugin = module(":plugin", "nested/plugin", "nested/plugin/src/main/java");
+        plugin.compilations = vec![compilation("main", &["nested/plugin/src/main/java"])];
+        let mut shared = module(":shared", "shared", "shared/src/main/java");
+        shared.compilations = vec![
+            compilation("main", &["nested/plugin/extra", "shared/src/main/java"]),
+            compilation("test", &["shared/src/test/java"]),
+        ];
+        let mut core = module(":core", "core", "core/src/main/java");
+        core.compilations = vec![compilation("main", &["core/src/main/java"])];
+        outer.modules = vec![plugin, shared, core];
+
+        mark_failed_nested_incomplete(&mut outer, "nested/plugin");
+
+        assert!(outer.modules[0].compilations[0].classpath_incomplete);
+        assert!(outer.modules[1].compilations[0].classpath_incomplete);
+        assert!(!outer.modules[1].compilations[1].classpath_incomplete);
+        assert!(!outer.modules[2].compilations[0].classpath_incomplete);
     }
 }

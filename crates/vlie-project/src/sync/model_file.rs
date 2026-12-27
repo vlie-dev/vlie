@@ -11,7 +11,7 @@ use thiserror::Error;
 
 use super::config::{PROJECT_CONFIG_VERSION, ProjectConfig};
 use super::options::SyncError;
-use super::refinement::ModelViolation;
+use super::refinement::{ExtractionScope, ModelViolation};
 use crate::path_map::SessionPaths;
 
 static PROJECT_CONFIG_TMP_SEQ: AtomicU64 = AtomicU64::new(0);
@@ -249,14 +249,25 @@ pub(super) enum ModelError {
     Path(#[from] std::io::Error),
 }
 
-/// Read a model from either the build or the persistent project file.
-pub(super) fn read_model(reader: impl std::io::Read) -> Result<ProjectConfig, ModelError> {
-    read_model_at(reader, None)
+/// Read an extracted build model, validating source paths under `scope`.
+pub(super) fn read_model_with_scope(
+    reader: impl std::io::Read,
+    scope: ExtractionScope,
+) -> Result<ProjectConfig, ModelError> {
+    read_model_at_with_scope(reader, None, scope)
 }
 
 pub(super) fn read_model_at(
     reader: impl std::io::Read,
     root: Option<&Path>,
+) -> Result<ProjectConfig, ModelError> {
+    read_model_at_with_scope(reader, root, ExtractionScope::Root)
+}
+
+fn read_model_at_with_scope(
+    reader: impl std::io::Read,
+    root: Option<&Path>,
+    scope: ExtractionScope,
 ) -> Result<ProjectConfig, ModelError> {
     let mut config: ProjectConfig = serde_json::from_reader(reader)?;
     super::refinement::validate_version(config.version).map_err(ModelError::Invalid)?;
@@ -308,7 +319,7 @@ pub(super) fn read_model_at(
         }
         config.relativize_sources(root);
     }
-    super::refinement::validate(&config).map_err(ModelError::Invalid)?;
+    super::refinement::validate_with_scope(&config, scope).map_err(ModelError::Invalid)?;
     Ok(config)
 }
 

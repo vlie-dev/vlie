@@ -758,11 +758,7 @@ fn place_views(
             .compilations
             .insert(view, file_view.compilation.clone());
         Inputs::put(&mut inputs.placements, view, file_view.placement.clone());
-        Inputs::flag(
-            &mut inputs.incomplete,
-            view,
-            scan.classpath_incomplete.contains(walked),
-        );
+        Inputs::flag(&mut inputs.incomplete, view, file_view.classpath_incomplete);
         views.push(view);
     }
     views

@@ -191,13 +191,15 @@ and source-path-only requests before measuring a full parse.
 
 1. **Project-context filters**:
 
-- **Incomplete classpath**: For files marked in
+- **Incomplete classpath**: For files and compilation views marked in
   `db.classpath_completeness`, drops unresolved-symbol and
-  missing-import-target diagnostics, including missing on-demand
-  packages and missing static-import owners. The input marks catch-all
-  files and convention-detected sources in Maven or Gradle workspaces
-  with no loadable synced model. Syntax and structural diagnostics
-  remain active.
+  missing-import-target diagnostics on the incomplete view, including
+  missing on-demand packages and missing static-import owners, while
+  complete sibling compilation views of the same file retain full
+  diagnostics. The input marks catch-all files, convention-detected
+  sources in Maven or Gradle workspaces with no loadable synced model,
+  and synced compilation views whose model is incomplete (`SPC-0150`).
+  Syntax and structural diagnostics remain active.
 - **Unbuilt files (`REQ-9760`)**: For files excluded by
   `db.default_build`, drops `Error`-severity diagnostics and keeps
   warnings.

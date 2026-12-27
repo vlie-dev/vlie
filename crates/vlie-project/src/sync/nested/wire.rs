@@ -557,6 +557,8 @@ mod tests {
             other_outputs: Vec::new(),
             classpath: Vec::new(),
             source_filter: None,
+            classpath_incomplete: false,
+            generated_sources_incomplete: false,
         }
     }
 

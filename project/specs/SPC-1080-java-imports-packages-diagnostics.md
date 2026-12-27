@@ -55,10 +55,12 @@ unassigned. The whole-catalog contract lives in `SPC-1000`.
   errors, which also means import diagnostic accuracy depends on a
   complete project model.
 - Final diagnostics suppress `J03001`, `J03002`, and `J03006` when the
-  classpath has yet to load or the file is marked classpath-incomplete.
-  The latter covers catch-all files and convention-detected Maven or
-  Gradle sources in workspaces with no loadable synced model
-  (`SPC-0150`).
+  classpath has yet to load or the compilation view is marked
+  classpath-incomplete. The latter covers catch-all files,
+  convention-detected Maven or Gradle sources in workspaces with no
+  loadable synced model, and synced compilation views whose model is
+  incomplete, while complete sibling compilation views of the same file
+  retain full diagnostics (`SPC-0150`).
 - **Duplicate source-type imports**: A Java single-type import matching
   multiple duplicate source types emits no theme `03` diagnostic and
   binds to the first match in index order, because `J05001`

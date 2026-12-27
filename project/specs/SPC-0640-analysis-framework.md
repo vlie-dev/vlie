@@ -289,12 +289,15 @@ flowchart LR
   (`drop_syntax_errors_javac_drops`, `keep_first_use_of_each_feature`,
   `keep_first_source_path_miss`), drops recovery-sensitive diagnostics
   on syntax errors in non-Java files, drops unresolved-symbol and
-  missing-import-target diagnostics for files with incomplete classpaths
-  (catch-all files and convention-detected Maven or Gradle sources in
-  workspaces with no loadable synced model), applies file-local source
-  suppressions (`suppression::suppressions`: `@SuppressWarnings`,
-  `@Suppress`, `@file:Suppress`, `@Deprecated`/`@deprecated`,
-  `// noinspection`), and sorts results by source range.
+  missing-import-target diagnostics for files and compilation views with
+  incomplete classpaths (catch-all files, convention-detected Maven or
+  Gradle sources in workspaces with no loadable synced model, and synced
+  compilation views whose model is incomplete, while preserving full
+  diagnostics on complete sibling compilation views of the same file,
+  `SPC-0150`), applies file-local source suppressions
+  (`suppression::suppressions`: `@SuppressWarnings`, `@Suppress`,
+  `@file:Suppress`, `@Deprecated`/`@deprecated`, `// noinspection`), and
+  sorts results by source range.
 - **Batch driver (`crates/vlie-analysis/src/driver.rs`,
   `driver/schedule.rs`, `driver/longest_first.rs`)**: Provides three
   kinds of entry point: `diagnostics_for` (used by `vlie check` and

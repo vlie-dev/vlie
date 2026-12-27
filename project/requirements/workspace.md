@@ -48,16 +48,25 @@ module, the check MUST NOT report a diagnostic.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-27
 - verification: behavioural
-- tests: [crates/vlie-workspace/src/lib.rs,
+- tests: [crates/vlie-project/src/sync/completeness.rs,
+  crates/vlie-workspace/src/lib.rs,
   crates/vlie-workspace/src/bootstrap.rs,
-  crates/vlie-workspace/src/bootstrap/layout.rs, tests/it/smoke.rs]
+  crates/vlie-workspace/src/bootstrap/layout.rs,
+  crates/vlie-workspace/src/bootstrap/model_tests.rs, tests/it/smoke.rs]
 
 When a file's owning module was discovered only by the workspace-root
-catch-all or was detected by convention for a Maven or Gradle workspace
-with no loadable synced model, the analyzer MUST NOT report unresolved
-method, type, or import diagnostics in the file.
+catch-all, was detected by convention for a Maven or Gradle workspace
+with no loadable synced model, or belongs to a synced compilation view
+whose model is incomplete (marked `classpath_incomplete` or
+`generated_sources_incomplete`, transitively depending on a producer
+with `generated_sources_incomplete`, in a module with
+`unresolved_dependencies`, under a failed nested build, or named in an
+`unresolved_only` report of a model without per-compilation flags), the
+analyzer MUST NOT report unresolved method, type, or import diagnostics
+in that view, while complete sibling compilation views of the same file
+continue to report them.
 
 ## REQ-1114
 

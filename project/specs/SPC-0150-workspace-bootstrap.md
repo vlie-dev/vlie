@@ -382,12 +382,25 @@ compiled root:
 ### Classpath-incomplete and default-build gating
 
 - **`ClasspathCompleteness`**: A Salsa input tracked via
-  `VlieDatabase::handles`, marks files owned by the catch-all and files
-  owned by convention-detected Maven or Gradle modules when the
-  workspace has no loadable synced model. The same root claims classify
-  files admitted after the initial scan. Membership merges across
-  workspace roots and is recomputed on re-index, so files claimed by a
-  synced module, including a nested build (REQ-9762), regain full
+  `VlieDatabase::handles`, marks per `FileId` (primary file or secondary
+  compilation view): files owned by the catch-all, files owned by
+  convention-detected Maven or Gradle modules when the workspace has no
+  loadable synced model, and synced compilation views whose model is
+  incomplete (`CompilationConfig::classpath_incomplete`,
+  `CompilationConfig::generated_sources_incomplete`, a compilation
+  transitively depending on a producer with
+  `generated_sources_incomplete`, a module with non-empty
+  `unresolved_dependencies`, a module or source root under a failed
+  nested build in `failed_builds`, or a compilation named in an
+  `unresolved_only` failure report of a model without per-compilation
+  flags). Completeness is evaluated per compilation view, so an
+  incomplete view (such as a KMP target whose classpath failed to
+  resolve, or a test compilation with a failed test-only generator) does
+  not suppress diagnostics on a complete sibling view of the same source
+  file. The same per-root claims classify files admitted after the
+  initial scan. Membership merges across workspace roots and is
+  recomputed on re-index, so files claimed by a complete synced
+  compilation, including a merged nested build (REQ-9762), regain full
   classpath diagnostics. At the shared diagnostic emission boundary in
   `vlie_analysis::all_diagnostics_inner`, only the 12 unresolved-symbol
   and import diagnostics (`UnresolvedImport`, `PackageDoesNotExist`,
@@ -398,10 +411,10 @@ compiled root:
   suppressed identically across `vlie check` and `vlie lsp` (REQ-1113,
   REQ-1115), while syntax, structural, and intra-file semantic
   diagnostics plus navigation and outline remain active (REQ-1114).
-  Keeping catch-all files rather than excluding them preserves
-  navigation and local checks for partial syncs and unrecognized layouts
-  (REQ-1110), accepting the trade-off that genuine unresolved references
-  in classpath-incomplete files go unreported.
+  Keeping catch-all and incomplete synced views rather than excluding
+  them preserves navigation and local checks for partial syncs and
+  unrecognized layouts (REQ-1110), accepting the trade-off that genuine
+  unresolved references in classpath-incomplete views go unreported.
 - **Configuration advisories:** `J33061` reports the number of
   classpath-incomplete source files per workspace root. `J33062` reports
   missing JVM JDK or Kotlin stdlib libraries once per workspace,
@@ -655,7 +668,15 @@ source sets.
   returns a warning listing each failed build's path and error in
   `BootstrapReport::model_warning` for the caller to report (REQ-8661).
   The CLI reports this warning through its explicit warning sink and LSP
-  emits it through the subscriber once.
+  emits it through the subscriber once. Any compilation marked
+  `classpath_incomplete` or `generated_sources_incomplete` (plus
+  compilations transitively depending on a producer with
+  `generated_sources_incomplete`), any module with
+  `unresolved_dependencies`, any outer module or root under a failed
+  nested build, and any compilation reported in an `unresolved_only`
+  failure entry of a model without per-compilation flags has its views
+  placed in `ClasspathCompleteness` so missing-model gaps do not emit
+  false unresolved-symbol errors.
 - **Unlisted nested build reactors**: Files discovered only by the
   catch-all (such as an unlisted same-kind sub-build or a failed nested
   sync) have no dependency classpath beyond the JDK and Kotlin stdlib;

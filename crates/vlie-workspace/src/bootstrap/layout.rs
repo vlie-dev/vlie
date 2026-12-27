@@ -75,6 +75,7 @@ struct Claimed {
     compilation: Option<CompilationId>,
     versions: Option<TargetVersions>,
     placement: Option<ModulePlacement>,
+    classpath_incomplete: bool,
 }
 
 /// Where a file belongs: its first claim, the further compilations that
@@ -83,7 +84,6 @@ struct Claimed {
 struct Placement {
     file: Claimed,
     views: Vec<Claimed>,
-    classpath_incomplete: bool,
     trusted: bool,
     unbuilt: bool,
     on_source_path: bool,
@@ -321,7 +321,6 @@ impl SourceLayout {
                 placed = Some(Placement {
                     file: claim.claimed(path),
                     views: Vec::new(),
-                    classpath_incomplete: claim.classpath_incomplete,
                     trusted: claim.trusted,
                     unbuilt: claim.synced_scan && !claim.trusted,
                     on_source_path: claim.source_path,
@@ -384,7 +383,7 @@ impl RootClaim {
             root: Vfs::canonical_path(&root.path),
             filter: root.filter.clone(),
             source_path: false,
-            classpath_incomplete: module.classpath_incomplete,
+            classpath_incomplete: module.classpath_incomplete || root.classpath_incomplete,
             trusted,
             synced_scan,
             module: module.id.clone(),
@@ -418,6 +417,7 @@ impl RootClaim {
             compilation: self.compilation.clone(),
             versions: self.versions,
             placement,
+            classpath_incomplete: self.classpath_incomplete,
         }
     }
 }
@@ -449,7 +449,7 @@ pub(crate) fn place_new_file<D: Db>(
     record_modules(db, &placed);
     record_versions(db, &placed);
     record_placements(db, &placed);
-    record_set(db, &ids, &placement);
+    record_set(db, &placed, &ids, &placement);
 }
 
 /// Set `map`'s entry for `id` to `value`, or remove it for `None`.
@@ -517,10 +517,22 @@ fn record_placements<D: Db>(db: &mut D, placed: &[(FileId, Claimed)]) {
 }
 
 /// Put `ids` in, or take them out of, each set the scan decides per file.
-fn record_set<D: Db>(db: &mut D, ids: &[FileId], placement: &Placement) {
+fn record_set<D: Db>(
+    db: &mut D,
+    placed: &[(FileId, Claimed)],
+    ids: &[FileId],
+    placement: &Placement,
+) {
     let file = &ids[..1];
     if let Some(input) = db.classpath_completeness() {
-        let updated = toggled(input.incomplete(db), ids, placement.classpath_incomplete);
+        let mut updated = input.incomplete(db).clone();
+        for (id, claimed) in placed {
+            if claimed.classpath_incomplete {
+                updated.insert(*id);
+            } else {
+                updated.remove(id);
+            }
+        }
         if &updated != input.incomplete(db) {
             input.set_incomplete(db).to(updated);
         }

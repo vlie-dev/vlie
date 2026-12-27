@@ -73,11 +73,14 @@ hexadecimal digits. The model fingerprint includes the synced model when
 present, as well as convention detection with normalized module paths
 and order. Each path in the model that lies in the worktree counts
 relative to the worktree's top directory, so worktrees with one model
-and one toolchain open the same environment (REQ-6223). It excludes the
-sync timestamp, build-file freshness digests, and failed-build reports.
-Source discovery captures this fingerprint and passes it to the CLI,
-benchmark, and LSP store open. Both environments use the platform user
-cache directory fallback when `XDG_CACHE_HOME` is unset.
+and one toolchain open the same environment (REQ-6223). It retains
+sorted normalized non-root failed nested build paths (without volatile
+tool error text) and the model-derived incomplete compilation set, while
+excluding the sync timestamp, build-file freshness digests, root failure
+entries, and volatile error text. Source discovery captures this
+fingerprint and passes it to the CLI, benchmark, and LSP store open.
+Both environments use the platform user cache directory fallback when
+`XDG_CACHE_HOME` is unset.
 
 Each checkout, the canonical directory of one workspace root, retains
 the four salted stores of its group that it opened last. A store records
