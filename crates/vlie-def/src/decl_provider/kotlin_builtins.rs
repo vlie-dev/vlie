@@ -501,4 +501,40 @@ mod tests {
             &["List"]
         )));
     }
+
+    #[test]
+    fn stdlib_less_list_standin_has_collections_fqn() {
+        let db = TestDb::new();
+        let db = db.db();
+        let id = kotlin_builtin_type_id(db, "List").expect("List resolves as stand-in");
+        assert_eq!(id.origin(db), DeclOrigin::Error);
+        let expected = FqName::from_segments("kotlin.collections", &["List"]);
+        assert_eq!(id.fqn(db), expected);
+        assert_eq!(crate::type_decl(db, id).fqn(db), expected);
+    }
+
+    #[test]
+    fn sequence_resolves_to_stdlib_declaration() {
+        let Some(jar_path) = vlie_stubs::detect_kotlin_stdlib() else {
+            vlie_common::testing::lacks("the Kotlin standard library jar", false);
+            return;
+        };
+        let mut db = TestDb::new();
+        let entry = vlie_salsa::JarEntry::new(jar_path, [0u8; 16]);
+        let classpath = vlie_salsa::ClasspathInput::new(db.db(), Arc::from([entry]));
+        db.db_mut().set_classpath(classpath);
+        db.seal_workspace();
+
+        let db = db.db();
+        let id = kotlin_builtin_type_id(db, "Sequence").expect("Sequence resolves");
+        assert_eq!(id.origin(db), DeclOrigin::Bytecode);
+        assert_eq!(
+            id.fqn(db),
+            FqName::from_segments("kotlin.sequences", &["Sequence"])
+        );
+        assert!(
+            !crate::type_decl(db, id).members(db).is_empty(),
+            "stdlib Sequence should expose its members"
+        );
+    }
 }

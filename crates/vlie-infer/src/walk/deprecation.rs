@@ -194,7 +194,7 @@ fn named_classes<'db>(
             let mut selected = vec![*base];
             while let Some(enclosing) = selected
                 .last()
-                .and_then(|tid| vlie_def::enclosing_class_type_id(ctx.db, *tid))
+                .and_then(|tid| vlie_def::enclosing_class_type_id_in(ctx.db, ctx.view, *tid))
             {
                 selected.push(enclosing);
             }

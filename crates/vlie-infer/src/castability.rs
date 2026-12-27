@@ -631,7 +631,7 @@ fn inner_class_enclosing<'db>(
 ) -> Option<TypeId<'db>> {
     let decl = vlie_def::type_decl_in(db, view, class);
     (decl.kind(db).is_class_like() && !decl.modifiers(db).contains(vlie_def::Modifiers::STATIC))
-        .then(|| vlie_def::enclosing_class_type_id(db, class))
+        .then(|| vlie_def::enclosing_class_type_id_in(db, view, class))
         .flatten()
 }
 

@@ -415,7 +415,7 @@ fn class_type(
             }
             nested.extend(args);
         }
-        owner = vlie_def::enclosing_class_type_id(db, current);
+        owner = vlie_def::enclosing_class_type_id_in(db, cx.view(), current);
     }
     nested.iter().find_map(|arg| match arg.kind() {
         SyntaxKind::WILDCARD_TYPE => {

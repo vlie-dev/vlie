@@ -1208,7 +1208,8 @@ fn property_of_receiver<'db>(
             };
             let site = if !ctx.in_progress.is_type_name(receiver) {
                 site
-            } else if let Some(companion) = vlie_def::companion_type_id(ctx.db, *base) {
+            } else if let Some(companion) = vlie_def::companion_type_id_in(ctx.db, ctx.view, *base)
+            {
                 crate::supertypes::erased_class_type(
                     ctx.db,
                     ctx.view,
@@ -2709,7 +2710,7 @@ fn infer_call<'db>(
         && ctx.in_progress.is_type_name(recv_expr)
         && let Some(InferTy::Resolved(recv_type)) = &receiver_ty
         && let TypeKind::Applied { base: tid, .. } = recv_type.kind(ctx.db)
-        && let Some(companion) = vlie_def::companion_type_id(ctx.db, *tid)
+        && let Some(companion) = vlie_def::companion_type_id_in(ctx.db, ctx.view, *tid)
         && let Some(result) = lookup_method_in_type(
             ctx,
             expr_id,
@@ -4187,7 +4188,7 @@ fn infer_constructor_call<'db>(
     let callable = match kind {
         vlie_def::DeclKind::Object | vlie_def::DeclKind::CompanionObject => Some(tid),
         _ if constructs => None,
-        _ => vlie_def::companion_type_id(ctx.db, tid),
+        _ => vlie_def::companion_type_id_in(ctx.db, ctx.view, tid),
     };
     if let Some(callable) = callable {
         let value = super::resolve::identity_class_type(ctx, callable);

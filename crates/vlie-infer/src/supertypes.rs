@@ -1244,7 +1244,10 @@ fn members_scope_name<'db>(
         }
         current = next;
     }
-    std::iter::successors(current, |c| vlie_def::enclosing_class_type_id(db, *c)).find_map(|c| {
+    std::iter::successors(current, |c| {
+        vlie_def::enclosing_class_type_id_in(db, view, *c)
+    })
+    .find_map(|c| {
         let own = vlie_hir::class_type_params(db, view, c);
         if let Some(index) = type_param_index(own.iter().map(|tp| tp.name.as_str()), name) {
             return Some(SignatureTypeName::TypeVariable { owner: c, index });
@@ -1761,8 +1764,10 @@ pub(crate) fn is_generic_class<'db>(
     view: ClassViewKey<'db>,
     class: TypeId<'db>,
 ) -> bool {
-    std::iter::successors(Some(class), |c| vlie_def::enclosing_instance_class(db, *c))
-        .any(|c| !vlie_hir::class_type_params(db, view, c).is_empty())
+    std::iter::successors(Some(class), |c| {
+        vlie_def::enclosing_instance_class_in(db, view, *c)
+    })
+    .any(|c| !vlie_hir::class_type_params(db, view, c).is_empty())
 }
 
 /// Whether the class type `ty` is a raw type (JLS 4.8): a generic class
@@ -2479,7 +2484,7 @@ pub(crate) fn erased_enclosing<'db>(
     view: ClassViewKey<'db>,
     class: TypeId<'db>,
 ) -> Option<Type<'db>> {
-    let enclosing = vlie_def::enclosing_instance_class(db, class)?;
+    let enclosing = vlie_def::enclosing_instance_class_in(db, view, class)?;
     let outer = erased_enclosing(db, view, enclosing);
     if outer.is_none() && type_decl_in(db, view, enclosing).type_params(db).is_empty() {
         return None;
@@ -2526,7 +2531,7 @@ fn qualified_clause_outer<'db>(
     class: TypeId<'db>,
     sup: TypeId<'db>,
 ) -> Option<Option<Type<'db>>> {
-    let enclosing = vlie_def::enclosing_instance_class(db, sup)?;
+    let enclosing = vlie_def::enclosing_instance_class_in(db, view, sup)?;
     let file = match class.origin(db) {
         DeclOrigin::Source(file) => file,
         DeclOrigin::Bytecode => {
@@ -2586,7 +2591,7 @@ fn signature_outer<'db>(
     own: &[TypeArg<'db>],
 ) -> Option<Type<'db>> {
     let (args, rest) = levels.split_first()?;
-    let outer = vlie_def::enclosing_instance_class(db, class)
+    let outer = vlie_def::enclosing_instance_class_in(db, view, class)
         .and_then(|enclosing| signature_outer(db, view, enclosing, rest, own));
     if args.is_empty() && outer.is_none() {
         return None;
