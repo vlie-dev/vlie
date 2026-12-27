@@ -17,5 +17,5 @@ class Casts {
 
 ## Diagnostics
   (count: 2)
-J08007    InconvertibleCast                    Inconvertible types: 'List<capture of ? extends List<?>>' cannot be cast to 'List<String>'. Cast to a related type, or convert the value.  10:20..10:41  "(List<String>) self()"
+J08007    InconvertibleCast                    Inconvertible types: 'List<capture#1 of ? extends List<?>>' cannot be cast to 'List<String>'. Cast to a related type, or convert the value.  10:20..10:41  "(List<String>) self()"
 J08007    InconvertibleCast                    Inconvertible types: 'N' cannot be cast to 'String'. Cast to a related type, or convert the value.  12:16..12:31  "(String) number"

@@ -22,4 +22,4 @@ class Use {
 
 ## Diagnostics
   (count: 1)
-J08001    TypeMismatch                         Incompatible types: 'capture of ? extends Collection' cannot be converted to 'List<String>'. Convert the value, or change the declared type.  17:29..17:45  "converter.read()"
+J08001    TypeMismatch                         Incompatible types: 'capture#1 of ? extends Collection' cannot be converted to 'List<String>'. Convert the value, or change the declared type.  17:29..17:45  "converter.read()"

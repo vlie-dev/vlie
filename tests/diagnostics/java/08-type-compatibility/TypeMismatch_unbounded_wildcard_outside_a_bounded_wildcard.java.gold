@@ -12,4 +12,4 @@ class Containment {
 
 ## Diagnostics
   (count: 1)
-J08001    TypeMismatch                         Incompatible types: 'List<capture of ?>' cannot be converted to 'Iterable<? extends Iterable<?>>'. Convert the value, or change the declared type.  6:50..6:55    "items"
+J08001    TypeMismatch                         Incompatible types: 'List<capture#1 of ?>' cannot be converted to 'Iterable<? extends Iterable<?>>'. Convert the value, or change the declared type.  6:50..6:55    "items"

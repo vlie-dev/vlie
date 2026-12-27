@@ -102,18 +102,22 @@ pub(crate) fn check_requires_identity(ctx: &mut InferenceContext<'_>) {
 
 /// The diagnostic for the value-based class `found`, reported by javac at
 /// `at` within `range`.
-fn diagnostic(
-    ctx: &InferenceContext<'_>,
+fn diagnostic<'db>(
+    ctx: &InferenceContext<'db>,
     range: TextRange,
     at: TextSize,
-    found: Type<'_>,
+    found: Type<'db>,
 ) -> Diagnostic {
     let name = ctx.type_printer().display_type(found);
     Diagnostic::with_args(KIND, range, [SmolStr::new(name)]).with_reported_at(at)
 }
 
 /// The diagnostic for `found` at the javac site `site`.
-fn site_diagnostic(ctx: &InferenceContext<'_>, site: JavacSite, found: Type<'_>) -> Diagnostic {
+fn site_diagnostic<'db>(
+    ctx: &InferenceContext<'db>,
+    site: JavacSite,
+    found: Type<'db>,
+) -> Diagnostic {
     diagnostic(ctx, site.range, site.at, found)
 }
 

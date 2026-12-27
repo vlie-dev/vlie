@@ -566,6 +566,14 @@ impl<'db> Type<'db> {
         )
     }
 
+    /// Decodes a [`TypeKind::TypeParam`] index tagged by
+    /// [`Type::capture_self_placeholder`], returning the underlying type
+    /// parameter index with the placeholder bit cleared. Returns `None` for an
+    /// ordinary type parameter index.
+    pub fn decode_capture_placeholder(index: u16) -> Option<u16> {
+        (index & CAPTURE_SELF != 0).then_some(index & !CAPTURE_SELF)
+    }
+
     /// This type with each placeholder [`Type::capture_self_placeholder`]
     /// makes for `owner`'s `i`-th parameter replaced by `with(i)`, where
     /// that gives a type, at any depth. The bounds of a capture of another

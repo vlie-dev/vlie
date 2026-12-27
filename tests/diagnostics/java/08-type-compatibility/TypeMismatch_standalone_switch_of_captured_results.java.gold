@@ -31,5 +31,5 @@ class StandaloneSwitch {
 
 ## Diagnostics
   (count: 2)
-J08001    TypeMismatch                         Incompatible types: 'List<capture of ? extends Expr>' cannot be converted to 'Integer'. Convert the value, or change the declared type.  20:28..20:32  "same"
-J08001    TypeMismatch                         Incompatible types: 'List<capture of ? extends Expr>' cannot be converted to 'Integer'. Convert the value, or change the declared type.  26:29..26:34  "mixed"
+J08001    TypeMismatch                         Incompatible types: 'List<capture#1 of ? extends Expr>' cannot be converted to 'Integer'. Convert the value, or change the declared type.  20:28..20:32  "same"
+J08001    TypeMismatch                         Incompatible types: 'List<capture#1 of ? extends Expr>' cannot be converted to 'Integer'. Convert the value, or change the declared type.  26:29..26:34  "mixed"

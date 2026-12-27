@@ -18,6 +18,6 @@ class T {
 
 ## Diagnostics
   (count: 3)
-J08001    TypeMismatch                         Incompatible types: 'List<capture of ? extends Integer>' cannot be converted to 'List<Number>'. Convert the value, or change the declared type.  12:26..12:32  "ext(1)"
-J08001    TypeMismatch                         Incompatible types: 'List<capture of ? super Integer>' cannot be converted to 'List<Integer>'. Convert the value, or change the declared type.  13:27..13:33  "sup(1)"
-J08001    TypeMismatch                         Incompatible types: 'Map<Integer, capture of ? extends Integer>' cannot be converted to 'Map<Integer, Integer>'. Convert the value, or change the declared type.  14:35..14:41  "map(1)"
+J08001    TypeMismatch                         Incompatible types: 'List<capture#1 of ? extends Integer>' cannot be converted to 'List<Number>'. Convert the value, or change the declared type.  12:26..12:32  "ext(1)"
+J08001    TypeMismatch                         Incompatible types: 'List<capture#1 of ? super Integer>' cannot be converted to 'List<Integer>'. Convert the value, or change the declared type.  13:27..13:33  "sup(1)"
+J08001    TypeMismatch                         Incompatible types: 'Map<Integer, capture#1 of ? extends Integer>' cannot be converted to 'Map<Integer, Integer>'. Convert the value, or change the declared type.  14:35..14:41  "map(1)"
