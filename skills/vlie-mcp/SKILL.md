@@ -62,6 +62,7 @@ error-level diagnostics is refused.
 
 ## Explore first
 
+Inspect available bindings and live API descriptions before querying.
 Start with `api()` in a `vlie_eval` call and follow its navigation hints
 with `api("...")` one level at a time. Read the live descriptions for
 accepted arguments, fields and return values.
