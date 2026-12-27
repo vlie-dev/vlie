@@ -161,9 +161,9 @@ pub trait Analysis: Send + Sync {
     /// # Errors
     /// Returns an error when the path cannot be resolved within the workspace.
     fn transaction_path(&self, root: &str, path: &str) -> Result<String, TransactionHostError> {
-        let root = std::path::Path::new(root);
-        let path = root.join(path);
-        if path.starts_with(root)
+        let root = vlie_common::path_from_logical(root);
+        let path = root.join(vlie_common::path_from_logical(path));
+        if path.starts_with(&root)
             && !path
                 .components()
                 .any(|part| matches!(part, std::path::Component::ParentDir))

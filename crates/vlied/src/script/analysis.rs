@@ -148,9 +148,12 @@ impl Analysis for CheckAnalysis {
 
     fn transaction_path(&self, _: &str, path: &str) -> Result<String, TransactionHostError> {
         let path = self.input_path(path)?;
-        transaction::path(&self.settings.project_root, Path::new(&path))
-            .map(|path| vlie_common::logical_path(&path).to_string())
-            .map_err(|error| TransactionHostError::Host(Box::new(error)))
+        transaction::path(
+            &self.settings.project_root,
+            &vlie_common::path_from_logical(&path),
+        )
+        .map(|path| vlie_common::logical_path(&path).to_string())
+        .map_err(|error| TransactionHostError::Host(Box::new(error)))
     }
 
     fn prepare_transaction(
@@ -223,7 +226,7 @@ impl Analysis for CheckAnalysis {
             .map_or_else(vlie_service::formatting::FormatOptions::default, |file| {
                 crate::fmt::options_or_default(
                     &self.formats,
-                    Path::new(file.path(db).as_str()),
+                    &vlie_common::path_from_logical(file.path(db).as_str()),
                     file.language(db),
                 )
             })

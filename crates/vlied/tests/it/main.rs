@@ -54,6 +54,58 @@ fn build_id_names_the_version_commit_profile_and_store_format() {
     );
 }
 
+/// The client and engine can parse and render usage from a small caller stack.
+#[test]
+fn argument_parser_runs_on_a_one_mib_stack() {
+    for stack in [1024 * 1024, 768 * 1024] {
+        std::thread::Builder::new()
+            .stack_size(stack)
+            .spawn(|| {
+                let terminal = vlie::terminal::TerminalState::new(false, None);
+                let args = ["vlie", "check"].map(std::ffi::OsString::from);
+                let invocation = vlie::cli::parse(&args, terminal).expect("valid command");
+                assert!(matches!(
+                    invocation.cli.command,
+                    Some(vlie::cli::Commands::Check(_))
+                ));
+                let args = ["vlie", "check", "--unknown"].map(std::ffi::OsString::from);
+                assert!(matches!(vlie::cli::parse(&args, terminal), Err(2)));
+                let args = ["vlie", "--path-map", "a:b", "version"];
+                let error =
+                    vlie::cli::usage_error(&args, "--path-map requires a daemon-forwarded command")
+                        .unwrap();
+                assert_eq!(
+                    error.message,
+                    "--path-map requires a daemon-forwarded command"
+                );
+                assert!(
+                    error.usage.starts_with("usage: vlie version"),
+                    "{}",
+                    error.usage
+                );
+                let args = ["vlie", "check", "--stdin", "--language", "java"]
+                    .map(std::ffi::OsString::from);
+                let invocation = vlie::cli::parse(&args, terminal).expect("valid command");
+                let error = vlie::cli::terminal_input_error(&args, &invocation.cli, true)
+                    .unwrap()
+                    .expect("terminal input is refused");
+                assert!(
+                    error.message.contains("--stdin needs source text"),
+                    "{}",
+                    error.message
+                );
+                assert!(
+                    error.usage.starts_with("usage: vlie check"),
+                    "{}",
+                    error.usage
+                );
+            })
+            .unwrap()
+            .join()
+            .unwrap();
+    }
+}
+
 #[test]
 fn only_the_invocation_forms_run() {
     for args in [

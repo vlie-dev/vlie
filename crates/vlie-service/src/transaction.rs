@@ -16,7 +16,7 @@
 //!
 //! [`validate`]: RefactoringTransaction::validate
 
-use std::path::{Component, Path, PathBuf};
+use std::path::{Component, Path};
 
 use rowan::{TextRange, TextSize};
 use rustc_hash::FxHashSet;
@@ -398,7 +398,7 @@ impl RefactoringTransaction {
         if let Some(workspace) = db.workspace() {
             for &file in workspace.files(db).iter() {
                 if let Some(source) = db.lookup_file(file) {
-                    occupied.insert(PathBuf::from(source.path(db).as_str()));
+                    occupied.insert(vlie_common::path_from_logical(source.path(db).as_str()));
                 }
             }
         }
@@ -411,7 +411,7 @@ impl RefactoringTransaction {
             Ok(())
         };
         for (path, text) in &self.creates {
-            let target = Path::new(path);
+            let target = vlie_common::path_from_logical(path);
             let language = target
                 .extension()
                 .and_then(|ext| ext.to_str())
@@ -429,14 +429,14 @@ impl RefactoringTransaction {
             {
                 return Err(TransactionError::InvalidTarget(path.clone()));
             }
-            reserve(target)?;
+            reserve(&target)?;
         }
         let mut moved = FxHashSet::default();
         for (file, name) in &self.moves {
             let source = db
                 .lookup_file(*file)
                 .ok_or(TransactionError::MissingFile(*file))?;
-            let path = Path::new(source.path(db).as_str());
+            let path = vlie_common::path_from_logical(source.path(db).as_str());
             let target = Path::new(name);
             if !matches!(target.components().next(), Some(Component::Normal(_)))
                 || name.contains(['/', '\\', '\0', ':'])

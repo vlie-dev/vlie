@@ -531,11 +531,11 @@ fn resolve_text_range(text: &str, spec: &RangeSpec, raw: &str) -> Result<TextRan
 
 fn display_label(path: &Path, cwd: &Path) -> String {
     let canonical_cwd = Vfs::canonical_path(cwd);
-    path.strip_prefix(&canonical_cwd)
+    let shown = path
+        .strip_prefix(&canonical_cwd)
         .or_else(|_| path.strip_prefix(cwd))
-        .unwrap_or(path)
-        .display()
-        .to_string()
+        .unwrap_or(path);
+    vlie_common::logical_path(shown).to_string()
 }
 
 fn render_preview(
@@ -553,27 +553,33 @@ fn render_preview(
             .ok_or(TransactionError::MissingFile(file_edit.file))?;
         let old_text = source.content(db);
         let new_text = apply(old_text, &file_edit.edits);
-        let label = display_label(Path::new(source.path(db).as_str()), cwd);
+        let label = display_label(
+            &vlie_common::path_from_logical(source.path(db).as_str()),
+            cwd,
+        );
         write_unified_diff(&mut out, &label, old_text, &new_text);
     }
     for (path, text) in &tx.creates {
-        let label = display_label(Path::new(path), cwd);
+        let label = display_label(&vlie_common::path_from_logical(path), cwd);
         write_unified_diff(&mut out, &label, "", text);
     }
     for &file in &tx.deletes {
         let source = db
             .lookup_file(file)
             .ok_or(TransactionError::MissingFile(file))?;
-        let label = display_label(Path::new(source.path(db).as_str()), cwd);
+        let label = display_label(
+            &vlie_common::path_from_logical(source.path(db).as_str()),
+            cwd,
+        );
         write_unified_diff(&mut out, &label, source.content(db), "");
     }
     for (file, new_name) in &tx.moves {
         let source = db
             .lookup_file(*file)
             .ok_or(TransactionError::MissingFile(*file))?;
-        let from = Path::new(source.path(db).as_str());
+        let from = vlie_common::path_from_logical(source.path(db).as_str());
         let to = from.with_file_name(new_name);
-        let _ = writeln!(out, "rename from {}", display_label(from, cwd));
+        let _ = writeln!(out, "rename from {}", display_label(&from, cwd));
         let _ = writeln!(out, "rename to {}", display_label(&to, cwd));
     }
     Ok(out)
@@ -627,7 +633,7 @@ mod tests {
             Arc::from(text),
             ContentHash::of(text),
             Language::Java,
-            path.to_string_lossy().as_ref().into(),
+            vlie_common::logical_path(vfs.file_path(id)),
         );
         db.insert_file(id, file);
         id
@@ -737,10 +743,8 @@ mod tests {
         let mut tx = RefactoringTransaction::new("move");
         tx.moves.push((id, "New.java".to_owned()));
         let preview = render_preview(&db, &tx, dir.path()).unwrap();
-        assert!(preview.contains("rename from "), "{preview}");
-        assert!(preview.contains("Old.java"), "{preview}");
-        assert!(preview.contains("rename to "), "{preview}");
-        assert!(preview.contains("New.java"), "{preview}");
+        assert!(preview.contains("rename from Old.java\n"), "{preview}");
+        assert!(preview.contains("rename to New.java\n"), "{preview}");
     }
 
     #[test]

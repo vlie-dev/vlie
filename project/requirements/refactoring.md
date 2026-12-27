@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: refactoring
-revised: 2026-12-26
+revised: 2026-12-27
 ---
 
 # Refactoring requirements
@@ -83,7 +83,8 @@ edits.
 - revised: 2026-12-26
 - verification: behavioural
 - tests: [tests/it/script_cli/transform_mcp.rs,
-  tests/it/script_cli/transform.rs, crates/vlied/tests/it/script.rs]
+  tests/it/script_cli/transform.rs, crates/vlied/tests/it/script.rs,
+  crates/vlied/src/script_cli.rs]
 - imposed: the owner's instruction of 2026-12-06
 
 A user MUST be able to preview a Starlark script's edits as a per-file
@@ -159,10 +160,10 @@ broken, uncompilable state.
 
 - class: functional
 - status: approved
-- revised: 2026-12-26
+- revised: 2026-12-27
 - verification: behavioural
 - tests: [crates/vlie-workspace/tests/write.rs,
-  crates/vlied/src/transaction.rs]
+  crates/vlied/src/transaction.rs, crates/vlied/tests/it/script.rs]
 
 Vlie MUST refuse to write any file whose contents on disk changed after
 the Starlark script's edits were computed.

@@ -464,7 +464,7 @@ pub(crate) fn preview_changes(
         let source = db
             .lookup_file(file)
             .ok_or_else(|| refuse("the file is gone"))?;
-        let path = std::path::PathBuf::from(source.path(db).as_str());
+        let path = vlie_common::path_from_logical(source.path(db).as_str());
         if tx.deletes.contains(&file) {
             changes.push(crate::snapshot::StagedChange::Delete(path));
             continue;
@@ -490,7 +490,7 @@ pub(crate) fn preview_changes(
     }
     for (path, text) in tx.creates {
         changes.push(crate::snapshot::StagedChange::Create {
-            path: std::path::PathBuf::from(path),
+            path: vlie_common::path_from_logical(&path),
             text: Arc::from(text),
         });
     }
