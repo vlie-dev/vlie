@@ -15,7 +15,7 @@ mod reachability_agreement;
 use libtest_mimic::Arguments;
 use vlie_common::Language;
 use vlie_gold::GoldWriter;
-use vlie_gold::layer::layer_trials;
+use vlie_gold::layer::{layer_trials, retain_listed};
 
 fn render_lexer(writer: &GoldWriter) -> String {
     (0..writer.files().len())
@@ -140,6 +140,8 @@ fn main() {
     trials.extend(layer_trials("types", "types", render_types));
     trials.extend(layer_trials("flow", "flow", render_flow));
     trials.extend(layer_trials("semantic", "semantic", render_semantic));
-    trials.extend(reachability_agreement::trials());
+    let mut agreement = reachability_agreement::trials();
+    retain_listed(&mut agreement);
+    trials.extend(agreement);
     libtest_mimic::run(&args, trials).exit();
 }
