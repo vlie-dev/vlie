@@ -32,7 +32,8 @@ RecursionInInline at the call.
   tests/diagnostics/kotlin/11-call-application/FactoryFunctionTakesLeadingVarargIsClean.kt,
   tests/diagnostics/kotlin/11-call-application/LeadingVarargThenNamedIsClean.kt,
   tests/diagnostics/kotlin/11-call-application/UnknownReceiverIgnoresPlainFunction.kt,
-  tests/diagnostics/kotlin/11-call-application/PackageQualifiedConstructorBesideFunctionIsClean.kt]
+  tests/diagnostics/kotlin/11-call-application/PackageQualifiedConstructorBesideFunctionIsClean.kt,
+  tests/diagnostics/kotlin/03-imports-and-packages/NamedImportExcludesInstance.kt]
 
 When no candidate of a scope-resolved Kotlin call, none having vararg or
 defaulted parameters, has a fixed parameter count equal to the argument

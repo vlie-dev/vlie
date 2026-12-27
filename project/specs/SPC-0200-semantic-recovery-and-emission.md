@@ -388,7 +388,8 @@ Every semantic stage produces recoverable values rather than aborting
   or body analysis (`REQ-7509`).
 - Unresolved or invalid imports record `ImportTarget::Unresolved` plus a
   diagnostic in `FileImportMap` and never stop processing of later
-  imports or bodies (`REQ-7510`).
+  imports or bodies (`REQ-7510`). A recovered Kotlin named import with
+  no path segments is skipped by the import map.
 - When multiple candidates survive resolution, Vlie reports the
   ambiguity and retains a deterministic candidate (`REQ-7512`). For
   named imports, Java omits an import-site ambiguity diagnostic

@@ -801,7 +801,7 @@ fn canonical_fqn_string<'db>(db: &'db dyn Db, type_id: TypeId<'db>) -> String {
 
 /// Resolve the class part of a static import (`import static pkg.Cls.member`).
 ///
-/// Returns one `ImportTarget::Member` per member named `member` that the
+/// Returns one `ImportTarget::Member` per static member named `member` that the
 /// resolved owner declares or inherits — a static single-import of an
 /// overloaded method (`import static Foo.bar;` where `Foo` declares several
 /// `bar` overloads) must bring every overload into scope as a call candidate,
@@ -858,6 +858,7 @@ fn resolve_static_member<'db>(
             crate::resolve::ParamKeys::Written,
         )
         .into_iter()
+        .filter(|resolved| crate::resolve::is_static_imported_member(db, from_file, resolved))
         .filter_map(|resolved| match resolved {
             crate::ResolvedName::Member {
                 owner,
@@ -1021,10 +1022,13 @@ fn resolve_kotlin_named_import<'db>(
     explicit: &mut FxHashMap<SmolStr, SmallVec<[ImportTarget<'db>; 1]>>,
     diagnostics: &mut Vec<Diagnostic>,
 ) {
-    let last = path.last().map(|n| n.as_str()).unwrap_or_default();
+    let Some((last, owner_path)) = path.split_last() else {
+        return;
+    };
+    let last = last.as_str();
 
     // 1. A whole type: `import a.b.C`.
-    let owner_package = dotted(&path[..path.len() - 1]);
+    let owner_package = dotted(owner_path);
     let source_matches = index.lookup(&owner_package, last);
     if source_matches.len() >= 2 {
         // K03007: more than one source type shares this package and simple
@@ -1160,7 +1164,6 @@ fn resolve_kotlin_named_import<'db>(
     }
 
     // 3. A name in a class: `import a.b.C.name`.
-    let owner_path = &path[..path.len() - 1];
     let owner = resolve_type_path(db, owner_path, index)
         .or_else(|| resolve_nested_type_path(db, owner_path, index.from()).map(|(owner, _)| owner));
     match owner.map(|owner| class_import(db, owner, index.from(), last)) {
@@ -1253,19 +1256,19 @@ fn class_import<'db>(
             _ => None,
         }));
     } else {
-        let decl = vlie_def::type_decl_from(db, from, owner);
-        let has_static = own.iter().any(|&member| {
-            decl.member(db, member).is_some_and(|member| {
-                member.modifiers.contains(vlie_def::Modifiers::STATIC)
-                    || matches!(member.kind, vlie_def::MemberDeclKind::EnumConstant { .. })
-            })
-        });
-        if has_static {
-            found.extend(own.iter().map(|&member_index| ImportTarget::Member {
+        // Kotlin named imports from Java classes bind the static overloads only.
+        found.extend(own.iter().filter_map(|&member_index| {
+            let member = crate::ResolvedName::Member {
                 owner,
                 member_index,
-            }));
-        }
+            };
+            crate::resolve::is_static_imported_member(db, from, &member).then_some(
+                ImportTarget::Member {
+                    owner,
+                    member_index,
+                },
+            )
+        }));
     }
     match (found.is_empty(), own.is_empty()) {
         (false, _) => ClassImport::Found(found),
@@ -1400,6 +1403,30 @@ mod tests {
     use super::*;
 
     #[test]
+    fn named_import_empty_kotlin_path() {
+        let mut db = TestDb::new();
+        let (_, file) = db.add_kotlin("import\nfun f() = 1");
+        db.seal_workspace();
+        let index = vlie_def::ScopedTypeIndex::new(db.db(), file);
+        let mut explicit = FxHashMap::default();
+        let mut diagnostics = Vec::new();
+        resolve_kotlin_named_import(
+            db.db(),
+            &[],
+            &SmolStr::default(),
+            ImportAt {
+                spans: None,
+                position: 0,
+            },
+            &index,
+            &mut explicit,
+            &mut diagnostics,
+        );
+        assert!(explicit.is_empty());
+        assert!(diagnostics.is_empty());
+    }
+
+    #[test]
     fn java_single_type_import_resolves() {
         let mut db = TestDb::new();
         db.add_java("package com.example; public class Foo {}");
@@ -1513,6 +1540,7 @@ mod tests {
             "package m; public class Mockito { \
                  public static <T> T mock(T... reified) { return null; } \
                  public static <T> T mock(Class<T> c) { return null; } \
+                 public Object mock() { return null; } \
              }",
         );
         db.add_kotlin("package u\nimport m.Mockito.mock\nfun f() { }\n");
@@ -2308,7 +2336,7 @@ mod tests {
         // `ringBufferWithEvents(Object...)` pair).
         let mut db = TestDb::new();
         db.add_java(
-            "package p; public class Foo { public static void bar(String s) {} public static void bar(int i) {} }",
+            "package p; public class Foo { public static void bar(String s) {} public static void bar(int i) {} public void bar() {} }",
         );
         db.add_java("package q; import static p.Foo.bar; class Use {}");
         db.seal_workspace();

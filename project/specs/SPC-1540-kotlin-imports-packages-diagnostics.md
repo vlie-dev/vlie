@@ -94,12 +94,11 @@ during `file_import_map`.
 
 ### K03003 CannotBeImported
 
-- **Trigger**: In `resolve_kotlin_named_import`, a named import resolves
-  to one or more members on a parent type `owner`, where `owner` is
-  neither an `object` nor a `companion object` (`is_object_decl`) and
-  none of the matched members carries `Modifiers::STATIC` (exempting
-  Java `static` members, which Kotlin permits importing directly)
-  (`REQ-5703`).
+- **Trigger**: A named import finds functions or properties of a class
+  that is neither an `object` nor a `companion object`, and finds no
+  importable static member, enum entry, nested type, or type alias of
+  that name (`REQ-5703`). When the name matches both static and instance
+  members of a Java class, the import binds only the static members.
 - **Message**:
   `"Cannot import '{0}'. Functions and properties can only be imported from packages or objects. Import from a companion object or the enclosing object instead."`
 - **Compiler ref**: `kotlinc` `CANNOT_BE_IMPORTED`.

@@ -3008,11 +3008,12 @@ fn resolve_name_on_demand<'db>(
     static_methods
 }
 
-/// Whether `candidate` may be brought into scope by a Java static-import-on-demand
-/// (`import static T.*;`, JLS §7.5.4) or a Kotlin star import of a class: a `static` field/method/enum constant, or
-/// a static member type (interfaces, enums, records, and annotation types are
+/// Whether `candidate` may be brought into scope by a Java static import
+/// (JLS 7.5.3, 7.5.4) or a Kotlin import of a Java class: a static field,
+/// method, enum constant, or a static member type (interfaces, enums,
+/// records, and annotation types are
 /// implicitly static per JLS §8.5.1 / §9.1.1.3).
-fn is_static_imported_member<'db>(
+pub(super) fn is_static_imported_member<'db>(
     db: &'db dyn Db,
     from: FileId,
     candidate: &ResolvedName<'db>,

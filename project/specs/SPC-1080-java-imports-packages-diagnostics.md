@@ -84,11 +84,13 @@ unassigned. The whole-catalog contract lives in `SPC-1000`.
 
 `resolve_import_path` finds no entry for the target type or static
 member in the workspace or classpath stub index, so the path resolves to
-`ImportTarget::Unresolved` (`REQ-4250`). For an on-demand import
-(`import Owner.Missing.*;`) whose shorter prefix names a type, the
-missing member type also reports `J03001` rather than `J03002`. javac
-ref: `compiler.err.cant.resolve.location`, `compiler.err.doesnt.exist`.
-Message:
+`ImportTarget::Unresolved` (`REQ-4250`). A single-static import also
+reports `J03001` when the resolved owner declares or inherits only
+instance fields or methods of the specified name. For an on-demand
+import (`import Owner.Missing.*;`) whose shorter prefix names a type,
+the missing member type also reports `J03001` rather than `J03002`.
+javac ref: `compiler.err.cant.resolve.location`,
+`compiler.err.doesnt.exist`. Message:
 `"Cannot resolve import '{0}'. Check the name and spelling, add the dependency that provides it, or remove the import."`,
 where `{0}` is the dotted import path.
 
@@ -183,6 +185,7 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J03001` | `missing-type-in-jdk-package`                            | a single-type import names a type its JDK package lacks                                                                                                                                                                                                  |
 | `J03001` | `missing-type-in-source-package`                         | a single-type import names a type its source package lacks                                                                                                                                                                                               |
 | `J03001` | `missing-package`                                        | a single-type import names a package that doesn't exist                                                                                                                                                                                                  |
+| `J03001` | `instance-only-member`                                   | a single-static import names a method declared only as an instance member                                                                                                                                                                                |
 | `J03002` | `missing-package`                                        | an on-demand import names a package that doesn't exist                                                                                                                                                                                                   |
 | `J03002` | `existing-jdk-package`                                   | near miss: an on-demand import names a JDK package                                                                                                                                                                                                       |
 | `J03002` | `existing-source-package`                                | near miss: an on-demand import names a source package                                                                                                                                                                                                    |

@@ -14,13 +14,16 @@ revised: 2026-12-19
 - verification: behavioural
 - tests: [tests/diagnostics/java/01-syntax/UnexpectedInImport_003.java,
   tests/diagnostics/java/03-imports-and-packages/UnresolvedImport.java,
-  tests/diagnostics/java/03-imports-and-packages/UnresolvedImport_002.java]
+  tests/diagnostics/java/03-imports-and-packages/UnresolvedImport_002.java,
+  tests/diagnostics/java/03-imports-and-packages/StaticNamedImportExcludesInstance.java]
 
 When a Java single-type or single-static import names a type or member
 that neither source nor the classpath and module stub index declares, or
 when a Kotlin named import's path matches no type in the index, the
 import resolver MUST report J03001 UnresolvedImport in a Java file or
-K03001 in a Kotlin file and record the import as unresolved.
+K03001 in a Kotlin file and record the import as unresolved. A Java
+single-static import MUST also report J03001 when its resolved owner has
+only instance fields or methods of the imported name.
 
 ## REQ-4251
 

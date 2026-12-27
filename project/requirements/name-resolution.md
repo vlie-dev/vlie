@@ -82,10 +82,14 @@ member type of the name is private or package-private in another package
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-resolve/src/resolve/tests.rs]
+- tests: [crates/vlie-resolve/src/resolve/tests.rs,
+  tests/diagnostics/java/03-imports-and-packages/StaticNamedImportExcludesInstance.java,
+  tests/diagnostics/kotlin/03-imports-and-packages/NamedImportExcludesInstance.kt]
 
 When a name denotes an overload set, name resolution MUST return every
-candidate and leave the final selection to type inference.
+candidate eligible for the lookup and leave the final selection to type
+inference. Java single-static imports and Kotlin named imports from Java
+classes MUST exclude instance fields and methods.
 
 ## REQ-2501
 
