@@ -34,10 +34,10 @@ states:
 
 ## Status
 
-| Field                | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state | **Partially implemented** (Linux packaging of server release archives from natively built binaries, multi-platform VSIX packaging script, tagged GitHub release packaging, local unpublished VSIX packaging, and package content check are implemented; extension registry publishing is not)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| Owning paths         | `tools/release_version.py`, `tools/release-notes.py`, `tools/release-sbom.py`, `tools/server-notices.py`, `tools/server-notices.hbs`, `tools/third-party/server-notices/`, `about.toml`, `tools/package-server-archive.sh`, `tools/release-smoke.sh`, `tools/release-smoke.ps1`, `tools/release-smoke.py`, `tools/verify-release.sh`, `tools/verify-server-pair.sh`, `editors/vscode/scripts/archive-platforms.ts`, `editors/vscode/scripts/package.ts`, `editors/vscode/scripts/package-local.ts`, `editors/vscode/scripts/release-assets.ts`, `editors/vscode/scripts/check-package.ts`, `editors/vscode/.vscodeignore`, `.github/workflows/release.yml`, `.github/workflows/release-build.yml`, `.github/workflows/release-verify.yml`, `.github/workflows/release-publish.yml` |
+| Field                | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state | **Partially implemented** (Linux packaging of server release archives from natively built binaries, multi-platform VSIX packaging script, tagged GitHub release packaging, local unpublished VSIX packaging, and package content check are implemented; extension registry publishing is not)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| Owning paths         | `tools/release_version.py`, `tools/release-notes.py`, `tools/release-sbom.py`, `crates/vlie-xtask/src/server_notices.rs`, `tools/server-notices.hbs`, `tools/third-party/server-notices/`, `about.toml`, `tools/package-server-archive.sh`, `tools/release-smoke.sh`, `tools/release-smoke.ps1`, `tools/release-smoke.py`, `tools/verify-release.sh`, `tools/verify-server-pair.sh`, `editors/vscode/scripts/archive-platforms.ts`, `editors/vscode/scripts/package.ts`, `editors/vscode/scripts/package-local.ts`, `editors/vscode/scripts/release-assets.ts`, `editors/vscode/scripts/check-package.ts`, `editors/vscode/.vscodeignore`, `.github/workflows/release.yml`, `.github/workflows/release-build.yml`, `.github/workflows/release-verify.yml`, `.github/workflows/release-publish.yml` |
 
 ## Scope
 
@@ -243,19 +243,20 @@ lists both workspace packages and the normal dependency closure of the
 engine, which includes the client library. The native verification jobs
 check the extracted macOS and Windows pairs before publication.
 
-`tools/server-notices.py` runs the pinned cargo-about generator against
-the locked dependency graph of `vlied`, which includes the `vlie`
-package, for the release target. It renders full license texts and their
-crate names and versions. It also appends crate license, NOTICE, and
-COPYRIGHT files, including those from vendored native libraries, and the
-notices and license texts under `grammars/`. It verifies that
-`about.toml` matches the license policy and crate exceptions in
-`deny.toml`. The CI dependency-policy job runs notice generation for all
-eight release targets. Generation fails if a linked dependency lacks a
-license entry. SPDX fallback text for licenses other than Apache-2.0 and
-BSL-1.0 requires original text or a version-specific supplement under
-`tools/third-party/server-notices/` (`REQ-0965`). The generator lists
-linked workspace crates beside the repository license text.
+`cargo xtask server-notices` runs the pinned cargo-about generator
+against the locked dependency graph of `vlied`, which includes the
+`vlie` package, for the release target. It renders full license texts
+and their crate names and versions. It also appends crate license,
+NOTICE, and COPYRIGHT files, including those from vendored native
+libraries, and the notices and license texts under `grammars/`. It
+verifies that `about.toml` matches the license policy and crate
+exceptions in `deny.toml`. The CI dependency-policy job runs notice
+generation for all eight release targets. Generation fails if a linked
+dependency lacks a license entry. SPDX fallback text for licenses other
+than Apache-2.0 and BSL-1.0 requires original text or a version-specific
+supplement under `tools/third-party/server-notices/` (`REQ-0965`). The
+generator lists linked workspace crates beside the repository license
+text.
 
 ### Multi-platform packaging (`npm run package`)
 
@@ -323,9 +324,12 @@ release or network access beyond already-installed dependencies:
   `server/vlie` and `server/vlied` (with `.exe` on Windows) with mode
   `0o755` on Unix, copies a nonempty adjacent `THIRD-PARTY-NOTICES.txt`
   into `server/` when present, or generates it offline for the
-  platform’s Rust target using mise’s installed cargo-about and Python
-  and cached Cargo dependencies, runs `scripts/check-package.ts`, and
-  packages `vlie-<version>-<platform>-local.vsix`.
+  platform’s Rust target with
+  `cargo --locked xtask server-notices --offline`, run through mise’s
+  installed cargo-about with `CARGO_NET_OFFLINE=true`, so it needs a
+  Rust toolchain and cached Cargo dependencies, including those of
+  `vlie-xtask`. It then runs `scripts/check-package.ts` and packages
+  `vlie-<version>-<platform>-local.vsix`.
 - **Without `--server`:** Removes `server/` and builds the fallback
   package `vlie-<version>-local.vsix`, which discovers `vlie` via
   `vlie.server.path` or `PATH`.

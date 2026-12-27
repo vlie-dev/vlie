@@ -136,11 +136,11 @@ jobs:
                 if ! grep -Eq '^(crates/vlie-bench/|Cargo\.toml$|rust-toolchain\.toml$|\.github/workflows/(ci|build-and-test)\.yml$)' <<< "$paths"; then memory=false; fi
               fi
               if grep -Eq '^(editors/|crates/vlie-lsp/)' <<< "$paths"; then vscode=true; clients=true; fi
-              if grep -Eq '(^|/)Cargo\.(toml|lock)$|^(about\.toml|tools/server-notices\.(py|hbs)|tools/third-party/server-notices/.*|grammars/NOTICE|grammars/third-party/.*|deny\.toml|mise\.toml|rust-toolchain\.toml|\.github/workflows/(ci|policies)\.yml)$' <<< "$paths"; then deny=true; fi
+              if grep -Eq '(^|/)Cargo\.(toml|lock)$|^(about\.toml|tools/server-notices\.hbs|crates/vlie-xtask/src/server_notices(\.rs|/.*)|tools/third-party/server-notices/.*|grammars/NOTICE|grammars/third-party/.*|deny\.toml|mise\.toml|rust-toolchain\.toml|\.github/workflows/(ci|policies)\.yml)$' <<< "$paths"; then deny=true; fi
               if grep -Eq '^grammars/|^(mise\.toml|\.github/workflows/(ci|grammars)\.yml)$' <<< "$paths"; then grammars=true; fi
               if grep -Eq '^(grammars/|editors/vscode/)|^(mise\.toml|project/specs/SPC-0880-editor-integrations\.md|\.github/workflows/(ci|editors|editor-vscode|release(-[a-z]+)?)\.yml)$' <<< "$paths"; then vscode=true; fi
               if grep -Eq '^(grammars/|editors/(neovim|emacs|helix|sublime|testing)/)|^(mise\.toml|project/specs/SPC-0880-editor-integrations\.md|\.github/workflows/(ci|editors|editor-(neovim|emacs|helix|sublime))\.yml)$' <<< "$paths"; then clients=true; fi
-              if grep -Eq '^(grammars/tree-sitter/|editors/zed/|tools/check-zed\.py)|^(mise\.toml|Cargo\.toml|rust-toolchain\.toml|project/specs/SPC-08(80-editor-integrations|88-zed-extension)\.md|\.github/workflows/(ci|editors|editor-zed|release(-[a-z]+)?)\.yml)$' <<< "$paths"; then zed=true; fi
+              if grep -Eq '^(grammars/tree-sitter/|editors/zed/|crates/vlie-xtask/src/check_zed\.rs)|^(mise\.toml|Cargo\.toml|rust-toolchain\.toml|project/specs/SPC-08(80-editor-integrations|88-zed-extension)\.md|\.github/workflows/(ci|editors|editor-zed|release(-[a-z]+)?)\.yml)$' <<< "$paths"; then zed=true; fi
               if grep -Eq '^editors/vim/|^(mise\.toml|project/specs/SPC-08(80-editor-integrations|86-vim-integration)\.md|\.github/workflows/(ci|editors|editor-vim|release(-[a-z]+)?)\.yml)$' <<< "$paths"; then vim=true; fi
             else
               deny=true
@@ -230,8 +230,14 @@ jobs:
         with:
           ref: ${{ needs.changes.outputs.pr-base }}
           persist-credentials: false
+      # Built from the base checkout above, without the token.
+      - name: Build the contribution check
+        if: github.event_name == 'pull_request' && github.event.pull_request.user.login == 'dependabot[bot]'
+        run: |
+          rustup toolchain install
+          cargo build --locked -p vlie-xtask
       - name: Verify the Dependabot update and squash text
         if: github.event_name == 'pull_request' && github.event.pull_request.user.login == 'dependabot[bot]'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python3 tools/check-contribution.py
+        run: ./target/debug/xtask check-contribution

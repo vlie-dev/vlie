@@ -35,7 +35,7 @@ done
 
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
-python3 "$root/tools/server-notices.py" --target "$target" > "$stage/THIRD-PARTY-NOTICES.txt"
+(cd "$root" && cargo --locked xtask server-notices --target "$target") > "$stage/THIRD-PARTY-NOTICES.txt"
 cp "$root/LICENSE" "$stage/LICENSE"
 mkdir -p "$out"
 out=$(cd "$out" && pwd)

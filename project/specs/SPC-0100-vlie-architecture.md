@@ -338,23 +338,23 @@ declared in `Cargo.toml`. A plain `cargo build` builds `vlie` and
 | `vlie-mcp`       | MCP framing, discovery, validation, cancellation, progress, logging, change notifications, and bounded results. The `EvalHost` boundary supplies evaluation, the packaged scripts, and API text. Workspace dependencies stop at `vlie-common`.                                                                                          |
 | `vlie-gold`      | Unified gold test output format, fixture headers, and JDK/Kotlin stdlib harness wiring                                                                                                                                                                                                                                                  |
 | `vlie-testsuite` | Diagnostics gold suite (`tests/diagnostics`), coverage, counts, counterpart, and Salsa fixpoint-eviction guard tests; its library is the end-to-end harness of the `vlie` binary                                                                                                                                                        |
-| `vlie-xtask`     | `cargo xtask` dispatcher running `codegen`, `check-jobs`, `sweep`, `verify`, and `worktree-seed` directly and forwarding engine jobs; links no workspace crate                                                                                                                                                                          |
+| `vlie-xtask`     | `cargo xtask` dispatcher running `codegen`, the repository checks and the other development jobs directly and forwarding engine jobs; links no workspace crate                                                                                                                                                                          |
 | `vlie-corpus`    | Upstream source corpus download and checks (`corpus`), and real-world project checking (`check-corpus`)                                                                                                                                                                                                                                 |
 | `vlie-bench`     | Performance and server comparison tools and CI memory and latency gates                                                                                                                                                                                                                                                                 |
 | `vlie-oracle`    | `javac` and `kotlinc` conformance oracle (`oracle`) and recorded fixture verdict runner (`verdict`)                                                                                                                                                                                                                                     |
 
 Every development job starts through `cargo xtask <job>`, which runs
-`codegen`, `check-jobs`, `sweep`, `verify`, and `worktree-seed` directly
-and forwards `corpus`, `check-corpus`, `bench`, `oracle`, and `verdict`
-to their own crates in its active build profile (`REQ-9460`). Hot-loop
-tasks in `mise.toml` invoke `vlie-corpus`, `vlie-bench`, and
-`vlie-oracle` directly to avoid nested `cargo run` overhead while
-`cargo xtask <job>` remains the single CLI entry point forwarding every
-job. Because `vlie-xtask` links no workspace crate at all (only
-`anyhow`, `clap`, and `ungrammar`), `cargo xtask codegen` builds and
-runs even when `vlie-parser` or `vlie-common` does not compile, and
-edits to analysis crates leave `vlie-xtask` nothing to recompile
-(`REQ-9461`).
+`codegen`, `check-jobs`, `check-contribution`, `check-editor-protocol`,
+`check-zed`, `license-headers`, `server-notices`, `sweep`, `verify`, and
+`worktree-seed` directly and forwards `corpus`, `check-corpus`, `bench`,
+`oracle`, and `verdict` to their own crates in its active build profile
+(`REQ-9460`). Hot-loop tasks in `mise.toml` invoke `vlie-corpus`,
+`vlie-bench`, and `vlie-oracle` directly to avoid nested `cargo run`
+overhead while `cargo xtask <job>` remains the single CLI entry point
+forwarding every job. Because `vlie-xtask` links no workspace crate at
+all (only third-party crates), `cargo xtask codegen` builds and runs
+even when `vlie-parser` or `vlie-common` does not compile, and edits to
+analysis crates leave `vlie-xtask` nothing to recompile (`REQ-9461`).
 
 ## Behaviour
 

@@ -5217,8 +5217,11 @@ version = "0.0.4-pre-alpha"
 dependencies = [
  "anyhow",
  "clap",
+ "regex",
  "serde",
  "serde_json",
+ "tempfile",
+ "toml",
  "ungrammar",
 ]
 

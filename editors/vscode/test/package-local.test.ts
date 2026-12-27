@@ -150,7 +150,8 @@ set -eu
 test "$MISE_EXEC_AUTO_INSTALL" = false
 test "$MISE_OFFLINE" = true
 test "$MISE_ACTIVATE_AGGRESSIVE" = true
-test "$*" = "exec github:EmbarkStudios/cargo-about python -- python3 tools/server-notices.py --offline --target ${rustTarget(platform)}"
+test "$CARGO_NET_OFFLINE" = true
+test "$*" = "exec github:EmbarkStudios/cargo-about -- cargo --locked xtask server-notices --offline --target ${rustTarget(platform)}"
 printf 'generated notices\n'
 `,
       { mode: 0o755 },

@@ -17,7 +17,8 @@ revised: 2026-12-25
   crates/vlie-lsp/src/server/tests.rs,
   crates/vlie-lsp/tests/it/window.rs, crates/vlied/tests/it/main.rs,
   tests/it/engine.rs, tests/it/daemon/management.rs,
-  tests/it/lsp_process.rs, tools/test-editor-protocol.py]
+  tests/it/lsp_process.rs,
+  crates/vlie-xtask/src/editor_protocol/tests.rs]
 
 The server MUST advertise an integer editor protocol version and the
 names of supported custom requests, notifications, commands, settings,
@@ -130,7 +131,7 @@ for Java files, with diagnostics, completion, definition, hover, and
 - revised: 2026-12-23
 - verification: behavioural
 - tests: [editors/zed/src/release.rs, editors/zed/src/resolve.rs,
-  editors/zed/src/settings.rs, editors/zed/tests/test_check_zed.py]
+  editors/zed/src/settings.rs, crates/vlie-xtask/src/check_zed.rs]
 
 The Zed extension SHOULD start `vlie lsp` for Java and Kotlin files,
 provide Tree-sitter highlighting, format on save, and a sync task, and

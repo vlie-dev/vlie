@@ -33,6 +33,9 @@ jobs:
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - run: python3 tools/check-contribution.py --normalize-dependabot
+      - run: rustup toolchain install
+      # Built without the token, which only the run below receives.
+      - run: cargo build --locked -p vlie-xtask
+      - run: ./target/debug/xtask check-contribution --normalize-dependabot
         env:
           GH_TOKEN: ${{ github.token }}

@@ -187,11 +187,11 @@ run = "cargo fmt --all -- --check"
 description = "Check formatting without modifying files"
 
 [tasks.add-license-headers]
-run = "python3 tools/license-headers.py --apply"
+run = "cargo xtask license-headers --apply"
 description = "Add missing SPDX headers to Vlie source files"
 
-[tasks.check-license-headers]
-run = "python3 tools/license-headers.py"
+[tasks.license-headers]
+run = "cargo xtask license-headers"
 description = "Check SPDX headers on Vlie source files without modifying files"
 
 [tasks.lint-workflows]
