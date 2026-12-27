@@ -26,6 +26,7 @@ states:
     REQ-2623,
     REQ-2624,
     REQ-2625,
+    REQ-5265,
     REQ-6885,
     REQ-6891,
     REQ-6893,
@@ -573,6 +574,15 @@ When a switch case lacks its colon, the parser can still attach
 statements to the case. The first statement starts the body and ends the
 label list. Lowering keeps an empty statement in that body and never
 treats it as a constant expression.
+
+- **Release-sensitive `yield` lowering**: Java lowering reads the file's
+  resolved target version. Below Java 14, a `YIELD_STMT` whose value is
+  a `PAREN_EXPR` outside a switch expression lowers to an unqualified
+  `Expr::Call` of `yield`, with the inner expression as its single
+  argument (REQ-5265, JLS 3.9 and 14.21). The call is a statement
+  expression and maps its method name and argument-list opening
+  parenthesis to their source ranges. Genuine yield statements lower to
+  `Expr::Yield`. The CST remains release-independent.
 
 - **Declarations and type-use annotations**: `LOCAL_VAR_DECL` lowers to
   one `Stmt::Let` per declarator, skipping `MODIFIER_LIST`, type nodes,

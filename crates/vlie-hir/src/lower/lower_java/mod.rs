@@ -794,17 +794,3 @@ fn lower_expr_or_block<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -> Ex
         _ => lower_expr(ctx, node),
     }
 }
-
-// ── Yield ─────────────────────────────────────────────────────────────────────
-
-fn lower_yield_stmt<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -> ExprId<'db> {
-    // yield-outside-switch (J19005) and missing-value (J01064) are caught by the
-    // parser/syntax analysis; the parser always inserts an ERROR node for a missing
-    // value, so `node.children().next()` is never absent here.
-    let value = node
-        .children()
-        .next()
-        .map(|c| lower_expr(ctx, &c))
-        .unwrap_or_else(|| ctx.absent_expr(node));
-    ctx.alloc_expr_with_ptr(Expr::Yield { value }, node)
-}
