@@ -1456,7 +1456,8 @@ generic calls that do infer.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/diagnostics.rs]
+- tests: [crates/vlie-testsuite/tests/diagnostics.rs,
+  tests/diagnostics/kotlin/06-resolution/LocalClassConstructorsClean.kt]
 
 A bare, receiver-less Kotlin constructor call such as `Plain()` inside a
 function body MUST resolve as a constructor call, same-file or

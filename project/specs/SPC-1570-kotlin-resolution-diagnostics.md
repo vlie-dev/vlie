@@ -36,9 +36,9 @@ states:
 
 - **Descriptors in `kind.rs`:** 17 (`K06001`–`K06017`), all `Error` with
   `Counterpart::Kotlinc`.
-- **16 emitted:** `K06001`–`K06004`, `K06006`–`K06017` (247 fixtures in
+- **16 emitted:** `K06001`–`K06004`, `K06006`–`K06017` (250 fixtures in
   `tests/diagnostics/kotlin/06-resolution/`: 113 firing `K06*` across 14
-  codes, 124 clean negatives and 10 firing only codes of other themes;
+  codes, 126 clean negatives and 11 firing only codes of other themes;
   `K06013` and `K06014` are verified by byte-level unit tests over
   temporary JARs).
 - **1 registered without an emission site:**
@@ -262,10 +262,12 @@ extension called on an incompatible receiver type (`K06011`) (REQ-8498).
   candidate. A function or class member that declares no receiver
   doesn't answer it, so the call reports nothing and its type is
   unknown. (REQ-5854, REQ-6102)
-- A bare, receiver-less constructor call such as `Plain` inside a
-  function body resolves as a constructor call whether the class is
-  declared in the same file or another file, and never reports `K06004`.
-  (REQ-8512)
+- A bare, receiver-less constructor call such as `Plain()` inside a
+  function body resolves as a constructor call when the class is
+  declared in the same file, another file, or an enclosing lexical
+  block. A local class is visible from its declaration through the rest
+  of its block, including nested blocks, and its applicable constructors
+  take part in call selection without reporting `K06004`. (REQ-8512)
 - Message:
   `"Unresolved reference '{0}'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it."`
 - Emission: inference (`crates/vlie-infer/src/walk/call.rs`,

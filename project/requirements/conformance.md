@@ -407,7 +407,8 @@ compiler-internal diagnostics are out of scope.
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/diagnostics.rs,
   tests/diagnostics/kotlin/06-resolution/CallTowerPriority.kt,
-  tests/diagnostics/kotlin/06-resolution/CallTowerReviewClean.kt]
+  tests/diagnostics/kotlin/06-resolution/CallTowerReviewClean.kt,
+  tests/diagnostics/kotlin/06-resolution/LocalClassConstructorsClean.kt]
 
 Vlie MUST report no error-level diagnostic on a Kotlin source file that
 kotlinc compiles without an error at the project's language version and
