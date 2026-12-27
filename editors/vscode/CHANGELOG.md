@@ -4,6 +4,41 @@ All notable changes to the Vlie extension are listed here.
 
 ## Unreleased
 
+## 0.0.4
+
+- **Extract to local variable** works on a selected expression in Java
+  and Kotlin, and can replace all its occurrences.
+- **Change signature** changes the name, return type, access, parameters
+  and `throws` of a Java method or constructor, with its overrides and
+  its callers in Java and Kotlin. It asks for each value.
+- **Remove unused parameter**, and moving a parameter left or right,
+  also update the callers in Java and Kotlin.
+- Renaming a Java field also renames its simple getters and setters. To
+  turn this off, set `rename_accessors = false` under
+  `[refactor.rename]` in `.vlie.toml`.
+- Rename no longer changes matching words in documentation and strings.
+  To change them too, set `rename_in_strings_and_comments = true` in the
+  same table.
+- Rename follows Kotlin named arguments, import aliases and names in
+  backticks.
+- Organize imports in Java adds missing imports that have only one
+  candidate. New actions expand an on-demand import and qualify the uses
+  of a static import.
+- The import fix in Kotlin offers top-level functions, properties and
+  extensions.
+- Type hierarchy and go to implementation include local classes.
+- Fixes that need a newer language level than the project's are no
+  longer offered.
+- Creating a file no longer starts an endless loop of requests.
+- Find usages and code lenses are much faster in large projects.
+- On Windows, the modules and dependencies of Maven projects are found.
+- In Maven projects, source directories that `build-helper-maven-plugin`
+  adds, such as `src/main/kotlin`, no longer count as generated code, so
+  refactorings work there. Sync the project again.
+- `vlie.daemon.address` now overrides `VLIE_DAEMON_ADDRESS` too.
+- Update the extension together with an installed `vlie`: version 0.0.3
+  of the extension refuses a 0.0.4 `vlie` and starts the bundled one.
+
 ## 0.0.3
 
 - In a trusted workspace, the extension starts a `vlie` that the project

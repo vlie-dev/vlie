@@ -12,39 +12,263 @@ schemas, extension APIs, LSP custom requests) only with an entry under a
 
 ## [Unreleased]
 
+## [0.0.4-pre-alpha] - 2026-12-27
+
+Vlie can now change code from the command line and from scripts: it
+applies fixes, renames and refactorings, and shows a diff first. A plain
+`vlie check` covers only what you changed and what depends on it, and
+`vlie agent setup` connects your coding agents.
+
 ### Breaking
 
-- **A bare `vlie check` checks changed files and their dependents.**
-  With no path argument and no scope flag, `vlie check` now checks
-  working-tree changes relative to `HEAD` and every workspace file whose
-  diagnostics those changes can alter, falling back to the whole
-  workspace with a reason on stderr when Git or the dependent search
-  cannot bound the scope. Positional `PROJECT_DIR` is replaced by
-  `--project <DIR>` (default `.`) and positional `[PATHS...]`. Pass
-  `--all` (or `.` at the workspace root) in CI jobs that need a
-  whole-workspace check, `--staged` for staged changes and their
-  dependents, or `--changed-since <REF>` for merge-base changes alone.
-- **Script evaluation transaction modes.** `vlie_eval` accepts
-  `read_only`, `dry_run`, and `commit` modes and string verification
-  values `none`, `parse_ok`, or `no_new_errors`. CLI
-  `eval --format json` and MCP `structuredContent` carry the evaluation
-  and transaction object, including `diagnostics_delta` under
-  `no_new_errors`. Reads after `tx` staging and `tx.check` inspect the
-  staged state without writing to disk. Default read-only evaluations
-  refuse staging calls.
-- **Transforms follow the evaluation mode.** `vlie_eval` runs a packaged
-  transform by `name`: `dry_run` returns the diff `vlie run` previews,
-  `commit` applies it, and `read_only` refuses it. Both `dry_run` and
-  `commit` pass a transform's edits through the semantic gate.
-- **`vlie check` lists at most 50 diagnostics.** In `text`, `compact`,
-  `json` and `agent` output it keeps the most severe, and a line on
-  stderr says how many it left out. A script or CI job that reads the
-  whole list must pass `--limit 0`. SARIF, `github` and `gitlab` output
-  is not limited by default, and the exit code still counts every
-  diagnostic.
-- **Script locations have their own value type.** `type(location)`
-  returns `"Location"`. Locations retain their coordinate fields and
-  JSON form. Transform text edits accept locations issued by the host.
+- **A bare `vlie check` checks your changes, not the workspace.** It now
+  covers the files that differ from `HEAD` and the files that depend on
+  them, also with `--watch`. In a clean checkout, such as a CI job, that
+  can be nothing, so pass `--all` there. When Vlie can't tell what
+  changed, as in an untrusted workspace or one without Git, it checks
+  everything and gives the reason on stderr.
+- **The project directory of `vlie check` is an option.** Replace
+  `vlie check <DIR>` with `vlie check --all --project <DIR>`. Positional
+  arguments are now the files and directories to check, inside the
+  project.
+- **`vlie check` lists at most 50 diagnostics.** This applies to `text`,
+  `compact`, `json` and `agent` output. It keeps the most severe, and a
+  line on stderr says how many it left out. If a script reads the whole
+  list, pass `--limit 0`. The exit code still counts every diagnostic.
+- **Text output shows fixes.** Below a diagnostic, `text` output can add
+  up to three lines that start with `fix:`. If a script reads the
+  output, use `--format compact` or `json`.
+- **SARIF fingerprints moved.** A result has
+  `partialFingerprints["vlie/v1"]` in place of `resultId`. Read the new
+  field if you match results between runs.
+- **SARIF from `--watch` is one line for each report.** On stdout, each
+  report is now a compact JSON document on a line of its own. Read the
+  stream line by line. A file written with `--output` stays indented.
+- **`--output` writes only regular files.** `vlie check` now refuses a
+  device or a named pipe. Leave `--output` out and redirect stdout. A
+  symbolic link is replaced by the report, so name its target instead.
+- **More kinds of `enclosing_scope`.** In `agent` output it now also
+  names records, enums, annotation types, constructors and Kotlin
+  properties when they are nearest, where it used to name an outer
+  scope. Accept the new values if you match on them.
+- **`vlie_eval` takes `verify` as a string.** Replace `false` with
+  `"none"` and `true` with `"parse_ok"`, which is now the default.
+- **`vlie run` and `vlie eval` obey `--format json`.** They used to
+  ignore it. They now print an object with `ok`, `result`, `tx`,
+  `truncated` and `stats`, also for an error. Read `result`, or leave
+  the option out to get the plain value.
+- **New value types in scripts.** `type()` of a location is now
+  `"Location"`. `file.declarations()`, `workspace.find()` and
+  `ClassDecl.nested` now include Kotlin type aliases, which have no
+  class fields, so check that `kind` isn't `"type_alias"` before you
+  read those.
+- **`vlie fmt --changed-since` formats committed changes only.** It
+  takes the files committed since the merge base and leaves out
+  uncommitted ones, so commit first or name the files. It also needs a
+  trusted workspace; run `vlie trust --grant`.
+- **Rename leaves documentation and strings alone.** To change matching
+  words there too, and in ordinary comments, set
+  `rename_in_strings_and_comments = true` under `[refactor.rename]` in
+  `.vlie.toml`.
+- **Renaming a Java field renames its accessors.** Simple getters and
+  setters and their callers follow the field. To turn this off, set
+  `rename_accessors = false` under `[refactor.rename]`.
+- **Update editor plugins together with Vlie.** The 0.0.3 plugins for VS
+  Code, coc.nvim and Neovim refuse a 0.0.4 `vlie`, because the editor
+  protocol went from 4 to 9. The new plugins still work with a 0.0.3
+  `vlie`.
+
+### Added
+
+#### Coding agents
+
+- `vlie agent setup` adds Vlie's MCP server and its skills to the coding
+  agents it finds. It shows a diff and asks before it writes; `--yes`
+  skips the question, and `--dry-run` only shows the diff. It supports
+  Claude Code, Codex CLI, Cursor, GitHub Copilot, Antigravity, Windsurf,
+  Cline, OpenCode, Amp, Zed, Pi, Continue, Aider, Goose and Kiro.
+- It changes your user configuration, or with `--scope project` that of
+  the current directory. `--agent <NAME>` picks one agent, and
+  `--mcp-only` or `--skills-only` one of the two parts. Antigravity,
+  Cline and Goose have no project configuration for MCP servers, so they
+  get only the skills there.
+- `vlie agent detect` lists the agents it finds, and `vlie agent status`
+  checks what is installed. `vlie agent update` refreshes it and keeps
+  skill files you changed, unless you pass `--force`.
+  `vlie agent uninstall` removes it and leaves the rest of your
+  configuration.
+- With `--hooks`, `vlie agent setup` also makes the agent check each
+  Java or Kotlin file it edits. The agent then sees the errors in that
+  file and the new ones in files that depend on it. The hook needs the
+  daemon and a trusted workspace that has been synced, and gives up
+  silently after two seconds. Zed, Aider and Goose don't support it.
+- `vlie agent setup` and `vlie agent update` pass on the address of your
+  daemon and the path of its token file, but never the token.
+  `vlie agent status` checks the connection, and `vlie daemon status`
+  says when an installed entry or skill is out of date.
+- `VLIE_DAEMON_TOKEN_FILE` names the file with the token of a TCP
+  daemon, as `--token-file` does.
+- The `vlie-mcp` skill has recipes for renames and fixes that are
+  checked before they are written, and for what to do when one fails.
+
+#### Checking
+
+- `vlie check --staged` covers staged changes and the files that depend
+  on them. `--changed-since <REF>` covers the files committed since the
+  merge base with a branch, without their dependents.
+- `vlie check --fix` applies the safe fixes and repeats until none is
+  left, for at most eight passes. It drops a pass that would add errors.
+  `--dry-run` prints a diff instead and exits with 1 if there is
+  something to fix. `--include` and `--exclude` limit the files.
+- `vlie check --stdin --language java` or `kotlin` checks source text
+  from stdin.
+- `vlie check --overlay <PATH>=<FILE>` checks a file as if it had the
+  text of another, together with the files that depend on it, and writes
+  nothing. Repeat it for more files, and use `-` for stdin.
+- `--base <REF>` runs `vlie check`, `vlie run` or `vlie eval` on the
+  sources of another Git revision without checking it out. It needs a
+  trusted workspace, and refuses a revision whose build configuration
+  differs. `vlie_eval` takes `base` too.
+- `--format github` prints annotations for GitHub Actions, and
+  `--format gitlab` a GitLab code quality report. Neither is limited to
+  50 diagnostics.
+
+#### Changing code
+
+- `vlie fix <PATH>:<LINE>:<COLUMN> --fix <ID>` applies one fix. The
+  `fix:` lines of `vlie check` give the whole command, and `json` and
+  `agent` output list the IDs.
+- `vlie rename <TARGET> <NEW-NAME>` renames a declaration and its uses
+  in Java and Kotlin.
+- `vlie refactor --list <PATH>:<LINE>:<COLUMN>` lists the refactorings
+  for a position or a range, and `vlie refactor <KIND> <RANGE>` runs
+  one. Set its options with `--option <KEY>=<VALUE>`.
+- All three print a diff and write only with `--apply`.
+- These commands and `vlie check --fix` write all files or none. They
+  refuse files with uncommitted changes, an untrusted workspace and one
+  without Git unless you pass `--allow-dirty`. They always refuse files
+  with unsaved text in an editor that the daemon serves. If a write is
+  interrupted, `vlie fix --restore <RUN>` puts the old text back.
+
+#### Exploring code
+
+- `vlie def`, `type-def`, `impls`, `refs` and `hierarchy` answer from
+  the command line what an editor's navigation does. A target is a
+  position or a name such as `p.Shape#area`.
+- `vlie symbols` searches declarations in the workspace, its
+  dependencies or one source root. `vlie outline` lists those of a file,
+  and `vlie hover` and `vlie type-at` describe one position.
+- Lists stop at 50 results; `--limit 0` shows all.
+
+#### Scripts and MCP
+
+- Scripts can change code through `tx`: edit text, create, delete and
+  rename files, rename symbols, apply fixes, format, and organize
+  imports. These calls are experimental. With `--mode dry-run`,
+  `vlie run` and `vlie eval` print the diff, and with `--mode commit`
+  they write it. `vlie_eval` takes `dry_run` and `commit` as `mode`. A
+  commit needs a trusted workspace.
+- After a `tx` call, later reads in the script see the changed text, and
+  `tx.check()` gives its diagnostics. Offsets and line numbers that you
+  pass to `tx` still count in the text from before the script.
+- With `--verify no_new_errors`, or `verify` in `vlie_eval`, a script
+  that would add an error writes nothing. The JSON result lists the new
+  errors and counts the fixed ones.
+- `tx.change_signature` changes a Java method or constructor with its
+  overrides, calls and references in Java and Kotlin. `tx.add_parameter`
+  adds a parameter with a default value to a Kotlin function and updates
+  its Java calls.
+- A commit changes files that are open in an editor in their buffers, if
+  the daemon serves the editor and it supports versioned edits. They
+  stay unsaved until you save them.
+- An extension can provide a transform, a script that rewrites code.
+  `vlie run <NAME>` shows its diff, `--diff <FILE>` saves it, and
+  `--apply` writes it. A transform that would add errors is refused. The
+  built-in `replace-deprecated-call` replaces the calls of one method
+  with another. `vlie_eval` runs a transform by its `name`: `dry_run`
+  returns the diff and `commit` writes it.
+- `workspace.diagnostics(overlays = [...])` checks proposed text without
+  writing it, and each fix has an `id`.
+- `vlie mcp` answers from the daemon's loaded workspace.
+
+#### Editors
+
+- **Extract to local variable** for Java and Kotlin, for one expression
+  or all its occurrences. `[refactor.extract_local_variable]` in
+  `.vlie.toml` sets whether to use `final` and `var` in Java.
+- **Change signature** for Java methods and constructors: the name,
+  return type, access, parameters and `throws`, together with overrides
+  and with callers in Java and Kotlin. The editor asks for each value,
+  which Zed and Helix can't do. On the command line, use
+  `vlie refactor change-signature` with options such as
+  `--option parameters="#0, int times = 1"`.
+- **Remove unused parameter**, and moving a parameter left or right.
+  Both update the callers in Java and Kotlin.
+- Organize imports in Java also adds missing imports that have only one
+  candidate, as does `vlie fmt --organize-imports`. To write on-demand
+  imports from a number of names on, set `on_demand_threshold` and
+  `static_on_demand_threshold` in `.vlie.toml`.
+- Java can expand an on-demand import and qualify the uses of a static
+  import.
+- The import fix in Kotlin offers top-level functions, properties and
+  extensions.
+
+### Changed
+
+- Rename follows Kotlin named arguments, import aliases and names in
+  backticks, and accepts a new name that needs backticks.
+- Type hierarchy and go to implementation include local classes.
+- Editors offer only fixes that the project's language level allows.
+- A key that Vlie doesn't know under `[starlark]` in `.vlie.toml` gives
+  a warning.
+
+### Fixed
+
+- **New files in VS Code.** Creating a file no longer starts an endless
+  loop of requests.
+- **Find usages and code lenses.** Both are much faster in large
+  projects.
+- **Maven on Windows.** Vlie finds the modules and dependencies of a
+  Maven project.
+- **Maven source directories.** A directory that
+  `build-helper-maven-plugin` adds, such as `src/main/kotlin`, no longer
+  counts as generated code unless it is in the build directory.
+  Refactorings and configurable diagnostics now work there. Run
+  `vlie sync` again to update a project.
+- **Daemon address.** The `vlie.daemon.address` setting of an editor now
+  overrides `VLIE_DAEMON_ADDRESS`, not only `VLIE_DAEMON_ADDR`.
+- **Two versions of Vlie.** They no longer delete each other's stored
+  indexes.
+- **Kotlin arrays in Java.** Java code that calls a Kotlin function
+  whose inferred result is an `IntArray` no longer gets a false type
+  error.
+- **Reports.** `--output` replaces the file in one step, so a reader
+  never sees half a report.
+
+### Known issues
+
+- Kotlin analysis is incomplete, and most Kotlin projects still get
+  false errors, so don't fail a build on Kotlin results yet.
+- `vlie check` can report errors in Java code that compiles, mostly in
+  projects Vlie could only partly sync.
+- A command whose environment variables differ from the daemon's, as in
+  another terminal, runs in a process of its own. It doesn't reuse the
+  warm analysis or see an editor's unsaved text. `vlie rename` and
+  `vlie refactor` always run this way.
+- The TCP connection to a daemon isn't encrypted, so keep it on the
+  local machine or a container network. An editor session with a daemon
+  at an address doesn't reconnect.
+- With mapped paths or limited directories, the daemon refuses
+  `vlie sync`, `vlie trust` and `vlie mcp`, and the options `--base`,
+  `--staged` and `--changed-since`. It doesn't load the project's own
+  extensions, and checks there read the saved files.
+- The Alpine x64 and ARM64 VS Code packages have not been verified in
+  Dev Containers.
+- On Windows, the installer can't replace `vlied.exe` while the daemon
+  runs. Close your editors and run `vlie daemon stop` before you
+  upgrade.
+- Zed downloads the server without checking its checksum, and its sync
+  task needs `vlie` on `PATH` and a language server restart afterwards.
 
 ## [0.0.3-pre-alpha] - 2026-12-26
 
@@ -151,12 +375,6 @@ Git worktrees start warm, and the Neovim plugin is rebuilt.
 
 #### Command line
 
-- A script can change an API in both languages at once.
-  `tx.change_signature` changes a Java method or constructor with its
-  overrides, calls and references in Java and Kotlin, and
-  `tx.add_parameter` adds a defaulted parameter to a Kotlin function.
-  With `--mode commit --verify no_new_errors` the whole change is
-  written or, on any new error, refusal or conflict, no file is.
 - `--log-format json` writes log records on stderr as JSON lines.
 - `VLIE_LOG=debug` shows how long the stages of startup take, and
   `VLIE_LOG=vlie_analysis::stage=debug` the stages of each file's
@@ -195,11 +413,6 @@ Git worktrees start warm, and the Neovim plugin is rebuilt.
 
 ### Fixed
 
-- `vlie sync` no longer marks a hand-written source directory that a
-  Maven build adds with `build-helper-maven-plugin`, such as
-  `src/main/kotlin`, as generated. Refactorings refused those files, and
-  configurable diagnostics were off in them. Run `vlie sync` again to
-  update an existing model.
 - **Daemon crashes.** An editor session reconnects when the daemon
   crashes or stops, and keeps its unsaved text. It gives up after three
   failed attempts within a minute.
