@@ -13,7 +13,9 @@ use std::time::Duration;
 
 use anyhow::{Context, Result, bail, ensure};
 
-use super::{Cases, Outcome, find_on_path, missing, path_with_first, read, run_within};
+use super::{
+    Cases, ClientTestArgs, Outcome, find_on_path, missing, path_with_first, read, run_within,
+};
 
 const CONFIGURED: [&str; 14] = [
     "java-mode",
@@ -32,17 +34,17 @@ const CONFIGURED: [&str; 14] = [
     "vlieInputRequest",
 ];
 
-pub(super) fn run_tests(root: &Path) -> Result<ExitCode> {
-    let mut cases = Cases::new();
+pub(super) fn run_tests(root: &Path, args: &ClientTestArgs) -> Result<ExitCode> {
+    let mut cases = Cases::new(args);
     let required = cases.required();
     let plugins = std::env::var_os("VLIE_TEST_PLUGINS")
         .filter(|plugins| !plugins.is_empty())
         .map(PathBuf::from);
-    cases.case("configuration", || {
+    cases.case("EmacsClient.test_configuration", || {
         check_configuration(root)?;
         Ok(Outcome::Passed)
     });
-    cases.case("eglot input request", || {
+    cases.case("EmacsClient.test_eglot_input_request", || {
         input_request(
             root,
             required,
@@ -50,7 +52,7 @@ pub(super) fn run_tests(root: &Path) -> Result<ExitCode> {
             "vlie-eglot-input-request",
         )
     });
-    cases.case("lsp-mode input request", || {
+    cases.case("EmacsClient.test_lsp_mode_input_request", || {
         if plugins.is_none() {
             return missing(required, "VLIE_TEST_PLUGINS (lsp-mode)");
         }

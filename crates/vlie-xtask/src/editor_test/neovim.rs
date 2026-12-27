@@ -18,7 +18,10 @@ use anyhow::{Context, Result, bail, ensure};
 use regex::Regex;
 use serde_json::{Map, Value};
 
-use super::{Cases, Outcome, copy_tree, find_on_path, missing, path_with_first, read, run_within};
+use super::{
+    Cases, ClientTestArgs, Outcome, copy_tree, find_on_path, missing, path_with_first, read,
+    run_within,
+};
 
 /// The kinds the LSP itself defines, which need no highlight link.
 const LSP_TOKEN_TYPES: &str = "namespace type class enum interface struct typeParameter \
@@ -69,27 +72,30 @@ fn java_home() -> Result<Option<OsString>> {
         .map(|found| OsString::from(found[1].trim())))
 }
 
-pub(super) fn run_specs(root: &Path) -> Result<ExitCode> {
-    let mut cases = Cases::new();
+/// The tools the specs need, found before any case runs. Looking costs no
+/// process.
+struct Tools {
+    nvim: Option<PathBuf>,
+    server: Option<PathBuf>,
+}
+
+pub(super) fn run_specs(root: &Path, args: &ClientTestArgs) -> Result<ExitCode> {
+    let mut cases = Cases::new(args);
     let required = cases.required();
-    let java_home = java_home()?;
-    let spec = |name: &str, needs_server: bool, extra: &[(&str, &OsString)]| {
-        run_spec(
-            root,
-            required,
-            java_home.as_ref(),
-            name,
-            needs_server,
-            extra,
-        )
+    let tools = Tools {
+        nvim: nvim(),
+        server: server(root)?,
     };
-    cases.case("units", || spec("unit", false, &[]));
-    cases.case("input", || spec("input", false, &[]));
-    cases.case("client", || spec("client", true, &[]));
-    cases.case("trust", || spec("trust", true, &[]));
-    cases.case("workspace", || spec("workspace", true, &[]));
-    cases.case("completion", || spec("completion", true, &[]));
-    cases.case("treesitter", || {
+    let spec = |name: &str, needs_server: bool, extra: &[(&str, &OsString)]| {
+        run_spec(root, required, &tools, java_home, name, needs_server, extra)
+    };
+    cases.case("Specs.test_units", || spec("unit", false, &[]));
+    cases.case("Specs.test_input", || spec("input", false, &[]));
+    cases.case("Specs.test_client", || spec("client", true, &[]));
+    cases.case("Specs.test_trust", || spec("trust", true, &[]));
+    cases.case("Specs.test_workspace", || spec("workspace", true, &[]));
+    cases.case("Specs.test_completion", || spec("completion", true, &[]));
+    cases.case("Specs.test_treesitter", || {
         let Some(parsers) = std::env::var_os("VLIE_TEST_PARSERS").filter(|p| !p.is_empty()) else {
             return missing(
                 required,
@@ -101,16 +107,16 @@ pub(super) fn run_specs(root: &Path) -> Result<ExitCode> {
         }
         spec("treesitter", false, &[("VLIE_TEST_PARSERS", &parsers)])
     });
-    cases.case("grammar pins", || {
+    cases.case("Manifests.test_grammar_pins", || {
         check_grammar_pins(root)?;
         Ok(Outcome::Passed)
     });
-    cases.case("version", || {
+    cases.case("Manifests.test_version", || {
         check_version(root)?;
         Ok(Outcome::Passed)
     });
-    cases.case("settings schema", || {
-        let Some(binary) = server(root)? else {
+    cases.case("Manifests.test_settings_schema", || {
+        let Some(binary) = &tools.server else {
             return missing(required, "a built vlie");
         };
         let mut command = Command::new(binary);
@@ -126,28 +132,32 @@ pub(super) fn run_specs(root: &Path) -> Result<ExitCode> {
         check_settings(root, &shown.stdout)?;
         Ok(Outcome::Passed)
     });
-    cases.case("semantic legend", || {
+    cases.case("Manifests.test_semantic_legend", || {
         check_semantic_legend(root)?;
         Ok(Outcome::Passed)
     });
     Ok(cases.finish())
 }
 
+/// Runs one spec in a fresh Neovim. The JDK is looked up only once the spec's
+/// tools are there, so a missing tool skips it before Java is asked.
 fn run_spec(
     root: &Path,
     required: bool,
-    java_home: Option<&OsString>,
+    tools: &Tools,
+    java_home: impl FnOnce() -> Result<Option<OsString>>,
     name: &str,
     needs_server: bool,
     extra: &[(&str, &OsString)],
 ) -> Result<Outcome> {
-    let Some(nvim) = nvim() else {
+    let Some(nvim) = &tools.nvim else {
         return missing(required, "Neovim");
     };
-    let binary = server(root)?;
+    let binary = &tools.server;
     if needs_server && binary.is_none() {
         return missing(required, "a built vlie");
     }
+    let java_home = java_home()?;
     let client = root.join("editors/neovim");
     let scratch = tempfile::Builder::new().prefix("vlie-nvim-").tempdir()?;
     let work = scratch.path().canonicalize()?;
@@ -169,7 +179,7 @@ fn run_spec(
     if let Some(home) = java_home {
         command.env("JAVA_HOME", home);
     }
-    if let Some(binary) = &binary {
+    if let Some(binary) = binary {
         command.env("VLIE_TEST_BINARY", binary);
         let directory = binary.parent().context("the server has a directory")?;
         command.env("PATH", path_with_first(directory)?);
@@ -478,6 +488,59 @@ mod tests {
     fn repository_root() -> PathBuf {
         crate::workspace::find_workspace_root(Path::new(env!("CARGO_MANIFEST_DIR")))
             .expect("the crate is inside the workspace")
+    }
+
+    fn unreachable_java() -> Result<Option<OsString>> {
+        panic!("Java was asked before the spec's tools were found")
+    }
+
+    #[test]
+    fn a_spec_without_neovim_skips_before_java_is_asked() {
+        let tools = Tools {
+            nvim: None,
+            server: None,
+        };
+        let root = repository_root();
+        let skipped = run_spec(&root, false, &tools, unreachable_java, "unit", false, &[]).unwrap();
+        assert!(matches!(skipped, Outcome::Skipped(reason) if reason == "Neovim is required"));
+        let refused = run_spec(&root, true, &tools, unreachable_java, "unit", false, &[]);
+        assert_eq!(refused.unwrap_err().to_string(), "Neovim is required");
+    }
+
+    #[test]
+    fn a_spec_that_needs_a_server_skips_without_one_and_before_java() {
+        let tools = Tools {
+            nvim: Some(PathBuf::from("nvim")),
+            server: None,
+        };
+        let root = repository_root();
+        let skipped =
+            run_spec(&root, false, &tools, unreachable_java, "client", true, &[]).unwrap();
+        assert!(
+            matches!(skipped, Outcome::Skipped(reason) if reason == "a built vlie is required")
+        );
+        let refused = run_spec(&root, true, &tools, unreachable_java, "client", true, &[]);
+        assert_eq!(refused.unwrap_err().to_string(), "a built vlie is required");
+    }
+
+    #[test]
+    fn a_java_lookup_failure_fails_only_its_spec() {
+        let tools = Tools {
+            nvim: Some(PathBuf::from("nvim")),
+            server: None,
+        };
+        let failing = || -> Result<Option<OsString>> { bail!("java didn't answer") };
+        let error = run_spec(
+            &repository_root(),
+            false,
+            &tools,
+            failing,
+            "unit",
+            false,
+            &[],
+        )
+        .unwrap_err();
+        assert_eq!(error.to_string(), "java didn't answer");
     }
 
     #[test]

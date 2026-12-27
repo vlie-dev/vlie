@@ -4,7 +4,7 @@
 //! A language server that only asks `vlie/inputRequest`, over stdio.
 //!
 //! The editor plugins' tests start it in place of `vlie lsp`. Once the client
-//! is initialized it asks the questions of [`QUESTIONS`] in turn, and writes
+//! is initialized it asks the questions of `questions()` in turn, and writes
 //! what the client declared and answered to the report file.
 
 use std::io::{BufRead, BufReader, Write};

@@ -687,12 +687,17 @@ log records its stop reason.
 
 ### Client test automation
 
-The editor clients' tests and the preparation of their end-to-end
-projects run as `cargo xtask editor-test` subcommands of `vlie-xtask`,
-which links no analysis crate, so no editor job needs Python. Each
-client test subcommand prints `ok`, `skip` or `FAIL` per case and exits
-non-zero on a failure. A case whose tool is missing skips, unless
-`VLIE_TEST_REQUIRE` is set, as in CI, and then fails.
+The tests of the Neovim, Emacs and Helix clients, and the preparation of
+the end-to-end projects, run as `cargo xtask editor-test` subcommands of
+`vlie-xtask`, which links no analysis crate. None of these jobs needs
+Python. Each client test subcommand prints `ok`, `skip` or `FAIL` per
+case, named `Class.test_name`, and exits non-zero on a failure. It takes
+the names of the cases to run (a case, its class or its test name; all
+when none is named) and `-q`, `-v` and `-f` (stop at the first failure).
+A case whose tool is missing skips, unless `VLIE_TEST_REQUIRE` is set,
+as in CI, and then fails. A tool counts as found when an executable file
+of its name is on `PATH`, and Neovim's specs look up the JDK only when a
+spec is about to run.
 
 | Subcommand       | Runs                                                        |
 | ---------------- | ----------------------------------------------------------- |
@@ -705,15 +710,20 @@ non-zero on a failure. A case whose tool is missing skips, unless
 | `input-server`   | A server that only asks `vlie/inputRequest`                 |
 
 `prepare-e2e` falls back to the Central mirror when Central refuses, and
-then runs the same goals offline. It appends `MAVEN_ARGS=-o` to the file
-`GITHUB_ENV` names, so the server's own Maven runs stay offline, and
-`--model-project` warms only the sync goals of a mixed-language project.
-`VLIE_E2E_CACHE_HIT=true` skips the warm-up. `neovim-e2e` reads
-`VLIE_E2E_BINARY` and `VLIE_E2E_FIXTURES`.
+then runs the same goals offline, which the warmed cache has to allow.
+Without arguments it prepares a copy of the Maven fixture, skips the
+warm-up when `VLIE_E2E_CACHE_HIT` is `true`, and appends `MAVEN_ARGS=-o`
+to the file `GITHUB_ENV` names, so the server's own Maven runs stay
+offline. With `--model-project` it prepares a copy of that
+mixed-language project instead: it always warms the sync goals, runs
+them offline, and exports nothing. `neovim-e2e` reads `VLIE_E2E_BINARY`
+and `VLIE_E2E_FIXTURES`. The release acceptance job builds `xtask`
+before it isolates `HOME` and runs that binary.
 
 The Sublime Text test stays a Python script, because Sublime Text runs
 the package's `plugin.py` in the interpreter it brings, and the test
-loads that module against stand-ins for `sublime` and `LSP.plugin`.
+loads that module against stand-ins for `sublime` and `LSP.plugin`. The
+VS Code extension's local packaging also still runs Python.
 
 ## Failure paths
 

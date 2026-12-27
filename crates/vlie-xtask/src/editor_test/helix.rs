@@ -9,11 +9,11 @@ use std::process::ExitCode;
 use anyhow::{Context, Result, ensure};
 use toml::Value;
 
-use super::{Cases, Outcome, read};
+use super::{Cases, ClientTestArgs, Outcome, read};
 
-pub(super) fn run_tests(root: &Path) -> Result<ExitCode> {
-    let mut cases = Cases::new();
-    cases.case("configuration", || {
+pub(super) fn run_tests(root: &Path, args: &ClientTestArgs) -> Result<ExitCode> {
+    let mut cases = Cases::new(args);
+    cases.case("HelixClient.test_configuration", || {
         check_configuration(root)?;
         Ok(Outcome::Passed)
     });

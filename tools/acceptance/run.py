@@ -96,7 +96,25 @@ def check_mcp(binary, project, env):
     require(json.loads(answer['content'][0]['text']) == ['example.App#caller'], str(answer))
 
 
+def build_xtask():
+    """Build `cargo xtask` under the runner's own Rust homes and return its path.
+
+    `run` isolates HOME, which hides the installed toolchain and the Cargo
+    cache from any later `cargo`, so the editor tests run the built binary.
+    """
+    messages = subprocess.check_output(
+        ['cargo', 'build', '--locked', '-p', 'vlie-xtask', '--message-format=json-render-diagnostics'],
+        cwd=ROOT, text=True)
+    for line in reversed(messages.splitlines()):
+        message = json.loads(line)
+        if (message.get('reason') == 'compiler-artifact' and message['target']['name'] == 'xtask'
+                and 'bin' in message['target']['kind'] and message.get('executable')):
+            return Path(message['executable'])
+    raise RuntimeError('cargo did not report the xtask executable')
+
+
 def run(assets, version):
+    xtask = build_xtask()
     with tempfile.TemporaryDirectory(prefix='vlie-acceptance-') as scratch:
         scratch = Path(scratch)
         home = scratch / 'home'
@@ -114,7 +132,7 @@ def run(assets, version):
         binary = bin_dir / 'vlie'
         require(subprocess.check_output([binary, 'version'], env=env, text=True).strip() == f'vlie {version}',
                 'Installed version does not match the candidate')
-        subprocess.run(['cargo', 'xtask', 'editor-test', 'prepare-e2e',
+        subprocess.run([xtask, 'editor-test', 'prepare-e2e',
                         '--model-project', HERE / 'maven'], cwd=ROOT, env=env, check=True)
         env['MAVEN_ARGS'] += ' -o'
         for name in PROJECTS:
@@ -129,7 +147,7 @@ def run(assets, version):
         subprocess.run(['xvfb-run', '-a', 'node', 'scripts/e2e.ts',
                         assets / f'vlie-{version}-linux-{arch}.vsix'], cwd=ROOT / 'editors/vscode',
                        env=editor_env, check=True)
-        subprocess.run(['cargo', 'xtask', 'editor-test', 'neovim-e2e'], cwd=ROOT, env=env, check=True)
+        subprocess.run([xtask, 'editor-test', 'neovim-e2e'], cwd=ROOT, env=env, check=True)
 
 
 def main():

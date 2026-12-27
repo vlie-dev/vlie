@@ -534,6 +534,38 @@ class ReleaseAcceptance(unittest.TestCase):
                 count = {"failed_trust": 1, "failed_sync": 2, "missing_model": 2}.get(name, 3)
                 self.assertEqual((project / "calls").read_text().splitlines(), calls[:count])
 
+    def test_editor_jobs_run_the_xtask_built_before_home_is_isolated(self):
+        run = ACCEPTANCE["run"]
+        original_home = os.environ.get("HOME")
+        calls = []
+
+        def record(command, **kwargs):
+            calls.append((list(map(str, command)), kwargs))
+            return subprocess.CompletedProcess(command, 0)
+
+        def output(command, **kwargs):
+            calls.append((list(map(str, command)), kwargs))
+            if command[0] == "cargo":
+                return json.dumps({"reason": "compiler-artifact", "target": {
+                    "name": "xtask", "kind": ["bin"]}, "executable": "/built/xtask"}) + "\n"
+            return "vlie 1.2.3\n"
+
+        with mock.patch.object(subprocess, "run", record), \
+                mock.patch.object(subprocess, "check_output", output), \
+                mock.patch.dict(run.__globals__, {"check_project": mock.Mock(),
+                                                  "check_mcp": mock.Mock()}):
+            run(Path("/assets"), "1.2.3")
+        self.assertEqual(calls[0][0][:2], ["cargo", "build"])
+        self.assertEqual(calls[0][1].get("env"), None)
+        editor_tests = [(command, kwargs) for command, kwargs in calls
+                        if command[:1] == ["/built/xtask"]]
+        self.assertEqual([command[1:3] for command, _ in editor_tests],
+                         [["editor-test", "prepare-e2e"], ["editor-test", "neovim-e2e"]])
+        for _, kwargs in editor_tests:
+            self.assertNotEqual(kwargs["env"]["HOME"], original_home)
+            self.assertEqual(kwargs["cwd"], ACCEPTANCE["ROOT"])
+        self.assertNotIn(["cargo", "xtask"], [command[:2] for command, _ in calls])
+
     def test_mcp_failure_and_wrong_callers_fail_the_scenario(self):
         check_mcp = ACCEPTANCE["check_mcp"]
         responses = [
