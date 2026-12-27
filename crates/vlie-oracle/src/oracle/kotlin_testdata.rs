@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! `cargo xtask oracle --kotlin-testdata`: compare `vlie check` with `kotlinc`
-//! on `JetBrains/kotlin`'s `compiler/testData/diagnostics` suite (REQ-9707,
+//! on the Kotlin repository's `compiler/testData/diagnostics` suite (REQ-9707,
 //! REQ-9713, ADR-0861).
 //!
 //! Each test file is parsed through [`vlie_common::parse_kotlin_testdata`],

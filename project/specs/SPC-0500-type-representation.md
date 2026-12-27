@@ -373,10 +373,11 @@ carried directly on every `Type` (REQ-2001, REQ-7461).
   Kotlin inference. Single-static-imports name class members and cannot
   name the top-level annotation classes the families recognize. Leading
   JSR-305 annotations qualify the outer array, while leading JSpecify
-  and JetBrains annotations qualify the base element, including for
-  varargs. Kotlin source nullability follows its type syntax. The
-  bytecode nullability helper in `vlie-stubs/src/nullability.rs` uses a
-  separate annotation family list for class-file descriptors (SPC-0730).
+  and `org.jetbrains.annotations` annotations qualify the base element,
+  including for varargs. Kotlin source nullability follows its type
+  syntax. The bytecode nullability helper in
+  `vlie-stubs/src/nullability.rs` uses a separate annotation family list
+  for class-file descriptors (SPC-0730).
 
 ### Type arguments
 

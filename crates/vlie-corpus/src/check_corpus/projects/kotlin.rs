@@ -107,7 +107,7 @@ pub(super) const KOTLIN_PROJECTS: &[Project] = &[
         Language::Kotlin,
     ),
     Project::sync(
-        "intellij-rainbow-brackets",
+        "rainbow-brackets",
         "izhangzhihao/intellij-rainbow-brackets",
         "2022.3",
         "a6d0b0068681a2f4a7d9c1bc301256a5f3a5d097",
@@ -464,7 +464,7 @@ pub(super) const KOTLIN_PROJECTS: &[Project] = &[
         Language::Kotlin,
     ),
     Project::sync(
-        "jetbrains-markdown",
+        "markdown",
         "JetBrains/markdown",
         "master",
         "73efd0606fa114530a4cdf18c0405d5416ca412b",
