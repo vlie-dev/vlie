@@ -10,18 +10,23 @@ revised: 2026-12-19
 
 - class: functional
 - status: approved
-- revised: 2026-12-23
+- revised: 2026-12-27
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/04-visibility-and-access/ExposedInTypeArgument.kt,
   tests/diagnostics/kotlin/04-visibility-and-access/ExposedPropertyAndParam.kt,
   tests/diagnostics/kotlin/04-visibility-and-access/ExposedReturnType.kt,
   tests/diagnostics/kotlin/04-visibility-and-access/ExposedByConstructor.kt,
-  tests/diagnostics/kotlin/04-visibility-and-access/ExposedSupertypeKind.kt]
+  tests/diagnostics/kotlin/04-visibility-and-access/ExposedSupertypeKind.kt,
+  tests/diagnostics/kotlin/04-visibility-and-access/ExposedProtectedType.kt,
+  tests/diagnostics/kotlin/04-visibility-and-access/ProtectedExposureIsClean.kt,
+  tests/diagnostics/kotlin/04-visibility-and-access/ProtectedOverloadExposureIsClean.kt,
+  tests/diagnostics/kotlin/04-visibility-and-access/ExposureInNamesakeNestIsClean.kt,
+  tests/diagnostics/kotlin/04-visibility-and-access/LocalDeclarationsExposeNothingIsClean.kt]
 
-When a type named in a Kotlin declaration's header is internal or
-private, itself or through a class around it, and strictly less visible
-than the declaration's effective visibility, the semantic analysis MUST
+When a type named in a Kotlin declaration's header is private, internal
+or `protected`, itself or through a class around it, and some code that
+can use the declaration can't use the type, the semantic analysis MUST
 report K04001 ExposedVisibility. A constructor parameter MUST be
 compared with the constructor's visibility and a `val` or `var`
 parameter with its property's too. A supertype MUST be compared only

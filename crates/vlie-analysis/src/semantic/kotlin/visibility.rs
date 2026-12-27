@@ -14,14 +14,17 @@
 //! modifiers) are available without any expression inference, so this card is a
 //! sound structural subset.
 
+use rustc_hash::FxHashSet;
 use smol_str::SmolStr;
 use vlie_common::{Diagnostic, DiagnosticKind, SyntaxKind};
-use vlie_def::{Name, TypeRef, Visibility, type_decl};
+use vlie_def::{TypeRef, Visibility, type_decl};
 use vlie_parser::{SyntaxNode, SyntaxToken};
 use vlie_salsa::{DeclOrigin, TypeId};
 
-use crate::semantic::common::is_interface;
+use crate::semantic::common::{declared_class, is_interface, is_kotlin_local};
 use crate::semantic::{SemanticCheck, SemanticContext, SemanticVisitor};
+
+use super::modifiers::has_modifier;
 
 /// Declarations whose header type references can leak a less-visible type.
 const DECL_KINDS: &[SyntaxKind] = &[
@@ -33,17 +36,65 @@ const DECL_KINDS: &[SyntaxKind] = &[
     SyntaxKind::KT_SECONDARY_CONSTRUCTOR,
 ];
 
-/// Restrictiveness rank: a larger number is less visible. Only `Internal` and
-/// `Private` (ranks the check acts on) matter for exposure; `Protected` exposure
-/// is subtype-relationship dependent and left for the resolve-then-flag layer.
-fn vis_rank(v: Visibility) -> u8 {
-    match v {
-        Visibility::Public => 0,
-        Visibility::Internal => 1,
-        Visibility::Protected => 2,
-        Visibility::PackagePrivate => 2,
-        Visibility::Private => 3,
+/// The effective visibility of a declaration or a type: everything its own
+/// declared visibility and those of the declarations around it require of
+/// code that uses it.
+#[derive(Clone, Default)]
+struct Access<'db> {
+    private: bool,
+    internal: bool,
+    /// The classes a user must be, or be a subclass of, one for each
+    /// `protected` declaration on the way. `None` when the class around a
+    /// `protected` declaration doesn't resolve.
+    protected: Vec<Option<TypeId<'db>>>,
+}
+
+impl<'db> Access<'db> {
+    fn restrict(
+        &mut self,
+        visibility: Visibility,
+        container: impl FnOnce() -> Option<TypeId<'db>>,
+    ) {
+        match visibility {
+            Visibility::Private => self.private = true,
+            Visibility::Internal => self.internal = true,
+            Visibility::Protected => self.protected.push(container()),
+            Visibility::Public | Visibility::PackagePrivate => {}
+        }
     }
+
+    /// Whether some code that can use `self`, a declaration, can't use
+    /// `referenced`, a type it names (kotlinc's `LESS` and `UNKNOWN`
+    /// relations). An unresolved class counts as covering.
+    fn exposes(&self, cx: &SemanticContext<'db>, referenced: &Access<'db>) -> bool {
+        let covered = |required: TypeId<'db>| {
+            self.protected
+                .iter()
+                .any(|own| own.is_none_or(|own| is_same_or_subclass(cx, own, required)))
+        };
+        !self.private
+            && (referenced.private
+                || (referenced.internal && !self.internal)
+                || !referenced.protected.iter().flatten().all(|&of| covered(of)))
+    }
+}
+
+fn is_same_or_subclass<'db>(
+    cx: &SemanticContext<'db>,
+    class: TypeId<'db>,
+    of: TypeId<'db>,
+) -> bool {
+    let mut seen = FxHashSet::default();
+    let mut stack = vec![class];
+    while let Some(current) = stack.pop() {
+        if current == of {
+            return true;
+        }
+        if seen.insert(current) {
+            stack.extend(vlie_infer::direct_supertypes(cx.db(), cx.view(), current));
+        }
+    }
+    false
 }
 
 fn is_type_node(kind: SyntaxKind) -> bool {
@@ -84,24 +135,12 @@ impl SemanticVisitor for KotlinExposedVisibilityVisitor {
 
     fn visit(&mut self, node: &SyntaxNode, cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
         // What a body declares is visible in that body alone.
-        if node.ancestors().skip(1).any(|around| {
-            matches!(
-                around.kind(),
-                SyntaxKind::KT_FUN_DECL
-                    | SyntaxKind::KT_ANONYMOUS_FUN_EXPR
-                    | SyntaxKind::KT_LAMBDA_EXPR
-                    | SyntaxKind::KT_OBJECT_LITERAL
-                    | SyntaxKind::KT_SECONDARY_CONSTRUCTOR
-                    | SyntaxKind::KT_GETTER
-                    | SyntaxKind::KT_SETTER
-                    | SyntaxKind::KT_INIT_BLOCK
-            )
-        }) {
+        if is_kotlin_local(node) {
             return;
         }
-        let decl_vis = effective_visibility(node);
+        let access = effective_access(node, cx);
         // A private declaration can never over-expose (nothing is less visible).
-        if vis_rank(decl_vis) >= vis_rank(Visibility::Private) {
+        if access.private {
             return;
         }
         let named = if node.kind() == SyntaxKind::KT_SECONDARY_CONSTRUCTOR {
@@ -115,11 +154,25 @@ impl SemanticVisitor for KotlinExposedVisibilityVisitor {
             .unwrap_or_else(|| SmolStr::new_static("<anonymous>"));
 
         for (type_node, position) in owned_type_positions(node, cx) {
-            check_type(&type_node, position, &decl_name, decl_vis, cx, out);
+            check_type(&type_node, position, &decl_name, &access, cx, out);
         }
-        for (type_node, position, visibility) in constructor_param_types(node, decl_vis) {
-            if vis_rank(visibility) < vis_rank(Visibility::Private) {
-                check_type(&type_node, position, &decl_name, visibility, cx, out);
+        for parameter in constructor_params(node, &access, cx) {
+            let reported = out.len();
+            let type_node = &parameter.type_node;
+            let constructor = &parameter.constructor;
+            check_type(
+                type_node,
+                "constructor parameter",
+                &decl_name,
+                constructor,
+                cx,
+                out,
+            );
+            // As kotlinc does, check the property where the parameter passes.
+            if let Some(property) = &parameter.property
+                && out.len() == reported
+            {
+                check_type(type_node, "property", &decl_name, property, cx, out);
             }
         }
     }
@@ -127,7 +180,7 @@ impl SemanticVisitor for KotlinExposedVisibilityVisitor {
 
 /// The type nodes in a declaration's *own* header (never its body's member
 /// declarations, which are visited independently), each tagged with the position
-/// word used in the message. [`constructor_param_types`] gives a
+/// word used in the message. [`constructor_params`] gives a
 /// constructor's.
 fn owned_type_positions(
     node: &SyntaxNode,
@@ -193,45 +246,58 @@ fn param_types(
     }
 }
 
-/// The parameter types of the constructor `node` declares, or is, each with
-/// its position word and the visibility it must be at least as visible as. A
-/// parameter takes the constructor's own visibility, which is private in a
-/// sealed or an enum class, and one that declares a property must also be as
-/// visible as that property.
-fn constructor_param_types(
+/// One type of a constructor parameter.
+struct ConstructorParam<'db> {
+    type_node: SyntaxNode,
+    /// What the type must be as visible as for the parameter.
+    constructor: Access<'db>,
+    /// The same for the property a `val` or `var` parameter declares.
+    property: Option<Access<'db>>,
+}
+
+/// The parameter types of the constructor `node` declares, or is. A parameter
+/// takes the constructor's own access, which is private in a sealed or an enum
+/// class. `access` is that of `node`: the class, or the secondary constructor.
+fn constructor_params<'db>(
     node: &SyntaxNode,
-    decl_vis: Visibility,
-) -> Vec<(SyntaxNode, &'static str, Visibility)> {
-    let least = |a: Visibility, b: Visibility| if vis_rank(b) > vis_rank(a) { b } else { a };
-    let class = if node.kind() == SyntaxKind::KT_SECONDARY_CONSTRUCTOR {
+    access: &Access<'db>,
+    cx: &SemanticContext<'db>,
+) -> Vec<ConstructorParam<'db>> {
+    let secondary = node.kind() == SyntaxKind::KT_SECONDARY_CONSTRUCTOR;
+    let class = if secondary {
         node.ancestors()
             .find(|a| a.kind() == SyntaxKind::KT_CLASS_DECL)
     } else {
         Some(node.clone())
     };
-    let private_constructors =
-        class.is_some_and(|class| has_modifier(&class, "sealed") || has_modifier(&class, "enum"));
-    let visibility_of = |constructor: &SyntaxNode| {
-        if private_constructors {
-            Visibility::Private
-        } else {
-            least(decl_vis, declared_visibility(constructor))
-        }
+    let Some(class) = class else {
+        return Vec::new();
     };
+    let private_constructors = has_modifier(&class, "sealed") || has_modifier(&class, "enum");
     let mut out = Vec::new();
-    if node.kind() == SyntaxKind::KT_SECONDARY_CONSTRUCTOR {
+    if secondary {
+        let mut constructor = access.clone();
+        constructor.private |= private_constructors;
         let mut types = Vec::new();
         param_types(node, "constructor parameter", &mut types);
-        let visibility = visibility_of(node);
-        out.extend(types.into_iter().map(|(ty, at)| (ty, at, visibility)));
+        out.extend(types.into_iter().map(|(type_node, _)| ConstructorParam {
+            type_node,
+            constructor: constructor.clone(),
+            property: None,
+        }));
         return out;
     }
     let constructors = node
         .children()
         .filter(|c| c.kind() == SyntaxKind::KT_PRIMARY_CONSTRUCTOR);
-    for constructor in constructors {
-        let visibility = visibility_of(&constructor);
-        let params = constructor
+    for primary in constructors {
+        let mut constructor = access.clone();
+        constructor.restrict(
+            declared_visibility(&primary).unwrap_or(Visibility::Public),
+            || declared_class(cx, &class),
+        );
+        constructor.private |= private_constructors;
+        let params = primary
             .children()
             .filter(|c| c.kind() == SyntaxKind::KT_CLASS_PARAM_LIST)
             .flat_map(|list| list.children())
@@ -240,28 +306,21 @@ fn constructor_param_types(
             let declares_property = param
                 .children_with_tokens()
                 .any(|t| matches!(t.kind(), SyntaxKind::KT_VAL_KW | SyntaxKind::KT_VAR_KW));
-            let property = least(decl_vis, declared_visibility(&param));
-            let (position, visibility) =
-                if declares_property && vis_rank(property) < vis_rank(visibility) {
-                    ("property", property)
-                } else {
-                    ("constructor parameter", visibility)
-                };
-            for ty in param.children().filter(|c| is_type_node(c.kind())) {
-                out.push((ty, position, visibility));
+            let property = declares_property.then(|| {
+                let mut property = access.clone();
+                property.restrict(member_visibility(&param, cx), || declared_class(cx, &class));
+                property
+            });
+            for type_node in param.children().filter(|c| is_type_node(c.kind())) {
+                out.push(ConstructorParam {
+                    type_node,
+                    constructor: constructor.clone(),
+                    property: property.clone(),
+                });
             }
         }
     }
     out
-}
-
-/// Whether the modifier list of `node` has the modifier `name`.
-fn has_modifier(node: &SyntaxNode, name: &str) -> bool {
-    node.children()
-        .filter(|c| c.kind() == SyntaxKind::KT_MODIFIER_LIST)
-        .flat_map(|list| list.children_with_tokens())
-        .filter_map(|c| c.into_token())
-        .any(|t| t.kind() == SyntaxKind::IDENT && t.text() == name)
 }
 
 /// The supertypes a class exposes: the class a class extends, and the
@@ -309,52 +368,52 @@ fn type_param_bounds(node: &SyntaxNode, out: &mut Vec<(SyntaxNode, &'static str)
 }
 
 /// Recursively check a type node and its type arguments; flag any named head that
-/// resolves to a declaration less visible than `decl_vis`.
-fn check_type(
+/// resolves to a declaration less visible than `access`.
+fn check_type<'db>(
     node: &SyntaxNode,
     position: &'static str,
     decl_name: &SmolStr,
-    decl_vis: Visibility,
-    cx: &SemanticContext<'_>,
+    access: &Access<'db>,
+    cx: &SemanticContext<'db>,
     out: &mut Vec<Diagnostic>,
 ) {
     match node.kind() {
         SyntaxKind::KT_USER_TYPE => {
-            check_named_head(node, position, decl_name, decl_vis, cx, out);
+            check_named_head(node, position, decl_name, access, cx, out);
             for arg_list in node
                 .children()
                 .filter(|c| c.kind() == SyntaxKind::KT_TYPE_ARG_LIST)
             {
-                descend(&arg_list, position, decl_name, decl_vis, cx, out);
+                descend(&arg_list, position, decl_name, access, cx, out);
             }
         }
-        _ => descend(node, position, decl_name, decl_vis, cx, out),
+        _ => descend(node, position, decl_name, access, cx, out),
     }
 }
 
-fn descend(
+fn descend<'db>(
     node: &SyntaxNode,
     position: &'static str,
     decl_name: &SmolStr,
-    decl_vis: Visibility,
-    cx: &SemanticContext<'_>,
+    access: &Access<'db>,
+    cx: &SemanticContext<'db>,
     out: &mut Vec<Diagnostic>,
 ) {
     for child in node.children() {
         if is_type_node(child.kind()) {
-            check_type(&child, position, decl_name, decl_vis, cx, out);
+            check_type(&child, position, decl_name, access, cx, out);
         } else {
-            descend(&child, position, decl_name, decl_vis, cx, out);
+            descend(&child, position, decl_name, access, cx, out);
         }
     }
 }
 
-fn check_named_head(
+fn check_named_head<'db>(
     user_type: &SyntaxNode,
     position: &'static str,
     decl_name: &SmolStr,
-    decl_vis: Visibility,
-    cx: &SemanticContext<'_>,
+    access: &Access<'db>,
+    cx: &SemanticContext<'db>,
     out: &mut Vec<Diagnostic>,
 ) {
     let type_ref = vlie_def::kotlin_type_ref(user_type);
@@ -367,13 +426,7 @@ fn check_named_head(
     let Some(tid) = cx.resolve_type_ref_at(user_type, &type_ref) else {
         return;
     };
-    let referenced_vis = type_effective_visibility(cx, tid);
-    // Flag only the clear, subtype-independent cases: an `internal` or `private`
-    // type strictly less visible than the exposing declaration.
-    if !matches!(referenced_vis, Visibility::Internal | Visibility::Private) {
-        return;
-    }
-    if vis_rank(referenced_vis) <= vis_rank(decl_vis) {
+    if !access.exposes(cx, &type_access(cx, tid)) {
         return;
     }
     let range = user_type_name_token(user_type)
@@ -399,53 +452,63 @@ fn decl_name(node: &SyntaxNode) -> Option<SmolStr> {
         .map(|t| SmolStr::new(vlie_parser::identifier_name(t.text())))
 }
 
-/// The most restrictive visibility among `tid` and the classes around it.
-fn type_effective_visibility<'db>(cx: &SemanticContext<'db>, tid: TypeId<'db>) -> Visibility {
-    vlie_def::class_and_enclosing(cx.db(), tid)
-        .into_iter()
-        .map(|class| cx.type_decl(class).visibility(cx.db()))
-        .max_by_key(|visibility| vis_rank(*visibility))
-        .unwrap_or(Visibility::Public)
-}
-
-/// The effective visibility of a declaration: the most restrictive of its own
-/// declared visibility and those of every enclosing declaration. Using the
-/// declaration's own — rather than the enclosing — visibility for a nested
-/// declaration would falsely flag a public member of a private class.
-fn effective_visibility(node: &SyntaxNode) -> Visibility {
-    let mut worst = declared_visibility(node);
-    for ancestor in node.ancestors() {
-        if DECL_KINDS.contains(&ancestor.kind()) {
-            let v = declared_visibility(&ancestor);
-            if vis_rank(v) > vis_rank(worst) {
-                worst = v;
-            }
-        }
+/// The access `tid` and the classes around it require.
+fn type_access<'db>(cx: &SemanticContext<'db>, tid: TypeId<'db>) -> Access<'db> {
+    let mut access = Access::default();
+    let classes = vlie_def::class_and_enclosing(cx.db(), tid);
+    for (index, &class) in classes.iter().enumerate() {
+        access.restrict(cx.type_decl(class).visibility(cx.db()), || {
+            classes.get(index + 1).copied()
+        });
     }
-    worst
+    access
 }
 
-/// A declaration's own declared visibility, read from its modifier list. Kotlin
-/// declarations default to `public`.
-fn declared_visibility(node: &SyntaxNode) -> Visibility {
-    let Some(mods) = node
-        .children()
-        .find(|c| c.kind() == SyntaxKind::KT_MODIFIER_LIST)
-    else {
+/// The effective access of a declaration: its own declared visibility and
+/// those of every enclosing declaration. Using the declaration's own — rather
+/// than the enclosing — visibility for a nested declaration would falsely flag
+/// a public member of a private class.
+fn effective_access<'db>(node: &SyntaxNode, cx: &SemanticContext<'db>) -> Access<'db> {
+    let mut access = Access::default();
+    for declaration in node.ancestors().filter(|a| DECL_KINDS.contains(&a.kind())) {
+        access.restrict(member_visibility(&declaration, cx), || {
+            enclosing_class_tid(cx, &declaration)
+        });
+    }
+    access
+}
+
+/// The visibility of a member or a top-level declaration. An override that
+/// writes none has its overridden member's.
+fn member_visibility(node: &SyntaxNode, cx: &SemanticContext<'_>) -> Visibility {
+    if let Some(written) = declared_visibility(node) {
+        return written;
+    }
+    if !has_modifier(node, "override") {
         return Visibility::Public;
-    };
-    for tok in mods.children_with_tokens().filter_map(|c| c.into_token()) {
-        if tok.kind() == SyntaxKind::IDENT {
-            match tok.text() {
-                "private" => return Visibility::Private,
-                "protected" => return Visibility::Protected,
-                "internal" => return Visibility::Internal,
-                "public" => return Visibility::Public,
-                _ => {}
-            }
-        }
     }
-    Visibility::Public
+    match enclosing_class_tid(cx, node) {
+        Some(owner) => vlie_def::overridden_visibility(cx.db(), owner, node),
+        None => Visibility::Public,
+    }
+}
+
+/// The visibility written in a declaration's modifier list.
+fn declared_visibility(node: &SyntaxNode) -> Option<Visibility> {
+    [
+        ("private", Visibility::Private),
+        ("protected", Visibility::Protected),
+        ("internal", Visibility::Internal),
+        ("public", Visibility::Public),
+    ]
+    .into_iter()
+    .find_map(|(keyword, visibility)| has_modifier(node, keyword).then_some(visibility))
+}
+
+/// The `TypeId` of the class or object around `node`.
+fn enclosing_class_tid<'db>(cx: &SemanticContext<'db>, node: &SyntaxNode) -> Option<TypeId<'db>> {
+    let class = node.ancestors().skip(1).find(|a| is_class_like(a.kind()))?;
+    declared_class(cx, &class)
 }
 
 /// The name identifier token of a `KT_USER_TYPE`'s head.
@@ -570,7 +633,7 @@ fn hidden_type_visibility(
             let hidden = class.fqn(db);
             let (_, declaring) = hidden.class_path.split_last()?;
             for node in ancestor_class_nodes(at) {
-                let around = class_node_tid(cx, &node)?.fqn(db);
+                let around = declared_class(cx, &node)?.fqn(db);
                 if around.package == hidden.package && around.class_path[..] == *declaring {
                     return None;
                 }
@@ -581,41 +644,8 @@ fn hidden_type_visibility(
     }
 }
 
-/// Resolve a `TypeRef` written at `at` to a source/classpath `TypeId`, in the
-/// scope of the classes enclosing `at`.
-fn resolve_named<'db>(
-    cx: &SemanticContext<'db>,
-    at: &SyntaxNode,
-    type_ref: &TypeRef,
-) -> Option<TypeId<'db>> {
-    let TypeRef::Named { name, .. } = type_ref else {
-        return None;
-    };
-    if name.as_str().is_empty() {
-        return None;
-    }
-    cx.resolve_type_ref_at(at, type_ref)
-}
-
 fn is_class_like(kind: SyntaxKind) -> bool {
     matches!(kind, SyntaxKind::KT_CLASS_DECL | SyntaxKind::KT_OBJECT_DECL)
-}
-
-/// The `TypeId` of a class/object declaration node, resolved by its simple name
-/// through the file import map. Restricted to source types: `None` when the name
-/// does not resolve to a source type (e.g. a nested type not reachable by simple
-/// name), which makes callers under-report.
-fn class_node_tid<'db>(cx: &SemanticContext<'db>, class: &SyntaxNode) -> Option<TypeId<'db>> {
-    let name = decl_name(class)?;
-    let type_ref = TypeRef::Named {
-        qualifier: Box::new([]),
-        name: Name::new(name.as_str()),
-        type_args: Box::new([]),
-        qualifier_args: Box::default(),
-        nullable: vlie_types::Nullability::NotNull,
-    };
-    let tid = resolve_named(cx, class, &type_ref)?;
-    matches!(tid.origin(cx.db()), DeclOrigin::Source(_)).then_some(tid)
 }
 
 /// All enclosing class/object declaration nodes, innermost first.

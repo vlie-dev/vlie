@@ -48,7 +48,9 @@ a supertype, K13002 KSupertypeInitializedInInterface.
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/13-overriding-and-inheritance/NothingToOverrideIsFlagged.kt,
-  tests/diagnostics/kotlin/13-overriding-and-inheritance/OverrideWithoutSupertypeIsFlagged.kt]
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/OverrideWithoutSupertypeIsFlagged.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/NestedClassResolvesThroughQualifier.kt,
+  tests/diagnostics/kotlin/13-overriding-and-inheritance/NestedClassBesideOuterNamesake.kt]
 
 When a Kotlin override member's name appears in no member of a fully
 readable supertype closure and is not an Any member, the semantic

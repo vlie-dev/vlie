@@ -23,6 +23,8 @@ use vlie_salsa::{Db, DeclOrigin, TypeId};
 
 use crate::semantic::{SemanticCheck, SemanticContext, SemanticVisitor};
 
+use super::modifiers::has_modifier;
+
 fn is_class_like(kind: SyntaxKind) -> bool {
     matches!(
         kind,
@@ -48,18 +50,6 @@ pub(super) fn decl_name(node: &SyntaxNode) -> Option<SmolStr> {
         .filter_map(|c| c.into_token())
         .find(|t| t.kind() == SyntaxKind::IDENT)
         .map(|t| SmolStr::new(vlie_parser::identifier_name(t.text())))
-}
-
-/// True when a declaration's modifier list carries the soft-keyword `modifier`
-/// (e.g. `inner`).
-fn has_modifier(node: &SyntaxNode, modifier: &str) -> bool {
-    node.children()
-        .find(|c| c.kind() == SyntaxKind::KT_MODIFIER_LIST)
-        .is_some_and(|mods| {
-            mods.children_with_tokens()
-                .filter_map(|c| c.into_token())
-                .any(|t| t.kind() == SyntaxKind::IDENT && t.text() == modifier)
-        })
 }
 
 /// Does a function/property declaration carry an extension receiver type?

@@ -45,7 +45,8 @@ DelegationInInterface.
 - tests:
   [tests/diagnostics/kotlin/16-delegation/AbstractDelegatedPropertyIsFlagged.kt,
   tests/diagnostics/kotlin/16-delegation/AccessorOnDelegatedPropertyIsFlagged.kt,
-  tests/diagnostics/kotlin/16-delegation/ConstDelegatedPropertyIsFlagged.kt]
+  tests/diagnostics/kotlin/16-delegation/ConstDelegatedPropertyIsFlagged.kt,
+  tests/diagnostics/kotlin/16-delegation/ModifierNamedAnnotationArgumentIsClean.kt]
 
 When a Kotlin delegated property is in an interface, the semantic
 analysis MUST report K16003 KDelegatedPropertyInInterface; when it is

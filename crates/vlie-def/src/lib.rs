@@ -103,6 +103,7 @@ pub use item_tree::{
 pub use kotlin_args::{LastArgument, map_kotlin_call_args};
 pub use module_imports::{archive_module_named, module_import_packages};
 pub use module_units::{SymbolUnit, symbol_units, unit_files};
+pub use override_visibility::overridden_visibility;
 pub use source_callables::{
     SourceCallable, SourceTopLevel, SourceTypeAlias, class_source_name, receiver_key,
     source_callables_in, source_callables_named, source_callables_without_receiver,
