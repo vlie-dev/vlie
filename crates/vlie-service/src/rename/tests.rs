@@ -58,6 +58,77 @@ fn a_kotlin_property_renames_with_its_java_accessor_calls() {
     assert!(texts(&sum, java_id, java).is_empty(), "{sum:?}");
 }
 
+/// REQ-9905 and REQ-9916: Java sees internal functions and accessors under
+/// their compiler module name. Definition, references and rename agree.
+#[test]
+fn kotlin_internal_module_names_in_definition_references_and_rename() {
+    use std::{collections::BTreeMap, sync::Arc};
+    use vlie_salsa::{Compilation, CompilationId, FileCompilations, KotlincOptions};
+
+    let kt = "package p\nclass Box { internal var size: Int = 0; internal fun echo(): Int = size }";
+    let java = "package p; class User { int f(Box b) { b.setSize$core_lib(2); return b.getSize$core_lib() + b.echo$core_lib(); } }";
+    let mut db = TestDb::new();
+    let (kt_file, kt_id) = db.add_file_at("src/p/Box.kt", kt, Language::Kotlin);
+    let (java_file, java_id) = db.add_file_at("src/p/User.java", java, Language::Java);
+    db.seal_workspace();
+    let id = CompilationId {
+        module: "core".into(),
+        name: "main".into(),
+    };
+    let table = FileCompilations::builder(
+        BTreeMap::from([(kt_id, id.clone()), (java_id, id.clone())]),
+        BTreeMap::from([(
+            id,
+            Compilation {
+                kotlinc: Some(Arc::new(KotlincOptions::parse(&[
+                    "-module-name=core-lib".to_string()
+                ]))),
+                ..Default::default()
+            },
+        )]),
+    )
+    .new(db.db());
+    db.db_mut().set_file_compilations(table);
+    let db = db.db();
+    for (name, calls, renamed) in [
+        ("echo", &["echo$core_lib"][..], &["repeat$core_lib"][..]),
+        (
+            "size",
+            &["setSize$core_lib", "getSize$core_lib"][..],
+            &["setRepeat$core_lib", "getRepeat$core_lib"][..],
+        ),
+    ] {
+        let source = at(kt, name, 0);
+        let symbol = crate::symbol_at(db, kt_file, source).unwrap();
+        let refs = crate::find_references(db, &symbol, false);
+        for call in calls {
+            let offset = at(java, call, 0);
+            let targets = crate::definition(db, java_file, offset);
+            assert!(targets.iter().any(|target| matches!(target, crate::Destination::Workspace(t) if t.file == kt_id && t.focus_range.start() == source)), "{call}: {targets:?}");
+            assert!(
+                refs.iter()
+                    .any(|r| r.file == java_id
+                        && r.range == TextRange::at(offset, TextSize::of(*call))),
+                "{call}: {refs:?}"
+            );
+        }
+        let edit = rename(db, kt_file, source, "repeat").unwrap();
+        assert_eq!(
+            texts(&edit, java_id, java),
+            calls
+                .iter()
+                .zip(renamed)
+                .map(|(a, b)| (a.to_string(), b.to_string()))
+                .collect::<Vec<_>>()
+        );
+        let from_java = rename(db, java_file, at(java, calls[0], 0), "repeat").unwrap();
+        assert_eq!(
+            texts(&from_java, java_id, java),
+            texts(&edit, java_id, java)
+        );
+    }
+}
+
 /// ADR-0679: a rename started at a Java call of a Kotlin setter, which
 /// kotlinc appends after the class's members, renames the property, its
 /// Java accessor calls and its Kotlin uses.

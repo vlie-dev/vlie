@@ -1777,12 +1777,14 @@ the user wait for the workspace to load gives them nothing in return.
 - verification: behavioural
 - tests: [crates/vlie-analysis/src/references/tests.rs,
   crates/vlie-service/src/references.rs,
+  crates/vlie-service/src/spelling/tests.rs,
   crates/vlie-service/src/rename/tests.rs]
 
 Find references on a Kotlin declaration MUST include every Java use of
 it through its JVM name, such as a file facade class `FooKt`, a property
 accessor `getName`, a `Companion` member, and a name given by
-`@JvmName`, `@JvmStatic`, `@JvmField` or `@JvmOverloads`.
+`@JvmName`, `@JvmStatic`, `@JvmField` or `@JvmOverloads`, and an
+internal function or accessor with its module suffix.
 
 Rename edits every reference that find references reports, so a missed
 Java use leaves the mixed-language build broken after a rename.

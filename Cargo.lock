@@ -4689,6 +4689,7 @@ dependencies = [
  "tempfile",
  "text-size",
  "tracing",
+ "unicode-general-category",
  "vlie-common",
  "vlie-ext-abi",
  "vlie-parser",

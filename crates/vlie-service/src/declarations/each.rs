@@ -7,9 +7,7 @@
 use std::sync::Arc;
 
 use rustc_hash::{FxHashMap, FxHashSet};
-use smol_str::{SmolStr, format_smolstr};
 use vlie_common::{Language, SyntaxKind};
-use vlie_def::jvm_names::{self, Container};
 use vlie_def::{
     ClassItem, ClassKind, ConstructorItem, DeclarationNodeTable, FieldItem, FileAstId,
     FunctionItem, ImportItem, Item, ItemTree, MemberItem, Modifiers, Name, PropertyItem,
@@ -21,6 +19,9 @@ use vlie_resolve::{DeclarationPart, walk_declarations};
 use xxhash_rust::xxh3::Xxh3;
 
 use super::{DEPRECATED_MARKER, DeclarationHash, hashed};
+
+mod spellings;
+pub(crate) use spellings::SpellingContext;
 
 /// The name [`super::declaration_hashes`] gives what belongs to no
 /// declaration, such as an import that only bodies use. No identifier can
@@ -333,62 +334,6 @@ impl<'t> Declared<'t> {
         }
     }
 
-    /// Every name another file can spell the declaration by, its own first:
-    /// the JVM names of a Kotlin declaration, the Kotlin properties of a Java
-    /// accessor, and the members generated from it. `facade` is the class
-    /// that holds the file's top-level Kotlin declarations.
-    pub(crate) fn spellings(&self, language: Language, facade: Option<&SmolStr>) -> Vec<SmolStr> {
-        let mut names = vec![SmolStr::new(self.name.as_str())];
-        match self.item {
-            DeclaredItem::Type(class) => {
-                names.extend(generated_methods(class));
-                let components = class.record_components.iter();
-                names.extend(components.map(|c| SmolStr::new(c.name.as_str())));
-                if language.is_kotlin() {
-                    names.extend(jvm_names::class(class).into_iter().map(|jvm| jvm.name));
-                }
-            }
-            DeclaredItem::Function(function) => {
-                names.extend(crate::spelling::kotlin_properties(function.name.as_str()));
-                if language.is_kotlin() {
-                    let jvm = jvm_names::function(function, self.container());
-                    names.extend(jvm.into_iter().map(|jvm| jvm.name));
-                }
-            }
-            DeclaredItem::Property(property) => {
-                let jvm = jvm_names::property(property, self.container());
-                names.extend(jvm.into_iter().map(|jvm| jvm.name));
-            }
-            DeclaredItem::Field(field) => {
-                // An extension can generate a field's accessors, from an
-                // annotation on the field or on its class.
-                if self.may_generate_accessors(field) {
-                    names.extend(generated_accessors(field.name.as_str()));
-                }
-            }
-            DeclaredItem::EnumConstant => {
-                // An exhaustive `switch` spells the other constants, and
-                // neither the enum nor a constant it misses.
-                if let Some(owner) = self.owner() {
-                    names.extend(owner.members.iter().filter_map(|member| match member {
-                        MemberItem::EnumConstant(c) => Some(SmolStr::new(c.name.as_str())),
-                        _ => None,
-                    }));
-                }
-            }
-            DeclaredItem::Constructor(_) | DeclaredItem::Alias(_) | DeclaredItem::Other => {}
-        }
-        if self.owner().is_none()
-            && matches!(
-                self.item,
-                DeclaredItem::Function(_) | DeclaredItem::Property(_)
-            )
-        {
-            names.extend(facade.cloned());
-        }
-        names
-    }
-
     /// The syntax that can reach the declaration without a name the word
     /// filter holds, if any.
     pub(crate) fn implicit_use(&self, language: Language) -> Option<ImplicitUse> {
@@ -417,15 +362,6 @@ impl<'t> Declared<'t> {
     fn may_generate_accessors(&self, field: &FieldItem) -> bool {
         !field.annotations.is_empty() || self.owner().is_some_and(|o| !o.annotations.is_empty())
     }
-
-    fn container(&self) -> Container {
-        match self.owner().map(|owner| owner.kind) {
-            None => Container::TopLevel,
-            Some(ClassKind::Object) => Container::Object,
-            Some(ClassKind::CompanionObject) => Container::Companion,
-            Some(_) => Container::Class,
-        }
-    }
 }
 
 /// Whether `nested` declared directly in `parent` can see `parent`'s type
@@ -442,40 +378,6 @@ fn class_sees_enclosing_type_params(
             && !nested.kind.is_implicitly_static_as_member()
             && !parent.kind.member_types_are_implicitly_static()
     }
-}
-
-/// The instance methods the language generates for `class`: `copy` and each
-/// `componentN` of a data class, and the accessors of a record. A static one,
-/// such as an enum's `values`, is spelled with the class.
-fn generated_methods(class: &ClassItem) -> impl Iterator<Item = SmolStr> {
-    class.members.iter().filter_map(|member| match member {
-        MemberItem::Method(f)
-            if (f.ast_id == class.ast_id || member.is_generated())
-                && !f.modifiers.contains(Modifiers::STATIC) =>
-        {
-            Some(SmolStr::new(f.name.as_str()))
-        }
-        _ => None,
-    })
-}
-
-/// The accessors an extension can generate for a field `name`. A `boolean`
-/// field `isOpen` gives `isOpen` and `setOpen`, and one of another type
-/// `getIsOpen` and `setIsOpen`. The names don't depend on the type, which can
-/// be what changed.
-fn generated_accessors(name: &str) -> impl Iterator<Item = SmolStr> {
-    let without_is = name
-        .strip_prefix("is")
-        .filter(|rest| rest.starts_with(|c: char| !c.is_ascii_lowercase()));
-    [Some(name), without_is]
-        .into_iter()
-        .flatten()
-        .flat_map(|base| {
-            let mut chars = base.chars();
-            let first = chars.next().map(|c| c.to_ascii_uppercase());
-            let base: SmolStr = first.into_iter().chain(chars).collect();
-            ["get", "is", "set", "with"].map(|prefix| format_smolstr!("{prefix}{base}"))
-        })
 }
 
 /// The per-declaration hashes of a file together with the header hash of each

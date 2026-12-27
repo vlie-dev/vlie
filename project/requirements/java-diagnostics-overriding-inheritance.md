@@ -466,13 +466,14 @@ explicit `@Override` on a static method, which overrides nothing (JLS
 
 - class: functional
 - status: approved
-- revised: 2026-12-01
+- revised: 2026-12-27
 - verification: behavioural
 - elaborates: [REQ-7200]
 - tests:
   [tests/diagnostics/java/02-modifiers-and-declaration/AbstractNative_003.java,
   tests/diagnostics/java/02-modifiers-and-declaration/AbstractStrictfp_003.java,
-  tests/diagnostics/java/02-modifiers-and-declaration/AbstractSynchronized_003.java]
+  tests/diagnostics/java/02-modifiers-and-declaration/AbstractSynchronized_003.java,
+  tests/diagnostics/java/06-resolution/UnresolvedMethod_kotlin_internal_overloads_positive.java]
 
 When a class that isn't abstract, whether named, local, anonymous or an
 enum constant's class body, leaves an abstract method of itself or of

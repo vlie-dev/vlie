@@ -25,6 +25,8 @@
 //!   flags, `-Wextra`, which turns on the Kotlin warnings kotlinc reports
 //!   only under it, and `-Xuse-fir-experimental-checkers`, which turns on the
 //!   warnings only kotlinc's experimental checkers report.
+//! - `kotlin-module-name:` sets the Kotlin JVM module name and enables a
+//!   recorded javac verdict against the compiled Kotlin sources in a Java fixture.
 //! - `preview: true` compiles the fixture's Java with `--enable-preview`.
 //! - `verdict:` holds the reference compiler's recorded verdict, written by
 //!   `cargo xtask verdict` in the grammar of [`vlie_common::Verdict`].
@@ -154,6 +156,8 @@ pub struct FixtureHeader {
     /// Kotlin compiler arguments from `options:` (feature switches and
     /// `-Wextra`), kept separate from javac's options.
     pub kotlin_args: Vec<String>,
+    /// Kotlin JVM module name from `kotlin-module-name:`.
+    pub kotlin_module_name: Option<String>,
     /// Whether `preview: true` enables Java preview features.
     pub preview: bool,
     /// The recorded compiler verdict from `verdict:`.
@@ -270,6 +274,17 @@ impl FixtureHeader {
                         KotlinVersion::from_str(value).map_err(|e| error(e.to_string()))?;
                     set_once(&mut header.language_version, version, "language-version")
                         .map_err(error)?;
+                }
+                "kotlin-module-name" => {
+                    if value.is_empty() {
+                        return Err(error("`kotlin-module-name:` needs a nonempty name".into()));
+                    }
+                    set_once(
+                        &mut header.kotlin_module_name,
+                        value.to_string(),
+                        "kotlin-module-name",
+                    )
+                    .map_err(error)?;
                 }
                 "verdict" => {
                     let verdict = Verdict::parse(value).map_err(error)?;
@@ -429,8 +444,7 @@ fn parse_options(
         // `-Xuse-fir-experimental-checkers` those only its experimental
         // checkers report.
         if let Some(features) = language_features.as_deref_mut()
-            && (vlie_common::KotlinFeatures::opt_in(word).is_some()
-                || matches!(*word, "-Wextra" | "-Xuse-fir-experimental-checkers"))
+            && vlie_common::is_kotlin_fixture_option(word)
         {
             features.push(word.to_string());
             continue;
@@ -590,6 +604,18 @@ mod tests {
         assert_eq!(header.test_modules, [":a-test", ":b-test"]);
         let error = FixtureHeader::parse("//! test-modules: test\n").unwrap_err();
         assert!(error.message.contains("names build modules"), "{error}");
+    }
+
+    #[test]
+    fn kotlin_module_name_is_an_explicit_compilation_input() {
+        let header = FixtureHeader::parse("//! kotlin-module-name: core-lib\n").unwrap();
+        assert_eq!(header.kotlin_module_name.as_deref(), Some("core-lib"));
+        assert!(header.options.is_empty());
+        assert!(FixtureHeader::parse("//! kotlin-module-name:\n").is_err());
+        assert!(
+            FixtureHeader::parse("//! kotlin-module-name: core\n//! kotlin-module-name: lib\n")
+                .is_err()
+        );
     }
 
     #[test]

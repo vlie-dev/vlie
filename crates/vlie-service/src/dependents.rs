@@ -20,7 +20,7 @@ use vlie_def::{ItemTree, Name};
 use vlie_salsa::{Db, SourceFile};
 
 pub use crate::declarations::each::ImplicitUse;
-use crate::declarations::each::{Declared, declared, hash_each_with_headers};
+use crate::declarations::each::{Declared, SpellingContext, declared, hash_each_with_headers};
 use crate::declarations::{DeclarationHash, declaration_hashes_with_headers};
 
 mod widening;
@@ -57,6 +57,12 @@ pub enum WholeWorkspaceReason {
         /// The changed file.
         path: SmolStr,
     },
+    /// A removed Kotlin file has internal member spellings whose owning
+    /// compilation is no longer available.
+    UnknownKotlinModule {
+        /// The removed file.
+        path: SmolStr,
+    },
 }
 
 impl fmt::Display for WholeWorkspaceReason {
@@ -72,6 +78,12 @@ impl fmt::Display for WholeWorkspaceReason {
             }
             WholeWorkspaceReason::ImplicitFile { path } => {
                 write!(f, "other files depend on {path} without naming it")
+            }
+            WholeWorkspaceReason::UnknownKotlinModule { path } => {
+                write!(
+                    f,
+                    "the Kotlin module name of removed file {path} is unknown"
+                )
             }
         }
     }
@@ -186,6 +198,16 @@ fn facade_name(tree: &ItemTree, language: Language, path: &str) -> Option<SmolSt
     vlie_def::jvm_names::facade_class(tree, file_name).map(|facade| facade.name)
 }
 
+/// The normalized module name of a held Kotlin file's compilation.
+fn module_name(db: &dyn Db, file: SourceFile) -> Option<SmolStr> {
+    if !file.language(db).is_kotlin() {
+        return None;
+    }
+    vlie_def::jvm_projection::jvm_projection(db, file)
+        .module_name
+        .clone()
+}
+
 /// What the changed declarations of a change set are reached by.
 #[derive(Default)]
 struct Seeds {
@@ -241,6 +263,7 @@ impl Seeds {
         if balance.is_empty() && header_balance.is_empty() {
             return;
         }
+        let module = held.and_then(|file| module_name(db, file));
         for version in [&before, &after].into_iter().flatten() {
             if vlie_resolve::subtype_edges::is_implicit(&version.tree, path) {
                 self.reason
@@ -249,13 +272,29 @@ impl Seeds {
                     });
             }
             let facade = facade_name(&version.tree, language, path);
+            let context = SpellingContext {
+                language,
+                facade: facade.as_ref(),
+                module: module.as_deref(),
+            };
             let aliases = widening::import_aliases(&version.tree);
             for (declaration, ((name, hash), header)) in declared(&version.tree)
                 .iter()
                 .zip(version.hashes.iter().zip(version.headers.iter()))
             {
                 if balance.contains_key(&(name.as_str(), *hash)) {
-                    self.add_declaration(&change.path, declaration, language, facade.as_ref());
+                    if held.is_none()
+                        && change.after.is_none()
+                        && language.is_kotlin()
+                        && declaration.may_have_module_suffix()
+                    {
+                        self.reason.get_or_insert_with(|| {
+                            WholeWorkspaceReason::UnknownKotlinModule {
+                                path: change.path.clone(),
+                            }
+                        });
+                    }
+                    self.add_declaration(&change.path, declaration, &context);
                 }
                 if let Some(header) = header
                     && header_balance.contains_key(&(name.as_str(), *header))
@@ -277,18 +316,17 @@ impl Seeds {
         &mut self,
         path: &SmolStr,
         declaration: &Declared<'_>,
-        language: Language,
-        facade: Option<&SmolStr>,
+        context: &SpellingContext<'_>,
     ) {
         // A declaration recovered without a name has nothing to spell.
         if declaration.may_be_interface() && !declaration.name.as_str().is_empty() {
             self.interfaces.insert(declaration.name.as_str().into());
         }
-        let spellings = declaration.spellings(language, facade);
+        let spellings = declaration.spellings(context);
         self.names
             .extend(spellings.into_iter().filter(|name| !name.is_empty()));
         if self.reason.is_none()
-            && let Some(by) = declaration.implicit_use(language)
+            && let Some(by) = declaration.implicit_use(context.language)
         {
             self.reason = Some(WholeWorkspaceReason::ImplicitUse {
                 path: path.clone(),
@@ -305,6 +343,7 @@ mod tests {
 
     use super::*;
 
+    mod spellings;
     mod widening;
 
     /// A workspace of `files` after `changes`, each a path with its before
@@ -364,143 +403,6 @@ mod tests {
             ["p/B.java", "p/C.kt"]
         );
         assert!(edit("p/A.java", before, body, &files).is_empty());
-    }
-
-    /// REQ-0734: each changed declaration is found by every name another
-    /// file spells it by, though the file doesn't spell its type.
-    #[test]
-    fn a_declaration_is_found_by_each_of_its_spellings() {
-        let cases = [
-            // A Kotlin property, its accessors and its file's facade.
-            (
-                "p/U.kt",
-                "class U { var name = 1 }",
-                "class U { var name = \"\" }",
-                (
-                    "p/B.java",
-                    "class B { Object g(X x) { return x.u().getName(); } }",
-                ),
-            ),
-            (
-                "p/U.kt",
-                "class U { var name = 1 }",
-                "class U { val name = 1 }",
-                ("p/B.java", "class B { void g(X x) { x.u().setName(1); } }"),
-            ),
-            (
-                "p/users.kt",
-                "fun find() = 1",
-                "fun find() = 2L",
-                ("p/B.java", "import static p.UsersKt.*; class B {}"),
-            ),
-            (
-                "p/U.kt",
-                "class U { @JvmName(\"run\") fun go() {} }",
-                "class U { @JvmName(\"run\") fun go(x: Int) {} }",
-                ("p/B.java", "class B { void g(X x) { x.u().run(); } }"),
-            ),
-            // A Java accessor Kotlin reads as a property.
-            (
-                "p/U.java",
-                "class U { int getName() { return 1; } }",
-                "class U { long getName() { return 1; } }",
-                ("p/b.kt", "fun g(x: X) = x.u().name"),
-            ),
-            // An accessor an extension generates.
-            (
-                "p/U.java",
-                "@Data class U { private int name; }",
-                "@Data class U { private long name; }",
-                (
-                    "p/B.java",
-                    "class B { Object g(X x) { return x.u().getName(); } }",
-                ),
-            ),
-            (
-                "p/U.java",
-                "class U { @Getter Boolean isOpen; }",
-                "class U { @Getter String isOpen; }",
-                (
-                    "p/B.java",
-                    "class B { Object g(X x) { return x.u().getIsOpen(); } }",
-                ),
-            ),
-            (
-                "p/U.java",
-                "class U { @Setter boolean isOpen; }",
-                "class U { @Setter int isOpen; }",
-                (
-                    "p/B.java",
-                    "class B { void g(X x) { x.u().setOpen(true); } }",
-                ),
-            ),
-            (
-                "p/U.java",
-                "class U { @With int size; }",
-                "class U { @With long size; }",
-                (
-                    "p/B.java",
-                    "class B { U g(X x) { return x.u().withSize(1); } }",
-                ),
-            ),
-            // The members of a data class and of a record.
-            (
-                "p/U.kt",
-                "data class U(val a: Int, val b: Long)",
-                "data class U(val b: Long, val a: Int)",
-                ("p/b.kt", "fun g(x: X) { val (c, d) = x.u() }"),
-            ),
-            (
-                "p/U.kt",
-                "data class U(val a: Int)",
-                "data class U(val a: Long)",
-                ("p/b.kt", "fun g(x: X) = x.u().copy(1)"),
-            ),
-            (
-                "p/U.java",
-                "record U(int a) {}",
-                "record U(long a) {}",
-                ("p/B.java", "class B { int g(X x) { return x.u().a(); } }"),
-            ),
-            // An exhaustive switch spells the constants beside the new one.
-            (
-                "p/U.java",
-                "enum U { ONE, TWO }",
-                "enum U { ONE, TWO, THREE }",
-                (
-                    "p/B.java",
-                    "class B { int g(X x) { return switch (x.u()) { case ONE -> 1; case TWO -> 2; }; } }",
-                ),
-            ),
-            // An implementor spells the interface alone.
-            (
-                "p/U.java",
-                "interface U { default void f() {} }",
-                "interface U { void f(); }",
-                ("p/B.java", "class B implements U {}"),
-            ),
-            // A constructor.
-            (
-                "p/U.java",
-                "class U { U() {} }",
-                "class U { U(int x) {} }",
-                ("p/B.java", "class B { Object o = new U(); }"),
-            ),
-            // An override of an operator, which spells no `operator`.
-            (
-                "p/U.kt",
-                "class U : L { override fun get(i: Int) = 1 }",
-                "class U : L { override fun get(i: Int) = 2L }",
-                ("p/b.kt", "fun g(x: X) = x.u()[0]"),
-            ),
-        ];
-        for (path, before, after, user) in cases {
-            assert_eq!(
-                edit(path, before, after, &[user, OTHER]),
-                [user.0],
-                "{before} -> {after}"
-            );
-        }
     }
 
     /// REQ-0734: every declaration of an added file appears and of a deleted

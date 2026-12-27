@@ -14,6 +14,12 @@ Java or Kotlin call is ambiguous or has no applicable overload.
 Kotlin `when` branch analysis resolves bare singleton object names
 through sealed hierarchies in source files and classpath libraries.
 
+Java callers resolve Kotlin internal member functions and property
+accessors under their JVM names when the owning Kotlin compilation's
+module name is known. Go to definition and find references follow these
+module-suffixed names, and rename preserves the suffix on Java uses.
+Changed-file checks also follow Java callers through these names.
+
 Hover and signature help display Javadoc and KDoc from attached library
 sources, including the JDK source archive.
 

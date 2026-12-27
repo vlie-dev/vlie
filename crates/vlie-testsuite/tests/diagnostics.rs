@@ -267,7 +267,7 @@ fn check_diagnostics_fixture(fixture: &Path) -> Result<(), Failed> {
         }
     }
 
-    if carries_javac_verdict(writer.files())
+    if carries_javac_verdict(writer.files(), writer.header().kotlin_module_name.is_some())
         && let Some(problem) = stale_verdict(fixture, &whole, &writer)
     {
         problems.push(problem);

@@ -402,11 +402,14 @@ names back to Kotlin property names (`kotlin_property_of_java_getter`,
   bytecode (which requires a build and goes stale between builds) or
   computing names only inside find references (which prevents
   word-filter pre-screening).
-- **Invariants:** `jvm_names` omits the `$module` suffix on Kotlin
-  `internal` members because `jvm_projection` supplies the
-  compilation-specific suffix and the word index uses prefix matching
-  and marks names fixed by `@JvmName` or `@file:JvmName` with
-  `pinned = true` so cross-language rename leaves them unchanged.
+- **Invariants:** `jvm_names` normalizes the owning compilation's Kotlin
+  module name and applies its `$module` suffix to eligible internal
+  member functions and property accessors in `jvm_projection`. Missing
+  module names leave the suffix absent and are recorded as unknown in
+  the projection. `JvmProjection` records the computed member names for
+  the spelling collection and exact word-index lookup. Names fixed by
+  `@JvmName` or `@file:JvmName` carry `pinned = true` so cross-language
+  rename leaves them unchanged.
 
 ### Companion objects
 

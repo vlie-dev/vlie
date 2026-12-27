@@ -243,6 +243,18 @@ navigation and documentation.
 
 Key `jvm_projection` invariants:
 
+- **Internal JVM names**: The owning compilation's
+  `KotlincOptions.module_name` supplies the suffix `$module` for
+  internal Kotlin member functions and property accessors read from
+  Java. The module name retains Unicode letters, ASCII digits and
+  underscores, replacing other characters with underscores. Top-level
+  members, fields, `@PublishedApi` members and explicit `@JvmName` names
+  have no internal suffix. A setter uses its effective visibility,
+  including visibility inherited from the overridden setter. Functions
+  inherit visibility from the matching parameter signature. The module
+  suffix follows any value-class hash. A missing module name is
+  represented by `None` in `JvmProjection`, and the member keeps its
+  unsuffixed name. Compiler-option changes invalidate the projection.
 - **Slot preservation**: Kotlin classes keep their `ItemLoc` and
   existing members keep their slot indices. When a Kotlin member has no
   JVM member at its own slot (such as a companion `@JvmField` lifted to

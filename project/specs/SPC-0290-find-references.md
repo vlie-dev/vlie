@@ -394,10 +394,12 @@ document highlights, and rename agree (`REQ-1336`, `REQ-9905`,
   Kotlin source declarations (`FooKt` / `@file:JvmName`,
   `get*`/`is*`/`set*` and `@get:JvmName`/`@set:JvmName`, `@JvmField`,
   `Companion`, `INSTANCE`, `@JvmStatic`, `@JvmOverloads`, `@JvmName`),
-  the Kotlin synthetic property names of a Java accessor (`name` for
-  `getName`, and `open` and `isOpen` for `setOpen`), which a Kotlin
-  override of a Java accessor has too, and the Kotlin metadata name of a
-  bytecode function with a mangled JVM name.
+  including the complete module-suffixed function and accessor names
+  recorded by `JvmProjection`, the Kotlin synthetic property names of a
+  Java accessor (`name` for `getName`, and `open` and `isOpen` for
+  `setOpen`), which a Kotlin override of a Java accessor has too, and
+  the Kotlin metadata name of a bytecode function with a mangled JVM
+  name.
 - **Declared-view identity**: Every resolution read from a Java file
   viewing Kotlin source passes through `symbol::declared_symbol`,
   mapping JVM-projected members (such as `setSize`, `Outer.make`,

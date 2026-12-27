@@ -78,7 +78,7 @@ declaration sequence.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-27
 - verification: judgement
 - verifier: person
 
@@ -86,8 +86,9 @@ The declaration layer MUST present each declaration in the calling
 language's view at the `DeclProvider` boundary: a Kotlin property as a
 Java getter and setter, a Java field as a Kotlin property, a
 `@JvmStatic` companion member as a static member, a Kotlin top-level
-function as a member of its `FileKt` class, and a Java platform type as
-a flexible type.
+function as a member of its `FileKt` class, an internal Kotlin member
+function or accessor under its JVM name using the owning compilation's
+known Kotlin module name, and a Java platform type as a flexible type.
 
 ## REQ-3006
 
