@@ -7,6 +7,8 @@ use std::io::{self, Write as _};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use vlie::agent_setup::agents::HostEnv;
+use vlie::agent_setup::command::{DaemonEnv, Host, drift_notice};
 use vlie::cli::{DaemonCommand, LogFormat, OutputFormat};
 use vlie::daemon::{self, Control, ControlReply};
 use vlie_ipc::{Channel, Message};
@@ -193,8 +195,15 @@ async fn run(
         match request {
             Control::Status => {
                 let log = daemon::log_path(&endpoint).display().to_string();
+                let drift = agent_drift_notice();
                 let output = if format == OutputFormat::Json {
-                    serde_json::json!({"running": false, "log": log}).to_string()
+                    let mut value = serde_json::json!({"running": false, "log": log});
+                    if let Some(notice) = drift {
+                        value["agent_drift"] = notice.into();
+                    }
+                    value.to_string()
+                } else if let Some(notice) = drift {
+                    format!("No daemon running.\nLog: {log}\n{notice}")
                 } else {
                     format!("No daemon running.\nLog: {log}")
                 };
@@ -361,6 +370,9 @@ fn render(response: ControlReply, format: OutputFormat) -> io::Result<()> {
                 .map(|log| log.to_string_lossy().into_owned());
             let mut value = serde_json::to_value(&status)?;
             value["log"] = log.into();
+            if let Some(notice) = agent_drift_notice() {
+                value["agent_drift"] = notice.into();
+            }
             writeln!(out, "{value}")
         }
         ControlReply::Status(status) => {
@@ -382,7 +394,11 @@ fn render(response: ControlReply, format: OutputFormat) -> io::Result<()> {
                     |log| log.to_string_lossy()
                 )
             )?;
-            write_sessions(&mut out, &status.sessions)
+            write_sessions(&mut out, &status.sessions)?;
+            if let Some(notice) = agent_drift_notice() {
+                writeln!(out, "{notice}")?;
+            }
+            Ok(())
         }
         ControlReply::List(sessions) if format == OutputFormat::Json => {
             writeln!(out, "{}", serde_json::to_string(&sessions)?)
@@ -394,6 +410,16 @@ fn render(response: ControlReply, format: OutputFormat) -> io::Result<()> {
         ControlReply::Done | ControlReply::Serves(_) => Ok(()),
         ControlReply::Error(error) => Err(io::Error::other(error)),
     }
+}
+
+fn agent_drift_notice() -> Option<String> {
+    let project_root = std::env::current_dir().unwrap_or_default();
+    let host = Host {
+        env: HostEnv::from_process(),
+        project_root,
+        daemon: DaemonEnv::default(),
+    };
+    drift_notice(&host)
 }
 
 fn write_sessions(out: &mut dyn io::Write, sessions: &[daemon::SessionInfo]) -> io::Result<()> {

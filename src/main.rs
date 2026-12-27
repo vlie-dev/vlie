@@ -14,7 +14,7 @@ use std::ffi::OsString;
 use std::io::{IsTerminal as _, Write as _};
 
 use vlie::agent_setup::agents::HostEnv;
-use vlie::agent_setup::command::{self, Console, Host};
+use vlie::agent_setup::command::{self, Console, DaemonEnv, Host};
 use vlie::cli::{AgentCommand, Commands, LogFormat, OutputFormat};
 use vlie::terminal::TerminalState;
 
@@ -43,28 +43,36 @@ fn run(args: &[OsString]) -> i32 {
     }
     let command_line = args.get(1..).unwrap_or_default();
     let forwarding = Forwarding::of(&cli);
-    if forwarding.is_none() && !cli.path_map.is_empty() {
+    let agent_passthrough = matches!(
+        cli.command,
+        Some(Commands::Agent {
+            command: AgentCommand::Setup { .. } | AgentCommand::Update { .. },
+        })
+    );
+    if forwarding.is_none() && !agent_passthrough && !cli.path_map.is_empty() {
         return vlie::cli::usage_error(args, "--path-map requires a daemon-forwarded command")
             .report();
     }
     if let Some(forwarding) = forwarding {
-        let path_map = if cli.path_map.is_empty() {
-            match std::env::var(vlie::daemon::PATH_MAP_VAR) {
+        let env_path_map;
+        let path_map: &[String] = if cli.path_map.is_empty() {
+            env_path_map = match std::env::var(vlie::daemon::PATH_MAP_VAR) {
                 Ok(value) if !value.is_empty() => value.split(';').map(str::to_owned).collect(),
                 Ok(_) | Err(std::env::VarError::NotPresent) => Vec::new(),
                 Err(std::env::VarError::NotUnicode(_)) => {
                     return vlie::cli::usage_error(args, "VLIE_PATH_MAP must be Unicode").report();
                 }
-            }
+            };
+            &env_path_map
         } else {
-            cli.path_map
+            &cli.path_map
         };
         if let Some(address) = &client::address(cli.daemon_addr.as_deref()) {
             let token_file = cli.token_file.as_deref();
             return client::run_at(
                 address,
                 token_file,
-                &path_map,
+                path_map,
                 command_line,
                 forwarding,
                 terminal,
@@ -72,7 +80,7 @@ fn run(args: &[OsString]) -> i32 {
         }
         if let Some(code) = client::run(
             command_line,
-            &path_map,
+            path_map,
             forwarding,
             terminal,
             cli.quiet,
@@ -103,7 +111,14 @@ fn run(args: &[OsString]) -> i32 {
                 vlie::cli::print_version(false, None, "unknown");
             }
         }
-        Some(Commands::Agent { command }) => return run_agent(&command),
+        Some(Commands::Agent { command }) => {
+            return run_agent(
+                &command,
+                cli.daemon_addr.as_deref(),
+                &cli.path_map,
+                cli.token_file.as_deref(),
+            );
+        }
         Some(Commands::Daemon { command }) => {
             let token_file = cli.token_file.as_deref();
             let elsewhere = client::address(cli.daemon_addr.as_deref()).is_some();
@@ -125,7 +140,12 @@ fn run(args: &[OsString]) -> i32 {
 }
 
 /// Run `vlie agent` on the process's environment and standard streams.
-fn run_agent(command: &AgentCommand) -> i32 {
+fn run_agent(
+    command: &AgentCommand,
+    daemon_addr: Option<&str>,
+    path_map: &[String],
+    token_file: Option<&std::path::Path>,
+) -> i32 {
     let project_root = match std::env::current_dir() {
         Ok(directory) => directory,
         Err(error) => {
@@ -136,9 +156,11 @@ fn run_agent(command: &AgentCommand) -> i32 {
             return 2;
         }
     };
+    let daemon = DaemonEnv::from_process(&project_root, daemon_addr, path_map, token_file);
     let host = Host {
         env: HostEnv::from_process(),
         project_root,
+        daemon,
     };
     let stdin = std::io::stdin();
     let interactive = stdin.is_terminal();

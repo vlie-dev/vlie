@@ -25,6 +25,7 @@
 //! | configuration, project-model or command-line parsing | `REQ-6225` | All 15 coding-agent adapters resolve OS and scope MCP and skills paths, deduplicating shared `.agents/skills` | `tests/it/agent_setup_agents.rs::os_and_scope_full_matrix_path_resolution_and_shared_skills_dir` |
 //! | an error path that no source file can reach | `REQ-6225` | An interrupted atomic write, competing `.bak`, or concurrent modification leaves the original file intact and never clobbers `.bak` | `agent_setup::patch::tests::interrupted_write_competing_backup_and_concurrent_conflict_keep_original_intact` |
 //! | configuration, project-model or command-line parsing | `REQ-6225` | `vlie agent` previews, confirms, applies and reverses changes, and a second `setup` changes nothing | `tests/it/agent_cli.rs::setup_twice_changes_nothing_the_second_time` |
+//! | configuration, project-model or command-line parsing | `REQ-6225` | `vlie agent setup` and `update` pass daemon settings into each entry's environment block without writing `VLIE_DAEMON_TOKEN`, `status` checks each entry's `vlied` handshake, and `vlie daemon status` reports outdated agent installs | `tests/it/agent_daemon.rs::setup_and_update_pass_daemon_env_into_each_shape_and_never_write_token` |
 //! | configuration, project-model or command-line parsing | `REQ-6221` | `vlie refactor` accepts `<kind> <range>`, `--list <range>`, `--apply`, and `--option key=value` while rejecting conflicting or incomplete arguments | `cli::tests::refactor_parses_kind_range_list_and_options` |
 
 pub mod agent_setup;

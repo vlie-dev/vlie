@@ -19,6 +19,7 @@ use vlie::agent_setup::agents::HostEnv;
 use vlie::agent_setup::agents::TargetOs;
 use vlie::agent_setup::command;
 use vlie::agent_setup::command::Console;
+use vlie::agent_setup::command::DaemonEnv;
 use vlie::agent_setup::command::Host;
 use vlie::cli::Cli;
 use vlie::cli::Commands;
@@ -154,19 +155,42 @@ impl Fixture {
 
     /// `vlie agent ARGS` with no terminal on stdin.
     fn run(&self, args: &[&str]) -> Output {
+        self.run_with_env(args, &[])
+    }
+
+    /// `vlie agent ARGS` with additional environment variables.
+    fn run_with_env(&self, args: &[&str], extra_env: &[(&str, &str)]) -> Output {
+        self.run_vlie(
+            &["agent"]
+                .into_iter()
+                .chain(args.iter().copied())
+                .collect::<Vec<_>>(),
+            extra_env,
+        )
+    }
+
+    /// `vlie ARGS` in this fixture's fake `HOME`, project, and `PATH`.
+    fn run_vlie(&self, args: &[&str], extra_env: &[(&str, &str)]) -> Output {
         let home = self.home();
-        crate::vlie_command()
-            .arg("agent")
+        let mut command = crate::vlie_command();
+        command
             .args(args)
             .current_dir(self.project())
             .env("HOME", &home)
             .env("USERPROFILE", &home)
             .env("APPDATA", home.join("AppData/Roaming"))
             .env_remove("XDG_CONFIG_HOME")
+            .env_remove("VLIE_DAEMON_ADDRESS")
+            .env_remove("VLIE_DAEMON_ADDR")
+            .env_remove("VLIE_PATH_MAP")
+            .env_remove("VLIE_DAEMON_TOKEN")
+            .env_remove("VLIE_DAEMON_TOKEN_FILE")
             .env("PATH", self.root.path().join("bin"))
-            .stdin(Stdio::null())
-            .output()
-            .unwrap()
+            .stdin(Stdio::null());
+        for &(key, value) in extra_env {
+            command.env(key, value);
+        }
+        command.output().unwrap()
     }
 
     #[track_caller]
@@ -195,6 +219,7 @@ impl Fixture {
                 vec![self.root.path().join("bin")],
             ),
             project_root: self.project(),
+            daemon: DaemonEnv::default(),
         };
         let mut errors = Vec::new();
         let code = command::run(

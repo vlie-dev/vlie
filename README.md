@@ -714,8 +714,14 @@ vlie agent uninstall
 
 `--skills-only` and `--mcp-only` install one of the two, and `--yes`
 applies without asking, which a script needs: without a terminal the
-command only previews and exits 2. To edit the files yourself, see
-[connect the agent by hand](skills/README.md).
+command only previews and exits 2. When `VLIE_DAEMON_ADDR`,
+`VLIE_PATH_MAP`, or `VLIE_DAEMON_TOKEN_FILE` (or `--daemon-addr`,
+`--path-map`, `--token-file`) are set, `setup` and `update` write them
+into each agent's MCP environment block without ever writing
+`VLIE_DAEMON_TOKEN`. `vlie agent status` checks each entry's `vlied`
+connection, and `vlie daemon status` prints a one-line notice when
+installed skills or MCP entries are outdated. To edit the files
+yourself, see [connect the agent by hand](skills/README.md).
 
 ## Agent skills
 

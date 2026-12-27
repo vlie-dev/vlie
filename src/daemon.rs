@@ -98,8 +98,17 @@ pub const INPUT_WINDOW: usize = 8;
 /// platform's. Callers that set it have a daemon of their own.
 pub const DIRECTORY_VAR: &str = "VLIE_DAEMON_DIR";
 
+/// Holds the daemon address in place of the local per-user endpoint.
+pub const ADDRESS_VAR: &str = "VLIE_DAEMON_ADDRESS";
+
+/// Alias of [`ADDRESS_VAR`], read when [`ADDRESS_VAR`] is unset.
+pub const ADDRESS_ALIAS_VAR: &str = "VLIE_DAEMON_ADDR";
+
 /// Holds the bearer token of a `tcp://` address.
 pub const TOKEN_VAR: &str = "VLIE_DAEMON_TOKEN";
+
+/// Holds the path to a file containing the bearer token of a `tcp://` address.
+pub const TOKEN_FILE_VAR: &str = "VLIE_DAEMON_TOKEN_FILE";
 
 /// Holds semicolon-separated client-to-daemon path mappings.
 pub const PATH_MAP_VAR: &str = "VLIE_PATH_MAP";
@@ -397,16 +406,27 @@ pub fn input_credit(chunks: usize) -> Result<Message, vlie_ipc::Error> {
     })
 }
 
-/// The token of a `tcp://` address: what `file` holds, or else [`TOKEN_VAR`].
+/// The token of a `tcp://` address: what `file` holds, else the file named by
+/// [`TOKEN_FILE_VAR`], or else [`TOKEN_VAR`].
 ///
 /// # Errors
 ///
 /// Fails when the file can't be read or holds no token.
 pub fn token(file: Option<&Path>) -> io::Result<Option<Token>> {
+    token_with(file, |key| std::env::var_os(key))
+}
+
+fn token_with(
+    file: Option<&Path>,
+    var: impl Fn(&str) -> Option<OsString>,
+) -> io::Result<Option<Token>> {
     match file {
         Some(file) => Token::from_file(file).map(Some),
         None => {
-            Ok(std::env::var_os(TOKEN_VAR).and_then(|value| value.to_str().and_then(Token::new)))
+            if let Some(path) = var(TOKEN_FILE_VAR).filter(|v| !v.is_empty()) {
+                return Token::from_file(Path::new(&path)).map(Some);
+            }
+            Ok(var(TOKEN_VAR).and_then(|value| value.to_str().and_then(Token::new)))
         }
     }
 }
@@ -758,5 +778,46 @@ mod tests {
             .unwrap();
         assert_eq!(released, Some(()));
         std::fs::remove_file(endpoint.lock_path()).unwrap();
+    }
+
+    #[test]
+    fn token_precedence_prefers_flag_then_token_file_var_then_token_var() {
+        let dir = tempfile::tempdir().unwrap();
+        let valid_file = dir.path().join("valid.token");
+        let missing_file = dir.path().join("missing.token");
+        std::fs::write(&valid_file, "secret-token\n").unwrap();
+
+        // Explicit --token-file takes precedence over VLIE_DAEMON_TOKEN_FILE.
+        let flag_wins = token_with(Some(&missing_file), |key| match key {
+            TOKEN_FILE_VAR => Some(valid_file.as_os_str().to_owned()),
+            TOKEN_VAR => Some(OsString::from("from-env-var")),
+            _ => None,
+        });
+        assert!(flag_wins.is_err());
+
+        // VLIE_DAEMON_TOKEN_FILE takes precedence over VLIE_DAEMON_TOKEN.
+        let env_file_wins = token_with(None, |key| match key {
+            TOKEN_FILE_VAR => Some(missing_file.as_os_str().to_owned()),
+            TOKEN_VAR => Some(OsString::from("from-env-var")),
+            _ => None,
+        });
+        assert!(env_file_wins.is_err());
+
+        // Valid VLIE_DAEMON_TOKEN_FILE loads a token without VLIE_DAEMON_TOKEN.
+        let from_env_file = token_with(None, |key| match key {
+            TOKEN_FILE_VAR => Some(valid_file.as_os_str().to_owned()),
+            _ => None,
+        })
+        .unwrap();
+        assert!(from_env_file.is_some());
+
+        // Empty VLIE_DAEMON_TOKEN_FILE falls back to VLIE_DAEMON_TOKEN.
+        let from_env_var = token_with(None, |key| match key {
+            TOKEN_FILE_VAR => Some(OsString::new()),
+            TOKEN_VAR => Some(OsString::from("from-env-var")),
+            _ => None,
+        })
+        .unwrap();
+        assert!(from_env_var.is_some());
     }
 }
