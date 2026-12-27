@@ -2,7 +2,7 @@
 id: SPC-0560
 artifact: spec
 status: live
-revised: 2026-12-24
+revised: 2026-12-27
 states:
   [
     REQ-2250,
@@ -648,6 +648,11 @@ pub(crate) enum Narrowing<'db> {
   records exclusion while preserving the effective type, including any
   positive narrowing. It cannot trigger a stability diagnostic by
   itself.
+- A bare literal condition of a Kotlin `when` with a sealed subject
+  resolves to the singleton object of that name reached through sealed
+  subtype edges, using source declarations or class-file metadata. A
+  unique shorthand records the object's own applied type and path
+  resolution (REQ-8525, SPC-1570).
 - A branch of a Kotlin `when` with a subject that is a local or a
   property narrows the subject by its condition: `is T`, `null`, or a
   literal or string template, which proves it non-null. When a branch

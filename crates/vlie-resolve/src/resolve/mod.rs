@@ -197,6 +197,18 @@ pub fn resolve_extension_in_body<'db>(
     supertypes: &dyn InnerClassSupertypes<'db>,
     accepts: &dyn Fn(&ResolvedName<'db>) -> bool,
 ) -> SmallVec<[ResolvedName<'db>; 1]> {
+    resolve_matching_value_in_body(db, site, name, supertypes, accepts)
+}
+
+/// Resolve the nearest scope with a value-namespace declaration accepted by
+/// `accepts`. Rejected names do not end the scope walk.
+pub fn resolve_matching_value_in_body<'db>(
+    db: &'db dyn Db,
+    site: &UseSite<'_, 'db>,
+    name: &str,
+    supertypes: &dyn InnerClassSupertypes<'db>,
+    accepts: &dyn Fn(&ResolvedName<'db>) -> bool,
+) -> SmallVec<[ResolvedName<'db>; 1]> {
     lookup::Lookup {
         db,
         func: site.func,

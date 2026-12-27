@@ -2,7 +2,7 @@
 id: SPC-0210
 artifact: spec
 status: live
-revised: 2026-12-24
+revised: 2026-12-27
 states: [REQ-1220, REQ-1221, REQ-1222, REQ-1112]
 ---
 
@@ -40,7 +40,7 @@ check in `crates/vlie-testsuite/tests/it/crate_layering.rs` prevents
 
 | Layer                               | Current entry points                                                                                                                                | Current implementation state                                                                                                                                                                                                                                                                                                                                                                        |
 | ----------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| L1: Name and member resolution      | `vlie-resolve::resolve` (`resolve_name_in_body`, `resolve_path`), `vlie-infer::walk::{resolve, delegate, convention}`                               | Resolves locals, parameters, implicit receivers, class members, top-level items, and imports; emits `K06004`–`K06017` including convention calls (`K06015`), direct `when` enum/sealed shorthand (`K06016`), and context parameters (`K06017`)                                                                                                                                                      |
+| L1: Name and member resolution      | `vlie-resolve::resolve` (`resolve_name_in_body`, `resolve_path`), `vlie-infer::walk::{resolve, delegate, convention}`                               | Resolves locals, parameters, implicit receivers, class members, top-level items, and imports; emits `K06004`–`K06017` including convention calls (`K06015`), `when` enum/sealed shorthand (`K06016`), and context parameters (`K06017`)                                                                                                                                                             |
 | L2: Stdlib and library metadata     | `vlie_stubs::detect_kotlin_stdlib`, `vlie-stubs::{kotlin_metadata, kotlin_builtins}`, `vlie-def::KotlinBuiltinDecl`                                 | Stdlib JAR auto-detection (`$KOTLIN_STDLIB`, `$KOTLIN_HOME`, `kotlinc` on `$PATH`, common roots) and `MemberKind::Property` bytecode mapping (`REQ-9890`) are live, alongside partial `@Metadata` and `.kotlin_builtins` decoding                                                                                                                                                                   |
 | L3: Type inference                  | `vlie_infer::infer::kotlin::KotlinPolicy`, `vlie-infer::walk::{kotlin_call, call, expr, flow, delegate}`                                            | Drives themes 08–12, 18, and 23; supports builder inference via `TypeKind::InferVar` (`InferVarFlavour::BuilderReceiver`), `InferenceContext::lambda_receiver_scopes`, and delegated properties (`K16006`, `K16007`, `K16014`–`K16017`); `KotlinPolicy` delegates reduction and resolution to `infer/java.rs` (`Lang::Kotlin`)                                                                      |
 | L4: Visibility                      | `vlie_resolve::is_visible`, `vlie_infer::walk::{resolve, setter_access}`, `vlie_resolve::import_map`, `vlie_analysis::semantic::kotlin::visibility` | Checks declaration-header exposure (`K04001`) and hidden types in declarations (`K04004`) in semantic analysis, use-site access (`K04002`, `K04003`, `K04004`) during inference, and imports of private declarations (`K04002`) in the import map                                                                                                                                                   |
@@ -70,8 +70,9 @@ check in `crates/vlie-testsuite/tests/it/crate_layering.rs` prevents
   for `for`-loop (`iterator`/`hasNext`/`next`) and destructuring
   (`componentN`) conventions.
 - **Context-sensitive `when` resolution (L1)**: `when` arms resolve bare
-  enum constants and direct sealed-subtype objects against the subject's
-  expected type (`K06016`).
+  enum constants and singleton object leaves through transitive sealed
+  subtype edges against the subject's expected type (`K06016`,
+  REQ-8525).
 - **Context parameters (L1)**: `FunctionItem` and `PropertyItem` retain
   `context_params` collected from `KT_CONTEXT_RECEIVER_LIST`;
   `check_ambiguous_context_argument` inspects the enclosing function's

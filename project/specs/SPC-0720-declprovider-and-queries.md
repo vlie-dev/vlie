@@ -2,7 +2,7 @@
 id: SPC-0720
 artifact: spec
 status: live
-revised: 2026-12-24
+revised: 2026-12-27
 states:
   [
     REQ-5721,
@@ -90,6 +90,10 @@ Notes on specific methods:
   `ItemTree` or `vlie-resolve` directly (`REQ-9772`). `member_throws`
   preserves generic thrown type variables as `TypeRef::TypeVariable` for
   call-site instantiation.
+- `TypeDecl::kotlin_sealed_subtypes` resolves the direct sealed subclass
+  names of a decoded Kotlin class file in its declaration's class view.
+  The JVM `PermittedSubclasses` attribute continues to serve Java's
+  permits semantics independently.
 - `BytecodeTypeDecl` reads Kotlin facts from the stub's Kotlin model: a
   class type parameter takes the declaration-site variance its metadata
   states (`out` as `Variance::Covariant`, `in` as

@@ -3,7 +3,10 @@
 
 use smol_str::SmolStr;
 use vlie_hir::{Expr, ExprId, ScopeIdx};
-use vlie_resolve::{Namespace, ResolvedName, resolve_name_in_body, resolve_name_in_body_any};
+use vlie_resolve::{
+    Namespace, ResolvedName, UseSite, resolve_matching_value_in_body, resolve_name_in_body,
+    resolve_name_in_body_any,
+};
 use vlie_salsa::{DeclOrigin, FqName, TypeId};
 use vlie_types::{CaptureSite, InferTy, Nullability, Type, TypeArg, TypeKind};
 
@@ -5092,114 +5095,188 @@ fn enum_constant_member<'db>(
         .map(|m| m.member_index)
 }
 
-/// Whether `candidate_tid` is a singleton `object` that is one of `sealed_tid`'s
-/// **direct** permitted subtypes — the sealed-hierarchy analogue of
-/// [`type_declares_enum_constant`]. `vlie_def::DeclProvider::permits` is a dead
-/// stub nothing in this codebase populates, so this answers the question via the
-/// reverse relationship instead: `sealed_tid` must actually carry
-/// `Modifiers::SEALED`, `candidate_tid` must be a `DeclKind::Object`, and
-/// `candidate_tid` must directly extend `sealed_tid` (a sealed class's permitted
-/// subtypes) or directly implement it (a sealed interface's permitted subtypes).
-/// This only sees **direct** extension/implementation — an intermediate sealed
-/// subclass's own further-permitted leaves are not reached transitively, matching
-/// the narrower, sound subset documented on the K06016 card.
-fn type_declares_sealed_object_leaf<'db>(
+/// The singleton objects of a sealed hierarchy whose simple name matches the
+/// arm's bare name. Kotlin context-sensitive resolution uses the expected type
+/// (KEEP-379); only sealed intermediates expose their own subtypes this way.
+fn sealed_object_leaves<'db>(
     ctx: &InferenceContext<'db>,
-    sealed_tid: TypeId<'db>,
-    candidate_tid: TypeId<'db>,
-) -> bool {
-    let sealed_decl = ctx.type_decl(sealed_tid);
-    if !sealed_decl
-        .modifiers(ctx.db)
-        .contains(vlie_def::Modifiers::SEALED)
-    {
-        return false;
+    root: TypeId<'db>,
+    name: &str,
+) -> Vec<TypeId<'db>> {
+    let root = vlie_def::canonical_in_view(ctx.db, ctx.view, root);
+    let mut pending = vec![root];
+    let mut seen = rustc_hash::FxHashSet::default();
+    let mut leaves = Vec::new();
+    while let Some(tid) = pending.pop() {
+        let tid = vlie_def::canonical_in_view(ctx.db, ctx.view, tid);
+        if !seen.insert(tid) {
+            continue;
+        }
+        let decl = ctx.type_decl(tid);
+        if tid != root && decl.kind(ctx.db) == vlie_def::DeclKind::Object {
+            if tid
+                .fqn(ctx.db)
+                .class_path
+                .last()
+                .is_some_and(|leaf| leaf == name)
+            {
+                leaves.push(tid);
+            }
+        } else if let Some(permitted) = decl.kotlin_sealed_subtypes(ctx.db) {
+            pending.extend(permitted);
+        } else if decl.modifiers(ctx.db).is_sealed() {
+            if matches!(tid.origin(ctx.db), DeclOrigin::Source(_)) {
+                let from = ctx.func.file(ctx.db);
+                pending.extend(
+                    crate::subtypes::workspace_named_subtypes_of(ctx.db, tid)
+                        .into_iter()
+                        .filter(|sub| match sub.origin(ctx.db) {
+                            DeclOrigin::Source(file) => {
+                                vlie_def::compilation_sees(ctx.db, from, file)
+                            }
+                            _ => false,
+                        }),
+                );
+            } else if let Some(permitted) = decl.permitted_subtypes(ctx.db) {
+                pending.extend(permitted.iter().copied());
+            }
+        }
     }
-    let candidate_decl = ctx.type_decl(candidate_tid);
-    if candidate_decl.kind(ctx.db) != vlie_def::DeclKind::Object {
-        return false;
-    }
-    if candidate_decl.superclass(ctx.db) == Some(sealed_tid) {
-        return true;
-    }
-    candidate_decl.interfaces(ctx.db).contains(&sealed_tid)
+    leaves
 }
 
-/// K06016: K2 context-sensitive resolution ambiguity. A `when` arm's bare
-/// condition (`when (e) { A -> ... }`) lowers to a single-segment `Expr::Path`
-/// pattern (`Pat::Literal`), typed against the scrutinee's expected type. It is
-/// a genuine expected-type-driven shorthand candidate in one of two ways:
-///
-/// - the name matches an enum constant declared on the **scrutinee's own enum
-///   type** ([`type_declares_enum_constant`]) — unlike
-///   [`file_declares_enum_constant_named`], which only asks whether *any* enum
-///   anywhere in the file declares that name, this checks the specific type K2
-///   expects here; or
-/// - the scrutinee's type is `sealed` and the name resolves (in the type
-///   namespace) to one of its permitted-subtype singleton `object`s
-///   ([`type_declares_sealed_object_leaf`]).
-///
-/// When that shorthand candidate also resolves through ordinary scope (a
-/// same-named local, top-level property, or import — [`resolve_name_in_body`]
-/// returns a non-empty set) the two candidates conflict: Kotlin does not
-/// silently prefer one over the other. Kotlin/KotlinScript only; Java `case`
-/// labels are an unrelated, long-standing JLS mechanism, not K2 shorthand
-/// resolution.
-pub(super) fn check_when_shorthand_ambiguity<'db>(
+/// A bare `when` arm can compete with a value, including an enum entry,
+/// but functions and constructors require a call or callable reference.
+fn is_when_value<'db>(ctx: &InferenceContext<'db>, candidate: &ResolvedName<'db>) -> bool {
+    use vlie_def::{MemberDeclKind, MemberItem};
+    match candidate {
+        ResolvedName::Local(_)
+        | ResolvedName::Captured { .. }
+        | ResolvedName::ScriptProperty { .. }
+        | ResolvedName::Type(_) => true,
+        ResolvedName::Member {
+            owner,
+            member_index,
+        }
+        | ResolvedName::Extension {
+            receiver: owner,
+            member_index,
+        } => {
+            if let Some(members) = vlie_hir::local_or_anon_members(ctx.db, *owner) {
+                return matches!(
+                    members.get(*member_index as usize),
+                    Some(
+                        MemberItem::Property(_)
+                            | MemberItem::Field(_)
+                            | MemberItem::EnumConstant(_)
+                    )
+                );
+            }
+            ctx.type_decl(*owner)
+                .member(ctx.db, *member_index)
+                .is_some_and(|member| {
+                    matches!(
+                        member.kind,
+                        MemberDeclKind::Field { .. }
+                            | MemberDeclKind::Property { .. }
+                            | MemberDeclKind::EnumConstant { .. }
+                    )
+                })
+        }
+        ResolvedName::TopLevelFn { .. } | ResolvedName::Package(_) | ResolvedName::Error => false,
+    }
+}
+
+/// Resolve a bare Kotlin `when` arm against its subject's sealed hierarchy,
+/// checking K06016 when an ordinary value competes with the shorthand.
+/// Enum constants use the same ambiguity check.
+pub(super) fn resolve_when_shorthand<'db>(
     ctx: &mut InferenceContext<'db>,
     expr_id: ExprId<'db>,
     scrutinee_ty: &InferTy<'db>,
-) {
+) -> Option<InferTy<'db>> {
     if !matches!(
         ctx.fim().language,
         vlie_common::Language::Kotlin | vlie_common::Language::KotlinScript
     ) {
-        return;
+        return None;
     }
     let vlie_hir::Expr::Path(path) = &ctx.bwsm.body.exprs[expr_id] else {
-        return;
+        return None;
     };
     let [name] = path.segments.as_ref() else {
-        return;
+        return None;
     };
     let InferTy::Resolved(ty) = scrutinee_ty else {
-        return;
+        return None;
     };
     let TypeKind::Applied {
         base: scrutinee_tid,
         ..
     } = ty.kind(ctx.db)
     else {
-        return;
+        return None;
     };
-    let is_shorthand_candidate = type_declares_enum_constant(ctx, *scrutinee_tid, name.as_str())
-        || resolve_name_as_type_id(ctx, name, ctx.expr_position(expr_id))
-            .is_some_and(|tid| type_declares_sealed_object_leaf(ctx, *scrutinee_tid, tid));
-    if !is_shorthand_candidate {
-        return;
+    let leaves = sealed_object_leaves(ctx, *scrutinee_tid, name.as_str());
+    let is_enum = type_declares_enum_constant(ctx, *scrutinee_tid, name.as_str());
+    if !is_enum && leaves.is_empty() {
+        return None;
     }
 
-    let scope = ctx
-        .bwsm
-        .scopes
-        .expr_scopes
-        .get(&expr_id)
-        .copied()
-        .unwrap_or(ctx.bwsm.scopes.root);
-    let ordinary_candidates = resolve_name_in_body(
+    let site = UseSite {
+        imports: ctx.fim(),
+        func: ctx.func,
+        body: &ctx.bwsm,
+        scope: path_scope(ctx, expr_id),
+    };
+    let mut ordinary_candidates = resolve_matching_value_in_body(
         ctx.db,
-        ctx.fim(),
-        ctx.func,
-        &ctx.bwsm,
-        scope,
+        &site,
         name.as_str(),
-        Namespace::Value,
         &crate::InferredSupertypes,
+        &|candidate| is_when_value(ctx, candidate),
     );
-    // Inside the enum the name reaches the constant itself.
-    let same = |name: &ResolvedName<'db>| matches!(name, ResolvedName::Member { owner, .. } if owner == scrutinee_tid);
-    if ordinary_candidates.iter().all(same) {
-        return;
+    // The value tower leaves classifier names to infer_path's type fallback.
+    // A visible Kotlin classifier that denotes a value can compete too.
+    if !leaves.is_empty()
+        && ordinary_candidates.is_empty()
+        && let Some(tid) = resolve_name_as_type_id(ctx, name, ctx.expr_position(expr_id))
+            .map(|tid| vlie_def::canonical_in_view(ctx.db, ctx.view, tid))
+        && inaccessible_type_visibility(ctx, tid).is_none()
+        && matches!(
+            classify_classifier_value(ctx, tid),
+            ClassifierValue::Object | ClassifierValue::Companion(_)
+        )
+    {
+        ordinary_candidates.push(ResolvedName::Type(tid));
+    }
+    // Inside the enum the name reaches the constant itself; an ordinary
+    // lookup reaching the same singleton likewise adds no competing value.
+    let same = |candidate: &ResolvedName<'db>| match candidate {
+        ResolvedName::Member { owner, .. } => is_enum && owner == scrutinee_tid,
+        ResolvedName::Type(tid) => {
+            leaves.contains(&vlie_def::canonical_in_view(ctx.db, ctx.view, *tid))
+        }
+        _ => false,
+    };
+    if leaves.len() <= 1 && ordinary_candidates.iter().all(same) {
+        let [leaf] = leaves.as_slice() else {
+            return None;
+        };
+        let range = ctx.expr_diagnostic_range(expr_id);
+        report_inaccessible_type(ctx, *leaf, range);
+        ctx.in_progress
+            .path_resolutions
+            .insert(expr_id, ResolvedName::Type(*leaf));
+        return Some(InferTy::Resolved(Type::new(
+            ctx.db,
+            TypeKind::Applied {
+                base: *leaf,
+                args: Box::new([]),
+                outer: None,
+            },
+            Nullability::NotNull,
+        )));
     }
 
     let scrutinee_name = scrutinee_tid
@@ -5215,6 +5292,11 @@ pub(super) fn check_when_shorthand_ambiguity<'db>(
             ctx.expr_diagnostic_range(expr_id),
             [scrutinee_name, name.clone()],
         ));
+    if ordinary_candidates.is_empty() {
+        Some(ctx.error_ty())
+    } else {
+        None
+    }
 }
 
 /// The receiver types of every **extension** member — a top-level or nested

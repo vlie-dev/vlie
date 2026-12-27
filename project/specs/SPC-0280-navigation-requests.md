@@ -2,7 +2,7 @@
 id: SPC-0280
 artifact: spec
 status: live
-revised: 2026-12-26
+revised: 2026-12-27
 states:
   [
     REQ-1330,
@@ -286,7 +286,9 @@ diagnostics.
   implicit root and of a library type come from
   `workspace_named_subtypes`, which resolves every file's item tree.
   Both joins lower no body and are warmed in the background after
-  indexing (`warm_subtypes`).
+  indexing (`warm_subtypes`). Kotlin sealed `when` shorthand resolution
+  reads the named portion alone, through `workspace_named_subtypes_of`,
+  without searching function bodies.
 - **Classes in bodies** come from every function, constructor, property
   value, accessor, class initialization, Java field initializer and
   annotation element value, at any depth. Only the files whose

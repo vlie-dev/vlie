@@ -2,7 +2,7 @@
 id: SPC-1570
 artifact: spec
 status: live
-revised: 2026-12-26
+revised: 2026-12-27
 states:
   [
     REQ-5851,
@@ -27,6 +27,7 @@ states:
     REQ-8496,
     REQ-8498,
     REQ-8512,
+    REQ-8525,
   ]
 ---
 
@@ -36,9 +37,9 @@ states:
 
 - **Descriptors in `kind.rs`:** 17 (`K06001`–`K06017`), all `Error` with
   `Counterpart::Kotlinc`.
-- **16 emitted:** `K06001`–`K06004`, `K06006`–`K06017` (250 fixtures in
-  `tests/diagnostics/kotlin/06-resolution/`: 113 firing `K06*` across 14
-  codes, 126 clean negatives and 11 firing only codes of other themes;
+- **16 emitted:** `K06001`–`K06004`, `K06006`–`K06017` (257 fixtures in
+  `tests/diagnostics/kotlin/06-resolution/`: 116 firing `K06*` across 14
+  codes, 130 clean negatives and 11 firing only codes of other themes;
   `K06013` and `K06014` are verified by byte-level unit tests over
   temporary JARs).
 - **1 registered without an emission site:**
@@ -216,7 +217,8 @@ extension called on an incompatible receiver type (`K06011`) (REQ-8498).
   when the iterator's type lacks them.
 - Bare name (`infer_path`): a dotted qualifier's first segment that is
   neither a package nor a type, or a standalone name with no candidate
-  after the resolution guards.
+  after the resolution guards. A bare `when` condition also resolves
+  against the subject's sealed hierarchy as described under `K06016`.
 - Property or field (`infer_field_access`): `recv.member` is absent from
   the receiver's class and every resolved supertype, after enum-entry
   selection and in-scope extension suppression, with a source owner and
@@ -527,29 +529,27 @@ extension called on an incompatible receiver type (`K06011`) (REQ-8498).
 ### K06016 ContextSensitiveResolutionAmbiguity
 
 - Trigger: in Kotlin or KotlinScript, `infer_pat`
-  (`crates/vlie-infer/src/walk/flow.rs`) calls
-  `check_when_shorthand_ambiguity`
+  (`crates/vlie-infer/src/walk/flow.rs`) calls `resolve_when_shorthand`
   (`crates/vlie-infer/src/walk/resolve.rs`) for a `when` arm's
-  single-segment `Expr::Path` named `name` when the scrutinee's
-  `Applied` type either declares an enum constant `name`
-  (`type_declares_enum_constant`) or is `sealed` with `name` resolving
-  to a direct permitted-subtype singleton `object`
-  (`type_declares_sealed_object_leaf`: `Modifiers::SEALED`,
-  `DeclKind::Object`, and the sealed type as `superclass` or among
-  `interfaces`), and `resolve_name_in_body` also finds an ordinary
-  `Namespace::Value` candidate (local, parameter, or enclosing-class
-  member) other than a member of the enum itself.
-  `type_declares_sealed_object_leaf` answers in reverse (resolving
-  `name` via `resolve_name_as_type_id` and checking direct
-  `superclass`/`interfaces`) rather than enumerating a forward permits
-  list because Kotlin source sealed classes do not populate a forward
-  permits list, and it restricts matches to `DeclKind::Object` because
-  only singleton objects denote a bare value in a `when` arm (non-object
-  classes require `is`). Qualified shorthands, same-file top-level
-  values, and leaves under intermediate sealed subclasses (such as
-  `sealed class S`, `sealed class Mid : S`, `object Leaf : Mid`) are
-  excluded; recognizing transitive leaves requires a populated permits
-  list or transitive-closure computation. (REQ-5866)
+  single-segment path. The subject's applied type supplies enum
+  constants and singleton `object` leaves reachable through sealed
+  subtypes. The traversal follows named workspace subtype edges for
+  source declarations and Kotlin sealed-subclass metadata or JVM permits
+  for classpath declarations. It visits each type at most once and
+  traverses only sealed intermediates. Each matching object is a
+  candidate, and a unique object resolves as a value of its own type
+  when there is no competing ordinary value (REQ-8525). An unrelated
+  name continues through ordinary resolution. The value lookup accepts
+  locals, captured locals, fields, properties (including top-level and
+  script properties), and enum entries. Functions and constructors do
+  not compete or stop the value scope walk. A distinct ordinary value
+  conflicts with an enum or sealed shorthand candidate. For sealed
+  shorthand, when the value lookup is empty, a visible classifier that
+  denotes an object or companion value also competes. Classifier
+  identities are compared in the current compilation view, so an import
+  of the same leaf is unambiguous. Multiple matching sealed objects also
+  conflict. The check applies to single-segment conditions only.
+  (REQ-5866)
 - Message:
   `"Context-sensitive resolution is ambiguous. Qualify the name explicitly, e.g. '{0}.{1}'."`
 - Emission: inference (`crates/vlie-infer/src/walk/resolve.rs`); FIR
@@ -595,7 +595,9 @@ extension called on an incompatible receiver type (`K06011`) (REQ-8498).
 - `K06015`: binds no candidate and recovers like the missing case
   (declared type or error type for `getValue`, unchanged receiver for
   `provideDelegate`, diagnostic only for `setValue`).
-- `K06016`: leaves the ordinary-scope resolution in place.
+- `K06016`: leaves an ordinary-scope resolution in place when one
+  exists; multiple matching sealed leaves without an ordinary value type
+  as error.
 - `K06013`, `K06014`: the import binds to the classpath type so uses
   resolve, import resolution never aborts, and a missing supertype types
   as `TypeKind::Error`.

@@ -11,6 +11,9 @@ Kotlin file is parsed and gains semantic detail as the workspace and
 classpath load. Go to definition offers the overload candidates when a
 Java or Kotlin call is ambiguous or has no applicable overload.
 
+Kotlin `when` branch analysis resolves bare singleton object names
+through sealed hierarchies in source files and classpath libraries.
+
 Hover and signature help display Javadoc and KDoc from attached library
 sources, including the JDK source archive.
 
