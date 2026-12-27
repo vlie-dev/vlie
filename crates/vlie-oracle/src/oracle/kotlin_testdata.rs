@@ -17,7 +17,6 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use anyhow::{Context, Result, bail};
 use clap::ValueEnum;
@@ -30,9 +29,12 @@ use vlie_project::sync::{
 };
 use walkdir::WalkDir;
 
+mod runs;
+
+use runs::{ToolRun, ValidRuns, collect_runs, run_kotlinc_test, run_vlie_test};
+
 use super::keymap::KeyMap;
-use super::parse::{ToolDiagnostic, parse_kotlinc_line, parse_vlie_line};
-use super::{KotlinStdlib, all_lints_toml, check_command, kotlin_stdlib, report, tool_version};
+use super::{KotlinStdlib, all_lints_toml, kotlin_stdlib, report, tool_version};
 
 /// Which subset of Kotlin compiler `testData` tests `--kotlin-testdata` runs.
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Hash, ValueEnum)]
@@ -105,6 +107,8 @@ impl std::fmt::Display for Shard {
 /// One staged Kotlin compiler test ready to compile with `kotlinc` and check
 /// with `vlie`.
 struct StagedTest {
+    /// The test's path under the scanned directory, naming it in the report.
+    name: String,
     project_dir: PathBuf,
     bundle: KotlinTestBundle,
     /// Modules in declaration order, paired with their staged source root and
@@ -140,29 +144,21 @@ pub(super) fn run(
         bail!("no matching Kotlin compiler tests under the given paths");
     }
 
-    let file_names: Vec<String> = tests
-        .iter()
-        .flat_map(|t| t.modules.iter())
-        .flat_map(|m| m.files.iter())
-        .filter(|(_, _, lang)| *lang == Language::Kotlin)
-        .map(|(name, _, _)| name.clone())
+    let compiler_runs: Vec<Result<ToolRun>> = tests
+        .par_iter()
+        .map(|test| run_kotlinc_test(Path::new("kotlinc"), test))
         .collect();
-
-    let compiler_results: Vec<Result<Vec<ToolDiagnostic>>> =
-        tests.par_iter().map(run_kotlinc_test).collect();
-    let mut compiler_diagnostics = Vec::new();
-    for result in compiler_results {
-        compiler_diagnostics.extend(result?);
-    }
-
-    let vlie_results: Vec<Result<Vec<ToolDiagnostic>>> = tests
+    let vlie_runs: Vec<Result<ToolRun>> = tests
         .par_iter()
         .map(|test| run_vlie_test(vlie, test, &stdlib.jar))
         .collect();
-    let mut vlie_diagnostics = Vec::new();
-    for result in vlie_results {
-        vlie_diagnostics.extend(result?);
-    }
+    let runs = collect_runs(&tests, compiler_runs, vlie_runs);
+    let ValidRuns {
+        file_names,
+        compiler: compiler_diagnostics,
+        vlie: vlie_diagnostics,
+        failed,
+    } = runs;
 
     let mut versions = BTreeMap::new();
     versions.insert("javac".to_string(), "not run".to_string());
@@ -172,13 +168,14 @@ pub(super) fn run(
     );
 
     let key_map = KeyMap::from_descriptors();
-    let report = report::compare(
+    let mut report = report::compare(
         &file_names,
         &compiler_diagnostics,
         &vlie_diagnostics,
         &key_map,
         versions,
     );
+    report.failed_runs = failed;
 
     if let Some(parent) = out.parent() {
         fs::create_dir_all(parent)?;
@@ -197,6 +194,13 @@ pub(super) fn run(
             .get("kotlinc")
             .map_or("unknown", String::as_str)
     );
+    println!(
+        "failed runs: {} bundle run(s) left out of every figure for lacking a valid tool verdict",
+        report.failed_runs.len()
+    );
+    for run in &report.failed_runs {
+        println!("  {} ({}): {}", run.bundle, run.tool, run.reason);
+    }
     println!(
         "acceptance: {} agree, {} false positive, {} false negative ({} file(s) the compiler accepts form the false-positive measure)",
         s.acceptance_agree,
@@ -331,6 +335,7 @@ fn stage_one_bundle(
 
     write_bundle_project(project_dir, &bundle, &modules, stdlib)?;
     Ok(StagedTest {
+        name: test_rel.to_string(),
         project_dir: project_dir.to_path_buf(),
         bundle,
         modules,
@@ -446,112 +451,6 @@ fn build_compiler_config(directives: &vlie_common::KotlinTestDirectives) -> Opti
     })
 }
 
-/// Compiles every module of `test` with `kotlinc` in dependency order, passing
-/// both `.kt` and `.java` files of each module so `kotlinc` checks mixed
-/// Java+Kotlin tests against Java declarations.
-fn run_kotlinc_test(test: &StagedTest) -> Result<Vec<ToolDiagnostic>> {
-    let mut diagnostics = Vec::new();
-    let mut outputs: FxHashMap<&str, PathBuf> = FxHashMap::default();
-    let directive_args = test.bundle.directives.kotlinc_args();
-
-    for (idx, module) in test.modules.iter().enumerate() {
-        let has_kt = module.files.iter().any(|(_, _, l)| *l == Language::Kotlin);
-        if !has_kt {
-            continue;
-        }
-        let classes = test.project_dir.join("classes").join(format!("m{idx}"));
-        fs::create_dir_all(&classes)?;
-
-        let mut command = Command::new("kotlinc");
-        command.arg("-Xrender-internal-diagnostic-names");
-        command.args(&directive_args);
-
-        let dep_paths: Vec<PathBuf> = module
-            .deps
-            .iter()
-            .filter_map(|dep| outputs.get(dep.as_str()).cloned())
-            .collect();
-        if !dep_paths.is_empty() {
-            let joined =
-                std::env::join_paths(&dep_paths).context("joining module classpath for kotlinc")?;
-            command.arg("-cp").arg(&joined);
-            let friends: Vec<String> = dep_paths
-                .iter()
-                .map(|p| p.to_string_lossy().into_owned())
-                .collect();
-            command.arg(format!("-Xfriend-paths={}", friends.join(",")));
-        }
-
-        command.arg("-d").arg(&classes);
-        for (_, path, _) in &module.files {
-            command.arg(path);
-        }
-
-        let output = command
-            .output()
-            .context("running kotlinc — is it on PATH?")?;
-        for line in String::from_utf8_lossy(&output.stderr).lines() {
-            if let Some(mut diagnostic) = parse_kotlinc_line(line)
-                && let Some((report_name, _, lang)) = find_module_file(module, &diagnostic.file)
-                && *lang == Language::Kotlin
-            {
-                diagnostic.file = report_name.clone();
-                diagnostics.push(diagnostic);
-            }
-        }
-        outputs.insert(module.name.as_str(), classes);
-    }
-
-    Ok(diagnostics)
-}
-
-fn run_vlie_test(vlie: &Path, test: &StagedTest, stdlib_jar: &Path) -> Result<Vec<ToolDiagnostic>> {
-    let output = check_command(vlie)
-        .args(["--jobs", "1"])
-        .arg("--config")
-        .arg(test.project_dir.join(".vlie.toml"))
-        .arg("--project")
-        .arg(&test.project_dir)
-        .current_dir(&test.project_dir)
-        .env("KOTLIN_STDLIB", stdlib_jar)
-        .env("VLIE_NO_DAEMON", "1")
-        .output()
-        .with_context(|| format!("running {}", vlie.display()))?;
-
-    let mut diagnostics = Vec::new();
-    for line in String::from_utf8_lossy(&output.stdout).lines() {
-        if let Some(mut diagnostic) = parse_vlie_line(line)
-            && let Some((report_name, _, lang)) = find_test_file(test, &diagnostic.file)
-            && *lang == Language::Kotlin
-        {
-            diagnostic.file = report_name.clone();
-            diagnostics.push(diagnostic);
-        }
-    }
-    Ok(diagnostics)
-}
-
-fn find_module_file<'a>(
-    module: &'a StagedModule,
-    printed: &str,
-) -> Option<&'a (String, PathBuf, Language)> {
-    let printed = printed.replace('\\', "/");
-    module.files.iter().find(|(_, path, _)| {
-        path.to_string_lossy()
-            .replace('\\', "/")
-            .ends_with(&printed)
-    })
-}
-
-fn find_test_file<'a>(
-    test: &'a StagedTest,
-    printed: &str,
-) -> Option<&'a (String, PathBuf, Language)> {
-    test.modules
-        .iter()
-        .find_map(|module| find_module_file(module, printed))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -561,41 +460,6 @@ mod tests {
             jar: dir.join("kotlin-stdlib.jar"),
             version: "2.4.20".to_string(),
         }
-    }
-
-    /// A diagnostic cut from `vlie check`'s list would read as compiler-only,
-    /// so the run asks for the whole list: the stand-in `vlie` reports its
-    /// finding only then.
-    #[cfg(unix)]
-    #[test]
-    fn a_kotlin_test_run_asks_vlie_for_every_diagnostic() {
-        use std::os::unix::fs::PermissionsExt;
-
-        let dir = tempfile::tempdir().unwrap();
-        let file = dir.path().join("a.kt");
-        let vlie = dir.path().join("vlie");
-        fs::write(
-            &vlie,
-            r#"#!/bin/sh
-case "$*" in *"--limit 0"*) ;; *) exit 0 ;; esac
-echo '{"file":"a.kt","severity":"error","code":"K08001","range":{"start":{"line":0,"character":0},"end":{"line":0,"character":1}}}'
-"#,
-        )
-        .unwrap();
-        fs::set_permissions(&vlie, fs::Permissions::from_mode(0o755)).unwrap();
-        let test = StagedTest {
-            project_dir: dir.path().to_path_buf(),
-            bundle: parse_kotlin_testdata("fun f() {}\n", "a.kt"),
-            modules: vec![StagedModule {
-                name: "main".to_string(),
-                deps: Vec::new(),
-                root: dir.path().to_path_buf(),
-                files: vec![("a.kt".to_string(), file, Language::Kotlin)],
-            }],
-        };
-
-        let found = run_vlie_test(&vlie, &test, &dir.path().join("stdlib.jar")).unwrap();
-        assert_eq!(found.len(), 1);
     }
 
     #[test]

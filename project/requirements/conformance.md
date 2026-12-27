@@ -227,11 +227,17 @@ hides which one moved.
 - status: approved
 - revised: 2026-11-02
 - verification: behavioural
-- tests: [crates/vlie-oracle/src/jdk.rs]
+- tests: [crates/vlie-oracle/src/jdk.rs,
+  crates/vlie-oracle/src/oracle/kotlin_testdata/runs.rs]
 
 For each Java or Kotlin source file it is given, the conformance oracle
 MUST report whether `javac` or `kotlinc` accepts the file and whether
-`vlie check` reports an error in it.
+`vlie check` reports an error in it, when both tools' runs on the file's
+test bundle hold a valid verdict. A run that crashes, ends abnormally,
+can't start, or exits with an error and no diagnostic on a source file
+holds no verdict: the oracle MUST report it as a failed run naming its
+bundle, tool, and reason, and MUST count nothing from the bundle in any
+conformance figure.
 
 ## REQ-9702
 
@@ -280,7 +286,8 @@ can't be compared with a later one.
 - status: approved
 - revised: 2026-11-02
 - verification: behavioural
-- tests: [crates/vlie-oracle/src/oracle/report.rs]
+- tests: [crates/vlie-oracle/src/oracle/report.rs,
+  crates/vlie-oracle/src/oracle/kotlin_testdata/runs.rs]
 
 A conformance figure computed only from code that compiles MUST be
 reported as a false-positive measure.

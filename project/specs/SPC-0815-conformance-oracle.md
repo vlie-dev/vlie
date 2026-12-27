@@ -139,8 +139,10 @@ compare diagnostics through `oracle::report::compare`
   coordinates, with line `0` reserved for compilation-level diagnostics
   (`REQ-9998`).
 - **Property-labeled summary (`REQ-9700`).** `Report` records `versions`
-  (`REQ-9704`), `summary`, `files`, `lines`, `unmapped_keys`, and
-  `vlie_only`. Every summary count names the property it measures:
+  (`REQ-9704`), `summary`, `files`, `lines`, `unmapped_keys`,
+  `vlie_only`, and `failed_runs` (the tool runs that left no valid
+  verdict, outside every count). Every summary count names the property
+  it measures:
 - **Acceptance (`REQ-9701`, `REQ-9705`):** per file, `agree`,
   `false_positive` (compiler accepts, Vlie emits an error), or
   `false_negative` (compiler emits an error, Vlie accepts), alongside
@@ -262,8 +264,23 @@ section and directive drift:
   `kotlinc -Xrender-internal-diagnostic-names`, passing both `.kt` and
   `.java` files of that module plus `-cp` and `-Xfriend-paths=` pointing
   at prior dependency outputs.
-- Compares diagnostics reported on `.kt` files through
-  `report::compare`, leaving the repository untouched.
+- Decides each run's verdict in `kotlin_testdata/runs.rs`. A `kotlinc`
+  run is a verdict only when it exits `0`, or exits `1` after printing
+  an error diagnostic on a staged source file; a printed path names a
+  staged file only when it matches the file's path by whole components
+  and no other staged file of the module. A signal, any other exit
+  status (such as `2` for an internal compiler error), an error exit
+  with no source error, or a run that can't start or be read is a failed
+  run. A `vlie check` run is a verdict only when it exits `0` or `1`;
+  any other exit status, a signal, or a run that can't start is a failed
+  run.
+- Leaves a bundle with a failed run out of every figure: its files stay
+  out of the acceptance denominator and the diagnostics of both tools on
+  it enter no count. The report lists each failed run in `failed_runs`
+  with its bundle, the tool (`kotlinc` or `vlie`), and the reason, and
+  the run prints them.
+- Compares diagnostics reported on `.kt` files of the valid comparisons
+  through `report::compare`, leaving the repository untouched.
 
 ### Whole projects (`--project`)
 
