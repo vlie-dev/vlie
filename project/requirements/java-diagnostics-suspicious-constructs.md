@@ -51,15 +51,19 @@ DivisionByConstantZero at the divisor, in javac's lint category
   tests/diagnostics/java/32-suspicious-construct-warnings/ExplicitCloseOfTryResource_after_failed_parse.java,
   tests/diagnostics/java/32-suspicious-construct-warnings/ExplicitCloseOfTryResource_negative.java,
   tests/diagnostics/java/32-suspicious-construct-warnings/ExplicitCloseOfTryResource_nested.java,
+  tests/diagnostics/java/32-suspicious-construct-warnings/ExplicitCloseOfTryResource_non_closeable_negative.java,
   tests/diagnostics/java/32-suspicious-construct-warnings/ExplicitCloseOfTryResource_shadowed_negative.java]
 
 When a zero-argument `close()` call has a receiver that resolves to a
-resource declared by an enclosing try-with-resources statement, flow
+resource declared by an enclosing try-with-resources statement and its
+resolved method overrides `java.lang.AutoCloseable.close()`, flow
 analysis MUST report the warning J32003 ExplicitCloseOfTryResource at
 `.close`, in javac's lint category `try`, off by default, because javac
 25 reports `compiler.warn.try.explicit.close.call` there under
 `-Xlint:try` (JLS 14.20.3); calls on shadowed locals or fields, aliases,
-and existing-variable resources (`try (outer)`) are not reported.
+existing-variable resources (`try (outer)`), and calls whose resolved
+method or `AutoCloseable` override cannot be established are not
+reported.
 
 ## REQ-5305
 

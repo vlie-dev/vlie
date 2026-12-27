@@ -34,7 +34,7 @@ states:
 - `vlie-infer` (`crates/vlie-infer/src/walk/expr.rs` for `J32001`;
   `crates/vlie-infer/src/walk/divzero.rs` for `J32002`;
   `crates/vlie-infer/src/walk/identity.rs` for `J32006`).
-- `vlie-cfg` (`crates/vlie-cfg/src/flow_diagnostics.rs` for `J32003` and
+- `vlie-cfg` (`crates/vlie-cfg/src/try_resources.rs` for `J32003` and
   `J32004`).
 - `vlie-analysis` (`RequiresIdentityTypeCheck` in
   `crates/vlie-analysis/src/semantic/java/identity.rs` for `J32006`).
@@ -118,14 +118,19 @@ code is enabled. Level: Warning. Stage: type inference post-pass
 A zero-argument `close()` call whose receiver resolves to a resource
 declared by an enclosing try-with-resources statement — directly, in
 parentheses, in a lambda, in a local or anonymous class, or in a later
-resource's initializer — fires at `.close` (REQ-5302, JLS 14.20.3),
-matching javac's `Attr.visitSelect`. Flow analysis evaluates this over
-resolved local bindings (`BodyScopes::is_try_resource`) and skips
-synthetic closes recorded in `resource_closes`, shadowed locals or
-fields, aliases, expression resources (`try (outer)`), overloaded
-`close(...)` calls, and method references. Level: Warning. Stage: flow
-analysis (`vlie-cfg`). Lint: `try` (off by default). javac ref:
-`compiler.warn.try.explicit.close.call`. Message:
+resource's initializer — and whose resolved method is a non-static,
+non-private zero-argument `close()` on a subtype of
+`java.lang.AutoCloseable` (overriding `AutoCloseable.close()`) fires at
+`.close` (REQ-5302, JLS 14.20.3), matching javac's `Attr.visitSelect`.
+Flow analysis evaluates this over resolved local bindings
+(`BodyScopes::is_try_resource`), resolved call targets
+(`InferenceResult::call_resolutions`), and `AutoCloseable` subtyping,
+skipping synthetic closes recorded in `resource_closes`, shadowed locals
+or fields, aliases, expression resources (`try (outer)`), overloaded
+`close(...)` calls, method references, and calls whose target method or
+`AutoCloseable` subtype relationship cannot be established. Level:
+Warning. Stage: flow analysis (`vlie-cfg`). Lint: `try` (off by
+default). javac ref: `compiler.warn.try.explicit.close.call`. Message:
 `"This resource is closed explicitly inside the try-with-resources that already closes it. Remove the call."`
 
 ### J32004 UnusedTryResource
@@ -251,6 +256,7 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J32003` | `close-of-another-object`                  | near miss: a call of another method on the resource and of `close()` on another reader                                                                                                                                                                                                                                              |
 | `J32003` | `shadowed-or-aliased-name`                 | near miss: `this.reader.close()`, an alias local, a local class's parameter and field of the same name, an existing-variable resource `try (outer)`, an overloaded `close(1)`, and a method reference `reader::close`                                                                                                               |
 | `J32003` | `closed-in-nested-scope`                   | with `-Xlint:try`, `(reader).close()` and `reader.close()` inside a lambda, a local class, an anonymous class, and an anonymous class in a later resource's initializer                                                                                                                                                             |
+| `J32003` | `non-closeable-or-unresolved-method`       | near miss: `close()` on a try resource whose type does not implement `AutoCloseable` and `(r).close()` on an unresolved resource type                                                                                                                                                                                               |
 | `J32003` | `after-failed-parse`                       | a resource closed inside its `try`, in a file whose parse failed, which javac reports past the parse error                                                                                                                                                                                                                          |
 | `J32004` | `resource-never-referenced`                | with `-Xlint:try`, a lone resource and the second of two that is never named                                                                                                                                                                                                                                                        |
 | `J32004` | `resource-only-assigned`                   | with `-Xlint:try`, a resource whose only mention is `out = null`, which javac reports as unreferenced                                                                                                                                                                                                                               |

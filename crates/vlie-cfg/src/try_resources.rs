@@ -1,0 +1,335 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! Java try-with-resources flow diagnostics (`J21010`, `J32003`, `J32004`).
+
+use rustc_hash::FxHashSet;
+use vlie_common::{Diagnostic, DiagnosticKind};
+use vlie_def::{ClassViewKey, MemberDeclKind, Modifiers, Name, TypeRef, Visibility, type_decl_in};
+use vlie_hir::{
+    BindingId, BodyScopes, BodyWithSourceMap, DefId, DefKind, Expr, ExprId, FunctionLoc,
+    InferenceResult, InnerClass, MemberId, ResourceClose, function_body, inner_class_bodies,
+};
+use vlie_infer::{SubtypeChecker, inference};
+use vlie_resolve::FileImportMap;
+use vlie_salsa::Db;
+use vlie_types::{Nullability, Type, TypeKind};
+
+use crate::flow::expr_range;
+
+/// J32003, javac's `try` lint, off by default: a zero-argument `close()`
+/// call whose receiver resolves to a resource declared by an enclosing
+/// try-with-resources statement and whose resolved method overrides
+/// `java.lang.AutoCloseable.close()`, as javac's `Attr.visitSelect` finds it
+/// (`TryExplicitCloseCall`). Synthetic closes added by try-with-resources
+/// lowering (`resource_closes`) are skipped, as are calls on shadowed
+/// locals or fields, aliases, expression resources (`try (outer)`), and
+/// calls whose method or `AutoCloseable` relationship cannot be established.
+pub(crate) fn collect_explicit_close_of_try_resources<'db>(
+    db: &'db dyn Db,
+    fim: &FileImportMap<'db>,
+    func: FunctionLoc<'db>,
+    bwsm: &BodyWithSourceMap<'db>,
+    scopes: &BodyScopes<'db>,
+    infer: &InferenceResult<'db>,
+    out: &mut Vec<Diagnostic>,
+) {
+    let kind = DiagnosticKind::ExplicitCloseOfTryResource;
+    let file = func.file(db);
+    if !vlie_salsa::check_enabled(db, file, kind) {
+        return;
+    }
+    vlie_common::counters::record_check(kind);
+    let closeable_ref = TypeRef::named(
+        [Name::new("java"), Name::new("lang")],
+        Name::new("AutoCloseable"),
+    );
+    let Some(auto_closeable) = vlie_resolve::resolve_type_ref_to_id(db, fim, &closeable_ref) else {
+        return;
+    };
+    let auto_closeable_ty = Type::new(
+        db,
+        TypeKind::Applied {
+            base: auto_closeable,
+            args: Box::new([]),
+            outer: None,
+        },
+        Nullability::Nullable,
+    );
+    let view = ClassViewKey::of_file(db, file);
+    let mut checker = SubtypeChecker::new(db, view);
+    let mut sites: Vec<rowan::TextRange> = Vec::new();
+    for (call_id, expr) in bwsm.body.exprs.iter() {
+        let Expr::Call {
+            receiver: Some(receiver),
+            method_name,
+            args,
+            ..
+        } = expr
+        else {
+            continue;
+        };
+        if method_name.as_str() != "close"
+            || !args.is_empty()
+            || bwsm.source_map.resource_closes.contains_key(&call_id)
+        {
+            continue;
+        }
+        let Some(&dot) = bwsm.source_map.method_selection_sites.get(&call_id) else {
+            continue;
+        };
+        let is_resource = match &bwsm.body.exprs[*receiver] {
+            Expr::LocalRef(binding) => scopes.is_try_resource(*binding),
+            _ => match infer.path_resolutions.get(*receiver) {
+                Some(DefId {
+                    kind:
+                        DefKind::Local {
+                            body_owner,
+                            binding,
+                        },
+                }) => {
+                    if *body_owner == func {
+                        scopes.is_try_resource(*binding)
+                    } else {
+                        function_body(db, *body_owner)
+                            .scopes
+                            .is_try_resource(*binding)
+                    }
+                }
+                Some(_) => false,
+                None => match &bwsm.body.exprs[*receiver] {
+                    Expr::Path(path) if path.segments.len() == 1 => scopes
+                        .local_named(*receiver, &path.segments[0])
+                        .is_some_and(|b| scopes.is_try_resource(b)),
+                    _ => false,
+                },
+            },
+        };
+        if !is_resource {
+            continue;
+        }
+        let Some(DefId {
+            kind: DefKind::Function(MemberId { owner, index }),
+        }) = infer.call_resolutions.get(call_id)
+        else {
+            continue;
+        };
+        let decl = type_decl_in(db, view, *owner);
+        let Some(member) = decl.member(db, *index) else {
+            continue;
+        };
+        let is_close_override = member.name.as_str() == "close"
+            && !member.modifiers.contains(Modifiers::STATIC)
+            && member.visibility != Visibility::Private
+            && matches!(
+                &member.kind,
+                MemberDeclKind::Method { params, .. } if params.is_empty()
+            );
+        if !is_close_override {
+            continue;
+        }
+        let Some(receiver_ty) = infer.expr_types.get(*receiver) else {
+            continue;
+        };
+        if matches!(
+            receiver_ty.kind(db),
+            TypeKind::Error | TypeKind::Never | TypeKind::Unit | TypeKind::Primitive(_)
+        ) || !checker.is_subtype(receiver_ty, auto_closeable_ty)
+        {
+            continue;
+        }
+        let range = bwsm
+            .source_map
+            .member_names
+            .get(&call_id)
+            .filter(|name| name.end() >= dot.start())
+            .map_or(dot, |name| rowan::TextRange::new(dot.start(), name.end()));
+        sites.push(range);
+    }
+    sites.sort_by_key(|r| r.start());
+    for at in sites {
+        out.push(Diagnostic::new(kind, at));
+    }
+}
+
+/// J32004, javac's `try` lint, off by default: a resource a
+/// try-with-resources declares, other than `_`, that no expression refers
+/// to, as javac's `Flow.AssignAnalyzer` finds it (`unrefdResources`). A
+/// reference is a name that resolves to the resource's variable, in a later
+/// resource's initializer or the block, a lambda's body or a class declared
+/// there included; the statement's `catch` clauses and `finally` block are
+/// outside the variable's scope (JLS 6.3), and the left side of a plain
+/// `=`, which `visitAssign` doesn't scan, refers to nothing. The closes the
+/// lowering adds have no source and count for nothing either (ADR-0534).
+pub(crate) fn collect_unreferenced_resources<'db>(
+    db: &'db dyn Db,
+    func: FunctionLoc<'db>,
+    bwsm: &BodyWithSourceMap<'db>,
+    scopes: &BodyScopes<'db>,
+    infer: &InferenceResult<'db>,
+    out: &mut Vec<Diagnostic>,
+) {
+    let kind = DiagnosticKind::UnusedTryResource;
+    if !vlie_salsa::check_enabled(db, func.file(db), kind) {
+        return;
+    }
+    vlie_common::counters::record_check(kind);
+    let mut resources: Vec<BindingId<'db>> = bwsm
+        .source_map
+        .resource_closes
+        .values()
+        .filter_map(|close| match close {
+            ResourceClose::Declared(binding) => Some(*binding),
+            ResourceClose::Expression(_) => None,
+        })
+        .filter(|b| bwsm.body.bindings[*b].name.as_str() != "_")
+        .collect();
+    if resources.is_empty() {
+        return;
+    }
+    // The references of one body to the locals of `func`, the body's own
+    // or, for a class declared in it, captured ones.
+    let referenced_in = |body: &BodyWithSourceMap<'db>,
+                         infer: &InferenceResult<'db>,
+                         referenced: &mut FxHashSet<BindingId<'db>>| {
+        let assigned: FxHashSet<ExprId<'db>> = body
+            .body
+            .exprs
+            .iter()
+            .filter_map(|(_, e)| match e {
+                Expr::Assign { target, .. } => Some(*target),
+                _ => None,
+            })
+            .collect();
+        let sourced = |e: ExprId<'db>| {
+            !assigned.contains(&e)
+                && body
+                    .source_map
+                    .expr_map_back
+                    .get(e)
+                    .is_some_and(Option::is_some)
+        };
+        for (e, def) in infer.path_resolutions.iter() {
+            if let DefKind::Local {
+                body_owner,
+                binding,
+            } = &def.kind
+                && *body_owner == func
+                && sourced(e)
+            {
+                referenced.insert(*binding);
+            }
+        }
+        for (e, expr) in body.body.exprs.iter() {
+            if let Expr::LocalRef(binding) = expr
+                && sourced(e)
+            {
+                referenced.insert(*binding);
+            }
+        }
+    };
+    let mut referenced: FxHashSet<BindingId<'db>> = FxHashSet::default();
+    referenced_in(bwsm, infer, &mut referenced);
+    // A simple name resolves against the body's scopes whatever inference
+    // made of the expression around it: a lambda passed to a generic call
+    // that overload selection typed only speculatively keeps no resolution
+    // of the names in its body. The scope index answers each name from its
+    // own declarations, whatever the depth of the scope tree.
+    let plain_targets: FxHashSet<ExprId<'db>> = bwsm
+        .body
+        .exprs
+        .iter()
+        .filter_map(|(_, e)| match e {
+            Expr::Assign { target, .. } => Some(*target),
+            _ => None,
+        })
+        .collect();
+    for (e, expr) in bwsm.body.exprs.iter() {
+        let Expr::Path(path) = expr else {
+            continue;
+        };
+        if path.segments.len() != 1
+            || plain_targets.contains(&e)
+            || !bwsm
+                .source_map
+                .expr_map_back
+                .get(e)
+                .is_some_and(Option::is_some)
+        {
+            continue;
+        }
+        referenced.extend(scopes.local_named(e, &path.segments[0]));
+    }
+    let classes = (0..bwsm.body.anonymous_classes.len())
+        .map(|i| InnerClass::Anonymous(i as u32))
+        .chain((0..bwsm.body.local_classes.len()).map(|i| InnerClass::Local(i as u32)));
+    for class in classes {
+        for method in inner_class_bodies(db, func, class) {
+            referenced_in(
+                &function_body(db, method),
+                &inference(db, method),
+                &mut referenced,
+            );
+        }
+    }
+    resources.retain(|b| !referenced.contains(b));
+    resources.sort_by_key(|b| bwsm.source_map.binding_names.get(*b).map(|r| r.start()));
+    for binding in resources {
+        if let Some(&at) = bwsm.source_map.binding_names.get(binding) {
+            out.push(Diagnostic::with_args(
+                kind,
+                at,
+                [bwsm.body.bindings[binding].name.clone()],
+            ));
+        }
+    }
+}
+
+/// J21010: a try-with-resources resource that names a local variable, as
+/// Java 9 allows, needs the variable final or effectively final (JLS
+/// 14.20.3), which javac's flow analysis checks as it checks a capture.
+/// The body source map records each such resource's expression with its
+/// implicit close (ADR-0534).
+pub(crate) fn collect_resource_variables<'db>(
+    bwsm: &BodyWithSourceMap<'db>,
+    infer: &InferenceResult<'db>,
+    reassigned: &FxHashSet<BindingId<'db>>,
+    out: &mut Vec<Diagnostic>,
+) {
+    if reassigned.is_empty() {
+        return;
+    }
+    let mut resources: Vec<ExprId<'db>> = bwsm
+        .source_map
+        .resource_closes
+        .values()
+        .filter_map(|close| match close {
+            ResourceClose::Expression(expr) => Some(*expr),
+            ResourceClose::Declared(_) => None,
+        })
+        .collect();
+    // In source order, so the diagnostics come out in a stable order.
+    resources.sort_by_key(|e| expr_range(&bwsm.source_map, *e).map(|r| r.start()));
+    for expr in &resources {
+        let binding = match &bwsm.body.exprs[*expr] {
+            Expr::LocalRef(b) => *b,
+            Expr::Path(_) => match infer.path_resolutions.get(*expr) {
+                Some(DefId {
+                    kind: DefKind::Local { binding, .. },
+                }) => *binding,
+                _ => continue,
+            },
+            _ => continue,
+        };
+        if !reassigned.contains(&binding) {
+            continue;
+        }
+        if let Some(range) = expr_range(&bwsm.source_map, *expr) {
+            out.push(Diagnostic::with_args(
+                DiagnosticKind::TryResourceNotEffectivelyFinal,
+                range,
+                [bwsm.body.bindings[binding].name.clone()],
+            ));
+        }
+    }
+}
