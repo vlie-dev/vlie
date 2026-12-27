@@ -216,7 +216,14 @@ fn collect_locals<'db>(
         };
         current = data.parent();
         if data.introduced_by.as_ref().is_some_and(|introduction| {
-            !crate::completion::introduction_in_force(db, file_import_map, func, bws, introduction)
+            !crate::completion::introduction_in_force(
+                db,
+                file_import_map,
+                func,
+                bws,
+                introduction,
+                None,
+            )
         }) {
             continue;
         }

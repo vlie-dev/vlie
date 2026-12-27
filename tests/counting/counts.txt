@@ -529,13 +529,13 @@ check J04006 26
 check J05001 6
 check J05002 28
 check J05003 6
-check J05005 23
+check J05005 36
 check J05006 23
 check J05007 23
 check J05008 23
 check J05009 6
 check J05010 6
-check J05011 23
+check J05011 13
 check J05013 1
 check J05014 23
 check J05016 13

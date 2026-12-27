@@ -79,12 +79,16 @@ allows.
 
 - class: functional
 - status: approved
-- revised: 2026-11-13
+- revised: 2026-12-27
 - verification: behavioural
 - tests:
   [tests/diagnostics/java/05-redeclaration-and-conflicts/VariableAlreadyDefined.java,
   tests/diagnostics/java/05-redeclaration-and-conflicts/VariableAlreadyDefined_case_label_redeclares_group_local.java,
-  tests/diagnostics/java/05-redeclaration-and-conflicts/VariableAlreadyDefined_catch_parameter_redeclares_pattern_variable.java]
+  tests/diagnostics/java/05-redeclaration-and-conflicts/VariableAlreadyDefined_catch_parameter_redeclares_pattern_variable.java,
+  tests/diagnostics/java/05-redeclaration-and-conflicts/VariableAlreadyDefined_completing_exhaustive_switch_negative.java,
+  tests/diagnostics/java/05-redeclaration-and-conflicts/VariableAlreadyDefined_exhaustive_else_switch_introduces_nothing.java,
+  tests/diagnostics/java/05-redeclaration-and-conflicts/VariableAlreadyDefined_exhaustive_switch_before_unreachable_break.java,
+  tests/diagnostics/java/05-redeclaration-and-conflicts/VariableAlreadyDefined_local_redeclares_pattern_after_exhaustive_switch.java]
 
 A local variable, parameter, exception parameter or lambda parameter
 declared while a local variable or parameter of its name is in scope

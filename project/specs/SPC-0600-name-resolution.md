@@ -622,6 +622,16 @@ and maps every `ExprId` and `StmtId` to its innermost `ScopeIdx<'db>`
   `completion::scopes_in_force` or checks
   `completion::introduction_in_force` so pattern variables whose
   introducing statement does not keep them in scope are never observed.
+  `introduction_in_force` takes the switches inference finds must be
+  exhaustive (`vlie_cfg::expected_exhaustive_switches`, JLS 14.11.2),
+  which can't complete normally by matching no label. That set says
+  which switches the language requires to be exhaustive, not that their
+  labels were verified to cover every value. The `J05005`/`J05011` check
+  passes it. Name resolution passes none, and `scopes_in_force` passes
+  none so that flow analysis and inference, which walk its tree, find
+  the binding name resolution does. Both read a switch's labels alone: a
+  switch with no pattern, `null` or `default` label counts as able to
+  complete normally there.
 - **Compile-time constant evaluation (`constant.rs`)**: The JLS 15.29
   constant evaluator (`body_constants`, `constants_of_body`,
   `OnDemandConstants`) lives in `vlie-resolve` below both `vlie-cfg` and

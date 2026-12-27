@@ -708,6 +708,7 @@ fn walk_scope_tower_locals<'db>(
                         func,
                         bws,
                         introduction,
+                        None,
                     )
                 })
         })
