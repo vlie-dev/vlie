@@ -38,7 +38,9 @@ states:
   (`crates/vlie-parser/src/analysis/java/label.rs`) for `J05004`;
   `vlie-analysis`
   (`crates/vlie-analysis/src/semantic/java/redeclaration.rs` for
-  `J05001`–`J05003` and `J05005`–`J05015`, and
+  `J05001`–`J05003` and `J05005`–`J05015`,
+  `crates/vlie-analysis/src/hir/java/pattern_redeclaration.rs` for
+  `J05005` and `J05011` over pattern variables, and
   `crates/vlie-analysis/src/hir/java/synthetic_names.rs` for `J05016`).
 
 ## Scope
@@ -68,8 +70,14 @@ synthetic enclosing-instance field clashes with a superclass field.
 - `J05002`, `J05005`–`J05014` are single-unit semantic-analysis checks
   in `crates/vlie-analysis/src/semantic/java/redeclaration.rs`
   (`RedeclarationCheck`, `MemberRedeclarationCheck`,
-  `SameBinaryNameCheck`, and `FileNameCheck`) that inspect the CST,
-  lowered pattern scopes, and source file name.
+  `SameBinaryNameCheck`, and `FileNameCheck`) that inspect the CST and
+  source file name.
+- `J05005` and `J05011` over pattern variables are a HIR-analysis file
+  check (`PatternRedeclarationCheck` in
+  `crates/vlie-analysis/src/hir/java/pattern_redeclaration.rs`) that
+  inspects lowered pattern scopes and the switches inference finds must
+  be exhaustive, because the semantic tier reads no inference result
+  (REQ-2912).
 - `J05016` is a HIR-analysis file check (`SyntheticNameConflictCheck` in
   `crates/vlie-analysis/src/hir/java/synthetic_names.rs`) that inspects
   inferred bodies and superclass fields.
@@ -159,15 +167,15 @@ remainder of its resource list and the `try` block, not in `catch`
 clauses or the `finally` block, which javac's `Attr.visitTry` attributes
 outside the resources' scope (REQ-6865, JLS 14.20.3).
 `MemberRedeclarationCheck` checks CST scopes for ordinary variables;
-when either variable is a pattern variable, it reads the scopes lowering
-builds for the method under JLS 6.3.1 and 6.3.2, skipping any scope a
-statement does not introduce (SPC-0610). Whether it introduces reads the
-switches inference finds must be exhaustive, so a switch statement
-enhanced only by its selector's type, such as one over a sealed
-interface with qualified enum constant labels, can't complete normally
-by matching no label (JLS 14.11.2, 14.22). An arm that completes
-normally or a reachable `break` still completes it. javac ref:
-`compiler.err.already.defined` and
+when either variable is a pattern variable, `PatternRedeclarationCheck`
+reads the scopes lowering builds for the method under JLS 6.3.1 and
+6.3.2, skipping any scope a statement does not introduce (SPC-0610).
+Whether it introduces reads the switches inference finds must be
+exhaustive, so a switch statement enhanced only by its selector's type,
+such as one over a sealed interface with qualified enum constant labels,
+can't complete normally by matching no label (JLS 14.11.2, 14.22). An
+arm that completes normally or a reachable `break` still completes it.
+javac ref: `compiler.err.already.defined` and
 `compiler.err.already.defined.in.clinit`. Message:
 `"A variable named '{0}' is already in scope here. Rename this one."`
 
