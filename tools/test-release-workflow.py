@@ -1483,6 +1483,7 @@ sys.exit(0 if command in ("lsp", "mcp") else {status})
         for language in ("java", "kotlin", "mixed"):
             self.assertEqual(len(self.projects("--language", language)), 10)
             self.assertEqual(len(self.projects("--language", language, "--bolt")), 3)
+            self.assertEqual(len(self.projects("--language", language, "--half")), 5)
 
     def train(self, engine, project="jsoup"):
         return self.pgo("train", engine, self.dir / "raw", "--project", project)

@@ -4,8 +4,8 @@
 
 """The workload that trains the release build's PGO and BOLT profiles.
 
-    tools/pgo-train.py list [--bolt] [--language LANG]
-    tools/pgo-train.py run <vlied> [--bolt] [--project NAME] [--parallel]
+    tools/pgo-train.py list [--bolt] [--half] [--language LANG]
+    tools/pgo-train.py run <vlied> [--bolt] [--half] [--project NAME] [--parallel]
         [--profiles DIR | --static-profile FILE --merge-fdata TOOL]
 
 `run` uses each training project the way people do: from the command line,
@@ -114,9 +114,9 @@ class UnusableProfile(Exception):
     pass
 
 
-def selected(language=None, bolt=False, project=None):
+def selected(language=None, bolt=False, project=None, half=False):
     names = [name for kind, projects in PROJECTS.items() if language in (None, kind)
-             for name in projects]
+             for name in list(projects)[::2 if half else 1]]
     if bolt:
         names = [name for name in names if name in BOLT]
     if project:
@@ -553,11 +553,12 @@ def main():
             command.add_argument("--static-profile", type=Path)
             command.add_argument("--merge-fdata")
         command.add_argument("--bolt", action="store_true")
+        command.add_argument("--half", action="store_true", help="every other project of each kind")
         command.add_argument("--language", choices=PROJECTS)
         command.add_argument("--project")
     args = parser.parse_args()
     try:
-        names = selected(args.language, args.bolt, args.project)
+        names = selected(args.language, args.bolt, args.project, args.half)
         if args.command == "list":
             print("\n".join(names))
             return 0

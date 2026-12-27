@@ -68,6 +68,7 @@ jobs:
       VERSION: ${{ inputs.version }}
       PLATFORM: ${{ matrix.platform }}
       TARGET: ${{ matrix.target }}
+      TRAINING: ${{ matrix.platform == 'darwin-x64' && '--half' || '' }}
       SIGNING_STATUS: unsigned
       # The oldest macOS the binary runs on; the `cc` builds of the C
       # dependencies read it too, and would otherwise target the runner's SDK.
@@ -162,7 +163,8 @@ jobs:
       # paths, so each leg prepares the projects itself. The projects are pinned
       # commits and their builds run in the job that compiles the binary, the
       # same trust that every crate's build script already has here; the Apple
-      # signing secrets are read by the signing step alone.
+      # signing secrets are read by the signing step alone. The Intel Mac runner
+      # is over twice as slow, so it trains on every other project (TRAINING).
       - name: Install the profile tools
         run: rustup component add llvm-tools
 
@@ -209,7 +211,7 @@ jobs:
             echo "$1" >> "$RUNNER_TEMP/unprepared-projects"
           }
           export -f prepare
-          mise exec python -- python tools/pgo-train.py list | tr -d '\r' \
+          mise exec python -- python tools/pgo-train.py list ${TRAINING:+"$TRAINING"} | tr -d '\r' \
             | xargs -P 2 -I '{}' bash -c 'prepare "$1"' prepare '{}'
           if [ -s "$RUNNER_TEMP/unprepared-projects" ]; then
             echo "::error::these training projects can't be prepared: $(tr '\n' ' ' < "$RUNNER_TEMP/unprepared-projects")"
@@ -229,7 +231,8 @@ jobs:
       - name: Collect and merge the profile
         run: |
           set -euo pipefail
-          tools/pgo.sh train "target/pgo-instrumented/$TARGET/dist/$(basename "$ENGINE")" "$RUNNER_TEMP/pgo-raw"
+          tools/pgo.sh train "target/pgo-instrumented/$TARGET/dist/$(basename "$ENGINE")" "$RUNNER_TEMP/pgo-raw" \
+            ${TRAINING:+"$TRAINING"}
           tools/pgo.sh merge "$RUNNER_TEMP/pgo-raw" "$RUNNER_TEMP/vlie.profdata"
           rm -rf target/pgo-instrumented
 
