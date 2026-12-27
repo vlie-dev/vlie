@@ -1190,6 +1190,83 @@ fn sam_rule_decides_which_interfaces_a_function_value_converts_to() {
 }
 
 #[test]
+fn sam_shape_counts_mixed_language_primitive_overrides() {
+    let mut db = TestDb::new();
+    db.add_java("package java.lang; public class Integer {}");
+    let (_, java) = db.add_java(
+        "interface IntOp { int apply(int x); }\n\
+         interface BoxedOp { Integer apply(Integer x); }\n\
+         interface ArrayOp { int apply(int[] x); }\n\
+         interface Both { int apply(int x); Integer apply(Integer x); }",
+    );
+    let (_, kotlin) = db.add_kotlin(
+        "fun interface KInt : IntOp { override fun apply(x: Int): Int }\n\
+         fun interface KBox : BoxedOp { override fun apply(x: Int?): Int? }\n\
+         fun interface KNonNullBox : BoxedOp { override fun apply(x: Int): Int }\n\
+         fun interface KArray : ArrayOp { override fun apply(x: IntArray): Int }\n\
+         fun interface KBoth : Both { override fun apply(x: Int): Int }\n\
+         interface KBase { fun apply(x: Int): Int }\n\
+         fun interface Mixed : KBase, BoxedOp",
+    );
+    db.seal_workspace();
+    let id = |file, name| {
+        TypeId::new(
+            db.db(),
+            DeclOrigin::Source(file),
+            FqName::from_segments("", &[name]),
+        )
+    };
+    for (name, expected) in [
+        ("KInt", "Int"),
+        ("KBox", "java.lang.Integer"),
+        ("KNonNullBox", "Int"),
+        ("KArray", "Int[]"),
+        ("KBoth", "Int"),
+    ] {
+        let owner = id(kotlin, name);
+        assert_eq!(
+            crate::member_parameters::erased_parameter_names(
+                db.db(),
+                ClassViewKey::POOL,
+                owner,
+                owner,
+                0
+            ),
+            Some(Box::from([expected.to_owned()])),
+            "erasure of {name}"
+        );
+        assert!(
+            matches!(
+                functional_shape(db.db(), ClassViewKey::POOL, owner, SamRule::Kotlin),
+                Some(FunctionalShape::Functional { .. })
+            ),
+            "{name}"
+        );
+    }
+    for (name, nullable, expected) in [
+        ("Int", Nullability::NotNull, "Int"),
+        ("Int", Nullability::Nullable, "java.lang.Integer"),
+        ("IntArray", Nullability::NotNull, "Int[]"),
+        ("IntArray", Nullability::Nullable, "Int[]"),
+    ] {
+        let ty =
+            crate::kotlin_view::kotlin_class(db.db(), ClassViewKey::POOL, name, Box::default())
+                .unwrap();
+        let ty = Type::new(db.db(), ty.kind(db.db()).clone(), nullable);
+        assert_eq!(
+            crate::parameter_erasure_name(db.db(), ClassViewKey::POOL, ty),
+            Some(expected.to_owned())
+        );
+    }
+    for owner in [id(java, "Both"), id(kotlin, "Mixed")] {
+        assert_eq!(
+            functional_shape(db.db(), ClassViewKey::POOL, owner, SamRule::Kotlin),
+            Some(FunctionalShape::SeveralAbstracts)
+        );
+    }
+}
+
+#[test]
 fn sam_classification_propagates_unknown_for_unreadable_override_erasure() {
     let mut db = TestDb::new();
     db.add_java("package java.lang; public class String {}");

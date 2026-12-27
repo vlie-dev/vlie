@@ -219,6 +219,14 @@ struct AbstractMethod<'db> {
     merged: Vec<(TypeId<'db>, u32)>,
 }
 
+/// Whether methods are an overriding declaration and its ancestor or two
+/// methods inherited together.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum MethodComparison {
+    Override,
+    Inherited,
+}
+
 impl<'db> AbstractMethod<'db> {
     /// Whether `self` and `other`, read as members of `root`, are one
     /// method: the same member reached twice, or methods of two
@@ -235,6 +243,7 @@ impl<'db> AbstractMethod<'db> {
         view: vlie_def::ClassViewKey<'db>,
         root: TypeId<'db>,
         other: &AbstractMethod<'db>,
+        comparison: MethodComparison,
     ) -> Option<bool> {
         if self.name != other.name || self.arity != other.arity {
             return Some(false);
@@ -251,7 +260,34 @@ impl<'db> AbstractMethod<'db> {
                 m.member_index,
             )
         };
-        Some(erased(self)? == erased(other)?)
+        let own = erased(self)?;
+        let inherited = erased(other)?;
+        if own == inherited {
+            return Some(true);
+        }
+        // A Kotlin non-null primitive also overrides a Java platform wrapper
+        // (e.g. Int overrides Integer). This applies to an actual override,
+        // not to two unrelated inherited declarations: kotlinc counts those
+        // as separate abstract methods when their JVM signatures differ.
+        if comparison != MethodComparison::Override
+            || !view.target_platform(db).uses_jvm()
+            || !matches!(
+                vlie_def::declaring_language(db, view, self.owner),
+                Some(vlie_salsa::Language::Kotlin | vlie_salsa::Language::KotlinScript)
+            )
+            || vlie_def::declaring_language(db, view, other.owner)
+                != Some(vlie_salsa::Language::Java)
+        {
+            return Some(false);
+        }
+        Some(
+            own.len() == inherited.len()
+                && own.iter().zip(inherited.iter()).all(|(kotlin, java)| {
+                    kotlin == java
+                        || vlie_types::PrimitiveType::from_boxed_class_name(java)
+                            .is_some_and(|primitive| primitive.kotlin_name() == kotlin)
+                }),
+        )
     }
 }
 
@@ -332,7 +368,7 @@ fn abstract_signatures<'db>(
     for k in inherited {
         let mut overridden = false;
         for c in own_concrete.iter().chain(&own_abstract) {
-            if c.same_method(db, view, root, &k)? {
+            if c.same_method(db, view, root, &k, MethodComparison::Override)? {
                 overridden = true;
                 break;
             }
@@ -344,7 +380,7 @@ fn abstract_signatures<'db>(
     for method in own_abstract.into_iter().chain(kept_inherited) {
         let mut found = None;
         for (i, o) in out.iter().enumerate() {
-            if o.same_method(db, view, root, &method)? {
+            if o.same_method(db, view, root, &method, MethodComparison::Inherited)? {
                 found = Some(i);
                 break;
             }

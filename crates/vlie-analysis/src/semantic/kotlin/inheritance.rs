@@ -270,7 +270,7 @@ struct SamSignature<'db> {
     suspend: bool,
 }
 
-impl SamSignature<'_> {
+impl<'db> SamSignature<'db> {
     fn is_any_method(&self, db: &dyn vlie_salsa::Db) -> bool {
         if self.receiver.is_some() || self.suspend {
             return false;
@@ -285,21 +285,36 @@ impl SamSignature<'_> {
             _ => false,
         }
     }
+
+    /// Compare a Java signature in the Kotlin reader's type system,
+    /// including platform nullability and generic arguments.
+    fn matches_java(&self, other: &Self, checker: &mut vlie_infer::SubtypeChecker<'db>) -> bool {
+        self.name == other.name
+            && self.receiver == other.receiver
+            && self.suspend == other.suspend
+            && self.params.len() == other.params.len()
+            && self.params.iter().zip(&other.params).all(
+                |(&(kotlin, k_vararg), &(java, j_vararg))| {
+                    k_vararg == j_vararg && checker.kotlin_override_parameter_matches(kotlin, java)
+                },
+            )
+    }
 }
 
 /// Kotlin functional interfaces count distinct abstract signatures after
 /// overriding. Process ancestors before descendants so even an abstract
 /// redeclaration of a default replaces the inherited implementation.
 fn sam_abstract_count<'db>(cx: &SemanticContext<'db>, class: TypeId<'db>) -> Option<usize> {
-    let mut methods = rustc_hash::FxHashMap::default();
+    let mut methods: rustc_hash::FxHashMap<SamSignature<'db>, (bool, TypeId<'db>)> =
+        rustc_hash::FxHashMap::default();
     let mut seen = rustc_hash::FxHashSet::default();
     let mut pending = vec![(applied(cx.db(), class), None::<ClassItem>)];
     while let Some((receiver, ready)) = pending.pop() {
         let resolve = |ty: &TypeRef| vlie_infer::kotlin_member_type(cx.db(), receiver, ty);
+        let vlie_types::TypeKind::Applied { base, .. } = receiver.kind(cx.db()) else {
+            return None;
+        };
         let Some(item) = ready else {
-            let vlie_types::TypeKind::Applied { base, .. } = receiver.kind(cx.db()) else {
-                return None;
-            };
             if !seen.insert(*base) {
                 continue;
             }
@@ -329,7 +344,7 @@ fn sam_abstract_count<'db>(cx: &SemanticContext<'db>, class: TypeId<'db>) -> Opt
                             params,
                             suspend: *suspend,
                         })
-                        .or_insert(true);
+                        .or_insert((true, *base));
                 } else {
                     parents.push(resolve(parent)?);
                 }
@@ -338,6 +353,10 @@ fn sam_abstract_count<'db>(cx: &SemanticContext<'db>, class: TypeId<'db>) -> Opt
             pending.extend(parents.into_iter().map(|parent| (parent, None)));
             continue;
         };
+        let kotlin_owner = matches!(
+            vlie_def::declaring_language(cx.db(), cx.view(), *base),
+            Some(Language::Kotlin | Language::KotlinScript)
+        );
         for member in &item.members {
             let MemberItem::Method(f) = member else {
                 continue;
@@ -366,11 +385,71 @@ fn sam_abstract_count<'db>(cx: &SemanticContext<'db>, class: TypeId<'db>) -> Opt
                 suspend: f.modifiers.contains(Modifiers::SUSPEND),
             };
             if !signature.is_any_method(cx.db()) {
-                methods.insert(signature, f.modifiers.contains(Modifiers::ABSTRACT));
+                if kotlin_owner && f.modifiers.contains(Modifiers::OVERRIDE) {
+                    let parents =
+                        vlie_infer::parameterized_supertypes(cx.db(), cx.view(), receiver);
+                    let java_ancestors: rustc_hash::FxHashSet<_> = parents
+                        .iter()
+                        .filter_map(|parent| match parent.kind(cx.db()) {
+                            vlie_types::TypeKind::Applied { base, .. }
+                                if vlie_def::declaring_language(cx.db(), cx.view(), *base)
+                                    == Some(Language::Java) =>
+                            {
+                                Some(*base)
+                            }
+                            _ => None,
+                        })
+                        .collect();
+                    let mut checker = vlie_infer::SubtypeChecker::with_distinct_rigid(
+                        cx.db(),
+                        cx.view(),
+                        rustc_hash::FxHashSet::from_iter([class, *base]),
+                    );
+                    methods.retain(|inherited, (_, owner)| {
+                        !java_ancestors.contains(owner)
+                            || !signature.matches_java(inherited, &mut checker)
+                    });
+                }
+                methods.insert(
+                    signature,
+                    (f.modifiers.contains(Modifiers::ABSTRACT), *base),
+                );
             }
         }
     }
-    Some(methods.values().filter(|&&is_abstract| is_abstract).count())
+    // Two unrelated inherited methods with the same JVM signature count
+    // once (e.g. Java int and Kotlin Int). Require exact JVM parameter
+    // erasures here as well as compatible Kotlin types: a Java Integer
+    // and a Kotlin Int remain distinct without an overriding declaration.
+    let (java, kotlin): (Vec<_>, Vec<_>) = methods
+        .into_iter()
+        .filter_map(|(signature, (is_abstract, owner))| is_abstract.then_some((signature, owner)))
+        .partition(|(_, owner)| {
+            vlie_def::declaring_language(cx.db(), cx.view(), *owner) == Some(Language::Java)
+        });
+    let mut checker = vlie_infer::SubtypeChecker::with_distinct_rigid(
+        cx.db(),
+        cx.view(),
+        rustc_hash::FxHashSet::from_iter([class]),
+    );
+    let unmatched_java =
+        java.iter()
+            .filter(|(java, _)| {
+                !kotlin.iter().any(|(kotlin, _)| {
+                    kotlin.matches_java(java, &mut checker)
+                        && kotlin.params.iter().zip(&java.params).all(
+                            |(&(kotlin, _), &(java, _))| {
+                                let left =
+                                    vlie_infer::parameter_erasure_name(cx.db(), cx.view(), kotlin);
+                                let right =
+                                    vlie_infer::parameter_erasure_name(cx.db(), cx.view(), java);
+                                left.is_some() && left == right
+                            },
+                        )
+                })
+            })
+            .count();
+    Some(kotlin.len() + unmatched_java)
 }
 
 /// K14007 — a Kotlin `fun interface` with supertypes whose effective abstract

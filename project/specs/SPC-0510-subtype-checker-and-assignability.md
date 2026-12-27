@@ -108,23 +108,30 @@ constraint solving and overload applicability policies live in
   non-Kotlin origin. The rules share abstract-method classification. The
   first written supertype of a Kotlin source interface occupies the item
   tree's superclass slot and contributes abstract methods when it
-  resolves to an interface. Kotlin also admits its function-type classes
-  `kotlin.FunctionN` and `kotlin.jvm.functions.FunctionN`, which Kotlin
-  reads as function types. Any other Kotlin-declared interface has the
-  shape `FunctionalShape::NotFunInterface`. `is_functional_interface`
-  and the `overloads` lint's `descriptor_arity` use `SamRule::Java`. A
-  `SubtypeChecker` uses `SamRule::Java` until `with_sam_rule` sets
-  another. When deduplicating or filtering override-equivalent methods
-  of the same name and arity across superinterfaces or declared
-  overrides, `abstract_signatures` propagates `None` (unknown) whenever
-  either method's parameter erasures cannot be read, rather than merging
-  unrelated methods. `functional_shape` and `is_functional_interface`
-  return `None` for that unknown state, `sam_arity` distinguishes
-  `SamArity::Unknown` from `SamArity::NotFunctional` so
-  `SubtypeChecker::is_assignable` avoids false-positive mismatches on
-  broken overrides, and `descriptor_arity` also checks that the
-  surviving abstract method's parameter erasures are readable so
-  `J11009` skips interfaces with an unreadable lone abstract method.
+  resolves to an interface. Member parameter erasure on the JVM maps a
+  Kotlin non-null primitive to its JVM primitive, a nullable primitive
+  to its boxed class, and a specialized array to the JVM primitive
+  array. A Kotlin declaration can also override a Java platform wrapper
+  parameter with its non-null primitive type. That comparison applies to
+  a declaration and the method it overrides; distinct inherited JVM
+  signatures remain distinct. Kotlin also admits its function-type
+  classes `kotlin.FunctionN` and `kotlin.jvm.functions.FunctionN`, which
+  Kotlin reads as function types. Any other Kotlin-declared interface
+  has the shape `FunctionalShape::NotFunInterface`.
+  `is_functional_interface` and the `overloads` lint's
+  `descriptor_arity` use `SamRule::Java`. A `SubtypeChecker` uses
+  `SamRule::Java` until `with_sam_rule` sets another. When deduplicating
+  or filtering override-equivalent methods of the same name and arity
+  across superinterfaces or declared overrides, `abstract_signatures`
+  propagates `None` (unknown) whenever either method's parameter
+  erasures cannot be read, rather than merging unrelated methods.
+  `functional_shape` and `is_functional_interface` return `None` for
+  that unknown state, `sam_arity` distinguishes `SamArity::Unknown` from
+  `SamArity::NotFunctional` so `SubtypeChecker::is_assignable` avoids
+  false-positive mismatches on broken overrides, and `descriptor_arity`
+  also checks that the surviving abstract method's parameter erasures
+  are readable so `J11009` skips interfaces with an unreadable lone
+  abstract method.
 - **Per-compilation class view**: Every `SubtypeChecker` and
   `parameterized_supertypes` call is parameterized by the compilation's
   `ClassViewKey` so library class hierarchies, type parameters, and
