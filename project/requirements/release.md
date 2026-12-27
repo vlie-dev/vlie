@@ -317,7 +317,8 @@ they install.
 - status: approved
 - revised: 2026-12-23
 - verification: behavioural
-- tests: [tools/test-release-workflow.py,
+- tests: [crates/vlie-xtask/src/server_notices/tests.rs,
+  tools/test-release-workflow.py,
   editors/vscode/test/release-assets.test.ts,
   editors/vscode/test/package-local.test.ts,
   editors/vscode/test/package.test.ts, .github/workflows/policies.yml]

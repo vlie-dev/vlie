@@ -29,9 +29,11 @@ jobs:
       - run: cargo clippy --target wasm32-wasip2 --all-targets -- -D warnings
       - run: cargo test
       - name: Check the parity check
-        run: python3 -I -m unittest discover -s tests -p 'test_*.py'
+        working-directory: .
+        run: cargo test --locked -p vlie-xtask check_zed
       - name: Check grammar pins and version parity
-        run: python3 -I ../../tools/check-zed.py
+        working-directory: .
+        run: cargo xtask check-zed
       - name: Build the extension
         env:
           RUSTFLAGS: "-D warnings"

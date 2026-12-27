@@ -634,7 +634,7 @@ until the user sets `semantic_tokens` or `semanticTokens.enable`.
   merge groups and Dependabot pull requests for changes to `grammars/`,
   `mise.toml`, or its own or the CI workflow file (`REQ-9988`). The Zed
   check runs for changes to `editors/zed/`, `grammars/tree-sitter/`,
-  `tools/check-zed.py`, the root `mise.toml`, `Cargo.toml` and
+  `cargo xtask check-zed`, the root `mise.toml`, `Cargo.toml` and
   `rust-toolchain.toml`, this specification, `SPC-0888`, and
   `.github/workflows/{ci,editors,editor-zed,release}.yml`.
 

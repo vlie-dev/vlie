@@ -140,10 +140,11 @@ if (import.meta.main) {
             [
               "exec",
               "github:EmbarkStudios/cargo-about",
-              "python",
               "--",
-              process.platform === "win32" ? "python" : "python3",
-              "tools/server-notices.py",
+              "cargo",
+              "--locked",
+              "xtask",
+              "server-notices",
               "--offline",
               "--target",
               rustTarget(platform),
@@ -152,6 +153,7 @@ if (import.meta.main) {
               cwd: resolve(root, "../.."),
               env: {
                 ...process.env,
+                CARGO_NET_OFFLINE: "true",
                 MISE_ACTIVATE_AGGRESSIVE: "true",
                 MISE_EXEC_AUTO_INSTALL: "false",
                 MISE_OFFLINE: "true",

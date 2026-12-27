@@ -824,10 +824,10 @@ pub(crate) fn run(args: &VerifyArgs) -> Result<()> {
 
     if tier != Tier::Fast
         && !runner.run_cmd(
-            "check-license-headers",
-            "python3",
-            &strs(&["tools/license-headers.py"]),
-            &[],
+            "license-headers",
+            cargo,
+            &strs(&["xtask", "license-headers"]),
+            &cargo_env,
             false,
         )?
     {

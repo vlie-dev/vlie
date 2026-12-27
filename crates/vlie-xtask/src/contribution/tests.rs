@@ -1,0 +1,200 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+use std::path::Path;
+use std::process::Command;
+
+use serde_json::{Value, json};
+
+use super::dependabot::{message, scope};
+use super::{check_message, check_signoffs};
+
+#[test]
+fn closing_and_partial_changes() {
+    for body in [
+        "Fix the owner.\n\nCloses #12\nRefs: #12",
+        "First step.\n\nRefs: #12",
+    ] {
+        assert!(
+            check_message("fix(cli): handle input", body, 2).is_empty(),
+            "{body}"
+        );
+    }
+    assert!(!check_message("fix(cli): handle input", "Closes #12", 2).is_empty());
+}
+
+#[test]
+fn rejects_long_title_or_body() {
+    let long_title = format!("fix(cli): {}", "x".repeat(60));
+    assert!(!check_message(&long_title, "Summary.\n\nRefs: #1", 1234).is_empty());
+    let long_body = format!("{}\n\nRefs: #1", "x".repeat(321));
+    assert!(!check_message("fix(cli): input", &long_body, 2).is_empty());
+}
+
+fn git(repo: &Path, args: &[&str]) -> String {
+    let output = Command::new("git")
+        .args([
+            "-c",
+            "user.name=Fixture",
+            "-c",
+            "user.email=fixture@example.invalid",
+            "-c",
+            "commit.gpgsign=false",
+            "-c",
+            "core.hooksPath=.no-hooks",
+        ])
+        .args(args)
+        .current_dir(repo)
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "git {args:?}: {output:?}");
+    String::from_utf8(output.stdout).unwrap().trim().to_owned()
+}
+
+#[test]
+fn requires_the_author_signoff_on_each_commit() {
+    let repo = tempfile::tempdir().unwrap();
+    let root = repo.path();
+    git(root, &["init", "-q"]);
+    git(root, &["commit", "--allow-empty", "-qm", "base"]);
+    let base = git(root, &["rev-parse", "HEAD"]);
+    git(
+        root,
+        &["commit", "--allow-empty", "-qsm", "fix(cli): signed"],
+    );
+    let signed = git(root, &["rev-parse", "HEAD"]);
+    assert!(check_signoffs(&base, &signed, root).unwrap().is_empty());
+    git(
+        root,
+        &["commit", "--allow-empty", "-qm", "fix(cli): unsigned"],
+    );
+    let head = git(root, &["rev-parse", "HEAD"]);
+    let problems = check_signoffs(&base, &head, root).unwrap();
+    assert_eq!(
+        problems,
+        [format!(
+            "{}: missing Signed-off-by trailer for the commit author.",
+            &head[..12]
+        )]
+    );
+}
+
+const REPOSITORY: &str = "vlie-dev/vlie";
+
+/// A trusted update with one commit and one changed file.
+struct Update {
+    pr: Value,
+    commit: Value,
+    file: Value,
+}
+
+impl Update {
+    fn new() -> Self {
+        let head = "a".repeat(40);
+        Update {
+            pr: json!({
+                "number": 241, "state": "open", "commits": 1, "changed_files": 1,
+                "user": {"login": "dependabot[bot]", "type": "Bot"},
+                "head": {"sha": head, "repo": {"full_name": REPOSITORY}},
+                "base": {"ref": "main", "repo": {"full_name": REPOSITORY}},
+            }),
+            commit: json!({
+                "sha": head, "author": {"login": "dependabot[bot]"},
+                "committer": {"login": "web-flow"},
+                "commit": {"verification": {"verified": true}},
+            }),
+            file: json!({"filename": "editors/vscode/package-lock.json", "status": "modified"}),
+        }
+    }
+
+    fn validate(&self) -> anyhow::Result<Vec<String>> {
+        scope(
+            &self.pr,
+            REPOSITORY,
+            std::slice::from_ref(&self.commit),
+            std::slice::from_ref(&self.file),
+        )
+    }
+
+    fn rejection(&self) -> String {
+        self.validate().unwrap_err().to_string()
+    }
+
+    /// The prepared text, which must itself pass the check.
+    fn prepared(&self) -> Value {
+        let prepared = message(241, &self.validate().unwrap());
+        let problems = check_message(
+            prepared["title"].as_str().unwrap(),
+            prepared["body"].as_str().unwrap(),
+            241,
+        );
+        assert!(problems.is_empty(), "{problems:?}");
+        prepared
+    }
+}
+
+#[test]
+fn prepares_conventional_text_from_a_verified_dependency_update() {
+    assert_eq!(
+        Update::new().prepared()["title"],
+        "build(deps): update VS Code dependencies"
+    );
+}
+
+#[test]
+fn rejects_an_unverified_commit_or_a_changed_head() {
+    let mut update = Update::new();
+    update.commit["commit"]["verification"]["verified"] = json!(false);
+    assert!(update.rejection().contains("verified"));
+    update.commit["commit"]["verification"]["verified"] = json!(true);
+    update.pr["head"]["sha"] = json!("b".repeat(40));
+    assert!(update.rejection().contains("reviewed head"));
+}
+
+#[test]
+fn prepares_text_for_a_verified_workflow_update() {
+    for path in [".github/workflows/ci.yml", ".github/workflows/release.yaml"] {
+        let mut update = Update::new();
+        update.file["filename"] = json!(path);
+        assert_eq!(
+            update.prepared()["title"],
+            "build(deps): update GitHub Actions dependencies",
+            "{path}"
+        );
+    }
+}
+
+#[test]
+fn prepares_text_for_the_maven_test_project() {
+    let mut update = Update::new();
+    update.file["filename"] = json!("editors/vscode/test/e2e/maven/pom.xml");
+    update.prepared();
+}
+
+#[test]
+fn rejects_a_new_workflow() {
+    let mut update = Update::new();
+    update.file["filename"] = json!(".github/workflows/new.yml");
+    update.file["status"] = json!("added");
+    assert!(update.rejection().contains("outside the supported"));
+}
+
+#[test]
+fn rejects_other_paths_or_forks() {
+    for path in [
+        ".github/dependabot.yml",
+        ".github/workflows/nested/ci.yml",
+        "src/main.rs",
+        "pom.xml",
+    ] {
+        let mut update = Update::new();
+        update.file["filename"] = json!(path);
+        assert!(
+            update.rejection().contains("outside the supported"),
+            "{path}"
+        );
+    }
+    let mut update = Update::new();
+    update.pr["head"]["repo"]["full_name"] = json!("fork/vlie");
+    assert!(update.rejection().contains("this repository"));
+}

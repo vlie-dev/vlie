@@ -10,10 +10,10 @@ states: []
 
 ## Status
 
-| Field                | Value                                                                                                                             |
-| -------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state | **Implemented**                                                                                                                   |
-| Owning paths         | `.github/dependabot.yml`, `.github/workflows/dependabot.yml`, `tools/check-contribution.py`, and `tools/test-release-workflow.py` |
+| Field                | Value                                                                                                                                            |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Implementation state | **Implemented**                                                                                                                                  |
+| Owning paths         | `.github/dependabot.yml`, `.github/workflows/dependabot.yml`, `crates/vlie-xtask/src/contribution.rs`, and `crates/vlie-xtask/src/contribution/` |
 
 ## Schedule and review
 
@@ -44,10 +44,10 @@ calendar days of the alert. They record the blocker and next action in
 the alert or pull request when the target cannot be met.
 
 `.github/workflows/dependabot.yml` runs the metadata job from the
-default branch and uses `tools/check-contribution.py` to prepare squash
-text. The contribution check accepts an open Dependabot pull request
-targeting `main` from the same repository when its commits match the
-reviewed head, are signed and verified by GitHub, and only modify
+default branch and uses `cargo xtask check-contribution` to prepare
+squash text. The contribution check accepts an open Dependabot pull
+request targeting `main` from the same repository when its commits match
+the reviewed head, are signed and verified by GitHub, and only modify
 supported dependency manifests, lockfiles, or direct workflow YAML files
 under `.github/workflows/`. The supported manifests include
 `editors/vscode/test/e2e/maven/pom.xml`, which receives security updates
