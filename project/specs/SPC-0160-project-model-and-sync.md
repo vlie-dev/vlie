@@ -2,7 +2,7 @@
 id: SPC-0160
 artifact: spec
 status: live
-revised: 2026-12-25
+revised: 2026-12-27
 states:
   [
     REQ-7930,
@@ -689,15 +689,20 @@ so absent roots such as `src/test/java` under symlinked or Windows 8.3
 short-path aliases normalize cleanly. `write_model` runs
 `relativize_sources` on a clone for validation before writing the
 caller's model, and `load_project_config` runs `relativize_sources` on
-load for both current and version 2 models. Paths outside the workspace
-and parent traversal are invalid in standalone and published models;
-nested Gradle builds (including `buildSrc`) allow relative `..` source
-paths during extraction so `merge_build` can rebase them onto the
-enclosing root before `confine_to_root` drops anything that still climbs
-outside the outermost workspace. Gradle omits external roots from the
-module and its compilations when reading Kotlin source sets directly.
-Migration treats empty legacy roots as `.` and discards dangling legacy
-compilation dependencies.
+load for both current and version 2 models. Model-file paths
+(`.vlie/project.json`) and convention-detected source roots join onto
+the workspace or module directory via `vlie_common::join_path`,
+preserving native `Path::join` semantics on ordinary paths while
+normalizing relative separators under Windows verbatim (`\\?\`) roots.
+Paths outside the workspace and parent traversal are invalid in
+standalone and published models; nested Gradle builds (including
+`buildSrc`) allow relative `..` source paths during extraction so
+`merge_build` can rebase them onto the enclosing root before
+`confine_to_root` drops anything that still climbs outside the outermost
+workspace. Gradle omits external roots from the module and its
+compilations when reading Kotlin source sets directly. Migration treats
+empty legacy roots as `.` and discards dangling legacy compilation
+dependencies.
 
 Gradle sync inspects the Kotlin extension, source sets, target
 compilations and Kotlin tasks. The Kotlin plugin version supplies the

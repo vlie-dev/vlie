@@ -1374,9 +1374,10 @@ MUST apply the changed settings to every later result without a restart.
 
 - class: functional
 - status: approved
-- revised: 2026-12-20
+- revised: 2026-12-27
 - verification: behavioural
 - tests: [crates/vlie-lsp/tests/it/session.rs,
+  crates/vlie-lsp/tests/it/session/file_ops.rs,
   crates/vlie-lsp/src/executor/reruns/tests.rs,
   crates/vlie-lsp/src/server.rs]
 
@@ -1391,9 +1392,10 @@ renaming the file alone breaks the build.
 
 - class: functional
 - status: approved
-- revised: 2026-12-24
+- revised: 2026-12-27
 - verification: behavioural
 - tests: [crates/vlie-lsp/tests/it/session.rs,
+  crates/vlie-lsp/tests/it/session/file_ops.rs,
   crates/vlie-lsp/src/executor/reruns/tests.rs,
   crates/vlie-lsp/src/server.rs,
   crates/vlie-service/src/file_moves/tests.rs]
@@ -1407,9 +1409,10 @@ packages.
 
 - class: functional
 - status: approved
-- revised: 2026-12-26
+- revised: 2026-12-27
 - verification: behavioural
 - tests: [crates/vlie-lsp/tests/it/session.rs,
+  crates/vlie-lsp/tests/it/session/file_ops.rs,
   crates/vlie-lsp/src/workspace/file_ops.rs,
   editors/vscode/test/e2e/file-ops.test.ts]
 

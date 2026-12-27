@@ -64,19 +64,32 @@ impl FileOpsGuard {
 /// created files has finished.
 pub(super) struct SeedFinished(pub(super) Vec<PathBuf>);
 
-/// The package a source file at `path` belongs to, from the source root
-/// that holds it, checking canonical paths as a fallback for symlinked
-/// workspace folders.
+/// The package a source file at `path` belongs to, from the deepest source
+/// root that holds it, canonicalizing both the candidate roots and `path` so
+/// symlinked workspace folders, Windows 8.3 short paths, verbatim prefixes,
+/// and differing drive-letter cases all resolve consistently.
 pub fn package_of(source_roots: &[PathBuf], path: &Path) -> Option<String> {
-    package_of_exact(source_roots, path)
-        .or_else(|| package_of_exact(source_roots, &Vfs::canonical_path(path)))
-}
-
-fn package_of_exact(source_roots: &[PathBuf], path: &Path) -> Option<String> {
+    let canonical_path = Vfs::canonical_path(path);
+    if let Some((_, root)) = source_roots
+        .iter()
+        .filter_map(|root| {
+            let canonical_root = Vfs::canonical_path(root);
+            canonical_path
+                .starts_with(&canonical_root)
+                .then_some((canonical_root.components().count(), canonical_root))
+        })
+        .max_by_key(|(depth, _)| *depth)
+    {
+        return package_under(&root, &canonical_path);
+    }
     let root = source_roots
         .iter()
         .filter(|root| path.starts_with(root))
         .max_by_key(|root| root.components().count())?;
+    package_under(root, path)
+}
+
+fn package_under(root: &Path, path: &Path) -> Option<String> {
     let relative = path.parent()?.strip_prefix(root).ok()?;
     let segments: Vec<String> = relative
         .components()
@@ -338,7 +351,7 @@ pub(super) fn moved_files_edit(
     let transaction = vlie_service::file_moves::moved_files(db, &moves, &|file| {
         db.lookup_file(file)
             .map_or_else(ImportLayout::default, |source| {
-                let path = std::path::PathBuf::from(source.path(db).as_str());
+                let path = vlie_common::path_from_logical(source.path(db).as_str());
                 crate::formatting::import_layout(configs, &path, source.language(db))
             })
     })
@@ -410,6 +423,80 @@ mod tests {
         assert_eq!(
             new_file_text(&[canonical_root], &aliased_file).as_deref(),
             Some("package com.acme;\n\npublic class Foo {\n}\n")
+        );
+    }
+
+    /// REQ-9867: `package_of` canonicalizes candidate source roots too, so a
+    /// deeper non-canonical source root wins over a shallower canonical
+    /// workspace catch-all root.
+    #[cfg(unix)]
+    #[test]
+    fn package_of_canonicalizes_non_canonical_source_roots() {
+        let dir = tempfile::tempdir().unwrap();
+        let real_workspace = dir.path().join("real");
+        let real_root = real_workspace.join("src/main/java");
+        let pkg_dir = real_root.join("com/acme");
+        std::fs::create_dir_all(&pkg_dir).unwrap();
+        let link = dir.path().join("alias");
+        std::os::unix::fs::symlink(&real_workspace, &link).unwrap();
+
+        let roots = [
+            link.join("src/main/java"),
+            Vfs::canonical_path(&real_workspace),
+        ];
+        let canonical_file = Vfs::canonical_path(&real_root).join("com/acme/Foo.java");
+        assert_eq!(
+            package_of(&roots, &canonical_file).as_deref(),
+            Some("com.acme")
+        );
+    }
+
+    /// REQ-9867: `package_of` matches Windows short-name, ordinary, verbatim,
+    /// and differently cased drive-letter paths against non-canonical roots.
+    #[cfg(windows)]
+    #[test]
+    fn package_of_matches_windows_short_ordinary_verbatim_and_drive_cases() {
+        let dir = tempfile::tempdir().unwrap();
+        let workspace = dir.path().join("Long Workspace Dir");
+        let java_root = workspace.join("src").join("main").join("java");
+        std::fs::create_dir_all(java_root.join("com").join("acme")).unwrap();
+
+        let verbatim_ws = workspace.canonicalize().unwrap();
+        let strip_verbatim = |path: &Path| -> PathBuf {
+            let text = path.to_string_lossy();
+            PathBuf::from(text.strip_prefix(r"\\?\").unwrap_or(&text))
+        };
+        let ordinary_root = strip_verbatim(&java_root.canonicalize().unwrap());
+        let flipped_drive = |path: &Path| -> PathBuf {
+            let text = path.to_string_lossy();
+            let mut chars = text.chars();
+            let first = chars.next().unwrap();
+            let toggled = if first.is_ascii_uppercase() {
+                first.to_ascii_lowercase()
+            } else {
+                first.to_ascii_uppercase()
+            };
+            PathBuf::from(format!("{toggled}{}", chars.as_str()))
+        };
+
+        let roots = [ordinary_root.clone(), verbatim_ws.clone()];
+        let verbatim_file = java_root
+            .canonicalize()
+            .unwrap()
+            .join("com")
+            .join("acme")
+            .join("New.java");
+        let flipped_file = flipped_drive(&ordinary_root)
+            .join("com")
+            .join("acme")
+            .join("New.java");
+        assert_eq!(
+            package_of(&roots, &verbatim_file).as_deref(),
+            Some("com.acme")
+        );
+        assert_eq!(
+            package_of(&roots, &flipped_file).as_deref(),
+            Some("com.acme")
         );
     }
 }

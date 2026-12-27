@@ -52,6 +52,25 @@ jobs:
       - run: |
           cargo test --locked -p vlie --test it -- daemon:: engine:: lsp_process:: windows_engine::
 
+  windows-lsp:
+    name: LSP file operations (Windows)
+    runs-on: windows-2025
+    timeout-minutes: 45
+    env:
+      RUSTFLAGS: "-D warnings"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - run: cargo test --locked -p vlie-common --lib path::
+      - run: cargo test --locked -p vlie-service --lib transaction::
+      - run: cargo test --locked -p vlie-script --test it -- staged_create_and_rename_work_under_canonical_workspace_root_for_java_and_kotlin
+      - run: cargo test --locked -p vlie-lsp --lib uri_mapper
+      - run: cargo test --locked -p vlie-lsp --lib workspace::file_ops::
+      - run: cargo test --locked -p vlie-lsp --lib diagnostics::tests::related_information_maps_locations_through_uri_mapper
+      - run: cargo test --locked -p vlie-lsp --test it -- session::file_ops::
+
   daemon-upgrade:
     name: Daemon upgrade (${{ matrix.system }})
     runs-on: ${{ matrix.runner }}

@@ -275,10 +275,8 @@ impl SemanticGate<'_> {
             placeholder.file = self.vfs.file_of(placeholder.file);
         }
         for (path, _) in &mut tx.creates {
-            *path = vlie_common::logical_path(&Vfs::canonical_path(
-                &self.root.join(vlie_common::path_from_logical(path)),
-            ))
-            .to_string();
+            let target = vlie_common::join_path(self.root, &vlie_common::path_from_logical(path));
+            *path = vlie_common::logical_path(&Vfs::canonical_path(&target)).to_string();
         }
         let tx = tx.validate(db).map_err(raised)?;
         vlie_service::transaction::admit(db, &tx).map_err(raised)?;

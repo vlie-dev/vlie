@@ -67,6 +67,8 @@ async function until<T>(
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
+const normalizeEol = (text: string): string => text.replace(/\r\n/g, "\n");
+
 async function createThroughWorkspace(relativePath: string): Promise<vscode.Uri> {
   const uri = vscode.Uri.joinPath(workspace, relativePath);
   const edit = new vscode.WorkspaceEdit();
@@ -115,7 +117,7 @@ describe("file operations end-to-end against real vlie", () => {
       const expected = "package com.acme;\n\npublic class Reloaded {\n}\n";
       await until("Reloaded.java starting text", async () => {
         const d = await vscode.workspace.openTextDocument(uri);
-        return d.getText() === expected ? true : undefined;
+        return normalizeEol(d.getText()) === expected ? true : undefined;
       });
       assert.equal(
         countMethodFor("workspace/willCreateFiles", "Reloaded.java"),
@@ -146,10 +148,10 @@ describe("file operations end-to-end against real vlie", () => {
     const expected = "package com.acme;\n\npublic class Created {\n}\n";
     const doc = await until("Java starting text to arrive", async () => {
       const d = await vscode.workspace.openTextDocument(uri);
-      return d.getText() === expected ? d : undefined;
+      return normalizeEol(d.getText()) === expected ? d : undefined;
     });
     await sleep(500);
-    assert.equal(doc.getText(), expected);
+    assert.equal(normalizeEol(doc.getText()), expected);
     const willCreates = countMethodFor("workspace/willCreateFiles", "Created.java");
     assert.equal(
       willCreates,
@@ -168,7 +170,7 @@ describe("file operations end-to-end against real vlie", () => {
     await until("undo to clear starting text", () => (doc.getText() === "" ? true : undefined));
     await vscode.commands.executeCommand("redo");
     await until("redo to restore starting text", () =>
-      doc.getText() === expected ? true : undefined,
+      normalizeEol(doc.getText()) === expected ? true : undefined,
     );
   });
 
@@ -177,10 +179,10 @@ describe("file operations end-to-end against real vlie", () => {
     const expected = "package com.acme\n";
     const doc = await until("Kotlin starting text to arrive", async () => {
       const d = await vscode.workspace.openTextDocument(uri);
-      return d.getText() === expected ? d : undefined;
+      return normalizeEol(d.getText()) === expected ? d : undefined;
     });
     await sleep(500);
-    assert.equal(doc.getText(), expected);
+    assert.equal(normalizeEol(doc.getText()), expected);
     const willCreates = countMethodFor("workspace/willCreateFiles", "KtCreated.kt");
     assert.equal(
       willCreates,
@@ -195,7 +197,7 @@ describe("file operations end-to-end against real vlie", () => {
     );
     await vscode.commands.executeCommand("redo");
     await until("redo to restore Kotlin starting text", () =>
-      doc.getText() === expected ? true : undefined,
+      normalizeEol(doc.getText()) === expected ? true : undefined,
     );
   });
 
@@ -306,7 +308,7 @@ describe("file operations end-to-end against real vlie", () => {
       const expected = `package com.acme;\n\npublic class Extra${String(i)} {\n}\n`;
       await until(`Extra${String(i)}.java starting text`, async () => {
         const d = await vscode.workspace.openTextDocument(uri);
-        return d.getText() === expected ? true : undefined;
+        return normalizeEol(d.getText()) === expected ? true : undefined;
       });
       await renameThroughWorkspace(
         `src/main/java/com/acme/Extra${String(i)}.java`,

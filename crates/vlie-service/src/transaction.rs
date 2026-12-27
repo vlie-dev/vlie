@@ -16,7 +16,7 @@
 //!
 //! [`validate`]: RefactoringTransaction::validate
 
-use std::path::{Component, Path};
+use std::path::Path;
 
 use rowan::{TextRange, TextSize};
 use rustc_hash::FxHashSet;
@@ -31,6 +31,7 @@ use crate::library::{
 
 mod placeholder;
 mod splice;
+mod targets;
 mod validation;
 pub use placeholder::Placeholder;
 pub use splice::{Layout, Splice};
@@ -196,7 +197,9 @@ fn library_origin(document: Option<&LibraryDocument>) -> RefusedOrigin {
 /// `library_root` is the copy of a library document; any other path is
 /// generated where [`vlie_salsa::is_generated_path`] says so.
 fn refused_origin(db: &dyn Db, library_root: &Path, path: &str) -> Option<RefusedOrigin> {
-    if let Some(document) = extracted_document_path(library_root, Path::new(path)) {
+    if let Some(document) =
+        extracted_document_path(library_root, &vlie_common::path_from_logical(path))
+    {
         return Some(library_origin(
             library_document_at(db, &document).as_deref(),
         ));
@@ -388,69 +391,9 @@ impl RefactoringTransaction {
             }
         }
         if !self.moves.is_empty() || !self.creates.is_empty() {
-            self.validate_targets(db, syntax)?;
+            targets::validate(&self, db, syntax)?;
         }
         Ok(self)
-    }
-
-    fn validate_targets(&self, db: &dyn Db, syntax: bool) -> Result<(), TransactionError> {
-        let mut occupied = FxHashSet::default();
-        if let Some(workspace) = db.workspace() {
-            for &file in workspace.files(db).iter() {
-                if let Some(source) = db.lookup_file(file) {
-                    occupied.insert(vlie_common::path_from_logical(source.path(db).as_str()));
-                }
-            }
-        }
-        let mut reserve = |target: &Path| {
-            if !occupied.insert(target.to_owned()) {
-                return Err(TransactionError::InvalidTarget(
-                    target.display().to_string(),
-                ));
-            }
-            Ok(())
-        };
-        for (path, text) in &self.creates {
-            let target = vlie_common::path_from_logical(path);
-            let language = target
-                .extension()
-                .and_then(|ext| ext.to_str())
-                .map(Language::from_extension);
-            if target.file_name().is_none()
-                || path.contains('\0')
-                || path.ends_with(['/', '\\'])
-                || path.split(['/', '\\']).any(|s| matches!(s, "." | ".."))
-                || language.is_none_or(|lang| {
-                    !matches!(
-                        lang,
-                        Language::Java | Language::Kotlin | Language::KotlinScript
-                    ) || syntax && syntax_errors(path, text, lang) > 0
-                })
-            {
-                return Err(TransactionError::InvalidTarget(path.clone()));
-            }
-            reserve(&target)?;
-        }
-        let mut moved = FxHashSet::default();
-        for (file, name) in &self.moves {
-            let source = db
-                .lookup_file(*file)
-                .ok_or(TransactionError::MissingFile(*file))?;
-            let path = vlie_common::path_from_logical(source.path(db).as_str());
-            let target = Path::new(name);
-            if !matches!(target.components().next(), Some(Component::Normal(_)))
-                || name.contains(['/', '\\', '\0', ':'])
-                || target.extension().is_none()
-                || path.extension() != target.extension()
-                || path.file_name() == target.file_name()
-                || !moved.insert(*file)
-                || self.deletes.contains(file)
-            {
-                return Err(TransactionError::InvalidTarget(name.clone()));
-            }
-            reserve(&path.with_file_name(name))?;
-        }
-        Ok(())
     }
 }
 

@@ -71,7 +71,12 @@ For a confined attachment (`SPC-0755`), project model loading supplies
 canonical daemon-side paths for discovery and classpath scanning.
 Manifest classpath traversal skips entries outside the filesystem grants
 and reports the refused path. Starlark source-file reads check the same
-filesystem scope before opening a file.
+filesystem scope before opening a file. Model-relative source roots,
+module directories, and attached generated-root paths join onto the
+workspace root via `vlie_common::join_path`, which delegates to native
+`Path::join` on ordinary roots (preserving symlink parent traversal) and
+joins relative components with native separators under Windows verbatim
+(`\\?\`) roots.
 
 `vlie-workspace` sits as the bridge layer above `vlie-vfs`,
 `vlie-salsa`, and `vlie-project` so `vlie-vfs` and `vlie-salsa` remain

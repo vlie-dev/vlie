@@ -929,3 +929,124 @@ fn the_end_of_a_session_cancels_its_queries() {
     let cancelled = ended.expect_err("the query ran on");
     assert!(cancelled.is::<salsa::Cancelled>());
 }
+
+/// `UriMapper::uri_in` maps database logical paths back under the client's
+/// workspace folder spelling, preferring the deepest match and this
+/// connection's own spelling on ties, and `to_workspace_edit` maps not-yet-
+/// existing `CreateFile` targets and their initial text edits through the same
+/// mapper.
+#[test]
+fn uri_mapper_maps_database_logical_paths_under_client_roots() {
+    let dir = tempfile::tempdir().unwrap();
+    let real = dir.path().join("real");
+    let inner = real.join("inner");
+    let src = inner.join("src");
+    std::fs::create_dir_all(&src).unwrap();
+    let outer_file = real.join("Outer.java");
+    let inner_file = src.join("App.java");
+    std::fs::write(&outer_file, "class Outer {}\n").unwrap();
+    std::fs::write(&inner_file, "class App {}\n").unwrap();
+
+    #[cfg(unix)]
+    let (client_outer, client_inner) = {
+        let outer_link = dir.path().join("outer-alias");
+        let inner_link = dir.path().join("inner-alias");
+        std::os::unix::fs::symlink(&real, &outer_link).unwrap();
+        std::os::unix::fs::symlink(&inner, &inner_link).unwrap();
+        (outer_link, inner_link)
+    };
+    #[cfg(windows)]
+    let (client_outer, client_inner) = {
+        let lower_ordinary = |p: &Path| {
+            let canonical = p.canonicalize().unwrap();
+            let text = canonical.to_string_lossy();
+            let stripped = text.strip_prefix(r"\\?\").unwrap_or(&text);
+            let mut chars = stripped.chars();
+            let drive = chars.next().unwrap().to_ascii_lowercase();
+            PathBuf::from(format!("{drive}{}", chars.as_str()))
+        };
+        (lower_ordinary(&real), lower_ordinary(&inner))
+    };
+
+    let mut state = ServerState::for_test();
+    // Connection roots list an outer folder and a deeper aliased folder, while
+    // shared workspace roots list the canonical/other spelling first on ties.
+    state.connection_roots = Some(vec![client_outer.clone(), client_inner.clone()]);
+    state.roots = vec![real, inner.clone()];
+    state.client.filter().set_client(serde_json::json!({
+        "workspace": {
+            "workspaceEdit": {
+                "documentChanges": true,
+                "resourceOperations": ["create", "rename", "delete"]
+            }
+        }
+    }));
+
+    let outer_id = state
+        .workspace
+        .vfs
+        .intern_file(&outer_file, vlie_vfs::FileLanguage::Java);
+    let inner_id = state
+        .workspace
+        .vfs
+        .intern_file(&inner_file, vlie_vfs::FileLanguage::Java);
+    vlie_salsa::apply_vfs_changes(
+        &mut state.workspace.db,
+        &[
+            vlie_salsa::VfsChange::create(
+                outer_id,
+                Arc::from("class Outer {}\n"),
+                vlie_common::Language::Java,
+                vlie_common::logical_path(state.workspace.vfs.file_path(outer_id)),
+                salsa::Durability::MEDIUM,
+            ),
+            vlie_salsa::VfsChange::create(
+                inner_id,
+                Arc::from("class App {}\n"),
+                vlie_common::Language::Java,
+                vlie_common::logical_path(state.workspace.vfs.file_path(inner_id)),
+                salsa::Durability::MEDIUM,
+            ),
+        ],
+    );
+
+    let mapper = state.uri_mapper();
+    // Outer file chooses `connection_roots` spelling over `state.roots` on tie.
+    assert_eq!(
+        mapper.uri_in(&state.workspace.db, outer_id),
+        Some(uri::from_path(&client_outer.join("Outer.java")))
+    );
+    // Inner file chooses the deepest matching root (`client_inner`), not `client_outer`.
+    assert_eq!(
+        mapper.uri_in(&state.workspace.db, inner_id),
+        Some(uri::from_path(&client_inner.join("src").join("App.java")))
+    );
+
+    // A not-yet-existing `CreateFile` target and its paired initial text edit
+    // both map through `UriMapper::path_uri` under the deepest client root.
+    let absent_canonical = Vfs::canonical_path(&inner).join("src").join("Created.java");
+    let absent_logical = vlie_common::logical_path(&absent_canonical);
+    let mut tx = vlie_service::transaction::RefactoringTransaction::new("create");
+    tx.creates
+        .push((absent_logical.to_string(), "class Created {}\n".to_owned()));
+    let cx = crate::edits::EditContext::of(&state);
+    let edit = crate::edits::to_workspace_edit(&state.workspace.db, &tx, &cx).unwrap();
+    let expected_uri = uri::from_path(&client_inner.join("src").join("Created.java"));
+    let changes = edit.document_changes.expect("documentChanges");
+    assert_eq!(changes.len(), 2);
+    match &changes[0] {
+        gen_lsp_types::DocumentChange::CreateFile(create) => {
+            assert_eq!(create.uri, expected_uri);
+        }
+        other => panic!("expected CreateFile, got {other:?}"),
+    }
+    match &changes[1] {
+        gen_lsp_types::DocumentChange::TextDocumentEdit(text_edit) => {
+            assert_eq!(
+                text_edit.text_document.text_document_identifier.uri,
+                expected_uri
+            );
+        }
+        other => panic!("expected TextDocumentEdit, got {other:?}"),
+    }
+}

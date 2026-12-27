@@ -260,6 +260,45 @@ fn path_from_logical_for(platform: Platform, path: &str) -> PathBuf {
     PathBuf::from(path)
 }
 
+/// Joins `sub` onto `base`, normalizing relative `/`-separated paths only when
+/// `base` is a Windows verbatim (`\\?\`) path.
+///
+/// Ordinary Unix and Windows paths delegate directly to [`Path::join`],
+/// preserving native filesystem symlink and `..` resolution (for example,
+/// `link/../module` resolves through `link`). Under a Windows verbatim prefix,
+/// where Win32 disables separator and dot-segment normalization, relative
+/// components are pushed with native separators, `.` is skipped, and `..` pops
+/// a preceding normal component.
+pub fn join_path(base: &Path, sub: &Path) -> PathBuf {
+    join_path_for(base, sub, cfg!(windows))
+}
+
+fn join_path_for(base: &Path, sub: &Path, windows: bool) -> PathBuf {
+    use std::path::Component;
+    if !windows
+        || !base.to_string_lossy().starts_with(r"\\?\")
+        || sub.is_absolute()
+        || sub.has_root()
+    {
+        return base.join(sub);
+    }
+    let mut out = base.to_path_buf();
+    for comp in sub.components() {
+        match comp {
+            Component::Normal(part) => out.push(part),
+            Component::CurDir => {}
+            Component::ParentDir => {
+                if matches!(out.components().next_back(), Some(Component::Normal(_))) {
+                    out.pop();
+                } else {
+                    out.push(comp);
+                }
+            }
+            Component::RootDir | Component::Prefix(_) => out.push(comp),
+        }
+    }
+    out
+}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -453,5 +492,60 @@ mod tests {
     fn relative_path_no_leading_slash() {
         let p = logical_path(Path::new("moduleA/com/Foo.java"));
         assert_eq!(p.as_str(), "moduleA/com/Foo.java");
+    }
+
+    #[test]
+    fn join_path_preserves_native_join_for_ordinary_paths() {
+        let base = Path::new("/w/project");
+        assert_eq!(
+            join_path(base, Path::new("src/main/java")),
+            PathBuf::from("/w/project/src/main/java")
+        );
+        // Non-verbatim paths preserve `..` for OS symlink resolution.
+        assert_eq!(
+            join_path(base, Path::new("../sibling")),
+            PathBuf::from("/w/project/../sibling")
+        );
+        assert_eq!(
+            join_path(base, Path::new("/other/src")),
+            PathBuf::from("/other/src")
+        );
+        #[cfg(windows)]
+        {
+            let ordinary = Path::new(r"C:\Users\alice\project");
+            assert_eq!(
+                join_path(ordinary, Path::new("../sibling")),
+                ordinary.join("../sibling")
+            );
+            let verbatim = Path::new(r"\\?\C:\Users\alice\project");
+            assert_eq!(
+                join_path(verbatim, Path::new("src/main/java")),
+                PathBuf::from(r"\\?\C:\Users\alice\project\src\main\java")
+            );
+            assert_eq!(
+                join_path(verbatim, Path::new("./src/../src/main/java")),
+                PathBuf::from(r"\\?\C:\Users\alice\project\src\main\java")
+            );
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn join_path_preserves_symlink_parent_traversal() {
+        let dir = tempfile::tempdir().unwrap();
+        let real_parent = dir.path().join("real");
+        let real_child = real_parent.join("child");
+        let sibling = real_parent.join("module");
+        std::fs::create_dir_all(&real_child).unwrap();
+        std::fs::create_dir_all(&sibling).unwrap();
+        let link = dir.path().join("link");
+        std::os::unix::fs::symlink(&real_child, &link).unwrap();
+
+        let joined = join_path(&link, Path::new("../module"));
+        assert_eq!(joined, link.join("../module"));
+        assert_eq!(
+            joined.canonicalize().unwrap(),
+            sibling.canonicalize().unwrap()
+        );
     }
 }

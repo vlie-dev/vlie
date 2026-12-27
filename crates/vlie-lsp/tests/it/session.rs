@@ -18,6 +18,7 @@ use vlie_def::persist::{StoreEntry, present_masks};
 
 mod changes;
 mod diagnostics;
+mod file_ops;
 mod middleware;
 mod refactor_options;
 

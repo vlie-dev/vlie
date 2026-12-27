@@ -64,6 +64,7 @@
 //! | An alias use retains the expanded class for hierarchy, implementation and monikers. | a pure data structure or algorithm | REQ-8608, REQ-9852 | `navigation::alias_editor_tests::alias_uses_keep_the_expanded_class_editor_requests` |
 //! | A shared source alias has one declaration in refining views. | a pure data structure or algorithm | REQ-9920 | `multiplatform_tests::a_type_alias_has_one_identity_in_refining_views` |
 //! | A nested metadata alias has a location, target and deprecation annotation. | bytecode decoding | REQ-9920 | `library::tests::a_nested_library_type_alias_has_a_location_and_target` |
+//! | Transaction target reservation unifies Windows verbatim, ordinary, and drive-case spellings while keeping relative paths distinct. | a pure data structure or algorithm | REQ-9919 | `transaction::targets::tests::validate_targets_handles_windows_verbatim_moves_and_cross_spelling_collisions` |
 
 mod access;
 mod add_override;
