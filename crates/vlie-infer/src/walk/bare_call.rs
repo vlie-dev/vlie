@@ -174,23 +174,9 @@ pub(super) fn receivers_before<'db>(
     expr: ExprId<'db>,
     found: &[ResolvedName<'db>],
 ) -> Vec<Type<'db>> {
-    let declaring = match found.first() {
-        Some(ResolvedName::Local(_) | ResolvedName::Captured { .. }) => return Vec::new(),
-        Some(
-            ResolvedName::Member { owner, .. }
-            | ResolvedName::Extension {
-                receiver: owner, ..
-            },
-        ) => Some(*owner),
-        _ => None,
-    };
-    super::receivers::implicit_receivers(ctx, expr)
+    super::receivers::scoped_receivers_before(ctx, expr, found)
         .into_iter()
-        .take_while(|receiver| {
-            declaring.is_none_or(|owner| {
-                super::receivers::class_with_members_of(ctx, *receiver, owner).is_none()
-            })
-        })
+        .map(|receiver| receiver.ty)
         .collect()
 }
 

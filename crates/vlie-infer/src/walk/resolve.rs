@@ -27,7 +27,7 @@ pub(super) fn path_scope<'db>(ctx: &InferenceContext<'db>, expr_id: ExprId<'db>)
         .unwrap_or(ctx.bwsm.scopes.root)
 }
 
-fn path_candidates<'db>(
+pub(super) fn path_candidates<'db>(
     ctx: &InferenceContext<'db>,
     scope: ScopeIdx<'db>,
     name: &str,
@@ -55,7 +55,7 @@ fn path_candidates<'db>(
 // shadows. Preferring the first field/property/enum-constant candidate,
 // falling back to whatever else is present, fixes this without
 // narrowing what `resolve_name_in_body` returns for other callers.
-fn value_candidate<'db>(
+pub(super) fn value_candidate<'db>(
     ctx: &InferenceContext<'db>,
     candidates: &[ResolvedName<'db>],
 ) -> ResolvedName<'db> {
@@ -168,8 +168,21 @@ pub(super) fn infer_path<'db>(
     {
         match super::extension_property::before(ctx, expr_id, name, &candidates) {
             Some(ImplicitProperty::Declared(resolved, ty)) => {
-                ctx.in_progress.path_resolutions.insert(expr_id, resolved);
-                return InferTy::Resolved(ty);
+                ctx.in_progress
+                    .path_resolutions
+                    .insert(expr_id, resolved.clone());
+                let base = InferTy::Resolved(ty);
+                return match resolved {
+                    ResolvedName::Extension {
+                        receiver: owner,
+                        member_index,
+                    }
+                    | ResolvedName::Member {
+                        owner,
+                        member_index,
+                    } => member_smartcast(ctx, expr_id, name, owner, member_index, base),
+                    _ => base,
+                };
             }
             Some(ImplicitProperty::Java(property)) => {
                 return super::java_property::read(ctx, expr_id, *property);
@@ -2584,7 +2597,7 @@ pub(super) fn enclosing_class_type<'db>(ctx: &InferenceContext<'db>) -> Type<'db
 /// The type `this` has in `func` when `func` is a method of a local or an
 /// anonymous class, minted from the declaring method's body the way its `new`
 /// is. `None` for a method of a class the item tree declares.
-fn inner_class_type<'db>(
+pub(super) fn inner_class_type<'db>(
     ctx: &InferenceContext<'db>,
     func: vlie_hir::FunctionLoc<'db>,
 ) -> Option<Type<'db>> {
@@ -2733,6 +2746,29 @@ pub(super) fn owner_args_seen_from<'db>(
         })
 }
 
+/// The item-tree declared classes enclosing `ctx.func`, innermost first, each
+/// with its identity type arguments. Empty at file scope.
+pub(super) fn declared_enclosing_classes<'db>(ctx: &InferenceContext<'db>) -> Vec<Type<'db>> {
+    let Some(declared) = enclosing_owner_type_id(ctx) else {
+        return Vec::new();
+    };
+    let fqn = declared.fqn(ctx.db);
+    let DeclOrigin::Source(file) = declared.origin(ctx.db) else {
+        return Vec::new();
+    };
+    (1..=fqn.class_path.len())
+        .rev()
+        .map(|len| {
+            let prefix = FqName::new(
+                fqn.package.clone(),
+                fqn.class_path[..len].to_vec().into_boxed_slice(),
+            );
+            let tid = TypeId::new(ctx.db, DeclOrigin::Source(file), prefix);
+            identity_class_type(ctx, tid)
+        })
+        .collect()
+}
+
 /// The types an unqualified call may be invoked on, innermost first: the
 /// class enclosing `ctx.func`, then each local or anonymous class whose
 /// method declares the one before, then each lexically enclosing class
@@ -2748,23 +2784,9 @@ pub(super) fn implicit_receiver_candidates<'db>(ctx: &InferenceContext<'db>) -> 
             candidates.push(ty);
         }
     }
-    let Some(declared) = enclosing_owner_type_id(ctx) else {
-        return candidates;
-    };
-    let fqn = declared.fqn(ctx.db);
-    let DeclOrigin::Source(file) = declared.origin(ctx.db) else {
-        return candidates;
-    };
     // Outside an inner method, `declared` is already the first candidate.
     let skip = usize::from(ctx.func.inner_class(ctx.db).is_none());
-    for len in (1..=fqn.class_path.len()).rev().skip(skip) {
-        let prefix = FqName::new(
-            fqn.package.clone(),
-            fqn.class_path[..len].to_vec().into_boxed_slice(),
-        );
-        let tid = TypeId::new(ctx.db, DeclOrigin::Source(file), prefix);
-        candidates.push(identity_class_type(ctx, tid));
-    }
+    candidates.extend(declared_enclosing_classes(ctx).into_iter().skip(skip));
     candidates
 }
 

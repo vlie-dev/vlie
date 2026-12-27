@@ -712,16 +712,18 @@ pub(crate) struct InferenceContext<'db> {
     /// Maps a lambda's own scope (`ScopeKind::Lambda`) to the receiver type of the
     /// extension-function-type (`T.() -> R`) parameter it was passed as —
     /// e.g. the `MutableList<E>` receiver of a `buildList { add(x) }`
-    /// builder lambda. Populated by `walk::func::schedule_lambda` when the
-    /// lambda's expected type carries a receiver; consulted by a bare
-    /// (no-explicit-receiver) call inside the lambda body
-    /// (`walk::bare_call::on_literal_receiver`) so `add(x)` resolves
-    /// against the receiver's member set the same way an ordinary
-    /// extension function's declared `this` would, without needing a new
-    /// HIR field or scope-tree change: the lambda's expected type — and
-    /// hence its receiver — is only known once the surrounding call is
-    /// inferred, which happens after HIR lowering, so the binding is
-    /// recorded here at the inference layer instead.
+    /// builder lambda. Populated once per lambda by
+    /// `walk::func::bind_lambda_implicit_scope` (from `schedule_lambda` for
+    /// inline lambdas and `infer_lambda_deferred` for Phase 2 deferred lambdas)
+    /// when the lambda's expected, unified, or written type carries a receiver;
+    /// consulted by `walk::receivers::kotlin_this` (`this` / `this@label`),
+    /// bare property paths (`walk::resolve::infer_path` via
+    /// `walk::extension_property`), and bare calls (`walk::bare_call`),
+    /// innermost receiver first, without needing a new HIR field or scope-tree
+    /// change: the lambda's expected type — and hence its receiver — is only
+    /// known once the surrounding call is inferred, which happens after HIR
+    /// lowering, so the binding is recorded here at the inference layer
+    /// instead.
     pub(crate) lambda_receiver_scopes: FxHashMap<vlie_hir::ScopeIdx<'db>, LambdaReceiver<'db>>,
     /// What `it` names in each Kotlin lambda written without a parameter
     /// list, from the time the walk reaches the lambda: its own implicit
@@ -1800,7 +1802,17 @@ impl<'db> InferenceContext<'db> {
             .iter()
             .filter_map(|(scope, literal)| {
                 let ty = substitute_solved_infer_vars(db, literal.ty, &solved_postponed);
-                (!ty.has_solver_state(db)).then_some((*scope, ty))
+                if ty.has_solver_state(db) {
+                    return None;
+                }
+                let label = match self.bwsm.body.exprs[literal.lambda] {
+                    vlie_hir::Expr::Lambda {
+                        label: Some(written),
+                        ..
+                    } => Some(self.bwsm.body.labels[written].name.clone()),
+                    _ => self.implicit_lambda_labels.get(&literal.lambda).cloned(),
+                };
+                Some((*scope, vlie_hir::LambdaReceiverEntry { ty, label }))
             })
             .collect();
         let method_type_args = SparseMap::from_entries(

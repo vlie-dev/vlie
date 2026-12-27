@@ -3265,15 +3265,46 @@ pub(super) fn kotlin_return_target<'db>(
     }
 }
 
+/// Bind a Kotlin lambda's implicit `it` parameter and implicit receiver once,
+/// in one place, before its body is walked. Both inline evaluation
+/// ([`schedule_lambda`]) and Phase 2 deferred evaluation
+/// ([`infer_lambda_deferred`]) enter through here so `Expr::This`,
+/// `this@label`, bare property paths (`infer_path`), bare calls and deferred
+/// lambdas read the same binding.
+fn bind_lambda_implicit_scope<'db>(
+    ctx: &mut InferenceContext<'db>,
+    lambda: ExprId<'db>,
+    body: ExprId<'db>,
+    receiver: Option<Type<'db>>,
+    taken: Option<&[Type<'db>]>,
+) -> Option<Type<'db>> {
+    let implicit_param = super::implicit_it::enter(ctx, lambda, taken);
+    // What the lambda gives its body is keyed by its own scope, which the
+    // scope index finds from anywhere in the body.
+    if let Some(recv) = receiver
+        && let Some(scope) = ctx
+            .bwsm
+            .scopes
+            .expr_scopes
+            .get(&body)
+            .and_then(|&scope| ctx.bwsm.scopes.lambda_scopes(scope).next())
+    {
+        let receiver = crate::context::LambdaReceiver { lambda, ty: recv };
+        ctx.lambda_receiver_scopes.insert(scope, receiver);
+    }
+    implicit_param
+}
+
 /// Schedule a lambda in the non-recursive walk.
 ///
 /// Cases A (all param types explicit) and B (param types from the expected
-/// function/SAM type) evaluate the body inline, so they bind the parameters,
-/// then schedule the body (with the return type as expected and the
-/// lambda-nesting depth raised and a [`LambdaFrame`] pushed for its
-/// duration), then build the function type in [`post_lambda`]. Case C
-/// defers the body to Phase 2 ([`infer_lambda_deferred`]), which the entry
-/// driver runs as a separate top-level walk, so nothing is scheduled here.
+/// function/SAM type) evaluate the body inline, so they bind the implicit
+/// `it`/receiver scope and parameters, then schedule the body (with the
+/// return type as expected and the lambda-nesting depth raised and a
+/// [`LambdaFrame`] pushed for its duration), then build the function type in
+/// [`post_lambda`]. Case C defers the body to Phase 2
+/// ([`infer_lambda_deferred`]), which binds the implicit `it`/receiver scope
+/// once the lambda's target is unified and runs as a separate top-level walk.
 pub(super) fn schedule_lambda<'db>(
     ctx: &mut InferenceContext<'db>,
     stack: &mut Vec<Step<'db>>,
@@ -3301,8 +3332,9 @@ pub(super) fn schedule_lambda<'db>(
     // A param-less lambda (`{ add(x) }`) makes `all_explicit` vacuously true,
     // so Case A must still pick up a receiver from the expected type — the
     // exact shape a zero-parameter builder lambda (`buildList { add(x) }`)
-    // takes. Bind it into `lambda_receiver_scopes` so a bare call in the
-    // body can resolve against it (see that field's doc comment).
+    // takes. Bind it into `lambda_receiver_scopes` so `this`, `this@label`,
+    // bare property paths and bare calls resolve against it (see that field's
+    // doc comment).
     let expected_fn = match ctx.expected() {
         Expected::CallbackInputs(inputs) => Some((
             inputs.receiver,
@@ -3335,24 +3367,6 @@ pub(super) fn schedule_lambda<'db>(
         .as_ref()
         .map(|(_, params, _, _)| params.as_slice())
         .or(sam_taken.as_deref());
-    let implicit_param = super::implicit_it::enter(ctx, expr_id, taken);
-    // What the lambda gives its body is keyed by its own scope, which the
-    // scope index finds from anywhere in the body.
-    let lambda_scope = ctx
-        .bwsm
-        .scopes
-        .expr_scopes
-        .get(&body)
-        .and_then(|&scope| ctx.bwsm.scopes.lambda_scopes(scope).next());
-    if let Some(recv) = expected_recv
-        && let Some(scope) = lambda_scope
-    {
-        let receiver = crate::context::LambdaReceiver {
-            lambda: expr_id,
-            ty: recv,
-        };
-        ctx.lambda_receiver_scopes.insert(scope, receiver);
-    }
 
     // The expected return type this lambda argument was pushed with, if any
     // — read once, up front, for every case below to record a return-
@@ -3374,6 +3388,7 @@ pub(super) fn schedule_lambda<'db>(
     // 6.5.5.1): jenkins' `(SearchResult r) -> ..` names a member type of the
     // enclosing class, which the file's imports alone don't see.
     if all_explicit {
+        let implicit_param = bind_lambda_implicit_scope(ctx, expr_id, body, expected_recv, taken);
         let at = ctx.expr_position(expr_id);
         let mut param_tys: Vec<Type<'db>> = Vec::new();
         let hir = ctx.bwsm.clone();
@@ -3439,9 +3454,16 @@ pub(super) fn schedule_lambda<'db>(
     }
 
     // Case B: param types from the expected context.
-    if let Some((recv, expected_params, expected_ret, suspend)) = expected_fn
+    if let Some((_, expected_params, expected_ret, suspend)) = expected_fn
         && expected_params.len() == params.len()
     {
+        bind_lambda_implicit_scope(
+            ctx,
+            expr_id,
+            body,
+            expected_recv,
+            Some(expected_params.as_slice()),
+        );
         for (pat_id, pty) in params.iter().zip(expected_params.iter()) {
             infer_pat(ctx, *pat_id, InferTy::Resolved(*pty));
         }
@@ -3449,7 +3471,7 @@ pub(super) fn schedule_lambda<'db>(
             ctx.lambda_targets.insert(expr_id, ret);
             (
                 LambdaFrame::FunctionType {
-                    receiver: recv,
+                    receiver: expected_recv,
                     params: expected_params,
                     ret,
                     suspend,
@@ -3459,7 +3481,7 @@ pub(super) fn schedule_lambda<'db>(
         } else {
             (
                 LambdaFrame::Explicit {
-                    receiver: recv,
+                    receiver: expected_recv,
                     params: expected_params,
                     declared_ret: None,
                     postponed_target: None,
@@ -3479,6 +3501,13 @@ pub(super) fn schedule_lambda<'db>(
         && let Some((sam_params, sam_ret)) = extract_sam_signature(expected_ty, ctx)
         && sam_params.len() == params.len()
     {
+        bind_lambda_implicit_scope(
+            ctx,
+            expr_id,
+            body,
+            expected_recv,
+            Some(sam_params.as_slice()),
+        );
         for (pat_id, pty) in params.iter().zip(sam_params.iter()) {
             infer_pat(ctx, *pat_id, InferTy::Resolved(*pty));
         }
@@ -3486,7 +3515,7 @@ pub(super) fn schedule_lambda<'db>(
         ctx.lambda_depth += 1;
         let frame = if is_function_n(ctx, expected_ty) {
             LambdaFrame::FunctionType {
-                receiver: None,
+                receiver: expected_recv,
                 params: sam_params,
                 ret: sam_ret,
                 suspend: false,
@@ -3944,35 +3973,75 @@ fn lambda_body_is_conditional<'db>(ctx: &InferenceContext<'db>, lambda: ExprId<'
 }
 
 pub(super) fn infer_lambda_deferred<'db>(ctx: &mut InferenceContext<'db>, expr_id: ExprId<'db>) {
-    // Phase 2: if the lambda's type was unified with a concrete Function type since deferral,
-    // re-analyze the body so sub-expressions get correct types.
+    // Phase 2: if the lambda's type was unified with a concrete target since
+    // deferral, bind its implicit receiver/`it` and params once and re-analyze
+    // the body so sub-expressions get correct types.
     let current = ctx.in_progress.expr_tys.get(expr_id).cloned();
     let resolved = current.map(|ty| ctx.table.shallow_resolve(ty));
-
-    let fn_params_ret = resolved.and_then(|ty| match ty {
-        InferTy::Resolved(t) => match t.kind(ctx.db) {
-            TypeKind::Function { params, ret, .. } => Some((params.to_vec(), ret)),
-            _ => None,
-        },
-        _ => None,
-    });
-
-    let Some((fn_params, fn_ret)) = fn_params_ret else {
-        return;
-    };
 
     let expr = ctx.bwsm.body.exprs[expr_id].clone();
     let Expr::Lambda { params, body, .. } = expr else {
         return;
     };
 
+    let is_java = super::flow::is_java(ctx);
+    let fn_target = resolved.and_then(|ty| match ty {
+        InferTy::Resolved(t) => match t.kind(ctx.db) {
+            TypeKind::Function {
+                receiver,
+                params: target_params,
+                ret,
+                suspend,
+            } if target_params.len() == params.len() => {
+                Some((*receiver, target_params.to_vec(), *ret, *suspend, None))
+            }
+            // In Kotlin, branch/elvis unification does not perform SAM
+            // conversion against an arbitrary interface (only a real
+            // `FunctionN` class acts as a function type, with matching arity).
+            // For Java, keep SAM conversion so deferred lambdas (including
+            // wrong-arity ones, as javac does) still have their body checked
+            // against the functional interface's return type.
+            _ if is_java => {
+                let (sam_params, sam_ret) = extract_sam_signature(t, ctx)?;
+                Some((None, sam_params, sam_ret, false, Some(t)))
+            }
+            _ if is_function_n(ctx, t) => {
+                let (sam_params, sam_ret) = extract_sam_signature(t, ctx)?;
+                (sam_params.len() == params.len()).then_some((
+                    None,
+                    sam_params,
+                    sam_ret,
+                    false,
+                    Some(t),
+                ))
+            }
+            _ => None,
+        },
+        _ => None,
+    });
+
+    let Some((target_recv, fn_params, fn_ret, target_suspend, sam_target)) = fn_target else {
+        return;
+    };
+
+    let effective_recv = written_receiver(ctx, expr_id).or(target_recv);
+    let literal = !is_java && !is_kotlin_local_function(ctx, expr_id);
+    let suspend = literal && target_suspend;
+    bind_lambda_implicit_scope(
+        ctx,
+        expr_id,
+        body,
+        effective_recv,
+        Some(fn_params.as_slice()),
+    );
+
     // Bind params to their now-known types and re-infer the body.
     for (pat_id, pty) in params.iter().zip(fn_params.iter()) {
         infer_pat(ctx, *pat_id, InferTy::Resolved(*pty));
     }
-    ctx.lambda_targets.insert(expr_id, *fn_ret);
-    ctx.push_expected(Expected::Type(InferTy::Resolved(*fn_ret)));
-    ctx.push_return_target(Some(InferTy::Resolved(*fn_ret)));
+    ctx.lambda_targets.insert(expr_id, fn_ret);
+    ctx.push_expected(Expected::Type(InferTy::Resolved(fn_ret)));
+    ctx.push_return_target(Some(InferTy::Resolved(fn_ret)));
     let raw_body_ty = infer_lambda_body(ctx, expr_id, body);
     ctx.pop_return_target();
     ctx.pop_expected();
@@ -3987,27 +4056,35 @@ pub(super) fn infer_lambda_deferred<'db>(ctx: &mut InferenceContext<'db>, expr_i
     // unsolved at this point — the fixup phase re-substitutes it
     // afterward (see `InferenceContext::fixup`).
     if let InferTy::Resolved(actual_ret) = body_ty {
-        super::call::record_lambda_return_postponed_bindings(ctx, *fn_ret, actual_ret);
+        super::call::record_lambda_return_postponed_bindings(ctx, fn_ret, actual_ret);
     }
 
-    // Update the lambda's recorded type with the resolved return.
-    let ret_ty = match body_ty {
-        InferTy::Resolved(t) => t,
-        _ => *fn_ret,
+    // Update the lambda's recorded type with the resolved return, receiver,
+    // and suspend flag.
+    let new_ty = match sam_target {
+        Some(target) if !is_function_n(ctx, target) => {
+            refine_sam_return_type_arg(ctx, target, fn_ret, &body_ty)
+        }
+        _ => {
+            let ret_ty = match body_ty {
+                InferTy::Resolved(t) => t,
+                _ => fn_ret,
+            };
+            Type::new(
+                ctx.db,
+                TypeKind::Function {
+                    receiver: effective_recv,
+                    params: fn_params.into_boxed_slice(),
+                    ret: ret_ty,
+                    suspend,
+                },
+                Nullability::NotNull,
+            )
+        }
     };
-    let new_fn_ty = Type::new(
-        ctx.db,
-        TypeKind::Function {
-            receiver: None,
-            params: fn_params.into_boxed_slice(),
-            ret: ret_ty,
-            suspend: false,
-        },
-        Nullability::NotNull,
-    );
     ctx.in_progress
         .expr_tys
-        .insert(expr_id, InferTy::Resolved(new_fn_ty));
+        .insert(expr_id, InferTy::Resolved(new_ty));
 }
 
 /// Attributes the implicitly typed Java lambda `lambda` against `target`,

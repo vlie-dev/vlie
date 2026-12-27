@@ -8,7 +8,7 @@
 //! too. The declaring body records those facts by class, and each member's
 //! body starts from them.
 
-use vlie_hir::{ExprId, FunctionLoc, ImplicitReceiverKind, InnerClass, NarrowRoot, NarrowTarget};
+use vlie_hir::{ExprId, FunctionLoc, InnerClass, NarrowRoot, NarrowTarget};
 use vlie_types::{InferTy, Type};
 
 use crate::context::InferenceContext;
@@ -39,8 +39,6 @@ pub(super) fn record<'db>(ctx: &mut InferenceContext<'db>, class: InnerClass) {
 /// it is a member of, the outermost first, and from what `it` names around
 /// the innermost.
 pub(super) fn assume<'db>(ctx: &mut InferenceContext<'db>) {
-    // An extension's own receiver hides the one around the class.
-    let own_receiver = super::receivers::extension_type(ctx, None).is_some();
     let mut facts = Vec::new();
     let mut inner = ctx.func;
     while let Some(site) = vlie_resolve::capture_site(ctx.db, inner) {
@@ -61,10 +59,6 @@ pub(super) fn assume<'db>(ctx: &mut InferenceContext<'db>) {
                 }),
                 // `enclosing_it` is narrowed already.
                 NarrowRoot::ImplicitIt(_) => None,
-                NarrowRoot::Property {
-                    kind: ImplicitReceiverKind::Extension,
-                    ..
-                } if own_receiver => None,
                 kept => Some(kept.clone()),
             });
             let Some(target) = target else {
