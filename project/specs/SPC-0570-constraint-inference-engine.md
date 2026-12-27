@@ -2,7 +2,7 @@
 id: SPC-0570
 artifact: spec
 status: live
-revised: 2026-12-24
+revised: 2026-12-27
 states:
   [
     REQ-2401,
@@ -157,6 +157,9 @@ avoiding a `vlie-types` to `vlie-hir` dependency cycle.
 variables; `InferVarFlavour::BuilderReceiver` represents Kotlin
 postponed builder variables. `InferenceResult` fixup maps any surviving
 `InferVar` to `Error` (`REQ-2401`).
+
+A variable's occurrence carries its own nullability, which substitution
+keeps (SPC-0510).
 
 ### Constraint system (`infer/mod.rs`, `infer/bounds.rs`)
 

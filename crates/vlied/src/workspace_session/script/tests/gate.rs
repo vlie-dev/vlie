@@ -65,7 +65,6 @@ fn assert_refused(output: &RunOutput) {
 fn a_transform_on_an_editors_workspace_is_gated() {
     let (_dir, root) = project();
     let editor = Editor::open(&[&root]);
-    settle(&editor.endpoint, &root);
     let mut sources = Vec::new();
     let refused = run(
         &editor.endpoint,
@@ -97,7 +96,6 @@ fn a_transform_on_a_copy_is_gated_on_the_copy() {
     let (_dir, root) = project();
     let a = root.join("p/A.java");
     let mut editor = Editor::open(&[&root]);
-    settle(&editor.endpoint, &root);
     let edited = format!("{A} class Renamed {{}}");
     let waits = format!(
         "def wait():
@@ -193,7 +191,6 @@ fn a_change_before_the_gates_turn_restarts_the_script() {
 fn a_cancelled_script_leaves_the_queue_of_the_writer() {
     let (_dir, root) = project();
     let editor = Editor::open(&[&root]);
-    settle(&editor.endpoint, &root);
     let cancelled = AtomicBool::new(false);
     let (release, released) = mpsc::channel::<()>();
     let mut released = Some(released);
@@ -314,20 +311,6 @@ fn wait_for_reader(endpoint: &SessionEndpoint, root: &Path) {
     }
 }
 
-/// Waits until the editor's own background work ends, so only what a test
-/// starts reads or changes the workspace.
-fn settle(endpoint: &SessionEndpoint, root: &Path) {
-    let mut quiet = 0;
-    while quiet < 30 {
-        quiet = if is_read(endpoint, root) == Some(false) {
-            quiet + 1
-        } else {
-            0
-        };
-        std::thread::sleep(Duration::from_millis(10));
-    }
-}
-
 /// Whether a call reads a snapshot of the editor's database, or `None` while
 /// indexing or the first usage collection has yet to publish its inputs.
 fn is_read(endpoint: &SessionEndpoint, root: &Path) -> Option<bool> {
@@ -400,7 +383,6 @@ fn check_beside(turn: impl FnOnce(&Arc<SessionEndpoint>, &Path)) {
         std::fs::write(root.join(format!("p/F{class}.java")), text).unwrap();
     }
     let editor = Editor::open(&[&root]);
-    settle(&editor.endpoint, &root);
     // Each finding's file, code and range.
     let check = || {
         let mut session = WorkspaceSession::retained();
@@ -453,7 +435,6 @@ fn check_beside(turn: impl FnOnce(&Arc<SessionEndpoint>, &Path)) {
 fn a_gate_right_after_a_wave_counts_as_a_gate() {
     let (_dir, root) = project();
     let editor = Editor::open(&[&root]);
-    settle(&editor.endpoint, &root);
     let revision = editor.revision(&root);
     let ended = std::thread::scope(|scope| {
         snapshot_result(None, |reads| -> Result<(), CheckError> {
@@ -498,7 +479,6 @@ fn call_two_turns_cancel(turn: impl Fn(&Arc<SessionEndpoint>, &Path)) -> String 
     let (_dir, root) = project();
     let a = root.join("p/A.java");
     let mut editor = Editor::open(&[&root]);
-    settle(&editor.endpoint, &root);
     let endpoint = Arc::clone(&editor.endpoint);
     let (reading, wait_reading) = mpsc::channel();
     let call = std::thread::spawn({
@@ -589,7 +569,6 @@ fn staged_reads_take_a_turn_that_leaves_the_workspace_as_it_was() {
     let b = root.join("p/B.java");
     let saved = std::fs::read_to_string(&b).unwrap();
     let editor = Editor::open(&[&root]);
-    settle(&editor.endpoint, &root);
     let revision = editor.revision(&root);
     let (output, sources) = stage(&editor.endpoint, &root, CHECKS, &mut || {});
     assert_eq!(sources, [RunSource::Editor]);
@@ -620,7 +599,6 @@ fn staged_reads_take_a_turn_that_leaves_the_workspace_as_it_was() {
 fn a_staging_run_a_turn_cancels_starts_again() {
     let (_dir, root) = project();
     let editor = Editor::open(&[&root]);
-    settle(&editor.endpoint, &root);
     let endpoint = Arc::clone(&editor.endpoint);
     let mut turn = None;
     let (output, sources) = stage(&editor.endpoint, &root, CHECKS, &mut || {
@@ -646,7 +624,6 @@ found = [ws.find('New').items[0], ws.file('p/More.kt').declarations()[0]]
 [d.name for d in found]";
     let expected = r#"["New","More"]"#;
     let editor = Editor::open(&[&root]);
-    settle(&editor.endpoint, &root);
     let (output, sources) = stage(&editor.endpoint, &root, script, &mut || {});
     assert_eq!(sources, [RunSource::Editor]);
     assert_eq!(output.output.result.unwrap().text, expected);

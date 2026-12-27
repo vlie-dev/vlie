@@ -119,6 +119,11 @@ impl Collector {
         self.collection == Collection::Running
     }
 
+    /// Whether an edit left a collection to start once edits pause.
+    pub(crate) fn is_pending(&self) -> bool {
+        self.collection == Collection::Pending
+    }
+
     /// An edit requires fresh counts once edits pause.
     pub(crate) fn edited(&mut self) {
         self.collection = Collection::Pending;

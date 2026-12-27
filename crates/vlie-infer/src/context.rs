@@ -102,14 +102,11 @@ pub(crate) fn substitute_owner_type_params<'db>(
 }
 
 /// Kotlin's `T?` for the type `T`, as a safe call, a safe cast and a type
-/// argument for a nullable type parameter give it. An error type has no
-/// nullable form, nor has a primitive or `void`, types only Java has.
+/// argument for a nullable type parameter give it. A type with one canonical
+/// nullability, such as an error type, a primitive or `void`, has no nullable
+/// form.
 pub(crate) fn nullable_type<'db>(db: &'db dyn vlie_salsa::Db, ty: Type<'db>) -> Type<'db> {
-    let kind = match ty.kind(db) {
-        TypeKind::Primitive(_) | TypeKind::Unit | TypeKind::Error => return ty,
-        kind => kind.clone(),
-    };
-    Type::new(db, kind, Nullability::Nullable)
+    ty.or_null(db)
 }
 
 /// The declaration of each owner a resolution names, read once per

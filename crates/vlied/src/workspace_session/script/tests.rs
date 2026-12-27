@@ -39,7 +39,9 @@ struct Editor {
 }
 
 impl Editor {
-    /// Opens `folders` and waits until the workspace is indexed.
+    /// Opens `folders` and waits until the workspace is indexed and its
+    /// background work ends, which would otherwise change the revision a
+    /// staging run reads.
     fn open(folders: &[&Path]) -> Self {
         let runtime = tokio::runtime::Runtime::new().unwrap();
         let state = tempfile::tempdir().unwrap();
@@ -83,6 +85,7 @@ impl Editor {
             version: 0,
             _state: state,
         };
+        let root = folders.first().map(|path| path.to_path_buf());
         let folders: Vec<_> = folders
             .iter()
             .map(|path| json!({"uri": vlie_lsp::uri::from_path(path), "name": "folder"}))
@@ -90,6 +93,9 @@ impl Editor {
         editor.send(&json!({"id": 1, "method": "initialize", "params": {
             "processId": null, "capabilities": {}, "workspaceFolders": folders}}));
         editor.send(&json!({"method": "initialized", "params": {}}));
+        if let Some(root) = root {
+            settle(&editor.endpoint, &root);
+        }
         editor
     }
 
@@ -161,6 +167,24 @@ impl Editor {
             .unwrap()
             .unwrap()
             .revision
+    }
+}
+
+/// Waits until the editor's own background work ends, so only what a test
+/// starts reads or changes the workspace.
+fn settle(endpoint: &SessionEndpoint, root: &Path) {
+    let mut quiet = 0;
+    while quiet < 30 {
+        // A call gets no turn until the editor has indexed its folder.
+        let busy = endpoint.call(root.to_path_buf(), &Arc::default(), |state| {
+            state.has_background_work()
+        });
+        quiet = if matches!(busy, Ok(false)) {
+            quiet + 1
+        } else {
+            0
+        };
+        std::thread::sleep(Duration::from_millis(10));
     }
 }
 
@@ -437,6 +461,7 @@ fn editor_staged_reads_preserve_unsaved_buffers() {
     let mut editor = Editor::open(&[&root]);
     editor.edit(&file_b, "class UnsavedB {}\n");
     editor.has_applied(&root, &file_b, "class UnsavedB {}\n");
+    settle(&editor.endpoint, &root);
 
     let script = Script::text(
         "editor_unsaved",
@@ -489,6 +514,7 @@ fn editor_no_new_errors_delete_uses_captured_file_ids_without_mutating_editor() 
     let mut editor = Editor::open(&[&root]);
     editor.edit(&file_b, "package p;\nclass B { int x; }\n");
     editor.has_applied(&root, &file_b, "package p;\nclass B { int x; }\n");
+    settle(&editor.endpoint, &root);
 
     let eval_delete = |target: &str| {
         let script = Script::text("del", format!("tx.delete_file('{target}')"))

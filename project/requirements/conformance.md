@@ -425,6 +425,7 @@ compiler-internal diagnostics are out of scope.
   tests/diagnostics/kotlin/11-call-application/SumOfCallbackInputsClean.kt,
   tests/diagnostics/kotlin/08-type-compatibility/ReceiverFunctionTypeInterchange.kt,
   tests/diagnostics/kotlin/10-type-inference/PropertyReceiverTakesNoExpectedType.kt,
+  tests/diagnostics/kotlin/12-nullability/NullableTypeVariableOccurrenceStaysNullable.kt,
   tests/diagnostics/kotlin/18-operators-and-conventions/IncrementResultSmartCast.kt]
 
 Vlie MUST report no error-level diagnostic on a Kotlin source file that
@@ -440,7 +441,8 @@ features.
 - tests:
   [tests/diagnostics/kotlin/06-resolution/CallTowerReviewAmbiguity.kt,
   tests/diagnostics/kotlin/06-resolution/CallTowerReviewContext.kt,
-  tests/diagnostics/kotlin/11-call-application/CallTowerReviewDiagnostics.kt]
+  tests/diagnostics/kotlin/11-call-application/CallTowerReviewDiagnostics.kt,
+  tests/diagnostics/kotlin/12-nullability/NullableTypeVariableOccurrenceStaysNullable.kt]
 
 When kotlinc reports an in-scope error on a line of a Kotlin source file
 at the project's language version and enabled features, Vlie MUST report

@@ -505,6 +505,14 @@ impl ServerState {
         }
     }
 
+    /// Whether background work reads a snapshot of the database or has yet to
+    /// write to it: indexing, a build sync, or a usage collection that runs or
+    /// waits for edits to pause. Such a write is a new revision, which ends a
+    /// staging run on the one before.
+    pub fn has_background_work(&self) -> bool {
+        crate::idle::busy(self) || self.workspace.usages.is_pending()
+    }
+
     /// Capture the inputs for a command's filesystem verification.
     pub fn prepare_command_refresh(&self) -> CommandRefresh {
         CommandRefresh {
