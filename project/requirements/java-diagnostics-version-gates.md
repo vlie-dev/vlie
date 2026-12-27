@@ -183,9 +183,11 @@ report J27016.
 - elaborates: [REQ-9720]
 - tests:
   [tests/diagnostics/java/27-version-gates/YieldCallRelease11.java,
+  tests/diagnostics/java/06-resolution/UnresolvedMethod_legacy_yield.java,
   tests/diagnostics/java/19-control-flow-jumps/YieldCallRelease17.java,
   tests/layers/items/java/YieldCallRelease11.java,
-  crates/vlie-hir/tests/it/lower_java_misc_tests.rs]
+  crates/vlie-hir/tests/it/lower_java_misc_tests.rs,
+  crates/vlie-service/src/spelling/tests.rs]
 
 When the target release is below 14 and a statement is `yield` followed
 by a parenthesized expression, the CST validator MUST report the warning
@@ -194,7 +196,9 @@ always on, because javac 25 reads the statement as an unqualified call
 of a method named `yield` there and reports
 `compiler.warn.invalid.yield` (JLS 3.9, 14.21). HIR lowering MUST
 represent the parenthesized form outside a switch expression as an
-unqualified call with one argument at releases below 14.
+unqualified call with one argument at releases below 14. Its invocation
+position, argument sites, lambda argument classification, and callee
+spelling MUST follow the rules for other unqualified method calls.
 
 ## REQ-5267
 

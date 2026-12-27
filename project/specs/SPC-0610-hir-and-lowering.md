@@ -581,8 +581,12 @@ treats it as a constant expression.
   `Expr::Call` of `yield`, with the inner expression as its single
   argument (REQ-5265, JLS 3.9 and 14.21). The call is a statement
   expression and maps its method name and argument-list opening
-  parenthesis to their source ranges. Genuine yield statements lower to
-  `Expr::Yield`. The CST remains release-independent.
+  parenthesis to their source ranges. The Java body sites record the
+  opening parenthesis as the invocation position and the argument's own
+  range and position, including only parentheses within that argument.
+  Lambda arguments participate in invocation inference. Genuine yield
+  statements lower to `Expr::Yield` and do not mark their lambda values
+  as invocation arguments. The CST remains release-independent.
 
 - **Declarations and type-use annotations**: `LOCAL_VAR_DECL` lowers to
   one `Stmt::Let` per declarator, skipping `MODIFIER_LIST`, type nodes,

@@ -1,0 +1,15 @@
+## Source
+//! release: 11
+//! verdict: javac 25.0.5 reject h=1828f26ef1f8192f compiler.err.cant.resolve.location.args(compiler.misc.location,kindname.method)@5:9 compiler.warn.invalid.yield@5:9
+class A {
+    void f() {
+        yield(1);
+//~^ J27018 unqualified-yield-call-below-release-14
+//~^^ J06005 method-missing-on-source-type
+    }
+}
+
+## Diagnostics
+  (count: 2)
+J27018    FutureYieldStatement                 This calls a method named 'yield', which reads as a 'yield' statement from Java 14 on. Qualify the call, as in 'this.yield(...)'.  5:9..5:14     "yield"
+J06005    UnresolvedMethod                     Cannot find method 'yield'. Check the name, the argument types, or the receiver's type.  5:9..5:18     "yield(1);"

@@ -168,3 +168,55 @@ fn parenthesized_yield_in_switch_expression_remains_a_yield() {
             .any(|(_, expr)| matches!(expr, vlie_hir::Expr::Yield { .. }))
     );
 }
+
+#[test]
+fn legacy_yield_call_sites_exclude_the_argument_list() {
+    use text_size::{TextRange, TextSize};
+
+    let source = "class A { void f() { yield(1); yield((2)); yield(() -> {}); } }";
+    let mut tc = LoweringTestCase::java(source, "f");
+    let at = |text: &str| TextSize::of(&source[..source.find(text).unwrap()]);
+    for release in [11, 17] {
+        let versions = vlie_salsa::LanguageVersions::new(
+            tc.db.db(),
+            std::collections::BTreeMap::new(),
+            vlie_common::TargetVersions {
+                java: vlie_common::JavaVersion(release),
+                ..Default::default()
+            },
+        );
+        tc.db.db_mut().set_language_versions(versions);
+        let body = vlie_hir::function_body(tc.db.db(), tc.func());
+        let sites = vlie_hir::body_sites(tc.db.db(), tc.func());
+        let calls: Vec<_> = body
+            .body
+            .exprs
+            .iter()
+            .filter_map(|(id, expr)| match expr {
+                vlie_hir::Expr::Call {
+                    args, method_name, ..
+                } if method_name == "yield" => Some((id, args[0])),
+                _ => None,
+            })
+            .collect();
+        if release == 11 {
+            assert_eq!(calls.len(), 3);
+            for ((call, arg), (list, argument)) in
+                calls
+                    .iter()
+                    .zip([("(1)", "1"), ("((2))", "(2)"), ("(() -> {})", "() -> {}")])
+            {
+                assert_eq!(sites.java.invocation_positions[call], at(list));
+                assert_eq!(
+                    sites.java.argument_sites[arg].range,
+                    TextRange::at(at(argument), TextSize::of(argument))
+                );
+                assert_eq!(sites.java.argument_sites[arg].at, at(argument));
+            }
+            assert!(sites.java.argument_lambdas.contains(&calls[2].1));
+        } else {
+            assert!(calls.is_empty());
+            assert!(sites.java.argument_lambdas.is_empty());
+        }
+    }
+}

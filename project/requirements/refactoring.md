@@ -767,7 +767,7 @@ compile errors they must resolve before the code can build.
 - revised: 2026-12-24
 - verification: behavioural
 - tests: [crates/vlie-service/src/rename/tests.rs,
-  crates/vlie-service/src/spelling.rs]
+  crates/vlie-service/src/spelling/tests.rs]
 
 Rename MUST edit each use of a symbol in the other language to the name
 that use spells after the rename: renaming Kotlin `var size` to `count`

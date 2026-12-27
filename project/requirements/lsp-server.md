@@ -2100,7 +2100,7 @@ dependent declarations change elsewhere in the workspace.
 - verification: behavioural
 - tests: [crates/vlie-infer/tests/kotlin_constructors.rs,
   crates/vlie-lsp/tests/it/constructor_calls.rs,
-  crates/vlie-service/src/spelling.rs,
+  crates/vlie-service/src/spelling/tests.rs,
   crates/vlie-service/src/references.rs,
   crates/vlie-service/src/rename/tests.rs,
   crates/vlie-service/tests/sweep.rs,
@@ -2591,7 +2591,8 @@ regardless of how the plugin queries the binary.
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/JavaPropertyOfDistinctNullness.kt,
   crates/vlie-service/src/rename/tests.rs,
   crates/vlie-service/src/references.rs,
-  crates/vlie-service/src/spelling.rs, crates/vlie-def/src/jvm_names.rs]
+  crates/vlie-service/src/spelling/tests.rs,
+  crates/vlie-def/src/jvm_names.rs]
 
 In a Kotlin file, a write to the property of a Java getter (REQ-9917),
 `r.name = v`, MUST resolve to the setter paired with the getter,
