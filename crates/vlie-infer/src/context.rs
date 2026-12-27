@@ -346,6 +346,39 @@ impl Invocation<'_> {
     }
 }
 
+/// A pending stability report for a nullable or platform-typed read of an
+/// unstable member property, paired with its declared type so a use that does
+/// not need non-null (such as `val s = b.name`) can drop the report and recover
+/// the declared type.
+#[derive(Debug)]
+pub(crate) struct UnstableSmartcast<'db> {
+    pub(crate) declared: Type<'db>,
+    pub(crate) report: Diagnostic,
+}
+
+/// A deferred `K17005`/`K17006` stability check for a narrowed local read whose
+/// variable has closure writes in the body, settled at [`InferenceContext::fixup`]
+/// once [`InferenceContext::in_place_closures`] covers every call in the body.
+#[derive(Debug)]
+pub(crate) struct PendingLocalSmartcast<'db> {
+    pub(crate) expr: ExprId<'db>,
+    pub(crate) binding: vlie_hir::BindingId<'db>,
+    pub(crate) read: crate::refinements::LocalRead<'db>,
+    pub(crate) kind: vlie_common::DiagnosticKind,
+    pub(crate) narrowed: Type<'db>,
+    pub(crate) recorded_smart_cast: bool,
+}
+
+/// A non-null read of an unstable member property under a type test: the read
+/// keeps its declared type so uses that only need it stay silent
+/// (`MemberTypeTestWithoutASmartcast.kt`), and a consumer that fails on the
+/// declared type but succeeds on `narrowed` reports `report` instead.
+#[derive(Debug)]
+pub(crate) struct UnstableTypeTest<'db> {
+    pub(crate) narrowed: Type<'db>,
+    pub(crate) report: Diagnostic,
+}
+
 /// In-progress mutable accumulator for the inference walk.
 pub(crate) struct InProgressResult<'db> {
     /// Inferred `InferTy` per expression, filled during the walk.
@@ -405,11 +438,17 @@ pub(crate) struct InProgressResult<'db> {
     pub anonymous_supertypes: FxHashMap<u32, Type<'db>>,
     /// Collected diagnostics, using the shared pipeline-wide type directly.
     pub diagnostics: Vec<Diagnostic>,
-    /// The K17001-K17004 report each Kotlin read of an unstable member
-    /// property under a narrowing makes, keyed by the read, until the call
-    /// the read is an argument of shows whether its parameter needs the
-    /// smart cast; one no call settles is reported.
-    pub unstable_smartcasts: FxHashMap<ExprId<'db>, Diagnostic>,
+    /// The K17001-K17004/K17007 report each Kotlin read of an unstable member
+    /// property under a narrowing makes, keyed by the read, until its consumer
+    /// shows whether it needs the smart cast; one no consumer settles is
+    /// reported.
+    pub unstable_smartcasts: FxHashMap<ExprId<'db>, UnstableSmartcast<'db>>,
+    /// Non-null reads of unstable member properties under a type test, waiting
+    /// for a consumer that needs the narrowed type.
+    pub unstable_type_tests: FxHashMap<ExprId<'db>, UnstableTypeTest<'db>>,
+    /// Local reads whose `K17005`/`K17006` stability depends on full-body
+    /// `in_place_closures` classification, settled in `fixup`.
+    pub pending_local_smartcasts: Vec<PendingLocalSmartcast<'db>>,
 }
 
 impl<'db> InProgressResult<'db> {
@@ -435,6 +474,8 @@ impl<'db> InProgressResult<'db> {
             anonymous_creation_throws: FxHashMap::default(),
             anonymous_supertypes: FxHashMap::default(),
             unstable_smartcasts: FxHashMap::default(),
+            unstable_type_tests: FxHashMap::default(),
+            pending_local_smartcasts: Vec::new(),
             diagnostics: Vec::new(),
         }
     }
@@ -1523,6 +1564,33 @@ impl<'db> InferenceContext<'db> {
 
         let discarded_lambda_values = self.discarded_lambda_values(&expr_types);
 
+        // Settle K17005/K17006 local smart-cast stability now that
+        // `in_place_closures` covers every call in the body (including calls
+        // written after the read).
+        let pending_locals = std::mem::take(&mut self.in_progress.pending_local_smartcasts);
+        for pending in pending_locals {
+            if self.captured_mutable_locals.is_unstable(
+                pending.binding,
+                &self.bwsm.scopes,
+                &pending.read,
+                |lambda| self.in_place_closures.contains(&lambda),
+            ) {
+                if pending.recorded_smart_cast {
+                    self.smart_casts.remove(&pending.expr);
+                }
+                let narrowed =
+                    substitute_solved_infer_vars(db, pending.narrowed, &solved_postponed);
+                let display = self.type_printer().display_type(narrowed);
+                let name = self.bwsm.body.bindings[pending.binding].name.clone();
+                let range = self.expr_diagnostic_range(pending.expr);
+                self.in_progress.diagnostics.push(Diagnostic::with_args(
+                    pending.kind,
+                    range,
+                    [smol_str::SmolStr::new(&display), name],
+                ));
+            }
+        }
+
         // Convert resolution maps into compact sparse tables (ADR-0774).
         use vlie_hir::{
             DefId, DefKind, ExprTypeMap, InferenceExtras, SolvedTypeArgs, SparseMap, SparseSet,
@@ -1827,6 +1895,7 @@ impl<'db> InferenceContext<'db> {
                 (class, param)
             })
             .collect();
+
         let extras = InferenceExtras {
             contextual_integer_types: SparseMap::from_entries(
                 self.in_progress
@@ -1913,10 +1982,10 @@ impl<'db> InferenceContext<'db> {
         };
 
         let mut diagnostics = self.in_progress.diagnostics;
-        let mut unsettled: Vec<(ExprId<'db>, Diagnostic)> =
+        let mut unsettled: Vec<(ExprId<'db>, UnstableSmartcast<'db>)> =
             self.in_progress.unstable_smartcasts.into_iter().collect();
         unsettled.sort_by_key(|(read, _)| read.into_raw().into_u32());
-        diagnostics.extend(unsettled.into_iter().map(|(_, diagnostic)| diagnostic));
+        diagnostics.extend(unsettled.into_iter().map(|(_, u)| u.report));
 
         InferenceResult::new(
             ExprTypeMap::from_slots(expr_types),

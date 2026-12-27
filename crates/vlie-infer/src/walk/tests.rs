@@ -5459,3 +5459,60 @@ fn kotlin_script_string_template_types_as_kotlin_string() {
         assert_eq!(base.fqn(db.db()).display(), "kotlin.String", "{path}");
     }
 }
+
+/// Kotlin `require(cond)` and `check(cond)` apply the condition's positive
+/// narrowings after the call, unless a user-defined function shadows them.
+#[test]
+fn kotlin_require_and_check_boolean_contracts_narrow_unless_shadowed() {
+    let mut db = TestDb::new();
+    let (sf, _) = db.add_file_at(
+        "/w/p/Precond.kt",
+        "open class Base
+         class Sub : Base() {
+             fun only(): Int = 1
+         }
+         fun narrowed(b: Base, s: String?): Int {
+             require(b is Sub)
+             check(s != null)
+             val n = b.only()
+             val len = s.length
+             return n + len
+         }",
+        vlie_salsa::Language::Kotlin,
+    );
+    db.seal_workspace();
+    let diags = crate::type_diagnostics(db.db(), sf);
+    assert!(
+        !diags
+            .iter()
+            .any(|d| d.kind == vlie_common::DiagnosticKind::KUnsafeCall),
+        "check(s != null) should narrow s to non-null: {diags:?}"
+    );
+    assert!(
+        !diags.iter().any(|d| {
+            d.kind == vlie_common::DiagnosticKind::KUnresolvedReference
+                && d.message().contains("'only'")
+        }),
+        "require(b is Sub) should narrow b so b.only() resolves: {diags:?}"
+    );
+
+    let mut shadowed_db = TestDb::new();
+    let (shadowed, _) = shadowed_db.add_file_at(
+        "/w/p/Shadowed.kt",
+        "fun check(cond: Boolean) {}
+         fun f(s: String?): Int {
+             check(s != null)
+             return s.length
+         }",
+        vlie_salsa::Language::Kotlin,
+    );
+    shadowed_db.seal_workspace();
+    let shadowed_diags: Vec<_> = crate::type_diagnostics(shadowed_db.db(), shadowed)
+        .iter()
+        .map(|d| d.kind)
+        .collect();
+    assert!(
+        shadowed_diags.contains(&vlie_common::DiagnosticKind::KUnsafeCall),
+        "user-defined check(Boolean) must not narrow continuation: {shadowed_diags:?}"
+    );
+}

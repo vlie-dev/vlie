@@ -8,7 +8,7 @@
 //! too. The declaring body records those facts by class, and each member's
 //! body starts from them.
 
-use vlie_hir::{ExprId, FunctionLoc, ImplicitReceiverKind, InnerClass, NarrowTarget};
+use vlie_hir::{ExprId, FunctionLoc, ImplicitReceiverKind, InnerClass, NarrowRoot, NarrowTarget};
 use vlie_types::{InferTy, Type};
 
 use crate::context::InferenceContext;
@@ -22,10 +22,12 @@ pub(super) fn record<'db>(ctx: &mut InferenceContext<'db>, class: InnerClass) {
     let facts: Vec<_> = ctx
         .refinements
         .facts()
-        // A local a closure reassigns has no stable type in the class.
+        // A local a closure reassigns has no stable type in the class, nor
+        // has a property read through it.
         .filter(|(target, _)| {
-            !matches!(target, NarrowTarget::Local(local)
-                if ctx.captured_mutable_locals.contains(*local))
+            !target
+                .root_local()
+                .is_some_and(|local| super::resolve::closure_reassigns(ctx, local))
         })
         .collect();
     if !facts.is_empty() {
@@ -51,15 +53,22 @@ pub(super) fn assume<'db>(ctx: &mut InferenceContext<'db>) {
     }
     for (owner, facts) in facts.into_iter().rev() {
         for (target, fact) in facts {
-            let target = match target {
-                NarrowTarget::Local(binding) => NarrowTarget::Captured { owner, binding },
+            // A property read through a place is about the same place here.
+            let target = target.map_root(|root| match root {
+                NarrowRoot::Local(binding) => Some(NarrowRoot::Captured {
+                    owner,
+                    binding: *binding,
+                }),
                 // `enclosing_it` is narrowed already.
-                NarrowTarget::ImplicitIt(_) => continue,
-                NarrowTarget::Property {
+                NarrowRoot::ImplicitIt(_) => None,
+                NarrowRoot::Property {
                     kind: ImplicitReceiverKind::Extension,
                     ..
-                } if own_receiver => continue,
-                kept => kept,
+                } if own_receiver => None,
+                kept => Some(kept.clone()),
+            });
+            let Some(target) = target else {
+                continue;
             };
             ctx.refinements.narrow_target(target, fact);
         }

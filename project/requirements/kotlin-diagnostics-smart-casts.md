@@ -10,14 +10,19 @@ revised: 2026-12-23
 
 - class: functional
 - status: approved
-- revised: 2026-12-23
+- revised: 2026-12-27
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/17-smart-casts/MemberVarSmartcastImpossible.kt,
   tests/diagnostics/kotlin/17-smart-casts/MemberVarSmartcastImpossibleAfterAndGuard.kt,
   tests/diagnostics/kotlin/17-smart-casts/MemberVarSmartcastImpossibleViaThisQualifier.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnstablePropertyPassedToNullableParameterIsClean.kt,
-  tests/diagnostics/kotlin/17-smart-casts/UnstablePropertyPassedToNullableParameterIsFlagged.kt]
+  tests/diagnostics/kotlin/17-smart-casts/UnstablePropertyPassedToNullableParameterIsFlagged.kt,
+  tests/diagnostics/kotlin/17-smart-casts/QualifiedMutablePropertySmartcastImpossible.kt,
+  tests/diagnostics/kotlin/17-smart-casts/QualifiedPathSmartCastEndsWithAWrite.kt,
+  tests/diagnostics/kotlin/17-smart-casts/MemberPropertyImplicitInvokeSmartcastImpossible.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnstablePropertyNullableUsesAreClean.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnstableNonNullTypeTestDemands.kt]
 
 When a Kotlin read needs a smart cast on a member property declared var,
 the type inference MUST report K17001
@@ -27,13 +32,14 @@ MutablePropertySmartcastImpossible.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-27
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/17-smart-casts/CustomGetterSmartcastImpossible.kt,
   tests/diagnostics/kotlin/17-smart-casts/CustomGetterSmartcastImpossibleAfterAndGuard.kt,
   tests/diagnostics/kotlin/17-smart-casts/CustomGetterSmartcastImpossibleViaThisQualifier.kt,
-  tests/diagnostics/kotlin/17-smart-casts/ExplicitDefaultGetterIsStable.kt]
+  tests/diagnostics/kotlin/17-smart-casts/ExplicitDefaultGetterIsStable.kt,
+  tests/diagnostics/kotlin/17-smart-casts/MemberPropertyImplicitInvokeSmartcastImpossible.kt]
 
 When a Kotlin read needs a smart cast on a val member property with a
 custom getter, the type inference MUST report K17002
@@ -44,12 +50,13 @@ body preserves the stability of a final val.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-27
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/17-smart-casts/DelegatedPropertySmartcastImpossible.kt,
   tests/diagnostics/kotlin/17-smart-casts/DelegatedPropertySmartcastImpossibleAfterAndGuard.kt,
-  tests/diagnostics/kotlin/17-smart-casts/DelegatedPropertySmartcastImpossibleViaThisQualifier.kt]
+  tests/diagnostics/kotlin/17-smart-casts/DelegatedPropertySmartcastImpossibleViaThisQualifier.kt,
+  tests/diagnostics/kotlin/17-smart-casts/MemberPropertyImplicitInvokeSmartcastImpossible.kt]
 
 When a Kotlin read needs a smart cast on a delegated val member property
 without a custom getter, the type inference MUST report K17003
@@ -59,22 +66,27 @@ DelegatedPropertySmartcastImpossible.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-27
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/17-smart-casts/AbstractPropertySmartcastImpossible.kt,
   tests/diagnostics/kotlin/17-smart-casts/OpenPropertySmartcastImpossible.kt,
-  tests/diagnostics/kotlin/17-smart-casts/OpenPropertySmartcastImpossibleViaThisQualifier.kt]
+  tests/diagnostics/kotlin/17-smart-casts/OpenPropertySmartcastImpossibleViaThisQualifier.kt,
+  tests/diagnostics/kotlin/17-smart-casts/InterfacePropertySmartcastImpossible.kt,
+  tests/diagnostics/kotlin/17-smart-casts/OverridePropertyStability.kt,
+  tests/diagnostics/kotlin/17-smart-casts/MemberPropertyImplicitInvokeSmartcastImpossible.kt]
 
 When a Kotlin read needs a smart cast on an open or abstract val member
 property with no custom getter or delegate, the type inference MUST
-report K17004 OpenPropertySmartcastImpossible.
+report K17004 OpenPropertySmartcastImpossible. A property of an
+interface is open, and an `override` property is open unless it is
+`final` or its class can't be subclassed.
 
 ## REQ-6405
 
 - class: functional
 - status: approved
-- revised: 2026-12-23
+- revised: 2026-12-27
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossible.kt,
@@ -92,7 +104,9 @@ report K17004 OpenPropertySmartcastImpossible.
   tests/diagnostics/kotlin/17-smart-casts/CapturedVariableSmartcastImpossibleViaSameNamedMember.kt,
   tests/diagnostics/kotlin/17-smart-casts/CapturedVariableReadInEarlierInPlaceClosureIsClean.kt,
   tests/diagnostics/kotlin/17-smart-casts/CapturedVariableReadInLaterCallArgumentIsClean.kt,
-  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableCallbackInMemberBodyIsClean.kt]
+  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableCallbackInMemberBodyIsClean.kt,
+  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableWrittenInPlaceIsClean.kt,
+  tests/diagnostics/kotlin/17-smart-casts/CapturedVariableNestedInPlaceAndEscaping.kt]
 
 When a Kotlin read needs a smart cast on a local var that a closure
 reassigns from outside its declaring scope, and the read comes after
@@ -136,12 +150,14 @@ SmartcastImpossibleOnImplicitInvokeReceiver.
 
 - class: functional
 - status: approved
-- revised: 2026-12-23
+- revised: 2026-12-27
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/17-smart-casts/CrossModulePropertySmartcastImpossible.kt,
   tests/diagnostics/kotlin/17-smart-casts/CrossModulePropertySmartcastImpossibleViaThisQualifier.kt,
-  tests/diagnostics/kotlin/17-smart-casts/CrossModulePropertySmartcastCleanForPlainJavaField.kt]
+  tests/diagnostics/kotlin/17-smart-casts/CrossModulePropertySmartcastCleanForPlainJavaField.kt,
+  tests/diagnostics/kotlin/17-smart-casts/MemberPropertyImplicitInvokeSmartcastImpossible.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnstableNonNullTypeTestDemands.kt]
 
 When a Kotlin read needs a smart cast on a Kotlin property declared in
 classpath bytecode rather than workspace source, the type inference MUST

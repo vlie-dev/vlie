@@ -1300,6 +1300,9 @@ pub(super) fn infer_call_combine<'db>(
         ctx.in_progress.path_resolutions.remove(expr_id);
     }
     let mut ty = infer_call(ctx, expr_id, receiver, method_name, args, type_args);
+    if receiver.is_none() {
+        maybe_narrow_boolean_contract(ctx, expr_id, method_name, args);
+    }
     let refused = ctx.in_progress.refused_call_candidates.remove(&expr_id);
     if !super::flow::is_java(ctx)
         && let Some(mut candidates) = ctx.in_progress.call_candidates.remove(&expr_id)
@@ -3075,6 +3078,49 @@ fn infer_call<'db>(
     {
         return result;
     }
+    // Demand-driven smart-cast failure for an unstable non-null property
+    // receiver: ordinary applicable member, property, and extension lookup on
+    // the declared receiver found no match. Try the tested subtype before
+    // falling back to wrong-arity / best-effort recovery on the declared type
+    // (`lookup_receiver_method`), so `if (p is Sub) p.f(1)` reports stability
+    // even when `Base` declares `f()`.
+    let (candidates, receiver_ty) = if !extension_in_scope
+        && kotlin_caller
+        && let Some(recv) = receiver
+        && let Some(test) = ctx.in_progress.unstable_type_tests.remove(&recv)
+    {
+        if let Some(result) = SelectionLookup::at_site(ctx, &call, test.narrowed)
+            .and_then(|lookup| {
+                super::kotlin_call::type_receiver_call(
+                    ctx,
+                    &lookup,
+                    super::kotlin_call::ArityFallback::Refused,
+                )
+            })
+            .map(|r| finish_receiver_call(ctx, &call, test.narrowed, r))
+            .or_else(|| super::invoke::member_property_call(ctx, &call, test.narrowed))
+        {
+            ctx.in_progress.diagnostics.push(test.report);
+            return result;
+        }
+        let ext = super::extension::call_names(
+            ctx,
+            &call,
+            test.narrowed,
+            super::kotlin_call::ArityFallback::Refused,
+        );
+        if !ext.is_empty() {
+            ctx.in_progress.diagnostics.push(test.report);
+            (ext, Some(InferTy::Resolved(test.narrowed)))
+        } else {
+            ctx.in_progress.unstable_type_tests.insert(recv, test);
+            (candidates, receiver_ty)
+        }
+    } else {
+        (candidates, receiver_ty)
+    };
+    let extension_in_scope = extension_in_scope || !candidates.is_empty();
+
     if !extension_in_scope
         && kotlin_caller
         && let Some(recv) = &receiver_ty
@@ -3300,17 +3346,17 @@ fn infer_call<'db>(
                 property.member_index,
                 expr_id,
             );
-            let ty = super::resolve::member_callee_cast(
+            let cast = super::resolve::member_callee_cast(
                 ctx,
                 expr_id,
                 property.owner,
                 property.member_index,
                 property.ty,
             );
-            if let TypeKind::Function { ret, .. } = ty.kind(ctx.db) {
-                return InferTy::Resolved(*ret);
+            if let Some(result) = super::invoke::invoke_member_callee(ctx, &call, cast) {
+                return result;
             }
-            let callee_ty = InferTy::Resolved(ty);
+            let callee_ty = InferTy::Resolved(property.ty);
             if value_not_invokable(ctx, expr_id, &callee_ty) {
                 report_function_expected(ctx, expr_id, method_name, &callee_ty);
             }
@@ -3375,7 +3421,7 @@ fn infer_call<'db>(
         .cloned();
     // A Java call is diagnosed against its selection whatever the name
     // means; a Kotlin call whose name has one meaning needs none.
-    let lists = || {
+    let lists = |ctx: &InferenceContext<'db>| {
         if kotlin_caller {
             candidates
                 .iter()
@@ -3401,18 +3447,39 @@ fn infer_call<'db>(
     let witnesses =
         super::overload::explicit_type_arg_types(ctx, type_args, ctx.expr_position(expr_id));
     let selection = (!kotlin_caller).then(|| {
-        super::overload::CallSelection::of_candidates(ctx, lists(), &arg_tys, args, &witnesses)
+        super::overload::CallSelection::of_candidates(ctx, lists(ctx), &arg_tys, args, &witnesses)
     });
-    let kotlin_selection = (kotlin_caller && sole.is_none()).then(|| {
-        super::kotlin_call::KotlinSelection::of_candidates(
+    let mut narrowed_arg_tys: Option<Vec<InferTy<'db>>> = None;
+    let kotlin_selection = if kotlin_caller && sole.is_none() {
+        let candidate_list = lists(ctx);
+        let sel = super::kotlin_call::KotlinSelection::of_candidates(
             ctx,
-            lists(),
+            candidate_list.clone(),
             expr_id,
             &arg_tys,
             args,
             &witnesses,
-        )
-    });
+        );
+        if sel.applicable_candidate().is_none()
+            && let Some((retried, narrowed)) =
+                super::kotlin_call::retry_with_unstable_type_test_args(
+                    ctx,
+                    &candidate_list,
+                    expr_id,
+                    &arg_tys,
+                    args,
+                    &witnesses,
+                )
+        {
+            narrowed_arg_tys = Some(narrowed);
+            Some(retried)
+        } else {
+            Some(sel)
+        }
+    } else {
+        None
+    };
+    let effective_arg_tys: &[InferTy<'db>] = narrowed_arg_tys.as_deref().unwrap_or(&arg_tys);
     if let Some(selection) = &selection {
         selection.record_navigation_candidates(ctx, expr_id, candidates.iter().cloned(), args);
     } else if let Some(selection) = &kotlin_selection {
@@ -3460,10 +3527,19 @@ fn infer_call<'db>(
                 expr_id,
                 method_name,
                 selection,
-                &arg_tys,
+                effective_arg_tys,
                 receiver_type,
             );
-            return infer_constructor_call(ctx, &call, class, selection.applicable_candidate());
+            let effective_call = ReceiverCall {
+                arg_tys: effective_arg_tys,
+                ..call
+            };
+            return infer_constructor_call(
+                ctx,
+                &effective_call,
+                class,
+                selection.applicable_candidate(),
+            );
         }
     }
 
@@ -3513,7 +3589,7 @@ fn infer_call<'db>(
             method_name,
             selection,
             args,
-            &arg_tys,
+            effective_arg_tys,
         );
     }
     // A receiver that's still an inference variable hasn't constrained
@@ -3527,7 +3603,7 @@ fn infer_call<'db>(
             expr_id,
             method_name,
             selection,
-            &arg_tys,
+            effective_arg_tys,
             receiver_type,
         );
     }
@@ -3566,20 +3642,23 @@ fn infer_call<'db>(
         ctx.fim().language,
         vlie_common::Language::Kotlin | vlie_common::Language::KotlinScript
     ) {
-        let mut callee_ty = value_callee_type(ctx, expr_id, &best);
+        let callee_ty = value_callee_type(ctx, expr_id, &best);
         if let ResolvedName::Member {
             owner,
             member_index,
         } = best
             && let Some(InferTy::Resolved(declared)) = callee_ty
         {
-            callee_ty = Some(InferTy::Resolved(super::resolve::member_callee_cast(
-                ctx,
-                expr_id,
-                owner,
-                member_index,
-                declared,
-            )));
+            let cast =
+                super::resolve::member_callee_cast(ctx, expr_id, owner, member_index, declared);
+            if let Some(result) = super::invoke::invoke_member_callee(ctx, &call, cast) {
+                return result;
+            }
+            let declared_ty = InferTy::Resolved(declared);
+            if value_not_invokable(ctx, expr_id, &declared_ty) {
+                report_function_expected(ctx, expr_id, method_name, &declared_ty);
+            }
+            return ctx.error_ty();
         }
         let is_value = callee_ty.is_some();
         // Calling a value of a function type gives the function's result.
@@ -3620,7 +3699,7 @@ fn infer_call<'db>(
         &receiver_ty,
         receiver_type,
         &best,
-        &arg_tys,
+        effective_arg_tys,
         args,
         type_args,
         applicability,
@@ -3707,11 +3786,10 @@ fn record_value_callee<'db>(
     if let Some(declared) = declared
         && let Some(InferTy::Resolved(narrowed)) = value_callee_type(ctx, expr_id, callee)
     {
-        // A captured `var` that a closure reassigns can't be narrowed (K17006).
-        let unstable = matches!(callee, ResolvedName::Local(_))
-            && super::resolve::is_unstable_local_read(ctx, binding, expr_id, narrowed);
-        let cast = if unstable { declared } else { narrowed };
-        super::resolve::note_smart_cast(ctx, expr_id, declared, cast);
+        // A captured `var` that a closure reassigns can't be narrowed (K17006);
+        // `fixup` drops `smart_casts` when `check_unsafe_implicit_invoke` finds
+        // the callee unstable against the full `in_place_closures` set.
+        super::resolve::note_smart_cast(ctx, expr_id, declared, narrowed);
     }
 }
 
@@ -4360,6 +4438,57 @@ fn maybe_narrow_throw_contract<'db>(
     };
     if let Some(target) = super::resolve_narrow_target(ctx, *first_arg) {
         ctx.refinements.narrow_target(target, Narrowing::NotNull);
+    }
+}
+
+/// Apply Kotlin stdlib boolean-precondition contracts (`kotlin.require(cond)`
+/// and `kotlin.check(cond)`, each with `contract { returns() implies cond }`).
+/// Runs after callee resolution so a user-defined `fun require`/`fun check`
+/// shadowing the stdlib does not falsely narrow its condition.
+fn maybe_narrow_boolean_contract<'db>(
+    ctx: &mut InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    method_name: &str,
+    args: &[ExprId<'db>],
+) {
+    if super::flow::is_java(ctx)
+        || !matches!(method_name, "require" | "check")
+        || !matches!(args.len(), 1 | 2)
+    {
+        return;
+    }
+    let Some(&first_arg) = args.first() else {
+        return;
+    };
+    let is_stdlib_or_unshadowed = if let Some((owner, _)) = ctx
+        .in_progress
+        .call_resolutions
+        .get(expr_id)
+        .copied()
+        .flatten()
+    {
+        !matches!(owner.origin(ctx.db), DeclOrigin::Source(_))
+            && owner.fqn(ctx.db).package.as_str() == "kotlin"
+    } else if let Some(resolved) = ctx.in_progress.path_resolutions.get(expr_id) {
+        match *resolved {
+            ResolvedName::Member { owner, .. }
+            | ResolvedName::Extension {
+                receiver: owner, ..
+            } => {
+                !matches!(owner.origin(ctx.db), DeclOrigin::Source(_))
+                    && owner.fqn(ctx.db).package.as_str() == "kotlin"
+            }
+            _ => false,
+        }
+    } else {
+        ctx.bwsm.scopes.local_named(expr_id, method_name).is_none()
+    };
+    if !is_stdlib_or_unshadowed {
+        return;
+    }
+    let (holds, _) = super::flow::narrowings_of(ctx, first_arg);
+    for (target, narrowing) in holds {
+        ctx.refinements.narrow_target(target, narrowing);
     }
 }
 
@@ -7664,9 +7793,7 @@ pub(super) fn settle_unstable_smartcast_arguments<'db>(
 ) {
     if super::flow::is_java(ctx)
         || call_arg_names(ctx, expr_id).iter().any(Option::is_some)
-        || !args
-            .iter()
-            .any(|arg| ctx.in_progress.unstable_smartcasts.contains_key(arg))
+        || ctx.in_progress.unstable_smartcasts.is_empty()
     {
         return;
     }
@@ -7678,46 +7805,43 @@ pub(super) fn settle_unstable_smartcast_arguments<'db>(
         .flatten()
     {
         Some(callee) => vec![callee],
-        None => match ty {
-            InferTy::Resolved(t) => match t.kind(ctx.db) {
-                TypeKind::Applied { base, .. }
-                    if base.fqn(ctx.db).class_path.last().map(|s| s.as_str())
-                        == Some(method_name) =>
-                {
-                    ctx.type_decl(*base)
-                        .members_by_name(ctx.db, &vlie_def::Name::new("<init>"))
-                        .iter()
-                        .map(|m| (*base, m.member_index))
-                        .collect()
-                }
+        None => match ctx.in_progress.path_resolutions.get(expr_id) {
+            Some(resolved) => called_member(ctx, resolved).into_iter().collect(),
+            None => match ty {
+                InferTy::Resolved(t) => match t.kind(ctx.db) {
+                    TypeKind::Applied { base, .. }
+                        if base.fqn(ctx.db).class_path.last().map(|s| s.as_str())
+                            == Some(method_name) =>
+                    {
+                        ctx.type_decl(*base)
+                            .members_by_name(ctx.db, &vlie_def::Name::new("<init>"))
+                            .iter()
+                            .map(|m| (*base, m.member_index))
+                            .collect()
+                    }
+                    _ => Vec::new(),
+                },
                 _ => Vec::new(),
             },
-            _ => Vec::new(),
         },
     };
-    // Each callee's parameter types, but of one with a `vararg` or of another
-    // count, which the arguments meet some other way.
+    // Each callee's parameter types, excluding any with a `vararg` or a
+    // different count, which the arguments meet some other way.
     let lists: Vec<Box<[vlie_def::TypeRef]>> = callees
         .iter()
         .filter_map(|&(owner, member_index)| {
-            let decl = ctx.type_decl(owner);
-            let fixed = decl.member(ctx.db, member_index).is_some_and(|member| {
-                matches!(
-                    member.kind,
-                    vlie_def::MemberDeclKind::Method { .. }
-                        | vlie_def::MemberDeclKind::Constructor { .. }
-                ) && !member.modifiers.contains(vlie_def::Modifiers::VARARG)
-            });
-            let params = decl.member_param_type_refs(ctx.db, member_index);
-            (fixed && params.len() == args.len()).then_some(params)
+            let params = super::kotlin_call::fixed_value_param_refs(ctx, owner, member_index)?;
+            (params.len() == args.len()).then_some(params)
         })
         .collect();
     if lists.is_empty() {
         return;
     }
-    let takes_nullable = |param: &vlie_def::TypeRef| match param {
+    let takes_nullable = |param: &vlie_def::TypeRef| match param.unannotated() {
         vlie_def::TypeRef::Named { nullable, .. }
-        | vlie_def::TypeRef::TypeVariable { nullable, .. } => *nullable != Nullability::NotNull,
+        | vlie_def::TypeRef::TypeVariable { nullable, .. }
+        | vlie_def::TypeRef::Array { nullable, .. }
+        | vlie_def::TypeRef::Function { nullable, .. } => *nullable != Nullability::NotNull,
         _ => false,
     };
     for (index, arg) in args.iter().enumerate() {
@@ -7725,7 +7849,7 @@ pub(super) fn settle_unstable_smartcast_arguments<'db>(
             .iter()
             .all(|params| params.get(index).is_some_and(takes_nullable))
         {
-            ctx.in_progress.unstable_smartcasts.remove(arg);
+            super::flow::settle_unstable_in_nullable_value(ctx, *arg);
         }
     }
 }

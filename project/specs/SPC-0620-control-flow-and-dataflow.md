@@ -90,10 +90,10 @@ diagnostic requires inferred-type precision that outgrows explicit side
 inputs to `cfg`, or if profiling shows the separate CFG walk accounts
 for a large share of `vlie check` time relative to inference.
 
-| Tier           | Owner                           | Purpose                                                                                |
-| -------------- | ------------------------------- | -------------------------------------------------------------------------------------- |
-| Type inference | `vlie-infer::TypeRefinementMap` | Smart casts on locals and enclosing properties during the HIR walk                     |
-| CFG / dataflow | `vlie-cfg`                      | Definite assignment, finality, captures, reachability, exhaustiveness, non-local jumps |
+| Tier           | Owner                           | Purpose                                                                                       |
+| -------------- | ------------------------------- | --------------------------------------------------------------------------------------------- |
+| Type inference | `vlie-infer::TypeRefinementMap` | Smart casts on locals, enclosing properties, and qualified property paths during the HIR walk |
+| CFG / dataflow | `vlie-cfg`                      | Definite assignment, finality, captures, reachability, exhaustiveness, non-local jumps        |
 
 Smart casts live in `vlie-infer`'s forward `TypeRefinementMap` walk
 (`REQ-2733`) rather than in `vlie-cfg` because expression-local type

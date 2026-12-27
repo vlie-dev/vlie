@@ -7,7 +7,7 @@ use smol_str::SmolStr;
 use vlie_def::KotlinValueParam;
 use vlie_hir::{ExprId, HirNode, each_child};
 use vlie_resolve::ResolvedName;
-use vlie_salsa::DeclOrigin;
+use vlie_salsa::{DeclOrigin, TypeId};
 use vlie_types::{InferTy, Nullability, Type, TypeArg, TypeKind};
 
 use super::KotlinSelection;
@@ -176,6 +176,46 @@ fn kt_parameters<'a, 'db>(
         MemberItem::Constructor(c) => Some(&c.params),
         _ => None,
     }
+}
+
+/// The value-parameter `TypeRef`s of a fixed-arity (non-`vararg`) method or
+/// constructor on `owner` at `member_index`, covering both Kotlin source
+/// declarations (including top-level file facades) and binary class files.
+/// Extension receiver parameters are excluded so positions align with call
+/// arguments.
+pub(in crate::walk) fn fixed_value_param_refs<'db>(
+    ctx: &InferenceContext<'db>,
+    owner: TypeId<'db>,
+    member_index: u32,
+) -> Option<Box<[vlie_def::TypeRef]>> {
+    if let Some(params) = kt_parameters(
+        ctx,
+        &ResolvedName::Member {
+            owner,
+            member_index,
+        },
+    ) {
+        if params
+            .iter()
+            .any(|p| p.modifiers.contains(vlie_def::Modifiers::VARARG))
+        {
+            return None;
+        }
+        return Some(params.iter().map(|p| p.type_ref.clone()).collect());
+    }
+    let decl = ctx.type_decl(owner);
+    let fixed = decl.member(ctx.db, member_index).is_some_and(|member| {
+        matches!(
+            member.kind,
+            vlie_def::MemberDeclKind::Method { .. } | vlie_def::MemberDeclKind::Constructor { .. }
+        ) && !member.modifiers.contains(vlie_def::Modifiers::VARARG)
+    });
+    if !fixed {
+        return None;
+    }
+    let params = decl.member_param_type_refs(ctx.db, member_index);
+    let receiver = usize::from(decl.kotlin_receiver_type(member_index).is_some());
+    Some(params.iter().skip(receiver).cloned().collect())
 }
 
 /// How many arguments a call must give the function `name` of a source file,

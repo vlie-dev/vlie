@@ -2,7 +2,7 @@
 id: SPC-1630
 artifact: spec
 status: live
-revised: 2026-12-24
+revised: 2026-12-27
 states:
   [
     REQ-6151,
@@ -57,11 +57,10 @@ nullable type syntax (`T??`). It contains 10 error codes
   applies the facts in `SPC-0560`. `K12004`, `K12005`, and
   `K12008`–`K12011` gate on `receiver_is_local`
   (`refinements::resolve_local` in `crates/vlie-infer/src/walk/flow.rs`)
-  to satisfy `REQ-9207` soundness gating so enclosing member properties,
-  call results, and other non-local receivers do not trigger false
-  positives where the forward walk does not narrow member properties
-  through `when` arms, boolean `require`/`check` contracts, or
-  `p ?: return`. Member property smart-cast stability
+  to satisfy `REQ-9207` soundness gating so non-local receivers (member
+  properties, call results, and other expressions whose nullability can
+  depend on cross-call invariants or unmodeled control-flow joins) do
+  not trigger false positives. Member property smart-cast stability
   (`K17001`–`K17004`, `K17007`) is checked independently in `SPC-1680`.
 - `K12007` is unassigned in this theme: a Java platform type
   (`Nullability::Unknown`, `T!`) used in a non-null context is advisory

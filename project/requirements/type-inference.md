@@ -173,7 +173,7 @@ narrow the binding to `T` in the `then` branch and record that it is not
 
 - class: functional
 - status: approved
-- revised: 2026-12-23
+- revised: 2026-12-27
 - verification: behavioural
 - tests: [tests/diagnostics/kotlin/17-smart-casts/InferSmartCastFlow.kt,
   tests/diagnostics/kotlin/17-smart-casts/SmartCastNotNullAssertContinuation.kt,
@@ -183,29 +183,39 @@ narrow the binding to `T` in the `then` branch and record that it is not
   tests/diagnostics/kotlin/17-smart-casts/SmartCastsApplyInWhenBranches.kt,
   tests/diagnostics/kotlin/17-smart-casts/CastStatementSmartCastsItsOperandIsClean.kt,
   tests/diagnostics/kotlin/17-smart-casts/ObjectExpressionMemberKeepsStableSmartCastsIsClean.kt,
-  tests/diagnostics/kotlin/17-smart-casts/ObjectExpressionMemberSmartCastsAreFlagged.kt]
+  tests/diagnostics/kotlin/17-smart-casts/ObjectExpressionMemberSmartCastsAreFlagged.kt,
+  tests/diagnostics/kotlin/17-smart-casts/WhenBranchesNarrowInOrderIsClean.kt,
+  tests/diagnostics/kotlin/17-smart-casts/ElvisExitSmartCastsItsOperandIsClean.kt,
+  tests/diagnostics/kotlin/17-smart-casts/ElvisFallbackThatCompletesKeepsNullable.kt,
+  tests/diagnostics/kotlin/17-smart-casts/CastSmartCastsStableMemberIsClean.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SafeCallSelectorSmartCastsReceiverIsClean.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SafeCallSmartCastEndsWithTheCall.kt,
+  tests/diagnostics/kotlin/17-smart-casts/QualifiedStablePathSmartcastIsClean.kt]
 
 When a binding is tested with `!= null` or `== null`, or asserted with
 `!!`, inference MUST narrow it to non-null in the branch or continuation
-where the test guarantees a value. A smart cast established inside a
-lambda MUST stay local to its body, even when a contract guarantees that
-the lambda runs.
+where the test guarantees a value. The same holds after an Elvis whose
+fallback diverges, inside the selector of a safe call, and for a
+property read through a chain of stable values. A smart cast established
+inside a lambda MUST stay local to its body, even when a contract
+guarantees that the lambda runs.
 
 ## REQ-2252
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-27
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/17-smart-casts/SmartCastReassignmentClears.kt,
   tests/diagnostics/kotlin/17-smart-casts/SmartCastConditionalRegionsDoNotLeak.kt,
   tests/diagnostics/kotlin/17-smart-casts/SmartCastPropertyReceivers.kt,
+  tests/diagnostics/kotlin/17-smart-casts/QualifiedPathSmartCastEndsWithAWrite.kt,
   crates/vlie-infer/src/refinements.rs,
   crates/vlie-infer/tests/refinements.rs]
 
 When a binding is reassigned, inference MUST clear every narrowing
-recorded for that binding.
+recorded for that binding and for every property read through it.
 
 ## REQ-2253
 

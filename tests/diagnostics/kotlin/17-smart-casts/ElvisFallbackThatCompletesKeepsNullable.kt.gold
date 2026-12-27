@@ -1,0 +1,12 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=df358aa1e01827d1 UNSAFE_CALL@5:13
+// An elvis whose fallback completes proves nothing about its operand.
+fun completes(x: String?): Int {
+    x ?: println("missing")
+    return x.length
+        // ^ K12004
+}
+
+## Diagnostics
+  (count: 1)
+K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'String?'. Use '?.', assert non-null with '!!', or guard with a null check.  5:12..5:13    "x"
