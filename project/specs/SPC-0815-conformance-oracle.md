@@ -260,6 +260,23 @@ section and directive drift:
   `target/oracle/kotlin-testdata/projects/t<N>` with
   `module_edges_complete: true`, `kotlin-stdlib.jar` on every module's
   classpath, and `all_lints_toml` as `.vlie.toml`.
+- Adds the install's `annotations-13.0.jar` to every module's classpath
+  in the Vlie project and to `kotlinc`'s `-cp`, ahead of the outputs of
+  a module's dependency modules, for exactly the bundles that need it: a
+  source names a class of `org.jetbrains.annotations` in an import or by
+  its qualified name, and no source of the bundle declares that package.
+  Comments and string literals don't count, so a mention there doesn't
+  stage the jar. A bundle that declares the package brings its own
+  definitions, which both tools compile as sources. Any other bundle
+  runs with the standard library alone. `kotlinc` resolves the package
+  from no other source, so a bundle that uses it without the jar would
+  fail to compile for a reason of setup, and the filter hides no
+  compiler verdict.
+- Treats a bundle that needs `annotations-13.0.jar` as an invalid
+  comparison when the install ships none: neither tool runs it, the run
+  prints its name and counts it as `invalid`, and the report lists it
+  under `invalid_comparisons`. It enters no figure, and a run holding
+  only such bundles still writes its report.
 - Compiles each module holding `.kt` files in declaration order with
   `kotlinc -Xrender-internal-diagnostic-names`, passing both `.kt` and
   `.java` files of that module plus `-cp` and `-Xfriend-paths=` pointing

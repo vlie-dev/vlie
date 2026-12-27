@@ -18,6 +18,7 @@ mod kotlin_testdata;
 mod parse;
 mod project;
 mod report;
+mod test_dependencies;
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -411,6 +412,10 @@ fn group_projects(staged: &[Staged]) -> Vec<Project<'_>> {
 struct KotlinStdlib {
     jar: PathBuf,
     version: String,
+    /// The `annotations-13.0.jar` the install ships beside the standard
+    /// library, when present: the `org.jetbrains.annotations` definitions
+    /// that Kotlin compiler tests' Java sources import.
+    annotations: Option<PathBuf>,
 }
 
 /// Finds `kotlin-stdlib.jar` in the `lib` directory of the `kotlinc` on
@@ -440,7 +445,12 @@ fn kotlin_stdlib() -> Result<KotlinStdlib> {
     let version = fs::read_to_string(home.join("build.txt"))
         .map(|text| text.trim().to_string())
         .unwrap_or_else(|_| "unknown".to_string());
-    Ok(KotlinStdlib { jar, version })
+    let annotations = Some(home.join("lib").join("annotations-13.0.jar")).filter(|p| p.is_file());
+    Ok(KotlinStdlib {
+        jar,
+        version,
+        annotations,
+    })
 }
 
 /// Writes a project model so `vlie check` treats the copy as a project with

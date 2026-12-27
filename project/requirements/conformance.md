@@ -314,7 +314,9 @@ agrees with Vlie by construction.
 - status: approved
 - revised: 2026-11-02
 - verification: behavioural
-- tests: [crates/vlie-oracle/src/oracle/kotlin_testdata.rs]
+- tests: [crates/vlie-oracle/src/oracle/kotlin_testdata.rs,
+  crates/vlie-oracle/src/oracle/test_dependencies.rs,
+  crates/vlie-oracle/tests/kotlin_testdata.rs]
 
 The false-negative measure MUST draw its inputs from compiler test
 sources marked as rejected, read from the local cache and never
@@ -518,12 +520,17 @@ reports with the warnings Vlie reports.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-27
 - verification: behavioural
-- tests: [crates/vlie-oracle/src/jdk.rs]
+- tests: [crates/vlie-oracle/src/jdk.rs,
+  crates/vlie-oracle/src/oracle/kotlin_testdata/annotation_tests.rs,
+  crates/vlie-oracle/tests/kotlin_testdata.rs]
 
 The conformance oracle MUST analyze each Kotlin input in Vlie against
-the same Kotlin standard library that kotlinc compiles it against.
+the same Kotlin standard library that kotlinc compiles it against, and
+each Kotlin compiler test against the same annotation definitions as
+kotlinc, recording a test whose annotation definitions are unavailable
+as an invalid comparison.
 
 Without it, an unresolved reference to a standard library name counts as
 a Vlie false positive that is really a difference in setup.
