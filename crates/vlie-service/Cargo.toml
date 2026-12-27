@@ -42,6 +42,7 @@ xxhash-rust = { workspace = true }
 zip = { workspace = true }
 
 [dev-dependencies]
+vlie-analysis = { path = "../vlie-analysis", features = ["reference-test-probes"] }
 serde_json = { workspace = true }
 parking_lot = { workspace = true }
 mimalloc = { workspace = true }

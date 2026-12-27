@@ -2,7 +2,7 @@
 id: SPC-0360
 artifact: spec
 status: live
-revised: 2026-12-26
+revised: 2026-12-27
 states:
   [
     REQ-1440,
@@ -21,11 +21,11 @@ states:
 
 ## Status
 
-| Property          | Value                                                                                                                                                                                                        |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| State             | Implemented (core Java, Kotlin, and cross-language rename)                                                                                                                                                   |
-| Owning crates     | `vlie-service` (`crates/vlie-service/src/rename.rs`, `crates/vlie-service/src/rename/`, `crates/vlie-service/src/spelling.rs`), `vlie-lsp` (`crates/vlie-lsp/src/rename.rs`, `crates/vlie-lsp/src/edits.rs`) |
-| Related consumers | `crates/vlie-service/src/file_moves.rs` (`workspace/willRenameFiles`)                                                                                                                                        |
+| Property          | Value                                                                                                                                                                                                         |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| State             | Implemented (core Java, Kotlin, and cross-language rename)                                                                                                                                                    |
+| Owning crates     | `vlie-service` (`crates/vlie-service/src/rename.rs`, `crates/vlie-service/src/rename/`, `crates/vlie-analysis/src/spelling.rs`), `vlie-lsp` (`crates/vlie-lsp/src/rename.rs`, `crates/vlie-lsp/src/edits.rs`) |
+| Related consumers | `crates/vlie-service/src/file_moves.rs` (`workspace/willRenameFiles`)                                                                                                                                         |
 
 ## Scope
 

@@ -964,9 +964,10 @@ metadata recorded, not only that analysis continues.
 
 - class: non-functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-27
 - verification: static
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [crates/vlie-testsuite/tests/layers.rs,
+  crates/vlie-analysis/src/semantic.rs]
 
 The semantic validator MUST NOT recompute the `file_import_map` and
 `infer_body` results it consumes.
@@ -1039,11 +1040,13 @@ current theme MUST preserve the code (`REQ-3416`).
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-27
 - verification: judgement
 - verifier: person
 
 The analyzer MUST detect each lint condition in exactly one place.
+Checks that depend on cross-file references MUST read the same semantic
+per-file reference index that serves editor reference search.
 
 ## REQ-9205
 

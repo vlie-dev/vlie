@@ -1061,12 +1061,13 @@ Every command the LSP server returns in a code lens MUST carry a
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-27
 - verification: behavioural
 - tests: [crates/vlie-service/src/structure/links.rs,
   crates/vlie-service/src/hover.rs,
   crates/vlie-service/src/multiplatform_tests.rs,
-  crates/vlie-lsp/tests/it/session.rs]
+  crates/vlie-lsp/tests/it/session.rs,
+  crates/vlie-analysis/src/references/tests.rs]
 
 `textDocument/documentLink` MUST return a link to the target declaration
 for every resolved `{@link}`, `{@linkplain}` and `@see` reference in a
@@ -1772,8 +1773,11 @@ the user wait for the workspace to load gives them nothing in return.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-27
 - verification: behavioural
+- tests: [crates/vlie-analysis/src/references/tests.rs,
+  crates/vlie-service/src/references.rs,
+  crates/vlie-service/src/rename/tests.rs]
 
 Find references on a Kotlin declaration MUST include every Java use of
 it through its JVM name, such as a file facade class `FooKt`, a property
@@ -2096,7 +2100,7 @@ dependent declarations change elsewhere in the workspace.
 
 - class: functional
 - status: approved
-- revised: 2026-12-24
+- revised: 2026-12-27
 - verification: behavioural
 - tests: [crates/vlie-infer/tests/kotlin_constructors.rs,
   crates/vlie-lsp/tests/it/constructor_calls.rs,
@@ -2104,7 +2108,8 @@ dependent declarations change elsewhere in the workspace.
   crates/vlie-service/src/references.rs,
   crates/vlie-service/src/rename/tests.rs,
   crates/vlie-service/tests/sweep.rs,
-  crates/vlie-lsp/tests/it/session.rs]
+  crates/vlie-lsp/tests/it/session.rs,
+  crates/vlie-analysis/src/references/tests.rs]
 
 Definition, find references, document highlights, and rename MUST agree
 on which symbol a name in the source denotes: every name that find
@@ -2144,12 +2149,13 @@ definition MUST follow that name.
 
 - class: functional
 - status: approved
-- revised: 2026-12-24
+- revised: 2026-12-27
 - verification: behavioural
 - tests: [crates/vlie-lsp/tests/it/session.rs,
   crates/vlie-service/src/references.rs,
   crates/vlie-service/src/usages/tests.rs,
-  crates/vlie-service/src/hierarchy.rs]
+  crates/vlie-service/src/hierarchy.rs,
+  crates/vlie-analysis/src/references/tests.rs]
 
 Every language feature and code action the LSP server offers for Java
 MUST also be offered for Kotlin with the same behavior, and each MUST be

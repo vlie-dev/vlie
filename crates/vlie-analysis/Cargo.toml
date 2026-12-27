@@ -10,7 +10,12 @@ description = "Semantic validator and the file-level all_diagnostics aggregator 
 [lints]
 workspace = true
 
+[features]
+reference-test-probes = []
+
 [dependencies]
+serde = { version = "1", features = ["derive"] }
+rkyv.workspace = true
 tokio = { version = "1", features = ["sync"] }
 vlie-common = { path = "../vlie-common" }
 parking_lot = { workspace = true }

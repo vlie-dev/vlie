@@ -219,6 +219,13 @@ impl<'db> SemanticContext<'db> {
         self.file
     }
 
+    /// The resolved uses in a workspace file, including its documentation
+    /// links. Reading this index forces only that file's reference extraction
+    /// and its resolution dependencies.
+    pub fn reference_index(&self, file: SourceFile) -> Arc<crate::references::FileReferences<'db>> {
+        crate::references::file_references(self.db, file)
+    }
+
     /// Whether `file`, the file a declaration names as its own, is the file
     /// under analysis. A view of a shared source set's file reads the
     /// declarations of the view that declares them.
@@ -1191,5 +1198,47 @@ mod tests {
             resolved,
             [Some("Base.Z".to_string()), Some("Base.Z".to_string())]
         );
+    }
+}
+
+#[cfg(test)]
+mod reference_index_tests {
+    use super::*;
+    use vlie_salsa::TestDb;
+
+    // Model a workspace diagnostic-stage query that reads a closed file's
+    // references while checking a declaration in a different file.
+    #[salsa::tracked(returns(copy))]
+    fn external_uses(db: &dyn Db, declaring: SourceFile, reader: SourceFile) -> usize {
+        let context = SemanticContext::new(db, declaring);
+        let index = context.reference_index(reader);
+        index
+            .iter()
+            .filter(|(symbol, _)| {
+                crate::navigation::def_location(db, symbol)
+                    .is_some_and(|location| location.file == declaring.file_id(db))
+            })
+            .map(|(_, refs)| refs.len())
+            .sum()
+    }
+
+    #[test]
+    fn diagnostic_stage_reads_and_revalidates_another_files_index() {
+        let mut db = TestDb::new();
+        let (declaring, _) = db.add_file_at(
+            "Target.java",
+            "class Target { static void work() {} }",
+            Language::Java,
+        );
+        let (reader, _) = db.add_file_at(
+            "Reader.java",
+            "class Reader { void f() { Target.work(); } }",
+            Language::Java,
+        );
+        db.seal_workspace();
+        let count = external_uses(db.db(), declaring, reader);
+        assert!(count >= 1);
+        db.set_file_text(reader, "class Reader { void f() {} }");
+        assert_eq!(external_uses(db.db(), declaring, reader), 0);
     }
 }

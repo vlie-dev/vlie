@@ -27,6 +27,10 @@
 //!
 //! | Invariant | Category (REQ-9420) | Requirement | Test |
 //! | :-- | :-- | :-- | :-- |
+//! | A diagnostic-stage query revalidates the shared reference index of another file after editing it. | incremental recomputation | REQ-9204 | `semantic::reference_index_tests::diagnostic_stage_reads_and_revalidates_another_files_index` |
+//! | Kotlin convention and callable-reference uses share one index. | pure data structure or algorithm | REQ-9930 | `references::tests::shared_index_records_kotlin_conventions_and_callable_references` |
+//! | Java JVM names resolve to Kotlin source declarations. | pure data structure or algorithm | REQ-9905 | `references::tests::shared_index_normalizes_java_calls_to_kotlin_declarations` |
+//! | KDoc links are indexed by their resolved declarations. | pure data structure or algorithm | REQ-9843 | `references::tests::shared_index_resolves_kdoc_links_to_declarations` |
 //! | Shared driver workers keep the Java and Kotlin gold diagnostics and report order. | concurrency or cancellation | REQ-9893 | `driver::pool::tests::shared_workers_preserve_gold_diagnostics` |
 //! | Platform advisories follow archive and workspace membership changes. | incremental recomputation | REQ-7514 | `configuration::tests::platform_faults_follow_archives_and_workspace_membership` |
 //! | Root advisory counts follow changes to classpath completeness. | incremental recomputation | REQ-7514 | `configuration::tests::root_counts_follow_membership_and_completeness` |
@@ -43,19 +47,28 @@
 //! | Both analysis pool schedules carry the caller's tracing context to worker events. | concurrency or cancellation | REQ-8875 | `tests/jobs_invariance.rs::analysis_workers_inherit_the_callers_tracing_context` |
 //! | Shared scheduler workers enter the coordinator's tracing span. | concurrency or cancellation | REQ-8875 | `driver::pool::tests::shared_pass_uses_exactly_the_session_jobs` |
 
+pub mod argument_labels;
+pub mod body_classes;
+pub mod callables;
 pub mod class_files;
 pub mod compilation;
 mod compilation_scope;
 mod configuration;
 pub mod counters;
+pub mod documentation;
 pub mod driver;
 pub mod external;
 pub mod hir;
 pub mod kotlin_stdlib;
 pub mod module_graph;
+pub mod navigation;
 mod processing;
+pub mod reference_types;
+pub mod references;
 pub mod semantic;
+pub mod spelling;
 pub mod suppression;
+pub mod symbol;
 pub mod views;
 
 pub use class_files::{CompletedClassFiles, class_file_diagnostics, class_files_completed};
@@ -1914,6 +1927,8 @@ mod bug_1027_conformance_tests {
 pub fn set_memo_capacity(db: &mut dyn Db, budget: vlie_common::MemoBudget) {
     if let Some(cap) = budget.capacity(128, 8) {
         suppression::set_memo_capacity(db, cap);
+        references::set_memo_capacity(db, cap);
+        argument_labels::set_memo_capacity(db, cap);
         class_files::set_memo_capacity(db, cap);
         module_graph::set_memo_capacity(db, cap);
         semantic::set_memo_capacity(db, cap);

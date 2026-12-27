@@ -15,8 +15,8 @@ use vlie_parser::{SyntaxNode, SyntaxToken};
 use vlie_salsa::{Db, SourceFile, TypeId};
 
 use crate::navigation::{
-    annotation_name, def_target, enclosing_class_path, header_name, names, resolve_segments,
-    symbol_at, symbol_view, type_decl,
+    annotation_name, declaration_symbol, def_target, enclosing_class_path, header_name, names,
+    resolve_segments, symbol_view, type_decl,
 };
 
 /// The declaration whose parameters a label is one of: a member of `owner`,
@@ -90,7 +90,7 @@ fn declared_parameters<'db>(
     };
     parameter_names(&declaration)
         .filter_map(|name| {
-            let symbol = symbol_at(db, source, name.text_range().start())?;
+            let symbol = declaration_symbol(db, source, &name)?;
             Some((vlie_parser::identifier_name(name.text()).into(), symbol))
         })
         .collect()
@@ -145,7 +145,7 @@ fn label_of(argument: &SyntaxNode) -> Option<SyntaxToken> {
 /// The labels of the call `expr` of `body`, a safe call's being those of the
 /// call inside it, each with the parameter it names in the callee inference
 /// selected.
-pub(crate) fn call_labels<'db>(
+pub fn call_labels<'db>(
     db: &'db dyn Db,
     view: ClassViewKey<'db>,
     body: &vlie_hir::BodyWithSourceMap<'db>,
@@ -213,7 +213,7 @@ fn labels<'db>(
 /// The parameter or Java annotation element that `token`, the label of an
 /// argument of a Kotlin annotation, names. An annotation is no expression, so
 /// its class is the one its own name spells.
-pub(crate) fn annotation_label<'db>(
+pub fn annotation_label<'db>(
     db: &'db dyn Db,
     file: SourceFile,
     token: &SyntaxToken,
@@ -253,7 +253,7 @@ pub(crate) fn annotation_label<'db>(
 }
 
 /// Whether `token` is the label of a named argument.
-pub(crate) fn is_label(token: &SyntaxToken) -> bool {
+pub fn is_label(token: &SyntaxToken) -> bool {
     token
         .parent()
         .filter(|n| n.kind() == SyntaxKind::KT_NAME_REF)

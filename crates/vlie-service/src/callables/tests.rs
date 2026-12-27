@@ -10,6 +10,11 @@ use vlie_salsa::{
     ModuleAssignments, TestDb,
 };
 
+use smol_str::SmolStr;
+use vlie_def::TypeAliasLoc;
+use vlie_salsa::{FileId, SourceFile};
+use vlie_types::Type;
+
 use super::*;
 
 fn fixture(name: &str) -> PathBuf {

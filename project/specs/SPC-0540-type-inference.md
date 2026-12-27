@@ -2,7 +2,7 @@
 id: SPC-0540
 artifact: spec
 status: live
-revised: 2026-12-24
+revised: 2026-12-27
 states:
   [
     REQ-2200,
@@ -513,7 +513,7 @@ During fixup:
   (`infer_field_access`), and `TypeName::ClassLiteral(TypeId)` for class
   literals (`Expr::ClassLiteral`, peeling array dimensions to the
   element class). `InferenceResult::type_name(expr)` returns both
-  variants so `vlie_service::spelling::resolutions` maps them to
+  variants so `vlie_analysis::spelling::resolutions` maps them to
   `DefKind::Type` (filtering out bare type paths already present in
   `path_resolutions`), whereas `InferenceResult::named_type(expr)`
   excludes `ClassLiteral` so completion distinguishes static type

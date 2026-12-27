@@ -8,12 +8,13 @@ use vlie_common::SyntaxKind;
 use vlie_parser::SyntaxNode;
 use vlie_salsa::{Db, SourceFile, TypeId};
 
-use super::{header_name, source_type, token_that, type_name};
+use super::declarations::{header_name, source_type, type_name};
+use super::lookup::token_that;
 
 /// The Kotlin companion object declared without a name whose `companion` or
 /// `object` keyword holds `offset`. Those keywords are all that stands for
 /// its name.
-pub(crate) fn unnamed_companion_at<'db>(
+pub fn unnamed_companion_at<'db>(
     db: &'db dyn Db,
     file: SourceFile,
     offset: TextSize,
