@@ -288,7 +288,8 @@ to non-null in the continuation.
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/17-smart-casts/AssignmentSmartCastsLocal.kt,
-  crates/vlie-infer/tests/refinements.rs]
+  crates/vlie-infer/tests/refinements.rs,
+  tests/diagnostics/kotlin/18-operators-and-conventions/IncrementResultSmartCast.kt]
 
 When Kotlin code writes a value of a known type to a local variable that
 no closure reassigns, by an assignment, a compound assignment that

@@ -46,7 +46,9 @@ revised: 2026-12-20
   tests/diagnostics/kotlin/06-resolution/InitBlockSeesConstructorParametersIsFlagged.kt,
   tests/diagnostics/kotlin/08-type-compatibility/ObjectExpressionInitializationBodiesAreFlagged.kt,
   tests/diagnostics/kotlin/08-type-compatibility/PrimitiveArrayPrintsAsKotlinArrayClass.kt,
-  tests/diagnostics/kotlin/06-resolution/JavaPropertyComesBeforeAnExtension.kt]
+  tests/diagnostics/kotlin/06-resolution/JavaPropertyComesBeforeAnExtension.kt,
+  tests/diagnostics/kotlin/18-operators-and-conventions/IncrementResultSmartCast.kt,
+  tests/diagnostics/kotlin/18-operators-and-conventions/IncrementResultSmartCastIsFlagged.kt]
 
 When a Kotlin initializer's resolved type is not assignable to the
 property's resolved declared type for a reason other than nullability,

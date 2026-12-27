@@ -705,7 +705,7 @@ pub(super) fn post_expr<'db>(
             } else {
                 super::operator_call::record_indexed_assignment(ctx, target, value);
                 let stored = ctx.expr_ty(value);
-                super::flow::narrow_to_assigned(ctx, target, Some(stored));
+                let _ = super::flow::narrow_to_assigned(ctx, target, Some(stored));
             }
             let ty = if java {
                 ctx.expr_ty(target)
@@ -738,7 +738,7 @@ pub(super) fn post_expr<'db>(
                     != Some(&vlie_hir::CompoundAssignOperator::Assign)
                 {
                     super::setter_access::check(ctx, target, Write::Update);
-                    super::flow::narrow_to_assigned(ctx, target, stored);
+                    let _ = super::flow::narrow_to_assigned(ctx, target, stored);
                 }
             }
             ctx.in_progress.record_expr(expr_id, ty);
@@ -774,9 +774,9 @@ pub(super) fn post_expr<'db>(
                 super::flow::report_operator_not_applicable(ctx, range, symbol, &[&ty]);
             }
             super::setter_access::check(ctx, target, Write::Update);
-            // The variable keeps its type, which `inc` and `dec` return.
-            if super::flow::is_java(ctx) {
+            let ty = if super::flow::is_java(ctx) {
                 clear_narrowings_for_target(ctx, target);
+                ty
             } else {
                 let convention = if symbol == "++" {
                     vlie_resolve::ConventionName::Inc
@@ -785,8 +785,15 @@ pub(super) fn post_expr<'db>(
                 };
                 let stored =
                     super::operator_call::record_increment(ctx, expr_id, target, convention);
-                super::flow::narrow_to_assigned(ctx, target, stored);
-            }
+                let read = super::flow::narrow_to_assigned(ctx, target, stored);
+                // K2 (KT-57178) types prefix updates as a read after the
+                // write, while postfix updates yield the old operand.
+                if prefix {
+                    read.map_or(ty, InferTy::Resolved)
+                } else {
+                    ty
+                }
+            };
             ctx.in_progress.record_expr(expr_id, ty);
         }
 
