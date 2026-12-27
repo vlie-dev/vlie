@@ -32,7 +32,7 @@ the verification tiers locally:
 
 | Command                | When                        | Scope                                                                                                                      |
 | ---------------------- | --------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| `mise run verify-fast` | During implementation       | Changed crates, affected gold themes, and relevant meta checks                                                             |
+| `mise run verify-fast` | During implementation       | Changed crates, the gold fixtures the change is likeliest to break, and relevant meta checks                               |
 | `mise run verify`      | Before committing           | Formatting, codegen, workspace Clippy, reverse dependencies, and relevant gold, dependency and Markdown checks             |
 | `mise run verify-push` | Before pushing and queueing | Workspace suite, full gold and edit trials, rustdoc, doctests, build, and applicable dependency, grammar and editor checks |
 

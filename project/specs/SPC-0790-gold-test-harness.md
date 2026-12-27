@@ -152,6 +152,16 @@ target shares the unified workspace feature set without compiling a
 second dependency tree. Use `VLIE_GOLD_EDITS=full|sample|stated|none`
 (default `full`) to scope `edit::` trials during local iteration.
 
+`cargo xtask verify --fast` runs a part of the diagnostics, pipeline and
+reachability trials and names it in the file `VLIE_GOLD_ONLY` points to
+(`crates/vlie-xtask/src/verify/selection.rs`): the fixtures the change
+edits, fixtures whose gold reports a diagnostic the changed Rust lines
+name, the themes of the changed modules, and, when a crate that all
+diagnostics rest on changed, a fixed sample of every theme and all of
+`tests/pipeline/`. Paths in `VLIE_VERIFY_GOLD_EXTRA`, one on each line,
+run too, so a fixture that failed in CI is checked before the next
+attempt. The merge queue runs every trial.
+
 `crates/vlie-testsuite/tests/diagnostics.rs` is a custom `libtest_mimic`
 harness (`harness = false`) that walks `tests/diagnostics/` and
 `tests/pipeline/` automatically without requiring per-fixture test
