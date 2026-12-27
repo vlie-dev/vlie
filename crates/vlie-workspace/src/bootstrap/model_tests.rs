@@ -140,3 +140,714 @@ fn an_incomplete_model_is_warned_of_by_the_load() {
          module :app: org.missing:lib:1.0"
     );
 }
+
+#[test]
+fn bootstrap_threads_class_output_dir_into_salsa_compilation() {
+    let tmp = project();
+    let root = tmp.path().canonicalize().unwrap();
+    let main_out = root.join("target/classes");
+    std::fs::write(
+        root.join(".vlie/project.json"),
+        serde_json::json!({
+            "version": vlie_project::sync::PROJECT_CONFIG_VERSION,
+            "build_system": "maven",
+            "modules": [{
+                "id": ":app",
+                "path": ".",
+                "source_roots": [{"path": "src/main/java", "kind": "source", "language": "java"}],
+                "compilations": [
+                    {
+                        "name": "main",
+                        "source_roots": ["src/main/java"],
+                        "scopes": ["compile"],
+                        "java_output": main_out.to_string_lossy()
+                    },
+                    {
+                        "name": "forked_no_d",
+                        "source_roots": [],
+                        "scopes": ["compile"],
+                        "java_compiler_args": ["-Xlint:all"],
+                        "java_compiler_command_line": true
+                    },
+                    {
+                        "name": "forked_with_d",
+                        "source_roots": [],
+                        "scopes": ["compile"],
+                        "java_compiler_args": ["-d", "custom/out"],
+                        "java_compiler_command_line": true
+                    },
+                    {
+                        "name": "override_d",
+                        "source_roots": [],
+                        "scopes": ["compile"],
+                        "java_output": main_out.to_string_lossy(),
+                        "java_compiler_args": ["-d", "override/out"]
+                    }
+                ]
+            }]
+        })
+        .to_string(),
+    )
+    .unwrap();
+
+    let mut db = VlieDatabase::default();
+    let mut vfs = Vfs::new();
+    bootstrap_workspace(&mut db, &mut vfs, &root);
+    let compilations = db
+        .file_compilations()
+        .expect("file_compilations populated")
+        .compilations(&db);
+    let output_of = |name: &str| {
+        compilations
+            .get(&vlie_salsa::CompilationId {
+                module: smol_str::SmolStr::new(":app"),
+                name: smol_str::SmolStr::new(name),
+            })
+            .expect("compilation present")
+            .class_output_dir
+            .clone()
+    };
+
+    assert_eq!(output_of("main"), Some(main_out));
+    assert_eq!(output_of("forked_no_d"), None);
+    assert_eq!(output_of("forked_with_d"), Some(root.join("custom/out")));
+    assert_eq!(output_of("override_d"), Some(root.join("override/out")));
+
+    // An older version-3 model without `java_output` threads `None` (unknown).
+    std::fs::write(
+        root.join(".vlie/project.json"),
+        r#"{"version": 3, "build_system": "maven", "modules": [
+            {"id": ":app", "path": ".",
+             "source_roots": [{"path": "src/main/java", "kind": "source", "language": "java"}],
+             "compilations": [{"name": "main", "source_roots": ["src/main/java"], "scopes": ["compile"]}]}]}"#,
+    )
+    .unwrap();
+    let mut db_old = VlieDatabase::default();
+    let mut vfs_old = Vfs::new();
+    bootstrap_workspace(&mut db_old, &mut vfs_old, &root);
+    let old_main = db_old
+        .file_compilations()
+        .expect("file_compilations populated")
+        .compilations(&db_old)
+        .get(&vlie_salsa::CompilationId {
+            module: smol_str::SmolStr::new(":app"),
+            name: smol_str::SmolStr::new("main"),
+        })
+        .expect("main compilation present")
+        .class_output_dir
+        .clone();
+    assert_eq!(old_main, None);
+}
+
+/// REQ-1113: a synced compilation whose classpath is incomplete — from its own
+/// `classpath_incomplete` flag, its module's `unresolved_dependencies`, or a
+/// failed nested build at its path — suppresses unresolved-name diagnostics
+/// only for that view while sibling complete views and healthy modules still
+/// report them, both at bootstrap and after incremental file placement.
+#[test]
+fn incomplete_compilation_gates_unresolved_diagnostics_per_view_and_incrementally() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let root = tmp.path().canonicalize().unwrap();
+    let write = |rel: &str, text: &str| {
+        let path = root.join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    };
+    write(
+        "kmp/src/commonTest/kotlin/Shared.kt",
+        "package p\nfun f(x: MissingExternalType): Int = 1\n",
+    );
+    write(
+        "maven-missing/src/main/kotlin/Broken.kt",
+        "package m\nfun g(x: MissingExternalType): Int = 1\n",
+    );
+    write(
+        "nested/src/main/kotlin/Nested.kt",
+        "package n\nfun h(x: MissingExternalType): Int = 1\n",
+    );
+    write(
+        "healthy/src/main/kotlin/Healthy.kt",
+        "package ok\nfun k(x: MissingExternalType): Int = 1\n",
+    );
+    write(
+        ".vlie/project.json",
+        r#"{
+            "version": 2,
+            "build_system": "gradle",
+            "failed_builds": [
+                {"path": "nested", "error": "nested build failed", "unresolved_only": false}
+            ],
+            "modules": [
+                {
+                    "id": ":kmp",
+                    "path": "kmp",
+                    "source_roots": [
+                        {"path": "kmp/src/commonTest/kotlin", "kind": "test", "language": "kotlin"}
+                    ],
+                    "compilations": [
+                        {
+                            "name": "commonTest",
+                            "source_roots": ["kmp/src/commonTest/kotlin"],
+                            "scopes": ["commonTest"],
+                            "target_platform": "common",
+                            "classpath_incomplete": true
+                        },
+                        {
+                            "name": "jvmTest",
+                            "source_roots": ["kmp/src/commonTest/kotlin"],
+                            "scopes": ["jvmTest"],
+                            "target_platform": "jvm",
+                            "classpath_incomplete": false
+                        }
+                    ]
+                },
+                {
+                    "id": ":maven-missing",
+                    "path": "maven-missing",
+                    "source_roots": [
+                        {"path": "maven-missing/src/main/kotlin", "kind": "source", "language": "kotlin"}
+                    ],
+                    "unresolved_dependencies": ["org.missing:dep:1.0"],
+                    "compilations": [
+                        {
+                            "name": "main",
+                            "source_roots": ["maven-missing/src/main/kotlin"],
+                            "scopes": ["compile"]
+                        }
+                    ]
+                },
+                {
+                    "id": ":nested",
+                    "path": "nested",
+                    "source_roots": [
+                        {"path": "nested/src/main/kotlin", "kind": "source", "language": "kotlin"}
+                    ],
+                    "compilations": [
+                        {
+                            "name": "main",
+                            "source_roots": ["nested/src/main/kotlin"],
+                            "scopes": ["compile"]
+                        }
+                    ]
+                },
+                {
+                    "id": ":healthy",
+                    "path": "healthy",
+                    "source_roots": [
+                        {"path": "healthy/src/main/kotlin", "kind": "source", "language": "kotlin"}
+                    ],
+                    "compilations": [
+                        {
+                            "name": "main",
+                            "source_roots": ["healthy/src/main/kotlin"],
+                            "scopes": ["compile"]
+                        }
+                    ]
+                }
+            ]
+        }"#,
+    );
+
+    let mut db = VlieDatabase::default();
+    let mut vfs = Vfs::new();
+    bootstrap_workspace(&mut db, &mut vfs, &root);
+
+    db.set_availability(vlie_salsa::AvailabilityLevel::FullSemantic);
+    let completeness = db.classpath_completeness().expect("completeness recorded");
+    let compilations = db.file_compilations().expect("compilations recorded");
+    let incomplete = completeness.incomplete(&db);
+    let by_file = compilations.by_file(&db);
+
+    let find_views = |db: &VlieDatabase, vfs: &Vfs, suffix: &str| -> Vec<(FileId, String)> {
+        db.workspace()
+            .unwrap()
+            .files(db)
+            .iter()
+            .copied()
+            .filter(|&id| vfs.file_path(id).ends_with(suffix))
+            .map(|id| {
+                let comp = db.file_compilations().unwrap().by_file(db)[&id]
+                    .name
+                    .to_string();
+                (id, comp)
+            })
+            .collect()
+    };
+
+    let shared_views = find_views(&db, &vfs, "Shared.kt");
+    assert_eq!(shared_views.len(), 2, "{shared_views:?}");
+    let common_id = shared_views
+        .iter()
+        .find(|(_, c)| c == "commonTest")
+        .unwrap()
+        .0;
+    let jvm_id = shared_views.iter().find(|(_, c)| c == "jvmTest").unwrap().0;
+    assert!(incomplete.contains(&common_id));
+    assert!(!incomplete.contains(&jvm_id));
+
+    let maven_id = find_views(&db, &vfs, "Broken.kt")[0].0;
+    let nested_id = find_views(&db, &vfs, "Nested.kt")[0].0;
+    let healthy_id = find_views(&db, &vfs, "Healthy.kt")[0].0;
+    assert!(incomplete.contains(&maven_id));
+    assert!(incomplete.contains(&nested_id));
+    assert!(!incomplete.contains(&healthy_id));
+    assert_eq!(by_file[&healthy_id].name.as_str(), "main");
+
+    let has_unresolved = |db: &VlieDatabase, id: FileId| {
+        let sf = db.lookup_file(id).expect("source file registered");
+        vlie_analysis::all_diagnostics(db, sf)
+            .iter()
+            .any(|d| d.kind.is_unresolved_name())
+    };
+    assert!(
+        !has_unresolved(&db, common_id),
+        "incomplete KMP commonTest view must suppress unresolved-name diagnostics"
+    );
+    assert!(
+        has_unresolved(&db, jvm_id),
+        "complete sibling jvmTest view of the same file must still report unresolved names"
+    );
+    assert!(!has_unresolved(&db, maven_id));
+    assert!(!has_unresolved(&db, nested_id));
+    assert!(has_unresolved(&db, healthy_id));
+
+    // Incremental placement after bootstrap assigns the same per-view
+    // completeness to newly created files.
+    write(
+        "kmp/src/commonTest/kotlin/Added.kt",
+        "package p\nfun added(x: MissingExternalType): Int = 2\n",
+    );
+    write(
+        "healthy/src/main/kotlin/AddedHealthy.kt",
+        "package ok\nfun addedHealthy(x: MissingExternalType): Int = 2\n",
+    );
+    let discovery = crate::Discovery::of(std::slice::from_ref(&root), &vfs.disk_reader());
+    crate::reconcile_membership(&mut db, &mut vfs, &discovery, &[]);
+
+    let added_views = find_views(&db, &vfs, "Added.kt");
+    assert_eq!(added_views.len(), 2, "{added_views:?}");
+    let added_common = added_views
+        .iter()
+        .find(|(_, c)| c == "commonTest")
+        .unwrap()
+        .0;
+    let added_jvm = added_views.iter().find(|(_, c)| c == "jvmTest").unwrap().0;
+    let added_healthy = find_views(&db, &vfs, "AddedHealthy.kt")[0].0;
+    let updated_incomplete = db.classpath_completeness().unwrap().incomplete(&db);
+    assert!(updated_incomplete.contains(&added_common));
+    assert!(!updated_incomplete.contains(&added_jvm));
+    assert!(!updated_incomplete.contains(&added_healthy));
+    assert!(!has_unresolved(&db, added_common));
+    assert!(has_unresolved(&db, added_jvm));
+    assert!(has_unresolved(&db, added_healthy));
+}
+
+/// REQ-1113, REQ-1114: verify exact Java and Kotlin diagnostic codes in
+/// complete vs incomplete compilation views (both view orders), preservation
+/// of syntax and intra-file semantic diagnostics, fast new-file placement
+/// (`place_new_file`), clearing incompleteness on model refresh, transitive
+/// producer `generated_sources_incomplete` propagation, and legacy partial
+/// models written before `classpath_incomplete` existed.
+#[test]
+fn partial_model_gates_java_and_kotlin_codes_fast_placement_propagation_refresh_and_legacy() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let root = tmp.path().canonicalize().unwrap();
+    let write = |rel: &str, text: &str| {
+        let path = root.join(rel);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    };
+    let codes_of = |db: &VlieDatabase, id: FileId| -> Vec<&'static str> {
+        let sf = db.lookup_file(id).expect("source file registered");
+        vlie_analysis::all_diagnostics(db, sf)
+            .iter()
+            .map(|d| d.kind.code())
+            .collect()
+    };
+    let find_views = |db: &VlieDatabase, vfs: &Vfs, suffix: &str| -> Vec<(FileId, String)> {
+        db.workspace()
+            .unwrap()
+            .files(db)
+            .iter()
+            .copied()
+            .filter(|&id| vfs.file_path(id).ends_with(suffix))
+            .map(|id| {
+                let comp = db.file_compilations().unwrap().by_file(db)[&id]
+                    .name
+                    .to_string();
+                (id, comp)
+            })
+            .collect()
+    };
+
+    // Java file with unresolved import (J03001), unresolved type (J06001),
+    // unresolved call (J06004), AND an intra-file duplicate local (J05003) +
+    // syntax error (J01001) on a separate file.
+    write(
+        "java-shared/src/main/java/p/JavaShared.java",
+        "package p;\n\
+         import missing.pkg.Ghost;\n\
+         class JavaShared {\n\
+             Ghost field;\n\
+             void m() {\n\
+                 unknownCall();\n\
+                 int dup = 1;\n\
+                 int dup = 2;\n\
+             }\n\
+         }\n",
+    );
+    write(
+        "java-shared/src/main/java/p/JavaSyntax.java",
+        "package p;\nclass JavaSyntax { void m( }\n",
+    );
+    // Kotlin file with unresolved import (K03001), unresolved type (K06001),
+    // unresolved call (K06004), and a local duplicate class declaration (K05001).
+    write(
+        "kmp-rev/src/commonMain/kotlin/p/KotlinShared.kt",
+        "package p\n\
+         import missing.pkg.Ghost\n\
+         class Dup\n\
+         class Dup\n\
+         fun f(x: Ghost) {\n\
+             unknownCall()\n\
+         }\n",
+    );
+    write(
+        "kmp-rev/src/commonMain/kotlin/p/KotlinSyntax.kt",
+        "package p\nfun broken( {}\n",
+    );
+    // Producer/consumer generated-source propagation fixtures.
+    write(
+        "gen-lib/src/main/java/g/Prod.java",
+        "package g;\nimport missing.GenType;\nclass Prod { GenType f; }\n",
+    );
+    write(
+        "gen-lib/src/test/java/g/ProdTest.java",
+        "package g;\nimport missing.GenType;\nclass ProdTest { GenType f; }\n",
+    );
+    write(
+        "consumer/src/main/java/c/Cons.java",
+        "package c;\nimport missing.GenType;\nclass Cons { GenType f; }\n",
+    );
+    write(
+        "test-only-gen/src/main/java/t/MainOk.java",
+        "package t;\nimport missing.Dep;\nclass MainOk { Dep f; }\n",
+    );
+    write(
+        "test-only-gen/src/test/java/t/TestBroken.java",
+        "package t;\nimport missing.Dep;\nclass TestBroken { Dep f; }\n",
+    );
+
+    let partial_model = r#"{
+        "version": 2,
+        "build_system": "gradle",
+        "modules": [
+            {
+                "id": ":java-shared",
+                "path": "java-shared",
+                "source_roots": [
+                    {"path": "java-shared/src/main/java", "kind": "source", "language": "java"}
+                ],
+                "compilations": [
+                    {
+                        "name": "primaryComplete",
+                        "source_roots": ["java-shared/src/main/java"],
+                        "scopes": ["compile"],
+                        "classpath_incomplete": false
+                    },
+                    {
+                        "name": "secondaryIncomplete",
+                        "source_roots": ["java-shared/src/main/java"],
+                        "scopes": ["compile"],
+                        "classpath_incomplete": true
+                    }
+                ]
+            },
+            {
+                "id": ":kmp-rev",
+                "path": "kmp-rev",
+                "source_roots": [
+                    {"path": "kmp-rev/src/commonMain/kotlin", "kind": "source", "language": "kotlin"}
+                ],
+                "compilations": [
+                    {
+                        "name": "jvmMain",
+                        "source_roots": ["kmp-rev/src/commonMain/kotlin"],
+                        "scopes": ["jvmMain"],
+                        "target_platform": "jvm",
+                        "classpath_incomplete": false
+                    },
+                    {
+                        "name": "commonMain",
+                        "source_roots": ["kmp-rev/src/commonMain/kotlin"],
+                        "scopes": ["commonMain"],
+                        "target_platform": "common",
+                        "classpath_incomplete": true
+                    }
+                ]
+            },
+            {
+                "id": ":gen-lib",
+                "path": "gen-lib",
+                "source_roots": [
+                    {"path": "gen-lib/src/main/java", "kind": "source", "language": "java"},
+                    {"path": "gen-lib/src/test/java", "kind": "test", "language": "java"}
+                ],
+                "compilations": [
+                    {
+                        "name": "main",
+                        "source_roots": ["gen-lib/src/main/java"],
+                        "scopes": ["compile"],
+                        "generated_sources_incomplete": true
+                    },
+                    {
+                        "name": "test",
+                        "source_roots": ["gen-lib/src/test/java"],
+                        "scopes": ["test"],
+                        "depends_on": ["main"]
+                    }
+                ]
+            },
+            {
+                "id": ":consumer",
+                "path": "consumer",
+                "source_roots": [
+                    {"path": "consumer/src/main/java", "kind": "source", "language": "java"}
+                ],
+                "module_deps": [{"id": ":gen-lib", "scope": "compile"}],
+                "compilations": [
+                    {
+                        "name": "main",
+                        "source_roots": ["consumer/src/main/java"],
+                        "scopes": ["compile"]
+                    }
+                ]
+            },
+            {
+                "id": ":test-only-gen",
+                "path": "test-only-gen",
+                "source_roots": [
+                    {"path": "test-only-gen/src/main/java", "kind": "source", "language": "java"},
+                    {"path": "test-only-gen/src/test/java", "kind": "test", "language": "java"}
+                ],
+                "compilations": [
+                    {
+                        "name": "main",
+                        "source_roots": ["test-only-gen/src/main/java"],
+                        "scopes": ["compile"]
+                    },
+                    {
+                        "name": "test",
+                        "source_roots": ["test-only-gen/src/test/java"],
+                        "scopes": ["test"],
+                        "depends_on": ["main"],
+                        "generated_sources_incomplete": true
+                    }
+                ]
+            }
+        ]
+    }"#;
+    write(".vlie/project.json", partial_model);
+
+    let mut db = VlieDatabase::default();
+    let mut vfs = Vfs::new();
+    let report = bootstrap_workspace(&mut db, &mut vfs, &root);
+    db.set_availability(vlie_salsa::AvailabilityLevel::FullSemantic);
+
+    // 1. Java primary-complete vs secondary-incomplete: exact codes + local diagnostics preserved.
+    let java_views = find_views(&db, &vfs, "JavaShared.java");
+    assert_eq!(java_views.len(), 2, "{java_views:?}");
+    let java_complete = java_views
+        .iter()
+        .find(|(_, c)| c == "primaryComplete")
+        .unwrap()
+        .0;
+    let java_incomplete = java_views
+        .iter()
+        .find(|(_, c)| c == "secondaryIncomplete")
+        .unwrap()
+        .0;
+    let jc = codes_of(&db, java_complete);
+    let ji = codes_of(&db, java_incomplete);
+    assert!(jc.contains(&"J03001"), "complete Java view: {jc:?}");
+    assert!(jc.contains(&"J06007"), "complete Java view: {jc:?}");
+    assert!(jc.contains(&"J06005"), "complete Java view: {jc:?}");
+    assert!(!ji.contains(&"J03001"), "incomplete Java view: {ji:?}");
+    assert!(!ji.contains(&"J06007"), "incomplete Java view: {ji:?}");
+    assert!(!ji.contains(&"J06005"), "incomplete Java view: {ji:?}");
+    assert!(
+        ji.contains(&"J05005"),
+        "intra-file duplicate declaration must stay active in incomplete Java view: {ji:?}"
+    );
+    let java_syntax_incomplete = find_views(&db, &vfs, "JavaSyntax.java")
+        .into_iter()
+        .find(|(_, c)| c == "secondaryIncomplete")
+        .unwrap()
+        .0;
+    assert!(
+        codes_of(&db, java_syntax_incomplete)
+            .iter()
+            .any(|c| c.starts_with("J01")),
+        "syntax diagnostics must stay active in incomplete Java view"
+    );
+
+    // 2. Kotlin primary-complete (jvmMain) vs secondary-incomplete (commonMain): exact codes + local/syntax.
+    let kt_views = find_views(&db, &vfs, "KotlinShared.kt");
+    assert_eq!(kt_views.len(), 2, "{kt_views:?}");
+    let kt_complete = kt_views.iter().find(|(_, c)| c == "jvmMain").unwrap().0;
+    let kt_incomplete = kt_views.iter().find(|(_, c)| c == "commonMain").unwrap().0;
+    let kc = codes_of(&db, kt_complete);
+    let ki = codes_of(&db, kt_incomplete);
+    assert!(kc.contains(&"K03001"), "complete Kotlin view: {kc:?}");
+    assert!(kc.contains(&"K06001"), "complete Kotlin view: {kc:?}");
+    assert!(kc.contains(&"K06004"), "complete Kotlin view: {kc:?}");
+    assert!(!ki.contains(&"K03001"), "incomplete Kotlin view: {ki:?}");
+    assert!(!ki.contains(&"K06001"), "incomplete Kotlin view: {ki:?}");
+    assert!(!ki.contains(&"K06004"), "incomplete Kotlin view: {ki:?}");
+    assert!(
+        ki.iter().any(|c| c.starts_with("K05")),
+        "local duplicate declaration must stay active in incomplete Kotlin view: {ki:?}"
+    );
+    let kt_syntax_incomplete = find_views(&db, &vfs, "KotlinSyntax.kt")
+        .into_iter()
+        .find(|(_, c)| c == "commonMain")
+        .unwrap()
+        .0;
+    assert!(
+        codes_of(&db, kt_syntax_incomplete)
+            .iter()
+            .any(|c| c.starts_with("K01")),
+        "syntax diagnostics must stay active in incomplete Kotlin view"
+    );
+
+    // 3. Transitive generated-source propagation vs isolated test-only generator failure.
+    let prod_id = find_views(&db, &vfs, "Prod.java")[0].0;
+    let prod_test_id = find_views(&db, &vfs, "ProdTest.java")[0].0;
+    let cons_id = find_views(&db, &vfs, "Cons.java")[0].0;
+    let main_ok_id = find_views(&db, &vfs, "MainOk.java")[0].0;
+    let test_broken_id = find_views(&db, &vfs, "TestBroken.java")[0].0;
+    assert!(!codes_of(&db, prod_id).contains(&"J03001"));
+    assert!(
+        !codes_of(&db, prod_test_id).contains(&"J03001"),
+        "test compilation depending on main with failed generator must suppress unresolved names"
+    );
+    assert!(
+        !codes_of(&db, cons_id).contains(&"J03001"),
+        "consumer depending on producer with failed generator must suppress unresolved names"
+    );
+    assert!(
+        codes_of(&db, main_ok_id).contains(&"J03001"),
+        "main compilation beside a test-only generator failure must keep unresolved diagnostics"
+    );
+    assert!(!codes_of(&db, test_broken_id).contains(&"J03001"));
+
+    // 4. Fast new-file placement path (`layout::place_new_file` via `apply_validated_changes`).
+    let fresh_path = root.join("java-shared/src/main/java/p/FastNew.java");
+    let fresh_text = "package p;\nimport missing.FastGhost;\nclass FastNew { FastGhost g; }\n";
+    std::fs::write(&fresh_path, fresh_text).unwrap();
+    let fresh_lang = vlie_vfs::FileLanguage::from_path(&fresh_path);
+    let fresh_id = vfs.intern_file(&fresh_path, fresh_lang);
+    vfs.load_file(fresh_id).unwrap();
+    let fresh_change = vlie_vfs::ValidatedChange {
+        file: fresh_id,
+        new_content: vfs.content(fresh_id),
+        new_hash: vfs.content_hash(fresh_id),
+        kind: vlie_vfs::ChangeKind::Created,
+        language: fresh_lang,
+        path: vlie_common::logical_path(vfs.file_path(fresh_id)),
+        durability: vlie_vfs::FileDurability::Medium,
+        undecodable: None,
+    };
+    crate::apply_validated_changes(&mut db, &mut vfs, &report.layout, vec![fresh_change]);
+    let fast_views = find_views(&db, &vfs, "FastNew.java");
+    assert_eq!(fast_views.len(), 2, "{fast_views:?}");
+    let fast_complete = fast_views
+        .iter()
+        .find(|(_, c)| c == "primaryComplete")
+        .unwrap()
+        .0;
+    let fast_incomplete = fast_views
+        .iter()
+        .find(|(_, c)| c == "secondaryIncomplete")
+        .unwrap()
+        .0;
+    assert!(codes_of(&db, fast_complete).contains(&"J03001"));
+    assert!(!codes_of(&db, fast_incomplete).contains(&"J03001"));
+
+    // 5. Clearing incompleteness on model refresh (re-bootstrap) restores unresolved diagnostics
+    //    on both primary files and reused secondary views without duplicating views.
+    let healed_model = partial_model
+        .replace(
+            "\"classpath_incomplete\": true",
+            "\"classpath_incomplete\": false",
+        )
+        .replace(
+            "\"generated_sources_incomplete\": true",
+            "\"generated_sources_incomplete\": false",
+        );
+    write(".vlie/project.json", &healed_model);
+    bootstrap_workspace(&mut db, &mut vfs, &root);
+    let refreshed_views = find_views(&db, &vfs, "JavaShared.java");
+    assert_eq!(refreshed_views.len(), 2, "{refreshed_views:?}");
+    let refreshed_incomplete = refreshed_views
+        .into_iter()
+        .find(|(_, c)| c == "secondaryIncomplete")
+        .unwrap()
+        .0;
+    assert!(
+        codes_of(&db, refreshed_incomplete).contains(&"J03001"),
+        "clearing classpath_incomplete on model refresh must restore unresolved diagnostics"
+    );
+    let refreshed_cons = find_views(&db, &vfs, "Cons.java")[0].0;
+    assert!(codes_of(&db, refreshed_cons).contains(&"J03001"));
+
+    // 6. Legacy partial model (no `classpath_incomplete` field, only `unresolved_only` report).
+    let legacy_model = r#"{
+        "version": 2,
+        "build_system": "gradle",
+        "failed_builds": [
+            {
+                "path": ".",
+                "error": "module :consumer: 1 unresolved or skipped dependency: org.missing:dep:1.0 (main: not found)",
+                "unresolved_only": true
+            }
+        ],
+        "modules": [
+            {
+                "id": ":consumer",
+                "path": "consumer",
+                "source_roots": [
+                    {"path": "consumer/src/main/java", "kind": "source", "language": "java"}
+                ],
+                "compilations": [
+                    {"name": "main", "source_roots": ["consumer/src/main/java"], "scopes": ["compile"]}
+                ]
+            },
+            {
+                "id": ":test-only-gen",
+                "path": "test-only-gen",
+                "source_roots": [
+                    {"path": "test-only-gen/src/main/java", "kind": "source", "language": "java"}
+                ],
+                "compilations": [
+                    {"name": "main", "source_roots": ["test-only-gen/src/main/java"], "scopes": ["compile"]}
+                ]
+            }
+        ]
+    }"#;
+    write(".vlie/project.json", legacy_model);
+    let mut legacy_db = VlieDatabase::default();
+    let mut legacy_vfs = Vfs::new();
+    bootstrap_workspace(&mut legacy_db, &mut legacy_vfs, &root);
+    legacy_db.set_availability(vlie_salsa::AvailabilityLevel::FullSemantic);
+    let legacy_cons = find_views(&legacy_db, &legacy_vfs, "Cons.java")[0].0;
+    let legacy_healthy = find_views(&legacy_db, &legacy_vfs, "MainOk.java")[0].0;
+    assert!(
+        !codes_of(&legacy_db, legacy_cons).contains(&"J03001"),
+        "legacy partial model without classpath_incomplete must suppress unresolved names on reported compilation"
+    );
+    assert!(
+        codes_of(&legacy_db, legacy_healthy).contains(&"J03001"),
+        "legacy partial model must keep unresolved diagnostics on healthy sibling modules"
+    );
+}

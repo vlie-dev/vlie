@@ -85,7 +85,11 @@ impl TypeDecl {
                 } else {
                     // A companion's const property stores its field on the
                     // enclosing JVM class.
-                    let outer = crate::enclosing_class_type_id(db, owner)?;
+                    let outer = crate::enclosing_class_type_id_in(
+                        db,
+                        crate::ClassViewKey::of_file(db, from),
+                        owner,
+                    )?;
                     let outer = crate::type_decl_from(db, from, outer);
                     if !self.is_companion_of(db, owner, &outer) {
                         return None;

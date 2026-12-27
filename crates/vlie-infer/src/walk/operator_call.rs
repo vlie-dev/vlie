@@ -147,6 +147,7 @@ pub(super) fn post_receiver<'db>(
             Some(&receiver_ty),
             name,
             &args,
+            &[None],
         );
         signature
             .into_iter()

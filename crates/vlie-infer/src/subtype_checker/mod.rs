@@ -25,7 +25,7 @@ pub(crate) mod primitives;
 mod tests;
 
 pub(crate) use self::functional::{
-    FunctionalShape, functional_arity, functional_shape, is_kotlin_function_class,
+    FunctionalShape, SamArity, functional_shape, is_kotlin_function_class, sam_arity,
 };
 pub use self::functional::{SamRule, is_functional_interface};
 
@@ -163,6 +163,8 @@ pub struct SubtypeChecker<'db> {
     /// Whether the check takes subtyping alone, with no unchecked conversion
     /// and with exact containment (see [`Self::strict`]).
     strict: bool,
+    /// Kotlin overload specificity compares platform nullability as flexible.
+    flexible_platform: bool,
     /// The rule deciding which interfaces a function-typed value converts to
     /// (see [`Self::with_sam_rule`]).
     sam_rule: SamRule,
@@ -182,6 +184,7 @@ impl<'db> SubtypeChecker<'db> {
             for_cast: false,
             distinct_rigid: false,
             strict: false,
+            flexible_platform: false,
             sam_rule: SamRule::Java,
         }
     }
@@ -218,6 +221,7 @@ impl<'db> SubtypeChecker<'db> {
             for_cast: false,
             distinct_rigid: false,
             strict: false,
+            flexible_platform: false,
             sam_rule: SamRule::Java,
         }
     }
@@ -255,6 +259,16 @@ impl<'db> SubtypeChecker<'db> {
     pub fn strict(self) -> Self {
         Self {
             strict: true,
+            ..self
+        }
+    }
+
+    /// Compare Kotlin parameter types during overload specificity using the
+    /// lower nullability bound of a platform subtype. The ordinary subtype
+    /// relation keeps platform-to-non-null coercion separate.
+    pub(crate) fn with_flexible_platform(self) -> Self {
+        Self {
+            flexible_platform: true,
             ..self
         }
     }
@@ -351,6 +365,14 @@ impl<'db> SubtypeChecker<'db> {
     fn check_subtype_impl(&mut self, sub: Type<'db>, sup: Type<'db>) -> bool {
         let sub_kind = sub.kind(self.db);
         let sup_kind = sup.kind(self.db);
+        // Alias transparency precedes the remaining rules: they must see the
+        // expansion's kind and nullability, including for top and bottom types.
+        if let TypeKind::Alias { expansion, .. } = sub_kind {
+            return self.check_subtype(*expansion, sup);
+        }
+        if let TypeKind::Alias { expansion, .. } = sup_kind {
+            return self.check_subtype(sub, *expansion);
+        }
         let sub_null = sub.nullability(self.db);
         let sup_null = sup.nullability(self.db);
 
@@ -407,7 +429,7 @@ impl<'db> SubtypeChecker<'db> {
         // `String?` is still an `Object` for the reference/primitive split.
         if sup.is_bare(self.db, WellKnownType::JavaLangObject) {
             // All reference types (Applied, Array, Function, TypeParam, Intersection,
-            // Flexible, Alias, Never) are subtypes of Object. Primitives, Error, and
+            // Flexible, Never) are subtypes of Object. Primitives, Error, and
             // Unit are not (Unit is more like void/Object in Kotlin).
             match &sub_kind {
                 TypeKind::Error => return true, // already handled above
@@ -423,15 +445,17 @@ impl<'db> SubtypeChecker<'db> {
         // reported a type mismatch. Unlike Rule 4, nullability counts:
         // `String?` is an `Any?`, not an `Any`.
         // So is a type variable whose bounds hold null.
+        let nullability_compatible = sub_null.is_assignable_to(sup_null)
+            || (self.flexible_platform && sub_null == Nullability::Unknown);
         if sup.is_bare(self.db, WellKnownType::KotlinAny) {
-            return sub_null.is_assignable_to(sup_null)
+            return nullability_compatible
                 && (sub_null != Nullability::NotNull
                     || sup_null != Nullability::NotNull
                     || !crate::kotlin_view::holds_null(self.db, self.view, sub));
         }
 
         // Rule 5: Nullability — check nullability compatibility
-        if !sub_null.is_assignable_to(sup_null) {
+        if !nullability_compatible {
             return false;
         }
 
@@ -618,10 +642,6 @@ impl<'db> SubtypeChecker<'db> {
             // Rule 12: Flexible — Flexible(L,U) <: T iff L <: T; T <: Flexible(L,U) iff T <: U
             (TypeKind::Flexible { lower, .. }, _) => self.check_subtype(*lower, sup),
             (_, TypeKind::Flexible { upper, .. }) => self.check_subtype(sub, *upper),
-
-            // Rule 13: Alias transparency — expand and retry
-            (_, TypeKind::Alias { expansion, .. }) => self.check_subtype(sub, *expansion),
-            (TypeKind::Alias { expansion, .. }, _) => self.check_subtype(*expansion, sup),
 
             // Catch-all: no rule applies
             _ => false,
@@ -888,18 +908,6 @@ impl<'db> SubtypeChecker<'db> {
                                 && !self.is_rigid_var(*t))
                 )
             };
-            // A rigid type variable is one known type, never a class type, so
-            // it doesn't meet one in an invariant position: `Class<T>` is no
-            // `Class<Class<?>>` inside the class declaring `T` (JLS 4.10.2).
-            // Under `distinct_rigid` it meets no other rigid variable either,
-            // so `List<T>` is no `List<U>`.
-            if let (TypeArg::Invariant(a), TypeArg::Invariant(b)) = (sub, sup)
-                && (self.is_rigid_var(*a) && self.rigid_mismatch(*b)
-                    || self.is_rigid_var(*b) && self.rigid_mismatch(*a))
-                && !self.same_type_variable(*a, *b)
-            {
-                return false;
-            }
             if self.strict {
                 return self.strictly_contained(base, i, sub, sup);
             }
@@ -1157,12 +1165,28 @@ impl<'db> SubtypeChecker<'db> {
     /// is a `MutableMap<String, List<String>>` and a `MutableMap<String,
     /// MutableList<String>>`.
     ///
-    /// An unresolved marker (`Error`, a bare `TypeParam`, a `Postponed`) is
-    /// checked *first*, and unconditionally lenient — matching
-    /// `check_type_args_compatible`'s own outermost `arg_is_unbound` exactly,
-    /// including its indifference to nullability, since a type that is not
-    /// known at all has no meaningful nullability to compare either.
+    /// Aliases are transparent to invariant comparisons. The rigid-variable
+    /// guard applies at every invariant position, including array elements.
+    /// Unresolved markers retain the applicability leniency, including its
+    /// indifference to nullability.
     fn invariant_arg_compatible(&mut self, a: Type<'db>, b: Type<'db>) -> bool {
+        let expand_alias = |mut ty: Type<'db>| {
+            while let TypeKind::Alias { expansion, .. } = ty.kind(self.db) {
+                ty = *expansion;
+            }
+            ty
+        };
+        let (a, b) = (expand_alias(a), expand_alias(b));
+        // A rigid type variable names one unknown type and cannot equal a
+        // concrete type: `List<T>` is no `List<String[]>` (JLS 4.10.2).
+        // Under `distinct_rigid`, `List<T>` is no `List<U>` either. Check
+        // before unresolved-marker absorption at every recursive level.
+        if (self.is_rigid_var(a) && self.rigid_mismatch(b)
+            || self.is_rigid_var(b) && self.rigid_mismatch(a))
+            && !self.same_type_variable(a, b)
+        {
+            return false;
+        }
         let (a_kind, b_kind) = (a.kind(self.db), b.kind(self.db));
         let unresolved = |k: &TypeKind<'db>| {
             matches!(
@@ -1239,14 +1263,13 @@ impl<'db> SubtypeChecker<'db> {
         matches!(t.kind(self.db), TypeKind::TypeParam { owner, .. } if self.rigid.contains(owner))
     }
 
-    /// Whether `t`, set in an invariant position against a rigid type
-    /// variable, is a type that variable can't be: a class type, a capture,
-    /// which is one unknown type of its own (JLS 5.1.10), or under
-    /// `distinct_rigid` a rigid variable that isn't the same one.
+    /// Whether `t` can mismatch a rigid variable in an invariant position.
+    /// Concrete types and captures cannot equal a rigid variable. Under
+    /// `distinct_rigid`, a rigid variable must also have the same identity.
     fn rigid_mismatch(&self, t: Type<'db>) -> bool {
-        matches!(
+        !matches!(
             t.kind(self.db),
-            TypeKind::Applied { .. } | TypeKind::Captured { .. }
+            TypeKind::Error | TypeKind::InferVar { .. } | TypeKind::TypeParam { .. }
         ) || self.distinct_rigid && self.is_rigid_var(t)
     }
 
@@ -1558,8 +1581,10 @@ impl<'db> SubtypeChecker<'db> {
             // method-reference argument — spuriously ambiguous (J11006)
             // between overloads that a real arity check would leave only one
             // of applicable.
-            if functional_arity(self.db, self.view, *base, self.sam_rule) == Some(params.len()) {
-                return true;
+            match sam_arity(self.db, self.view, *base, self.sam_rule) {
+                SamArity::Known(arity) if arity == params.len() => return true,
+                SamArity::Unknown => return true,
+                SamArity::Known(_) | SamArity::NotFunctional => {}
             }
         }
 

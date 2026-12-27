@@ -15,12 +15,22 @@
 use vlie_salsa::{Db, WellKnownType};
 use vlie_types::{Nullability, Type, TypeArg, TypeKind};
 
+use crate::subtype_checker::SubtypeChecker;
+
 use super::bounds::{Bound, BoundSource};
+use super::constraints::{
+    ReductionOptions, captured_type, collect_type_variable_owners, has_unreadable_bounds,
+    preferring_proper, raw, reduce_structural, reduce_var_bound, resolve_lower_lub,
+};
 use super::{
     Constraint, Incorporation, InferVar, InferencePolicy, InferenceSession, Rel, Resolution,
     StepSet,
 };
-use crate::subtype_checker::{SubtypeChecker, promote_by_declared_variance, variance_owner};
+
+const JAVA_REDUCTION: ReductionOptions = ReductionOptions {
+    declaration_site_variance: false,
+    skip_nested_functional_return: true,
+};
 
 /// JLS §18 inference policy.
 pub(crate) struct JavaPolicy;
@@ -46,7 +56,9 @@ impl<'db> InferencePolicy<'db> for JavaPolicy {
             .collect()
     }
 
-    /// §18.2 reduction — [`reduce_with`], shared with the Kotlin policy.
+    /// §18.2 reduction: Java null, boxing/unboxing compatibility, standalone
+    /// functional expressions, Java ground checks, and shared structural
+    /// decomposition.
     fn reduce(
         &self,
         db: &'db dyn Db,
@@ -54,7 +66,73 @@ impl<'db> InferencePolicy<'db> for JavaPolicy {
         c: Constraint<'db>,
         out: &mut Vec<(vlie_types::InferVarId, Bound<'db>)>,
     ) -> bool {
-        reduce_with(self, Lang::Java, db, sess, c, out)
+        // `Error` carries no information; constraining on it would let a
+        // missing fact masquerade as a bound.
+        if matches!(c.lhs.kind(db), TypeKind::Error) || matches!(c.rhs.kind(db), TypeKind::Error) {
+            return true;
+        }
+        // JLS 18.2.2-18.2.4: `‹S = S›`, `‹S <: S›` and `‹S → S›` reduce to
+        // true.
+        if c.lhs == c.rhs {
+            return true;
+        }
+
+        let is_ground = sess.is_ground(db, c.lhs) && sess.is_ground(db, c.rhs);
+
+        // §18.2.2 / §18.5.1: the null type is compatible with every reference
+        // type, so an argument `null` says nothing about a variable — javac
+        // drops the constraint rather than recording the null type as a lower
+        // bound. A ground `null` is still checked below: it must not convert
+        // to a primitive.
+        if !is_ground
+            && matches!(c.lhs.kind(db), TypeKind::Never)
+            && c.lhs.nullability(db) == Nullability::Nullable
+        {
+            return true;
+        }
+
+        // §18.2.2 compatibility:
+        //
+        //   S primitive  →  ‹box(S) → T›
+        //   T primitive  →  ‹S = box(T)›
+        //   otherwise    →  ‹S <: T›
+        let c = if c.rel == Rel::Compatible && !is_ground {
+            match (c.lhs.kind(db), c.rhs.kind(db)) {
+                (TypeKind::Primitive(p), _) => {
+                    let lhs = crate::subtype_checker::primitives::boxed_type(*p, db, sess.view);
+                    return self.reduce(db, sess, Constraint { lhs, ..c }, out);
+                }
+                (_, TypeKind::Primitive(p)) => Constraint {
+                    rhs: crate::subtype_checker::primitives::boxed_type(*p, db, sess.view),
+                    rel: Rel::Equal,
+                    ..c
+                },
+                _ => Constraint {
+                    rel: Rel::Subtype,
+                    ..c
+                },
+            }
+        } else {
+            c
+        };
+
+        // A Java lambda or method reference has no type of its own: against a
+        // bare inference variable it is a poly expression with no target yet
+        // (JLS 18.2.1, 18.5.2), so its function type bounds nothing, and the
+        // variable takes what the rest of the system says. Checked before
+        // `reduce_var_bound` (a `Function` lhs is never an inference variable).
+        if matches!(c.lhs.kind(db), TypeKind::Function { .. }) && sess.var_of(db, c.rhs).is_some() {
+            return true;
+        }
+        if reduce_var_bound(db, sess, c, out) {
+            return true;
+        }
+
+        if is_ground {
+            return reduce_ground(db, sess.view, c);
+        }
+
+        reduce_structural(self, db, sess, c, JAVA_REDUCTION, out)
     }
 
     /// javac's `GraphSolver`: the unsolved variables grouped into strongly
@@ -150,14 +228,14 @@ impl<'db> InferencePolicy<'db> for JavaPolicy {
     /// §18.4 `InferenceStep`.
     ///
     /// `EQ` takes an equality bound; `LOWER` the `lub` of the lower bounds;
-    /// `UPPER` the first upper bound. javac's `BoundFilter` admits only proper
-    /// bounds. The scheduler already fixes a variable's dependencies first, so
-    /// a bound that still mentions an open variable is left only in a cycle or
-    /// a self-reference (`B extends Builder<M, B>`): a proper bound is
+    /// `UPPER` the `glb` of the upper bounds. javac's `BoundFilter` admits only
+    /// proper bounds. The scheduler already fixes a variable's dependencies
+    /// first, so a bound that still mentions an open variable is left only in a
+    /// cycle or a self-reference (`B extends Builder<M, B>`): a proper bound is
     /// preferred, and an improper one is used only when nothing proper exists
     /// — javac instantiates a fresh capture there, and the caller closes the
     /// variable left over into a wildcard. javac's `THROWS` and `CAPTURED`
-    /// steps are [`resolve_with`]'s.
+    /// steps are handled in `resolve_java`.
     fn resolve(
         &self,
         db: &'db dyn Db,
@@ -169,7 +247,7 @@ impl<'db> InferencePolicy<'db> for JavaPolicy {
         // resolves to has the platform nullability, whatever its bounds came
         // from: `T` inferred from the boxed `1` of `of(1)` is the `Integer`
         // that a later `insert(0, null)` passes `null` to.
-        match resolve_with(Lang::Java, db, sess, var, steps) {
+        match resolve_java(db, sess, var, steps) {
             // A variable bounded from above alone whose bounds name itself,
             // `T extends Comparable<T>` with nothing else said, has no
             // instantiation from proper bounds, which is JLS 18.4's first
@@ -520,36 +598,18 @@ pub(crate) fn needs_eager_resolution<'db>(
     })
 }
 
-/// §18.4 resolution, shared by both policies ([`JavaPolicy::resolve`] has the
-/// step-by-step account). The languages differ in one respect: Java rejects a
-/// primitive instantiation, because a Java argument is boxed before it bounds
-/// a variable, so a primitive there means the bounds were wrong
-/// (`NoUniqueMinimalInstanceExists`). Kotlin's `Int` is itself the type a
-/// variable takes, so `id(5)` instantiates `T` to it.
-pub(crate) fn resolve_with<'db>(
-    lang: Lang,
+/// §18.4 Java resolution steps (`CAPTURED`, `EQ`, `THROWS`, `LOWER`, `UPPER`).
+///
+/// Java rejects a primitive instantiation, because a Java argument is boxed
+/// before it bounds a variable, so a primitive there means the bounds were
+/// wrong (`NoUniqueMinimalInstanceExists`).
+fn resolve_java<'db>(
     db: &'db dyn Db,
     sess: &InferenceSession<'db>,
     var: &InferVar<'db>,
     steps: StepSet,
 ) -> Resolution<'db> {
-    let unusable = |t: Type<'db>| match t.kind(db) {
-        TypeKind::Error => true,
-        TypeKind::Primitive(_) => lang == Lang::Java,
-        _ => false,
-    };
-    let preferring_proper = |bounds: &[Bound<'db>]| -> Vec<Type<'db>> {
-        let proper: Vec<Type<'db>> = bounds
-            .iter()
-            .filter(|b| sess.is_ground(db, b.ty))
-            .map(|b| b.ty)
-            .collect();
-        if proper.is_empty() {
-            bounds.iter().map(|b| b.ty).collect()
-        } else {
-            proper
-        }
-    };
+    let unusable = |t: Type<'db>| matches!(t.kind(db), TypeKind::Error | TypeKind::Primitive(_));
     // JLS 18.4: a variable of a capture bound resolves to a fresh capture of
     // its wildcard, by the `CAPTURED` step alone, which comes last.
     if let Some(capture) = &var.capture {
@@ -563,39 +623,29 @@ pub(crate) fn resolve_with<'db>(
     // variable by the `LOWER` step, so `α = β` beside `α :> Integer` makes
     // `α` an `Integer`, which `β` then equals, rather than `α` the variable
     // `β`.
-    let proper_lower = lang == Lang::Java
-        && var
-            .bounds
-            .lower
-            .iter()
-            .any(|b| sess.is_ground(db, b.ty) && !matches!(b.ty.kind(db), TypeKind::Never));
-    let equalities = preferring_proper(&var.bounds.equal);
+    let proper_lower = var
+        .bounds
+        .lower
+        .iter()
+        .any(|b| sess.is_ground(db, b.ty) && !matches!(b.ty.kind(db), TypeKind::Never));
+    let equalities = preferring_proper(db, sess, &var.bounds.equal);
     if let Some(eq) = equalities.first()
         && (sess.is_ground(db, *eq) || !proper_lower)
     {
         return Resolution::Solved(*eq);
     }
-    let mut lowers = preferring_proper(&var.bounds.lower);
+    let mut lowers = preferring_proper(db, sess, &var.bounds.lower);
     // A Java lower bound of the null type, from `() -> null`, or of a body
     // that only throws, says nothing about the variable (JLS 15.27.3), so the
     // variable resolves from its other bounds, as javac's does.
-    if lang == Lang::Java {
-        lowers.retain(|t| !matches!(t.kind(db), TypeKind::Never));
-    }
+    lowers.retain(|t| !matches!(t.kind(db), TypeKind::Never));
     // JLS 18.4: a `throws α` variable with no proper lower bound resolves to
     // `RuntimeException` when that is a subtype of each proper upper bound,
     // so a lambda that throws nothing checked makes the call throw nothing
-    // checked. The null type is no such bound: `‹null → α›` reduces to true
-    // (JLS 18.2.2), so vavr's `getOrElseThrow(x -> null)` throws nothing
     // checked.
-    if lang == Lang::Java
-        && var.throws
+    if var.throws
         && steps >= StepSet::All
-        && !var
-            .bounds
-            .lower
-            .iter()
-            .any(|b| sess.is_ground(db, b.ty) && !matches!(b.ty.kind(db), TypeKind::Never))
+        && !proper_lower
         && let Some(runtime) =
             vlie_def::resolve_type_id_in_view(db, sess.view, "java.lang", "RuntimeException")
     {
@@ -620,162 +670,23 @@ pub(crate) fn resolve_with<'db>(
         }
     }
     if steps >= StepSet::EqLower && !lowers.is_empty() {
-        // A variable with proper lower bounds resolves to their lub
-        // (JLS 18.4), the lub of JLS 4.10.4, taken over the whole set so the
-        // order the bounds arrived in never changes it.
-        // A type variable in a proper bound is one the inferred code
-        // declares, a fixed type there, as for the glb below: `Iterator<T>`
-        // is no `Iterator<CAP of ? extends T>`, so their lub is `Iterator<?
-        // extends T>`, never one of the two.
-        let mut rigid = rustc_hash::FxHashSet::default();
-        for lower in &lowers {
-            collect_type_variable_owners(db, *lower, &mut rigid);
-        }
-        let lub = SubtypeChecker::with_rigid(db, sess.view, rigid).jls_lub(&lowers);
-        // javac errors rather than defaulting when the lub is unusable
-        // (`NoUniqueMinimalInstanceExists`).
+        let lub = resolve_lower_lub(db, sess.view, &lowers);
         if unusable(lub) {
             return Resolution::Failed;
         }
-        // The lub leaves the null type out, but Kotlin's `null` is
-        // `Nothing?`, whose lower bound makes the variable nullable:
-        // `T :> Nothing?, T :> Int` resolves `T = Int?`.
-        if lang == Lang::Kotlin
-            && lowers.iter().any(|t| {
-                matches!(t.kind(db), TypeKind::Never) && t.nullability(db) == Nullability::Nullable
-            })
-        {
-            return Resolution::Solved(kotlin_nullable(db, sess.view, lub));
-        }
         return Resolution::Solved(lub);
     }
-    if steps >= StepSet::All
-        && let Some(upper) = preferring_proper(&var.bounds.upper).first().copied()
-    {
-        // JLS 18.4: Java resolves to the glb of the proper upper bounds.
-        // Kotlin keeps the first, its results unchanged by this decision
-        // (ADR-0403).
-        let resolved = if lang == Lang::Java {
-            java_glb(db, sess.view, &preferring_proper(&var.bounds.upper))
-        } else {
-            upper
-        };
-        if unusable(resolved) {
-            return Resolution::Failed;
+    if steps >= StepSet::All {
+        let uppers = preferring_proper(db, sess, &var.bounds.upper);
+        if !uppers.is_empty() {
+            let resolved = java_glb(db, sess.view, &uppers);
+            if unusable(resolved) {
+                return Resolution::Failed;
+            }
+            return Resolution::Solved(resolved);
         }
-        return Resolution::Solved(resolved);
     }
     Resolution::NoBound
-}
-
-/// `ty` as Kotlin's nullable type: a JVM primitive as the nullable Kotlin
-/// class it stands for (`int` as `Int?`), and `Nothing` as `Nothing?`.
-fn kotlin_nullable<'db>(
-    db: &'db dyn Db,
-    view: vlie_def::ClassViewKey<'db>,
-    ty: Type<'db>,
-) -> Type<'db> {
-    let ty = match ty.kind(db) {
-        TypeKind::Primitive(primitive) => {
-            crate::kotlin_view::builtin(db, view, primitive.kotlin_name())
-        }
-        // A literal that meets `null` takes its default type first.
-        TypeKind::IntegerLiteral(constant) => {
-            crate::subtype_checker::integer_literal::default_type(db, view, *constant)
-        }
-        _ => ty,
-    };
-    match ty.kind(db) {
-        TypeKind::Error | TypeKind::Unit => ty,
-        kind => Type::new(db, kind.clone(), Nullability::Nullable),
-    }
-}
-
-/// The fresh capture `capture` resolves a variable to (JLS 5.1.10): bounded
-/// above by a `? extends` wildcard's bound, or else by the declared bound or
-/// `Object`, and below by a `? super` wildcard's bound. The capture is the
-/// variable's own, so two variables never resolve to one capture.
-fn captured_type<'db>(
-    db: &'db dyn Db,
-    sess: &InferenceSession<'db>,
-    var: vlie_types::InferVarId,
-    capture: &super::CaptureOf<'db>,
-) -> Type<'db> {
-    let object = || {
-        vlie_def::resolve_type_id_in_view(db, sess.view, "java.lang", "Object").map_or_else(
-            || Type::new_error(db),
-            |base| {
-                Type::new(
-                    db,
-                    TypeKind::Applied {
-                        base,
-                        args: Box::new([]),
-                        outer: None,
-                    },
-                    Nullability::Unknown,
-                )
-            },
-        )
-    };
-    let (upper, lower) = match &capture.wildcard {
-        TypeArg::Covariant(t) => (sess.substitute(db, *t), None),
-        TypeArg::Contravariant(t) => (
-            capture.declared.unwrap_or_else(object),
-            Some(sess.substitute(db, *t)),
-        ),
-        TypeArg::Star | TypeArg::Invariant(_) => (capture.declared.unwrap_or_else(object), None),
-    };
-    Type::new(
-        db,
-        TypeKind::Captured {
-            owner: capture.owner,
-            index: capture.index,
-            upper,
-            lower,
-            site: vlie_types::CaptureSite::Resolution(var),
-        },
-        Nullability::Unknown,
-    )
-}
-
-/// Adds to `owners` the owner of each type variable `t` names at any depth:
-/// in a type argument, an array's element type, an intersection's part or a
-/// capture's bounds.
-fn collect_type_variable_owners<'db>(
-    db: &'db dyn Db,
-    t: Type<'db>,
-    owners: &mut rustc_hash::FxHashSet<vlie_salsa::TypeId<'db>>,
-) {
-    match t.kind(db) {
-        TypeKind::TypeParam { owner, .. } => {
-            owners.insert(*owner);
-        }
-        TypeKind::Applied { args, outer, .. } => {
-            for arg in args.iter() {
-                if let TypeArg::Invariant(a) | TypeArg::Covariant(a) | TypeArg::Contravariant(a) =
-                    arg
-                {
-                    collect_type_variable_owners(db, *a, owners);
-                }
-            }
-            if let Some(outer) = outer {
-                collect_type_variable_owners(db, *outer, owners);
-            }
-        }
-        TypeKind::Array(element) => collect_type_variable_owners(db, *element, owners),
-        TypeKind::Intersection(parts) => {
-            for part in parts.iter() {
-                collect_type_variable_owners(db, *part, owners);
-            }
-        }
-        TypeKind::Captured { upper, lower, .. } => {
-            collect_type_variable_owners(db, *upper, owners);
-            if let Some(lower) = lower {
-                collect_type_variable_owners(db, *lower, owners);
-            }
-        }
-        _ => {}
-    }
 }
 
 /// The greatest lower bound of `uppers` (JLS 5.1.10): each bound no other
@@ -817,800 +728,6 @@ fn java_glb<'db>(
             TypeKind::Intersection(minimal.into_boxed_slice()),
             vlie_types::Nullability::NotNull,
         ),
-    }
-}
-
-/// Which language's reduction rules apply. The structure of §18.2 reduction is
-/// shared; the languages differ only in compatibility, in how a ground pair is
-/// decided, and in whether a class's declaration-site variance relaxes its
-/// type-argument containment.
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
-pub(crate) enum Lang {
-    /// JLS §18.2: compatibility boxes; ground checks ignore nullability.
-    Java,
-    /// K2: no boxing; ground checks keep nullability.
-    Kotlin,
-}
-
-/// §18.2 reduction, shared by both policies; recursion goes through
-/// `policy.reduce`, so a policy sees every constraint it produces.
-///
-/// A constraint with a variable on either side becomes a bound on that
-/// variable. A ground one — neither side mentions an unfixed variable — is
-/// decided whole by the subtype checker. Anything else is decomposed: supertype
-/// projection and argument-wise containment for parameterized types (§18.2.3),
-/// element-wise for arrays, parameter- and return-wise for function types.
-pub(crate) fn reduce_with<'db>(
-    policy: &dyn InferencePolicy<'db>,
-    lang: Lang,
-    db: &'db dyn Db,
-    sess: &InferenceSession<'db>,
-    c: Constraint<'db>,
-    out: &mut Vec<(vlie_types::InferVarId, Bound<'db>)>,
-) -> bool {
-    // `Error` carries no information; constraining on it would let a missing
-    // fact masquerade as a bound.
-    if matches!(c.lhs.kind(db), TypeKind::Error) || matches!(c.rhs.kind(db), TypeKind::Error) {
-        return true;
-    }
-    // JLS 18.2.2-18.2.4: `‹S = S›`, `‹S <: S›` and `‹S → S›` reduce to true.
-    // A variable met with itself, which two equal parameterizations of one
-    // nested variable give (`Map<α, β> = Map<String, β>`), bounds nothing:
-    // recorded as `β = β`, it resolved the variable to itself.
-    if c.lhs == c.rhs {
-        return true;
-    }
-
-    let is_ground = sess.is_ground(db, c.lhs) && sess.is_ground(db, c.rhs);
-
-    // §18.2.2 / §18.5.1: the null type is compatible with every reference
-    // type, so an argument `null` says nothing about a variable — javac drops
-    // the constraint rather than recording the null type as a lower bound. A
-    // ground `null` is still checked below: it must not convert to a primitive.
-    // Kotlin's `null` is `Nothing?`, a lower bound like any other: `Ok(null)`
-    // infers `V = Nothing?`, and `listOf(1, null)` an `Int?` element.
-    if lang == Lang::Java
-        && !is_ground
-        && matches!(c.lhs.kind(db), TypeKind::Never)
-        && c.lhs.nullability(db) == Nullability::Nullable
-    {
-        return true;
-    }
-
-    // Compatibility is rewritten into subtyping or equality before anything
-    // else looks at it. Java follows §18.2.2:
-    //
-    //   S primitive  →  ‹box(S) → T›
-    //   T primitive  →  ‹S = box(T)›
-    //   otherwise    →  ‹S <: T›
-    //
-    // Kotlin has no primitive/boxed split at the type level, so it is plain
-    // subtyping. A ground pair is instead decided whole by assignability, which
-    // for Java also covers widening and unboxing. javac's unchecked-conversion
-    // case for raw types is not modeled.
-    let c = if c.rel == Rel::Compatible && !is_ground {
-        match (lang, c.lhs.kind(db), c.rhs.kind(db)) {
-            (Lang::Java, TypeKind::Primitive(p), _) => {
-                let lhs = crate::subtype_checker::primitives::boxed_type(*p, db, sess.view);
-                return policy.reduce(db, sess, Constraint { lhs, ..c }, out);
-            }
-            (Lang::Java, _, TypeKind::Primitive(p)) => Constraint {
-                rhs: crate::subtype_checker::primitives::boxed_type(*p, db, sess.view),
-                rel: Rel::Equal,
-                ..c
-            },
-            _ => Constraint {
-                rel: Rel::Subtype,
-                ..c
-            },
-        }
-    } else {
-        c
-    };
-
-    if let Some(holds) = reduce_nullable_variable(db, sess, c, out) {
-        return holds;
-    }
-
-    if let Some(id) = sess.var_of(db, c.lhs) {
-        // α REL T  →  α <: T (or α = T)
-        let bound = match c.rel {
-            Rel::Equal => Bound::equal(c.rhs, c.source),
-            Rel::Subtype | Rel::Compatible => Bound::upper(c.rhs, c.source),
-        };
-        out.push((id, bound));
-        return true;
-    }
-    // A Java lambda or method reference has no type of its own: against a
-    // bare inference variable it is a poly expression with no target yet
-    // (JLS 18.2.1, 18.5.2), so its function type bounds nothing, and the
-    // variable takes what the rest of the system says. caffeine's `new
-    // AtomicReference<>(TypesafeConfigurator::resolveConfig)` for an
-    // `AtomicReference<ConfigSource>` took `V` as `(URI, ClassLoader) ->
-    // Config` instead of `ConfigSource`.
-    if lang == Lang::Java
-        && matches!(c.lhs.kind(db), TypeKind::Function { .. })
-        && sess.var_of(db, c.rhs).is_some()
-    {
-        return true;
-    }
-    if let Some(id) = sess.var_of(db, c.rhs) {
-        // S REL α  →  S <: α (or α = S)
-        let bound = match c.rel {
-            Rel::Equal => Bound::equal(c.lhs, c.source),
-            Rel::Subtype | Rel::Compatible => Bound::lower(c.lhs, c.source),
-        };
-        out.push((id, bound));
-        return true;
-    }
-
-    // A constraint neither side of which mentions an unfixed variable is a
-    // plain question for the subtype checker. Deciding it here, before any
-    // structural decomposition, is what lets the arms below assume a variable
-    // is involved — and so answer "no bound" for the shapes that need argument
-    // capture, rather than a false contradiction.
-    if is_ground {
-        return match lang {
-            Lang::Java => reduce_ground(db, sess.view, c),
-            Lang::Kotlin => reduce_ground_kotlin(db, sess.view, c),
-        };
-    }
-
-    // §18.2.4: a rigid type variable or capture is never equal to a class,
-    // interface or array type.
-    if c.rel == Rel::Equal
-        && matches!(
-            (c.lhs.kind(db), c.rhs.kind(db)),
-            (
-                TypeKind::TypeParam { .. } | TypeKind::Captured { .. },
-                TypeKind::Applied { .. } | TypeKind::Array(_)
-            ) | (
-                TypeKind::Applied { .. } | TypeKind::Array(_),
-                TypeKind::TypeParam { .. } | TypeKind::Captured { .. }
-            )
-        )
-    {
-        return false;
-    }
-
-    // §18.2.3: a declared type variable on the left of `S <: T` has only its
-    // bounds as supertypes.
-    if c.rel == Rel::Subtype
-        && let TypeKind::TypeParam { owner, index } = c.lhs.kind(db)
-        && matches!(
-            c.rhs.kind(db),
-            TypeKind::Applied { .. } | TypeKind::Array(_)
-        )
-    {
-        return reduce_type_variable(policy, db, sess, *owner, *index, c, out);
-    }
-
-    // §18.2.3: no class, interface, or array type is a subtype of a declared
-    // (rigid) type variable (inference variables were already intercepted via
-    // `sess.var_of` above).
-    if c.rel == Rel::Subtype
-        && matches!(
-            c.lhs.kind(db),
-            TypeKind::Applied { .. } | TypeKind::Array(_)
-        )
-        && matches!(c.rhs.kind(db), TypeKind::TypeParam { .. })
-    {
-        return false;
-    }
-
-    // §18.2.3 for a capture (JLS 5.1.10): it lies below what its upper bound
-    // lies below, and above only its lower bound and what lies below that.
-    if c.rel == Rel::Subtype {
-        if let TypeKind::Captured { upper, .. } = c.lhs.kind(db) {
-            let upper = c.lhs.captured_upper(db).unwrap_or(*upper);
-            return policy.reduce(db, sess, Constraint { lhs: upper, ..c }, out);
-        }
-        if let TypeKind::Captured { lower, .. } = c.rhs.kind(db) {
-            return match lower {
-                Some(lower) => policy.reduce(db, sess, Constraint { rhs: *lower, ..c }, out),
-                None => false,
-            };
-        }
-    }
-
-    // A raw type's supertypes are erased (JLS 4.8), so it meets a
-    // parameterization of one of their classes only by an unchecked
-    // conversion, which javac's incorporation allows (`isSubtypeUnchecked`
-    // under `IS_SUBTYPE`) and which bounds no variable: jenkins's
-    // `getDescriptorList(JobProperty.class)` with a raw `JobProperty` meets
-    // `T extends Describable<T>`.
-    if c.rel == Rel::Subtype
-        && let (TypeKind::Applied { base: lb, .. }, TypeKind::Applied { base: rb, args, .. }) =
-            (c.lhs.kind(db), c.rhs.kind(db))
-        && !args.is_empty()
-        && crate::supertypes::is_raw_class_type(db, sess.view, c.lhs)
-    {
-        return SubtypeChecker::new(db, sess.view).is_subtype(raw(db, *lb), raw(db, *rb));
-    }
-
-    match (c.lhs.kind(db), c.rhs.kind(db)) {
-        // §18.2.3: `S <: G<T1..Tn>`, where `S` is not itself a
-        // parameterization of `G`, reduces against the supertype of `S` that
-        // is. This is the commonest constraint a generic call produces — an
-        // `ArrayList<String>` argument for a `List<T>` parameter.
-        // JVM mapped types: `kotlin.collections.List` and `java.util.List`
-        // are the same type under two names, so a constraint relating them
-        // must decompose their arguments rather than fall to the nominal
-        // check below. Without it a Kotlin target never informed a
-        // Java-declared generic call — `val a: List<String> = anyList()`
-        // left `T` uninformed and inferred `List<error>`.
-        (
-            TypeKind::Applied {
-                base: lb, args: la, ..
-            },
-            TypeKind::Applied {
-                base: rb, args: ra, ..
-            },
-        ) if lb != rb
-            && la.len() == ra.len()
-            && vlie_def::same_mapped_type(db, sess.view.target_platform(db), *lb, *rb) =>
-        {
-            // `MutableList<Dog> <: List<α>` reduces at `List<out E>`'s
-            // parameter, the class the subtype checker's comparison reads.
-            let owner = variance_owner(db, sess.view.target_platform(db), *lb, *rb);
-            la.iter().zip(ra.iter()).enumerate().all(|(i, (l, r))| {
-                reduce_type_argument(
-                    policy,
-                    lang,
-                    db,
-                    sess,
-                    (owner, i),
-                    l,
-                    r,
-                    c.rel,
-                    c.source,
-                    out,
-                )
-            })
-        }
-        (TypeKind::Applied { base: lb, .. }, TypeKind::Applied { base: rb, .. })
-            if lb != rb && c.rel == Rel::Subtype =>
-        {
-            let platform = sess.view.target_platform(db);
-            let supertypes = crate::parameterized_supertypes(db, sess.view, c.lhs);
-            let of_class = |same: &dyn Fn(vlie_salsa::TypeId<'db>) -> bool| {
-                supertypes
-                    .iter()
-                    .copied()
-                    .find(|s| matches!(s.kind(db), TypeKind::Applied { base, .. } if same(*base)))
-            };
-            // A Kotlin `MutableList` is a Java `Collection` under its other
-            // name.
-            let projected = of_class(&|base| base == *rb)
-                .or_else(|| of_class(&|base| vlie_def::same_mapped_type(db, platform, base, *rb)));
-            match projected {
-                Some(lhs) => policy.reduce(db, sess, Constraint { lhs, ..c }, out),
-                // No parameterization of `T`'s class among `S`'s supertypes:
-                // JLS reduces to `false`. Whether that class is a supertype at
-                // all is the subtype checker's nominal answer — the one a
-                // proper pair gets — which absorbs a supertype chain the
-                // classpath left unresolved rather than manufacturing a
-                // contradiction from it (invariant 1). Answering "no
-                // information" instead made an unrelated class look
-                // applicable (`Iterator` for `ofAll(Stream<? extends T>)`)
-                // once applicability ran on the engine.
-                None => SubtypeChecker::new(db, sess.view).is_subtype(raw(db, *lb), raw(db, *rb)),
-            }
-        }
-        // §18.2.3 has no rule for `S = G<...>` when `S` is not itself a
-        // parameterization of `G` — equality between two different declared
-        // generic bases can only ever hold both ways at once, so it reduces
-        // through the same nominal check as the `Subtype` case, in both
-        // directions. Left as "no information" instead, an equality this can
-        // never satisfy was silently deferred and never revisited: a `List`
-        // argument's own `PartialFunction<Integer, T>` supertype (`Seq`'s own
-        // indexing) made `List<Month>` look like a `Function1<Integer,
-        // List<T2>>` for any `T2` at all, because nothing ever checked that
-        // the two return positions — `Month` and `List<T2>` — could be equal.
-        (TypeKind::Applied { base: lb, .. }, TypeKind::Applied { base: rb, .. })
-            if lb != rb && c.rel == Rel::Equal =>
-        {
-            let mut checker = SubtypeChecker::new(db, sess.view);
-            checker.is_subtype(raw(db, *lb), raw(db, *rb))
-                && checker.is_subtype(raw(db, *rb), raw(db, *lb))
-        }
-        (
-            TypeKind::Applied {
-                base: lb,
-                args: la,
-                outer: lo,
-            },
-            TypeKind::Applied {
-                base: rb,
-                args: ra,
-                outer: ro,
-            },
-        ) if lb == rb && la.len() == ra.len() => {
-            // `Outer<A>.Inner<X>` against `Outer<B>.Inner<Y>` relates both
-            // levels: the inner class's own arguments and the enclosing type's.
-            la.iter().zip(ra.iter()).enumerate().all(|(i, (l, r))| {
-                reduce_type_argument(policy, lang, db, sess, (*lb, i), l, r, c.rel, c.source, out)
-            }) && match (lo, ro) {
-                (Some(lo), Some(ro)) => policy.reduce(
-                    db,
-                    sess,
-                    Constraint {
-                        lhs: *lo,
-                        rhs: *ro,
-                        ..c
-                    },
-                    out,
-                ),
-                _ => true,
-            }
-        }
-        // JLS §4.10.3 & §18.2.3: array covariance applies only to reference
-        // element types. A primitive array (`double[]`, `int[]`, …) is never a
-        // subtype of or equal to `T[]` or a different primitive array.
-        (TypeKind::Array(le), TypeKind::Array(re)) => {
-            if matches!(le.kind(db), TypeKind::Primitive(_))
-                || matches!(re.kind(db), TypeKind::Primitive(_))
-            {
-                le.kind(db) == re.kind(db)
-            } else {
-                policy.reduce(
-                    db,
-                    sess,
-                    Constraint {
-                        lhs: *le,
-                        rhs: *re,
-                        ..c
-                    },
-                    out,
-                )
-            }
-        }
-        // §4.10.3: an array type's direct class/interface supertypes are only
-        // `java.lang.Object`, `java.lang.Cloneable`, and `java.io.Serializable`
-        // (and `kotlin.Any` in Kotlin). No class or interface type is a subtype
-        // of or equal to an array type, and no array type is equal to any class
-        // or interface type or a subtype of any other class or interface
-        // (whether generic or non-generic, BUG-1014).
-        (TypeKind::Applied { .. }, TypeKind::Array(_))
-            if matches!(c.rel, Rel::Subtype | Rel::Equal) =>
-        {
-            false
-        }
-        (TypeKind::Array(_), TypeKind::Applied { .. }) if c.rel == Rel::Equal => false,
-        (TypeKind::Array(_), TypeKind::Applied { base, .. }) if c.rel == Rel::Subtype => {
-            let fqn = base.fqn(db);
-            fqn.class_path.len() == 1
-                && match (fqn.package.as_str(), fqn.class_path[0].as_str()) {
-                    ("java.lang", "Object" | "Cloneable") | ("java.io", "Serializable") => true,
-                    ("kotlin", "Any") if lang == Lang::Kotlin => true,
-                    _ => false,
-                }
-        }
-        // §18.2.1 for a lambda that is already typed: a function type is
-        // compatible with another when it accepts everything the other's
-        // receiver and parameters admit and its result is compatible with the
-        // other's — contravariant (by subtyping) in the inputs, covariant (by
-        // compatibility, so boxing) in the result. This is how a lambda's
-        // return type reaches a variable in the callee's return position
-        // (`<R> map(Function<T, R>)`'s `R`).
-        (
-            TypeKind::Function {
-                receiver: lr,
-                params: lp,
-                ret: lret,
-                ..
-            },
-            TypeKind::Function {
-                receiver: rr,
-                params: rp,
-                ret: rret,
-                ..
-            },
-        ) if c.rel == Rel::Subtype && lp.len() == rp.len() && lr.is_some() == rr.is_some() => {
-            let source = c.source;
-            let mut pairs: Vec<(Type<'db>, Type<'db>, Rel)> = Vec::with_capacity(lp.len() + 2);
-            if let (Some(l), Some(r)) = (lr, rr) {
-                pairs.push((*r, *l, Rel::Subtype));
-            }
-            // §15.27.3: an explicitly-typed lambda parameter (and, by the
-            // same rule, a method reference's own declared parameter) is
-            // compatible with the function type's corresponding parameter
-            // when one of the two is primitive and the other its boxed
-            // wrapper — `(int x) -> …` implements `Function<Integer, R>`,
-            // and `PrimeNumbers::factorization`'s own `long` parameter
-            // implements `Function<? super Integer, R>` the same way,
-            // Integer widening to `long` after unboxing. Plain subtyping
-            // rejected `Integer <: int` outright and failed the constraint
-            // system before it ever reached the return position.
-            pairs.extend(
-                rp.iter()
-                    .copied()
-                    .zip(lp.iter().copied())
-                    .map(|(r, l)| (r, l, Rel::Compatible)),
-            );
-            // A `Unit`/`void` result accepts any lambda body: Kotlin coerces
-            // the lambda's last expression to `Unit`, and a Java expression
-            // lambda is void-compatible when its body is a statement
-            // expression (§15.27.3). Neither says anything about the body's type.
-            //
-            // §18.2.1: an explicit lambda's own body is compatible with the
-            // function type's return, not merely a subtype of it — boxing
-            // allowed, as an assignment context would. Plain subtyping here
-            // recorded a `boolean` body's return as an unboxed lower bound,
-            // which javac never does, and a primitive lower bound then fails
-            // resolution outright.
-            // A Java lambda or method reference returned by a lambda is no
-            // type of its own: against a result that is still an inference
-            // variable it is a poly expression with no target yet, which
-            // bounds nothing (JLS 18.2.1, 15.12.2.2: it is not pertinent to
-            // applicability), so spring's `registerBean("int",
-            // SmartInitializingSingleton.class, () -> () -> { throw ...; })`
-            // takes `T` from the class literal alone.
-            let nested_functional = lang == Lang::Java
-                && matches!(lret.kind(db), TypeKind::Function { .. })
-                && !sess.is_ground(db, *rret);
-            if !matches!(rret.kind(db), TypeKind::Unit) && !nested_functional {
-                pairs.push((*lret, *rret, Rel::Compatible));
-            }
-            pairs.into_iter().all(|(lhs, rhs, rel)| {
-                policy.reduce(
-                    db,
-                    sess,
-                    Constraint {
-                        lhs,
-                        rhs,
-                        rel,
-                        source,
-                    },
-                    out,
-                )
-            })
-        }
-        // §18.2.3: `S <: I1 & .. & In` reduces to `S <: Ii` for every `i`, so
-        // eclipse-collections' `HashBag.newBag()` against a
-        // `Bag<String> & Collection<String>` target takes `String` from both.
-        // §18.2.3: `I1 & .. & In <: T` holds through a component that is a
-        // subtype of `T`'s class; javac's `asSuper` takes the first one that
-        // is, and with none the constraint is false, so guava's
-        // `CacheLoader.from((Function<Object, Object> & Serializable) k -> k)`
-        // leaves `from(Supplier<V>)` inapplicable.
-        (TypeKind::Intersection(parts), TypeKind::Applied { base: rb, .. })
-            if c.rel == Rel::Subtype =>
-        {
-            let mut checker = SubtypeChecker::new(db, sess.view);
-            let through = parts.iter().copied().find(|part| match part.kind(db) {
-                TypeKind::Applied { base, .. } => {
-                    base == rb || checker.is_subtype(raw(db, *base), raw(db, *rb))
-                }
-                _ => false,
-            });
-            match through {
-                Some(lhs) => policy.reduce(db, sess, Constraint { lhs, ..c }, out),
-                // A component that isn't a class type, a type variable say,
-                // may still reach `T`; only an all-class intersection is
-                // decided here.
-                None => !parts
-                    .iter()
-                    .all(|p| matches!(p.kind(db), TypeKind::Applied { .. })),
-            }
-        }
-        (_, TypeKind::Intersection(parts)) if c.rel == Rel::Subtype => parts
-            .iter()
-            .all(|part| policy.reduce(db, sess, Constraint { rhs: *part, ..c }, out)),
-        // Mentions an unfixed variable but does not decompose: it is revisited
-        // once incorporation or fixing has made it ground.
-        _ => true,
-    }
-}
-
-/// §18.2.3 containment for the arguments at one position of two
-/// parameterizations of the same class, or of a JVM mapped-type pair: `l <= r`
-/// under subtyping, `l = r` under equality. Only reached when a variable is
-/// involved — ground pairs are decided whole. `param` is the class and index of
-/// the type parameter the two arguments stand for; for a mapped pair, the
-/// class [`variance_owner`] names.
-///
-/// In Kotlin, a bare argument under subtyping first takes the parameter's
-/// declaration-site variance, as the subtype checker's nominal comparison
-/// does: with `class Producer<out T>`, `Producer<Cat> <: Producer<α>` gives
-/// `Cat <: α`, and with `class Consumer<in T>`, `Consumer<Animal> <:
-/// Consumer<α>` gives `α <: Animal`. Under equality, and for an invariant
-/// parameter, a bare pair stays an equality. Java has no declaration-site
-/// variance — javac reads a Kotlin `Producer<out T>` as an invariant
-/// `Producer<T>` — so a Java bare pair is an equality whatever the class
-/// declares, as JLS 18.2.3 states.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "parameters not yet grouped; #865"
-)]
-fn reduce_type_argument<'db>(
-    policy: &dyn InferencePolicy<'db>,
-    lang: Lang,
-    db: &'db dyn Db,
-    sess: &InferenceSession<'db>,
-    param: (vlie_salsa::TypeId<'db>, usize),
-    l: &TypeArg<'db>,
-    r: &TypeArg<'db>,
-    rel: Rel,
-    source: BoundSource,
-    out: &mut Vec<(vlie_types::InferVarId, Bound<'db>)>,
-) -> bool {
-    use TypeArg::{Contravariant, Covariant, Invariant, Star};
-    let promoted;
-    let (l, r) = if lang == Lang::Kotlin
-        && rel == Rel::Subtype
-        && (matches!(l, Invariant(_)) || matches!(r, Invariant(_)))
-    {
-        let declared = vlie_hir::class_type_params(db, sess.view, param.0)
-            .get(param.1)
-            .map(|tp| tp.variance);
-        promoted = (
-            promote_by_declared_variance(declared, l),
-            promote_by_declared_variance(declared, r),
-        );
-        (&promoted.0, &promoted.1)
-    } else {
-        (l, r)
-    };
-    let (lhs, rhs, rel) = match (l, r) {
-        // `? extends T` contains a `?` only when the capture's upper bound,
-        // the parameter's declared bound, is a subtype of `T`. Only the
-        // bound's class is checked, so this records no bound and rejects
-        // only a `T` whose class the bound never reaches. Applied only when
-        // the session decides applicability (`solve_for_applicability`).
-        (Star, Covariant(t)) if rel == Rel::Subtype && sess.capture_star_arguments => {
-            return SubtypeChecker::new(db, sess.view)
-                .star_within_upper_bound(param.0, param.1, *t);
-        }
-        // A declared wildcard compared with another method's parameter
-        // (JLS 18.5.4) is contained by no type: `‹? <= α›` and `‹? = α›` are
-        // false (JLS 18.2.3, 18.2.4), so `assertThat(Map<?, ?>)` is no more
-        // specific than `<K, V> assertThat(Map<K, V>)`, as javac's
-        // `Resolve.MostSpecificCheck` finds.
-        (Star | Covariant(_) | Contravariant(_), Invariant(_)) if sess.uncaptured_wildcards => {
-            return false;
-        }
-        // Otherwise a `?` on either side needs capture to say anything about
-        // a variable, and a `?` parameter constrains nothing.
-        (Star, _) | (_, Star) => return true,
-        // `List<S>` is a `List<T>` only when `S = T`.
-        (Invariant(s), Invariant(t)) => (*s, *t, Rel::Equal),
-        // Under equality both arguments must be the same kind of wildcard.
-        (Covariant(s), Covariant(t)) | (Contravariant(s), Contravariant(t))
-            if rel == Rel::Equal =>
-        {
-            (*s, *t, Rel::Equal)
-        }
-        _ if rel == Rel::Equal => return true,
-        // `? extends T` contains both `S` and `? extends S` when `S <: T`.
-        (Invariant(s) | Covariant(s), Covariant(t)) => (*s, *t, Rel::Subtype),
-        // `? super T` contains both `S` and `? super S` when `T <: S`.
-        (Invariant(s) | Contravariant(s), Contravariant(t)) => (*t, *s, Rel::Subtype),
-        // An argument reaches the system captured (`walk::solve`), and a
-        // return type through its capture bound, so a `? extends S` meets an
-        // invariant variable position here only in a bound incorporation
-        // derived, such as a lub's `List<? extends Number>` below `List<α>`.
-        // javac captures that side within subtyping; this projects the capture
-        // to its upper bound, `α = S`, so it doesn't tell two captures of one
-        // wildcard type apart.
-        (Covariant(s), Invariant(t)) => (*s, *t, Rel::Equal),
-        // The remaining mixes (`? super` for an invariant position, `? extends`
-        // against `? super` and back) either need a real capture or are not
-        // containments at all; neither may invent a bound.
-        _ => return true,
-    };
-    policy.reduce(
-        db,
-        sess,
-        Constraint {
-            lhs,
-            rhs,
-            rel,
-            source,
-        },
-        out,
-    )
-}
-
-/// §18.2.3 with a type variable `S` — a declared type parameter, not a
-/// variable of this problem — on the left of `S <: T`, `T` a class or array
-/// type that still mentions a variable: `S`'s supertypes are its declared
-/// bounds, so the bound that has `T`'s class among its supertypes is reduced
-/// against `T` (`SPC-0580`, "Type variables in reduction (JLS 18.2.3)").
-///
-/// An unbounded `S` has only the top class above it, so it is `false` against
-/// any other class and every array type — `of(T[])` can never take a bare
-/// `U`, which is what makes it more specific than `of(T)`. When no bound is a
-/// parameterization of `T`'s class, whether any of them is a subtype of it at
-/// all is the subtype checker's nominal answer, the one a proper pair gets.
-/// Nothing is decided by an owner whose bounds cannot be read, or by a bound
-/// the declaration could not resolve (invariant 1).
-fn reduce_type_variable<'db>(
-    policy: &dyn InferencePolicy<'db>,
-    db: &'db dyn Db,
-    sess: &InferenceSession<'db>,
-    owner: vlie_salsa::TypeId<'db>,
-    index: u16,
-    c: Constraint<'db>,
-    out: &mut Vec<(vlie_types::InferVarId, Bound<'db>)>,
-) -> bool {
-    if matches!(owner.origin(db), vlie_salsa::DeclOrigin::Error) {
-        return true;
-    }
-    let Some(declared) = vlie_hir::class_type_params(db, sess.view, owner)
-        .get(usize::from(index))
-        .map(|tp| tp.bounds.len())
-    else {
-        return true;
-    };
-    let ids = crate::declared_bounds::type_param_bound_classes(db, sess.view, owner, index);
-    let vars = crate::declared_bounds::type_param_bound_siblings(db, sess.view, owner, index);
-    if ids.len() + vars.len() < declared {
-        return true;
-    }
-    // A bound that is itself a type variable (`<T, U extends T>`): `S`'s
-    // supertypes are that variable's.
-    if let Some(v) = vars.first() {
-        let lhs = Type::new(
-            db,
-            TypeKind::TypeParam { owner, index: *v },
-            c.lhs.nullability(db),
-        );
-        return policy.reduce(db, sess, Constraint { lhs, ..c }, out);
-    }
-    let TypeKind::Applied { base: target, .. } = c.rhs.kind(db) else {
-        // No declared bound of a type variable is an array type.
-        return false;
-    };
-    if ids.is_empty() {
-        return is_top_class(db, *target);
-    }
-    // The bounds with their own arguments, so `T <: Tr<α>` for `<A, T extends
-    // Tr<A>>` gives `α = A`: a raw bound would say nothing of `α`.
-    let bounds: Vec<Type<'db>> =
-        crate::declared_bounds::declared_bound_types(db, sess.view, owner, index)
-            .filter(|typed| typed.len() == ids.len())
-            .unwrap_or_else(|| ids.iter().map(|b| raw(db, *b)).collect());
-    let reaching = bounds.into_iter().find(|bound| {
-        matches!(bound.kind(db), TypeKind::Applied { base, .. } if base == target)
-            || crate::parameterized_supertypes(db, sess.view, *bound)
-                .iter()
-                .any(|s| matches!(s.kind(db), TypeKind::Applied { base, .. } if base == target))
-    });
-    match reaching {
-        Some(bound) => policy.reduce(db, sess, Constraint { lhs: bound, ..c }, out),
-        // No bound is a parameterization of `T`'s class: whether any of them
-        // is a subtype of it at all is the subtype checker's nominal answer,
-        // the one a proper pair gets. Answering "no information" instead made
-        // a variable bounded only by `Object` look like an `Iterable`, so
-        // `assertThat(T)` and `assertThat(Iterable<? extends E>)` were each
-        // more specific than the other.
-        None => {
-            let mut checker = SubtypeChecker::new(db, sess.view);
-            ids.iter()
-                .any(|bound| checker.is_subtype(raw(db, *bound), raw(db, *target)))
-        }
-    }
-}
-
-/// Whether `tid` is the top class every reference type has as a supertype:
-/// `java.lang.Object`, or Kotlin's `Any`.
-fn is_top_class<'db>(db: &'db dyn Db, tid: vlie_salsa::TypeId<'db>) -> bool {
-    let fqn = tid.fqn(db);
-    let is = |package: &str, name: &str| {
-        fqn.package.as_str() == package
-            && fqn.class_path.len() == 1
-            && fqn.class_path[0].as_str() == name
-    };
-    is("java.lang", "Object") || is("kotlin", "Any")
-}
-
-/// Whether `t` is a type parameter whose declared bounds cannot be read: its
-/// owner is a synthetic, `Error`-origin placeholder with no declaration behind
-/// it, a method's of a class whose members can't be read. A function's own
-/// type parameters are owned by a location-keyed origin whose bounds are
-/// read, a local or anonymous class method's too (ADR-0651). Whether such a
-/// type is a subtype of
-/// anything is not a known fact, so a
-/// ground check on it answers "holds" (invariant 1) rather than manufacturing
-/// a contradiction out of missing information.
-fn has_unreadable_bounds<'db>(db: &'db dyn Db, t: Type<'db>) -> bool {
-    matches!(
-        t.kind(db),
-        TypeKind::TypeParam { owner, .. } if matches!(owner.origin(db), vlie_salsa::DeclOrigin::Error)
-    )
-}
-
-/// Reduce a constraint with Kotlin's `α?` on one side, or answer `None` for
-/// any other. `S <: α?` holds for `null` whatever `α` is, so it bounds `α` by
-/// the non-null part of `S`; `α? <: T` needs a `T` that takes `null` and
-/// bounds `α` by it; and an equality is both. Two variables bound each other
-/// as they are written.
-fn reduce_nullable_variable<'db>(
-    db: &'db dyn Db,
-    sess: &InferenceSession<'db>,
-    c: Constraint<'db>,
-    out: &mut Vec<(vlie_types::InferVarId, Bound<'db>)>,
-) -> Option<bool> {
-    let (lhs, rhs) = (
-        sess.nullable_var_of(db, c.lhs),
-        sess.nullable_var_of(db, c.rhs),
-    );
-    if lhs.is_none() && rhs.is_none() {
-        return None;
-    }
-    let takes_null = |t: Type<'db>| {
-        t.nullability(db) != Nullability::NotNull
-            || matches!(
-                t.kind(db),
-                TypeKind::TypeParam { .. } | TypeKind::InferVar { .. }
-            )
-    };
-    let non_null = |t: Type<'db>| Type::new(db, t.kind(db).clone(), Nullability::NotNull);
-    // Two nullable variables relate as the variables do.
-    if let (Some(a), Some(b)) = (lhs, rhs) {
-        let b = sess.var_type(db, b);
-        out.push((
-            a,
-            match c.rel {
-                Rel::Equal => Bound::equal(b, c.source),
-                Rel::Subtype | Rel::Compatible => Bound::upper(b, c.source),
-            },
-        ));
-        return Some(true);
-    }
-    if let Some(var) = lhs {
-        if !takes_null(c.rhs) {
-            return Some(false);
-        }
-        match sess.var_of(db, c.rhs) {
-            Some(above) => out.push((above, Bound::lower(c.lhs, c.source))),
-            None => out.push((var, Bound::upper(c.rhs, c.source))),
-        }
-        if c.rel == Rel::Equal {
-            out.push((var, Bound::lower(non_null(c.rhs), c.source)));
-        }
-    }
-    if let Some(var) = rhs {
-        if c.rel == Rel::Equal {
-            if !takes_null(c.lhs) {
-                return Some(false);
-            }
-            match sess.var_of(db, c.lhs) {
-                Some(above) => out.push((above, Bound::lower(c.rhs, c.source))),
-                None => out.push((var, Bound::upper(c.lhs, c.source))),
-            }
-        }
-        out.push((var, Bound::lower(non_null(c.lhs), c.source)));
-    }
-    Some(true)
-}
-
-/// Decide a ground constraint under Kotlin's rules: nullability is part of the
-/// question, so both sides are compared as they are.
-fn reduce_ground_kotlin<'db>(
-    db: &'db dyn Db,
-    view: vlie_def::ClassViewKey<'db>,
-    c: Constraint<'db>,
-) -> bool {
-    if has_unreadable_bounds(db, c.lhs) || has_unreadable_bounds(db, c.rhs) {
-        return true;
-    }
-    let mut checker = SubtypeChecker::new(db, view);
-    // A platform type `T!` is any type from `T` to `T?`, so it is a subtype
-    // of what its lower bound `T` is one of.
-    let lower = |t: Type<'db>| {
-        if t.nullability(db) == Nullability::Unknown {
-            Type::new(db, t.kind(db).clone(), Nullability::NotNull)
-        } else {
-            t
-        }
-    };
-    let mut is_subtype = |sub: Type<'db>, sup: Type<'db>| checker.is_subtype(lower(sub), sup);
-    match c.rel {
-        Rel::Subtype => is_subtype(c.lhs, c.rhs),
-        Rel::Equal => is_subtype(c.lhs, c.rhs) && is_subtype(c.rhs, c.lhs),
-        Rel::Compatible => checker.is_assignable(c.lhs, c.rhs),
     }
 }
 
@@ -1812,19 +929,6 @@ fn strongly_connected_components(depends: &[Vec<usize>]) -> Vec<usize> {
         }
     }
     walk.component
-}
-
-/// The raw `Applied` type for `base`: no type arguments.
-fn raw<'db>(db: &'db dyn Db, base: vlie_salsa::TypeId<'db>) -> Type<'db> {
-    Type::new(
-        db,
-        TypeKind::Applied {
-            base,
-            args: Box::new([]),
-            outer: None,
-        },
-        vlie_types::Nullability::NotNull,
-    )
 }
 
 #[cfg(test)]
@@ -2292,327 +1396,5 @@ mod tests {
             base.fqn(db).class_path.last().map(|s| s.as_str()),
             Some("Integer")
         );
-    }
-
-    /// Declares Kotlin classes with each declaration-site variance, and a
-    /// Java class whose parameter is invariant; [`class`] finds them by name.
-    fn variance_classes(db: &mut TestDb) {
-        db.add_kotlin(
-            "open class Animal
-             class Cat : Animal()
-             class Dog : Animal()
-             class Producer<out T>(val value: T)
-             class Consumer<in T> { fun take(value: T) {} }
-             class Box<T>(val value: T)",
-        );
-        db.add_java("class Cell<T> {}");
-        db.seal_workspace();
-    }
-
-    /// The workspace class `name` in the default package.
-    fn class<'db>(db: &'db dyn Db, name: &str) -> TypeId<'db> {
-        vlie_def::workspace_type_index(db)
-            .lookup("", name)
-            .first()
-            .copied()
-            .expect("the class is declared in the workspace")
-    }
-
-    fn generic_of<'db>(db: &'db dyn Db, base: TypeId<'db>, arg: TypeArg<'db>) -> Type<'db> {
-        Type::new(
-            db,
-            TypeKind::Applied {
-                base,
-                args: Box::new([arg]),
-                outer: None,
-            },
-            vlie_types::Nullability::NotNull,
-        )
-    }
-
-    /// The bounds one constraint between two parameterizations of `class`
-    /// reduces to, the variable's on `var_on_left`'s side and `arg` on the
-    /// other, under `policy`.
-    fn reduce_pair<'db>(
-        db: &'db dyn Db,
-        policy: &dyn InferencePolicy<'db>,
-        class: TypeId<'db>,
-        arg: Type<'db>,
-        var_on_left: bool,
-        rel: Rel,
-    ) -> Vec<(super::super::BoundKind, Type<'db>)> {
-        reduce_against(
-            db,
-            policy,
-            (class, class, TypeArg::Invariant(arg)),
-            var_on_left,
-            rel,
-        )
-    }
-
-    /// The bounds `var_class<α>` against `arg_class<arg>` reduces to, the
-    /// variable's side on the left when `var_on_left`, under `policy`.
-    fn reduce_against<'db>(
-        db: &'db dyn Db,
-        policy: &dyn InferencePolicy<'db>,
-        (var_class, arg_class, arg): (TypeId<'db>, TypeId<'db>, TypeArg<'db>),
-        var_on_left: bool,
-        rel: Rel,
-    ) -> Vec<(super::super::BoundKind, Type<'db>)> {
-        let mut sess = InferenceSession::new(vlie_def::ClassViewKey::POOL);
-        let a = sess.new_var(InferVarFlavour::Invocation);
-        let (var_side, arg_side) = (
-            generic_of(db, var_class, TypeArg::Invariant(sess.var_type(db, a))),
-            generic_of(db, arg_class, arg),
-        );
-        let (lhs, rhs) = if var_on_left {
-            (var_side, arg_side)
-        } else {
-            (arg_side, var_side)
-        };
-        let mut out = Vec::new();
-        assert!(policy.reduce(
-            db,
-            &sess,
-            Constraint {
-                lhs,
-                rhs,
-                rel,
-                source: BoundSource::Argument(0),
-            },
-            &mut out,
-        ));
-        assert!(out.iter().all(|(id, _)| *id == a), "{out:?}");
-        out.into_iter().map(|(_, b)| (b.kind, b.ty)).collect()
-    }
-
-    #[test]
-    fn a_bare_argument_at_a_declared_out_position_reduces_by_subtyping() {
-        // `class Producer<out T>`: `Producer<Cat> <: Producer<α>` holds for
-        // every `α` above `Cat`, so it records `Cat <: α`, not `α = Cat`.
-        use super::super::BoundKind::{Lower, Upper};
-        use super::super::kotlin::KotlinPolicy;
-        let mut db = TestDb::new();
-        variance_classes(&mut db);
-        let db = db.db();
-        let (producer, cat) = (class(db, "Producer"), raw(db, class(db, "Cat")));
-        assert_eq!(
-            reduce_pair(db, &KotlinPolicy, producer, cat, false, Rel::Subtype),
-            [(Lower, cat)]
-        );
-        assert_eq!(
-            reduce_pair(db, &KotlinPolicy, producer, cat, true, Rel::Subtype),
-            [(Upper, cat)]
-        );
-    }
-
-    #[test]
-    fn a_bare_argument_at_a_declared_in_position_reduces_by_supertyping() {
-        // `class Consumer<in T>`: `Consumer<Animal> <: Consumer<α>` holds for
-        // every `α` below `Animal`, so it records `α <: Animal`.
-        use super::super::BoundKind::{Lower, Upper};
-        use super::super::kotlin::KotlinPolicy;
-        let mut db = TestDb::new();
-        variance_classes(&mut db);
-        let db = db.db();
-        let (consumer, animal) = (class(db, "Consumer"), raw(db, class(db, "Animal")));
-        assert_eq!(
-            reduce_pair(db, &KotlinPolicy, consumer, animal, false, Rel::Subtype),
-            [(Upper, animal)]
-        );
-        assert_eq!(
-            reduce_pair(db, &KotlinPolicy, consumer, animal, true, Rel::Subtype),
-            [(Lower, animal)]
-        );
-    }
-
-    #[test]
-    fn a_bare_argument_stays_an_equality_under_equality_or_an_invariant_parameter() {
-        // Declared variance relaxes only subtyping: `Producer<Cat> =
-        // Producer<α>` still pins `α = Cat`, and an invariant Kotlin `Box<T>`
-        // or Java `Cell<T>` keeps JLS 18.2.3's `α = Cat` under subtyping.
-        use super::super::BoundKind::Equal;
-        use super::super::kotlin::KotlinPolicy;
-        let mut db = TestDb::new();
-        variance_classes(&mut db);
-        let db = db.db();
-        let cat = raw(db, class(db, "Cat"));
-        for name in ["Producer", "Consumer"] {
-            assert_eq!(
-                reduce_pair(db, &KotlinPolicy, class(db, name), cat, false, Rel::Equal),
-                [(Equal, cat)],
-                "{name}"
-            );
-        }
-        assert_eq!(
-            reduce_pair(
-                db,
-                &KotlinPolicy,
-                class(db, "Box"),
-                cat,
-                false,
-                Rel::Subtype
-            ),
-            [(Equal, cat)]
-        );
-        assert_eq!(
-            reduce_pair(db, &JavaPolicy, class(db, "Cell"), cat, false, Rel::Subtype),
-            [(Equal, cat)]
-        );
-    }
-
-    #[test]
-    fn java_reduces_a_kotlin_declared_variance_argument_to_an_equality() {
-        // Java has no declaration-site variance: javac reads `Producer<out T>`
-        // and `Consumer<in T>` as invariant, so a Java call over them keeps
-        // JLS 18.2.3's `α = Cat` under subtyping.
-        use super::super::BoundKind::Equal;
-        let mut db = TestDb::new();
-        variance_classes(&mut db);
-        let db = db.db();
-        let cat = raw(db, class(db, "Cat"));
-        for name in ["Producer", "Consumer"] {
-            for var_on_left in [false, true] {
-                assert_eq!(
-                    reduce_pair(
-                        db,
-                        &JavaPolicy,
-                        class(db, name),
-                        cat,
-                        var_on_left,
-                        Rel::Subtype
-                    ),
-                    [(Equal, cat)],
-                    "{name}, variable on the left: {var_on_left}"
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn a_use_site_or_star_projection_meets_a_promoted_parameter_as_written() {
-        // `Producer<out Cat>` is the same type as `Producer<Cat>` under
-        // `out T`, so it also gives `Cat <: α`; `Producer<*>` against
-        // `Producer<α>` needs capture to say anything and records nothing.
-        use super::super::BoundKind::Lower;
-        use super::super::kotlin::KotlinPolicy;
-        let mut db = TestDb::new();
-        variance_classes(&mut db);
-        let db = db.db();
-        let (producer, cat) = (class(db, "Producer"), raw(db, class(db, "Cat")));
-        assert_eq!(
-            reduce_against(
-                db,
-                &KotlinPolicy,
-                (producer, producer, TypeArg::Covariant(cat)),
-                false,
-                Rel::Subtype
-            ),
-            [(Lower, cat)]
-        );
-        assert_eq!(
-            reduce_against(
-                db,
-                &KotlinPolicy,
-                (producer, producer, TypeArg::Star),
-                false,
-                Rel::Subtype
-            ),
-            []
-        );
-    }
-
-    #[test]
-    fn a_mapped_pair_reduces_at_the_kotlin_class_variance() {
-        // `kotlin.collections.List<out E>`, read from the standard library's
-        // metadata, governs `MutableList<Dog> <: List<α>` and a Java
-        // `java.util.List<Dog> <: List<α>`: both give `Dog <: α`. A Kotlin
-        // `List<α>` against a Java `java.util.List<Cat>` keeps the read-only
-        // list's `out E`, and a Java list against an invariant
-        // `MutableList<α>` is an equality.
-        use super::super::BoundKind::{Equal, Lower, Upper};
-        use super::super::kotlin::KotlinPolicy;
-        let Some(stdlib) = vlie_stubs::detect_kotlin_stdlib() else {
-            vlie_common::testing::lacks("the Kotlin standard library jar", false);
-            return;
-        };
-        let mut db = TestDb::new();
-        db.add_kotlin("class Dog");
-        let jars: std::sync::Arc<[vlie_salsa::JarEntry]> =
-            std::sync::Arc::from([vlie_salsa::JarEntry::new(stdlib, [0; 16])].as_slice());
-        let classpath = vlie_salsa::ClasspathInput::new(db.db(), jars);
-        db.db_mut().set_classpath(classpath);
-        db.seal_workspace();
-        let db = db.db();
-        let collection = |name| {
-            vlie_def::classpath_type_id(db, "kotlin.collections", name)
-                .expect("the standard library declares the collection")
-        };
-        let (list, mutable) = (collection("List"), collection("MutableList"));
-        let java_list = TypeId::new(
-            db,
-            DeclOrigin::Error,
-            FqName::from_segments("java.util", &["List"]),
-        );
-        let dog = raw(db, class(db, "Dog"));
-        let bare = TypeArg::Invariant(dog);
-        let reduce = |var_class, arg_class, var_on_left| {
-            reduce_against(
-                db,
-                &KotlinPolicy,
-                (var_class, arg_class, bare.clone()),
-                var_on_left,
-                Rel::Subtype,
-            )
-        };
-        assert_eq!(reduce(list, mutable, false), [(Lower, dog)]);
-        assert_eq!(reduce(list, java_list, false), [(Lower, dog)]);
-        assert_eq!(reduce(list, java_list, true), [(Upper, dog)]);
-        assert_eq!(reduce(mutable, java_list, false), [(Equal, dog)]);
-    }
-
-    #[test]
-    fn declared_variance_solves_two_parameterizations_to_their_common_bound() {
-        // `Producer<Cat>` and `Producer<Dog>` for one `Producer<α>` solve to
-        // `α = Animal`, and `Consumer<Animal>` and `Consumer<Cat>` for one
-        // `Consumer<α>` to `α = Cat`, where equality contradicted on
-        // `Cat = Dog` and `Animal = Cat`.
-        use super::super::CompletionMode;
-        use super::super::kotlin::KotlinPolicy;
-        let mut db = TestDb::new();
-        variance_classes(&mut db);
-        let db = db.db();
-        let ty = |name| raw(db, class(db, name));
-        let cases = [
-            ("Producer", ["Cat", "Dog"], "Animal"),
-            ("Consumer", ["Animal", "Cat"], "Cat"),
-        ];
-        for (generic, args, solved) in cases {
-            let mut sess = InferenceSession::new(vlie_def::ClassViewKey::POOL);
-            let a = sess.new_var(InferVarFlavour::Invocation);
-            let target = generic_of(
-                db,
-                class(db, generic),
-                TypeArg::Invariant(sess.var_type(db, a)),
-            );
-            for (arg, i) in args.into_iter().zip(0u16..) {
-                assert!(sess.add_constraint(
-                    db,
-                    &KotlinPolicy,
-                    Constraint {
-                        lhs: generic_of(db, class(db, generic), TypeArg::Invariant(ty(arg))),
-                        rhs: target,
-                        rel: Rel::Subtype,
-                        source: BoundSource::Argument(i),
-                    },
-                ));
-            }
-            sess.solve(db, &KotlinPolicy, CompletionMode::Full);
-            assert_eq!(
-                sess.var(a).and_then(|v| v.instantiation),
-                Some(ty(solved)),
-                "{generic}<{args:?}>"
-            );
-        }
     }
 }

@@ -13,7 +13,7 @@ states: [REQ-8829]
 | Field                | Value                                                                                                                                                                                                                                                                             |
 | -------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Implementation state | **Partially implemented** — the extension starts `vlie lsp` for Java and Kotlin, resolves the binary, forwards settings, and builds to WebAssembly in CI. It contributes the sync task and documents format on save. It ships no Tree-sitter queries and no registry publication. |
-| Owning paths         | `editors/zed/` (`extension.toml`, `Cargo.toml`, `src/`, `languages/`, `tests/`, `mise.toml`), `tools/check-zed.py`, and `.github/workflows/editor-zed.yml`.                                                                                                                       |
+| Owning paths         | `editors/zed/` (`extension.toml`, `Cargo.toml`, `src/`, `languages/`, `tests/`, `mise.toml`), `crates/vlie-xtask/src/check_zed.rs`, and `.github/workflows/editor-zed.yml`.                                                                                                       |
 
 ## Scope
 
@@ -160,13 +160,13 @@ refactoring with an option that has none (`SPC-0370`).
 
 The `checks` job of `.github/workflows/editor-zed.yml` runs nightly and
 on changes to `editors/zed/`, `grammars/tree-sitter/`,
-`tools/check-zed.py`, the root `mise.toml`, `Cargo.toml` and
+`cargo xtask check-zed`, the root `mise.toml`, `Cargo.toml` and
 `rust-toolchain.toml`, this specification, `SPC-0880`, and
 `.github/workflows/{ci,editors,editor-zed,release}.yml`, selected by
 `.github/workflows/ci.yml`. It checks formatting, Clippy with
 `-D warnings` for `wasm32-wasip2`, the crate's unit tests, the tests of
-`tools/check-zed.py`, and a release build to `wasm32-wasip2` with
-`RUSTFLAGS=-D warnings`. `tools/check-zed.py` fails when a grammar's
+`cargo xtask check-zed`, and a release build to `wasm32-wasip2` with
+`RUSTFLAGS=-D warnings`. `cargo xtask check-zed` fails when a grammar's
 `repository` or `commit` in `extension.toml` differs from `pins.toml`,
 when the two name different grammars, or when the version in
 `extension.toml`, `Cargo.toml` or `Cargo.lock` differs from the

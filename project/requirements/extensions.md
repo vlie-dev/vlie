@@ -258,10 +258,11 @@ frames must leave the engine uncorrupted.
 
 - class: functional
 - status: approved
-- revised: 2026-12-24
+- revised: 2026-12-27
 - verification: behavioural
 - tests: [crates/vlie-starlark/src/args.rs,
-  crates/vlie-script/tests/it/arguments.rs, tests/it/script_cli.rs]
+  crates/vlie-script/tests/it/arguments.rs, tests/it/script_cli.rs,
+  tests/it/daemon/address/mcp.rs]
 
 The CLI and MCP surfaces MUST both validate a script invocation's
 arguments against the single argument declaration defined by the script

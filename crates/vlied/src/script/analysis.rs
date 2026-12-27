@@ -9,6 +9,7 @@ use std::sync::Arc;
 use parking_lot::Mutex;
 use vlie_common::FileId;
 use vlie_common::scheduler::{Lane, Scheduler};
+use vlie_project::path_map::SessionPaths;
 use vlie_salsa::{Db as _, DiagnosticsConfig, VlieDatabase};
 use vlie_script::{
     Analysis, Fixes, OverlayDiagnostics, OverlayError, StagedChange, StagedSnapshot, StagedTurns,
@@ -59,6 +60,20 @@ impl CheckAnalysis {
         }
     }
 
+    fn input_overlays(
+        &self,
+        overlays: &[(PathBuf, Arc<str>)],
+    ) -> Result<Vec<(PathBuf, Arc<str>)>, OverlayError> {
+        overlays
+            .iter()
+            .map(|(path, text)| {
+                self.input_path(&path.to_string_lossy())
+                    .map(|path| (PathBuf::from(path), Arc::clone(text)))
+                    .map_err(|error| OverlayError::Invalid(error.to_string()))
+            })
+            .collect()
+    }
+
     fn reports(
         &self,
         db: &VlieDatabase,
@@ -77,13 +92,68 @@ impl CheckAnalysis {
             self.settings.jobs,
         )
     }
+
+    fn confined_target(
+        &self,
+        path: &str,
+    ) -> Result<Option<(&'static SessionPaths, PathBuf)>, TransactionHostError> {
+        let session = SessionPaths::in_worker()
+            .map_err(|error| TransactionHostError::Host(Box::new(error)))?;
+        let Some(session) = session else {
+            return Ok(None);
+        };
+        let root = &self.settings.project_root;
+        let resolved = session
+            .model_target(root, Path::new(path))
+            .and_then(|resolved| {
+                session.check_workspace(&resolved)?;
+                Ok(resolved)
+            })
+            .map_err(|error| TransactionHostError::Host(Box::new(error)))?;
+        Ok(Some((session, resolved)))
+    }
 }
 
 impl Analysis for CheckAnalysis {
+    fn argument_path(&self, path: &str) -> Result<String, TransactionHostError> {
+        let Some((session, resolved)) = self.confined_target(path)? else {
+            return Ok(path.to_owned());
+        };
+        let root = session
+            .map()
+            .to_client(&self.settings.project_root)
+            .map_err(|error| TransactionHostError::Host(Box::new(error)))?;
+        let target = session
+            .map()
+            .to_client(&resolved)
+            .map_err(|error| TransactionHostError::Host(Box::new(error)))?;
+        let relative = target
+            .strip_prefix(root)
+            .map_err(|_| TransactionHostError::OutsideWorkspace)?;
+        if relative.as_os_str().is_empty() {
+            return Ok(".".to_owned());
+        }
+        Ok(vlie_common::logical_path(relative).to_string())
+    }
+
+    fn input_path(&self, path: &str) -> Result<String, TransactionHostError> {
+        let Some((_, resolved)) = self.confined_target(path)? else {
+            return Ok(path.to_owned());
+        };
+        Ok(
+            vlie_common::logical_path(&crate::relativize(&resolved, &self.settings.project_root))
+                .to_string(),
+        )
+    }
+
     fn transaction_path(&self, _: &str, path: &str) -> Result<String, TransactionHostError> {
-        transaction::path(&self.settings.project_root, Path::new(path))
-            .map(|path| vlie_common::logical_path(&path).to_string())
-            .map_err(|error| TransactionHostError::Host(Box::new(error)))
+        let path = self.input_path(path)?;
+        transaction::path(
+            &self.settings.project_root,
+            &vlie_common::path_from_logical(&path),
+        )
+        .map(|path| vlie_common::logical_path(&path).to_string())
+        .map_err(|error| TransactionHostError::Host(Box::new(error)))
     }
 
     fn prepare_transaction(
@@ -156,7 +226,7 @@ impl Analysis for CheckAnalysis {
             .map_or_else(vlie_service::formatting::FormatOptions::default, |file| {
                 crate::fmt::options_or_default(
                     &self.formats,
-                    Path::new(file.path(db).as_str()),
+                    &vlie_common::path_from_logical(file.path(db).as_str()),
                     file.language(db),
                 )
             })
@@ -244,8 +314,9 @@ impl Analysis for CheckAnalysis {
                 format: vlie::cli::OutputFormat::Json,
             },
         };
+        let overlays = self.input_overlays(overlays)?;
         let mut outcome = session
-            .check_overlays_with_filter(request, overlays, paths, |_| {})
+            .check_overlays_with_filter(request, &overlays, paths, |_| {})
             .map_err(map_overlay_error)?;
         if !unsaved_paths.is_empty() {
             let reported: rustc_hash::FxHashSet<PathBuf> = outcome
@@ -292,12 +363,13 @@ impl Analysis for CheckAnalysis {
         let _batch = Scheduler::current()
             .filter(|(_, lane)| *lane == Lane::Interactive)
             .map(|(scheduler, _)| scheduler.enter(Lane::Batch));
+        let overlays = self.input_overlays(overlays)?;
         crate::overlay::check_staged_overlays(
             staged_db,
             &self.vfs,
             &self.layout,
             &self.settings,
-            overlays,
+            &overlays,
             paths,
             &cancellation,
         )

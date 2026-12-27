@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: kotlin-diagnostics-type-inference
-revised: 2026-12-19
+revised: 2026-12-27
 ---
 
 # Kotlin Diagnostics Type Inference requirements
@@ -82,7 +82,7 @@ ImplicitNothingType.
 
 - class: functional
 - status: approved
-- revised: 2026-12-23
+- revised: 2026-12-27
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/10-type-inference/UnknownTypesReportNoMissingInformation.kt,
@@ -90,7 +90,9 @@ ImplicitNothingType.
   tests/diagnostics/kotlin/10-type-inference/BoundedTypeParameterReceiverInfersIsClean.kt,
   tests/diagnostics/kotlin/10-type-inference/NullArgumentInformsTypeParameterIsClean.kt,
   tests/diagnostics/kotlin/10-type-inference/ExplicitCallTypeArgumentsAreClean.kt,
-  tests/diagnostics/kotlin/10-type-inference/NullAgainstNullableTypeParameterBoundsNothingIsClean.kt]
+  tests/diagnostics/kotlin/10-type-inference/NullAgainstNullableTypeParameterBoundsNothingIsClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/TrailingLambdaAfterArgumentsInfersReturnTypeIsClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/MappedOverloadedTrailingLambdaIsClean.kt]
 
 When a Kotlin generic call with no expected-type context, whose
 arguments all have known types, leaves a type parameter with no binding

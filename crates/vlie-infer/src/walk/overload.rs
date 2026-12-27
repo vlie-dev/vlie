@@ -612,11 +612,18 @@ fn shape_matches<'db>(
     param_ty: Type<'db>,
     own_owner: Option<TypeId<'db>>,
 ) -> bool {
-    if let (false, FunctionArity::Exactly(count), Some(literal)) =
-        (super::flow::is_java(ctx), shape.arity, shape.literal)
-        && super::func::literal_meets_function_type(ctx, literal, count, param_ty) == Some(false)
-    {
-        return false;
+    if !super::flow::is_java(ctx) {
+        // Kotlin lambda blocks return their last expression and can coerce
+        // that result to Unit. Java's explicit-return body shapes do not
+        // decide their applicability; check the literal's parameter list.
+        return !is_never_functional(ctx, param_ty, own_owner)
+            && match (shape.arity, shape.literal) {
+                (FunctionArity::Exactly(count), Some(literal)) => {
+                    super::func::literal_meets_function_type(ctx, literal, count, param_ty)
+                        .unwrap_or(true)
+                }
+                _ => true,
+            };
     }
     let Some((sam_params, sam_ret)) = super::func::extract_sam_signature(param_ty, ctx) else {
         // A class, an enum or a primitive is never a functional
@@ -624,7 +631,7 @@ fn shape_matches<'db>(
         // read, from a classpath gap, is left alone.
         return !is_never_functional(ctx, param_ty, own_owner);
     };
-    if super::flow::is_java(ctx) && !shape.arity.admits(ctx, sam_params.len()) {
+    if !shape.arity.admits(ctx, sam_params.len()) {
         return false;
     }
     if let Some(exact) = &shape.exact
@@ -1933,8 +1940,11 @@ pub(super) fn diagnose_call_application<'db>(
                     .zip(&arg_types)
                     .enumerate()
                     .find_map(|(i, (&arg, &ty))| {
-                        functional_result(ctx, arg)
-                            .map(|leaf| (i, shown_arguments(ctx, &[leaf], &[ty])))
+                        functional_result(ctx, arg).map(|leaf| {
+                            let want = ctx.type_printer().display_type(*elem);
+                            let got = shown_arguments(ctx, &[leaf], &[ty]);
+                            (i, want, got)
+                        })
                     })
             } else {
                 let mut checker = SubtypeChecker::new(ctx.db, ctx.view);
@@ -1947,13 +1957,18 @@ pub(super) fn diagnose_call_application<'db>(
                         .enumerate()
                         .skip(fixed)
                         .find(|&(_, &arg)| !checker.is_assignable(arg, *elem))
-                        .map(|(i, &arg)| (i, ctx.type_printer().display_type(arg)))
+                        .map(|(i, &arg)| {
+                            let printer = ctx.type_printer();
+                            let want = printer.display_type(*elem);
+                            let got = printer.display_type(arg);
+                            (i, want, got)
+                        })
                 } else {
                     None
                 }
             };
-            if let Some((i, got)) = mismatch {
-                report_varargs_mismatch(ctx, expr_id, method_name, i, *elem, got);
+            if let Some((i, want, got)) = mismatch {
+                report_varargs_mismatch(ctx, expr_id, method_name, i, want, got);
                 return CallDiagnosis::none_applies();
             }
         }
@@ -2234,8 +2249,10 @@ fn diagnose_inferred_candidate_argument<'db>(
     else {
         return false;
     };
-    let got = ctx.type_printer().display_type(arg);
-    report_varargs_mismatch(ctx, expr_id, method_name, i, elem, got);
+    let printer = ctx.type_printer();
+    let want = printer.display_type(elem);
+    let got = printer.display_type(arg);
+    report_varargs_mismatch(ctx, expr_id, method_name, i, want, got);
     true
 }
 
@@ -2244,10 +2261,9 @@ fn report_varargs_mismatch<'db>(
     expr_id: ExprId<'db>,
     method_name: &str,
     i: usize,
-    elem: Type<'db>,
+    want: String,
     got: String,
 ) {
-    let want = ctx.type_printer().display_type(elem);
     let range = ctx.invocation_range(expr_id);
     ctx.in_progress
         .diagnostics

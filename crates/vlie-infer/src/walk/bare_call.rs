@@ -63,8 +63,8 @@ pub(super) fn literal_receivers_by_shape<'db>(
 ) -> Vec<Type<'db>> {
     literal_receivers(ctx, expr, name, &|name| {
         candidates_for_bare(ctx, expr, name)
-            .iter()
-            .any(|c| takes_count(ctx, expr, c, args.len()))
+            .into_iter()
+            .any(|c| map_candidate_for_shape(ctx, expr, args, c).is_some())
     })
 }
 
@@ -174,23 +174,9 @@ pub(super) fn receivers_before<'db>(
     expr: ExprId<'db>,
     found: &[ResolvedName<'db>],
 ) -> Vec<Type<'db>> {
-    let declaring = match found.first() {
-        Some(ResolvedName::Local(_) | ResolvedName::Captured { .. }) => return Vec::new(),
-        Some(
-            ResolvedName::Member { owner, .. }
-            | ResolvedName::Extension {
-                receiver: owner, ..
-            },
-        ) => Some(*owner),
-        _ => None,
-    };
-    super::receivers::implicit_receivers(ctx, expr)
+    super::receivers::scoped_receivers_before(ctx, expr, found)
         .into_iter()
-        .take_while(|receiver| {
-            declaring.is_none_or(|owner| {
-                super::receivers::class_with_members_of(ctx, *receiver, owner).is_none()
-            })
-        })
+        .map(|receiver| receiver.ty)
         .collect()
 }
 
@@ -237,11 +223,14 @@ pub(super) fn candidates_by_shape<'db>(
     name: &str,
     args: &[ExprId<'db>],
 ) -> Vec<Candidate<'db>> {
+    let mapped = |name: &ResolvedName<'db>| {
+        candidates_for_bare(ctx, expr, name)
+            .into_iter()
+            .filter_map(|c| map_candidate_for_shape(ctx, expr, args, c))
+    };
     let fits = |name: &ResolvedName<'db>| {
-        candidates_for_bare(ctx, expr, name).iter().any(|c| {
-            takes_count(ctx, expr, c, args.len())
-                && super::func::potentially_applicable(ctx, c, args)
-        }) && is_receiver_supplied(ctx, expr, name)
+        mapped(name).any(|c| super::func::potentially_applicable(ctx, &c, args))
+            && is_receiver_supplied(ctx, expr, name)
     };
     let names = in_scope(ctx, expr, name, &|name| {
         matches!(name, ResolvedName::Local(_)) || fits(name)
@@ -251,8 +240,7 @@ pub(super) fn candidates_by_shape<'db>(
         .unwrap_or(chosen)
         .names
         .iter()
-        .flat_map(|name| candidates_for_bare(ctx, expr, name))
-        .filter(|c| takes_count(ctx, expr, c, args.len()))
+        .flat_map(mapped)
         .collect()
 }
 
@@ -287,13 +275,7 @@ fn fits_receiver<'db>(
     name: &ResolvedName<'db>,
     receiver: Type<'db>,
 ) -> bool {
-    let mut classes = super::receivers::member_classes(ctx, receiver);
-    if classes.is_empty() {
-        classes.push(crate::supertypes::object_type(ctx.db, ctx.view));
-    }
-    classes
-        .into_iter()
-        .any(|class| super::call::takes_receiver(ctx, name, Some(class)))
+    super::call::takes_receiver(ctx, name, Some(receiver))
 }
 
 /// Keeps of one layer's declarations what the call reads: a function without
@@ -475,6 +457,26 @@ pub(super) fn candidates_for_bare<'db>(
         candidates.extend(Candidate::function_value(ctx, name, ty));
     }
     candidates
+}
+
+/// Projects `candidate`'s parameters into the order of `args` when the
+/// call's parameter names, defaults, or `vararg` shape are known, returning
+/// `None` when the call's arguments cannot bind to `candidate`.
+fn map_candidate_for_shape<'db>(
+    ctx: &InferenceContext<'db>,
+    call: ExprId<'db>,
+    args: &[ExprId<'db>],
+    mut candidate: Candidate<'db>,
+) -> Option<Candidate<'db>> {
+    if !super::flow::is_java(ctx) {
+        if !super::kotlin_call::apply_argument_mapping(ctx, &mut candidate, call, args) {
+            return None;
+        }
+        if candidate.kotlin_mapping.is_some() {
+            return Some(candidate);
+        }
+    }
+    takes_count(ctx, call, &candidate, args.len()).then_some(candidate)
 }
 
 /// Whether the call `call` can give `candidate` its `count` arguments, fewer

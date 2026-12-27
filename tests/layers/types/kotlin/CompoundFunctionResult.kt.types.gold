@@ -1,0 +1,20 @@
+## Source
+fun <T> deferred(value: T): () -> T = { value }
+
+fun useDeferred(): String {
+    val callback = deferred("value")
+    return callback()
+}
+
+## Inference: deferred
+  39..45      " value"              Path                T0
+  39..45      " value"              Block               T0
+  37..47      " { value }"          Lambda              () -> T0
+
+## Inference: useDeferred
+  <no range>  <?>                   Literal             String
+  105..112    "\"value\""           StringConcat        String
+  95..113     " deferred(\"value\")"  Call                () -> String
+  124..135    " callback()"         Call                String
+  113..135    ""                    Return              Nothing
+  74..137     " {"                  Block               Nothing

@@ -13,6 +13,7 @@ mod construction;
 pub(crate) mod jdk_methods;
 mod library_calls;
 pub(super) use library_calls::SimplifiableLibraryCalls;
+mod pattern_redeclaration;
 mod preview_use;
 mod synthetic_names;
 mod this_escape;
@@ -34,5 +35,6 @@ pub(super) fn file_checks() -> &'static [&'static dyn HirFileCheck] {
         &preview_use::PreviewFeatureUseCheck,
         &varargs::AnonymousConstructorVarargsCheck,
         &this_escape::ThisEscapeCheck,
+        &pattern_redeclaration::PatternRedeclarationCheck,
     ]
 }

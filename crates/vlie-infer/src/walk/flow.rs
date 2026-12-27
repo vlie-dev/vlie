@@ -87,6 +87,15 @@ pub(super) fn post_binary_op<'db>(
     }
     let lhs_ty = ctx.expr_ty(lhs);
     let rhs_ty = ctx.expr_ty(rhs);
+    if !is_java(ctx)
+        && matches!(
+            op,
+            BinaryOp::Eq | BinaryOp::Ne | BinaryOp::RefEq | BinaryOp::RefNe
+        )
+    {
+        ctx.in_progress.unstable_smartcasts.remove(&lhs);
+        ctx.in_progress.unstable_smartcasts.remove(&rhs);
+    }
     // K12005: arithmetic (`+ - * / %`) and comparison (`< > <= >=`) operators
     // desugar to a member call on the left operand, so a nullable left
     // operand is an unsafe operator call. `==`/`!=` (null-safe `equals`) and
@@ -1992,6 +2001,43 @@ fn deferred_lambda_meets_no_interface<'db>(
     true
 }
 
+/// Drop any pending unstable-property smart-cast reports on the value-producing
+/// tail expressions of `root` when the surrounding context accepts nullable
+/// values (such as a nullable initializer, return, or assignment).
+pub(super) fn settle_unstable_in_nullable_value<'db>(
+    ctx: &mut InferenceContext<'db>,
+    root: ExprId<'db>,
+) {
+    if ctx.in_progress.unstable_smartcasts.is_empty() {
+        return;
+    }
+    let mut worklist = vec![root];
+    while let Some(expr) = worklist.pop() {
+        ctx.in_progress.unstable_smartcasts.remove(&expr);
+        match &ctx.bwsm.body.exprs[expr] {
+            vlie_hir::Expr::Block { tail: Some(t), .. } => worklist.push(*t),
+            vlie_hir::Expr::If {
+                then_branch,
+                else_branch,
+                ..
+            } => {
+                worklist.push(*then_branch);
+                if let Some(e) = else_branch {
+                    worklist.push(*e);
+                }
+            }
+            vlie_hir::Expr::Match { arms, .. } => {
+                for arm in arms.iter() {
+                    worklist.push(arm.body);
+                }
+            }
+            vlie_hir::Expr::Annotated { expr: inner, .. }
+            | vlie_hir::Expr::Opaque { expr: inner, .. } => worklist.push(*inner),
+            _ => {}
+        }
+    }
+}
+
 pub(super) fn let_binding_type<'db>(
     ctx: &mut InferenceContext<'db>,
     pat: Option<vlie_hir::PatId<'db>>,
@@ -2001,6 +2047,13 @@ pub(super) fn let_binding_type<'db>(
 ) -> InferTy<'db> {
     match (declared_ty, init_ty) {
         (Some(d), Some(i)) => {
+            if !is_java(ctx)
+                && let Some(init) = initializer
+                && let InferTy::Resolved(expected) = &d
+                && expected.nullability(ctx.db) != Nullability::NotNull
+            {
+                settle_unstable_in_nullable_value(ctx, init);
+            }
             // K12002: a `null` **literal** assigned to a non-null declared type.
             // This must be checked independently of the `is_assignable` gate
             // below: the subtype checker treats `Nothing?` (the null-literal type)
@@ -2106,7 +2159,18 @@ pub(super) fn let_binding_type<'db>(
                 // skip rather than report on an unknowable comparison.
                 let nested_error = actual.has_error(ctx.db) || expected.has_error(ctx.db);
                 if !nullability_only && !nested_error {
-                    let range = ctx.expr_diagnostic_range(initializer.expect("init present"));
+                    let init_expr = initializer.expect("init present");
+                    if let Some(test) = ctx.in_progress.unstable_type_tests.remove(&init_expr) {
+                        if SubtypeChecker::new(ctx.db, ctx.view)
+                            .with_sam_rule(ctx.sam_rule())
+                            .is_assignable(test.narrowed, expected)
+                        {
+                            ctx.in_progress.diagnostics.push(test.report);
+                            return d;
+                        }
+                        ctx.in_progress.unstable_type_tests.insert(init_expr, test);
+                    }
+                    let range = ctx.expr_diagnostic_range(init_expr);
                     let printer = ctx.type_printer();
                     let (found, want) =
                         (printer.display_type(actual), printer.display_type(expected));
@@ -2158,6 +2222,15 @@ pub(super) fn let_binding_type<'db>(
         }
         (Some(d), None) => d,
         (None, Some(i)) => {
+            if !is_java(ctx)
+                && let Some(init) = initializer
+                && let Some(settled) = ctx.in_progress.unstable_smartcasts.remove(&init)
+            {
+                // An untyped `val s = b.name` requires no smart cast: drop the
+                // pending stability report and bind `s` to the property's
+                // declared nullable type, matching kotlinc.
+                return InferTy::Resolved(settled.declared);
+            }
             if is_java(ctx)
                 && let Some(init) = initializer
                 && var_initializer_is_non_denotable(ctx, init, &i)
@@ -2264,10 +2337,10 @@ pub(super) fn platform_coercion_checked(ctx: &InferenceContext<'_>) -> bool {
 /// `?.` already guards them even though the inner node still holds the nullable
 /// receiver.
 ///
-/// Gated on [`receiver_is_local`] (`REQ-9207` sound-subset gating) so enclosing
-/// member properties do not report false positives where the forward walk does
-/// not narrow member properties through `when` arms, boolean `require`/`check`
-/// contracts, or `p ?: return`.
+/// Gated on [`receiver_is_local`] (`REQ-9207` sound-subset gating) so non-local
+/// receivers (member properties, call results, and other expressions whose
+/// nullability can depend on cross-call invariants or unmodeled control-flow
+/// joins) do not trigger false positives.
 pub(super) fn check_unsafe_call<'db>(
     ctx: &mut InferenceContext<'db>,
     access_expr: ExprId<'db>,
@@ -2387,18 +2460,23 @@ pub(super) fn check_unsafe_implicit_invoke<'db>(
         return;
     }
     if base.nullability(ctx.db) == Nullability::Nullable
-        && super::resolve::is_unstable_local_read(ctx, binding, call_expr, narrowed)
+        && ctx.captured_mutable_locals.has_captures(binding)
     {
-        let range = ctx.expr_diagnostic_range(call_expr);
-        let display = ctx.type_printer().display_type(narrowed);
-        let name = ctx.bwsm.body.bindings[binding].name.clone();
+        let read = crate::refinements::LocalRead {
+            scope: ctx.bwsm.scopes.scope_of(call_expr),
+            at: ctx.expr_diagnostic_range(call_expr).start(),
+            narrowed_to_non_null: narrowed.nullability(ctx.db) != Nullability::Nullable,
+        };
         ctx.in_progress
-            .diagnostics
-            .push(vlie_common::Diagnostic::with_args(
-                vlie_common::DiagnosticKind::KSmartcastImpossibleOnImplicitInvokeReceiver,
-                range,
-                [smol_str::SmolStr::new(&display), name],
-            ));
+            .pending_local_smartcasts
+            .push(crate::context::PendingLocalSmartcast {
+                expr: call_expr,
+                binding,
+                read,
+                kind: vlie_common::DiagnosticKind::KSmartcastImpossibleOnImplicitInvokeReceiver,
+                narrowed,
+                recorded_smart_cast: ctx.smart_casts.contains(&call_expr),
+            });
     }
 }
 
@@ -2625,7 +2703,10 @@ pub(super) fn infer_pat<'db>(
             }
         }
         Pat::Literal(e) => {
-            super::resolve::check_when_shorthand_ambiguity(ctx, e, &ty);
+            if let Some(shorthand) = super::resolve::resolve_when_shorthand(ctx, e, &ty) {
+                ctx.in_progress.record_expr(e, shorthand);
+                return;
+            }
             // A Java classic `switch` case label (`case SINGLE:`) lowers to a
             // bare `Pat::Literal` wrapping a `Path` expression — JLS §14.11.1
             // resolves that name against the switch's own scrutinee enum
@@ -3441,30 +3522,32 @@ pub(super) fn clear_narrowings_for_target<'db>(
 /// when it is narrower than the declared one, or else to a non-null value
 /// when the value is one. A variable that a closure reassigns keeps its
 /// declared type, and so does one written `null` or a value whose type isn't
-/// known.
+/// known. Returns the local's effective type after the write when its
+/// declared type is resolved, and `None` for other targets.
 pub(super) fn narrow_to_assigned<'db>(
     ctx: &mut InferenceContext<'db>,
     target: ExprId<'db>,
     stored: Option<InferTy<'db>>,
-) {
-    let Some(key) = super::resolve_narrow_target(ctx, target) else {
-        return;
-    };
+) -> Option<Type<'db>> {
+    let key = super::resolve_narrow_target(ctx, target)?;
     ctx.refinements.clear_target(&key);
-    let (NarrowTarget::Local(local), Some(stored)) = (&key, stored) else {
-        return;
+    let NarrowTarget::Local(local) = key else {
+        return None;
     };
-    let Some(&InferTy::Resolved(declared)) = ctx.binding_types.get(local) else {
-        return;
+    let Some(&InferTy::Resolved(declared)) = ctx.binding_types.get(&local) else {
+        return None;
+    };
+    let Some(stored) = stored else {
+        return Some(declared);
     };
     let stored = super::overload::arg_type(ctx, &stored);
-    if ctx.captured_mutable_locals.contains(*local)
+    if super::resolve::closure_reassigns(ctx, local)
         || stored == declared
         || crate::kotlin_view::non_null(ctx.db, ctx.view, stored).is_nothing(ctx.db)
         || matches!(stored.kind(ctx.db), TypeKind::Error)
         || declared.has_error(ctx.db)
     {
-        return;
+        return Some(declared);
     }
     let narrowing = if !stored.has_error(ctx.db)
         && !super::kotlin_call::mentions_function_type(ctx.db, stored)
@@ -3474,7 +3557,9 @@ pub(super) fn narrow_to_assigned<'db>(
     } else if stored.nullability(ctx.db) == Nullability::NotNull {
         Narrowing::NotNull
     } else {
-        return;
+        return Some(declared);
     };
-    ctx.refinements.narrow_target(key, narrowing);
+    ctx.refinements
+        .narrow_target(NarrowTarget::Local(local), narrowing);
+    Some(ctx.refinements.narrowed_type(local, declared, ctx.db))
 }

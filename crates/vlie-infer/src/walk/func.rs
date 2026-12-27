@@ -8,7 +8,7 @@ use vlie_salsa::{DeclOrigin, TypeId};
 use vlie_types::{InferTy, InferVarFlavour, InferVarId, Nullability, Type, TypeArg, TypeKind};
 
 use crate::context::{
-    Expected, InferenceContext, LambdaFrame, LambdaReturnFrame, LambdaReturnKind,
+    CallbackInputs, Expected, InferenceContext, LambdaFrame, LambdaReturnFrame, LambdaReturnKind,
     resolve_type_ref_impl, resolve_type_ref_with_type_params,
 };
 
@@ -3265,15 +3265,46 @@ pub(super) fn kotlin_return_target<'db>(
     }
 }
 
+/// Bind a Kotlin lambda's implicit `it` parameter and implicit receiver once,
+/// in one place, before its body is walked. Both inline evaluation
+/// ([`schedule_lambda`]) and Phase 2 deferred evaluation
+/// ([`infer_lambda_deferred`]) enter through here so `Expr::This`,
+/// `this@label`, bare property paths (`infer_path`), bare calls and deferred
+/// lambdas read the same binding.
+fn bind_lambda_implicit_scope<'db>(
+    ctx: &mut InferenceContext<'db>,
+    lambda: ExprId<'db>,
+    body: ExprId<'db>,
+    receiver: Option<Type<'db>>,
+    taken: Option<&[Type<'db>]>,
+) -> Option<Type<'db>> {
+    let implicit_param = super::implicit_it::enter(ctx, lambda, taken);
+    // What the lambda gives its body is keyed by its own scope, which the
+    // scope index finds from anywhere in the body.
+    if let Some(recv) = receiver
+        && let Some(scope) = ctx
+            .bwsm
+            .scopes
+            .expr_scopes
+            .get(&body)
+            .and_then(|&scope| ctx.bwsm.scopes.lambda_scopes(scope).next())
+    {
+        let receiver = crate::context::LambdaReceiver { lambda, ty: recv };
+        ctx.lambda_receiver_scopes.insert(scope, receiver);
+    }
+    implicit_param
+}
+
 /// Schedule a lambda in the non-recursive walk.
 ///
 /// Cases A (all param types explicit) and B (param types from the expected
-/// function/SAM type) evaluate the body inline, so they bind the parameters,
-/// then schedule the body (with the return type as expected and the
-/// lambda-nesting depth raised and a [`LambdaFrame`] pushed for its
-/// duration), then build the function type in [`post_lambda`]. Case C
-/// defers the body to Phase 2 ([`infer_lambda_deferred`]), which the entry
-/// driver runs as a separate top-level walk, so nothing is scheduled here.
+/// function/SAM type) evaluate the body inline, so they bind the implicit
+/// `it`/receiver scope and parameters, then schedule the body (with the
+/// return type as expected and the lambda-nesting depth raised and a
+/// [`LambdaFrame`] pushed for its duration), then build the function type in
+/// [`post_lambda`]. Case C defers the body to Phase 2
+/// ([`infer_lambda_deferred`]), which binds the implicit `it`/receiver scope
+/// once the lambda's target is unified and runs as a separate top-level walk.
 pub(super) fn schedule_lambda<'db>(
     ctx: &mut InferenceContext<'db>,
     stack: &mut Vec<Step<'db>>,
@@ -3301,11 +3332,21 @@ pub(super) fn schedule_lambda<'db>(
     // A param-less lambda (`{ add(x) }`) makes `all_explicit` vacuously true,
     // so Case A must still pick up a receiver from the expected type — the
     // exact shape a zero-parameter builder lambda (`buildList { add(x) }`)
-    // takes. Bind it into `lambda_receiver_scopes` so a bare call in the
-    // body can resolve against it (see that field's doc comment).
-    let expected_fn = ctx
-        .current_expected()
-        .and_then(|e| extract_function_type(e, ctx));
+    // takes. Bind it into `lambda_receiver_scopes` so `this`, `this@label`,
+    // bare property paths and bare calls resolve against it (see that field's
+    // doc comment).
+    let expected_fn = match ctx.expected() {
+        Expected::CallbackInputs(inputs) => Some((
+            inputs.receiver,
+            inputs.params.to_vec(),
+            None,
+            inputs.suspend,
+        )),
+        _ => ctx
+            .current_expected()
+            .and_then(|e| extract_function_type(e, ctx))
+            .map(|(receiver, params, ret, suspend)| (receiver, params, Some(ret), suspend)),
+    };
     let expected_recv = expected_fn.as_ref().and_then(|(recv, _, _, _)| *recv);
     let expected_recv = written_recv.or(expected_recv);
     // A lambda is a suspending one where one is expected. An anonymous `fun`
@@ -3316,31 +3357,16 @@ pub(super) fn schedule_lambda<'db>(
         && expected_fn
             .as_ref()
             .is_some_and(|(_, _, _, suspend)| *suspend);
-    let taken = match (expected_fn, ctx.current_expected()) {
-        (Some((_, taken, _, _)), _) => Some(taken),
+    let sam_taken = match (expected_fn.as_ref(), ctx.current_expected()) {
         (None, Some(&InferTy::Resolved(target))) if literal => {
             extract_sam_signature(target, ctx).map(|(taken, _)| taken)
         }
         _ => None,
     };
-    let implicit_param = super::implicit_it::enter(ctx, expr_id, taken.as_deref());
-    // What the lambda gives its body is keyed by its own scope, which the
-    // scope index finds from anywhere in the body.
-    let lambda_scope = ctx
-        .bwsm
-        .scopes
-        .expr_scopes
-        .get(&body)
-        .and_then(|&scope| ctx.bwsm.scopes.lambda_scopes(scope).next());
-    if let Some(recv) = expected_recv
-        && let Some(scope) = lambda_scope
-    {
-        let receiver = crate::context::LambdaReceiver {
-            lambda: expr_id,
-            ty: recv,
-        };
-        ctx.lambda_receiver_scopes.insert(scope, receiver);
-    }
+    let taken = expected_fn
+        .as_ref()
+        .map(|(_, params, _, _)| params.as_slice())
+        .or(sam_taken.as_deref());
 
     // The expected return type this lambda argument was pushed with, if any
     // — read once, up front, for every case below to record a return-
@@ -3349,15 +3375,12 @@ pub(super) fn schedule_lambda<'db>(
     // no-op whenever that expected return doesn't itself carry a
     // `Postponed` marker anywhere in its structure — recorded regardless of
     // which case ends up handling this lambda.
-    let expected_ret_for_postponed: Option<Type<'db>> =
-        ctx.current_expected().cloned().and_then(|e| {
-            if let Some((_, _, ret, _)) = extract_function_type(&e, ctx) {
-                Some(ret)
-            } else if let InferTy::Resolved(t) = e {
-                extract_sam_signature(t, ctx).map(|(_, ret)| ret)
-            } else {
-                None
-            }
+    let expected_ret_for_postponed = expected_fn
+        .as_ref()
+        .and_then(|(_, _, ret, _)| *ret)
+        .or_else(|| match ctx.current_expected() {
+            Some(InferTy::Resolved(t)) => extract_sam_signature(*t, ctx).map(|(_, ret)| ret),
+            _ => None,
         });
 
     // Case A: all param types explicit — bind params and schedule the body.
@@ -3365,6 +3388,7 @@ pub(super) fn schedule_lambda<'db>(
     // 6.5.5.1): jenkins' `(SearchResult r) -> ..` names a member type of the
     // enclosing class, which the file's imports alone don't see.
     if all_explicit {
+        let implicit_param = bind_lambda_implicit_scope(ctx, expr_id, body, expected_recv, taken);
         let at = ctx.expr_position(expr_id);
         let mut param_tys: Vec<Type<'db>> = Vec::new();
         let hir = ctx.bwsm.clone();
@@ -3412,7 +3436,11 @@ pub(super) fn schedule_lambda<'db>(
         let in_place = ctx.in_place_lambdas.get(&expr_id).copied();
         let target = match ret_expected.or(expected_ret_for_postponed.map(InferTy::Resolved)) {
             Some(target) => Expected::Type(target),
-            None if super::implicit_it::gives_no_target(ctx) => Expected::Nothing,
+            None if matches!(ctx.expected(), Expected::CallbackInputs(_))
+                || super::implicit_it::gives_no_target(ctx) =>
+            {
+                Expected::Nothing
+            }
             None => Expected::Unknown,
         };
         begin_lambda_body(ctx, expr_id, body, in_place, target.clone());
@@ -3426,61 +3454,85 @@ pub(super) fn schedule_lambda<'db>(
     }
 
     // Case B: param types from the expected context.
-    if let Some(expected) = ctx.current_expected().cloned() {
-        if let Some((recv, expected_params, expected_ret, suspend)) =
-            extract_function_type(&expected, ctx)
-            && expected_params.len() == params.len()
-        {
-            for (pat_id, pty) in params.iter().zip(expected_params.iter()) {
-                infer_pat(ctx, *pat_id, InferTy::Resolved(*pty));
-            }
-            ctx.lambda_targets.insert(expr_id, expected_ret);
-            ctx.lambda_depth += 1;
-            ctx.lambda_frames.push((
-                expr_id,
+    if let Some((_, expected_params, expected_ret, suspend)) = expected_fn
+        && expected_params.len() == params.len()
+    {
+        bind_lambda_implicit_scope(
+            ctx,
+            expr_id,
+            body,
+            expected_recv,
+            Some(expected_params.as_slice()),
+        );
+        for (pat_id, pty) in params.iter().zip(expected_params.iter()) {
+            infer_pat(ctx, *pat_id, InferTy::Resolved(*pty));
+        }
+        let (frame, target) = if let Some(ret) = expected_ret {
+            ctx.lambda_targets.insert(expr_id, ret);
+            (
                 LambdaFrame::FunctionType {
-                    receiver: recv,
-                    params: expected_params.to_vec(),
-                    ret: expected_ret,
+                    receiver: expected_recv,
+                    params: expected_params,
+                    ret,
                     suspend,
                 },
-            ));
-            let in_place = ctx.in_place_lambdas.get(&expr_id).copied();
-            let target = Expected::Type(InferTy::Resolved(expected_ret));
-            begin_lambda_body(ctx, expr_id, body, in_place, target.clone());
-            push_post(stack, PostStep::Expr(expr_id));
-            super::drive::sched_body(stack, body, target);
-            return;
-        } else if let InferTy::Resolved(expected_ty) = expected
-            && let Some((sam_params, sam_ret)) = extract_sam_signature(expected_ty, ctx)
-            && sam_params.len() == params.len()
-        {
-            for (pat_id, pty) in params.iter().zip(sam_params.iter()) {
-                infer_pat(ctx, *pat_id, InferTy::Resolved(*pty));
-            }
-            ctx.lambda_targets.insert(expr_id, sam_ret);
-            ctx.lambda_depth += 1;
-            let frame = if is_function_n(ctx, expected_ty) {
-                LambdaFrame::FunctionType {
-                    receiver: None,
-                    params: sam_params,
-                    ret: sam_ret,
-                    suspend: false,
-                }
-            } else {
-                LambdaFrame::Sam {
-                    target: expected_ty,
-                    ret: sam_ret,
-                }
-            };
-            ctx.lambda_frames.push((expr_id, frame));
-            let in_place = ctx.in_place_lambdas.get(&expr_id).copied();
-            let target = Expected::Type(InferTy::Resolved(sam_ret));
-            begin_lambda_body(ctx, expr_id, body, in_place, target.clone());
-            push_post(stack, PostStep::Expr(expr_id));
-            super::drive::sched_body(stack, body, target);
-            return;
+                Expected::Type(InferTy::Resolved(ret)),
+            )
+        } else {
+            (
+                LambdaFrame::Explicit {
+                    receiver: expected_recv,
+                    params: expected_params,
+                    declared_ret: None,
+                    postponed_target: None,
+                    suspend,
+                },
+                Expected::Nothing,
+            )
+        };
+        ctx.lambda_depth += 1;
+        ctx.lambda_frames.push((expr_id, frame));
+        let in_place = ctx.in_place_lambdas.get(&expr_id).copied();
+        begin_lambda_body(ctx, expr_id, body, in_place, target.clone());
+        push_post(stack, PostStep::Expr(expr_id));
+        super::drive::sched_body(stack, body, target);
+        return;
+    } else if let Some(&InferTy::Resolved(expected_ty)) = ctx.current_expected()
+        && let Some((sam_params, sam_ret)) = extract_sam_signature(expected_ty, ctx)
+        && sam_params.len() == params.len()
+    {
+        bind_lambda_implicit_scope(
+            ctx,
+            expr_id,
+            body,
+            expected_recv,
+            Some(sam_params.as_slice()),
+        );
+        for (pat_id, pty) in params.iter().zip(sam_params.iter()) {
+            infer_pat(ctx, *pat_id, InferTy::Resolved(*pty));
         }
+        ctx.lambda_targets.insert(expr_id, sam_ret);
+        ctx.lambda_depth += 1;
+        let frame = if is_function_n(ctx, expected_ty) {
+            LambdaFrame::FunctionType {
+                receiver: expected_recv,
+                params: sam_params,
+                ret: sam_ret,
+                suspend: false,
+            }
+        } else {
+            LambdaFrame::Sam {
+                target: expected_ty,
+                ret: sam_ret,
+            }
+        };
+        ctx.lambda_frames.push((expr_id, frame));
+        let in_place = ctx.in_place_lambdas.get(&expr_id).copied();
+        let target = Expected::Type(InferTy::Resolved(sam_ret));
+        begin_lambda_body(ctx, expr_id, body, in_place, target.clone());
+        push_post(stack, PostStep::Expr(expr_id));
+        super::drive::sched_body(stack, body, target);
+        return;
     }
 
     // Case C: defer — fresh Var params, push to the deferred list, record a
@@ -3921,35 +3973,75 @@ fn lambda_body_is_conditional<'db>(ctx: &InferenceContext<'db>, lambda: ExprId<'
 }
 
 pub(super) fn infer_lambda_deferred<'db>(ctx: &mut InferenceContext<'db>, expr_id: ExprId<'db>) {
-    // Phase 2: if the lambda's type was unified with a concrete Function type since deferral,
-    // re-analyze the body so sub-expressions get correct types.
+    // Phase 2: if the lambda's type was unified with a concrete target since
+    // deferral, bind its implicit receiver/`it` and params once and re-analyze
+    // the body so sub-expressions get correct types.
     let current = ctx.in_progress.expr_tys.get(expr_id).cloned();
     let resolved = current.map(|ty| ctx.table.shallow_resolve(ty));
-
-    let fn_params_ret = resolved.and_then(|ty| match ty {
-        InferTy::Resolved(t) => match t.kind(ctx.db) {
-            TypeKind::Function { params, ret, .. } => Some((params.to_vec(), ret)),
-            _ => None,
-        },
-        _ => None,
-    });
-
-    let Some((fn_params, fn_ret)) = fn_params_ret else {
-        return;
-    };
 
     let expr = ctx.bwsm.body.exprs[expr_id].clone();
     let Expr::Lambda { params, body, .. } = expr else {
         return;
     };
 
+    let is_java = super::flow::is_java(ctx);
+    let fn_target = resolved.and_then(|ty| match ty {
+        InferTy::Resolved(t) => match t.kind(ctx.db) {
+            TypeKind::Function {
+                receiver,
+                params: target_params,
+                ret,
+                suspend,
+            } if target_params.len() == params.len() => {
+                Some((*receiver, target_params.to_vec(), *ret, *suspend, None))
+            }
+            // In Kotlin, branch/elvis unification does not perform SAM
+            // conversion against an arbitrary interface (only a real
+            // `FunctionN` class acts as a function type, with matching arity).
+            // For Java, keep SAM conversion so deferred lambdas (including
+            // wrong-arity ones, as javac does) still have their body checked
+            // against the functional interface's return type.
+            _ if is_java => {
+                let (sam_params, sam_ret) = extract_sam_signature(t, ctx)?;
+                Some((None, sam_params, sam_ret, false, Some(t)))
+            }
+            _ if is_function_n(ctx, t) => {
+                let (sam_params, sam_ret) = extract_sam_signature(t, ctx)?;
+                (sam_params.len() == params.len()).then_some((
+                    None,
+                    sam_params,
+                    sam_ret,
+                    false,
+                    Some(t),
+                ))
+            }
+            _ => None,
+        },
+        _ => None,
+    });
+
+    let Some((target_recv, fn_params, fn_ret, target_suspend, sam_target)) = fn_target else {
+        return;
+    };
+
+    let effective_recv = written_receiver(ctx, expr_id).or(target_recv);
+    let literal = !is_java && !is_kotlin_local_function(ctx, expr_id);
+    let suspend = literal && target_suspend;
+    bind_lambda_implicit_scope(
+        ctx,
+        expr_id,
+        body,
+        effective_recv,
+        Some(fn_params.as_slice()),
+    );
+
     // Bind params to their now-known types and re-infer the body.
     for (pat_id, pty) in params.iter().zip(fn_params.iter()) {
         infer_pat(ctx, *pat_id, InferTy::Resolved(*pty));
     }
-    ctx.lambda_targets.insert(expr_id, *fn_ret);
-    ctx.push_expected(Expected::Type(InferTy::Resolved(*fn_ret)));
-    ctx.push_return_target(Some(InferTy::Resolved(*fn_ret)));
+    ctx.lambda_targets.insert(expr_id, fn_ret);
+    ctx.push_expected(Expected::Type(InferTy::Resolved(fn_ret)));
+    ctx.push_return_target(Some(InferTy::Resolved(fn_ret)));
     let raw_body_ty = infer_lambda_body(ctx, expr_id, body);
     ctx.pop_return_target();
     ctx.pop_expected();
@@ -3964,27 +4056,35 @@ pub(super) fn infer_lambda_deferred<'db>(ctx: &mut InferenceContext<'db>, expr_i
     // unsolved at this point — the fixup phase re-substitutes it
     // afterward (see `InferenceContext::fixup`).
     if let InferTy::Resolved(actual_ret) = body_ty {
-        super::call::record_lambda_return_postponed_bindings(ctx, *fn_ret, actual_ret);
+        super::call::record_lambda_return_postponed_bindings(ctx, fn_ret, actual_ret);
     }
 
-    // Update the lambda's recorded type with the resolved return.
-    let ret_ty = match body_ty {
-        InferTy::Resolved(t) => t,
-        _ => *fn_ret,
+    // Update the lambda's recorded type with the resolved return, receiver,
+    // and suspend flag.
+    let new_ty = match sam_target {
+        Some(target) if !is_function_n(ctx, target) => {
+            refine_sam_return_type_arg(ctx, target, fn_ret, &body_ty)
+        }
+        _ => {
+            let ret_ty = match body_ty {
+                InferTy::Resolved(t) => t,
+                _ => fn_ret,
+            };
+            Type::new(
+                ctx.db,
+                TypeKind::Function {
+                    receiver: effective_recv,
+                    params: fn_params.into_boxed_slice(),
+                    ret: ret_ty,
+                    suspend,
+                },
+                Nullability::NotNull,
+            )
+        }
     };
-    let new_fn_ty = Type::new(
-        ctx.db,
-        TypeKind::Function {
-            receiver: None,
-            params: fn_params.into_boxed_slice(),
-            ret: ret_ty,
-            suspend: false,
-        },
-        Nullability::NotNull,
-    );
     ctx.in_progress
         .expr_tys
-        .insert(expr_id, InferTy::Resolved(new_fn_ty));
+        .insert(expr_id, InferTy::Resolved(new_ty));
 }
 
 /// Attributes the implicitly typed Java lambda `lambda` against `target`,
@@ -4113,6 +4213,124 @@ fn extract_function_type<'db>(
     }
 }
 
+/// The mapped, arity-compatible candidates that a Kotlin call can invoke,
+/// shared between [`resolve_call_signature`] and
+/// [`positions_candidates_disagree_on`].
+enum CallCandidates<'db> {
+    /// A single-argument Kotlin SAM constructor (`Check { ... }`), which has
+    /// one synthetic function target and no competing overloads.
+    SamConstructor(Type<'db>),
+    /// Mapped constructor candidates of `class` with the explicit type
+    /// arguments written at the call.
+    Constructors {
+        class: TypeId<'db>,
+        written: Vec<Type<'db>>,
+        candidates: Vec<Candidate<'db>>,
+    },
+    /// Mapped extension candidates for a receiver call carrying a callback.
+    Extensions(Vec<Candidate<'db>>),
+    /// Mapped method or scope-resolved function candidates.
+    Functions(Vec<Candidate<'db>>),
+}
+
+/// The mapped, arity-compatible candidates of the call `expr_id` to
+/// `method_name`, in the receiver/scope order shared by expected-type
+/// resolution and overload-disagreement detection.
+fn call_candidates<'db>(
+    ctx: &InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    receiver_ty: Option<&InferTy<'db>>,
+    method_name: &str,
+    args: &[ExprId<'db>],
+) -> CallCandidates<'db> {
+    // A Kotlin literal is an object of its default type: `1.let { .. }`.
+    let receiver = receiver_ty
+        .and_then(|ty| match ty {
+            InferTy::Resolved(t) => Some(*t),
+            _ if super::flow::is_java(ctx) => None,
+            literal => Some(super::overload::arg_type(ctx, literal)),
+        })
+        .filter(|t| matches!(t.kind(ctx.db), TypeKind::Applied { .. }));
+
+    if !super::flow::is_java(ctx)
+        && let Some(outer) = receiver_ty
+        && let Some(class) =
+            super::call::qualified_constructed_class(ctx, expr_id, outer, method_name)
+    {
+        return constructor_candidates(ctx, expr_id, class, args);
+    }
+    if let Some(recv) = receiver {
+        let members = receiver_member_candidates(ctx, expr_id, recv, method_name, args);
+        if members
+            .iter()
+            .any(|candidate| potentially_applicable(ctx, candidate, args))
+        {
+            return CallCandidates::Functions(members);
+        }
+        if !super::flow::is_java(ctx)
+            && args
+                .iter()
+                .any(|&arg| super::call::is_callback_argument(ctx, arg))
+        {
+            let extensions = extension_callback_candidates(ctx, expr_id, recv, method_name, args);
+            if !extensions.is_empty() {
+                return CallCandidates::Extensions(extensions);
+            }
+            if let Some(java) = super::mapped_members::java_receiver(ctx, recv, method_name) {
+                let java_members =
+                    receiver_member_candidates(ctx, expr_id, java, method_name, args);
+                if java_members
+                    .iter()
+                    .any(|candidate| potentially_applicable(ctx, candidate, args))
+                {
+                    return CallCandidates::Functions(java_members);
+                }
+            }
+        }
+        return CallCandidates::Functions(members);
+    }
+    if receiver_ty.is_some() {
+        return CallCandidates::Functions(Vec::new());
+    }
+
+    // A member of a function literal's receiver comes before what the call's
+    // scope declares.
+    for literal in super::bare_call::literal_receivers_by_shape(ctx, expr_id, method_name, args) {
+        for class in super::receivers::member_classes(ctx, literal) {
+            let members = receiver_member_candidates(ctx, expr_id, class, method_name, args);
+            if members
+                .iter()
+                .any(|candidate| potentially_applicable(ctx, candidate, args))
+            {
+                return CallCandidates::Functions(members);
+            }
+        }
+    }
+    let candidates = super::bare_call::candidates_by_shape(ctx, expr_id, method_name, args);
+    if !candidates.is_empty() {
+        return CallCandidates::Functions(candidates);
+    }
+    if let Some(class) =
+        super::resolve::resolve_name_as_type_id(ctx, method_name, ctx.expr_position(expr_id))
+    {
+        return constructor_candidates(ctx, expr_id, class, args);
+    }
+    if !super::flow::is_java(ctx)
+        && let Some(java) = super::receivers::implicit_receivers(ctx, expr_id)
+            .into_iter()
+            .find_map(|own| super::mapped_members::java_receiver(ctx, own, method_name))
+    {
+        return CallCandidates::Functions(receiver_member_candidates(
+            ctx,
+            expr_id,
+            java,
+            method_name,
+            args,
+        ));
+    }
+    CallCandidates::Functions(Vec::new())
+}
+
 /// The expected type at each argument of the Kotlin call `expr_id` to
 /// `method_name`, pushed into the arguments so a lambda gets its parameter
 /// types and a builder lambda its receiver (PCLA, G2): the parameter types
@@ -4128,94 +4346,127 @@ pub(super) fn resolve_call_signature<'db>(
     known_arg_tys: &[Option<Type<'db>>],
 ) -> Option<Vec<Expected<'db>>> {
     crate::counters::record_call_site();
-    // A Kotlin literal is an object of its default type: `1.let { .. }`.
-    let receiver = receiver_ty
-        .and_then(|ty| match ty {
-            InferTy::Resolved(t) => Some(*t),
-            _ if super::flow::is_java(ctx) => None,
-            literal => Some(super::overload::arg_type(ctx, literal)),
+    match call_candidates(ctx, expr_id, receiver_ty, method_name, args) {
+        CallCandidates::SamConstructor(function) => {
+            Some(vec![Expected::Type(InferTy::Resolved(function))])
+        }
+        CallCandidates::Constructors {
+            class,
+            written,
+            candidates,
+        } => {
+            let candidates = filter_signature_candidates(ctx, args, known_arg_tys, candidates);
+            finish_constructor_signature(
+                ctx,
+                expr_id,
+                class,
+                &written,
+                args,
+                known_arg_tys,
+                &candidates,
+            )
+        }
+        CallCandidates::Extensions(candidates) => {
+            let candidates = narrow_by_known_args(ctx, args, known_arg_tys, candidates);
+            extension_expected_from_overloads(ctx, expr_id, args, known_arg_tys, &candidates)
+        }
+        CallCandidates::Functions(candidates) => {
+            let candidates = filter_signature_candidates(ctx, args, known_arg_tys, candidates);
+            expected_from_overloads(ctx, expr_id, args, known_arg_tys, &candidates)
+        }
+    }
+}
+
+/// The extension candidates used to schedule a receiver call's callbacks,
+/// with the same argument mapping for expected types and disagreements.
+fn extension_callback_candidates<'db>(
+    ctx: &InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    receiver: Type<'db>,
+    method_name: &str,
+    args: &[ExprId<'db>],
+) -> Vec<Candidate<'db>> {
+    let site = Site::Receiver(Receiver::written(receiver));
+    super::call::extensions_in_scope(ctx, expr_id, method_name, receiver)
+        .iter()
+        .filter_map(|name| {
+            let candidate = Candidate {
+                called_on: Some(receiver),
+                ..Candidate::of(ctx, name, site)?
+            };
+            map_kotlin_candidate(ctx, expr_id, args, candidate)
         })
-        .filter(|t| matches!(t.kind(ctx.db), TypeKind::Applied { .. }));
+        .filter(|c| c.takes_arity(args.len()) && potentially_applicable(ctx, c, args))
+        .collect()
+}
 
-    if !super::flow::is_java(ctx)
-        && let Some(outer) = receiver_ty
-        && let Some(class) =
-            super::call::qualified_constructed_class(ctx, expr_id, outer, method_name)
-    {
-        return constructor_signature(ctx, expr_id, class, args, known_arg_tys);
+/// A disagreement between extension overloads can concern only the lambda's
+/// result, as for the standard library's `sumOf` overloads. Bind their common
+/// input types after receiver and plain-argument inference, then let the body
+/// decide its own result for selection.
+fn extension_expected_from_overloads<'db>(
+    ctx: &InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    args: &[ExprId<'db>],
+    known_arg_tys: &[Option<Type<'db>>],
+    candidates: &[Candidate<'db>],
+) -> Option<Vec<Expected<'db>>> {
+    let mut expected = expected_from_overloads(ctx, expr_id, args, known_arg_tys, candidates)?;
+    let disagreements = projected_disagreements(ctx, args, known_arg_tys, candidates);
+    let positions: Vec<_> = args
+        .iter()
+        .enumerate()
+        .filter_map(|(i, &arg)| {
+            (disagreements[i] && matches!(ctx.bwsm.body.exprs[arg], Expr::Lambda { .. }))
+                .then_some(i)
+        })
+        .collect();
+    if positions.is_empty() {
+        return Some(expected);
     }
-    if let Some(recv) = receiver {
-        let own = receiver_call_signature(ctx, expr_id, recv, method_name, args, known_arg_tys);
-        if own.is_some() {
-            return own;
-        }
-        if !super::flow::is_java(ctx)
-            && args.iter().any(|arg| {
-                matches!(
-                    ctx.bwsm.body.exprs[*arg],
-                    Expr::Lambda { .. } | Expr::MethodRef { .. }
-                )
-            })
-        {
-            let names = super::call::extensions_in_scope(ctx, expr_id, method_name, recv);
-            let site = Site::Receiver(Receiver::written(recv));
-            let candidates: Vec<_> = names
+    let targets: Vec<_> = candidates
+        .iter()
+        .map(|c| candidate_expected_types(ctx, expr_id, c, args, known_arg_tys))
+        .collect();
+    for i in positions {
+        let inputs = |target: &[Expected<'db>]| {
+            let Some(Expected::Type(InferTy::Resolved(ty))) = target.get(i) else {
+                return None;
+            };
+            let (receiver, params, suspend) = match ty.kind(ctx.db) {
+                TypeKind::Function {
+                    receiver,
+                    params,
+                    suspend,
+                    ..
+                } => (*receiver, params.to_vec(), *suspend),
+                _ => {
+                    let (params, _) = extract_sam_signature(*ty, ctx)?;
+                    (None, params, false)
+                }
+            };
+            (!receiver
+                .into_iter()
+                .chain(params.iter().copied())
+                .any(|t| t.has_error(ctx.db)))
+            .then_some((receiver, params, suspend))
+        };
+        if let Some((first, rest)) = targets.split_first()
+            && let Some(common) = inputs(first)
+            && rest
                 .iter()
-                .filter_map(|name| {
-                    let mut candidate = Candidate {
-                        called_on: Some(recv),
-                        ..Candidate::of(ctx, name, site)?
-                    };
-                    super::kotlin_call::apply_argument_mapping(ctx, &mut candidate, expr_id, args);
-                    Some(candidate)
-                })
-                .filter(|c| c.takes_arity(args.len()) && potentially_applicable(ctx, c, args))
-                .collect();
-            if candidates.is_empty()
-                && let Some(java) = super::mapped_members::java_receiver(ctx, recv, method_name)
-            {
-                return receiver_call_signature(
-                    ctx,
-                    expr_id,
-                    java,
-                    method_name,
-                    args,
-                    known_arg_tys,
-                );
-            }
-            return expected_from_overloads(ctx, expr_id, args, known_arg_tys, &candidates);
-        }
-        return None;
-    }
-    if receiver_ty.is_some() {
-        return None;
-    }
-
-    // A member of a function literal's receiver comes before what the call's
-    // scope declares.
-    for literal in super::bare_call::literal_receivers_by_shape(ctx, expr_id, method_name, args) {
-        for class in super::receivers::member_classes(ctx, literal) {
-            if let Some(found) =
-                receiver_call_signature(ctx, expr_id, class, method_name, args, known_arg_tys)
-            {
-                return Some(found);
-            }
+                .all(|target| inputs(target).as_ref() == Some(&common))
+            && let Some(target) = expected.get_mut(i)
+        {
+            let (receiver, params, suspend) = common;
+            *target = Expected::CallbackInputs(std::sync::Arc::new(CallbackInputs {
+                receiver,
+                params: params.into_boxed_slice(),
+                suspend,
+            }));
         }
     }
-    let candidates = super::bare_call::candidates_by_shape(ctx, expr_id, method_name, args);
-    if candidates.is_empty()
-        && let Some(class) =
-            super::resolve::resolve_name_as_type_id(ctx, method_name, ctx.expr_position(expr_id))
-    {
-        return constructor_signature(ctx, expr_id, class, args, known_arg_tys);
-    }
-    if candidates.is_empty() && !super::flow::is_java(ctx) {
-        let java = super::receivers::implicit_receivers(ctx, expr_id)
-            .into_iter()
-            .find_map(|own| super::mapped_members::java_receiver(ctx, own, method_name))?;
-        return receiver_call_signature(ctx, expr_id, java, method_name, args, known_arg_tys);
-    }
-    expected_from_overloads(ctx, expr_id, args, known_arg_tys, &candidates)
+    Some(expected)
 }
 
 /// The expected type at each argument a Kotlin object expression gives the
@@ -4244,18 +4495,31 @@ pub(super) fn superclass_constructor_signature<'db>(
         .iter()
         .filter_map(super::call::type_arg_inner)
         .collect();
-    class_constructor_signature(ctx, expr_id, *base, &written, args, &vec![None; args.len()])
+    let known = vec![None; args.len()];
+    match class_constructor_candidates(ctx, expr_id, *base, written, args) {
+        CallCandidates::SamConstructor(function) => {
+            Some(vec![Expected::Type(InferTy::Resolved(function))])
+        }
+        CallCandidates::Constructors {
+            class,
+            written,
+            candidates,
+        } => {
+            let candidates = filter_signature_candidates(ctx, args, &known, candidates);
+            finish_constructor_signature(ctx, expr_id, class, &written, args, &known, &candidates)
+        }
+        CallCandidates::Extensions(_) | CallCandidates::Functions(_) => None,
+    }
 }
 
-/// [`resolve_call_signature`] for the constructors of the Kotlin class
-/// `class`, which the call `expr_id` names.
-fn constructor_signature<'db>(
+/// [`call_candidates`] for the constructors of the Kotlin class `class`,
+/// which the call `expr_id` names.
+fn constructor_candidates<'db>(
     ctx: &InferenceContext<'db>,
     expr_id: ExprId<'db>,
     class: TypeId<'db>,
     args: &[ExprId<'db>],
-    known_arg_tys: &[Option<Type<'db>>],
-) -> Option<Vec<Expected<'db>>> {
+) -> CallCandidates<'db> {
     let at = ctx.expr_position(expr_id);
     let written: Vec<Type<'db>> = match &ctx.bwsm.body.exprs[expr_id] {
         Expr::Call { type_args, .. } => type_args
@@ -4264,26 +4528,22 @@ fn constructor_signature<'db>(
             .collect(),
         _ => Vec::new(),
     };
-    class_constructor_signature(ctx, expr_id, class, &written, args, known_arg_tys)
+    class_constructor_candidates(ctx, expr_id, class, written, args)
 }
 
-/// [`resolve_call_signature`] for the constructors of the Kotlin class
-/// `class`, whose type arguments the source writes as `written`. The call
-/// doesn't say yet what a type parameter without one is, so a parameter that
-/// names it gives no type, or for a function type, one unknown there: a
-/// lambda still has the receiver and the parameters it declares.
-fn class_constructor_signature<'db>(
+/// Mapped constructor candidates of `class`, whose type arguments the source
+/// writes as `written`.
+fn class_constructor_candidates<'db>(
     ctx: &InferenceContext<'db>,
     expr_id: ExprId<'db>,
     class: TypeId<'db>,
-    written: &[Type<'db>],
+    written: Vec<Type<'db>>,
     args: &[ExprId<'db>],
-    known_arg_tys: &[Option<Type<'db>>],
-) -> Option<Vec<Expected<'db>>> {
+) -> CallCandidates<'db> {
     if let [_] = args
-        && let Some(function) = sam_constructor_parameter(ctx, class, written)
+        && let Some(function) = sam_constructor_parameter(ctx, class, &written)
     {
-        return Some(vec![Expected::Type(InferTy::Resolved(function))]);
+        return CallCandidates::SamConstructor(function);
     }
     let candidates: Vec<Candidate<'db>> = ctx
         .type_decl(class)
@@ -4295,11 +4555,33 @@ fn class_constructor_signature<'db>(
                 owner: class,
                 member_index: m.member_index,
             };
-            Candidate::of(ctx, &name, Site::ImplicitSelf)
+            let candidate = Candidate::of(ctx, &name, Site::ImplicitSelf)?;
+            map_kotlin_candidate(ctx, expr_id, args, candidate)
         })
-        .filter(|c| c.takes_arity(args.len()) && potentially_applicable(ctx, c, args))
+        .filter(|c| c.takes_arity(args.len()))
         .collect();
-    let mut expected = expected_from_overloads(ctx, expr_id, args, known_arg_tys, &candidates)?;
+    CallCandidates::Constructors {
+        class,
+        written,
+        candidates,
+    }
+}
+
+/// Completes expected types for constructor `candidates` of `class`,
+/// substituting the source-written class type arguments `written`. The call
+/// doesn't say yet what a type parameter without one is, so a parameter that
+/// names it gives no type, or for a function type, one unknown there: a
+/// lambda still has the receiver and the parameters it declares.
+fn finish_constructor_signature<'db>(
+    ctx: &InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    class: TypeId<'db>,
+    written: &[Type<'db>],
+    args: &[ExprId<'db>],
+    known_arg_tys: &[Option<Type<'db>>],
+    candidates: &[Candidate<'db>],
+) -> Option<Vec<Expected<'db>>> {
+    let mut expected = expected_from_overloads(ctx, expr_id, args, known_arg_tys, candidates)?;
     let params: Vec<Option<Type<'db>>> = expected
         .iter()
         .map(|param| match param {
@@ -4373,91 +4655,144 @@ fn sam_constructor_parameter<'db>(
     ))
 }
 
-/// [`resolve_call_signature`] for the methods a receiver of the class type
-/// `receiver` has: those of its class, then those each supertype declares, in
-/// the order `parameterized_supertypes` gives (JLS 15.12.1): caffeine's
-/// `fixture.jcacheLoading().invoke(key, (entry, args) -> ...)` names
-/// `CacheProxy.invoke` through `LoadingCacheProxy`, which declares none.
-fn receiver_call_signature<'db>(
+/// All non-overridden own and inherited methods of `receiver` named
+/// `method_name` whose parameters map to `args` (source and bytecode
+/// metadata alike), in override-deduplicated declaration order.
+fn receiver_member_candidates<'db>(
     ctx: &InferenceContext<'db>,
     expr_id: ExprId<'db>,
     receiver: Type<'db>,
     method_name: &str,
     args: &[ExprId<'db>],
-    known_arg_tys: &[Option<Type<'db>>],
-) -> Option<Vec<Expected<'db>>> {
-    let TypeKind::Applied { base, .. } = receiver.kind(ctx.db) else {
-        return None;
+) -> Vec<Candidate<'db>> {
+    let TypeKind::Applied {
+        base,
+        args: receiver_args,
+        ..
+    } = receiver.kind(ctx.db)
+    else {
+        return Vec::new();
     };
-    let site = Site::Receiver(Receiver::written(receiver));
-    let supertypes = crate::supertypes::parameterized_supertypes(ctx.db, ctx.view, receiver);
-    std::iter::once((*base, false))
-        .chain(supertypes.iter().filter_map(|s| match s.kind(ctx.db) {
-            TypeKind::Applied { base: s_base, .. } if s_base != base => Some((*s_base, true)),
-            _ => None,
-        }))
-        .find_map(|(class, inherited)| {
-            class_call_signature(
-                ctx,
-                expr_id,
-                class,
-                site,
-                inherited,
-                method_name,
-                args,
-                known_arg_tys,
-            )
+    let supers = crate::supertypes::parameterized_supertypes(ctx.db, ctx.view, receiver);
+    super::kotlin_call::receiver_members(
+        ctx,
+        *base,
+        receiver_args,
+        Some(receiver),
+        &supers,
+        method_name,
+    )
+    .into_iter()
+    .filter(|member| match member.candidate.name {
+        ResolvedName::Member {
+            owner,
+            member_index,
+        } if owner != *base => ctx
+            .type_decl(owner)
+            .member(ctx.db, member_index)
+            .is_some_and(|m| vlie_resolve::is_inherited(ctx.db, owner, &m)),
+        _ => true,
+    })
+    .filter_map(|member| map_kotlin_candidate(ctx, expr_id, args, member.candidate))
+    .filter(|c| c.takes_arity(args.len()))
+    .collect()
+}
+
+/// Filters `candidates` to those potentially applicable to `args`, then
+/// narrows by already-typed plain arguments when at least one candidate fits.
+fn filter_signature_candidates<'db>(
+    ctx: &InferenceContext<'db>,
+    args: &[ExprId<'db>],
+    known_arg_tys: &[Option<Type<'db>>],
+    candidates: Vec<Candidate<'db>>,
+) -> Vec<Candidate<'db>> {
+    let potential: Vec<Candidate<'db>> = candidates
+        .into_iter()
+        .filter(|c| potentially_applicable(ctx, c, args))
+        .collect();
+    narrow_by_known_args(ctx, args, known_arg_tys, potential)
+}
+
+/// Keeps only candidates whose concrete non-generic parameters accept the
+/// already-typed plain arguments in `known_arg_tys`, falling back to
+/// `candidates` unchanged if none fit or no plain arguments are known yet.
+fn narrow_by_known_args<'db>(
+    ctx: &InferenceContext<'db>,
+    args: &[ExprId<'db>],
+    known_arg_tys: &[Option<Type<'db>>],
+    candidates: Vec<Candidate<'db>>,
+) -> Vec<Candidate<'db>> {
+    if candidates.len() <= 1 || known_arg_tys.iter().all(Option::is_none) {
+        return candidates;
+    }
+    let fitting: Vec<Candidate<'db>> = candidates
+        .iter()
+        .filter(|c| candidate_fits_known_args(ctx, c, args, known_arg_tys))
+        .cloned()
+        .collect();
+    if fitting.is_empty() {
+        candidates
+    } else {
+        fitting
+    }
+}
+
+/// Whether `candidate`'s projected concrete parameter types accept every
+/// already-typed plain argument in `known_arg_tys`.
+fn candidate_fits_known_args<'db>(
+    ctx: &InferenceContext<'db>,
+    candidate: &Candidate<'db>,
+    args: &[ExprId<'db>],
+    known_arg_tys: &[Option<Type<'db>>],
+) -> bool {
+    let params = align_expected_to_args(
+        ctx,
+        args,
+        expected_per_argument(ctx, candidate, args, known_arg_tys),
+    );
+    let mut checker = crate::subtype_checker::SubtypeChecker::new(ctx.db, ctx.view);
+    params
+        .iter()
+        .zip(known_arg_tys.iter())
+        .zip(args.iter())
+        .all(|((param, known), &arg)| {
+            let (Some(param), Some(known)) = (*param, *known) else {
+                return true;
+            };
+            if param.has_error(ctx.db) || param.has_type_param(ctx.db) || known.has_error(ctx.db) {
+                return true;
+            }
+            let actual = match super::integer_literal::given_type(ctx, arg) {
+                InferTy::Resolved(ty) if !ty.has_error(ctx.db) => ty,
+                _ => known,
+            };
+            let actual = if !super::flow::is_java(ctx)
+                && matches!(ctx.bwsm.body.exprs[arg], Expr::Spread(_))
+                && !matches!(param.kind(ctx.db), TypeKind::Array(_))
+                && let Some(element) = crate::kotlin_view::array_element(ctx.db, ctx.view, actual)
+            {
+                element
+            } else {
+                actual
+            };
+            checker.is_assignable(actual, param)
         })
 }
 
-/// [`resolve_call_signature`] for the methods of `method_name` that `class`
-/// declares, reached through `site`, whatever declares `class`: the
-/// expected types of the first one the call can invoke by its arity and
-/// that is [potentially applicable](potentially_applicable), preferring one
-/// that gives every lambda and method reference argument function-type
-/// parameters it can be typed against. A lambda has no type without a
-/// target, so whatever is pushed at its position becomes its parameter
-/// types: one carrying `Error` would hand it a confidently wrong type, and
-/// when no candidate gives a usable one, a call with such an argument gets
-/// no expected types at all (invariant 1). `inherited` marks `class` as a
-/// supertype of the receiver, whose methods count only where inherited.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "parameters not yet grouped; #865"
-)]
-fn class_call_signature<'db>(
+/// Projects `candidate`'s parameters into the order of `args` for a Kotlin
+/// call, returning `None` when Kotlin argument mapping rejects `args`.
+fn map_kotlin_candidate<'db>(
     ctx: &InferenceContext<'db>,
     expr_id: ExprId<'db>,
-    class: TypeId<'db>,
-    site: Site<'db>,
-    inherited: bool,
-    method_name: &str,
     args: &[ExprId<'db>],
-    known_arg_tys: &[Option<Type<'db>>],
-) -> Option<Vec<Expected<'db>>> {
-    let decl = ctx.type_decl(class);
-    let candidates: Vec<Candidate<'db>> =
-        super::call::declared_methods_named(ctx, class, method_name)
-            .into_iter()
-            .filter(|&index| {
-                !inherited
-                    || decl
-                        .member(ctx.db, index)
-                        .is_some_and(|m| vlie_resolve::is_inherited(ctx.db, class, &m))
-            })
-            .filter_map(|index| {
-                Candidate::of(
-                    ctx,
-                    &ResolvedName::Member {
-                        owner: class,
-                        member_index: index,
-                    },
-                    site,
-                )
-            })
-            .filter(|c| c.takes_arity(args.len()) && potentially_applicable(ctx, c, args))
-            .collect();
-    expected_from_overloads(ctx, expr_id, args, known_arg_tys, &candidates)
+    mut candidate: Candidate<'db>,
+) -> Option<Candidate<'db>> {
+    if !super::flow::is_java(ctx)
+        && !super::kotlin_call::apply_argument_mapping(ctx, &mut candidate, expr_id, args)
+    {
+        return None;
+    }
+    Some(candidate)
 }
 
 fn expected_from_overloads<'db>(
@@ -4660,6 +4995,10 @@ pub(super) fn potentially_applicable<'db>(
             // leaves `value { v -> .. }` to a `value(p: (String) -> Int)`
             // beside it, whose parameter then types `v`.
             || super::functional::takes_no_lambda(param, ctx)
+            // A concrete class other than `Any`/`Object` (such as `String` in
+            // `Thread(String)` beside `Thread(Runnable)`) never takes a lambda
+            // or callable reference.
+            || super::functional::is_non_object_class(param, ctx)
         {
             return false;
         }
@@ -4691,221 +5030,223 @@ pub(super) fn literal_meets_function_type<'db>(
 }
 
 /// Inventory row 28 (§15.12.2.1–2): the argument positions at which the
-/// methods a Kotlin call could invoke — same name, compatible arity, in the
-/// class that declares them — have different parameter types. A Java call
-/// pushes no candidate's parameter to an argument at all (ADR-0707).
+/// candidates a Kotlin call could invoke — collected and argument-mapped by
+/// [`call_candidates`] — expect different projected parameter types. A Java
+/// call pushes no candidate's parameter to an argument at all (ADR-0707).
 ///
 /// An argument there has no target until overload resolution has picked a
 /// method, which needs the argument's own type first. Pushing the first
 /// candidate's parameter type anyway typed a lambda, or a nested generic call,
 /// against a method the call may not invoke, and that typing then decided the
-/// overload. The types are compared as written: the candidates share one
-/// declaration's imports, so two different references name different types
-/// wherever it matters here.
+/// overload.
 ///
-/// Only potentially applicable candidates take part (JLS 15.12.2.1): one
-/// whose parameter at a lambda or method reference argument is a primitive,
-/// or an array before a variable-arity position, takes no such argument, so
-/// caffeine's `oldest(stream -> ...)` beside `oldest(int limit)` leaves
-/// `oldest(Function<Stream<CacheEntry<K, V>>, T>)` the lambda's one target
-/// and its result solves `T`. When the filter would leave none, which a
-/// classpath gap can cause, every candidate takes part.
+/// Only potentially applicable candidates (narrowed by already-typed plain
+/// arguments in `known_arg_tys` when at least one fits) take part
+/// (JLS 15.12.2.1): one whose parameter at a lambda or method reference
+/// argument is a primitive, an array before a variable-arity position, or a
+/// non-`fun` Kotlin interface takes no such argument. When the filter would
+/// leave none, which a classpath gap can cause, every mapped candidate takes
+/// part using its projected parameter list.
 pub(super) fn positions_candidates_disagree_on<'db>(
     ctx: &InferenceContext<'db>,
     expr_id: ExprId<'db>,
     receiver_ty: Option<&InferTy<'db>>,
     method_name: &str,
     args: &[ExprId<'db>],
+    known_arg_tys: &[Option<Type<'db>>],
 ) -> Vec<bool> {
     let arg_count = args.len();
-    let candidates = match receiver_ty {
-        Some(receiver) => receiver_param_refs(ctx, receiver, method_name, arg_count),
-        None => bare_param_refs(ctx, expr_id, method_name, args),
-    };
-    let potential: Vec<Vec<vlie_def::TypeRef>> = candidates
-        .iter()
-        .filter(|(name, _)| {
-            Candidate::of(ctx, name, Site::Declared)
-                .is_none_or(|candidate| potentially_applicable(ctx, &candidate, args))
-        })
-        .map(|(_, ps)| ps.clone())
-        .collect();
-    let lists = if potential.is_empty() {
-        candidates.into_iter().map(|(_, ps)| ps).collect()
-    } else {
-        potential
-    };
-    (0..arg_count)
-        .map(|i| {
-            let at = |ps: &[vlie_def::TypeRef]| ps.get(i.min(ps.len().saturating_sub(1))).cloned();
-            match lists.split_first() {
-                Some((first, rest)) => rest.iter().any(|ps| at(ps) != at(first)),
-                None => false,
+    let active = match call_candidates(ctx, expr_id, receiver_ty, method_name, args) {
+        CallCandidates::SamConstructor(_) => return vec![false; arg_count],
+        CallCandidates::Extensions(candidates) => {
+            narrow_by_known_args(ctx, args, known_arg_tys, candidates)
+        }
+        CallCandidates::Constructors { candidates, .. } | CallCandidates::Functions(candidates) => {
+            let potential: Vec<Candidate<'db>> = candidates
+                .iter()
+                .filter(|candidate| potentially_applicable(ctx, candidate, args))
+                .cloned()
+                .collect();
+            if potential.is_empty() {
+                candidates
+            } else {
+                narrow_by_known_args(ctx, args, known_arg_tys, potential)
             }
-        })
-        .collect()
+        }
+    };
+    projected_disagreements(ctx, args, known_arg_tys, &active)
 }
 
-/// The functions the bare call `expr_id` could invoke, each with its declared
-/// parameter types: those of the nearest function literal's receiver that
-/// has one, else those its scope gives.
-fn bare_param_refs<'db>(
+/// Per-argument disagreement flags across `candidates`, comparing their
+/// projected argument-order parameter types at each supplied argument.
+fn projected_disagreements<'db>(
     ctx: &InferenceContext<'db>,
-    expr_id: ExprId<'db>,
-    method_name: &str,
     args: &[ExprId<'db>],
-) -> Vec<(ResolvedName<'db>, Vec<vlie_def::TypeRef>)> {
-    for literal in super::bare_call::literal_receivers_by_shape(ctx, expr_id, method_name, args) {
-        for class in super::receivers::member_classes(ctx, literal) {
-            let found =
-                receiver_param_refs(ctx, &InferTy::Resolved(class), method_name, args.len());
-            if !found.is_empty() {
-                return found;
+    known_arg_tys: &[Option<Type<'db>>],
+    candidates: &[Candidate<'db>],
+) -> Vec<bool> {
+    let projected: Vec<(Option<TypeId<'db>>, Vec<Option<Type<'db>>>)> = candidates
+        .iter()
+        .map(|candidate| {
+            let own_owner = candidate.type_params.as_ref().map(|own| own.owner);
+            let params = align_expected_to_args(
+                ctx,
+                args,
+                expected_per_argument(ctx, candidate, args, known_arg_tys),
+            );
+            (own_owner, params)
+        })
+        .collect();
+    (0..args.len())
+        .map(|i| match projected.split_first() {
+            Some(((first_owner, first_params), rest)) => {
+                let first = first_params.get(i).copied().flatten();
+                rest.iter().any(|(owner, params)| {
+                    let other = params.get(i).copied().flatten();
+                    !same_candidate_param(ctx.db, first, *first_owner, other, *owner)
+                })
             }
-        }
-    }
-    super::bare_call::candidates_by_shape(ctx, expr_id, method_name, args)
-        .into_iter()
-        .filter_map(|candidate| {
-            let params = super::kotlin_call::declared_param_refs(ctx, &candidate.name)?;
-            Some((candidate.name, params))
+            None => false,
         })
         .collect()
 }
 
-/// Every method named `method_name` that a call with `arg_count` arguments
-/// through `receiver` could invoke, with its declared parameter types:
-/// those of the receiver's class, then those it inherits (JLS 15.12.2.1), in
-/// declaration order. An inherited signature whose erasure ([`param_shape`])
-/// is one already listed, an override's, is listed once, whether a source
-/// file or a class file declares it; two overloads of one class are told
-/// apart by their types as written.
-fn receiver_param_refs<'db>(
-    ctx: &InferenceContext<'db>,
-    receiver: &InferTy<'db>,
-    method_name: &str,
-    arg_count: usize,
-) -> Vec<(ResolvedName<'db>, Vec<vlie_def::TypeRef>)> {
-    let InferTy::Resolved(owner_ty) = *receiver else {
-        return Vec::new();
-    };
-    let TypeKind::Applied { base: owner, .. } = owner_ty.kind(ctx.db) else {
-        return Vec::new();
-    };
-    let member = |owner, member_index| ResolvedName::Member {
-        owner,
-        member_index,
-    };
-    let shape = |ps: &[vlie_def::TypeRef]| -> Vec<String> { ps.iter().map(param_shape).collect() };
-    let mut lists: Vec<(ResolvedName<'db>, Vec<vlie_def::TypeRef>)> =
-        own_candidate_param_refs(ctx, *owner, method_name, arg_count)
-            .into_iter()
-            .map(|(index, params)| (member(*owner, index), params))
-            .collect();
-    for ancestor in crate::supertypes::parameterized_supertypes(ctx.db, ctx.view, owner_ty).iter() {
-        let TypeKind::Applied { base, .. } = ancestor.kind(ctx.db) else {
-            continue;
-        };
-        for (index, params) in own_candidate_param_refs(ctx, *base, method_name, arg_count) {
-            if !lists
-                .iter()
-                .any(|(_, listed)| shape(listed) == shape(&params))
-            {
-                lists.push((member(*base, index), params));
+/// Whether two projected candidate parameter types agree for overload
+/// expected-type suppression. Each candidate's own method type parameters
+/// are matched by index rather than by declaration owner, and two function
+/// types whose receiver and parameter types agree do not disagree solely
+/// because each leaves its return type as one of its own type parameters.
+fn same_candidate_param<'db>(
+    db: &'db dyn vlie_salsa::Db,
+    a: Option<Type<'db>>,
+    a_owner: Option<TypeId<'db>>,
+    b: Option<Type<'db>>,
+    b_owner: Option<TypeId<'db>>,
+) -> bool {
+    match (a, b) {
+        (Some(a), Some(b)) => same_candidate_type(db, a, a_owner, b, b_owner),
+        (None, None) => true,
+        _ => false,
+    }
+}
+
+fn is_own_type_param<'db>(
+    db: &'db dyn vlie_salsa::Db,
+    ty: Type<'db>,
+    owner: Option<TypeId<'db>>,
+) -> bool {
+    matches!(
+        ty.kind(db),
+        TypeKind::TypeParam { owner: ty_owner, .. } if Some(*ty_owner) == owner
+    )
+}
+
+fn same_candidate_type<'db>(
+    db: &'db dyn vlie_salsa::Db,
+    a: Type<'db>,
+    a_owner: Option<TypeId<'db>>,
+    b: Type<'db>,
+    b_owner: Option<TypeId<'db>>,
+) -> bool {
+    if a == b {
+        return true;
+    }
+    if a.nullability(db) != b.nullability(db) {
+        return false;
+    }
+    match (a.kind(db), b.kind(db)) {
+        (
+            TypeKind::TypeParam {
+                owner: oa,
+                index: ia,
+            },
+            TypeKind::TypeParam {
+                owner: ob,
+                index: ib,
+            },
+        ) => {
+            if Some(*oa) == a_owner && Some(*ob) == b_owner {
+                ia == ib
+            } else {
+                oa == ob && ia == ib
             }
         }
+        (
+            TypeKind::Applied {
+                base: ba,
+                args: aa,
+                outer: oa,
+            },
+            TypeKind::Applied {
+                base: bb,
+                args: ab,
+                outer: ob,
+            },
+        ) => {
+            ba == bb
+                && aa.len() == ab.len()
+                && match (oa, ob) {
+                    (Some(oa), Some(ob)) => same_candidate_type(db, *oa, a_owner, *ob, b_owner),
+                    (None, None) => true,
+                    _ => false,
+                }
+                && aa
+                    .iter()
+                    .zip(ab.iter())
+                    .all(|(xa, xb)| same_candidate_type_arg(db, xa, a_owner, xb, b_owner))
+        }
+        (TypeKind::Array(ea), TypeKind::Array(eb)) => {
+            same_candidate_type(db, *ea, a_owner, *eb, b_owner)
+        }
+        (
+            TypeKind::Function {
+                receiver: ra,
+                params: pa,
+                ret: reta,
+                suspend: sa,
+            },
+            TypeKind::Function {
+                receiver: rb,
+                params: pb,
+                ret: retb,
+                suspend: sb,
+            },
+        ) => {
+            let ret_agrees = (is_own_type_param(db, *reta, a_owner)
+                && is_own_type_param(db, *retb, b_owner))
+                || same_candidate_type(db, *reta, a_owner, *retb, b_owner);
+            sa == sb
+                && pa.len() == pb.len()
+                && match (ra, rb) {
+                    (Some(ra), Some(rb)) => same_candidate_type(db, *ra, a_owner, *rb, b_owner),
+                    (None, None) => true,
+                    _ => false,
+                }
+                && pa
+                    .iter()
+                    .zip(pb.iter())
+                    .all(|(xa, xb)| same_candidate_type(db, *xa, a_owner, *xb, b_owner))
+                && ret_agrees
+        }
+        _ => a.kind(db) == b.kind(db),
     }
-    lists
 }
 
-/// A parameter type as its erasure names it, by simple name and array
-/// dimensions: a source file writes `EntryProcessor<K, V, T>` where a class
-/// file writes `javax.cache.processor.EntryProcessor<TK;TV;TT;>`, and an
-/// override declares the same erased signature as the method it overrides
-/// (JLS 8.4.2), so the two are one candidate.
-fn param_shape(r: &vlie_def::TypeRef) -> String {
-    match r.unannotated() {
-        TypeRef::Named { name, .. } | TypeRef::TypeVariable { name, .. } => name.to_string(),
-        TypeRef::Primitive(p) => format!("{p:?}"),
-        TypeRef::Array { element, .. } => format!("{}[]", param_shape(element)),
-        TypeRef::Annotated { inner, .. } | TypeRef::DefinitelyNonNull(inner) => param_shape(inner),
-        TypeRef::Intersection(parts) => parts.first().map(param_shape).unwrap_or_default(),
-        _ => String::from("?"),
-    }
-}
-
-/// [`receiver_param_refs`] for the methods `owner` itself declares, each
-/// with its member index.
-fn own_candidate_param_refs<'db>(
-    ctx: &InferenceContext<'db>,
-    owner: TypeId<'db>,
-    method_name: &str,
-    arg_count: usize,
-) -> Vec<(u32, Vec<vlie_def::TypeRef>)> {
-    use vlie_def::{MemberItem, class_item_for_fqn};
-    match owner.origin(ctx.db) {
-        DeclOrigin::Source(file) => {
-            let Some(sf) = ctx.db.lookup_file(file) else {
-                return Vec::new();
-            };
-            let tree = ctx.declarations(sf);
-            let Some(cls) = class_item_for_fqn(tree, &owner.fqn(ctx.db)) else {
-                return Vec::new();
-            };
-            cls.members
-                .iter()
-                .enumerate()
-                .filter_map(|(index, member)| {
-                    let MemberItem::Method(m) = member else {
-                        return None;
-                    };
-                    if m.name.as_str() != method_name {
-                        return None;
-                    }
-                    let is_vararg = m
-                        .params
-                        .last()
-                        .is_some_and(|p| p.modifiers.contains(vlie_def::Modifiers::VARARG));
-                    let arity_ok = if is_vararg {
-                        arg_count + 1 >= m.params.len()
-                    } else {
-                        m.params.len() == arg_count
-                    };
-                    arity_ok.then(|| {
-                        (
-                            index as u32,
-                            m.params.iter().map(|p| p.type_ref.clone()).collect(),
-                        )
-                    })
-                })
-                .collect()
+fn same_candidate_type_arg<'db>(
+    db: &'db dyn vlie_salsa::Db,
+    a: &TypeArg<'db>,
+    a_owner: Option<TypeId<'db>>,
+    b: &TypeArg<'db>,
+    b_owner: Option<TypeId<'db>>,
+) -> bool {
+    match (a, b) {
+        (TypeArg::Invariant(ta), TypeArg::Invariant(tb))
+        | (TypeArg::Covariant(ta), TypeArg::Covariant(tb))
+        | (TypeArg::Contravariant(ta), TypeArg::Contravariant(tb)) => {
+            same_candidate_type(db, *ta, a_owner, *tb, b_owner)
         }
-        DeclOrigin::Bytecode => {
-            let decl = ctx.type_decl(owner);
-            decl.members_named_in(
-                ctx.db,
-                ctx.file_import_map.language,
-                &vlie_def::Name::new(method_name),
-            )
-            .iter()
-            .filter(|m| matches!(m.kind, vlie_def::MemberDeclKind::Method { .. }))
-            .filter_map(|m| {
-                // A variable-arity method (`ACC_VARARGS`) takes any count
-                // from its fixed arity up, as a source one does:
-                // reactor's `Flux.concat(Publisher<? extends T>...)` is a
-                // candidate of a two-argument call beside
-                // `concat(Publisher<...>, int)`.
-                let params = decl.member_param_type_refs(ctx.db, m.member_index).to_vec();
-                let arity_ok = if m.modifiers.contains(vlie_def::Modifiers::VARARG) {
-                    arg_count + 1 >= params.len()
-                } else {
-                    params.len() == arg_count
-                };
-                arity_ok.then_some((m.member_index, params))
-            })
-            .collect()
-        }
-        _ => Vec::new(),
+        (TypeArg::Star, TypeArg::Star) => true,
+        _ => false,
     }
 }
 
@@ -5042,11 +5383,11 @@ pub(super) fn vararg_slot_takes_element<'db>(
     }
 }
 
-fn align_expected_to_args<'db>(
+fn align_expected_to_args<'db, T: Clone>(
     ctx: &InferenceContext<'db>,
     args: &[ExprId<'db>],
-    per_param: Vec<Expected<'db>>,
-) -> Vec<Expected<'db>> {
+    per_param: Vec<T>,
+) -> Vec<T> {
     if super::flow::is_java(ctx) || args.is_empty() || per_param.len() <= args.len() {
         return per_param;
     }
@@ -5057,7 +5398,7 @@ fn align_expected_to_args<'db>(
     if !last_arg_is_lambda {
         return per_param;
     }
-    let mut aligned: Vec<Expected<'db>> = per_param[..args.len() - 1].to_vec();
+    let mut aligned: Vec<T> = per_param[..args.len() - 1].to_vec();
     aligned.push(per_param[per_param.len() - 1].clone());
     aligned
 }
@@ -5102,7 +5443,11 @@ fn generic_param_types<'db>(
     // `TypeKind::TypeParam` placeholders, so builder-shaped occurrences can
     // be picked out structurally; the declaring class's are the receiver's
     // already.
-    let placeholder_types = expected_per_argument(ctx, candidate, args, known_arg_tys);
+    let placeholder_types = align_expected_to_args(
+        ctx,
+        args,
+        expected_per_argument(ctx, candidate, args, known_arg_tys),
+    );
 
     // Phase 1 of the walker's two-phase order (`SPC-0580`, "Postponed atoms
     // and nested poly expressions"): solve what the plain arguments typed so far and the call's
@@ -5112,7 +5457,19 @@ fn generic_param_types<'db>(
     let mut pairs: Vec<(Type<'db>, Type<'db>)> = placeholder_types
         .iter()
         .zip(known_arg_tys.iter())
-        .filter_map(|(p, known)| Some((p.as_ref().copied()?, (*known)?)))
+        .zip(args.iter())
+        .filter_map(|((p, known), &arg)| {
+            let param = (*p)?;
+            let mut actual = (*known)?;
+            if !super::flow::is_java(ctx)
+                && matches!(ctx.bwsm.body.exprs[arg], Expr::Spread(_))
+                && !matches!(param.kind(ctx.db), TypeKind::Array(_))
+                && let Some(element) = crate::kotlin_view::array_element(ctx.db, ctx.view, actual)
+            {
+                actual = element;
+            }
+            Some((param, actual))
+        })
         .collect();
     if !super::flow::is_java(ctx) {
         pairs.extend(super::call::extension_constraint(ctx, candidate, expr_id));

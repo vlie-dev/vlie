@@ -29,11 +29,25 @@ pub fn workspace_model_fingerprint(
     conventions: Option<&ConventionModel>,
 ) -> u64 {
     let spellings = worktree_spellings(root);
+    let incomplete_compilations: BTreeSet<(String, String)> = model
+        .map(|m| m.incomplete_compilations().into_iter().collect())
+        .unwrap_or_default();
     let mut model = model.cloned();
     if let Some(model) = &mut model {
         model.synced_at = None;
         model.build_files = None;
-        model.failed_builds.clear();
+        // Keep normalized failed nested build paths (without volatile tool
+        // error text) because bootstrap marks outer modules under a failed
+        // nested build as classpath-incomplete.
+        let nested_paths = model.failed_nested_build_paths();
+        model.failed_builds = nested_paths
+            .into_iter()
+            .map(|path| crate::FailedBuild {
+                path,
+                error: String::new(),
+                unresolved_only: false,
+            })
+            .collect();
     }
     let mut portable = serde_json::to_value(&model).unwrap_or_default();
     relocate(&mut portable, &spellings);
@@ -71,7 +85,10 @@ pub fn workspace_model_fingerprint(
         .collect();
     let config = load_from(root).unwrap_or_default().project;
     let model = xxh3_64(&model_bytes);
-    xxh3_64(format!("{model:016x}:{conventions:?}:{releases:?}:{config:?}").as_bytes())
+    xxh3_64(
+        format!("{model:016x}:{incomplete_compilations:?}:{conventions:?}:{releases:?}:{config:?}")
+            .as_bytes(),
+    )
 }
 
 /// Each way the model may spell a directory of the worktree holding `root`,
@@ -249,5 +266,76 @@ mod tests {
         std::os::unix::fs::symlink(&main, &link).unwrap();
         let direct = synced(&main, "src", "/m2/a.jar");
         assert_eq!(direct, synced(&link, "src", "/m2/a.jar"));
+    }
+
+    /// Failed nested build paths and per-compilation `classpath_incomplete`
+    /// change bootstrap's `ClasspathCompleteness` set, so they change the
+    /// workspace fingerprint, while volatile tool error text, order of failed
+    /// nested builds, and root/unresolved-only entries do not.
+    #[test]
+    fn failed_nested_builds_and_classpath_incomplete_affect_fingerprint() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let model_with = |incomplete: bool, failed_builds: serde_json::Value| -> u64 {
+            let model: ProjectConfig = serde_json::from_value(serde_json::json!({
+                "version": 2,
+                "failed_builds": failed_builds,
+                "modules": [{
+                    "id": ":app",
+                    "path": "app",
+                    "source_roots": [{"path": "app/src", "kind": "source"}],
+                    "compilations": [{
+                        "name": "main",
+                        "source_roots": ["app/src"],
+                        "scopes": ["compile"],
+                        "classpath_incomplete": incomplete,
+                    }],
+                }],
+            }))
+            .unwrap();
+            workspace_model_fingerprint(root, Some(&model), None)
+        };
+
+        let clean = model_with(false, serde_json::json!([]));
+        let legacy_unresolved = model_with(
+            false,
+            serde_json::json!([
+                {"path": ".", "error": "module :app: 1 unresolved dependency: org.x:y:1 (main)", "unresolved_only": true}
+            ]),
+        );
+        assert_ne!(
+            clean, legacy_unresolved,
+            "legacy unresolved_only models infer classpath_incomplete and must change the fingerprint"
+        );
+
+        let incomplete = model_with(true, serde_json::json!([]));
+        assert_ne!(clean, incomplete);
+        let incomplete_with_unresolved_msg = model_with(
+            true,
+            serde_json::json!([
+                {"path": ".", "error": "module :app: 1 unresolved dependency: org.x:y:1 (main: transient text)", "unresolved_only": true}
+            ]),
+        );
+        assert_eq!(
+            incomplete, incomplete_with_unresolved_msg,
+            "volatile unresolved_only error text must not churn the fingerprint when flags are explicit"
+        );
+
+        let nested_a = model_with(
+            false,
+            serde_json::json!([
+                {"path": "nested/b", "error": "boom 1", "unresolved_only": false},
+                {"path": "nested/a", "error": "boom 2", "unresolved_only": false}
+            ]),
+        );
+        let nested_reordered = model_with(
+            false,
+            serde_json::json!([
+                {"path": "nested/a", "error": "different transient message", "unresolved_only": false},
+                {"path": "nested/b", "error": "another transient message", "unresolved_only": false}
+            ]),
+        );
+        assert_ne!(clean, nested_a);
+        assert_eq!(nested_a, nested_reordered);
     }
 }

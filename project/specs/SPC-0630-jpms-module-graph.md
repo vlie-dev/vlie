@@ -2,7 +2,7 @@
 id: SPC-0630
 artifact: spec
 status: live
-revised: 2026-12-24
+revised: 2026-12-27
 states:
   [
     REQ-2800,
@@ -27,7 +27,7 @@ states:
 
 | Aspect                                                                                                                  | State                                  | Owning crates / modules                                                                                                 |
 | ----------------------------------------------------------------------------------------------------------------------- | -------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
-| Workspace `module_graph` + JDK descriptors + classpath module names                                                     | Implemented                            | `crates/vlie-analysis/src/module_graph.rs`, `crates/vlie-stubs`                                                         |
+| Workspace `module_graph` + JDK descriptors + classpath module names                                                     | Implemented                            | `crates/vlie-analysis/src/module_graph.rs`, `crates/vlie-analysis/src/module_graph/build.rs`, `crates/vlie-stubs`       |
 | Cross-module visibility (named, unnamed JDK/module-path, member sites)                                                  | Implemented                            | `crates/vlie-analysis/src/module_graph/{visibility,member_access,membership,ownership,sites,module_path,projection}.rs` |
 | `module-info` diagnostics, service checks, placement checks, `exports` leak lint (`J25020`–`J25023`)                    | Implemented                            | `crates/vlie-analysis/src/module_graph.rs`, `crates/vlie-analysis/src/module_graph/exports_leaks.rs`                    |
 | Single-unit `module-info` semantic checks (`J25003`–`J25005`, `J25008`–`J25009`, `J25013`, `J25015`, `J25024`–`J25027`) | Implemented (separate semantic checks) | `crates/vlie-analysis/src/semantic/java/modules.rs`                                                                     |
@@ -65,7 +65,8 @@ by `crates/vlie-testsuite/tests/layers.rs`.
 
 ### Queries and invalidation
 
-Defined in `crates/vlie-analysis/src/module_graph.rs`:
+Defined in `crates/vlie-analysis/src/module_graph.rs` and, for
+`module_graph` and the JDK modules beside it, `module_graph/build.rs`:
 
 ```rust
 #[salsa::tracked(returns(clone))]
@@ -120,27 +121,28 @@ fn compilation_patches(db: &dyn Db) -> Arc<BTreeMap<CompilationScope, SmolStr>>;
   `PlatformArchive` or `--release` `ct.sym` view
   (`jdk_modules_for_archive`). `file_graph_seeds` names the modules a
   file's checks start from: its patch target, its owning module, the
-  keys and targets of its `--add-reads`, its `--add-modules`, its
-  `--limit-modules`, all source modules for `--add-reads` to
-  `ALL-UNNAMED`, each module of its module path and the `requires` of
-  each, and, for a `module-info.java`, the module it declares and each
-  module its `requires` name. Every module a check reads the directives
-  of is in the seeds' `requires` closure: a named module's checks read
-  the `exports` of the modules it reads, the unnamed module's those of
-  the modules it resolves, and a descriptor's checks the `exports`,
-  `provides` and deprecation of the modules it requires. A module
-  outside the closure is read only for its name, its file and its
-  packages, which say where a type or package belongs. `projected_graph`
-  keeps every module's name, file, packages and descriptor roots, and
-  clears the `requires`, `exports`, `provides` and deprecation (and each
-  descriptor's `requires` and `exports`) of every module outside the
-  closure, returning the compilation's graph itself when the closure
-  reaches every module. An edit to the `requires`, `exports`, `provides`
-  or deprecation of a module outside the closure therefore backdates the
-  projection, and the file's `module_diagnostics` stays cached
-  (`REQ-9422`). `option_modules` reads `graph_with_jdk` with the same
-  per-compilation `(platform, release)` selection when validating
-  compilation-level module options.
+  modules its own descriptor requires (which a test descriptor's module
+  node leaves out), the keys and targets of its `--add-reads`, its
+  `--add-modules`, its `--limit-modules`, all source modules for
+  `--add-reads` to `ALL-UNNAMED`, each module of its module path and the
+  `requires` of each, and, for a `module-info.java`, the module it
+  declares and each module its `requires` name. Every module a check
+  reads the directives of is in the seeds' `requires` closure: a named
+  module's checks read the `exports` of the modules it reads, the
+  unnamed module's those of the modules it resolves, and a descriptor's
+  checks the `exports`, `provides` and deprecation of the modules it
+  requires. A module outside the closure is read only for its name, its
+  file and its packages, which say where a type or package belongs.
+  `projected_graph` keeps every module's name, file, packages and
+  descriptor roots, and clears the `requires`, `exports`, `provides` and
+  deprecation (and each descriptor's `requires` and `exports`) of every
+  module outside the closure, returning the compilation's graph itself
+  when the closure reaches every module. An edit to the `requires`,
+  `exports`, `provides` or deprecation of a module outside the closure
+  therefore backdates the projection, and the file's
+  `module_diagnostics` stays cached (`REQ-9422`). `option_modules` reads
+  `graph_with_jdk` with the same per-compilation `(platform, release)`
+  selection when validating compilation-level module options.
 - `module_path_modules` decodes a compilation's module path once per
   distinct entry list into a `ModulePath`: each archive's `PathModule`
   (name, `requires`, `exports`, packages) by its classpath index, in
@@ -225,6 +227,7 @@ pub struct Descriptor {
  pub file: FileId,
  pub root_dir: SmolStr,
  pub compilation: Option<CompilationId>,
+ pub test: bool,
  pub requires: Vec<RequiresDir>,
  pub exports: Vec<PackageDir>,
 }
@@ -257,19 +260,34 @@ package access at compile time.
 1. **Pass 1 (descriptors) and module-name identity**: Reads each
    compiled `module-info.java` diet tree into a `ModuleNode`, recording
    its `root_dir` (logical `/`-separated path from `SourceFile::path`
-   with `/module-info.java` stripped, `REQ-2820`) and its
-   `CompilationId` (if recorded). Module identity is the module name:
-   keeping one `ModuleNode` per module name (rather than one node per
-   descriptor) preserves JLS 7.7 single-module identity, intra-module
-   visibility between main and `--patch-module` test roots (JLS 6.6.1,
-   so accesses between same-name roots emit none of `J04002`, `J04003`,
-   or `J04011`), and name-keyed readability and duplicate-module checks,
+   with `/module-info.java` stripped, `REQ-2820`, and empty for a
+   descriptor whose path holds no directory) and its `CompilationId` (if
+   recorded). Module identity is the module name: keeping one
+   `ModuleNode` per module name (rather than one node per descriptor)
+   preserves JLS 7.7 single-module identity, intra-module visibility
+   between main and `--patch-module` test roots (JLS 6.6.1, so accesses
+   between same-name roots emit none of `J04002`, `J04003`, or
+   `J04011`), and name-keyed readability and duplicate-module checks,
    while per-root `Descriptor` entries isolate each compilation's own
    `requires` and `exports`. Multiple descriptors naming the same module
-   fold into one `ModuleNode` via `merge_module`: the node holds the
-   union of `requires`, `exports`, and `provides`, while each
+   fold into one `ModuleNode`, whose `requires`, `exports`, `provides`,
+   `deprecation`, and `file` are what other modules read, while each
    `Descriptor` preserves its own `requires`, `exports`, `root_dir`, and
-   `compilation`.
+   `compilation`. A `root_dir` and a `compilation` together identify a
+   `Descriptor`, so a source root that two compilations share, whose
+   `module-info.java` each reads as a view of its own, gives each
+   compilation its `Descriptor`. `Descriptor::test` states whether the
+   descriptor's compilation is one the project model marks as compiling
+   tests (`FileCompilations::tests`, read through `compiles_tests`), so
+   a custom source set such as `integrationTest` counts by its marking
+   and never by its directory or name. `merge_module` unions the main
+   descriptors, those of every other compilation and those of no
+   recorded compilation, such as a multi-release overlay's.
+   `merge_test_modules` then adds each test descriptor to its module's
+   `descriptors` alone, because javac compiles a test root with its own
+   `module-info.java` as a separate compilation whose descriptor no
+   dependent compilation reads. A module that only test descriptors
+   declare takes their union as what other modules read.
 
 - **Silent-merge trade-off**: Two unrelated compilations (neither on a
   shared `--module-source-path` nor in the same compilation) that
@@ -287,19 +305,23 @@ package access at compile time.
    module. `patched_module` gives a file's own
    `ModulePlacement::Patch { name }`, or, for a file that no placement,
    descriptor, or `--module-source-path` places, the module
-   `compilation_patches` records for its compilation — the recorded
-   `CompilationId`, else its build module, else the whole workspace —
-   because javac's single-module mode compiles every source of one run
-   into the module one of them is patched into; a compilation whose
-   files are patched into two modules records none. Likewise,
-   `Compilation::patches` records each `--patch-module <module>=<jar>`
-   archive as a `PatchArchive { module, path }`, and `ownership.rs`
-   attributes classes and packages loaded from a patch archive to its
-   patched module even when that module's own descriptor does not list
-   them. For package attribution, each non-`module-info`,
-   non-source-path Java file's `file_package` is attributed to its
-   owning module via `owning_module_index`, which, like
-   `owning_descriptor` and `owning_module`, reads `owner_in_modules`:
+   `compilation_patches` records for its compilation —
+   `CompilationScope` (`crates/vlie-analysis/src/compilation_scope.rs`),
+   which assigns each file its recorded `CompilationId`, else its build
+   module, else the whole workspace, and backs `same_compilation` across
+   `module_graph`, `member_access`, redeclaration checks, and
+   source-path miss deduplication — because javac's single-module mode
+   compiles every source of one run into the module one of them is
+   patched into; a compilation whose files are patched into two modules
+   records none. Likewise, `Compilation::patches` records each
+   `--patch-module <module>=<jar>` archive as a
+   `PatchArchive { module, path }`, and `ownership.rs` attributes
+   classes and packages loaded from a patch archive to its patched
+   module even when that module's own descriptor does not list them. For
+   package attribution, each non-`module-info`, non-source-path Java
+   file's `file_package` is attributed to its owning module via
+   `owning_module_index`, which, like `owning_descriptor` and
+   `owning_module`, reads `owner_in_modules`:
 
 - First, if the file's `CompilationId` matches a
   `Descriptor::compilation`, that descriptor owns the file — capturing
@@ -310,7 +332,10 @@ package access at compile time.
   regardless of directory, avoiding duplicating source roots into the
   graph.
 - Otherwise, falls back to the `Descriptor` whose `root_dir` is the
-  longest whole-segment path prefix of the file's logical path,
+  longest whole-segment path prefix of the file's logical path, and of
+  one directory two compilations share the `Descriptor` that isn't a
+  test compilation's; an empty `root_dir` is no prefix, so a descriptor
+  with one owns its compilation's files alone. The fallback is
   supporting workspaces with no project model (bare directories or
   unsynced LSP sessions) and compilations without a descriptor;
   multi-module `--module-source-path` mode is handled separately via
@@ -324,14 +349,23 @@ package access at compile time.
   missing attribution fact (`REQ-9784`) rather than unnamed-module code,
   as is a file placed on a module source path with no descriptor and a
   file patched into a module with no known descriptor.
+- A file patched into a module reads the `requires` of its own
+  compilation's `Descriptor` of that module
+  (`ModuleGraph::descriptor_in`; for a file with no recorded
+  compilation, the `Descriptor` whose `root_dir` holds it), and
+  otherwise those of the `ModuleNode`, the JDK module, or the
+  module-path module of that name.
 
 1. **Per-descriptor vs. merged directives (`REQ-2856`)**: Checks of a
    file's own compilation read its own `Descriptor`
    (`owning_descriptor`) for `exports`, `requires`, readability
    (`reads_through`), `requires` cycles (`J25002`), `J24010`, `J25019`,
    and `J25020`–`J25023`. Another module reading this module reads the
-   merged `ModuleNode`, and `ModuleNode::packages` stays the merged
-   package set.
+   `ModuleNode`, which holds the main descriptors' directives, so a test
+   descriptor's `requires` closes no cycle in a dependent and its
+   `exports` opens no package to one. `ModuleNode::packages` is the
+   package set of every descriptor's sources, main and test, which says
+   where a package belongs and never that it is exported.
 
 ### Readability, unnamed-module roots, and platform modules
 
@@ -421,12 +455,16 @@ emitted by `module_diagnostics` in `vlie-analysis`, never by
 `import module M;` across workspace `module-info.java` descriptors,
 classpath archives, and JDK modules live below `vlie-resolve` in
 `vlie_def::module_imports` (reading `item_tree` only, without symbol
-resolution, `REQ-2800`), so `file_import_map` resolves all
-`import module` declarations without inverting the
-`vlie-analysis -> vlie-resolve` crate dependency or risking Salsa
-cycles. Cross-module readability and visibility diagnostics remain in
-`module_diagnostics`, which re-walks `item_tree` explicit imports and
-qualified `CLASS_TYPE` nodes through
+resolution, `REQ-2800`). The closure reads another module's main
+descriptors, chosen by `FileCompilations::tests` as the graph's are, and
+the importing file's own module through the descriptor the file is
+compiled against (`REQ-2856`), which for a file a `ModulePlacements`
+entry puts into a module is its compilation's descriptor of that module,
+so `file_import_map` resolves all `import module` declarations without
+inverting the `vlie-analysis -> vlie-resolve` crate dependency or
+risking Salsa cycles. Cross-module readability and visibility
+diagnostics remain in `module_diagnostics`, which re-walks `item_tree`
+explicit imports and qualified `CLASS_TYPE` nodes through
 `vlie_resolve::resolve_type_ref_to_id` so `file_import_map` and
 `resolve_type_ref_to_id` agree on import targets. Revisit this split
 only if the full `module_graph` diagnostic pass moves below

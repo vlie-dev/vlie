@@ -273,7 +273,7 @@ impl<'a, 'db> Search<'a, 'db> {
     fn is_smart_cast_unknown(&self) -> bool {
         let ctx = self.ctx;
         crate::refinements::resolve_local(self.operand, &ctx.bwsm.body, ctx.scopes())
-            .is_some_and(|local| ctx.captured_mutable_locals.contains(local))
+            .is_some_and(|local| super::resolve::closure_reassigns(ctx, local))
     }
 
     /// The selection among the members of the class type `site`, `None` when

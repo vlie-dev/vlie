@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: refactoring
-revised: 2026-12-26
+revised: 2026-12-27
 ---
 
 # Refactoring requirements
@@ -83,7 +83,8 @@ edits.
 - revised: 2026-12-26
 - verification: behavioural
 - tests: [tests/it/script_cli/transform_mcp.rs,
-  tests/it/script_cli/transform.rs, crates/vlied/tests/it/script.rs]
+  tests/it/script_cli/transform.rs, crates/vlied/tests/it/script.rs,
+  crates/vlied/src/script_cli.rs]
 - imposed: the owner's instruction of 2026-12-06
 
 A user MUST be able to preview a Starlark script's edits as a per-file
@@ -159,10 +160,10 @@ broken, uncompilable state.
 
 - class: functional
 - status: approved
-- revised: 2026-12-26
+- revised: 2026-12-27
 - verification: behavioural
 - tests: [crates/vlie-workspace/tests/write.rs,
-  crates/vlied/src/transaction.rs]
+  crates/vlied/src/transaction.rs, crates/vlied/tests/it/script.rs]
 
 Vlie MUST refuse to write any file whose contents on disk changed after
 the Starlark script's edits were computed.
@@ -764,20 +765,20 @@ compile errors they must resolve before the code can build.
 
 - class: functional
 - status: approved
-- revised: 2026-12-24
+- revised: 2026-12-27
 - verification: behavioural
 - tests: [crates/vlie-service/src/rename/tests.rs,
-  crates/vlie-service/src/spelling.rs]
+  crates/vlie-service/src/spelling/tests.rs]
 
 Rename MUST edit each use of a symbol in the other language to the name
 that use spells after the rename: renaming Kotlin `var size` to `count`
 edits a Java `getSize()` to `getCount()` and `setSize(1)` to
-`setCount(1)`, and a name pinned by `@JvmName` stays unchanged. A Kotlin
-call of the value of a Java getter's property MUST take the new
-property's name and a call of the getter the new getter's, also where
-one name spells both: renaming `isCallback` to `getHandler` edits
-`j.isCallback(1)` to `j.handler(1)` and `j.isCallback()` to
-`j.getHandler()`.
+`setCount(1)`. A JVM module suffix MUST be retained, and a name pinned
+by `@JvmName` stays unchanged. A Kotlin call of the value of a Java
+getter's property MUST take the new property's name and a call of the
+getter the new getter's, also where one name spells both: renaming
+`isCallback` to `getHandler` edits `j.isCallback(1)` to `j.handler(1)`
+and `j.isCallback()` to `j.getHandler()`.
 
 A rename that leaves cross-language uses unchanged breaks mixed
 Java/Kotlin builds because Java then calls an accessor that kotlinc no

@@ -10,7 +10,8 @@
 # platform and `.tar.gz` for the others, with `vlie` and `vlied` (with `.exe` on Windows),
 # `LICENSE`, and `THIRD-PARTY-NOTICES.txt` at its root. The executable bit is set on both binaries in a
 # `.tar.gz`, because an artifact download drops the mode. The script also
-# copies the signing status to `<out-dir>/<platform>.signing`.
+# copies the signing status to `<out-dir>/<platform>.signing` and writes
+# the CycloneDX inventory beside the archive.
 
 set -euo pipefail
 
@@ -35,11 +36,12 @@ done
 
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
-python3 "$root/tools/server-notices.py" --target "$target" > "$stage/THIRD-PARTY-NOTICES.txt"
+(cd "$root" && cargo --locked xtask server-notices --target "$target") > "$stage/THIRD-PARTY-NOTICES.txt"
 cp "$root/LICENSE" "$stage/LICENSE"
+name="vlie-$version-$platform"
+(cd "$root" && cargo --locked xtask release-sbom server --target "$target" --version "$version" --out "$stage/$name.cdx.json")
 mkdir -p "$out"
 out=$(cd "$out" && pwd)
-name="vlie-$version-$platform"
 
 if [[ "$platform" == win32-* ]]; then
   cp "$binary_dir/vlie.exe" "$binary_dir/vlied.exe" "$stage/"
@@ -56,3 +58,4 @@ else
   tar --owner=0 --group=0 --numeric-owner -czf "$out/$name.tar.gz" -C "$stage" vlie vlied LICENSE THIRD-PARTY-NOTICES.txt
 fi
 cp "$status_file" "$out/$platform.signing"
+cp "$stage/$name.cdx.json" "$out/$name.cdx.json"

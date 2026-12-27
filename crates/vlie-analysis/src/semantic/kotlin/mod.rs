@@ -13,6 +13,7 @@ mod delegation;
 mod expansive_inheritance;
 mod generics;
 mod inheritance;
+mod modifiers;
 mod operators;
 mod optin;
 mod receivers;

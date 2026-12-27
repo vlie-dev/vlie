@@ -55,10 +55,12 @@ unassigned. The whole-catalog contract lives in `SPC-1000`.
   errors, which also means import diagnostic accuracy depends on a
   complete project model.
 - Final diagnostics suppress `J03001`, `J03002`, and `J03006` when the
-  classpath has yet to load or the file is marked classpath-incomplete.
-  The latter covers catch-all files and convention-detected Maven or
-  Gradle sources in workspaces with no loadable synced model
-  (`SPC-0150`).
+  classpath has yet to load or the compilation view is marked
+  classpath-incomplete. The latter covers catch-all files,
+  convention-detected Maven or Gradle sources in workspaces with no
+  loadable synced model, and synced compilation views whose model is
+  incomplete, while complete sibling compilation views of the same file
+  retain full diagnostics (`SPC-0150`).
 - **Duplicate source-type imports**: A Java single-type import matching
   multiple duplicate source types emits no theme `03` diagnostic and
   binds to the first match in index order, because `J05001`
@@ -208,6 +210,7 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J03001` | `member-type-inherited-through-a-class-of-the-same-file` | a member type imported through a class the importing file declares, which only inherits it                                                                                                                                                               |
 | `J03001` | `on-demand-import-through-a-class-of-the-same-file`      | an on-demand import whose owner is such a member type                                                                                                                                                                                                    |
 | `J03001` | `mutual-static-imports-of-overloads`                     | near miss: two files import each other's overloaded static methods by single-static imports; each import resolves, because the import list compares the overloads' parameters by their written names and so reads no other file's import list (REQ-7933) |
+| `J03001` | `type-only-a-test-compilation-exports`                   | module `b` imports a type of `a.testkit`, which only the test compilation of module `a` holds and only its descriptor exports (REQ-2856)                                                                                                                 |
 | `J03007` | `import-of-a-type-the-file-declares`                     | `import java.util.List;` in a file declaring `class List`                                                                                                                                                                                                |
 | `J03007` | `import-names-another-package-type-than-none-in-file`    | near miss: `import java.util.Map;` in a file declaring no `Map`                                                                                                                                                                                          |
 

@@ -2,7 +2,7 @@
 id: SPC-0550
 artifact: spec
 status: live
-revised: 2026-12-24
+revised: 2026-12-27
 states:
   [
     REQ-7341,
@@ -227,35 +227,72 @@ before comparing applicability:
 
 1. Evaluate the receiver standalone, with no expected type.
 2. Pre-resolve per-argument expected types via `resolve_call_signature`
-   / `class_call_signature` (walking supertypes when inherited,
-   REQ-2301, REQ-5776), filtering candidates by `potentially_applicable`
-   and `usable_for_lambdas` and suppressing positions where potentially
-   applicable candidates disagree (`positions_candidates_disagree_on`,
-   filtering out non-functional primitive/array parameters per REQ-5770,
-   and in Kotlin a parameter that is a Kotlin interface declared without
-   `fun`, so `value { v -> v.length }` beside `value(handler: Handler)`
-   takes `value(handler: (String) -> Int)`). For calls passing a lambda
-   or method reference, `usable_for_lambdas` skips any candidate whose
-   callback function or SAM parameter types contain `Error` (the SAM
-   return position is exempt because callee type parameters there solve
-   from the callback body); if no candidate is usable, `None` is
-   returned so no broken target is pushed into a callback.
+   and compute candidate disagreements via
+   `positions_candidates_disagree_on`, both drawing from the same
+   argument-mapped candidate collector (`call_candidates` /
+   `receiver_member_candidates` / `extension_callback_candidates`,
+   walking supertypes with override deduplication for inherited members
+   across source and bytecode metadata, REQ-2301, REQ-5776). Candidates
+   are filtered by `potentially_applicable` (excluding non-functional
+   primitive, array, and non-`Any`/`Object` class parameters per
+   REQ-5770, and in Kotlin a parameter that is a Kotlin interface
+   declared without `fun`, so `value { v -> v.length }` beside
+   `value(handler: Handler)` takes `value(handler: (String) -> Int)`)
+   and `usable_for_lambdas`. Disagreement detection compares projected
+   argument-order parameter types at each supplied argument (including
+   in its recovery fallback when `potentially_applicable` leaves no
+   candidate), matching each candidate's own type parameters by index
+   and treating two function types whose receiver and parameter types
+   agree as agreeing when both return a bare own type parameter. For
+   calls passing a lambda or method reference, `usable_for_lambdas`
+   skips any candidate whose callback function or SAM parameter types
+   contain `Error` (the SAM return position is exempt because callee
+   type parameters there solve from the callback body); if no candidate
+   is usable, `None` is returned so no broken target is pushed into a
+   callback. Receiver calls falling through to extensions use the same
+   mapped, potentially applicable extension candidates for expected
+   types and disagreements (`extension_callback_candidates`). When those
+   candidates disagree on a lambda parameter type, selection retains
+   their common function receiver, parameter types, and suspension
+   status after receiver and plain-argument inference
+   (`extension_expected_from_overloads`) if every candidate gives the
+   same known inputs. The lambda infers its body without a
+   candidate-specific return target, so the resulting function type
+   informs applicability, as in the result-type overloads of `sumOf`.
 3. Split arguments syntactically into plain arguments and callbacks
    (`Expr::Lambda` / `Expr::MethodRef`): if both exist, evaluate plain
-   arguments first in original order, re-resolve the signature with
-   their concrete types, and push refined expected types to callbacks in
-   original order (REQ-2350). Calls without callbacks evaluate all
-   arguments in lexical order (REQ-2352). Type parameters appearing only
-   in a callback's return position solve from the callback body's
-   inferred return type (REQ-2351).
+   arguments first in original order, re-resolve both the signature and
+   candidate disagreements with their concrete types (narrowing
+   potentially applicable candidates against concrete plain-argument
+   types when at least one fits), and push refined expected types to
+   callbacks in original order (REQ-2350). Calls without callbacks
+   evaluate all arguments in lexical order (REQ-2352). Type parameters
+   appearing only in a callback's return position solve from the
+   callback body's inferred return type (REQ-2351).
 
 The callback and mapped-member paths use the same Kotlin argument
-mapping as selection and inference. For library extensions, the
-ambiguity check can group mapped declarations with equal parameter
-lists, vararg status, and default counts when each is at least as
-specific as the other. Receiver specificity compares the declared
-extension receiver types, using the receiver classifier when its
-declared type is unresolved.
+mapping as selection and inference. Extension receiver bound resolution
+(`walk/receiver_bounds.rs::receiver_bound_classes`) exhaustively
+traverses all reachable upper-bound classes of type-parameter,
+intersection, captured, aliased, flexible, and Java-projected
+array/primitive/unit receivers using visited-type and visited-variable
+cycle guards without a depth cutoff, returning `ReceiverBounds::Open`
+for `Nothing`, function types, inference variables, integer literals, or
+unmapped primitives/arrays, and `ReceiverBounds::Unresolved` when the
+receiver or any reachable bound is `Error`. Declared extension
+applicability (`walk/call.rs::takes_receiver`, also used by
+`walk/bare_call.rs::fits_receiver`) checks both receiver class
+membership and receiver type arguments against the resolved upper-bound
+classes, leaving `Open` and `Unresolved` receivers unrestricted for
+recovery. Extension-function values and local extension functions
+(`walk/extension.rs::receiver_accepts`) reuse `receiver_bound_classes`
+as a class-only prefilter against the receiver's erased nullable
+classifier, leaving `Open` and `Unresolved` receivers unrestricted. For
+library extensions, the ambiguity check can group mapped declarations
+with equal parameter lists, vararg status, and default counts when each
+is at least as specific as the other. Receiver specificity compares the
+declared extension receiver types, using the receiver classifier when
+its declared type is unresolved.
 
 Kotlin specificity compares parameter types by subtyping. Between
 unrelated number types an `Int` parameter beats any other integer and a
@@ -373,17 +410,19 @@ candidate.
   package-qualified static prefixes, Kotlin multi-file facades,
   inherited fields via `parameterized_supertypes`, and Java `getX`/`isX`
   getters read as Kotlin properties (`java_property::find`, REQ-9917).
-  In Kotlin, a field or property the code can't access yields to the
-  property of a getter it can access, then to an extension property.
-  When neither exists, the access resolves to the member, and one
-  declared in source is reported (`K04002`). A private member of a Java
-  class file is inaccessible, and so are a package-private one of
-  another package and a `protected` one outside its package and
-  subclasses. A Kotlin package-qualified selection can resolve to a
-  non-extension property declared in workspace source. A value or type
-  with the leading segment's name hides the package. Inference records
-  the declaring file facade and member index for the property and uses
-  its type from the declaring file.
+  In both languages the receiver is evaluated standalone, with no
+  expected type, so the type expected of the access binds no type
+  argument of the receiver. In Kotlin, a field or property the code
+  can't access yields to the property of a getter it can access, then to
+  an extension property. When neither exists, the access resolves to the
+  member, and one declared in source is reported (`K04002`). A private
+  member of a Java class file is inaccessible, and so are a
+  package-private one of another package and a `protected` one outside
+  its package and subclasses. A Kotlin package-qualified selection can
+  resolve to a non-extension property declared in workspace source. A
+  value or type with the leading segment's name hides the package.
+  Inference records the declaring file facade and member index for the
+  property and uses its type from the declaring file.
 - **Writes to the property of a Java getter (`walk/setter_access.rs`,
   `walk/java_property.rs`)**: A write to the property calls the setter
   named after the getter, `setName` for `getName` and `setOpen` for
@@ -608,6 +647,11 @@ compatibility (JLS §15.12.2.1):
   complete normally (JLS §15.27.2). A switch with a default and only
   throwing exits qualifies. A reachable break from that switch allows
   normal completion.
+- **Kotlin callback shape** checks the literal's parameter list against
+  the function or SAM signature, including an implicit `it`. Kotlin
+  lambda blocks return their last expression and may coerce it to
+  `Unit`, so Java's explicit-return body classification does not exclude
+  a Kotlin candidate.
 - **Unreadable-SAM tolerance and non-emptying fallback**: In
   `shape_matches`, when `extract_sam_signature` returns `None`, only
   types known to be non-functional (`is_never_functional`: in Java,
@@ -713,18 +757,32 @@ compiled declarations.
   declaration does not repeat the visible extension lookup for recovery.
   Member recovery and unresolved-call diagnostics consume the empty
   candidate set.
-- Within the first applicable level, selection compares receiver and
-  parameter specificity. Mutually specific candidates prefer a
-  non-generic declaration, then a declaration without varargs, then the
-  one with fewer omitted defaults. Effective generic signatures with
-  equivalent formal parameters and bounds after renaming their type
-  parameters compare as mutually specific. Mapped arguments retain their
-  declared vararg status and omitted-default count for specificity. An
-  ambiguity diagnostic reads the applicable candidates of the selected
-  level, including ordinary calls through a lambda receiver and
-  constructor calls, and the typing path can recover through an
-  applicable candidate. Error-typed effective parameters or receivers
-  suppress the ambiguity diagnosis.
+- Within the first applicable level, after checking accessibility,
+  selection prefers candidates that do not require a conversion to a
+  Java SAM for a Kotlin declaration. Java declarations and overrides of
+  Java methods retain ordinary priority, as do Kotlin `fun interface`
+  conversions. Java overrides are recognized using the Kotlin view of
+  inherited parameter signatures, including mapped primitive types and
+  the declaring class's supertype arguments. A member extension has its
+  own receiver and receives no Java override exemption. When every
+  candidate has the lower priority, selection compares all of them.
+  Passing an existing instance of the interface is an ordinary argument.
+  For specificity, a converted SAM parameter is compared as its function
+  type, including the function types of JVM function classes, using
+  flexible platform nullability. If the converted comparison yields no
+  unique winner, selection first tries the non-generic declarations. If
+  they supply no unique winner, selection retains candidates without SAM
+  conversions when any apply and compares the remaining declared types.
+  Mutually specific candidates prefer a non-generic declaration, then a
+  declaration without varargs, then the one with fewer omitted defaults.
+  Effective generic signatures with equivalent formal parameters and
+  bounds after renaming their type parameters compare as mutually
+  specific. Mapped arguments retain their declared vararg status and
+  omitted-default count for specificity. An ambiguity diagnostic reads
+  the applicable candidates of the selected level, including ordinary
+  calls through a lambda receiver and constructor calls, and the typing
+  path can recover through an applicable candidate. Error-typed
+  effective parameters or receivers suppress the ambiguity diagnosis.
 - Constructors use the same Kotlin applicability check, including the
   selection of a nested class's constructors through a qualified name.
   The constructor's type parameters and class type parameters
@@ -738,6 +796,22 @@ The scope-order and specificity contracts are exercised by
 and the `comparable_extrema_choose_fixed_library_overloads` inference
 test check the inferred result and chosen fixed overload of generic
 library extrema.
+`tests/diagnostics/kotlin/06-resolution/FunctionOverSamClean.kt` and
+`tests/layers/types/kotlin/FunctionOverSam.kt` cover a generic
+function-type overload competing with a Java SAM overload and the return
+types of the selected calls.
+`tests/diagnostics/kotlin/06-resolution/SamPriorityReviewClean.kt` and
+`tests/layers/types/kotlin/SamPriorityReview.kt` verify Java
+declarations and overrides, member extensions, Kotlin fun interfaces,
+competing SAM overloads and declaration order.
+`tests/diagnostics/kotlin/06-resolution/SamPriorityGenericOverrideClean.kt`
+and `tests/layers/types/kotlin/SamPriorityGenericOverride.kt` verify the
+Java override exemption when inherited generic parameters specialize to
+Kotlin primitive or reference types.
+`tests/diagnostics/kotlin/11-call-application/SumOfCallbackInputsClean.kt`
+and `tests/layers/types/kotlin/SumOfCallbackInputs.kt` verify common
+callback input types and independently inferred results of library
+extension overloads.
 
 ## Failure paths
 

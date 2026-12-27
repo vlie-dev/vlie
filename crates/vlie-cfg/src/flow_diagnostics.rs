@@ -359,7 +359,11 @@ pub fn flow_diagnostics<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Arc<[Di
             // value operator, which reassigns it.
             let cfg = {
                 let _stage = func.stage_span(db, "cfg", "flow_diagnostics");
-                crate::flow_body::kotlin_body_cfg(&bwsm, &infer)
+                crate::flow_body::kotlin_body_cfg(
+                    &bwsm,
+                    &infer,
+                    &crate::flow_body::nothing_calls(db, &bwsm, &infer),
+                )
             };
             let _stage = func.stage_span(db, "dataflow", "flow_diagnostics");
 
@@ -457,11 +461,9 @@ pub fn flow_diagnostics<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Arc<[Di
                 // K20003: code the CFG proves unreachable (the statements after
                 // a `return`/`throw`/`break`/`continue` and the rest of the
                 // expression that holds it). No control-flow edge enters the
-                // block such a jump continues in, so `unreachable_code` is sound — it
-                // never reports live code — while conservatively under-reporting
-                // regions made dead only by a `Nothing`-returning call (which the
-                // CFG still models as a normal return). Reported once, at the
-                // first unreachable expression. A warning, matching kotlinc
+                // block such a jump or Nothing-returning call continues in.
+                // Reported once, at the first unreachable expression. A
+                // warning, matching kotlinc
                 // `UNREACHABLE_CODE`, so configuration can turn it off, and
                 // then the reachability pass doesn't run (REQ-3915).
                 if vlie_salsa::check_enabled(db, func.file(db), DiagnosticKind::KUnreachableCode) {
@@ -481,7 +483,7 @@ pub fn flow_diagnostics<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Arc<[Di
                 // fall-through fact, where a call of type `Nothing`, `TODO()`,
                 // ends its path as a `throw` does.
                 if let Some((name, ty)) = kotlin_function_returns_value(db, func)
-                    && falls_through(db, &cfg, &infer)
+                    && falls_through(db, &cfg, &bwsm.body, &infer)
                 {
                     let range = bwsm
                         .body
@@ -614,22 +616,30 @@ fn function_returns_value<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> bool 
 }
 
 /// Whether a Kotlin body's end is reachable from its entry along a path that
-/// meets no expression of type `Nothing`: kotlinc's data flow ends a path at
-/// a call that never returns, `TODO()` or `error(..)`, as at a `throw`. A
-/// block holding such an expression passes control on to no successor, nor
-/// does one holding a lambda the call runs in place that cannot complete,
-/// `with(b) { return build(b) }`. The builder wires the sole normal
-/// fall-through as a `Goto(exit)`; returns and throws use dedicated
+/// meets no non-completing expression or in-place lambda, such as
+/// `with(b) { return build(b) }`. Non-returning calls already have abrupt
+/// CFG edges, including any exceptional continuation to a handler.
+/// The builder wires the sole normal fall-through as a `Goto(exit)`;
+/// returns and throws use dedicated
 /// terminators.
 fn falls_through<'db>(
     db: &'db dyn Db,
     cfg: &crate::Cfg<'db>,
-    infer: &vlie_hir::InferenceResult<'db>,
+    body: &Body<'db>,
+    infer: &InferenceResult<'db>,
 ) -> bool {
     use crate::Terminator;
     let diverges = |block: crate::BasicBlockId<'db>| {
-        cfg.blocks[block].ops.iter().any(|op| match op {
-            crate::CfgOp::Expr(e) => infer.expr_types.get(*e).is_some_and(|ty| ty.is_nothing(db)),
+        let block = &cfg.blocks[block];
+        block.ops.iter().any(|op| match op {
+            // An abrupt edge already models a Nothing call, including its
+            // exceptional continuation. Preserve divergence of other values.
+            crate::CfgOp::Expr(e)
+                if !matches!(body.exprs[*e], Expr::Call { .. })
+                    && !matches!(block.terminator, Terminator::Throw { .. }) =>
+            {
+                infer.expr_types.get(*e).is_some_and(|ty| ty.is_nothing(db))
+            }
             crate::CfgOp::Nested(index) => {
                 let nested = &cfg.nested[*index as usize];
                 nested.called_in_place && !nested.graph.completes_normally()

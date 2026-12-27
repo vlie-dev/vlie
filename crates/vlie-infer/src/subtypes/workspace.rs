@@ -24,6 +24,19 @@ use crate::direct_supertypes;
 /// that spells none, so their named subtypes come from every file's resolved
 /// edges.
 pub fn workspace_subtypes<'db>(db: &'db dyn Db, tid: TypeId<'db>) -> Vec<TypeId<'db>> {
+    if matches!(tid.origin(db), DeclOrigin::Anonymous { .. }) {
+        return Vec::new();
+    }
+    let mut found = workspace_named_subtypes_of(db, tid);
+    found.extend(body_subtypes(db, tid).iter().copied());
+    found
+}
+
+/// The named direct subtypes, without reading any function bodies.
+pub(crate) fn workspace_named_subtypes_of<'db>(
+    db: &'db dyn Db,
+    tid: TypeId<'db>,
+) -> Vec<TypeId<'db>> {
     let mut found = Vec::new();
     if matches!(tid.origin(db), DeclOrigin::Anonymous { .. }) {
         return found;
@@ -55,7 +68,6 @@ pub fn workspace_subtypes<'db>(db: &'db dyn Db, tid: TypeId<'db>) -> Vec<TypeId<
     } else {
         found.extend(workspace_named_subtypes(db).get(&tid).into_iter().flatten());
     }
-    found.extend(body_subtypes(db, tid).iter().copied());
     found
 }
 

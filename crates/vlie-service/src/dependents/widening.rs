@@ -13,7 +13,7 @@ use vlie_parser::{AstNode, SyntaxNode};
 use vlie_resolve::word_filter::{filter_word, words};
 use vlie_salsa::{Db, DeclOrigin, SourceFile};
 
-use crate::declarations::each::{Declared, declared};
+use crate::declarations::each::{Declared, SpellingContext, declared};
 
 use super::{Seeds, facade_name};
 
@@ -200,6 +200,12 @@ fn widen_file(
     let language = file.language(db);
     let path = file.path(db);
     let facade = facade_name(tree, language, path);
+    let module = super::module_name(db, file);
+    let context = SpellingContext {
+        language,
+        facade: facade.as_ref(),
+        module: module.as_deref(),
+    };
     let names = file_names(&delta.names, &tree.imports);
     let interfaces = file_names(&delta.interfaces, &tree.imports);
     let type_headers = file_names(&delta.type_headers, &tree.imports);
@@ -253,7 +259,7 @@ fn widen_file(
             };
         if is_type || is_header_subtype || has_changed_declared_type || takes_interface || inferred
         {
-            seeds.add_declaration(path, &declaration, language, facade.as_ref());
+            seeds.add_declaration(path, &declaration, &context);
         }
     }
 }

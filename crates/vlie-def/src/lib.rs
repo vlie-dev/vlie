@@ -17,6 +17,8 @@
 //! | Invariant | Category (REQ-9420) | Requirement | Test |
 //! | :-- | :-- | :-- | :-- |
 //! | Cancellation from an extension host propagates through declaration queries and permits retry. | concurrency or cancellation | — | `extensions::tests::host_cancellation_propagates_through_declarations` |
+//! | Kotlin compiler module names invalidate Java-view member names without a source edit. | incremental recomputation | REQ-3005 | `jvm_projection::tests::internal_names_follow_the_owning_compilation` |
+//! | Module suffixes preserve the character categories kotlinc accepts. | pure algorithm | REQ-3005 | `jvm_names::tests::module_names_follow_kotlinc_normalization` |
 
 mod actuals;
 mod api_declarations;
@@ -43,6 +45,7 @@ mod override_visibility;
 pub mod persist;
 pub mod queries;
 mod source_callables;
+mod source_nullability;
 mod type_aliases;
 
 pub use api_declarations::{alias_declaration, class_declaration, declared_member_declaration};
@@ -76,10 +79,11 @@ pub use decl_queries::{
     class_copies, class_copy_decl_of, class_copy_from, class_copy_in, class_copy_named,
     class_file_unreadable, class_item_for_fqn, class_view, classpath_class_corrupt,
     classpath_class_missing_dependency, classpath_package_member, classpath_package_members,
-    classpath_type_id, classpath_type_id_from, companion_type_id, compilation_sees, copies_differ,
-    declarations_in, declared_member, declared_member_loc, declared_nested_type_id,
-    declared_nested_type_id_in, declaring_language, enclosing_class_type_id,
-    enclosing_instance_class, hierarchy_copies_differ, inherited_nested_types,
+    classpath_type_id, classpath_type_id_from, companion_type_id, companion_type_id_in,
+    compilation_sees, copies_differ, declarations_in, declared_member, declared_member_loc,
+    declared_nested_type_id, declared_nested_type_id_in, declaring_language,
+    enclosing_class_type_id, enclosing_class_type_id_in, enclosing_instance_class,
+    enclosing_instance_class_in, hierarchy_copies_differ, inherited_nested_types,
     inherited_nested_types_in, inherited_nested_types_through, is_friend_archive,
     is_importable_from, is_importable_from_in, is_internal_proprietary, later_copy_supertypes,
     locate_class_path, method_type_param_owner, own_view_dependence, package_declares_types,
@@ -101,10 +105,15 @@ pub use item_tree::{
 pub use kotlin_args::{LastArgument, map_kotlin_call_args};
 pub use module_imports::{archive_module_named, module_import_packages};
 pub use module_units::{SymbolUnit, symbol_units, unit_files};
+pub use override_visibility::overridden_visibility;
 pub use source_callables::{
     SourceCallable, SourceTopLevel, SourceTypeAlias, class_source_name, receiver_key,
     source_callables_in, source_callables_named, source_callables_without_receiver,
     source_extensions_on, source_package_members,
+};
+pub use source_nullability::{
+    normalize_java_class_declaration, normalize_java_member_declarations,
+    normalized_java_declarations,
 };
 pub use type_aliases::{
     TypeAliasDecl, TypeAliasLoc, aliased_type, class_and_enclosing, declared_type_alias,

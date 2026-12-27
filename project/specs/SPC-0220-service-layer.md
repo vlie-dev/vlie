@@ -2,7 +2,7 @@
 id: SPC-0220
 artifact: spec
 status: live
-revised: 2026-12-26
+revised: 2026-12-27
 states:
   [
     REQ-0723,
@@ -145,7 +145,10 @@ All modules below live in `crates/vlie-service/src/` and are public
 modules or have their API re-exported from
 `crates/vlie-service/src/lib.rs`, except `dependencies`, which is
 private to the crate and holds the declaration graph behind `usages`
-(`SPC-0270`):
+(`SPC-0270`). Semantic symbol lookup, callable lookup, spellings and
+`file_references` are re-exported from `vlie-analysis`, which owns the
+shared reference extraction consumed by both diagnostics and editor
+features (`SPC-0290`):
 
 | Category                     | Module(s)                                                                           | Primary public functions and types                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | ---------------------------- | ----------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

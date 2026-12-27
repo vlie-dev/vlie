@@ -16,6 +16,8 @@ use vlie_parser::SyntaxNode;
 
 use crate::semantic::{SemanticCheck, SemanticContext, SemanticVisitor};
 
+use super::modifiers::has_modifier;
+
 /// The declared name — the `IDENT` inside a `KT_NAME` child.
 fn decl_name(node: &SyntaxNode) -> Option<SmolStr> {
     node.children()
@@ -25,18 +27,6 @@ fn decl_name(node: &SyntaxNode) -> Option<SmolStr> {
                 .filter_map(|c| c.into_token())
                 .find(|t| t.kind() == SyntaxKind::IDENT)
                 .map(|t| SmolStr::new(vlie_parser::identifier_name(t.text())))
-        })
-}
-
-/// Whether the declaration carries a modifier with the given soft-keyword text
-/// (`abstract`, `const`, `expect`, …), tokenized in the `KT_MODIFIER_LIST`.
-fn has_modifier(node: &SyntaxNode, modifier: &str) -> bool {
-    node.children()
-        .find(|c| c.kind() == SyntaxKind::KT_MODIFIER_LIST)
-        .is_some_and(|ml| {
-            ml.descendants_with_tokens()
-                .filter_map(|c| c.into_token())
-                .any(|t| t.kind() == SyntaxKind::IDENT && t.text() == modifier)
         })
 }
 

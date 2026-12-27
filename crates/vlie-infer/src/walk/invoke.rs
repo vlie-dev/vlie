@@ -27,21 +27,24 @@ pub(super) fn member_property_call<'db>(
     // The property of a Java getter, or else an extension in scope, answers
     // before a member the call can't reach.
     if !super::resolve::kotlin_property_hidden(ctx, receiver, call.method_name)
-        && let Some((property, mut ty)) =
+        && let Some((property, ty)) =
             super::receivers::member_property(ctx, receiver, call.method_name)
     {
-        if let ResolvedName::Member {
-            owner,
-            member_index,
-        }
-        | ResolvedName::Extension {
-            receiver: owner,
-            member_index,
-        } = property
-        {
-            ty = super::resolve::member_callee_cast(ctx, call.expr_id, owner, member_index, ty);
-        }
-        let result = value_call(ctx, call, ty)?;
+        let result = match property {
+            ResolvedName::Member {
+                owner,
+                member_index,
+            }
+            | ResolvedName::Extension {
+                receiver: owner,
+                member_index,
+            } => {
+                let cast =
+                    super::resolve::member_callee_cast(ctx, call.expr_id, owner, member_index, ty);
+                invoke_member_callee(ctx, call, cast)?
+            }
+            _ => value_call(ctx, call, ty)?,
+        };
         record_property(ctx, call, &property);
         return Some(result);
     }
@@ -285,6 +288,41 @@ fn record_property<'db>(
             .call_resolutions
             .insert(call.expr_id, Some((owner, member_index)));
     }
+}
+
+/// Invoke a member property whose smart-cast stability was evaluated by
+/// [`super::resolve::member_callee_cast`]. When the property is unstable, the
+/// deferred diagnostic is committed only if the invocation applies on the
+/// narrowed type and not on the declared type (and no nullable-receiver
+/// `invoke` extension answers the declared type).
+pub(super) fn invoke_member_callee<'db>(
+    ctx: &mut InferenceContext<'db>,
+    call: &ReceiverCall<'_, 'db>,
+    cast: super::resolve::CalleeCast<'db>,
+) -> Option<InferTy<'db>> {
+    let Some(report) = cast.unstable_report else {
+        return value_call(ctx, call, cast.ty);
+    };
+    if cast.declared.nullability(ctx.db) != Nullability::Nullable
+        && let Some(result) = value_call(ctx, call, cast.declared)
+    {
+        return Some(result);
+    }
+    if cast.ty.nullability(ctx.db) == Nullability::Nullable {
+        return None;
+    }
+    let result = value_call(ctx, call, cast.ty)?;
+    if cast.declared.nullability(ctx.db) == Nullability::Nullable {
+        let invoke = ReceiverCall {
+            method_name: ConventionName::Invoke.as_str(),
+            ..*call
+        };
+        if super::extension::type_extension_call(ctx, &invoke, cast.declared, false).is_some() {
+            return Some(result);
+        }
+    }
+    ctx.in_progress.diagnostics.push(report);
+    Some(result)
 }
 
 /// The type of calling a value of type `value` with the arguments of `call`.

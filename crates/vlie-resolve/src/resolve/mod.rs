@@ -197,6 +197,18 @@ pub fn resolve_extension_in_body<'db>(
     supertypes: &dyn InnerClassSupertypes<'db>,
     accepts: &dyn Fn(&ResolvedName<'db>) -> bool,
 ) -> SmallVec<[ResolvedName<'db>; 1]> {
+    resolve_matching_value_in_body(db, site, name, supertypes, accepts)
+}
+
+/// Resolve the nearest scope with a value-namespace declaration accepted by
+/// `accepts`. Rejected names do not end the scope walk.
+pub fn resolve_matching_value_in_body<'db>(
+    db: &'db dyn Db,
+    site: &UseSite<'_, 'db>,
+    name: &str,
+    supertypes: &dyn InnerClassSupertypes<'db>,
+    accepts: &dyn Fn(&ResolvedName<'db>) -> bool,
+) -> SmallVec<[ResolvedName<'db>; 1]> {
     lookup::Lookup {
         db,
         func: site.func,
@@ -614,7 +626,8 @@ fn names_through_type<'db>(
             .filter(|found| is_resolved_name_visible(db, found, from, &from_package, true))
             .collect();
     if names.is_empty()
-        && let Some(companion) = vlie_def::companion_type_id(db, class)
+        && let Some(companion) =
+            vlie_def::companion_type_id_in(db, vlie_def::ClassViewKey::of_file(db, from), class)
     {
         names = members_over_type_closure_impl(db, companion, name, from, true);
     }
@@ -696,6 +709,7 @@ fn walk_scope_tower_locals<'db>(
                         func,
                         bws,
                         introduction,
+                        None,
                     )
                 })
         })
@@ -1454,6 +1468,7 @@ fn companion_members<'db>(
     if !kotlin {
         return SmallVec::new();
     }
+    let view = vlie_def::ClassViewKey::of_file(db, from_file);
     let mut seen = rustc_hash::FxHashSet::default();
     let mut level = vec![class];
     while !level.is_empty() {
@@ -1462,7 +1477,7 @@ fn companion_members<'db>(
             if !seen.insert(class) {
                 continue;
             }
-            if let Some(companion) = vlie_def::companion_type_id(db, class) {
+            if let Some(companion) = vlie_def::companion_type_id_in(db, view, class) {
                 let found = keep(members_over_type_closure_impl(
                     db,
                     companion,

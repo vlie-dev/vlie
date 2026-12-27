@@ -77,16 +77,37 @@ or removed or a `module-info` or `package` declaration changes.
 
 - class: functional
 - status: approved
-- revised: 2026-11-14
+- revised: 2026-12-27
 - verification: behavioural
+- tests: [crates/vlie-analysis/src/module_graph/descriptor_tests.rs,
+  crates/vlie-def/src/module_imports.rs,
+  tests/diagnostics/java/03-imports-and-packages/UnresolvedImport_type_of_test_descriptor_export.java,
+  tests/diagnostics/java/04-visibility-and-access/PackageNotVisible_test_source_of_module_negative.java,
+  tests/diagnostics/java/04-visibility-and-access/TypeNotVisibleAcrossModule_exported_by_a_test_descriptor.java,
+  tests/diagnostics/java/06-resolution/UnresolvedTypeRef_module_import_of_own_test_descriptor_negative.java,
+  tests/diagnostics/java/06-resolution/UnresolvedTypeRef_module_import_of_test_descriptor_export.java,
+  tests/diagnostics/java/25-modules/CyclicRequires_test_compilation_descriptor_negative.java,
+  tests/diagnostics/java/25-modules/CyclicRequires_test_descriptor_negative.java,
+  tests/diagnostics/java/25-modules/ImportModuleDoesNotRead_test_descriptor.java,
+  tests/diagnostics/java/25-modules/MissingExplicitConstructor_test_descriptor.java,
+  tests/diagnostics/java/25-modules/MissingExplicitConstructor_test_descriptor_negative.java,
+  tests/diagnostics/java/25-modules/ProvidedServiceNotExportedOrUsed_test_descriptor.java,
+  tests/diagnostics/java/25-modules/RequiresDeprecatedModule_test_descriptor_negative.java,
+  tests/diagnostics/java/25-modules/RequiresModuleDeprecatedForRemoval_test_descriptor_negative.java]
 
-When several `module-info.java` files declare the same module name, the
-module graph MUST check each source file against the directives of the
-descriptor under whose root the file lies, while other modules keep
-reading the one module those descriptors name, because javac compiles a
-test root that declares its own `module-info.java` as that descriptor's
-module and reports `missing-explicit-ctor` for a test class only when
-the test descriptor exports its package.
+When several `module-info.java` files declare the same module name, each
+source file MUST be checked against the directives of the descriptor it
+is compiled against, the one its own compilation holds when that is
+known, while other modules MUST read the directives of the module's main
+descriptors alone, those of the compilations the project model doesn't
+mark as compiling tests. A module that only test compilations declare is
+read through their descriptors.
+
+javac compiles a test root that declares its own `module-info.java` as a
+separate compilation: it reports `missing-explicit-ctor` for a test
+class only when the test descriptor exports its package, and a dependent
+compilation, which reads the main output, sees neither the test
+descriptor's `requires` nor its `exports`.
 
 ## REQ-2858
 

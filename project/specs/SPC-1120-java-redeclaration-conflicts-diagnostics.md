@@ -2,7 +2,7 @@
 id: SPC-1120
 artifact: spec
 status: live
-revised: 2026-12-19
+revised: 2026-12-27
 states:
   [
     REQ-6865,
@@ -38,7 +38,9 @@ states:
   (`crates/vlie-parser/src/analysis/java/label.rs`) for `J05004`;
   `vlie-analysis`
   (`crates/vlie-analysis/src/semantic/java/redeclaration.rs` for
-  `J05001`–`J05003` and `J05005`–`J05015`, and
+  `J05001`–`J05003` and `J05005`–`J05015`,
+  `crates/vlie-analysis/src/hir/java/pattern_redeclaration.rs` for
+  `J05005` and `J05011` over pattern variables, and
   `crates/vlie-analysis/src/hir/java/synthetic_names.rs` for `J05016`).
 
 ## Scope
@@ -68,8 +70,14 @@ synthetic enclosing-instance field clashes with a superclass field.
 - `J05002`, `J05005`–`J05014` are single-unit semantic-analysis checks
   in `crates/vlie-analysis/src/semantic/java/redeclaration.rs`
   (`RedeclarationCheck`, `MemberRedeclarationCheck`,
-  `SameBinaryNameCheck`, and `FileNameCheck`) that inspect the CST,
-  lowered pattern scopes, and source file name.
+  `SameBinaryNameCheck`, and `FileNameCheck`) that inspect the CST and
+  source file name.
+- `J05005` and `J05011` over pattern variables are a HIR-analysis file
+  check (`PatternRedeclarationCheck` in
+  `crates/vlie-analysis/src/hir/java/pattern_redeclaration.rs`) that
+  inspects lowered pattern scopes and the switches inference finds must
+  be exhaustive, because the semantic tier reads no inference result
+  (REQ-2912).
 - `J05016` is a HIR-analysis file check (`SyntheticNameConflictCheck` in
   `crates/vlie-analysis/src/hir/java/synthetic_names.rs`) that inspects
   inferred bodies and superclass fields.
@@ -93,13 +101,19 @@ or more Java source files in the same compilation fire (REQ-4350),
 reported at each copy after the first in workspace file order (which
 stands in for javac's command line, because `Enter.visitClassDef`
 reports `duplicate.class` at the copy it enters second, REQ-4350).
-Compilation membership comes from `FileCompilations` where both files
-have a compilation, so a module's `main` and `test` compilations never
-collide and two views of one shared file count as one declaration.
-Otherwise the check compares `ModuleAssignments` for both files,
-including convention-detected modules in unsynced builds. When either
-file has no known module, the check includes both files in the
-comparison. javac ref: `compiler.err.duplicate.class`. Message:
+Compilation membership uses `same_compilation` over `CompilationScope`
+(`crates/vlie-analysis/src/compilation_scope.rs`): a file's recorded
+`CompilationId` from `FileCompilations`, else its build module from
+`ModuleAssignments` (including convention-detected modules in unsynced
+builds), else the workspace. Two files match only when their
+`CompilationScope` values are equal, excluding source-path files. Thus a
+module's `main` and `test` compilations never collide, two views of one
+shared file count as one declaration, and a file in a recorded
+compilation never matches a file without one (whether they share a build
+module assignment or have none). In an unsynced workspace with neither
+compilations nor module assignments, every file shares the workspace
+scope and is compared workspace-wide. javac ref:
+`compiler.err.duplicate.class`. Message:
 `"Duplicate class. A public type must be the only top-level type with that name; rename the type or move it to its own file."`
 
 ### J05002 TypeAlreadyDefinedInUnit
@@ -153,10 +167,15 @@ remainder of its resource list and the `try` block, not in `catch`
 clauses or the `finally` block, which javac's `Attr.visitTry` attributes
 outside the resources' scope (REQ-6865, JLS 14.20.3).
 `MemberRedeclarationCheck` checks CST scopes for ordinary variables;
-when either variable is a pattern variable, it reads the scopes lowering
-builds for the method under JLS 6.3.1 and 6.3.2, skipping any scope a
-statement does not introduce (SPC-0610). javac ref:
-`compiler.err.already.defined` and
+when either variable is a pattern variable, `PatternRedeclarationCheck`
+reads the scopes lowering builds for the method under JLS 6.3.1 and
+6.3.2, skipping any scope a statement does not introduce (SPC-0610).
+Whether it introduces reads the switches inference finds must be
+exhaustive, so a switch statement enhanced only by its selector's type,
+such as one over a sealed interface with qualified enum constant labels,
+can't complete normally by matching no label (JLS 14.11.2, 14.22). An
+arm that completes normally or a reachable `break` still completes it.
+javac ref: `compiler.err.already.defined` and
 `compiler.err.already.defined.in.clinit`. Message:
 `"A variable named '{0}' is already in scope here. Rename this one."`
 
@@ -265,13 +284,15 @@ explicitly declares the accessor, or uses the name of an argument-less
 ### J05015 DuplicatePackageInfo
 
 A `package-info.java` whose package is declared by an earlier
-`package-info.java` in the same compilation and module (in workspace
-file order) fires at its package name (REQ-5548). Workspace walk order
-stands in for javac's command-line order, because javac warns at the
-second file it enters. A package in another named module is distinct, so
+`package-info.java` in the same compilation scope (`same_compilation`,
+excluding source-path files) and named module (in workspace file order)
+fires at its package name (REQ-5548). Workspace walk order stands in for
+javac's command-line order, because javac warns at the second file it
+enters. A package in another named module is distinct, so
 `package-info.java` files of the same package name in different modules
-do not collide. javac ref: `compiler.warn.pkg-info.already.seen`
-(`Enter.visitTopLevel`). Message:
+do not collide, and a `package-info.java` in a recorded compilation
+never collides with one outside it. javac ref:
+`compiler.warn.pkg-info.already.seen` (`Enter.visitTopLevel`). Message:
 `"Package '{0}' already has a 'package-info.java' in this compilation, so this one is ignored. Keep one of them."`
 
 ### J05016 SyntheticNameConflict
@@ -311,6 +332,7 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J05001` | `two-files-one-module`                              | two files of one module declare the same top-level type                                                                                                                                        |
 | `J05001` | `second-copy-in-compile-order`                      | two copies of `p.C` patched into two modules of one compilation, reported at the second; a unit test shows the first copy silent                                                               |
 | `J05001` | `two-modules`                                       | near miss: two modules each declare it, which javac compiles apart                                                                                                                             |
+| `J05001` | `mixed-compilation-scope`                           | near miss: one file belongs to a build module and another has workspace scope, which do not share a compilation                                                                                |
 | `J05002` | `two-top-level-types`                               | two top-level types in one file share a simple name                                                                                                                                            |
 | `J05002` | `two-member-types`                                  | two member types of one class share a simple name                                                                                                                                              |
 | `J05002` | `same-name-in-different-bodies`                     | near miss: member types of different classes share a simple name                                                                                                                               |
@@ -326,6 +348,10 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J05005` | `catch-parameter-redeclares-pattern-variable`       | an exception parameter is declared inside the branch that sees a pattern variable of its name, and after an `if` that introduces one                                                           |
 | `J05005` | `for-each-variable-redeclares-pattern-variable`     | an enhanced `for` variable is declared inside the branch that sees a pattern variable of its name, and after an `if` that introduces one                                                       |
 | `J05005` | `local-named-as-out-of-scope-pattern`               | near miss: a local takes the name of a pattern variable whose `if` introduces nothing after it                                                                                                 |
+| `J05005` | `local-redeclares-pattern-after-exhaustive-switch`  | a local is declared after an `if` whose abrupt branch ends in an exhaustive switch over a sealed interface with qualified enum constant labels (JLS 14.11.2, 14.22)                            |
+| `J05005` | `exhaustive-else-switch-introduces-nothing`         | near miss: that switch ends the other branch too, so the `if` introduces nothing and the local after it is only unreachable (JLS 6.3.2.2)                                                      |
+| `J05005` | `local-redeclares-pattern-past-unreachable-break`   | a local is declared after a loop or a labeled statement whose only `break` follows an exhaustive switch whose arms all throw, so no reachable `break` leaves it (JLS 6.3.2)                    |
+| `J05005` | `exhaustive-switch-that-can-complete`               | near miss: an arm of the exhaustive switch completes normally or reaches a `break`, so the `if` around it introduces nothing                                                                   |
 | `J05005` | `pattern-redeclares-variable-in-scope`              | a pattern variable is declared where a local or an earlier `if`'s pattern variable of its name is in scope (JLS 6.4)                                                                           |
 | `J05005` | `pattern-redeclares-pattern-variable-through-block` | a pattern variable is declared inside a block, a lambda body or a `for` statement where a pattern variable of its name is in scope                                                             |
 | `J05005` | `local-redeclares-case-label-variable`              | a local is declared in a case's group or rule block where its label's pattern variable of the name is in scope (JLS 6.3.3)                                                                     |
@@ -368,6 +394,7 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J05015` | `second-package-info-of-a-qualified-package`        | a second `package-info.java` of `a.b` in another directory, reported over the name holding javac's last dot                                                                                    |
 | `J05015` | `package-infos-of-other-packages`                   | near miss: `package-info.java` files of `p`, `p.q` and `q`                                                                                                                                     |
 | `J05015` | `package-infos-in-two-modules`                      | near miss: modules `a` and `b` each with a `package-info.java` of `p`                                                                                                                          |
+| `J05015` | `mixed-compilation-scope`                           | near miss: one `package-info.java` belongs to a build module and another has workspace scope, which do not share a compilation                                                                 |
 | `J05016` | `enclosing-instance-read`                           | inner classes extending a class with a field `Outer this$0` read `Outer.this` in an initializer, a field in a method, a method in a lambda and a field in a field initializer                  |
 | `J05016` | `serializable-inner-class`                          | a serializable inner class extending that class, reading nothing                                                                                                                               |
 | `J05016` | `local-and-anonymous-class`                         | a local and an anonymous class in an instance method, each reading a field; near miss: a local class in a static method                                                                        |

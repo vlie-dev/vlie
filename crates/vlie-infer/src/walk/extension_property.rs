@@ -91,16 +91,30 @@ pub(super) fn before<'db>(
             member(receiver).or_else(|| provided(receiver, Getters::Any))
         }
     };
-    let literals = super::receivers::lambda_receivers(ctx, expr);
-    // A receiver that can be null gives the name only where nothing else
-    // does, and the access then reports it.
-    let usable = literals.iter().filter(|receiver| {
-        found.is_empty() || receiver.nullability(ctx.db) != Nullability::Nullable
-    });
-    for receiver in usable {
-        let read = through(*receiver);
-        if read.is_some() {
-            return read;
+    // Walk the interleaved lexical receiver tower up to the receiver that
+    // supplied `found`: each function literal or outer receiver around an
+    // enclosing local/anonymous class resolves its own members as well as
+    // Java getters and extensions, while a class or own declared extension
+    // whose own members `vlie-resolve` already searched checks Java getters
+    // and extensions. A nullable receiver gives a member only when nothing
+    // else does.
+    for receiver in super::receivers::scoped_receivers_before(ctx, expr, found) {
+        if receiver.resolves_members {
+            if !found.is_empty() && receiver.ty.nullability(ctx.db) == Nullability::Nullable {
+                continue;
+            }
+            if let Some(read) = through(receiver.ty) {
+                return Some(read);
+            }
+        } else {
+            let getters = if hidden(receiver.ty) {
+                Getters::Accessible
+            } else {
+                Getters::Any
+            };
+            if let Some(read) = provided(receiver.ty, getters) {
+                return Some(read);
+            }
         }
     }
     if extends
@@ -119,27 +133,7 @@ pub(super) fn before<'db>(
     {
         return Some(ImplicitProperty::Declared(property, ty));
     }
-    // A lookup by name covers the members of the classes around the body,
-    // and not those of the receivers around a class a body declares.
-    let around = if found.is_empty() {
-        super::receivers::receivers_around_class(ctx)
-    } else {
-        Vec::new()
-    };
-    super::bare_call::receivers_before(ctx, expr, found)
-        .into_iter()
-        .skip(literals.len())
-        .find_map(|receiver| {
-            if around.contains(&receiver) {
-                return through(receiver);
-            }
-            let getters = if hidden(receiver) {
-                Getters::Accessible
-            } else {
-                Getters::Any
-            };
-            provided(receiver, getters)
-        })
+    None
 }
 
 /// The extension property a bare `name` at `expr` reads, with its type: one
@@ -186,7 +180,7 @@ pub(super) fn infer_access<'db>(
     }
     let receiver = match receiver.kind(ctx.db) {
         TypeKind::Applied { base, .. } if ctx.in_progress.is_type_name(receiver_expr) => {
-            match vlie_def::companion_type_id(ctx.db, *base) {
+            match vlie_def::companion_type_id_in(ctx.db, ctx.view, *base) {
                 Some(companion) => Type::new(
                     ctx.db,
                     TypeKind::Applied {

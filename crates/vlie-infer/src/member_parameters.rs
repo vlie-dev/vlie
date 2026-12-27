@@ -826,19 +826,16 @@ pub fn erased_parameter_names_given<'db>(
 /// How `class` reaches `owner` through its supertype chain: `None` when it
 /// doesn't, `Some(None)` when it reaches `owner` raw, and otherwise the type
 /// arguments it gives `owner`'s type variables. A supertype of a raw type
-/// arrives with no arguments, being raw too (JLS 4.8); one whose every
-/// argument failed to resolve is still read as raw (#719).
+/// arrives with no arguments, being raw too (JLS 4.8); one whose arguments
+/// failed to resolve keeps its error types so callers treat the affected
+/// member as unknown rather than raw.
 fn owner_arguments<'db>(
     db: &'db dyn Db,
     view: vlie_def::ClassViewKey<'db>,
     class: TypeId<'db>,
     owner: TypeId<'db>,
 ) -> Option<Option<Vec<Type<'db>>>> {
-    Some(
-        crate::override_return::owner_reach(db, view, class, owner)?.filter(|args| {
-            args.is_empty() || !args.iter().all(|t| matches!(t.kind(db), TypeKind::Error))
-        }),
-    )
+    crate::override_return::owner_reach(db, view, class, owner)
 }
 
 /// Erases the type references one method of `owner` declares, read as a
@@ -932,6 +929,19 @@ impl<'db> Eraser<'_, 'db> {
                         )
                     }
                 }
+            }
+            TypeRef::Function {
+                context,
+                receiver,
+                params,
+                suspend,
+                ..
+            } => {
+                let arity = context.len()
+                    + usize::from(receiver.is_some())
+                    + params.len()
+                    + usize::from(*suspend);
+                Some(format!("kotlin.jvm.functions.Function{arity}"))
             }
             TypeRef::Annotated { inner, .. } | TypeRef::DefinitelyNonNull(inner) => {
                 self.erase_ref(inner, depth)
@@ -1073,21 +1083,29 @@ fn related<'db>(
 
 /// The parameter count of the function type of `ty` when it is a functional
 /// interface type (JLS 9.8, 9.9), by Java's rule, which javac's `overloads`
-/// lint judges with.
+/// lint judges with. Returns `None` when the interface's functional shape is
+/// unknown or its lone abstract method's parameter erasures cannot be read.
 fn descriptor_arity<'db>(
     db: &'db dyn Db,
     view: vlie_def::ClassViewKey<'db>,
     ty: Type<'db>,
 ) -> Option<usize> {
-    match ty.kind(db) {
-        TypeKind::Applied { base, .. } => crate::subtype_checker::functional_arity(
-            db,
-            view,
-            *base,
-            crate::subtype_checker::SamRule::Java,
-        ),
-        _ => None,
-    }
+    let TypeKind::Applied { base, .. } = ty.kind(db) else {
+        return None;
+    };
+    let crate::subtype_checker::FunctionalShape::Functional {
+        method: (owner, member_index),
+        ..
+    } = crate::subtype_checker::functional_shape(
+        db,
+        view,
+        *base,
+        crate::subtype_checker::SamRule::Java,
+    )?
+    else {
+        return None;
+    };
+    erased_parameter_names(db, view, *base, owner, member_index).map(|names| names.len())
 }
 
 /// Adds to `out` the owner of every type variable `ty` names.

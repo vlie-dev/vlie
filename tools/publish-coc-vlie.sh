@@ -19,7 +19,8 @@ if [ "$#" -ne 2 ]; then
 fi
 version=$1
 tarball=$2
-tag=$(python3 "$(dirname "$0")/release_version.py" "$version" npm_tag)
+root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+tag=$(cd "$root" && cargo --locked xtask release-version "$version" npm_tag)
 
 scratch=$(mktemp -d)
 trap 'rm -rf "${scratch:?}"' EXIT

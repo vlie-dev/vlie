@@ -15,4 +15,4 @@ class Lower {
 
 ## Diagnostics
   (count: 1)
-J08005    IncomparableTypes                    Incomparable types: 'Class<capture of ? super capture of ? super ...>' and 'Class<String>' can never be equal with '=='. Use '.equals(...)', or compare compatible types.  10:16..10:44  "holder.get() != String.class"
+J08005    IncomparableTypes                    Incomparable types: 'Class<capture#1 of ? super capture#2 of ? super ...>' and 'Class<String>' can never be equal with '=='. Use '.equals(...)', or compare compatible types.  10:16..10:44  "holder.get() != String.class"

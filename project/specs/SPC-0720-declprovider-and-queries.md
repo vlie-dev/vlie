@@ -2,7 +2,7 @@
 id: SPC-0720
 artifact: spec
 status: live
-revised: 2026-12-24
+revised: 2026-12-27
 states:
   [
     REQ-5721,
@@ -26,10 +26,10 @@ states:
 
 ## Status
 
-| Aspect                    | State                                                                                                                                                                                                     |
-| ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation status     | **Implemented**                                                                                                                                                                                           |
-| Owning crates and modules | `vlie-def` (`decl_provider.rs`, `decl_queries.rs`, `jvm_projection.rs`, `jvm_names.rs`, `kotlin_args.rs`, `extensions.rs`), `vlie-hir` (`local_anon_lookup.rs`, `lib.rs`), `vlie-infer` (`supertypes.rs`) |
+| Aspect                    | State                                                                                                                                                                                                                                                    |
+| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation status     | **Implemented**                                                                                                                                                                                                                                          |
+| Owning crates and modules | `vlie-def` (`decl_provider.rs`, `decl_queries.rs`, `jvm_projection.rs`, `jvm_names.rs`, `kotlin_args.rs`, `extensions.rs`, `source_nullability.rs`), `vlie-hir` (`local_anon_lookup.rs`, `lib.rs`), `vlie-infer` (`supertypes.rs`, `declared_bounds.rs`) |
 
 ## Scope
 
@@ -82,6 +82,16 @@ Notes on specific methods:
   tracked queries calling into `inherited_nested_types`) because
   nested-type inheritance carries a thread-local cycle guard outside
   Salsa.
+- `vlie-resolve` exposes the tracked hierarchy queries
+  `resolved_superclass`, `resolved_interfaces`, and
+  `resolved_nested_type` (SPC-0600). They read source class items, HIR
+  records of local and anonymous classes, and bytecode stubs. Ordinary
+  body name resolution and parameterized supertype inference read the
+  declaration provider's hierarchy methods for item-tree and bytecode
+  classes. Kotlin typealias expansion in the tracked queries also reads
+  the provider's hierarchy through inherited classifier lookup and
+  source-alias qualification in `type_aliases.rs`, which use
+  `InheritedLookup::enter_alias`.
 - Class-file-only attributes (`member_throws`, `permitted_subtypes`,
   `record_component_type_refs`, `member_constant`, `read_notes`,
   `rejected_at`, `class_file_targets`, `profile`, `is_value_based`,
@@ -90,6 +100,10 @@ Notes on specific methods:
   `ItemTree` or `vlie-resolve` directly (`REQ-9772`). `member_throws`
   preserves generic thrown type variables as `TypeRef::TypeVariable` for
   call-site instantiation.
+- `TypeDecl::kotlin_sealed_subtypes` resolves the direct sealed subclass
+  names of a decoded Kotlin class file in its declaration's class view.
+  The JVM `PermittedSubclasses` attribute continues to serve Java's
+  permits semantics independently.
 - `BytecodeTypeDecl` reads Kotlin facts from the stub's Kotlin model: a
   class type parameter takes the declaration-site variance its metadata
   states (`out` as `Variance::Covariant`, `in` as
@@ -120,6 +134,18 @@ Notes on specific methods:
   (`REQ-7927`).
 
 ## Behaviour
+
+The Java source declaration view classifies written declaration and
+type-use nullability annotations against the declaring file's imports
+and visible types (`SPC-0500`). `normalized_java_declarations` reads the
+raw ItemTree, source type index and classpath before plugin
+augmentation; `SourceTypeDecl` and direct member readers share the
+resulting types, including class and method type-parameter bounds. The
+view scans each raw class for candidate annotations before copying it,
+and normalizes enum constant bodies in their own member scope. The
+normalized component type supplies a record's implicit field, accessor
+and canonical constructor parameter. The raw ItemTree remains
+independent of the annotation declarations it names.
 
 `TypeRef::Annotated` preserves type-use annotations through JVM
 projection. `@JvmWildcard` forces a wildcard in supported variant
@@ -174,15 +200,15 @@ exceptions.
 
 ### Provider implementations
 
-| Provider                       | Backing data                                                                   | `DeclOrigin`                                |
-| ------------------------------ | ------------------------------------------------------------------------------ | ------------------------------------------- |
-| `SourceTypeDecl`               | Extended/projected `ItemTree` + `ItemLoc`                                      | `DeclOrigin::Source(FileId)`                |
-| `BytecodeTypeDecl`             | `ClassStub` (`vlie-stubs`) + `ClassCopy` + optional `CompilationId`            | `DeclOrigin::Bytecode` (`REQ-8667`)         |
-| `SourceFacadeDecl`             | Kotlin file `ItemTree` top-level functions and properties (declared view only) | `DeclOrigin::Source(FileId)`                |
-| `KotlinBuiltinDecl`            | Synthetic Kotlin builtin metadata (`kotlin.Int`, `kotlin.String`, etc.)        | `DeclOrigin::Error` (package `kotlin`)      |
-| `MethodTypeParamsDecl`         | Source function/method `TypeParam`s in `source_declarations`                   | `DeclOrigin::MethodTypeParams`              |
-| `BytecodeMethodTypeParamsDecl` | Bytecode method `Signature` type parameters                                    | `DeclOrigin::BytecodeMethodTypeParams`      |
-| `ErrorDecl`                    | Empty sentinel (zero members, empty FQN)                                       | `DeclOrigin::Error` (and unhandled origins) |
+| Provider                       | Backing data                                                                                                   | `DeclOrigin`                                |
+| ------------------------------ | -------------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
+| `SourceTypeDecl`               | Extended/projected `ItemTree` + `ItemLoc`                                                                      | `DeclOrigin::Source(FileId)`                |
+| `BytecodeTypeDecl`             | `ClassStub` (`vlie-stubs`) + `ClassCopy` + optional `CompilationId`                                            | `DeclOrigin::Bytecode` (`REQ-8667`)         |
+| `SourceFacadeDecl`             | Kotlin file `ItemTree` top-level functions and properties (declared view only)                                 | `DeclOrigin::Source(FileId)`                |
+| `KotlinBuiltinDecl`            | Synthetic Kotlin builtin metadata (`kotlin.Int`, `kotlin.collections.List`, `kotlin.sequences.Sequence`, etc.) | `DeclOrigin::Error` (the builtin's package) |
+| `MethodTypeParamsDecl`         | Source function/method `TypeParam`s in `source_declarations`                                                   | `DeclOrigin::MethodTypeParams`              |
+| `BytecodeMethodTypeParamsDecl` | Bytecode method `Signature` type parameters                                                                    | `DeclOrigin::BytecodeMethodTypeParams`      |
+| `ErrorDecl`                    | Empty sentinel (zero members, empty FQN)                                                                       | `DeclOrigin::Error` (and unhandled origins) |
 
 Notes on specific providers:
 
@@ -200,25 +226,26 @@ Notes on specific providers:
 
 ### Declaration and visibility queries
 
-| Query or helper                                                                                          | Kind            | Role                                                                                                                                                                                                        |
-| -------------------------------------------------------------------------------------------------------- | --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `workspace_type_index(db)`                                                                               | Tracked query   | Indexes workspace source top-level classes (two-pass so real modules beat catch-all roots, each file once under its `declaring_file`) plus Kotlin source facades (`source_facade_classes`) into `TypeIndex` |
-| `module_visibility(db, assignments)`                                                                     | Tracked query   | Computes per-module dependency visibility ranks                                                                                                                                                             |
-| `class_views(db, compilations, classpath)` / `compilation_class_view`                                    | Tracked queries | Maps each compilation to its ordered `ClassView` over classpath archives and its `--release` JDK `ct.sym` view                                                                                              |
-| `type_decl(db, type_id)`                                                                                 | Tracked query   | Resolves `TypeId` to `Arc<TypeDecl>` in the pool/declared view; reads Java source via `java_declarations` and bytecode via `class_copies`/`lookup_class_stub`                                               |
-| `jvm_type_decl(db, tid)`                                                                                 | Tracked query   | Resolves a Kotlin source `TypeId` through `jvm_projection`                                                                                                                                                  |
-| `class_copies(db, tid)` / `class_copy_decl(db, tid, jar, path)`                                          | Tracked queries | Lists all classpath copies of a binary name and memoizes a `BytecodeTypeDecl` per archive copy                                                                                                              |
-| `copies_differ(db, tid)`                                                                                 | Helper          | Reports whether a class differs across views: `class_copies(db, tid).len > 1`, `bytecode_refs_shadowed_by_workspace(db, tid)`, or `source_refs_depend_on_reader(db, tid)`                                   |
-| `type_decl_in(db, key, tid)` / `type_decl_from(db, from, tid)`                                           | Helpers         | View-scoped declaration lookup combining `SourceView` (`Declared` vs. `Jvm`) and compilation `ClassView`                                                                                                    |
-| `declaring_language(db, key, tid)`                                                                       | Helper          | A class's language: its file's in source, else Kotlin when the copy `key` reads has `@kotlin.Metadata` (`is_kotlin_class`) and Java otherwise; `None` for an error type                                     |
-| `declarations_in(db, key, file)`                                                                         | Helper          | Returns `jvm_projection` for Kotlin read in `SourceView::Jvm`, else `source_declarations` (`java_declarations` for Java, `item_tree` otherwise)                                                             |
-| `resolve_type_id` / `resolve_type_id_from` / `resolve_type_id_in_view`                                   | Helpers         | Checks `workspace_type_index` (filtered and ranked via `visible_types` for module/compilation visibility and facade hiding in Kotlin) then falls back lazily to `classpath_type_id` (`REQ-8666`)            |
-| `companion_type_id(db, tid)`                                                                             | Helper          | Reads `companion_object_name` and resolves the companion as a nested type (`REQ-3009`, `REQ-3010`)                                                                                                          |
-| `resolve_nested_type_in` / `inherited_nested_types_in`                                                   | Helpers         | Resolves declared and inherited nested types in a `ClassViewKey` with ambiguity detection, accessibility from the inheriting package, and thread-local cycle guards                                         |
-| `inherited_nested_types_through`                                                                         | Helper          | Reads that inheritance from the declared direct supertypes a caller names, for a local or anonymous class, which has no declaration; the caller walks through its local and anonymous supertypes            |
-| `classpath_package_member(db, pkg, name)`                                                                | Helper          | Scans classpath Kotlin file facades (`is_kotlin_file_facade`, `@Metadata` `k` in `{2, 4, 5}`) in `pkg` for a matching `public static` top-level member                                                      |
-| `classpath_class_corrupt` / `classpath_class_missing_dependency`                                         | Helpers         | Probes stub loadability (`J04005`) and immediate bytecode supertype presence (`K06014`) of the copy the reading file's compilation reads                                                                    |
-| `method_type_param_owner` / `source_method_type_param_owner` / `declared_member` / `declared_member_loc` | Helpers         | Builds location-keyed `TypeId` owners for method type parameters across source, bytecode, and body-local classes and maps projected JVM member indices back to Kotlin declarations                          |
+| Query or helper                                                                                                       | Kind            | Role                                                                                                                                                                                                        |
+| --------------------------------------------------------------------------------------------------------------------- | --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `workspace_type_index(db)`                                                                                            | Tracked query   | Indexes workspace source top-level classes (two-pass so real modules beat catch-all roots, each file once under its `declaring_file`) plus Kotlin source facades (`source_facade_classes`) into `TypeIndex` |
+| `module_visibility(db, assignments)`                                                                                  | Tracked query   | Computes per-module dependency visibility ranks                                                                                                                                                             |
+| `class_views(db, compilations, classpath)` / `compilation_class_view`                                                 | Tracked queries | Maps each compilation to its ordered `ClassView` over classpath archives and its `--release` JDK `ct.sym` view                                                                                              |
+| `type_decl(db, type_id)`                                                                                              | Tracked query   | Resolves `TypeId` to `Arc<TypeDecl>` in the pool/declared view; reads Java source via `java_declarations` and bytecode via `class_copies`/`lookup_class_stub`                                               |
+| `jvm_type_decl(db, tid)`                                                                                              | Tracked query   | Resolves a Kotlin source `TypeId` through `jvm_projection`                                                                                                                                                  |
+| `class_copies(db, tid)` / `class_copy_decl(db, tid, jar, path)`                                                       | Tracked queries | Lists all classpath copies of a binary name and memoizes a `BytecodeTypeDecl` per archive copy                                                                                                              |
+| `copies_differ(db, tid)`                                                                                              | Helper          | Reports whether a class differs across views: `class_copies(db, tid).len > 1`, `bytecode_refs_shadowed_by_workspace(db, tid)`, or `source_refs_depend_on_reader(db, tid)`                                   |
+| `type_decl_in(db, key, tid)` / `type_decl_from(db, from, tid)`                                                        | Helpers         | View-scoped declaration lookup combining `SourceView` (`Declared` vs. `Jvm`) and compilation `ClassView`                                                                                                    |
+| `declaring_language(db, key, tid)`                                                                                    | Helper          | A class's language: its file's in source, else Kotlin when the copy `key` reads has `@kotlin.Metadata` (`is_kotlin_class`) and Java otherwise; `None` for an error type                                     |
+| `declarations_in(db, key, file)`                                                                                      | Helper          | Returns `jvm_projection` for Kotlin read in `SourceView::Jvm`, else `source_declarations` (`java_declarations` for Java, `item_tree` otherwise)                                                             |
+| `resolve_type_id` / `resolve_type_id_from` / `resolve_type_id_in_view`                                                | Helpers         | Checks `workspace_type_index` (filtered and ranked via `visible_types` for module/compilation visibility and facade hiding in Kotlin) then falls back lazily to `classpath_type_id` (`REQ-8666`)            |
+| `companion_type_id(db, tid)` / `companion_type_id_in(db, view, tid)`                                                  | Helpers         | Reads `companion_object_name` and resolves the companion as a nested type in the pool or in a `ClassViewKey` (`REQ-3009`, `REQ-3010`)                                                                       |
+| `enclosing_class_type_id` / `enclosing_class_type_id_in` / `enclosing_instance_class` / `enclosing_instance_class_in` | Helpers         | Resolves the declaring or enclosing instance class of a member type in the pool or in a `ClassViewKey`                                                                                                      |
+| `resolve_nested_type_in` / `inherited_nested_types_in`                                                                | Helpers         | Resolves declared and inherited nested types in a `ClassViewKey` with ambiguity detection, accessibility from the inheriting package, and thread-local cycle guards                                         |
+| `inherited_nested_types_through`                                                                                      | Helper          | Reads that inheritance from the declared direct supertypes a caller names, for a local or anonymous class, which has no declaration; the caller walks through its local and anonymous supertypes            |
+| `classpath_package_member(db, pkg, name)`                                                                             | Helper          | Scans classpath Kotlin file facades (`is_kotlin_file_facade`, `@Metadata` `k` in `{2, 4, 5}`) in `pkg` for a matching `public static` top-level member                                                      |
+| `classpath_class_corrupt` / `classpath_class_missing_dependency`                                                      | Helpers         | Probes stub loadability (`J04005`) and immediate bytecode supertype presence (`K06014`) of the copy the reading file's compilation reads                                                                    |
+| `method_type_param_owner` / `source_method_type_param_owner` / `declared_member` / `declared_member_loc`              | Helpers         | Builds location-keyed `TypeId` owners for method type parameters across source, bytecode, and body-local classes and maps projected JVM member indices back to Kotlin declarations                          |
 
 Key query invariants and contracts:
 
@@ -375,22 +402,28 @@ names back to Kotlin property names (`kotlin_property_of_java_getter`,
   bytecode (which requires a build and goes stale between builds) or
   computing names only inside find references (which prevents
   word-filter pre-screening).
-- **Invariants:** `jvm_names` omits the `$module` suffix on Kotlin
-  `internal` members because `jvm_projection` supplies the
-  compilation-specific suffix and the word index uses prefix matching
-  and marks names fixed by `@JvmName` or `@file:JvmName` with
-  `pinned = true` so cross-language rename leaves them unchanged.
+- **Invariants:** `jvm_names` normalizes the owning compilation's Kotlin
+  module name and applies its `$module` suffix to eligible internal
+  member functions and property accessors in `jvm_projection`. Missing
+  module names leave the suffix absent and are recorded as unknown in
+  the projection. `JvmProjection` records the computed member names for
+  the spelling collection and exact word-index lookup. Names fixed by
+  `@JvmName` or `@file:JvmName` carry `pinned = true` so cross-language
+  rename leaves them unchanged.
 
 ### Companion objects
 
 When a call or property read follows a bare Kotlin class name (such as
 `Result.success(x)`), lookup hops to the companion first via
-`vlie_def::companion_type_id`, which reads
-`DeclProvider::companion_object_name` (from the `ItemTree`'s nested
-`CompanionObject` for source or `@Metadata`'s
-`ProtoBuf.Class.companion_object_name` field 4 for bytecode) and
-resolves the ordinary nested type under that name via
-`declared_nested_type_id` (`REQ-3009`).
+`vlie_def::companion_type_id_in` using the reader's `ClassViewKey` (with
+`vlie_def::companion_type_id` delegating to `ClassViewKey::POOL`), which
+reads `DeclProvider::companion_object_name` (from the `ItemTree`'s
+nested `CompanionObject` for source or `@Metadata`'s
+`ProtoBuf.Class.companion_object_name` field 4 for bytecode) from the
+view's copy and resolves the ordinary nested type under that name via
+`declared_nested_type_id_in` (`REQ-3009`). When a bytecode owner has no
+visible copy in the reader's view, `companion_type_id_in` returns `None`
+instead of falling back to the pool.
 
 - **Uniform name-based lookup rationale:** Resolving a companion by
   simple name works uniformly across source and bytecode, whereas an
@@ -551,7 +584,10 @@ participate in the same single-pass `CallSelection`:
 `receiver_call_candidates` (`walk/call.rs`) gathers methods from
 `vlie_hir::local_or_anon_methods` followed by non-overridden supertype
 methods and selects via `select_through_receiver`. Kotlin calls use
-`kotlin_call::receiver_members` and `type_selected_member`.
+`kotlin_call::receiver_members` and `type_selected_member`. Java member
+signatures re-extracted from local and anonymous class bodies receive
+the same declaring-file annotation normalization as item-tree
+declarations (SPC-0500).
 
 ## Failure paths
 

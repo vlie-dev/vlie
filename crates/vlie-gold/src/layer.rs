@@ -91,6 +91,27 @@ pub fn trial_name(fixture: &Path) -> String {
         .replace(std::path::MAIN_SEPARATOR, "/")
 }
 
+/// Keeps the trials of the fixtures listed in the file `VLIE_GOLD_ONLY` names,
+/// one [`trial_name`] on each line. Without the variable every trial stays.
+/// `cargo xtask verify --fast` sets it.
+///
+/// # Panics
+///
+/// Panics when the file can't be read, because a run would otherwise pass
+/// with nothing tested.
+pub fn retain_listed(trials: &mut Vec<Trial>) {
+    let Some(list) = std::env::var_os("VLIE_GOLD_ONLY") else {
+        return;
+    };
+    let text = std::fs::read_to_string(&list)
+        .unwrap_or_else(|e| panic!("cannot read VLIE_GOLD_ONLY {list:?}: {e}"));
+    let listed: std::collections::BTreeSet<&str> = text.lines().collect();
+    trials.retain(|trial| {
+        let name = trial.name();
+        listed.contains(name.rsplit_once("::").map_or(name, |(_, path)| path))
+    });
+}
+
 /// Appends `suffix` to `fixture`'s file name: `Foo.java` and `.gold` give
 /// `Foo.java.gold`.
 pub fn sidecar(fixture: &Path, suffix: &str) -> PathBuf {

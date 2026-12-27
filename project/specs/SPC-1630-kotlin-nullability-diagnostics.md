@@ -2,7 +2,7 @@
 id: SPC-1630
 artifact: spec
 status: live
-revised: 2026-12-24
+revised: 2026-12-27
 states:
   [
     REQ-6151,
@@ -57,11 +57,10 @@ nullable type syntax (`T??`). It contains 10 error codes
   applies the facts in `SPC-0560`. `K12004`, `K12005`, and
   `K12008`–`K12011` gate on `receiver_is_local`
   (`refinements::resolve_local` in `crates/vlie-infer/src/walk/flow.rs`)
-  to satisfy `REQ-9207` soundness gating so enclosing member properties,
-  call results, and other non-local receivers do not trigger false
-  positives where the forward walk does not narrow member properties
-  through `when` arms, boolean `require`/`check` contracts, or
-  `p ?: return`. Member property smart-cast stability
+  to satisfy `REQ-9207` soundness gating so non-local receivers (member
+  properties, call results, and other expressions whose nullability can
+  depend on cross-call invariants or unmodeled control-flow joins) do
+  not trigger false positives. Member property smart-cast stability
   (`K17001`–`K17004`, `K17007`) is checked independently in `SPC-1680`.
 - `K12007` is unassigned in this theme: a Java platform type
   (`Nullability::Unknown`, `T!`) used in a non-null context is advisory
@@ -82,7 +81,7 @@ and nullable-declaration fixes (REQ-7709).
 | `K12001` | `KNullabilityMismatch`         | Error                   | `kotlinc["INITIALIZER_TYPE_MISMATCH", "TYPE_MISMATCH"]` | `vlie-infer` (`walk/flow.rs`)                          | 2        |
 | `K12002` | `KNullForNonNullType`          | Error                   | `kotlinc["NULL_FOR_NONNULL_TYPE"]`                      | `vlie-infer` (`walk/flow.rs`, `walk/entry.rs`)         | 5        |
 | `K12003` | `KUnexpectedSafeCall`          | Error                   | `kotlinc["UNEXPECTED_SAFE_CALL"]`                       | `vlie-infer` (`walk/expr.rs`)                          | 2        |
-| `K12004` | `KUnsafeCall`                  | Error                   | `kotlinc["UNSAFE_CALL"]`                                | `vlie-infer` (`walk/flow.rs`)                          | 2        |
+| `K12004` | `KUnsafeCall`                  | Error                   | `kotlinc["UNSAFE_CALL"]`                                | `vlie-infer` (`walk/flow.rs`)                          | 8        |
 | `K12005` | `KUnsafeOperatorCall`          | Error                   | `kotlinc["UNSAFE_OPERATOR_CALL"]`                       | `vlie-infer` (`walk/flow.rs`)                          | 3        |
 | `K12006` | `KUnsafeImplicitInvokeCall`    | Error                   | `kotlinc["UNSAFE_IMPLICIT_INVOKE_CALL"]`                | `vlie-infer` (`walk/flow.rs`)                          | 1        |
 | `K12008` | `KUnsafeInfixCall`             | Error                   | `kotlinc["UNSAFE_INFIX_CALL"]`                          | `vlie-infer` (`walk/flow.rs`)                          | 3        |
@@ -133,7 +132,9 @@ and nullable-declaration fixes (REQ-7709).
 - **Trigger**: A source member call or field access uses `.` on a local
   or parameter receiver (`receiver_is_local`) whose effective
   flow-narrowed type remains `Nullability::Nullable`. Safe calls and
-  synthetic calls are excluded. (REQ-6154)
+  synthetic calls are excluded. A local initialized from a Java call
+  uses the return type classified in the Java declaration view,
+  including resolved type-parameter bounds (SPC-0500). (REQ-6154)
 - **Message:**
   `"Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type '{0}'. Use '?.', assert non-null with '!!', or guard with a null check."`
 - **Compiler reference:** `kotlinc["UNSAFE_CALL"]`.

@@ -3,7 +3,7 @@
 
 use super::*;
 use vlie_salsa::{DeclOrigin, FqName, TestDb, TypeId};
-use vlie_types::{Nullability, PrimitiveType, Type};
+use vlie_types::{CaptureSite, Nullability, PrimitiveType, Type};
 
 fn new_db() -> TestDb {
     TestDb::default()
@@ -614,4 +614,193 @@ fn nested_mapped_class_is_spelled_in_both_languages() {
     assert_eq!(printer(db.db()).display_type(jvm), "Entry");
     let java = qualified.with_kotlin_style(false);
     assert_eq!(java.display_type(kotlin), "java.util.Map.Entry");
+}
+
+#[test]
+fn f_bounded_capture_decodes_self_placeholder() {
+    let db = new_db();
+    let enum_id = class_id(db.db(), "java.lang", &["Enum"]);
+    let self_ph = Type::capture_self_placeholder(db.db(), enum_id, 0);
+    let enum_of_self = applied(db.db(), enum_id, vec![TypeArg::Invariant(self_ph)]);
+    let cap = Type::new(
+        db.db(),
+        TypeKind::Captured {
+            owner: enum_id,
+            index: 0,
+            upper: enum_of_self,
+            lower: None,
+            site: CaptureSite::Expression(0),
+        },
+        Nullability::Unknown,
+    );
+    let p = printer(db.db()).with_kotlin_style(false);
+    assert_eq!(
+        p.display_type(cap),
+        "capture#1 of ? extends Enum<capture#1>"
+    );
+}
+
+#[test]
+fn mutually_recursive_captures_decode_enclosing_placeholders() {
+    let db = new_db();
+    let pair_id = class_id(db.db(), "app", &["Pair"]);
+    let foo_id = class_id(db.db(), "app", &["Foo"]);
+    let bar_id = class_id(db.db(), "app", &["Bar"]);
+    let ph_a = Type::capture_self_placeholder(db.db(), pair_id, 0);
+    let cap_b = Type::new(
+        db.db(),
+        TypeKind::Captured {
+            owner: pair_id,
+            index: 1,
+            upper: applied(db.db(), bar_id, vec![TypeArg::Invariant(ph_a)]),
+            lower: None,
+            site: CaptureSite::Expression(0),
+        },
+        Nullability::Unknown,
+    );
+    let cap_a = Type::new(
+        db.db(),
+        TypeKind::Captured {
+            owner: pair_id,
+            index: 0,
+            upper: applied(db.db(), foo_id, vec![TypeArg::Invariant(cap_b)]),
+            lower: None,
+            site: CaptureSite::Expression(0),
+        },
+        Nullability::Unknown,
+    );
+    let p = printer(db.db()).with_kotlin_style(false).with_max_depth(6);
+    assert_eq!(
+        p.display_type(cap_a),
+        "capture#1 of ? extends Foo<capture#2 of ? extends Bar<capture#1>>"
+    );
+}
+
+#[test]
+fn orphan_capture_self_placeholder_does_not_leak_internal_index() {
+    let db = new_db();
+    let enum_id = class_id(db.db(), "java.lang", &["Enum"]);
+    let self_ph = Type::capture_self_placeholder(db.db(), enum_id, 0);
+    let p = printer(db.db()).with_kotlin_style(false);
+    // DeclOrigin::Error has no declared parameter names, so it falls back to
+    // the decoded index `T0`, never `T32768`.
+    assert_eq!(p.display_type(self_ph), "T0");
+}
+
+#[test]
+fn distinct_captures_get_distinct_numbers_in_one_rendering() {
+    let db = new_db();
+    let list_id = class_id(db.db(), "java.util", &["List"]);
+    let object_ty = applied(db.db(), class_id(db.db(), "java.lang", &["Object"]), vec![]);
+    let cap1 = Type::new(
+        db.db(),
+        TypeKind::Captured {
+            owner: list_id,
+            index: 0,
+            upper: object_ty,
+            lower: None,
+            site: CaptureSite::Receiver,
+        },
+        Nullability::Unknown,
+    );
+    let cap2 = Type::new(
+        db.db(),
+        TypeKind::Captured {
+            owner: list_id,
+            index: 0,
+            upper: object_ty,
+            lower: None,
+            site: CaptureSite::Argument(0),
+        },
+        Nullability::Unknown,
+    );
+    let list1 = applied(db.db(), list_id, vec![TypeArg::Invariant(cap1)]);
+    let list2 = applied(db.db(), list_id, vec![TypeArg::Invariant(cap2)]);
+    let p = printer(db.db()).with_kotlin_style(false);
+    assert_eq!(p.display_type(list1), "List<capture#1 of ?>");
+    assert_eq!(p.display_type(list2), "List<capture#2 of ?>");
+    // Printing the first capture again keeps its assigned number.
+    assert_eq!(p.display_type(cap1), "capture#1 of ?");
+}
+
+#[test]
+fn mutually_bounded_pass1_and_final_captures_share_one_number() {
+    let db = new_db();
+    let owner = class_id(db.db(), "app", &["R"]);
+    let comparable = class_id(db.db(), "java.lang", &["Comparable"]);
+    let site = CaptureSite::Expression(0);
+
+    // Pass 1 captures: each upper bound holds the sibling's self-placeholder.
+    let ph_a = Type::capture_self_placeholder(db.db(), owner, 0);
+    let ph_b = Type::capture_self_placeholder(db.db(), owner, 1);
+    let cap_a_pass1 = Type::new(
+        db.db(),
+        TypeKind::Captured {
+            owner,
+            index: 0,
+            upper: applied(db.db(), comparable, vec![TypeArg::Invariant(ph_b)]),
+            lower: None,
+            site,
+        },
+        Nullability::Unknown,
+    );
+    let cap_b_pass1 = Type::new(
+        db.db(),
+        TypeKind::Captured {
+            owner,
+            index: 1,
+            upper: applied(db.db(), comparable, vec![TypeArg::Invariant(ph_a)]),
+            lower: None,
+            site,
+        },
+        Nullability::Unknown,
+    );
+
+    // Pass 2 finalized captures: each upper bound substitutes the sibling's
+    // pass-1 capture, giving two distinct interned `Type` values per capture
+    // that share `(owner, index, site)`.
+    let cap_a_final = Type::new(
+        db.db(),
+        TypeKind::Captured {
+            owner,
+            index: 0,
+            upper: applied(db.db(), comparable, vec![TypeArg::Invariant(cap_b_pass1)]),
+            lower: None,
+            site,
+        },
+        Nullability::Unknown,
+    );
+    let cap_b_final = Type::new(
+        db.db(),
+        TypeKind::Captured {
+            owner,
+            index: 1,
+            upper: applied(db.db(), comparable, vec![TypeArg::Invariant(cap_a_pass1)]),
+            lower: None,
+            site,
+        },
+        Nullability::Unknown,
+    );
+
+    let p = printer(db.db()).with_kotlin_style(false);
+    assert_eq!(
+        p.display_type(cap_a_final),
+        "capture#1 of ? extends Comparable<capture#2 of ? extends ...>"
+    );
+    assert_eq!(
+        p.display_type(cap_b_final),
+        "capture#2 of ? extends Comparable<capture#1 of ? extends ...>"
+    );
+
+    // With higher depth, a re-entered pass-1 form inside its own finalized
+    // capture resolves to `capture#1` instead of minting a new number.
+    let deep = printer(db.db()).with_kotlin_style(false).with_max_depth(6);
+    assert_eq!(
+        deep.display_type(cap_a_final),
+        "capture#1 of ? extends Comparable<capture#2 of ? extends Comparable<capture#1>>"
+    );
+    assert_eq!(
+        deep.display_type(cap_b_final),
+        "capture#2 of ? extends Comparable<capture#1 of ? extends Comparable<capture#2>>"
+    );
 }

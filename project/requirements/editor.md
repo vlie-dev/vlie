@@ -17,7 +17,8 @@ revised: 2026-12-25
   crates/vlie-lsp/src/server/tests.rs,
   crates/vlie-lsp/tests/it/window.rs, crates/vlied/tests/it/main.rs,
   tests/it/engine.rs, tests/it/daemon/management.rs,
-  tests/it/lsp_process.rs, tools/test-editor-protocol.py]
+  tests/it/lsp_process.rs,
+  crates/vlie-xtask/src/editor_protocol/tests.rs]
 
 The server MUST advertise an integer editor protocol version and the
 names of supported custom requests, notifications, commands, settings,
@@ -41,7 +42,7 @@ be reported without contacting the remote server.
   editors/vscode/test/assets.test.ts,
   editors/vscode/test/package.test.ts,
   editors/vscode/test/integration/documents.test.ts,
-  tools/test-release-workflow.py]
+  crates/vlie-xtask/tests/it/release.rs]
 
 Every Vlie release and editor plugin MUST identify the same SemVer
 version. A pre-release MUST use exactly one of `-pre-alpha`, `-alpha`,
@@ -60,7 +61,8 @@ output log, and version command MUST show the full version.
 - verification: behavioural
 - tests: [editors/vscode/test/manifest.test.ts,
   editors/vscode/test/assets.test.ts,
-  editors/vscode/test/package.test.ts, tools/test-release-workflow.py]
+  editors/vscode/test/package.test.ts, tools/test-release-workflow.py,
+  crates/vlie-xtask/tests/it/release.rs]
 
 An editor plugin MUST publish a suffixed version only to a channel that
 explicitly marks pre-releases. A registry without a pre-release channel
@@ -84,7 +86,7 @@ without replacing the IDE's own analysis.
 - status: approved
 - revised: 2026-12-25
 - verification: behavioural
-- tests: [editors/neovim/test/test_client.py,
+- tests: [crates/vlie-xtask/src/editor_test/neovim.rs,
   editors/neovim/test/spec/unit.lua,
   editors/neovim/test/spec/client.lua,
   editors/neovim/test/spec/trust.lua,
@@ -105,7 +107,8 @@ subcommands for sync, restart, trust, log and info, and
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [editors/emacs/test/test_client.py]
+- tests: [crates/vlie-xtask/src/editor_test/emacs.rs,
+  editors/emacs/test/vlie-input-test.el]
 
 Emacs users SHOULD be able to run Vlie through both lsp-mode and eglot
 for Java and Kotlin buffers, with `M-x vlie-sync` running `vlie sync`
@@ -117,7 +120,7 @@ and restarting the server.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [editors/helix/test/test_client.py]
+- tests: [crates/vlie-xtask/src/editor_test/helix.rs]
 
 A documented `languages.toml` snippet SHOULD make Helix start `vlie lsp`
 for Java files, with diagnostics, completion, definition, hover, and
@@ -130,7 +133,7 @@ for Java files, with diagnostics, completion, definition, hover, and
 - revised: 2026-12-23
 - verification: behavioural
 - tests: [editors/zed/src/release.rs, editors/zed/src/resolve.rs,
-  editors/zed/src/settings.rs, editors/zed/tests/test_check_zed.py]
+  editors/zed/src/settings.rs, crates/vlie-xtask/src/check_zed.rs]
 
 The Zed extension SHOULD start `vlie lsp` for Java and Kotlin files,
 provide Tree-sitter highlighting, format on save, and a sync task, and
@@ -180,7 +183,7 @@ Vlie completions below the IDE's own.
 - verification: behavioural
 - tests: [editors/vscode/test/manifest.test.ts,
   editors/vscode/test/assets.test.ts,
-  editors/neovim/test/test_client.py]
+  crates/vlie-xtask/src/editor_test/neovim.rs]
 
 Each editor plugin MUST carry the exact SemVer version of the `vlie`
 server release it ships, so plugin `0.4.2` installs and targets server

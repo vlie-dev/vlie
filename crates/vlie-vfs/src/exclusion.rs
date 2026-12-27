@@ -81,7 +81,7 @@ impl ExclusionSet {
             .unwrap_or_else(|| path.is_dir());
 
         for pattern in &self.builtins {
-            if glob_match(pattern, path) {
+            if glob_match(pattern, path, is_dir) {
                 return true;
             }
         }
@@ -93,7 +93,7 @@ impl ExclusionSet {
         }
 
         for pattern in &self.project_ignores {
-            if glob_match(pattern, path) {
+            if glob_match(pattern, path, is_dir) {
                 return true;
             }
         }
@@ -111,7 +111,7 @@ impl ExclusionSet {
         }
 
         for pattern in &self.builtins {
-            if glob_match(pattern, path) {
+            if glob_match(pattern, path, is_dir) {
                 return true;
             }
         }
@@ -123,7 +123,7 @@ impl ExclusionSet {
         }
 
         for pattern in &self.project_ignores {
-            if glob_match(pattern, path) {
+            if glob_match(pattern, path, is_dir) {
                 return true;
             }
         }
@@ -249,15 +249,17 @@ pub fn walk_unignored_sources(root: &Path) -> std::io::Result<Vec<(PathBuf, crat
     Ok(files)
 }
 
-fn glob_match(pattern: &str, path: &Path) -> bool {
-    let path_str = path.to_string_lossy();
-
+fn glob_match(pattern: &str, path: &Path, is_dir: bool) -> bool {
     if let Some(prefix) = pattern.strip_suffix('/') {
-        // Directory pattern - match any path that contains this directory prefix
-        path_str.starts_with(pattern)
-            || path_str.contains(&format!("/{}/", prefix))
-            || path_str.contains(&format!("{}/", prefix))
-    } else if let Some(rest) = pattern.strip_prefix('*') {
+        // A directory pattern matches complete components, including the
+        // directory itself when checking a directory for pruning.
+        let directory = if is_dir { Some(path) } else { path.parent() };
+        return !prefix.is_empty()
+            && directory
+                .is_some_and(|dir| dir.ancestors().any(|ancestor| ancestor.ends_with(prefix)));
+    }
+    let path_str = path.to_string_lossy();
+    if let Some(rest) = pattern.strip_prefix('*') {
         match rest.strip_suffix('*') {
             // *middle* pattern - contains the middle part
             Some(middle) => path_str.contains(middle),
@@ -371,6 +373,30 @@ mod tests {
         let exclusions = ExclusionSet::new();
         let path = PathBuf::from("node_modules/package/index.js");
         assert!(exclusions.is_excluded(&path));
+    }
+
+    #[test]
+    fn directory_patterns_match_complete_components() {
+        let exclusions = ExclusionSet::new();
+        for name in ["bin", "out", "build", "target"] {
+            for source in ["A.java", "B.kt"] {
+                let excluded = PathBuf::from(name).join(source);
+                let included = PathBuf::from(format!(".tmp123{name}")).join(source);
+                assert!(exclusions.is_excluded(&excluded));
+                assert!(!exclusions.is_excluded(&included), "{included:?}");
+                assert!(!exclusions.is_excluded_with_type(&included, false));
+            }
+        }
+        assert!(exclusions.prunes_dir(Path::new("bin")));
+        assert!(!exclusions.prunes_dir(Path::new(".tmp123bin")));
+    }
+
+    #[test]
+    fn an_empty_directory_pattern_excludes_no_path() {
+        let mut exclusions = ExclusionSet::new();
+        exclusions.add_project_ignores(["/".to_owned()]);
+        assert!(!exclusions.is_excluded(Path::new("src/A.java")));
+        assert!(!exclusions.prunes_dir(Path::new("src")));
     }
 
     #[test]

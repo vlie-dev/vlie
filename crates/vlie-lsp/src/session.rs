@@ -450,6 +450,7 @@ pub struct CommandRefreshResult {
     bootstrap_current: bool,
     events: Vec<vlie_vfs::RawFileEvent>,
     discovery: Option<vlie_workspace::Discovery>,
+    unread: Vec<PathBuf>,
 }
 
 impl CommandRefresh {
@@ -460,7 +461,8 @@ impl CommandRefresh {
                 .fingerprints
                 .iter()
                 .all(vlie_workspace::BootstrapFingerprint::is_current);
-        let events = vlie_vfs::scan_known_files(&self.scan);
+        let vlie_vfs::KnownFileScan { events, unread } =
+            vlie_vfs::scan_known_files_with_errors(&self.scan);
         let discovery = if !events.is_empty() || self.layout.discovery_changed(&self.scan) {
             Some(
                 if events.is_empty()
@@ -479,6 +481,7 @@ impl CommandRefresh {
             bootstrap_current,
             events,
             discovery,
+            unread,
         }
     }
 }
@@ -502,6 +505,14 @@ impl ServerState {
         }
     }
 
+    /// Whether background work reads a snapshot of the database or has yet to
+    /// write to it: indexing, a build sync, or a usage collection that runs or
+    /// waits for edits to pause. Such a write is a new revision, which ends a
+    /// staging run on the one before.
+    pub fn has_background_work(&self) -> bool {
+        crate::idle::busy(self) || self.workspace.usages.is_pending()
+    }
+
     /// Capture the inputs for a command's filesystem verification.
     pub fn prepare_command_refresh(&self) -> CommandRefresh {
         CommandRefresh {
@@ -516,6 +527,7 @@ impl ServerState {
     /// Apply a verified filesystem refresh.
     /// # Errors
     /// The caller must retry if the revision changed or bootstrap was stale.
+    /// Returns a disk error if the refresh could not read a source or directory.
     pub fn apply_command_refresh(
         &mut self,
         result: CommandRefreshResult,
@@ -527,7 +539,20 @@ impl ServerState {
             self.reload();
             return Err(SessionError::Refreshing);
         }
-        crate::disk_sync::refresh_for_command(self, &result.events, result.discovery);
+        let mut unread = result.unread;
+        unread.extend(crate::disk_sync::refresh_for_command(
+            self,
+            &result.events,
+            result.discovery,
+        ));
+        let first = unread.first().cloned();
+        self.workspace.layout.record_unread(unread);
+        if let Some(path) = first {
+            return Err(SessionError::Disk {
+                path,
+                error: std::io::Error::other("could not establish workspace source contents"),
+            });
+        }
         Ok(())
     }
 
@@ -818,6 +843,9 @@ impl ServerState {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    mod refresh;
 
     /// A cancelled first scan can install a platform after the index failed.
     /// Full semantic availability alone must never admit a clean empty check.

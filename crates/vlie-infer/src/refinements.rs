@@ -30,7 +30,20 @@ pub(crate) struct RefinementLayer<'db> {
 impl<'db> RefinementLayer<'db> {
     pub(crate) fn clear_targets(&mut self, targets: &FxHashSet<NarrowTarget<'db>>) {
         for target in targets {
-            self.narrowings.remove(target);
+            self.clear_target(target);
+        }
+    }
+
+    /// Drop the facts about `target` and about every place read through it:
+    /// a write to `a` changes what `a.b` reads.
+    fn clear_target(&mut self, target: &NarrowTarget<'db>) {
+        self.narrowings.remove(target);
+        if self
+            .narrowings
+            .keys()
+            .any(|place| matches!(place, NarrowTarget::Qualified { .. }))
+        {
+            self.narrowings.retain(|place, _| !place.is_within(target));
         }
     }
 
@@ -99,7 +112,7 @@ impl<'db> TypeRefinementMap<'db> {
     /// Clear all narrowings for `target`.
     pub(crate) fn clear_target(&mut self, target: &NarrowTarget<'db>) {
         for layer in &mut self.layers {
-            layer.narrowings.remove(target);
+            layer.clear_target(target);
         }
     }
 
@@ -648,14 +661,17 @@ mod tests {
             DeclOrigin::Error,
             FqName::from_segments("", &["C"]),
         );
+        let other = vlie_salsa::TypeId::new(
+            db.db(),
+            DeclOrigin::Error,
+            FqName::from_segments("", &["D"]),
+        );
         let written = NarrowTarget::Property {
-            receiver: owner,
-            kind: vlie_hir::ImplicitReceiverKind::Dispatch,
+            receiver: vlie_hir::PropertyReceiver::Dispatch(owner),
             name: "p".into(),
         };
         let added = NarrowTarget::Property {
-            receiver: owner,
-            kind: vlie_hir::ImplicitReceiverKind::Extension,
+            receiver: vlie_hir::PropertyReceiver::Dispatch(other),
             name: "p".into(),
         };
         map.narrow_target(kept.clone(), Narrowing::NotNull);
@@ -722,7 +738,66 @@ mod tests {
                 .iter()
                 .any(|key| matches!(key, NarrowTarget::Property { name, .. } if name == "p"))
         );
-        assert!(compute_captured_mutated_locals(db, func, &ctx.bwsm).contains(x));
+        assert!(compute_captured_mutated_locals(db, func, &ctx.bwsm).reassigns(x, |_| false));
+    }
+
+    #[test]
+    fn qualified_prefix_invalidation_root_remapping_and_deep_chain() {
+        let db = db();
+        let a = make_binding_id();
+        let b = la_arena::Idx::from_raw(la_arena::RawIdx::from_u32(1));
+        let root_a = NarrowTarget::Local(a);
+        let a_inner = NarrowTarget::qualified(root_a.clone(), [smol_str::SmolStr::new("inner")]);
+        let a_inner_text =
+            NarrowTarget::qualified(a_inner.clone(), [smol_str::SmolStr::new("text")]);
+        let a_other = NarrowTarget::qualified(root_a.clone(), [smol_str::SmolStr::new("other")]);
+        let b_inner =
+            NarrowTarget::qualified(NarrowTarget::Local(b), [smol_str::SmolStr::new("inner")]);
+
+        assert!(a_inner_text.is_within(&root_a));
+        assert!(a_inner_text.is_within(&a_inner));
+        assert!(a_inner_text.is_within(&a_inner_text));
+        assert!(!a_inner.is_within(&a_inner_text));
+        assert!(!a_other.is_within(&a_inner));
+        assert!(!b_inner.is_within(&root_a));
+
+        // Clearing `a.inner` clears `a.inner` and `a.inner.text`, leaving `a.other` and `b.inner`.
+        let mut map: TypeRefinementMap<'_> = TypeRefinementMap::new(vlie_def::ClassViewKey::POOL);
+        map.narrow_target(a_inner.clone(), Narrowing::NotNull);
+        map.narrow_target(a_inner_text.clone(), Narrowing::NotNull);
+        map.narrow_target(a_other.clone(), Narrowing::NotNull);
+        map.narrow_target(b_inner.clone(), Narrowing::NotNull);
+        map.clear_target(&a_inner);
+        assert!(!map.has_narrowing(&a_inner));
+        assert!(!map.has_narrowing(&a_inner_text));
+        assert!(map.has_narrowing(&a_other));
+        assert!(map.has_narrowing(&b_inner));
+
+        // Clearing root `a` clears `a.other` too, leaving `b.inner`.
+        map.clear_target(&root_a);
+        assert!(!map.has_narrowing(&a_other));
+        assert!(map.has_narrowing(&b_inner));
+
+        // Root remapping preserves segments without recursion.
+        let remapped = a_inner_text
+            .map_root(|root| match root {
+                vlie_hir::NarrowRoot::Local(id) if *id == a => Some(vlie_hir::NarrowRoot::Local(b)),
+                _ => None,
+            })
+            .expect("root remapped");
+        assert_eq!(remapped.root_local(), Some(b));
+        assert_eq!(remapped.segments(), a_inner_text.segments());
+        assert!(remapped.is_within(&b_inner));
+
+        // A 10,000-segment chain clones, compares, hashes, and drops without stack overflow.
+        let deep = NarrowTarget::qualified(
+            root_a.clone(),
+            (0..10_000).map(|_| smol_str::SmolStr::new_static("p")),
+        );
+        let deep_clone = deep.clone();
+        assert_eq!(deep, deep_clone);
+        assert!(deep.is_within(&root_a));
+        let _ = db;
     }
 
     #[test]

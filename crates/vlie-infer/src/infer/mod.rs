@@ -30,8 +30,11 @@ use vlie_salsa::Db;
 use vlie_types::{InferVarFlavour, InferVarId, Nullability, Type, TypeArg, TypeKind};
 
 pub(crate) mod bounds;
+pub(crate) mod constraints;
 pub(crate) mod java;
 pub(crate) mod kotlin;
+
+mod substitution;
 
 pub(crate) use bounds::{Bound, BoundKind, BoundSource, VarBounds};
 
@@ -334,8 +337,8 @@ pub(crate) struct InferenceSession<'db> {
     /// Whether a `?` argument reduces as its capture against a `? extends T`
     /// parameter. Set only when the session decides applicability.
     pub capture_star_arguments: bool,
-    /// Whether `α?` differs from `α`, as in Kotlin. Java's nullness marks
-    /// take no part in inference.
+    /// Whether `α?` differs from `α` in a bound, as in Kotlin. Java's
+    /// nullness marks take no part in solving; substitution keeps them.
     pub nullable_occurrences: bool,
     /// Whether the session compares two methods' declared parameter types
     /// (JLS 18.5.4), whose wildcards no capture replaced, so a wildcard
@@ -425,39 +428,6 @@ impl<'db> InferenceSession<'db> {
                 Some(*id)
             }
             _ => None,
-        }
-    }
-
-    /// Whether `t` mentions `id` anywhere in its structure — javac's occurs
-    /// check, and the test that makes a bound "non-ground".
-    pub(crate) fn mentions(&self, db: &'db dyn Db, t: Type<'db>, id: InferVarId) -> bool {
-        if !t.has_infer_var(db) {
-            return false;
-        }
-        match t.kind(db) {
-            TypeKind::InferVar { id: other, .. } => *other == id,
-            TypeKind::Applied { args, .. } => args.iter().any(|a| match a {
-                TypeArg::Invariant(x) | TypeArg::Covariant(x) | TypeArg::Contravariant(x) => {
-                    self.mentions(db, *x, id)
-                }
-                TypeArg::Star => false,
-            }),
-            TypeKind::Array(elem) => self.mentions(db, *elem, id),
-            TypeKind::Function {
-                receiver,
-                params,
-                ret,
-                ..
-            } => {
-                receiver.is_some_and(|r| self.mentions(db, r, id))
-                    || params.iter().any(|p| self.mentions(db, *p, id))
-                    || self.mentions(db, *ret, id)
-            }
-            TypeKind::Intersection(parts) => parts.iter().any(|p| self.mentions(db, *p, id)),
-            TypeKind::Captured { upper, lower, .. } => {
-                self.mentions(db, *upper, id) || lower.is_some_and(|l| self.mentions(db, l, id))
-            }
-            _ => false,
         }
     }
 
@@ -790,63 +760,6 @@ impl<'db> InferenceSession<'db> {
         }
     }
 
-    /// `t` with the variable `id` replaced by `with` wherever it occurs.
-    fn replace_var(
-        &self,
-        db: &'db dyn Db,
-        t: Type<'db>,
-        id: InferVarId,
-        with: Type<'db>,
-    ) -> Type<'db> {
-        if !self.mentions(db, t, id) {
-            return t;
-        }
-        let replace = |x: Type<'db>| self.replace_var(db, x, id, with);
-        let kind = match t.kind(db) {
-            TypeKind::InferVar { .. } => return self.occurrence(db, t, with),
-            TypeKind::Applied { base, args, outer } => TypeKind::Applied {
-                base: *base,
-                args: args
-                    .iter()
-                    .map(|a| match a {
-                        TypeArg::Invariant(x) => TypeArg::Invariant(replace(*x)),
-                        TypeArg::Covariant(x) => TypeArg::Covariant(replace(*x)),
-                        TypeArg::Contravariant(x) => TypeArg::Contravariant(replace(*x)),
-                        TypeArg::Star => TypeArg::Star,
-                    })
-                    .collect(),
-                outer: outer.map(replace),
-            },
-            TypeKind::Array(elem) => TypeKind::Array(replace(*elem)),
-            TypeKind::Function {
-                receiver,
-                params,
-                ret,
-                suspend,
-            } => TypeKind::Function {
-                receiver: receiver.map(replace),
-                params: params.iter().map(|p| replace(*p)).collect(),
-                ret: replace(*ret),
-                suspend: *suspend,
-            },
-            TypeKind::Intersection(parts) => {
-                TypeKind::Intersection(parts.iter().map(|p| replace(*p)).collect())
-            }
-            _ => return t,
-        };
-        Type::new(db, kind, t.nullability(db))
-    }
-
-    /// What `with` gives for the variable at its occurrence `var`, `α` or
-    /// `α?`.
-    fn occurrence(&self, db: &'db dyn Db, var: Type<'db>, with: Type<'db>) -> Type<'db> {
-        if self.nullable_occurrences && var.nullability(db) == Nullability::Nullable {
-            crate::context::nullable_type(db, with)
-        } else {
-            with
-        }
-    }
-
     /// The variable `id` when `t` is `id?`, in a system that tells it from
     /// `id`.
     pub(crate) fn nullable_var_of(&self, db: &'db dyn Db, t: Type<'db>) -> Option<InferVarId> {
@@ -857,46 +770,6 @@ impl<'db> InferenceSession<'db> {
                 self.index_of.contains_key(id).then_some(*id)
             }
             _ => None,
-        }
-    }
-
-    /// Substitute every fixed variable into `t`.
-    pub(crate) fn substitute(&self, db: &'db dyn Db, t: Type<'db>) -> Type<'db> {
-        if !t.has_infer_var(db) {
-            return t;
-        }
-        match t.kind(db) {
-            TypeKind::InferVar { id, .. } => match self.var(*id).and_then(|v| v.instantiation) {
-                Some(instantiation) => self.occurrence(db, t, instantiation),
-                None => t,
-            },
-            TypeKind::Applied { base, args, outer } => {
-                let new_args: Box<[TypeArg<'db>]> = args
-                    .iter()
-                    .map(|a| match a {
-                        TypeArg::Invariant(x) => TypeArg::Invariant(self.substitute(db, *x)),
-                        TypeArg::Covariant(x) => TypeArg::Covariant(self.substitute(db, *x)),
-                        TypeArg::Contravariant(x) => {
-                            TypeArg::Contravariant(self.substitute(db, *x))
-                        }
-                        TypeArg::Star => TypeArg::Star,
-                    })
-                    .collect();
-                Type::new(
-                    db,
-                    TypeKind::Applied {
-                        base: *base,
-                        args: new_args,
-                        outer: outer.map(|o| self.substitute(db, o)),
-                    },
-                    t.nullability(db),
-                )
-            }
-            TypeKind::Array(elem) => {
-                let e = self.substitute(db, *elem);
-                Type::new(db, TypeKind::Array(e), t.nullability(db))
-            }
-            _ => t,
         }
     }
 
@@ -1353,5 +1226,123 @@ impl<'db> InferenceSession<'db> {
             .map(|v| v.flavour)
             .unwrap_or(InferVarFlavour::Invocation);
         Type::new(db, TypeKind::InferVar { id, flavour }, Nullability::NotNull)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use vlie_salsa::{DeclOrigin, FqName, TestDb, TypeId};
+
+    use super::*;
+
+    fn string(db: &dyn Db, nullability: Nullability) -> Type<'_> {
+        let base = TypeId::new(
+            db,
+            DeclOrigin::Error,
+            FqName::from_segments("p", &["String"]),
+        );
+        Type::new(
+            db,
+            TypeKind::Applied {
+                base,
+                args: Box::default(),
+                outer: None,
+            },
+            nullability,
+        )
+    }
+
+    /// What `replace_var` and `substitute` each make of `T[]`, `T` at the
+    /// occurrence's nullability, once `T := solution`.
+    fn substituted<'db>(
+        db: &'db dyn Db,
+        occurrence: Nullability,
+        solution: Type<'db>,
+    ) -> [Type<'db>; 2] {
+        let mut sess = InferenceSession::new(vlie_def::ClassViewKey::POOL);
+        let id = sess.new_var(InferVarFlavour::Invocation);
+        let var = Type::new(db, sess.var_type(db, id).kind(db).clone(), occurrence);
+        let array = Type::new(db, TypeKind::Array(var), Nullability::NotNull);
+        let replaced = sess.replace_var(db, array, id, solution);
+        sess.vars[0].instantiation = Some(solution);
+        [replaced, sess.substitute(db, array)]
+    }
+
+    #[test]
+    fn a_solution_with_one_nullability_keeps_it_at_any_occurrence() {
+        use Nullability::{Nullable, Unknown};
+
+        let db = TestDb::new();
+        let db = db.db();
+        let constant = vlie_types::IntegerConstant {
+            value: Some(1),
+            unsigned: false,
+        };
+        let literal = Type::new(db, TypeKind::IntegerLiteral(constant), Nullability::NotNull);
+        let solutions = [
+            Type::new_primitive(db, vlie_types::PrimitiveType::Int),
+            Type::new_unit(db),
+            Type::new_error(db),
+            literal,
+        ];
+        for solution in solutions {
+            for occurrence in [Nullable, Unknown] {
+                let array = Type::new(db, TypeKind::Array(solution), Nullability::NotNull);
+                assert_eq!(substituted(db, occurrence, solution), [array, array]);
+            }
+        }
+        let null = Type::null_type(db);
+        let array = Type::new(db, TypeKind::Array(null), Nullability::NotNull);
+        assert_eq!(substituted(db, Unknown, null), [array, array]);
+    }
+
+    #[test]
+    fn a_variable_solution_takes_the_occurrence_until_it_is_fixed() {
+        use Nullability::{NotNull, Nullable, Unknown};
+
+        let db = TestDb::new();
+        let db = db.db();
+        for (occurrence, fixed, expected) in [
+            (Unknown, NotNull, Unknown),
+            (Unknown, Nullable, Unknown),
+            (Nullable, NotNull, Nullable),
+        ] {
+            let mut sess = InferenceSession::new(vlie_def::ClassViewKey::POOL);
+            let a = sess.new_var(InferVarFlavour::Invocation);
+            let b = sess.new_var(InferVarFlavour::Invocation);
+            let var = Type::new(db, sess.var_type(db, a).kind(db).clone(), occurrence);
+            let beta = sess.var_type(db, b);
+            let replaced = sess.replace_var(db, var, a, beta);
+            sess.vars[0].instantiation = Some(beta);
+            assert_eq!(sess.substitute(db, var), replaced);
+            assert_eq!(replaced.nullability(db), occurrence);
+
+            sess.vars[1].instantiation = Some(string(db, fixed));
+            assert_eq!(sess.substitute(db, replaced), string(db, expected));
+        }
+    }
+
+    #[test]
+    fn substitution_keeps_the_nullability_of_the_occurrence() {
+        use Nullability::{NotNull, Nullable, Unknown};
+
+        let db = TestDb::new();
+        let db = db.db();
+        for (occurrence, solution, expected) in [
+            (Nullable, NotNull, Nullable),
+            (Nullable, Unknown, Nullable),
+            (Unknown, NotNull, Unknown),
+            (Unknown, Nullable, Unknown),
+            (NotNull, NotNull, NotNull),
+            (NotNull, Nullable, Nullable),
+            (NotNull, Unknown, Unknown),
+        ] {
+            let array = Type::new(db, TypeKind::Array(string(db, expected)), NotNull);
+            assert_eq!(
+                substituted(db, occurrence, string(db, solution)),
+                [array, array],
+                "{occurrence:?} occurrence of a {solution:?} solution",
+            );
+        }
     }
 }

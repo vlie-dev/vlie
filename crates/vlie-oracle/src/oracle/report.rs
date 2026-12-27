@@ -97,6 +97,18 @@ pub(crate) struct Summary {
     pub(crate) level_false_negative: usize,
 }
 
+/// One tool run that left no verdict: the compiler crashed or exited with an
+/// error and no source diagnostic, or Vlie exited abnormally. Its bundle
+/// enters no figure (REQ-9701).
+#[derive(Debug, PartialEq, Eq, Serialize)]
+pub(crate) struct FailedRun {
+    /// The test bundle the run covered.
+    pub(crate) bundle: String,
+    /// `kotlinc` or `vlie`.
+    pub(crate) tool: &'static str,
+    pub(crate) reason: String,
+}
+
 /// The whole report for one oracle run.
 #[derive(Debug, Serialize)]
 pub(crate) struct Report {
@@ -110,6 +122,13 @@ pub(crate) struct Report {
     pub(crate) unmapped_keys: BTreeMap<String, usize>,
     /// Vlie diagnostics with no compiler counterpart, outside every figure.
     pub(crate) vlie_only: Vec<VlieOnlyDiagnostic>,
+    /// Every tool run that left no valid verdict. The figures above count
+    /// only the comparisons both tools completed.
+    pub(crate) failed_runs: Vec<FailedRun>,
+    /// Kotlin compiler tests neither tool ran because the dependencies they
+    /// need are unavailable, outside every figure.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(crate) invalid_comparisons: Vec<String>,
 }
 
 /// Compares the diagnostics of both tools over the given files.
@@ -233,6 +252,8 @@ pub(crate) fn compare(
         lines: line_verdicts,
         unmapped_keys,
         vlie_only,
+        failed_runs: Vec::new(),
+        invalid_comparisons: Vec::new(),
     }
 }
 

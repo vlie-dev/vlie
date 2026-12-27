@@ -162,6 +162,7 @@ struct OuterOwnedRoot {
     source: Option<u8>,
     compiler_args: Vec<String>,
     platform_home: Option<String>,
+    classpath_incomplete: bool,
 }
 
 impl OuterOwnedRoot {
@@ -209,6 +210,7 @@ fn is_distinct_compilation_view(
     outer_config: &ProjectConfig,
     nested_mod: &ModuleConfig,
     nested_comp: &CompilationConfig,
+    nested_incomplete: bool,
     owner: &OuterOwnedRoot,
 ) -> bool {
     let nested_archives: Vec<String> = nested_mod
@@ -255,6 +257,7 @@ fn is_distinct_compilation_view(
         || (nested_release.is_none() && nested_source != owner.source)
         || nested_args != owner.compiler_args.as_slice()
         || nested_home != owner.platform_home.as_deref()
+        || nested_incomplete != owner.classpath_incomplete
 }
 
 /// Merge `nested`, the model of the build in `rel`, into `outer`, and return
@@ -303,6 +306,9 @@ pub(in crate::sync) fn merge_build(
         })
     };
     outer.modules.retain(|m| !owned_by_nested_dir(&m.path));
+
+    let outer_incomplete = outer.incomplete_compilations();
+    let nested_incomplete = nested.incomplete_compilations();
 
     // Index only source roots actually compiled by an outer compilation, with
     // their language, Ant excludes, and effective compilation view.
@@ -364,6 +370,8 @@ pub(in crate::sync) fn merge_build(
                             source,
                             compiler_args: compiler_args.clone(),
                             platform_home: platform_home.clone(),
+                            classpath_incomplete: outer_incomplete
+                                .contains(&(module.id.clone(), compilation.name.clone())),
                         });
                     }
                 }
@@ -402,6 +410,7 @@ pub(in crate::sync) fn merge_build(
 
     let mut merged_count = 0;
     for mut module in nested.modules {
+        let orig_id = module.id.clone();
         let id = remap_id(&module.id);
         let path = rebase(module.path.as_deref().unwrap_or(""));
         // A build reached by two routes merges once. A different module that
@@ -474,6 +483,8 @@ pub(in crate::sync) fn merge_build(
             let mut roots = std::mem::take(&mut compilation.source_roots);
             let mut stripped_outer_comps: Vec<(String, String)> = Vec::new();
             let mut had_owned_elsewhere = false;
+            let comp_incomplete =
+                nested_incomplete.contains(&(orig_id.clone(), compilation.name.clone()));
 
             roots.retain(|src_root| {
                 let norm = relativize_to_root(src_root, root, &canon_root);
@@ -493,7 +504,13 @@ pub(in crate::sync) fn merge_build(
                             .as_ref()
                             .map_or(excludes, |f| &f.excludes),
                     )
-                    && !is_distinct_compilation_view(outer, &module, compilation, owner)
+                    && !is_distinct_compilation_view(
+                        outer,
+                        &module,
+                        compilation,
+                        comp_incomplete,
+                        owner,
+                    )
                 {
                     had_owned_elsewhere = true;
                     dropped_by_some_compilation.insert(norm);

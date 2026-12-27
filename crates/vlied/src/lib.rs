@@ -28,6 +28,12 @@
 //! | Stopping recording and finishing a request preserve each lifecycle span exactly once. | concurrency or cancellation | REQ-0775 | `daemon::trace::tests::stopping_and_finishing_a_request_share_one_recording_boundary` |
 //! | Range specs parse cursor and explicit positions across hyphens, drive letters, and Unicode columns, rejecting malformed or inverted bounds. | configuration, project-model or command-line parsing | REQ-6221 | `refactor::tests::parses_cursor_and_explicit_ranges_with_hyphens_and_drive_letters` |
 //! | A disk change after snapshot preparation refuses the entire transaction. | concurrency or cancellation | REQ-6221 | `script::transaction::tests::transaction_conflict_after_snapshot_leaves_all_files_untouched` |
+//! | Command-line parsing and usage errors work on a 1 MiB caller stack. | configuration, project-model or command-line parsing | REQ-0731 | `tests/it/main.rs::argument_parser_runs_on_a_one_mib_stack` |
+//! | A write batch uses native paths for canonical filesystem targets. | a pure data structure or algorithm | REQ-6221 | `transaction::tests::conversion_restores_native_paths_from_logical_paths` |
+//! | A staged rename, create, and delete resolve to their native paths without writing to disk in dry-run mode. | a pure data structure or algorithm | REQ-6221 | `tests/it/script.rs::staging_resource_operations_resolve_native_paths` |
+//! | Handles on created and renamed sources resolve in later staged read turns. | incremental recomputation | REQ-6221 | `tests/it/script.rs::staged_resource_handles_resolve_in_later_turns` |
+//! | A range-refactoring preview reports relative logical labels for file moves. | a pure data structure or algorithm | REQ-8755 | `refactor::tests::preview_renders_moves_alongside_edits` |
+//! | The shared worktree store returns the same Java and Kotlin usage indexes as a cold start. | incremental recomputation | REQ-6223, REQ-8304 | `tests/it/worktrees.rs::synced_worktrees_open_one_store_and_read_what_a_cold_start_computes` |
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -331,6 +337,9 @@ fn load_diagnostics_config(
 /// Distinct from a clean run: a failed check analyzed nothing it can vouch for.
 #[derive(Debug, thiserror::Error)]
 pub enum CheckError {
+    /// Source discovery could not establish the contents of the workspace.
+    #[error("could not read workspace source or directory: {0}")]
+    IncompleteSources(PathBuf),
     /// A proposed source overlay could not be validated or read.
     #[error(transparent)]
     Overlay(#[from] std::io::Error),
@@ -1252,8 +1261,8 @@ fn source_stats(db: &VlieDatabase, file_ids: &[FileId]) -> SourceStats {
 /// # Errors
 ///
 /// Returns `Err` if `.vlie.toml` is present but malformed or has an invalid
-/// `[lint.*]`/`[project.*]` value, or if analysis is canceled before every
-/// file is checked.
+/// `[lint.*]`/`[project.*]` value, source discovery cannot read a file or
+/// directory, or analysis is canceled before every file is checked.
 pub fn run_check(
     project_dir: &Path,
     config_path: Option<&Path>,
@@ -1437,7 +1446,8 @@ impl WorkspaceSession {
     /// Check a workspace using the analysis already held by this session.
     ///
     /// # Errors
-    /// Returns a configuration or analysis error as [`run_check_for_output`] does.
+    /// Returns a source discovery, configuration or analysis error as
+    /// [`run_check_for_output`] does.
     pub fn check(
         &mut self,
         request: CheckRequest<'_>,
@@ -1583,10 +1593,18 @@ struct LoadedCheckContext<'a> {
     selected: Option<Vec<FileId>>,
 }
 
+fn ensure_complete_sources(layout: &vlie_workspace::SourceLayout) -> Result<(), CheckError> {
+    match layout.unread_paths().next() {
+        Some(path) => Err(CheckError::IncompleteSources(path.to_path_buf())),
+        None => Ok(()),
+    }
+}
+
 fn run_loaded_check(
     loaded: &mut Loaded,
     context: LoadedCheckContext<'_>,
 ) -> Result<CheckOutcome, CheckError> {
+    ensure_complete_sources(&loaded.layout)?;
     let LoadedCheckContext {
         project_dir,
         scope,

@@ -3,7 +3,10 @@
 
 use smol_str::SmolStr;
 use vlie_hir::{Expr, ExprId, ScopeIdx};
-use vlie_resolve::{Namespace, ResolvedName, resolve_name_in_body, resolve_name_in_body_any};
+use vlie_resolve::{
+    Namespace, ResolvedName, UseSite, resolve_matching_value_in_body, resolve_name_in_body,
+    resolve_name_in_body_any,
+};
 use vlie_salsa::{DeclOrigin, FqName, TypeId};
 use vlie_types::{CaptureSite, InferTy, Nullability, Type, TypeArg, TypeKind};
 
@@ -24,7 +27,7 @@ pub(super) fn path_scope<'db>(ctx: &InferenceContext<'db>, expr_id: ExprId<'db>)
         .unwrap_or(ctx.bwsm.scopes.root)
 }
 
-fn path_candidates<'db>(
+pub(super) fn path_candidates<'db>(
     ctx: &InferenceContext<'db>,
     scope: ScopeIdx<'db>,
     name: &str,
@@ -52,7 +55,7 @@ fn path_candidates<'db>(
 // shadows. Preferring the first field/property/enum-constant candidate,
 // falling back to whatever else is present, fixes this without
 // narrowing what `resolve_name_in_body` returns for other callers.
-fn value_candidate<'db>(
+pub(super) fn value_candidate<'db>(
     ctx: &InferenceContext<'db>,
     candidates: &[ResolvedName<'db>],
 ) -> ResolvedName<'db> {
@@ -165,8 +168,21 @@ pub(super) fn infer_path<'db>(
     {
         match super::extension_property::before(ctx, expr_id, name, &candidates) {
             Some(ImplicitProperty::Declared(resolved, ty)) => {
-                ctx.in_progress.path_resolutions.insert(expr_id, resolved);
-                return InferTy::Resolved(ty);
+                ctx.in_progress
+                    .path_resolutions
+                    .insert(expr_id, resolved.clone());
+                let base = InferTy::Resolved(ty);
+                return match resolved {
+                    ResolvedName::Extension {
+                        receiver: owner,
+                        member_index,
+                    }
+                    | ResolvedName::Member {
+                        owner,
+                        member_index,
+                    } => member_smartcast(ctx, expr_id, name, owner, member_index, base),
+                    _ => base,
+                };
             }
             Some(ImplicitProperty::Java(property)) => {
                 return super::java_property::read(ctx, expr_id, *property);
@@ -682,7 +698,7 @@ fn body_scope_type_name<'db>(
         // A Kotlin class's scope also has the classes its companion object
         // declares, and not those a superclass's does.
         if !super::flow::is_java(ctx)
-            && let Some(companion) = vlie_def::companion_type_id(ctx.db, class)
+            && let Some(companion) = vlie_def::companion_type_id_in(ctx.db, ctx.view, class)
             && let Some(tid) = nested_type_in(ctx.db, ctx.view, companion, name)
         {
             return Some(BodyTypeName::Class(tid));
@@ -1199,7 +1215,7 @@ pub(super) fn kotlin_member_denied<'db>(
     !lexical_enclosing_classes(ctx)
         .into_iter()
         .any(|(class, _)| {
-            class == owner || vlie_def::companion_type_id(ctx.db, class) == Some(owner)
+            class == owner || vlie_def::companion_type_id_in(ctx.db, ctx.view, class) == Some(owner)
         })
 }
 
@@ -1402,7 +1418,9 @@ fn kotlin_class_access_denied<'db>(
 ) -> bool {
     let is_companion = ctx.type_decl(owner).kind(ctx.db) == vlie_def::DeclKind::CompanionObject;
     let declares = |class: TypeId<'db>| {
-        class == owner || is_companion && vlie_def::companion_type_id(ctx.db, class) == Some(owner)
+        class == owner
+            || is_companion
+                && vlie_def::companion_type_id_in(ctx.db, ctx.view, class) == Some(owner)
     };
     let is_declaring = |ty: &Type<'db>| matches!(ty.kind(ctx.db), TypeKind::Applied { base, .. } if declares(*base));
     let enclosing = implicit_receiver_candidates(ctx);
@@ -1658,12 +1676,12 @@ pub(super) fn method_is_abstract<'db>(
 /// Smart-cast stability of a member property: `Ok(())` when it can be narrowed,
 /// `Err(kind)` when it cannot (the specific `EK17xx` diagnostic to raise), or
 /// `None` when `(owner, member_index)` is not a property.
-fn member_property_stability<'db>(
+pub(super) fn member_property_stability<'db>(
     ctx: &InferenceContext<'db>,
     owner: TypeId<'db>,
     member_index: u32,
 ) -> Option<Result<(), vlie_common::DiagnosticKind>> {
-    use vlie_def::{MemberDeclKind, Modifiers};
+    use vlie_def::MemberDeclKind;
     let decl = ctx.type_decl(owner);
     if !matches!(owner.origin(ctx.db), DeclOrigin::Source(_)) {
         // A library val may be recompiled with a different getter.
@@ -1690,9 +1708,7 @@ fn member_property_stability<'db>(
         Some(vlie_common::DiagnosticKind::KCustomGetterSmartcastImpossible)
     } else if has_delegate {
         Some(vlie_common::DiagnosticKind::KDelegatedPropertySmartcastImpossible)
-    } else if member.modifiers.contains(Modifiers::OPEN)
-        || member.modifiers.contains(Modifiers::ABSTRACT)
-    {
+    } else if member_is_open(ctx, owner, member.modifiers) {
         Some(vlie_common::DiagnosticKind::KOpenPropertySmartcastImpossible)
     } else {
         None
@@ -1701,6 +1717,63 @@ fn member_property_stability<'db>(
         Some(k) => Err(k),
         None => Ok(()),
     })
+}
+
+/// Whether a subclass can override a source member of `owner` with
+/// `modifiers` (Kotlin specification, "Inheritance"): an `open` or
+/// `abstract` member, every member of an interface, and an `override` not
+/// marked `final` in a class that can itself be subclassed. An `override`
+/// in a final class, an object or an enum stays final
+/// (`OverridePropertyStability.kt`).
+fn member_is_open<'db>(
+    ctx: &InferenceContext<'db>,
+    owner: TypeId<'db>,
+    modifiers: vlie_def::Modifiers,
+) -> bool {
+    use vlie_def::{DeclKind, Modifiers};
+    if modifiers.contains(Modifiers::FINAL) {
+        return false;
+    }
+    if modifiers.contains(Modifiers::OPEN) || modifiers.contains(Modifiers::ABSTRACT) {
+        return true;
+    }
+    let decl = ctx.type_decl(owner);
+    let kind = decl.kind(ctx.db);
+    if kind.is_interface_like() {
+        return true;
+    }
+    let class = decl.modifiers(ctx.db);
+    modifiers.contains(Modifiers::OVERRIDE)
+        && matches!(kind, DeclKind::Class)
+        && (class.contains(Modifiers::OPEN)
+            || class.contains(Modifiers::ABSTRACT)
+            || class.contains(Modifiers::SEALED))
+}
+
+/// Resolve `field_name` against the narrowed type of an unstable non-null
+/// member property receiver when the declared receiver type lacked it.
+fn resolve_field_on_narrowed<'db>(
+    ctx: &mut InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    receiver_expr: ExprId<'db>,
+    narrowed: Type<'db>,
+    field_name: &str,
+) -> Option<InferTy<'db>> {
+    if !kotlin_property_hidden(ctx, narrowed, field_name)
+        && let Some(field) = select_field(ctx, narrowed, field_name)
+    {
+        ctx.in_progress
+            .field_resolutions
+            .insert(expr_id, Some((field.owner, field.member_index)));
+        check_member_visible(ctx, field.owner, field.member_index, expr_id);
+        return Some(InferTy::Resolved(field.ty));
+    }
+    if let Some(property) =
+        super::java_property::find(ctx, expr_id, narrowed, field_name, Getters::Any)
+    {
+        return Some(super::java_property::read(ctx, expr_id, property));
+    }
+    super::extension_property::infer_access(ctx, expr_id, receiver_expr, narrowed, field_name)
 }
 
 /// K17001–K17004: apply a smart cast to an unqualified member-property read, or
@@ -1717,6 +1790,32 @@ fn member_smartcast<'db>(
     member_index: u32,
     base: InferTy<'db>,
 ) -> InferTy<'db> {
+    apply_member_smartcast(ctx, expr_id, base, |ctx| {
+        match member_property_stability(ctx, owner, member_index) {
+            Some(Ok(())) => super::receivers::ChainStability::Stable {
+                is_kotlin_property: true,
+            },
+            Some(Err(kind)) => super::receivers::ChainStability::Unstable {
+                kind,
+                property_name: name.clone(),
+            },
+            None => super::receivers::ChainStability::Stable {
+                is_kotlin_property: false,
+            },
+        }
+    })
+}
+
+/// Apply smart-cast narrowing and stability reporting for a member or
+/// qualified property read, computing `stability` only after confirming the
+/// read is a Kotlin non-assignment with an active narrowing that changes `base`.
+fn apply_member_smartcast<'db>(
+    ctx: &mut InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    base: InferTy<'db>,
+    stability: impl FnOnce(&InferenceContext<'db>) -> super::receivers::ChainStability,
+) -> InferTy<'db> {
+    use super::receivers::ChainStability;
     // The target of an assignment is written, not read, so no narrowing
     // applies to it.
     if super::flow::is_java(ctx) || ctx.is_assignment_target(expr_id) {
@@ -1736,35 +1835,76 @@ fn member_smartcast<'db>(
     if narrowed == t {
         return base;
     }
-    let stability = member_property_stability(ctx, owner, member_index);
-    // A nullable or platform-typed property that can't be narrowed is
-    // reported below. A non-null one is narrowed only by a type test, and
-    // only when it is stable.
-    if t.nullability(ctx.db) == Nullability::NotNull && !matches!(stability, Some(Ok(()))) {
-        return base;
+    let stability = stability(ctx);
+    // A non-null property narrowed by a type test is smart-cast directly only
+    // when stable. When unstable, keep its declared type so reads that only
+    // need it stay silent (`MemberTypeTestWithoutASmartcast.kt`), and record
+    // the narrowed type + report for any consumer that needs it
+    // (`InterfacePropertySmartcastImpossible.kt`, `OverridePropertyStability.kt`).
+    if t.nullability(ctx.db) == Nullability::NotNull {
+        return match stability {
+            ChainStability::Stable {
+                is_kotlin_property: true,
+            } => {
+                note_smart_cast(ctx, expr_id, t, narrowed);
+                InferTy::Resolved(narrowed)
+            }
+            ChainStability::Unstable {
+                kind,
+                property_name,
+            } => {
+                let display = ctx.type_printer().display_type(narrowed);
+                let report = vlie_common::Diagnostic::with_args(
+                    kind,
+                    ctx.expr_diagnostic_range(expr_id),
+                    [smol_str::SmolStr::new(&display), property_name],
+                );
+                ctx.in_progress.unstable_type_tests.insert(
+                    expr_id,
+                    crate::context::UnstableTypeTest { narrowed, report },
+                );
+                base
+            }
+            ChainStability::Stable {
+                is_kotlin_property: false,
+            }
+            | ChainStability::Untrackable => base,
+        };
     }
-    if !matches!(stability, Some(Err(_))) {
-        note_smart_cast(ctx, expr_id, t, narrowed);
-    }
-    if let Some(Err(kind)) = stability {
-        let display = ctx.type_printer().display_type(narrowed);
-        let report = vlie_common::Diagnostic::with_args(
+    match stability {
+        ChainStability::Stable { .. } => {
+            note_smart_cast(ctx, expr_id, t, narrowed);
+        }
+        ChainStability::Unstable {
             kind,
-            ctx.expr_diagnostic_range(expr_id),
-            [smol_str::SmolStr::new(&display), name.clone()],
-        );
-        ctx.in_progress.unstable_smartcasts.insert(expr_id, report);
+            property_name,
+        } => {
+            let display = ctx.type_printer().display_type(narrowed);
+            let report = vlie_common::Diagnostic::with_args(
+                kind,
+                ctx.expr_diagnostic_range(expr_id),
+                [smol_str::SmolStr::new(&display), property_name],
+            );
+            ctx.in_progress.unstable_smartcasts.insert(
+                expr_id,
+                crate::context::UnstableSmartcast {
+                    declared: t,
+                    report,
+                },
+            );
+        }
+        ChainStability::Untrackable => return base,
     }
     InferTy::Resolved(narrowed)
 }
 
 /// K17001–K17004: apply the same member-property smart cast as
-/// [`member_smartcast`] to an explicit `this.x` field-access read. A narrowing
-/// guard accepts `this.x` as a valid subject
-/// ([`super::resolve_narrow_target`]), so guard and read must select the same
-/// receiver, including when `this` has a label. The target of an assignment
-/// is written, so it keeps its declared type.
-fn explicit_this_smartcast<'db>(
+/// [`member_smartcast`] to a field-access read: `this.x`, whose guard
+/// [`super::resolve_narrow_target`] keys by the same receiver, including when
+/// `this` has a label, and `a.x` or `a.b.x`, which it keys by a receiver
+/// chain. Any untrackable receiver leaves the read at its declared type, as
+/// does the target of an assignment, which is written.
+fn field_smartcast<'db>(
     ctx: &mut InferenceContext<'db>,
     expr_id: ExprId<'db>,
     receiver_expr: ExprId<'db>,
@@ -1773,53 +1913,111 @@ fn explicit_this_smartcast<'db>(
     member_index: u32,
     base: Type<'db>,
 ) -> Type<'db> {
-    if !matches!(ctx.bwsm.body.exprs[receiver_expr], Expr::This { .. })
-        || ctx.is_assignment_target(expr_id)
-    {
+    if super::flow::is_java(ctx) || ctx.is_assignment_target(expr_id) {
         return base;
     }
-    let name = smol_str::SmolStr::new(field_name);
-    match member_smartcast(
-        ctx,
-        expr_id,
-        &name,
-        owner,
-        member_index,
-        InferTy::Resolved(base),
-    ) {
+    match apply_member_smartcast(ctx, expr_id, InferTy::Resolved(base), |ctx| {
+        let name = smol_str::SmolStr::new(field_name);
+        super::receivers::receiver_chain_stability(ctx, receiver_expr, owner, member_index, &name)
+    }) {
         InferTy::Resolved(t) => t,
         _ => base,
     }
 }
 
-/// The type the call `call` reads the member property `member_index` of
-/// `owner` at, where the call names it with no receiver or through `this`: a
-/// stable property takes its smart cast. An unstable one keeps `declared`,
-/// as a member-property callee reports nothing (SPC-1680).
+/// Outcome of checking smart-cast stability for a member property invoked as a
+/// value (`f()`, `this.f()`, or `a.f()`). The report is held until the caller
+/// confirms the property invocation actually applies on `ty` and not on
+/// `declared`, avoiding speculative diagnostics when another overload or
+/// extension wins.
+pub(super) struct CalleeCast<'db> {
+    pub(super) declared: Type<'db>,
+    pub(super) ty: Type<'db>,
+    pub(super) unstable_report: Option<vlie_common::Diagnostic>,
+}
+
+/// Compute the smart-cast type and any deferred stability diagnostic for the
+/// member property `(owner, member_index)` invoked as a value at `call`
+/// (`f()`, `this.f()`, or `a.f()`).
 pub(super) fn member_callee_cast<'db>(
     ctx: &mut InferenceContext<'db>,
     call: ExprId<'db>,
     owner: TypeId<'db>,
     member_index: u32,
     declared: Type<'db>,
-) -> Type<'db> {
+) -> CalleeCast<'db> {
+    use super::receivers::ChainStability;
+    let unchanged = CalleeCast {
+        declared,
+        ty: declared,
+        unstable_report: None,
+    };
     if super::flow::is_java(ctx) {
-        return declared;
+        return unchanged;
     }
     let Some(target) = super::receivers::callee_narrow_target(ctx, call, owner) else {
-        return declared;
+        return unchanged;
     };
     let narrowed = ctx.callee_type(call, &target, declared);
-    if narrowed == declared
-        || !matches!(
-            member_property_stability(ctx, owner, member_index),
-            Some(Ok(()))
-        )
-    {
-        return declared;
+    if narrowed == declared {
+        return unchanged;
     }
-    note_smart_cast(ctx, call, declared, narrowed);
-    narrowed
+    let callee_name = match &ctx.bwsm.body.exprs[call] {
+        Expr::Call { method_name, .. } => method_name.clone(),
+        _ => SmolStr::default(),
+    };
+    let stability = match &ctx.bwsm.body.exprs[call] {
+        Expr::Call {
+            receiver: Some(recv),
+            ..
+        } => super::receivers::receiver_chain_stability(
+            ctx,
+            *recv,
+            owner,
+            member_index,
+            &callee_name,
+        ),
+        _ => match member_property_stability(ctx, owner, member_index) {
+            Some(Ok(())) => ChainStability::Stable {
+                is_kotlin_property: true,
+            },
+            Some(Err(kind)) => ChainStability::Unstable {
+                kind,
+                property_name: callee_name,
+            },
+            None => ChainStability::Untrackable,
+        },
+    };
+    match stability {
+        ChainStability::Stable {
+            is_kotlin_property: true,
+        } => {
+            note_smart_cast(ctx, call, declared, narrowed);
+            CalleeCast {
+                declared,
+                ty: narrowed,
+                unstable_report: None,
+            }
+        }
+        ChainStability::Unstable {
+            kind,
+            property_name,
+        } => {
+            let display = ctx.type_printer().display_type(narrowed);
+            let range = ctx.expr_diagnostic_range(call);
+            let report = vlie_common::Diagnostic::with_args(
+                kind,
+                range,
+                [SmolStr::new(&display), property_name],
+            );
+            CalleeCast {
+                declared,
+                ty: narrowed,
+                unstable_report: Some(report),
+            }
+        }
+        _ => unchanged,
+    }
 }
 
 /// Record whether the read of a name at `expr` has a type a smart cast
@@ -1841,33 +2039,24 @@ pub(super) fn note_smart_cast<'db>(
     }
 }
 
-/// Whether a smart cast to `narrowed` on the local `binding` is unstable at
-/// `expr`, as [`CapturedLocals::is_unstable`](crate::refinements::CapturedLocals::is_unstable)
-/// judges it.
-pub(super) fn is_unstable_local_read<'db>(
+/// Whether a closure that doesn't run in place reassigns the local
+/// `binding`. Receiverless in-place calls are preclassified before the walk;
+/// K17005/K17006 local reads are settled in `fixup` once every call's
+/// `in_place_closures` entry is known.
+pub(super) fn closure_reassigns<'db>(
     ctx: &InferenceContext<'db>,
     binding: vlie_hir::BindingId<'db>,
-    expr: ExprId<'db>,
-    narrowed: Type<'db>,
 ) -> bool {
-    let read = crate::refinements::LocalRead {
-        scope: ctx.bwsm.scopes.scope_of(expr),
-        at: ctx.expr_diagnostic_range(expr).start(),
-        narrowed_to_non_null: narrowed.nullability(ctx.db) != Nullability::Nullable,
-    };
     ctx.captured_mutable_locals
-        .is_unstable(binding, &ctx.bwsm.scopes, &read, |lambda| {
-            ctx.in_place_closures.contains(&lambda)
-        })
+        .reassigns(binding, |lambda| ctx.in_place_closures.contains(&lambda))
 }
 
-/// K17005: apply an active smart-cast narrowing to a local read, or report that
-/// it is impossible because the local is a captured-and-mutated `var`
-/// ([`InferenceContext::captured_mutable_locals`]). Shared by every ordinary
-/// local-read site (`Path` and `LocalRef` expressions); the implicit-invoke
-/// callee position has its own check (K17006, `check_unsafe_implicit_invoke`)
-/// since it does not evaluate the callee through either of those expression
-/// shapes. Returns `base` unchanged when there is no active narrowing.
+/// K17005: apply an active smart-cast narrowing to a local read, or defer
+/// stability reporting until `fixup` once `in_place_closures` covers the full
+/// body. Shared by every ordinary local-read site (`Path` and `LocalRef`
+/// expressions); the implicit-invoke callee position has its own check
+/// (K17006, `check_unsafe_implicit_invoke`). Returns `base` unchanged when
+/// there is no active narrowing.
 pub(super) fn local_smartcast<'db>(
     ctx: &mut InferenceContext<'db>,
     expr_id: ExprId<'db>,
@@ -1878,22 +2067,27 @@ pub(super) fn local_smartcast<'db>(
         ctx.smart_cast_reads.insert(expr_id);
     }
     let narrowed = ctx.refinements.narrowed_type(binding, base, ctx.db);
-    let stable = !is_unstable_local_read(ctx, binding, expr_id, narrowed);
-    note_smart_cast(ctx, expr_id, base, if stable { narrowed } else { base });
+    note_smart_cast(ctx, expr_id, base, narrowed);
     if narrowed == base {
         return base;
     }
-    if !stable {
-        let display = ctx.type_printer().display_type(narrowed);
-        let name = ctx.bwsm.body.bindings[binding].name.clone();
-        let at = ctx.expr_diagnostic_range(expr_id);
+    if !super::flow::is_java(ctx) && ctx.captured_mutable_locals.has_captures(binding) {
+        let read = crate::refinements::LocalRead {
+            scope: ctx.bwsm.scopes.scope_of(expr_id),
+            at: ctx.expr_diagnostic_range(expr_id).start(),
+            narrowed_to_non_null: narrowed.nullability(ctx.db) != Nullability::Nullable,
+        };
+        let recorded_smart_cast = ctx.smart_casts.contains(&expr_id);
         ctx.in_progress
-            .diagnostics
-            .push(vlie_common::Diagnostic::with_args(
-                vlie_common::DiagnosticKind::KCapturedVariableSmartcastImpossible,
-                at,
-                [smol_str::SmolStr::new(&display), name],
-            ));
+            .pending_local_smartcasts
+            .push(crate::context::PendingLocalSmartcast {
+                expr: expr_id,
+                binding,
+                read,
+                kind: vlie_common::DiagnosticKind::KCapturedVariableSmartcastImpossible,
+                narrowed,
+                recorded_smart_cast,
+            });
     }
     narrowed
 }
@@ -1904,6 +2098,12 @@ pub(super) fn member_type_from_index<'db>(
     member_index: u32,
 ) -> InferTy<'db> {
     use vlie_def::MemberItem;
+    // Method returns go through the owner-aware candidate reader so generic
+    // method type parameters shadow the declaring class's across source,
+    // bytecode, and local/anonymous owners (JLS 6.4.1).
+    if let Some(ret) = super::candidate::declared_method_return(ctx, owner, member_index) {
+        return InferTy::Resolved(ret);
+    }
     let owner_fqn = owner.fqn(ctx.db);
     let file_id = match owner.origin(ctx.db) {
         DeclOrigin::Source(f) => f,
@@ -1915,8 +2115,9 @@ pub(super) fn member_type_from_index<'db>(
             return local_or_anon_member_type(ctx, owner, member_index);
         }
         _ => {
-            // A class file's member typed by one of its class's type
-            // variables names that variable, as a source member's does.
+            // A class file's non-method member (field or property) typed by
+            // one of its class's type variables names that variable, as a
+            // source member's does.
             let decl = ctx.type_decl(owner);
             let kotlin = ctx.view.source_view() == vlie_def::SourceView::Declared;
             let ty = kotlin
@@ -1988,20 +2189,6 @@ pub(super) fn member_type_from_index<'db>(
             };
             InferTy::Resolved(ty.unwrap_or_else(|| Type::new_error(ctx.db)))
         }
-        MemberItem::Method(m) => match &m.return_type {
-            Some(tr) => InferTy::Resolved(resolve_member_type_ref(ctx, owner, &owner_fim, tr)),
-            // A Kotlin expression-bodied method with no declared return type:
-            // infer it from the body tail via `fn_inferred_return_type`. One
-            // whose implicit type depends on itself has none (reported as
-            // K10001); a Java block-bodied `void` method keeps its `Unit`
-            // type.
-            None if m.has_expression_body => match ctx.inferred_return_type(sf, &loc, member_index)
-            {
-                Some(ty) => InferTy::Resolved(ty),
-                None => ctx.error_ty(),
-            },
-            None => InferTy::Resolved(ctx.unit_type()),
-        },
         // An enum constant is a `public static final` field of its enum's own
         // type (JLS 8.9.3), with a class body or without one.
         MemberItem::EnumConstant(_) => InferTy::Resolved(Type::new(
@@ -2017,27 +2204,14 @@ pub(super) fn member_type_from_index<'db>(
     }
 }
 
-/// The type of the member at `member_index` of `owner`, a local or an
-/// anonymous class, at the index name resolution reports it by: a method's
-/// return type, or a local class's field's type.
+/// The type of the non-method member at `member_index` of `owner`, a local or
+/// anonymous class: a local class's field or property type. Method returns are
+/// handled by [`super::candidate::declared_method_return`].
 fn local_or_anon_member_type<'db>(
     ctx: &InferenceContext<'db>,
     owner: TypeId<'db>,
     member_index: u32,
 ) -> InferTy<'db> {
-    if let Some(m) = vlie_hir::local_or_anon_member_method(ctx.db, owner, member_index) {
-        return match &m.return_type {
-            Some(tr) => InferTy::Resolved(resolve_body_class_signature_type(ctx, owner, tr)),
-            // A Kotlin expression body gives its function its type; one that
-            // can't be inferred, as a recursive one, is unknown.
-            None if m.has_expression_body && !super::flow::is_java(ctx) => {
-                vlie_hir::inner_member_function(ctx.db, owner, member_index)
-                    .and_then(|callee| ctx.implicit_return_type(callee))
-                    .map_or_else(|| ctx.error_ty(), InferTy::Resolved)
-            }
-            None => InferTy::Resolved(ctx.unit_type()),
-        };
-    }
     match vlie_hir::local_or_anon_member_field(ctx.db, owner, member_index) {
         Some(f) => InferTy::Resolved(resolve_body_class_signature_type(ctx, owner, &f.type_ref)),
         None => match vlie_hir::local_or_anon_members(ctx.db, owner)
@@ -2423,7 +2597,7 @@ pub(super) fn enclosing_class_type<'db>(ctx: &InferenceContext<'db>) -> Type<'db
 /// The type `this` has in `func` when `func` is a method of a local or an
 /// anonymous class, minted from the declaring method's body the way its `new`
 /// is. `None` for a method of a class the item tree declares.
-fn inner_class_type<'db>(
+pub(super) fn inner_class_type<'db>(
     ctx: &InferenceContext<'db>,
     func: vlie_hir::FunctionLoc<'db>,
 ) -> Option<Type<'db>> {
@@ -2572,6 +2746,29 @@ pub(super) fn owner_args_seen_from<'db>(
         })
 }
 
+/// The item-tree declared classes enclosing `ctx.func`, innermost first, each
+/// with its identity type arguments. Empty at file scope.
+pub(super) fn declared_enclosing_classes<'db>(ctx: &InferenceContext<'db>) -> Vec<Type<'db>> {
+    let Some(declared) = enclosing_owner_type_id(ctx) else {
+        return Vec::new();
+    };
+    let fqn = declared.fqn(ctx.db);
+    let DeclOrigin::Source(file) = declared.origin(ctx.db) else {
+        return Vec::new();
+    };
+    (1..=fqn.class_path.len())
+        .rev()
+        .map(|len| {
+            let prefix = FqName::new(
+                fqn.package.clone(),
+                fqn.class_path[..len].to_vec().into_boxed_slice(),
+            );
+            let tid = TypeId::new(ctx.db, DeclOrigin::Source(file), prefix);
+            identity_class_type(ctx, tid)
+        })
+        .collect()
+}
+
 /// The types an unqualified call may be invoked on, innermost first: the
 /// class enclosing `ctx.func`, then each local or anonymous class whose
 /// method declares the one before, then each lexically enclosing class
@@ -2587,23 +2784,9 @@ pub(super) fn implicit_receiver_candidates<'db>(ctx: &InferenceContext<'db>) -> 
             candidates.push(ty);
         }
     }
-    let Some(declared) = enclosing_owner_type_id(ctx) else {
-        return candidates;
-    };
-    let fqn = declared.fqn(ctx.db);
-    let DeclOrigin::Source(file) = declared.origin(ctx.db) else {
-        return candidates;
-    };
     // Outside an inner method, `declared` is already the first candidate.
     let skip = usize::from(ctx.func.inner_class(ctx.db).is_none());
-    for len in (1..=fqn.class_path.len()).rev().skip(skip) {
-        let prefix = FqName::new(
-            fqn.package.clone(),
-            fqn.class_path[..len].to_vec().into_boxed_slice(),
-        );
-        let tid = TypeId::new(ctx.db, DeclOrigin::Source(file), prefix);
-        candidates.push(identity_class_type(ctx, tid));
-    }
+    candidates.extend(declared_enclosing_classes(ctx).into_iter().skip(skip));
     candidates
 }
 
@@ -4248,7 +4431,7 @@ pub(super) fn infer_field_access<'db>(
             field.member_index,
             field_name,
         );
-        return InferTy::Resolved(explicit_this_smartcast(
+        return InferTy::Resolved(field_smartcast(
             ctx,
             expr_id,
             receiver_expr,
@@ -4360,7 +4543,7 @@ pub(super) fn infer_field_access<'db>(
     // A `.name` selection against a class name (`Config.default`) resolves through
     // the class's companion object; type it as the companion member.
     if ctx.in_progress.is_type_name(receiver_expr)
-        && let Some(companion) = vlie_def::companion_type_id(ctx.db, *owner_tid)
+        && let Some(companion) = vlie_def::companion_type_id_in(ctx.db, ctx.view, *owner_tid)
         && let Some((member_ty, member_idx)) = lookup_field_in_type(ctx, companion, field_name)
     {
         // K04004: the class's name stands for a companion that is hidden.
@@ -4437,6 +4620,24 @@ pub(super) fn infer_field_access<'db>(
         super::extension_property::infer_access(ctx, expr_id, receiver_expr, receiver_t, field_name)
     {
         return ty;
+    }
+
+    // Demand-driven smart-cast failure for an unstable non-null property:
+    // `field_name` is absent on the declared receiver type, so if the narrowed
+    // type from a type test provides it, report the stability diagnostic on
+    // the receiver and type the access against the narrowed type.
+    if !super::flow::is_java(ctx)
+        && let Some(test) = ctx.in_progress.unstable_type_tests.remove(&receiver_expr)
+    {
+        if let Some(ty) =
+            resolve_field_on_narrowed(ctx, expr_id, receiver_expr, test.narrowed, field_name)
+        {
+            ctx.in_progress.diagnostics.push(test.report);
+            return ty;
+        }
+        ctx.in_progress
+            .unstable_type_tests
+            .insert(receiver_expr, test);
     }
 
     // K06004 (property/field category): a Kotlin `recv.member` absent from the
@@ -5092,114 +5293,188 @@ fn enum_constant_member<'db>(
         .map(|m| m.member_index)
 }
 
-/// Whether `candidate_tid` is a singleton `object` that is one of `sealed_tid`'s
-/// **direct** permitted subtypes — the sealed-hierarchy analogue of
-/// [`type_declares_enum_constant`]. `vlie_def::DeclProvider::permits` is a dead
-/// stub nothing in this codebase populates, so this answers the question via the
-/// reverse relationship instead: `sealed_tid` must actually carry
-/// `Modifiers::SEALED`, `candidate_tid` must be a `DeclKind::Object`, and
-/// `candidate_tid` must directly extend `sealed_tid` (a sealed class's permitted
-/// subtypes) or directly implement it (a sealed interface's permitted subtypes).
-/// This only sees **direct** extension/implementation — an intermediate sealed
-/// subclass's own further-permitted leaves are not reached transitively, matching
-/// the narrower, sound subset documented on the K06016 card.
-fn type_declares_sealed_object_leaf<'db>(
+/// The singleton objects of a sealed hierarchy whose simple name matches the
+/// arm's bare name. Kotlin context-sensitive resolution uses the expected type
+/// (KEEP-379); only sealed intermediates expose their own subtypes this way.
+fn sealed_object_leaves<'db>(
     ctx: &InferenceContext<'db>,
-    sealed_tid: TypeId<'db>,
-    candidate_tid: TypeId<'db>,
-) -> bool {
-    let sealed_decl = ctx.type_decl(sealed_tid);
-    if !sealed_decl
-        .modifiers(ctx.db)
-        .contains(vlie_def::Modifiers::SEALED)
-    {
-        return false;
+    root: TypeId<'db>,
+    name: &str,
+) -> Vec<TypeId<'db>> {
+    let root = vlie_def::canonical_in_view(ctx.db, ctx.view, root);
+    let mut pending = vec![root];
+    let mut seen = rustc_hash::FxHashSet::default();
+    let mut leaves = Vec::new();
+    while let Some(tid) = pending.pop() {
+        let tid = vlie_def::canonical_in_view(ctx.db, ctx.view, tid);
+        if !seen.insert(tid) {
+            continue;
+        }
+        let decl = ctx.type_decl(tid);
+        if tid != root && decl.kind(ctx.db) == vlie_def::DeclKind::Object {
+            if tid
+                .fqn(ctx.db)
+                .class_path
+                .last()
+                .is_some_and(|leaf| leaf == name)
+            {
+                leaves.push(tid);
+            }
+        } else if let Some(permitted) = decl.kotlin_sealed_subtypes(ctx.db) {
+            pending.extend(permitted);
+        } else if decl.modifiers(ctx.db).is_sealed() {
+            if matches!(tid.origin(ctx.db), DeclOrigin::Source(_)) {
+                let from = ctx.func.file(ctx.db);
+                pending.extend(
+                    crate::subtypes::workspace_named_subtypes_of(ctx.db, tid)
+                        .into_iter()
+                        .filter(|sub| match sub.origin(ctx.db) {
+                            DeclOrigin::Source(file) => {
+                                vlie_def::compilation_sees(ctx.db, from, file)
+                            }
+                            _ => false,
+                        }),
+                );
+            } else if let Some(permitted) = decl.permitted_subtypes(ctx.db) {
+                pending.extend(permitted.iter().copied());
+            }
+        }
     }
-    let candidate_decl = ctx.type_decl(candidate_tid);
-    if candidate_decl.kind(ctx.db) != vlie_def::DeclKind::Object {
-        return false;
-    }
-    if candidate_decl.superclass(ctx.db) == Some(sealed_tid) {
-        return true;
-    }
-    candidate_decl.interfaces(ctx.db).contains(&sealed_tid)
+    leaves
 }
 
-/// K06016: K2 context-sensitive resolution ambiguity. A `when` arm's bare
-/// condition (`when (e) { A -> ... }`) lowers to a single-segment `Expr::Path`
-/// pattern (`Pat::Literal`), typed against the scrutinee's expected type. It is
-/// a genuine expected-type-driven shorthand candidate in one of two ways:
-///
-/// - the name matches an enum constant declared on the **scrutinee's own enum
-///   type** ([`type_declares_enum_constant`]) — unlike
-///   [`file_declares_enum_constant_named`], which only asks whether *any* enum
-///   anywhere in the file declares that name, this checks the specific type K2
-///   expects here; or
-/// - the scrutinee's type is `sealed` and the name resolves (in the type
-///   namespace) to one of its permitted-subtype singleton `object`s
-///   ([`type_declares_sealed_object_leaf`]).
-///
-/// When that shorthand candidate also resolves through ordinary scope (a
-/// same-named local, top-level property, or import — [`resolve_name_in_body`]
-/// returns a non-empty set) the two candidates conflict: Kotlin does not
-/// silently prefer one over the other. Kotlin/KotlinScript only; Java `case`
-/// labels are an unrelated, long-standing JLS mechanism, not K2 shorthand
-/// resolution.
-pub(super) fn check_when_shorthand_ambiguity<'db>(
+/// A bare `when` arm can compete with a value, including an enum entry,
+/// but functions and constructors require a call or callable reference.
+fn is_when_value<'db>(ctx: &InferenceContext<'db>, candidate: &ResolvedName<'db>) -> bool {
+    use vlie_def::{MemberDeclKind, MemberItem};
+    match candidate {
+        ResolvedName::Local(_)
+        | ResolvedName::Captured { .. }
+        | ResolvedName::ScriptProperty { .. }
+        | ResolvedName::Type(_) => true,
+        ResolvedName::Member {
+            owner,
+            member_index,
+        }
+        | ResolvedName::Extension {
+            receiver: owner,
+            member_index,
+        } => {
+            if let Some(members) = vlie_hir::local_or_anon_members(ctx.db, *owner) {
+                return matches!(
+                    members.get(*member_index as usize),
+                    Some(
+                        MemberItem::Property(_)
+                            | MemberItem::Field(_)
+                            | MemberItem::EnumConstant(_)
+                    )
+                );
+            }
+            ctx.type_decl(*owner)
+                .member(ctx.db, *member_index)
+                .is_some_and(|member| {
+                    matches!(
+                        member.kind,
+                        MemberDeclKind::Field { .. }
+                            | MemberDeclKind::Property { .. }
+                            | MemberDeclKind::EnumConstant { .. }
+                    )
+                })
+        }
+        ResolvedName::TopLevelFn { .. } | ResolvedName::Package(_) | ResolvedName::Error => false,
+    }
+}
+
+/// Resolve a bare Kotlin `when` arm against its subject's sealed hierarchy,
+/// checking K06016 when an ordinary value competes with the shorthand.
+/// Enum constants use the same ambiguity check.
+pub(super) fn resolve_when_shorthand<'db>(
     ctx: &mut InferenceContext<'db>,
     expr_id: ExprId<'db>,
     scrutinee_ty: &InferTy<'db>,
-) {
+) -> Option<InferTy<'db>> {
     if !matches!(
         ctx.fim().language,
         vlie_common::Language::Kotlin | vlie_common::Language::KotlinScript
     ) {
-        return;
+        return None;
     }
     let vlie_hir::Expr::Path(path) = &ctx.bwsm.body.exprs[expr_id] else {
-        return;
+        return None;
     };
     let [name] = path.segments.as_ref() else {
-        return;
+        return None;
     };
     let InferTy::Resolved(ty) = scrutinee_ty else {
-        return;
+        return None;
     };
     let TypeKind::Applied {
         base: scrutinee_tid,
         ..
     } = ty.kind(ctx.db)
     else {
-        return;
+        return None;
     };
-    let is_shorthand_candidate = type_declares_enum_constant(ctx, *scrutinee_tid, name.as_str())
-        || resolve_name_as_type_id(ctx, name, ctx.expr_position(expr_id))
-            .is_some_and(|tid| type_declares_sealed_object_leaf(ctx, *scrutinee_tid, tid));
-    if !is_shorthand_candidate {
-        return;
+    let leaves = sealed_object_leaves(ctx, *scrutinee_tid, name.as_str());
+    let is_enum = type_declares_enum_constant(ctx, *scrutinee_tid, name.as_str());
+    if !is_enum && leaves.is_empty() {
+        return None;
     }
 
-    let scope = ctx
-        .bwsm
-        .scopes
-        .expr_scopes
-        .get(&expr_id)
-        .copied()
-        .unwrap_or(ctx.bwsm.scopes.root);
-    let ordinary_candidates = resolve_name_in_body(
+    let site = UseSite {
+        imports: ctx.fim(),
+        func: ctx.func,
+        body: &ctx.bwsm,
+        scope: path_scope(ctx, expr_id),
+    };
+    let mut ordinary_candidates = resolve_matching_value_in_body(
         ctx.db,
-        ctx.fim(),
-        ctx.func,
-        &ctx.bwsm,
-        scope,
+        &site,
         name.as_str(),
-        Namespace::Value,
         &crate::InferredSupertypes,
+        &|candidate| is_when_value(ctx, candidate),
     );
-    // Inside the enum the name reaches the constant itself.
-    let same = |name: &ResolvedName<'db>| matches!(name, ResolvedName::Member { owner, .. } if owner == scrutinee_tid);
-    if ordinary_candidates.iter().all(same) {
-        return;
+    // The value tower leaves classifier names to infer_path's type fallback.
+    // A visible Kotlin classifier that denotes a value can compete too.
+    if !leaves.is_empty()
+        && ordinary_candidates.is_empty()
+        && let Some(tid) = resolve_name_as_type_id(ctx, name, ctx.expr_position(expr_id))
+            .map(|tid| vlie_def::canonical_in_view(ctx.db, ctx.view, tid))
+        && inaccessible_type_visibility(ctx, tid).is_none()
+        && matches!(
+            classify_classifier_value(ctx, tid),
+            ClassifierValue::Object | ClassifierValue::Companion(_)
+        )
+    {
+        ordinary_candidates.push(ResolvedName::Type(tid));
+    }
+    // Inside the enum the name reaches the constant itself; an ordinary
+    // lookup reaching the same singleton likewise adds no competing value.
+    let same = |candidate: &ResolvedName<'db>| match candidate {
+        ResolvedName::Member { owner, .. } => is_enum && owner == scrutinee_tid,
+        ResolvedName::Type(tid) => {
+            leaves.contains(&vlie_def::canonical_in_view(ctx.db, ctx.view, *tid))
+        }
+        _ => false,
+    };
+    if leaves.len() <= 1 && ordinary_candidates.iter().all(same) {
+        let [leaf] = leaves.as_slice() else {
+            return None;
+        };
+        let range = ctx.expr_diagnostic_range(expr_id);
+        report_inaccessible_type(ctx, *leaf, range);
+        ctx.in_progress
+            .path_resolutions
+            .insert(expr_id, ResolvedName::Type(*leaf));
+        return Some(InferTy::Resolved(Type::new(
+            ctx.db,
+            TypeKind::Applied {
+                base: *leaf,
+                args: Box::new([]),
+                outer: None,
+            },
+            Nullability::NotNull,
+        )));
     }
 
     let scrutinee_name = scrutinee_tid
@@ -5215,6 +5490,11 @@ pub(super) fn check_when_shorthand_ambiguity<'db>(
             ctx.expr_diagnostic_range(expr_id),
             [scrutinee_name, name.clone()],
         ));
+    if ordinary_candidates.is_empty() {
+        Some(ctx.error_ty())
+    } else {
+        None
+    }
 }
 
 /// The receiver types of every **extension** member — a top-level or nested

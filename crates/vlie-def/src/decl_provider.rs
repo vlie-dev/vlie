@@ -699,6 +699,13 @@ struct EnclosingClass {
 }
 
 impl SourceTypeDecl {
+    fn view<'db>(&self, db: &'db dyn Db) -> crate::ClassViewKey<'db> {
+        self.compilation.as_ref().map_or_else(
+            || crate::ClassViewKey::of_file(db, self.header.file),
+            |comp| crate::ClassViewKey::of_compilation(db, comp.clone()),
+        )
+    }
+
     fn canonicalize<'db>(&self, db: &'db dyn Db, tid: TypeId<'db>) -> TypeId<'db> {
         let Some(comp) = &self.compilation else {
             return tid;
@@ -1553,7 +1560,7 @@ fn resolve_supertype_type_arg<'db>(
     } = arg
         && qualifier.is_empty()
         && type_args.is_empty()
-        && let Some(found) = enclosing_type_param(db, enclosing, name.as_str())
+        && let Some(found) = enclosing_type_param(db, owner.view(db), enclosing, name.as_str())
     {
         return found;
     }
@@ -1575,7 +1582,7 @@ fn resolve_supertype_type_arg<'db>(
                 .collect();
             // A qualifier that names no class, as a package does, writes no
             // enclosing type.
-            let written_enclosing = crate::enclosing_instance_class(db, tid)
+            let written_enclosing = crate::enclosing_instance_class_in(db, owner.view(db), tid)
                 .and_then(|_| arg.qualifier_type_ref())
                 .map(|q| resolve_supertype_type_arg(db, owner, own_param_names, enclosing, &q))
                 .filter(|q| matches!(q, SupertypeTypeArg::Concrete(..)))
@@ -1591,11 +1598,12 @@ fn resolve_supertype_type_arg<'db>(
 /// can't mean a package type of that name, which the parameter shadows.
 fn enclosing_type_param<'db>(
     db: &'db dyn Db,
+    view: crate::ClassViewKey<'db>,
     enclosing: &[TypeId<'db>],
     name: &str,
 ) -> Option<SupertypeTypeArg<'db>> {
     enclosing.iter().find_map(|owner| {
-        let index = crate::type_decl(db, *owner)
+        let index = crate::type_decl_in(db, view, *owner)
             .type_params(db)
             .iter()
             .position(|tp| tp.name.as_str() == name)?;
@@ -2994,18 +3002,32 @@ impl BytecodeTypeDecl {
             if let Some(idx) = own_param_names.iter().position(|n| *n == name.as_str()) {
                 return SupertypeTypeArg::OwnTypeParam(idx as u16);
             }
-            let this = TypeId::new(db, self.origin.clone(), self.fqn(db));
+            let view = self
+                .compilation
+                .as_ref()
+                .map_or(crate::ClassViewKey::POOL, |comp| {
+                    crate::ClassViewKey::of_compilation(db, comp.clone())
+                });
+            let this = self
+                .resolve_type_ref(db, &vlie_stubs::TypeRef::Single(self.stub.fqn.clone()))
+                .unwrap_or_else(|| TypeId::new(db, self.origin.clone(), self.fqn(db)));
             let enclosing: Vec<TypeId<'db>> =
-                std::iter::successors(crate::enclosing_class_type_id(db, this), |c| {
-                    crate::enclosing_class_type_id(db, *c)
+                std::iter::successors(crate::enclosing_class_type_id_in(db, view, this), |c| {
+                    crate::enclosing_class_type_id_in(db, view, *c)
                 })
                 .collect();
-            if let Some(found) = enclosing_type_param(db, &enclosing, name.as_str()) {
+            if let Some(found) = enclosing_type_param(db, view, &enclosing, name.as_str()) {
                 return found;
             }
         }
         match self.resolve_type_ref(db, type_ref) {
             Some(tid) => {
+                let view = self
+                    .compilation
+                    .as_ref()
+                    .map_or(crate::ClassViewKey::POOL, |comp| {
+                        crate::ClassViewKey::of_compilation(db, comp.clone())
+                    });
                 let nested_args: &[vlie_stubs::TypeArg] = match type_ref {
                     vlie_stubs::TypeRef::Generic { args, .. } => args,
                     _ => &[],
@@ -3020,10 +3042,10 @@ impl BytecodeTypeDecl {
                 let written_enclosing = match type_ref {
                     vlie_stubs::TypeRef::Generic {
                         outer: Some(outer), ..
-                    } if crate::enclosing_instance_class(db, tid).is_some() => Some(Arc::new(
-                        self.resolve_supertype_stub_type(db, own_param_names, outer),
-                    )),
-                    _ => raw_written_enclosing(db, tid),
+                    } if crate::enclosing_instance_class_in(db, view, tid).is_some() => Some(
+                        Arc::new(self.resolve_supertype_stub_type(db, own_param_names, outer)),
+                    ),
+                    _ => raw_written_enclosing(db, view, tid),
                 };
                 SupertypeTypeArg::Concrete(tid, nested, written_enclosing)
             }
@@ -3037,13 +3059,14 @@ impl BytecodeTypeDecl {
 /// arguments, or `None` when `tid` isn't inner.
 fn raw_written_enclosing<'db>(
     db: &'db dyn Db,
+    view: crate::ClassViewKey<'db>,
     tid: TypeId<'db>,
 ) -> Option<Arc<SupertypeTypeArg<'db>>> {
-    let enclosing = crate::enclosing_instance_class(db, tid)?;
+    let enclosing = crate::enclosing_instance_class_in(db, view, tid)?;
     Some(Arc::new(SupertypeTypeArg::Concrete(
         enclosing,
         Arc::from([]),
-        raw_written_enclosing(db, enclosing),
+        raw_written_enclosing(db, view, enclosing),
     )))
 }
 
@@ -4386,6 +4409,29 @@ impl TypeDecl {
             return None;
         };
         decl.stub.kotlin_info.as_ref()
+    }
+
+    /// Direct sealed subclasses named by a Kotlin class file's metadata,
+    /// resolved in this declaration's class view. Java's JVM permits attribute
+    /// is independent of the Kotlin language-level sealed hierarchy.
+    pub fn kotlin_sealed_subtypes<'db>(&self, db: &'db dyn Db) -> Option<Vec<TypeId<'db>>> {
+        let TypeDeclKind::Bytecode(decl) = &self.kind else {
+            return None;
+        };
+        let info = decl.stub.kotlin_info.as_ref()?;
+        if info.metadata_undecoded
+            || info.modality != vlie_stubs::kotlin_model::KotlinModality::Sealed
+        {
+            return None;
+        }
+        Some(
+            info.sealed_subclasses
+                .iter()
+                .filter_map(|name| {
+                    decl.resolve_type_ref(db, &vlie_stubs::TypeRef::simple(name.clone()))
+                })
+                .collect(),
+        )
     }
 
     /// Complete Kotlin signature, including type annotations and contract effects.

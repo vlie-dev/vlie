@@ -2,7 +2,7 @@
 id: SPC-0110
 artifact: spec
 status: live
-revised: 2026-12-26
+revised: 2026-12-27
 states:
   [
     REQ-0400,
@@ -450,10 +450,10 @@ and Wasmtime host during extension discovery (`SPC-0330`, `SPC-0333`).
   captured candidate), `body_uses` (`ScopeIdx` keys and `SmolStr` names)
   and `scope_answers` (its `ScopeIdx` argument, `BindingId` answers and
   `SmolStr` keys) in `vlie-resolve`; `not_effectively_final_locals`
-  (`BindingId` keys) in `vlie-cfg`; and `file_references` (the
-  `BindingId` of a `DefKind::Local` key and `TextRange` values),
-  `confirmed_references` (`OnceLock<Box<[KeyedReference]>>` with owned
-  stable keys and ranges), and `reference_lens_targets`
+  (`BindingId` keys) in `vlie-cfg`; `file_references` (the `BindingId`
+  of a `DefKind::Local` key and `TextRange` values) in `vlie-analysis`;
+  and `confirmed_references` (`OnceLock<Box<[KeyedReference]>>` with
+  owned stable keys and ranges), and `reference_lens_targets`
   (`OnceLock<LensTargets>` with owned file ids and byte ranges) in
   `vlie-service`. Every other tracked query derives or accepts its
   value: `file_import_map`, `member_closure`, which keeps each member as
@@ -560,7 +560,12 @@ state to the worker.
   blocking is the primary source of potential parallel/serial result
   divergence, monitored via `vlie_infer::cycle_initials`
   (`counters::CYCLE_SEEDS`, which must remain invariant across worker
-  counts) and `crates/vlie-analysis/tests/jobs_invariance.rs`.
+  counts) and `crates/vlie-analysis/tests/jobs_invariance.rs`. The
+  declaration hierarchy in `vlie-resolve` also uses uncapped
+  `direct_edges` and `nested_candidates` fixed-point queries. Recursive
+  supertype and member-type name lookup starts and recovers with an
+  empty edge or candidate list. The public hierarchy queries read those
+  owned results by type identity (SPC-0600).
 
 ### Concurrency
 

@@ -9,7 +9,7 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 use rustc_hash::{FxHashMap, FxHashSet};
-use vlie_common::{ContentHash, FileId};
+use vlie_common::{ContentHash, FileId, path_from_logical};
 use vlie_salsa::Db;
 use vlie_service::transaction::{RefactoringTransaction, apply};
 use vlie_vfs::{DiskReader, SourceEncoding};
@@ -103,7 +103,7 @@ fn to_write_batch_with_encoding(
             return Err(ConvertError::StaleContent(file_edit.file));
         }
         let new_text = apply(old_text, &file_edit.edits);
-        let path = PathBuf::from(source.path(db).as_str());
+        let path = path_from_logical(source.path(db).as_str());
         let encoding = encoding_for(&path);
         replacements.push(FileReplacement {
             path,
@@ -117,7 +117,7 @@ fn to_write_batch_with_encoding(
         .creates
         .iter()
         .map(|(path, text)| {
-            let path = PathBuf::from(path);
+            let path = path_from_logical(path);
             let encoding = encoding_for(&path);
             FileCreate {
                 path,
@@ -132,7 +132,7 @@ fn to_write_batch_with_encoding(
         let source = db
             .lookup_file(file)
             .ok_or(ConvertError::MissingFile(file))?;
-        let path = PathBuf::from(source.path(db).as_str());
+        let path = path_from_logical(source.path(db).as_str());
         let encoding = encoding_for(&path);
         deletes.push(FileDelete {
             path,
@@ -146,7 +146,7 @@ fn to_write_batch_with_encoding(
         let source = db
             .lookup_file(*file)
             .ok_or(ConvertError::MissingFile(*file))?;
-        let from = PathBuf::from(source.path(db).as_str());
+        let from = path_from_logical(source.path(db).as_str());
         let to = from.with_file_name(new_name);
         let encoding = encoding_for(&from);
         moves.push(FileMove {
@@ -191,7 +191,7 @@ pub fn render_unified_diff(
         let source = db
             .lookup_file(*file)
             .ok_or(ConvertError::MissingFile(*file))?;
-        let from = Path::new(source.path(db).as_str());
+        let from = path_from_logical(source.path(db).as_str());
         moved_to.insert(*file, from.with_file_name(new_name));
     }
 
@@ -208,8 +208,8 @@ pub fn render_unified_diff(
             return Err(ConvertError::StaleContent(file_edit.file));
         }
         let new_text = apply(old_text, &file_edit.edits);
-        let old_path = Path::new(source.path(db).as_str());
-        let old_label = display_path(old_path, base_dir);
+        let old_path = path_from_logical(source.path(db).as_str());
+        let old_label = display_path(&old_path, base_dir);
         if let Some(new_path) = moved_to.get(&file_edit.file) {
             let new_label = display_path(new_path, base_dir);
             let _ = writeln!(out, "rename from {old_label}\nrename to {new_label}");
@@ -227,15 +227,15 @@ pub fn render_unified_diff(
         let source = db
             .lookup_file(*file)
             .ok_or(ConvertError::MissingFile(*file))?;
-        let old_path = Path::new(source.path(db).as_str());
+        let old_path = path_from_logical(source.path(db).as_str());
         let new_path = old_path.with_file_name(new_name);
-        let old_label = display_path(old_path, base_dir);
+        let old_label = display_path(&old_path, base_dir);
         let new_label = display_path(&new_path, base_dir);
         let _ = writeln!(out, "rename from {old_label}\nrename to {new_label}");
     }
 
     for (path, text) in &tx.creates {
-        let label = display_path(Path::new(path), base_dir);
+        let label = display_path(&path_from_logical(path), base_dir);
         if text.is_empty() {
             let _ = writeln!(out, "--- /dev/null\n+++ {label}");
         } else {
@@ -247,7 +247,7 @@ pub fn render_unified_diff(
         let source = db
             .lookup_file(file)
             .ok_or(ConvertError::MissingFile(file))?;
-        let label = display_path(Path::new(source.path(db).as_str()), base_dir);
+        let label = display_path(&path_from_logical(source.path(db).as_str()), base_dir);
         let old_text = source.content(db);
         if old_text.is_empty() {
             let _ = writeln!(out, "--- {label}\n+++ /dev/null");
@@ -263,7 +263,7 @@ fn display_path(path: &Path, base_dir: Option<&Path>) -> String {
     let shown = base_dir
         .and_then(|dir| path.strip_prefix(dir).ok())
         .unwrap_or(path);
-    shown.display().to_string()
+    vlie_common::logical_path(shown).to_string()
 }
 
 #[cfg(test)]
@@ -411,6 +411,28 @@ mod tests {
             write_unwatched(root, &del_batch, &opts),
             Err(WriteError::HashMismatch { ref path, .. }) if path == &del_path
         ));
+    }
+
+    #[test]
+    fn conversion_restores_native_paths_from_logical_paths() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let file = root.join("A.java");
+        let text = "class A {}";
+        std::fs::write(&file, text).unwrap();
+        let mut db = TestDb::new();
+        let logical = vlie_common::logical_path(&file);
+        let (_, id) = db.add_file_at(logical.as_str(), text, Language::Java);
+        db.seal_workspace();
+        let mut tx = RefactoringTransaction::new("rename");
+        tx.edit(db.db(), id, range(text, "A"), "B").unwrap();
+        let tx = tx.validate(db.db()).unwrap();
+        let batch = to_write_batch(db.db(), &tx).unwrap();
+        assert_eq!(batch.replacements[0].path, file);
+        assert_eq!(
+            vlie_common::filesystem::canonical_target(&batch.replacements[0].path).unwrap(),
+            file
+        );
     }
 
     /// `to_write_batch_with_reader` propagates source-root encodings from

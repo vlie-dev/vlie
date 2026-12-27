@@ -12,8 +12,8 @@ use vlie_parser::SyntaxNode;
 use vlie_salsa::{DeclOrigin, TypeId};
 
 use crate::semantic::common::{
-    MAX_SUPERTYPE_NODES, applied, class_item_of, is_interface, last_ident, named_ref, params_match,
-    qualified_class_ref, significant_text,
+    MAX_SUPERTYPE_NODES, applied, class_item_of, declared_class, is_interface, last_ident,
+    params_match, significant_text,
 };
 use crate::semantic::{SemanticCheck, SemanticContext, SemanticVisitor};
 
@@ -98,13 +98,7 @@ impl SemanticVisitor for KotlinCyclicInheritanceVisitor {
         let Some(name) = last_ident(&name_node) else {
             return;
         };
-        // Identify the visited class by its *qualified* name — see
-        // `qualified_class_ref`.
-        let Some(self_ref) = qualified_class_ref(node) else {
-            return;
-        };
-        let fim = cx.import_map();
-        let Some(start) = vlie_resolve::resolve_type_ref_to_id(cx.db(), &fim, &self_ref) else {
+        let Some(start) = declared_class(cx, node) else {
             return;
         };
 
@@ -212,13 +206,7 @@ impl SemanticVisitor for KotlinValueClassRecursiveContainmentVisitor {
         let Some(name) = last_ident(&name_node) else {
             return;
         };
-        // Identify the visited class by its *qualified* name — see
-        // `qualified_class_ref`.
-        let Some(self_ref) = qualified_class_ref(node) else {
-            return;
-        };
-        let fim = cx.import_map();
-        let Some(start) = vlie_resolve::resolve_type_ref_to_id(cx.db(), &fim, &self_ref) else {
+        let Some(start) = declared_class(cx, node) else {
             return;
         };
         if !cx
@@ -426,11 +414,7 @@ impl SemanticVisitor for KotlinFunInterfaceInheritedMembersVisitor {
         let Some(name_node) = node.children().find(|c| c.kind() == SyntaxKind::KT_NAME) else {
             return;
         };
-        let Some(self_ref) = qualified_class_ref(node) else {
-            return;
-        };
-        let fim = cx.import_map();
-        let Some(tid) = vlie_resolve::resolve_type_ref_to_id(cx.db(), &fim, &self_ref) else {
+        let Some(tid) = declared_class(cx, node) else {
             return;
         };
         let Some(this_item) = class_item_of(cx, tid) else {
@@ -604,13 +588,7 @@ impl SemanticVisitor for KotlinNothingToOverrideVisitor {
         if overriding.is_empty() {
             return;
         }
-        // Identify the visited class by its *qualified* name — see
-        // `qualified_class_ref`.
-        let Some(self_ref) = qualified_class_ref(node) else {
-            return;
-        };
-        let fim = cx.import_map();
-        let Some(tid) = vlie_resolve::resolve_type_ref_to_id(cx.db(), &fim, &self_ref) else {
+        let Some(tid) = declared_class(cx, node) else {
             return;
         };
         let Some(super_names) = Self::supertype_member_names(cx, tid) else {
@@ -770,13 +748,6 @@ impl SemanticVisitor for KotlinOverridingFinalMemberVisitor {
     }
 
     fn visit(&mut self, node: &SyntaxNode, cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
-        let Some(class_name) = node
-            .children()
-            .find(|c| c.kind() == SyntaxKind::KT_NAME)
-            .and_then(|n| last_ident(&n))
-        else {
-            return;
-        };
         // Only classes with an `override` member are worth resolving.
         let has_override_member = node
             .children()
@@ -793,7 +764,7 @@ impl SemanticVisitor for KotlinOverridingFinalMemberVisitor {
         if !has_override_member {
             return;
         }
-        let Some(tid) = cx.resolve_type_ref_at(node, &named_ref(&class_name)) else {
+        let Some(tid) = declared_class(cx, node) else {
             return;
         };
         let Some(this_item) = class_item_of(cx, tid) else {
@@ -906,7 +877,7 @@ impl SemanticVisitor for KotlinAbstractMemberNotImplementedVisitor {
         let Some(class_name) = last_ident(&name_node) else {
             return;
         };
-        let Some(tid) = cx.resolve_type_ref_at(node, &named_ref(&class_name)) else {
+        let Some(tid) = declared_class(cx, node) else {
             return;
         };
         let Some(this_item) = class_item_of(cx, tid) else {
@@ -1110,7 +1081,7 @@ impl SemanticVisitor for KotlinInheritedMemberConflictVisitor {
         let Some(class_name) = last_ident(&name_node) else {
             return;
         };
-        let Some(tid) = cx.resolve_type_ref_at(node, &named_ref(&class_name)) else {
+        let Some(tid) = declared_class(cx, node) else {
             return;
         };
         let Some(this_item) = class_item_of(cx, tid) else {
@@ -1221,14 +1192,7 @@ impl SemanticVisitor for KotlinOverrideReturnTypeMismatchVisitor {
     }
 
     fn visit(&mut self, node: &SyntaxNode, cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
-        let Some(class_name) = node
-            .children()
-            .find(|c| c.kind() == SyntaxKind::KT_NAME)
-            .and_then(|n| last_ident(&n))
-        else {
-            return;
-        };
-        let Some(tid) = cx.resolve_type_ref_at(node, &named_ref(&class_name)) else {
+        let Some(tid) = declared_class(cx, node) else {
             return;
         };
         let Some(this_item) = class_item_of(cx, tid) else {
@@ -1367,14 +1331,7 @@ impl SemanticVisitor for KotlinOverridePropertyTypeMismatchVisitor {
     }
 
     fn visit(&mut self, node: &SyntaxNode, cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
-        let Some(class_name) = node
-            .children()
-            .find(|c| c.kind() == SyntaxKind::KT_NAME)
-            .and_then(|n| last_ident(&n))
-        else {
-            return;
-        };
-        let Some(tid) = cx.resolve_type_ref_at(node, &named_ref(&class_name)) else {
+        let Some(tid) = declared_class(cx, node) else {
             return;
         };
         let Some(this_item) = class_item_of(cx, tid) else {
@@ -1492,14 +1449,7 @@ impl SemanticVisitor for KotlinVarOverriddenByValVisitor {
     }
 
     fn visit(&mut self, node: &SyntaxNode, cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
-        let Some(class_name) = node
-            .children()
-            .find(|c| c.kind() == SyntaxKind::KT_NAME)
-            .and_then(|n| last_ident(&n))
-        else {
-            return;
-        };
-        let Some(tid) = cx.resolve_type_ref_at(node, &named_ref(&class_name)) else {
+        let Some(tid) = declared_class(cx, node) else {
             return;
         };
         let Some(this_item) = class_item_of(cx, tid) else {
@@ -1607,14 +1557,7 @@ impl SemanticVisitor for KotlinSuspendOverrideMismatchVisitor {
     }
 
     fn visit(&mut self, node: &SyntaxNode, cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
-        let Some(class_name) = node
-            .children()
-            .find(|c| c.kind() == SyntaxKind::KT_NAME)
-            .and_then(|n| last_ident(&n))
-        else {
-            return;
-        };
-        let Some(tid) = cx.resolve_type_ref_at(node, &named_ref(&class_name)) else {
+        let Some(tid) = declared_class(cx, node) else {
             return;
         };
         let Some(this_item) = class_item_of(cx, tid) else {
@@ -2259,10 +2202,7 @@ impl SemanticVisitor for KotlinDataClassInheritedMemberVisitor {
         let Some(name_node) = node.children().find(|c| c.kind() == SyntaxKind::KT_NAME) else {
             return;
         };
-        let Some(class_name) = last_ident(&name_node) else {
-            return;
-        };
-        let Some(tid) = cx.resolve_type_ref_at(node, &named_ref(&class_name)) else {
+        let Some(tid) = declared_class(cx, node) else {
             return;
         };
         let Some(this_item) = class_item_of(cx, tid) else {

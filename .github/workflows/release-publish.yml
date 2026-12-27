@@ -36,6 +36,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - run: rustup toolchain install
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: ${{ inputs.artifact }}
@@ -55,13 +56,13 @@ jobs:
           SIGNER_SUBJECT: ${{ vars.WINDOWS_SIGNER_SUBJECT }}
         run: |
           set -euo pipefail
-          prerelease=$(python3 tools/release_version.py "$VERSION" prerelease)
+          prerelease=$(cargo --locked xtask release-version "$VERSION" prerelease)
           notes="$RUNNER_TEMP/release-notes.md"
-          python3 tools/release-notes.py notes "$VERSION" > "$notes"
+          cargo --locked xtask release-notes notes "$VERSION" > "$notes"
           {
             jq -r '"\nBuild: `\(.build_id)`\n\n### Native binary signing\n", (.signing | to_entries[] | "- \(.key): \(.value)")' dist/build-info.json
             printf '\nAcceptance: [release acceptance run](%s/%s/actions/runs/%s).\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID"
-            python3 tools/release-notes.py verification "$TAG" "$GITHUB_REPOSITORY" \
+            cargo --locked xtask release-notes verification "$TAG" "$GITHUB_REPOSITORY" \
               "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
             printf '\n### macOS verification after download\n\n'
             sed 's/^/- /' "$RUNNER_TEMP"/verification/*.txt
@@ -138,13 +139,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - run: rustup toolchain install
       - env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
           VERSION: ${{ inputs.version }}
         run: |
           set -euo pipefail
-          prerelease=$(python3 tools/release_version.py "$VERSION" prerelease)
+          prerelease=$(cargo --locked xtask release-version "$VERSION" prerelease)
           gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false --prerelease="$prerelease"
           gh release download "$TAG" --repo "$GITHUB_REPOSITORY" \
             --dir "$RUNNER_TEMP/published" --pattern 'vlie-*' --pattern SHA256SUMS
@@ -170,6 +172,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - run: rustup toolchain install
       # No `registry-url`: it writes a token line to .npmrc, which npm would
       # use instead of the workflow's identity.
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0

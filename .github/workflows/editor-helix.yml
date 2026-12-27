@@ -16,7 +16,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: python3 editors/helix/test/test_client.py
+      - run: rustup toolchain install
+      - run: cargo xtask editor-test helix
 
   # Not written yet: #2245.
   java:

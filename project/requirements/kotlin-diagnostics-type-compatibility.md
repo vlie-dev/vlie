@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: kotlin-diagnostics-type-compatibility
-revised: 2026-12-20
+revised: 2026-12-27
 ---
 
 # Kotlin Diagnostics Type Compatibility requirements
@@ -10,7 +10,7 @@ revised: 2026-12-20
 
 - class: functional
 - status: approved
-- revised: 2026-12-24
+- revised: 2026-12-27
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/06-resolution/ClasspathMappedFunctionIsNoProperty.kt,
@@ -46,7 +46,10 @@ revised: 2026-12-20
   tests/diagnostics/kotlin/06-resolution/InitBlockSeesConstructorParametersIsFlagged.kt,
   tests/diagnostics/kotlin/08-type-compatibility/ObjectExpressionInitializationBodiesAreFlagged.kt,
   tests/diagnostics/kotlin/08-type-compatibility/PrimitiveArrayPrintsAsKotlinArrayClass.kt,
-  tests/diagnostics/kotlin/06-resolution/JavaPropertyComesBeforeAnExtension.kt]
+  tests/diagnostics/kotlin/08-type-compatibility/ShadowingMethodTypeParam.kt,
+  tests/diagnostics/kotlin/06-resolution/JavaPropertyComesBeforeAnExtension.kt,
+  tests/diagnostics/kotlin/18-operators-and-conventions/IncrementResultSmartCast.kt,
+  tests/diagnostics/kotlin/18-operators-and-conventions/IncrementResultSmartCastIsFlagged.kt]
 
 When a Kotlin initializer's resolved type is not assignable to the
 property's resolved declared type for a reason other than nullability,

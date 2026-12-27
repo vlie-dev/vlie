@@ -2,7 +2,7 @@
 id: SPC-1180
 artifact: spec
 status: live
-revised: 2026-12-22
+revised: 2026-12-27
 states:
   [
     REQ-6031,
@@ -113,12 +113,12 @@ category `lossy-conversions`, off by default), matching
 The Fixtures column counts distinct files across `tests/diagnostics/`
 that explicitly name a condition for the code in an annotation or a
 `//! tests:` header (REQ-9433, REQ-9434). Each file counts once per
-code, even when it targets several conditions. For `J08001`, 182 files
+code, even when it targets several conditions. For `J08001`, 184 files
 in theme `08` and five files in other themes target the rule.
 
 | Code     | Variant                                         | Level   | Lint                | Fixtures | Emitting crates               |
 | -------- | ----------------------------------------------- | ------- | ------------------- | -------- | ----------------------------- |
-| `J08001` | `TypeMismatch`                                  | Error   | —                   | 187      | `vlie-infer`, `vlie-analysis` |
+| `J08001` | `TypeMismatch`                                  | Error   | —                   | 189      | `vlie-infer`, `vlie-analysis` |
 | `J08002` | `LossyConversion`                               | Error   | —                   | 10       | `vlie-infer`                  |
 | `J08003` | `CannotDereference`                             | Error   | —                   | 3        | `vlie-infer`                  |
 | `J08004` | `ArrayRequired`                                 | Error   | —                   | 4        | `vlie-infer`                  |
@@ -310,9 +310,15 @@ dimension expressions (`check_java_index` on `Expr::ArrayNew` in
 `vlie-infer/src/walk/expr.rs`), boxed switch case labels that fail
 conversion (REQ-9780), and wildcard-lambda ground-target mismatches
 (`functional.rs`). In-scope type variables are rigid (JLS 4.10.2), so
-`return "x";` fires `J08001` in `<S> S make`. A method reached through a
-raw type returns the erasure of its declared return type (JLS 4.8,
-REQ-2347).
+`return "x";` fires `J08001` in `<S> S make`. Rigidity also applies
+inside invariant array type arguments: `List<T[]>` cannot be returned as
+`List<String[]>`, `List<int[]>`, `List<String[][]>`, or `List<T[][]>`,
+and `List<T>` cannot be returned as `List<String[]>` (SPC-0510). A
+method reached through a raw type returns the erasure of its declared
+return type (JLS 4.8, REQ-2347), resolving a generic method's own type
+parameters under their method owner ahead of the declaring class's type
+parameters so a shadowing method type parameter erases to its own bound
+(JLS 6.4.1).
 
 Assignment and return contexts leave a signature-polymorphic
 invocation's declared `Object` result intact. Both
@@ -997,6 +1003,7 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J08001` | `assignment`                                                       | `x = e` with an `e` the variable's type can't take                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `J08001` | `array-initializer-element`                                        | an array initializer's element has a type the component type can't take                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | `J08001` | `return-to-rigid-type-variable`                                    | `return "x";` in `<S> S make()`, a `String` being no `S` (JLS 4.10.2)                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `J08001` | `rigid-array-arguments`                                            | returning `List<T[]>` as `List<String[]>`, `List<int[]>`, `List<String[][]>`, or `List<T[][]>`, and `List<T>` as `List<String[]>` with `T` rigid; returning the same array argument type is accepted (JLS 4.10.2, SPC-0510)                                                                                                                                                                                                                                                                                     |
 | `J08001` | `conditional-operand`                                              | a reference conditional's operand that the target can't take, reported at the operand                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | `J08001` | `non-boolean-condition`                                            | an `int` or a `String` as the condition of a `while`, an `if` and a `?:`                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | `J08001` | `non-integral-array-index`                                         | a `String` array index                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
@@ -1075,6 +1082,8 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J08001` | `raw-field-access`                                                 | near miss: a raw `Settings`'s `Class<T> type` read into the class's own `Class<T>` field is the erased `Class`, taken by unchecked conversion (JLS 4.8)                                                                                                                                                                                                                                                                                                                                                         |
 | `J08001` | `raw-member-return-type`                                           | a method reached through a raw receiver or unqualified in a class extending the raw type returns its erased return type, `CharSequence` or `Object`, assigned to `String`, for a source and a classpath member (JLS 4.8)                                                                                                                                                                                                                                                                                        |
 | `J08001` | `raw-member-return-erasure`                                        | near miss: the erased return types of a raw type's members, `CharSequence`, `Object` and a raw `List`, assigned to `CharSequence`, `Object` and, by unchecked conversion, `List<String>` (JLS 4.8, 5.1.9)                                                                                                                                                                                                                                                                                                       |
+| `J08001` | `raw-receiver-shadowing-method-type-param`                         | a generic instance method whose type parameter shadows the declaring class's, reached through a raw receiver or raw supertype for both source and classpath owners, erases its return type through the method's own bound (`EPR` or `Object`) rather than the class's (JLS 4.8, 6.4.1)                                                                                                                                                                                                                          |
+| `J08001` | `method-ref-explicit-type-args-shadowing`                          | near miss: an explicit-type-argument method reference (`e::<SubEPR>get`) to a generic method whose type parameter shadows the receiver class's type parameter resolves its return type against the method's own type parameter rather than the receiver's class argument, across source, classpath, local, and anonymous owners (JLS 6.4.1, 15.13.1)                                                                                                                                                            |
 | `J08001` | `conditional-of-diamonds-takes-the-lambda-target`                  | near miss: `ThreadLocal.withInitial(() -> c ? new ArrayList<>(16) : new Fast<>(...))` assigned to a `ThreadLocal<List<Object>>` infers both diamonds from the lambda's target, not their lub (JLS 15.25.3, 15.27.3)                                                                                                                                                                                                                                                                                             |
 | `J08001` | `enhanced-for-declared-type`                                       | an enhanced `for` declares `String` over a `List<Object>`, its element not converting to the declared type (JLS 14.14.2), reported at the iterable                                                                                                                                                                                                                                                                                                                                                              |
 | `J08001` | `class-file-type-variable-beside-a-same-named-class`               | near miss: in a class named `T`, `Optional<String>.orElseThrow(IllegalStateException::new)` returns `String`, because a class file's `T` names its own type variable and never the caller's class (JVMS 4.7.9.1)                                                                                                                                                                                                                                                                                                |

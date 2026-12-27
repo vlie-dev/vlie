@@ -73,6 +73,19 @@ pub(super) const fn validate_version(version: u32) -> Result<(), ModelViolation>
     Ok(())
 }
 
+/// Whether validation checks a standalone/outermost model or a nested build's
+/// raw model before `nested::merge_build` rebases relative `..` source roots
+/// onto the enclosing build root.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub(super) enum ExtractionScope {
+    /// Outermost or published model: every source root must stay inside the root.
+    Root,
+    /// Nested build before rebasing: relative `..` source roots are allowed until
+    /// `merge_build` rebases them and `confine_to_root` drops anything escaping
+    /// the outermost root.
+    Nested,
+}
+
 /// Check the model's version, references and graph: every path, archive index,
 /// module id and compilation edge the rest of the product follows without
 /// checking again.
@@ -82,6 +95,19 @@ pub(super) const fn validate_version(version: u32) -> Result<(), ModelViolation>
 /// The [`ModelViolation`] naming the first rule the model breaks and the
 /// module it breaks it in.
 pub(super) fn validate(model: &ProjectConfig) -> Result<(), ModelViolation> {
+    validate_with_scope(model, ExtractionScope::Root)
+}
+
+/// Check the model's version, references and graph under `scope`.
+///
+/// # Errors
+///
+/// The [`ModelViolation`] naming the first rule the model breaks and the
+/// module it breaks it in.
+pub(super) fn validate_with_scope(
+    model: &ProjectConfig,
+    scope: ExtractionScope,
+) -> Result<(), ModelViolation> {
     validate_version(model.version)?;
     let mut modules = FxHashSet::default();
     let valid_path = |path: &str| !path.is_empty() && !path.contains('\0');
@@ -89,7 +115,8 @@ pub(super) fn validate(model: &ProjectConfig) -> Result<(), ModelViolation> {
         valid_path(path)
             && !path.starts_with(['/', '\\'])
             && path.as_bytes().get(1) != Some(&b':')
-            && !path.split(['/', '\\']).any(|part| part == "..")
+            && (scope == ExtractionScope::Nested
+                || !path.split(['/', '\\']).any(|part| part == ".."))
     };
     if model.jar_pool.iter().any(|entry| !valid_path(&entry.path)) {
         return Err(ModelViolation::model("invalid archive path"));
@@ -122,6 +149,9 @@ pub(super) fn validate(model: &ProjectConfig) -> Result<(), ModelViolation> {
                 ));
             }
             if c.source_roots.iter().any(|path| !source_path(path))
+                || c.java_output
+                    .as_deref()
+                    .is_some_and(|path| !valid_path(path))
                 || c.classpath.iter().any(|item| {
                     matches!(item,
                     ClasspathItem::Archive { index } if *index >= model.jar_pool.len())
@@ -183,4 +213,55 @@ pub(super) fn validate(model: &ProjectConfig) -> Result<(), ModelViolation> {
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn model_with_source(path: &str) -> ProjectConfig {
+        serde_json::from_str(&format!(
+            r#"{{
+                "version": 2,
+                "modules": [{{
+                    "id": ":conv",
+                    "path": ".",
+                    "source_roots": [{{"path": "{path}", "kind": "source", "language": "kotlin"}}],
+                    "compilations": [{{"name": "main", "source_roots": ["{path}"], "scopes": ["compile"]}}]
+                }}]
+            }}"#
+        ))
+        .unwrap()
+    }
+
+    /// REQ-1127, REQ-8721: root/published models reject parent traversal in
+    /// source roots, while nested build extraction defers parent-path checks
+    /// until `nested::merge_build` rebases them onto the enclosing root.
+    #[test]
+    fn nested_extraction_allows_parent_source_paths_while_root_rejects_them() {
+        let relative_parent = model_with_source("../../libraries/src");
+        let root_err = validate(&relative_parent).unwrap_err();
+        assert_eq!(root_err.module.as_deref(), Some(":conv"));
+        assert_eq!(root_err.rule, "invalid source path or archive reference");
+        assert!(validate_with_scope(&relative_parent, ExtractionScope::Nested).is_ok());
+
+        let absolute = model_with_source("/abs/libraries/src");
+        assert_eq!(
+            validate_with_scope(&absolute, ExtractionScope::Nested)
+                .unwrap_err()
+                .rule,
+            "invalid source path or archive reference"
+        );
+
+        let mut bad_archive = model_with_source("../../libraries/src");
+        bad_archive.modules[0].compilations[0]
+            .classpath
+            .push(ClasspathItem::Archive { index: 5 });
+        assert_eq!(
+            validate_with_scope(&bad_archive, ExtractionScope::Nested)
+                .unwrap_err()
+                .rule,
+            "invalid compilation path or archive reference"
+        );
+    }
 }

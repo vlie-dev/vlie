@@ -21,6 +21,8 @@ use vlie_types::{Nullability, Type, TypeKind};
 use crate::semantic::common::class_item_of;
 use crate::semantic::{SemanticCheck, SemanticContext, SemanticVisitor};
 
+use super::modifiers::has_modifier;
+
 /// A bare `Applied` type for `tid` with no type arguments — enough for a
 /// subtype comparison against a class-kind bound.
 fn applied<'db>(db: &'db dyn vlie_salsa::Db, tid: TypeId<'db>) -> Type<'db> {
@@ -909,19 +911,6 @@ fn enclosing_type_param_names(node: &SyntaxNode) -> Vec<SmolStr> {
         .collect()
 }
 
-/// Whether `node`'s modifier list carries the `companion` soft keyword.
-fn has_companion_modifier(node: &SyntaxNode) -> bool {
-    node.children()
-        .find(|c| c.kind() == SyntaxKind::KT_MODIFIER_LIST)
-        .is_some_and(|ml| {
-            ml.children_with_tokens().any(|e| {
-                e.into_token()
-                    .map(|t| t.kind() == SyntaxKind::IDENT && t.text() == "companion")
-                    .unwrap_or(false)
-            })
-        })
-}
-
 /// K09014 — a type parameter used as a `catch` clause's exception type
 /// (`catch (e: T)`). Only a concrete `Throwable` subtype can be caught; a type
 /// parameter — reified or not — is never a valid catch type.
@@ -1019,7 +1008,8 @@ impl SemanticVisitor for KotlinCompanionExtensionReceiverVisitor {
         }) else {
             return;
         };
-        if container.kind() != SyntaxKind::KT_OBJECT_DECL || !has_companion_modifier(&container) {
+        if container.kind() != SyntaxKind::KT_OBJECT_DECL || !has_modifier(&container, "companion")
+        {
             return;
         }
         let Some(outer_class) = container

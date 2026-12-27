@@ -5,6 +5,7 @@
 //! arguments: `T extends Iterable<Foo>`'s bound is `Iterable<Foo>`, not raw
 //! `Iterable` (JLS 4.4).
 
+use vlie_def::extensions::source_declarations;
 use vlie_salsa::{Db, DeclOrigin, FqName, TypeId};
 use vlie_types::{Type, TypeKind};
 
@@ -219,7 +220,7 @@ pub(crate) fn function_type_params<'db>(
         (member, owner)
     } else {
         let sf = db.lookup_file(file)?;
-        let tree = vlie_def::queries::item_tree(db, sf);
+        let tree = source_declarations(db, sf);
         let loc = func.item_loc(db)?;
         let member_index = func.member(db)?;
         let member = vlie_def::class_member(tree, loc, member_index)?.clone();
@@ -312,7 +313,7 @@ fn class_type_param_bound_types<'db>(
     index: u16,
 ) -> Option<Vec<Type<'db>>> {
     let sf = db.lookup_file(file)?;
-    let tree = vlie_def::queries::item_tree(db, sf);
+    let tree = source_declarations(db, sf);
     let fqn = owner.fqn(db);
     let class_item = vlie_def::class_item_for_fqn(tree, &fqn)?;
     let tp = class_item.type_params.get(index as usize)?;
@@ -377,11 +378,11 @@ fn method_type_param_bound_types<'db>(
     member_index: u32,
     index: u16,
 ) -> Vec<Type<'db>> {
-    use vlie_def::{Item, MemberItem, navigate_class_item, queries::item_tree};
+    use vlie_def::{Item, MemberItem, navigate_class_item};
     let Some(sf) = db.lookup_file(file) else {
         return Vec::new();
     };
-    let tree = item_tree(db, sf);
+    let tree = source_declarations(db, sf);
     let (type_params, class, cls_param_names_owned) = if loc.nesting.is_empty()
         && let Some(Item::Function(f)) = tree.items.get(loc.top_level as usize)
     {
@@ -535,4 +536,62 @@ pub(crate) fn applied_bound_parts<'db>(db: &'db dyn Db, ty: Type<'db>) -> Vec<Ty
         }
     }
     bounds
+}
+
+#[cfg(test)]
+mod tests {
+    use vlie_def::{ClassViewKey, ItemLoc, TypeRef};
+    use vlie_hir::FunctionLoc;
+    use vlie_salsa::TestDb;
+    use vlie_types::Nullability;
+
+    use super::*;
+
+    #[test]
+    fn java_source_bounds_preserve_resolved_nullability() {
+        let mut fixture = TestDb::new();
+        fixture.add_java("package androidx.annotation; public @interface Nullable {}");
+        let (source, file) = fixture.add_java(
+            "package p; import androidx.annotation.Nullable; \
+             class C<T extends @Nullable Base, U extends Box<@Nullable Base>> { \
+                 <V extends @Nullable Base, W extends Box<@Nullable Base>> void f() {} \
+             } class Base {} class Box<X> {}",
+        );
+        let (_, reader) = fixture.add_kotlin("package p; fun read() {} ");
+        fixture.seal_workspace();
+        let db = fixture.db();
+        let view = ClassViewKey::of_file(db, reader);
+        let class = TypeId::new(
+            db,
+            DeclOrigin::Source(file),
+            FqName::from_segments("p", &["C"]),
+        );
+        let method = FunctionLoc::of_member(db, source.file_id(db), ItemLoc::top_level(0), 0);
+        let (params, method_owner) = function_type_params(db, method).unwrap();
+        assert!(matches!(
+            params[0].bounds[0].unannotated(),
+            TypeRef::Named {
+                nullable: Nullability::Nullable,
+                ..
+            }
+        ));
+        for owner in [class, method_owner] {
+            let direct = declared_bounds_as_written(db, view, owner, 0).unwrap()[0];
+            assert_eq!(direct.nullability(db), Nullability::Nullable);
+            let variable = Type::new(
+                db,
+                TypeKind::TypeParam { owner, index: 0 },
+                Nullability::NotNull,
+            );
+            assert!(crate::kotlin_view::holds_null(db, view, variable));
+            let parameterized = declared_bounds_as_written(db, view, owner, 1).unwrap()[0];
+            let TypeKind::Applied { args, .. } = parameterized.kind(db) else {
+                panic!("expected a parameterized bound")
+            };
+            assert_eq!(
+                args[0].inner().unwrap().nullability(db),
+                Nullability::Nullable
+            );
+        }
+    }
 }

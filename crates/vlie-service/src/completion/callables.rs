@@ -342,7 +342,7 @@ pub(super) fn object_members<'db>(
     prefix: &str,
 ) -> Vec<CompletionItem> {
     let db = site.access.db;
-    let companion = vlie_def::companion_type_id(db, owner);
+    let companion = vlie_def::companion_type_id_in(db, site.access.view, owner);
     let object = companion.or_else(|| {
         let kind = crate::navigation::type_decl(db, site.access.view, owner).kind(db);
         matches!(

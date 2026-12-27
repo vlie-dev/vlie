@@ -7,8 +7,7 @@ use vlie_common::Diagnostic;
 use vlie_types::{Type, TypeKind};
 
 use crate::{
-    BindingId, DefId, ExprId, FunctionLoc, ImplicitReceiverKind, InnerClass, ParameterlessLambda,
-    PatId, ScopeIdx,
+    BindingId, DefId, ExprId, FunctionLoc, InnerClass, ParameterlessLambda, PatId, ScopeIdx,
 };
 
 /// A copyable integer-backed key usable in [`SparseMap`] and [`SparseSet`].
@@ -387,9 +386,11 @@ pub struct InferenceExtras<'db> {
     /// the call completes.
     pub lambdas_called_in_place: SparseSet<ExprId<'db>>,
     /// The receiver of each Kotlin function literal that has one, by the
-    /// scope of the literal's body. A member of a class declared inside the
-    /// literal has it for a receiver too, and completion offers its members.
-    pub lambda_receivers: SparseMap<ScopeIdx<'db>, Type<'db>>,
+    /// scope of the literal's body, together with its effective label (explicit
+    /// `label@`, local function name, or enclosing call name). A member of a
+    /// class declared inside the literal has it for a receiver too, and
+    /// completion offers its members.
+    pub lambda_receivers: SparseMap<ScopeIdx<'db>, LambdaReceiverEntry<'db>>,
     /// The Kotlin lambdas that give no value: their function type, or the
     /// method of the interface they convert to, returns `Unit` or `void`.
     pub discarded_lambda_values: SparseSet<ExprId<'db>>,
@@ -432,6 +433,59 @@ pub enum Narrowing<'db> {
     Null,
 }
 
+/// The solved receiver type and effective label of one Kotlin function literal.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LambdaReceiverEntry<'db> {
+    /// The solved receiver type.
+    pub ty: Type<'db>,
+    /// The label `this@label` names this receiver by: an explicit `label@`, a
+    /// local function's name, or the enclosing call's name.
+    pub label: Option<smol_str::SmolStr>,
+}
+
+/// Which implicit receiver a narrowed property belongs to.
+///
+/// Two receivers of the same class — such as nested `with(a) { with(b) { ... } }`
+/// or an extension `fun P.ext(b: P) { with(b) { ... } }` — can refer to
+/// different objects, so facts about one never carry over to another.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+pub enum PropertyReceiver<'db> {
+    /// A class dispatch receiver (`this`, `this@Class`, or an enclosing class).
+    Dispatch(vlie_salsa::TypeId<'db>),
+    /// The extension receiver of a Kotlin function or property body.
+    Extension(FunctionLoc<'db>),
+    /// The implicit receiver of a Kotlin function literal (`scope` in `owner`).
+    Lambda {
+        /// The body declaring the function literal.
+        owner: FunctionLoc<'db>,
+        /// The `ScopeKind::Lambda` scope of that literal.
+        scope: ScopeIdx<'db>,
+    },
+}
+
+/// The non-qualified root place of a [`NarrowTarget::Qualified`] chain.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum NarrowRoot<'db> {
+    /// A local of the body under inference.
+    Local(BindingId<'db>),
+    /// A local of `owner`, the body around the class the body under
+    /// inference is a member of.
+    Captured {
+        /// The body that declares the local.
+        owner: FunctionLoc<'db>,
+        /// The local in that body.
+        binding: BindingId<'db>,
+    },
+    /// The implicit parameter `it` of a Kotlin lambda.
+    ImplicitIt(ParameterlessLambda<'db>),
+    /// A property on a specific implicit or explicit `this` receiver.
+    Property {
+        /// Which receiver holds the property.
+        receiver: PropertyReceiver<'db>,
+        /// The property's name.
+        name: smol_str::SmolStr,
+    },
+}
 /// A place whose type a [`Narrowing`] refines.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum NarrowTarget<'db> {
@@ -447,16 +501,200 @@ pub enum NarrowTarget<'db> {
     },
     /// The implicit parameter `it` of a Kotlin lambda.
     ImplicitIt(ParameterlessLambda<'db>),
-    /// A property, whose name identifies one slot only within a receiver.
+    /// A property, whose name identifies one slot only within a specific
+    /// implicit receiver.
     Property {
-        /// The class of the receiver.
-        receiver: vlie_salsa::TypeId<'db>,
-        /// Which receiver: a member extension can have two of the very same
-        /// class.
-        kind: ImplicitReceiverKind,
+        /// Which receiver holds the property.
+        receiver: PropertyReceiver<'db>,
         /// The property's name.
         name: smol_str::SmolStr,
     },
+    /// A property read through a flat root place and non-empty property
+    /// segment chain, as `a.b` or `this.a.b.c` reads one. Storing the segments
+    /// flat keeps `Clone`, `Eq`, `Hash`, `Debug`, and `Drop` non-recursive for
+    /// arbitrarily long chains (`REQ-9889`).
+    Qualified {
+        /// The non-qualified place the chain starts from.
+        root: Box<NarrowRoot<'db>>,
+        /// One or more property names read in order from `root`.
+        segments: Box<[smol_str::SmolStr]>,
+    },
+}
+
+impl<'db> NarrowTarget<'db> {
+    /// Build a target reading `extra` property segments off `base`. When
+    /// `extra` is empty, returns `base` unchanged.
+    pub fn qualified(
+        base: NarrowTarget<'db>,
+        extra: impl IntoIterator<Item = smol_str::SmolStr>,
+    ) -> NarrowTarget<'db> {
+        let mut iter = extra.into_iter().peekable();
+        if iter.peek().is_none() {
+            return base;
+        }
+        match base {
+            NarrowTarget::Qualified { root, segments } => {
+                let mut combined = segments.into_vec();
+                combined.extend(iter);
+                NarrowTarget::Qualified {
+                    root,
+                    segments: combined.into_boxed_slice(),
+                }
+            }
+            non_qualified => {
+                let root = match non_qualified {
+                    NarrowTarget::Local(b) => NarrowRoot::Local(b),
+                    NarrowTarget::Captured { owner, binding } => {
+                        NarrowRoot::Captured { owner, binding }
+                    }
+                    NarrowTarget::ImplicitIt(it) => NarrowRoot::ImplicitIt(it),
+                    NarrowTarget::Property { receiver, name } => {
+                        NarrowRoot::Property { receiver, name }
+                    }
+                    NarrowTarget::Qualified { .. } => unreachable!(),
+                };
+                NarrowTarget::Qualified {
+                    root: Box::new(root),
+                    segments: iter.collect::<Vec<_>>().into_boxed_slice(),
+                }
+            }
+        }
+    }
+
+    /// Reconstruct a non-qualified [`NarrowTarget`] from a [`NarrowRoot`].
+    pub fn from_root(root: NarrowRoot<'db>) -> NarrowTarget<'db> {
+        match root {
+            NarrowRoot::Local(b) => NarrowTarget::Local(b),
+            NarrowRoot::Captured { owner, binding } => NarrowTarget::Captured { owner, binding },
+            NarrowRoot::ImplicitIt(it) => NarrowTarget::ImplicitIt(it),
+            NarrowRoot::Property { receiver, name } => NarrowTarget::Property { receiver, name },
+        }
+    }
+
+    /// Borrow the root and trailing segments of this target without allocating.
+    fn root_matches(&self, other: &NarrowTarget<'db>) -> bool {
+        match (self, other) {
+            (NarrowTarget::Local(a), NarrowTarget::Local(b)) => a == b,
+            (
+                NarrowTarget::Captured {
+                    owner: ao,
+                    binding: ab,
+                },
+                NarrowTarget::Captured {
+                    owner: bo,
+                    binding: bb,
+                },
+            ) => ao == bo && ab == bb,
+            (NarrowTarget::ImplicitIt(a), NarrowTarget::ImplicitIt(b)) => a == b,
+            (
+                NarrowTarget::Property {
+                    receiver: ar,
+                    name: an,
+                },
+                NarrowTarget::Property {
+                    receiver: br,
+                    name: bn,
+                },
+            ) => ar == br && an == bn,
+            (NarrowTarget::Qualified { root: a, .. }, NarrowTarget::Qualified { root: b, .. }) => {
+                a == b
+            }
+            (NarrowTarget::Qualified { root, .. }, non_qualified)
+            | (non_qualified, NarrowTarget::Qualified { root, .. }) => {
+                root_equals_target(root, non_qualified)
+            }
+            _ => false,
+        }
+    }
+
+    /// The trailing property segments of a qualified place, or empty for a
+    /// non-qualified root place.
+    pub fn segments(&self) -> &[smol_str::SmolStr] {
+        match self {
+            NarrowTarget::Qualified { segments, .. } => segments,
+            _ => &[],
+        }
+    }
+
+    /// Whether this place is `other` or is read through it, so that a write
+    /// to `other` changes it.
+    pub fn is_within(&self, other: &NarrowTarget<'db>) -> bool {
+        self.root_matches(other) && self.segments().starts_with(other.segments())
+    }
+
+    /// The local binding this place starts at, if its root is
+    /// [`NarrowRoot::Local`].
+    pub fn root_local(&self) -> Option<BindingId<'db>> {
+        match self {
+            NarrowTarget::Local(local) => Some(*local),
+            NarrowTarget::Qualified { root, .. } => match root.as_ref() {
+                NarrowRoot::Local(local) => Some(*local),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
+    /// This place read through `map(root)` in place of its root, or `None`
+    /// when `map` gives none.
+    pub fn map_root(
+        &self,
+        map: impl FnOnce(&NarrowRoot<'db>) -> Option<NarrowRoot<'db>>,
+    ) -> Option<NarrowTarget<'db>> {
+        match self {
+            NarrowTarget::Qualified { root, segments } => {
+                let mapped = map(root)?;
+                Some(NarrowTarget::Qualified {
+                    root: Box::new(mapped),
+                    segments: segments.clone(),
+                })
+            }
+            non_qualified => {
+                let root = match non_qualified {
+                    NarrowTarget::Local(b) => NarrowRoot::Local(*b),
+                    NarrowTarget::Captured { owner, binding } => NarrowRoot::Captured {
+                        owner: *owner,
+                        binding: *binding,
+                    },
+                    NarrowTarget::ImplicitIt(it) => NarrowRoot::ImplicitIt(*it),
+                    NarrowTarget::Property { receiver, name } => NarrowRoot::Property {
+                        receiver: *receiver,
+                        name: name.clone(),
+                    },
+                    NarrowTarget::Qualified { .. } => unreachable!(),
+                };
+                map(&root).map(NarrowTarget::from_root)
+            }
+        }
+    }
+}
+
+fn root_equals_target<'db>(root: &NarrowRoot<'db>, target: &NarrowTarget<'db>) -> bool {
+    match (root, target) {
+        (NarrowRoot::Local(a), NarrowTarget::Local(b)) => a == b,
+        (
+            NarrowRoot::Captured {
+                owner: ao,
+                binding: ab,
+            },
+            NarrowTarget::Captured {
+                owner: bo,
+                binding: bb,
+            },
+        ) => ao == bo && ab == bb,
+        (NarrowRoot::ImplicitIt(a), NarrowTarget::ImplicitIt(b)) => a == b,
+        (
+            NarrowRoot::Property {
+                receiver: ar,
+                name: an,
+            },
+            NarrowTarget::Property {
+                receiver: br,
+                name: bn,
+            },
+        ) => ar == br && an == bn,
+        _ => false,
+    }
 }
 
 /// The facts that hold at one point of a body.
@@ -871,7 +1109,22 @@ impl<'db> InferenceResult<'db> {
     pub fn lambda_receiver(&self, scope: ScopeIdx<'db>) -> Option<Type<'db>> {
         self.extras
             .as_deref()
-            .and_then(|extras| extras.lambda_receivers.get(scope).copied())
+            .and_then(|extras| extras.lambda_receivers.get(scope).map(|entry| entry.ty))
+    }
+
+    /// The receiver and effective label of the function literal whose body's
+    /// scope is `scope` (see [`InferenceExtras::lambda_receivers`]).
+    #[inline]
+    pub fn lambda_receiver_with_label(
+        &self,
+        scope: ScopeIdx<'db>,
+    ) -> Option<(Type<'db>, Option<&str>)> {
+        self.extras.as_deref().and_then(|extras| {
+            extras
+                .lambda_receivers
+                .get(scope)
+                .map(|entry| (entry.ty, entry.label.as_deref()))
+        })
     }
 }
 

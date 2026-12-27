@@ -324,11 +324,11 @@ pub(crate) fn render_introduced_diagnostics(
         let Some(sf) = db.lookup_file(file_id) else {
             continue;
         };
-        let file_path = Path::new(sf.path(db).as_str());
-        let path = relativize(file_path, project_root);
+        let file_path = vlie_common::path_from_logical(sf.path(db).as_str());
+        let path = relativize(&file_path, project_root);
         let source = sf.content(db).clone();
         let language = sf.language(db);
-        let options = crate::fmt::options_or_default(&formats, file_path, language);
+        let options = crate::fmt::options_or_default(&formats, &file_path, language);
         let fixes = output::quick_fixes(db, sf, diagnostics.iter().copied(), &options);
         for (diagnostic, fixes) in diagnostics.into_iter().zip(fixes) {
             let related = diagnostic
@@ -337,7 +337,10 @@ pub(crate) fn render_introduced_diagnostics(
                 .filter_map(|rel| {
                     let target = db.lookup_file(rel.file)?;
                     Some(RelatedLocation {
-                        path: relativize(Path::new(target.path(db).as_str()), project_root),
+                        path: relativize(
+                            &vlie_common::path_from_logical(target.path(db).as_str()),
+                            project_root,
+                        ),
                         source: target.content(db).clone(),
                         range: rel.range,
                         message: rel.message.to_string(),

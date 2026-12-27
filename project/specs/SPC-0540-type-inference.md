@@ -2,7 +2,7 @@
 id: SPC-0540
 artifact: spec
 status: live
-revised: 2026-12-24
+revised: 2026-12-27
 states:
   [
     REQ-2200,
@@ -183,7 +183,8 @@ consumed by `fixup`:
   `lambda_depth`, and three context stacks: `expected_stack`,
   `return_targets`, and `yield_targets`. A frame of `expected_stack` is
   an `Expected`: a type, nothing, the variable of a Kotlin result with
-  no written type, or a type inference couldn't tell (`SPC-0560`).
+  no written type, the shared callback inputs of extension overloads, or
+  a type inference couldn't tell (`SPC-0560`).
 - Deferred and post-pass tracking: `deferred_lambdas`, `lambda_targets`,
   `lambda_inference_sites`, `functional_targets`,
   `serializable_functions`, `final_bindings`, `hidden_members`,
@@ -240,11 +241,14 @@ fail silently).
   diagnostics when HIR desugaring shares a child expression (for example
   `for`-loop iterators or destructuring receivers).
 - Expected types flow top-down from assignment targets, call parameter
-  positions, field initializers, `return`, and `yield` (REQ-2203). In
-  Java, non-poly contexts (`Expr::Block` statements, casts other than
-  lambda/method-ref operands, conditions, switch scrutinees, operators,
-  `instanceof` operands) isolate their children with
-  `PushExpected(None)` (`SPC-0580`).
+  positions, field initializers, `return`, and `yield` (REQ-2203). A
+  Java field initializer takes its target type from the source
+  declaration view with classified nullability, before processor plugins
+  augment the declaration (SPC-0500, SPC-0720). In Java, non-poly
+  contexts (`Expr::Block` statements, casts other than lambda/method-ref
+  operands, conditions, switch scrutinees, operators, `instanceof`
+  operands) isolate their children with `PushExpected(None)`
+  (`SPC-0580`).
 - For a Kotlin function, `walk_body` resolves the declared return type
   in the body's scope. A resolved type other than `Unit` supplies the
   expected type of the expression body and of values returned to the
@@ -424,15 +428,23 @@ semantics.
 
 During fixup:
 
-- `substitute_solved_infer_vars` resolves any remaining
-  `TypeKind::InferVar` to its solved binding or `Error`, guarded by
-  `debug_assert!(!contains_infer_var(db, ty))` (REQ-2205).
+- `substitute_solved_infer_vars` traverses every compound type position
+  and resolves each remaining `TypeKind::InferVar` to its solved binding
+  or `Error` (REQ-2204, SPC-0500). The `ground` boundary check uses
+  `Type::has_solver_state` to ensure no solver state reaches an
+  `InferenceResult` (REQ-2401).
 - Expression-level Java capture (`captured_value`) applies to recorded
   expression types.
 - `J01107` (`JIllegalParenthesizedExpression`) is emitted for
   parenthesized type names.
 - Resolution maps convert `(TypeId, member_index)` and `ResolvedName`
-  entries into `DefId`s using `member_def_id` (REQ-2211):
+  entries into `DefId`s using `member_def_id` (REQ-2211). A bare name
+  that resolves as `Member` or `Extension` and reads or writes a field
+  or property is a `path_resolutions` entry naming that member of the
+  class that declares it, whether the implicit receiver is a class
+  around the body or an extension receiver. A resolved call of an
+  ordinary function, including an extension function, is a
+  `call_resolutions` entry. The result holds:
 - **Inline fields on `InferenceResult`**: `expr_types: ExprTypeMap`,
   `call_resolutions: SparseMap`, `path_resolutions: SparseMap`,
   `field_resolutions: SparseMap`, `binding_types: SparseMap`,
@@ -507,7 +519,7 @@ During fixup:
   (`infer_field_access`), and `TypeName::ClassLiteral(TypeId)` for class
   literals (`Expr::ClassLiteral`, peeling array dimensions to the
   element class). `InferenceResult::type_name(expr)` returns both
-  variants so `vlie_service::spelling::resolutions` maps them to
+  variants so `vlie_analysis::spelling::resolutions` maps them to
   `DefKind::Type` (filtering out bare type paths already present in
   `path_resolutions`), whereas `InferenceResult::named_type(expr)`
   excludes `ClassLiteral` so completion distinguishes static type

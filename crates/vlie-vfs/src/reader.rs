@@ -275,6 +275,15 @@ pub fn read_bytes(path: &Path) -> std::io::Result<Vec<u8>> {
     std::fs::read(path)
 }
 
+/// Whether a disk error confirms the source path no longer exists.
+/// A parent replaced by a file also makes its descendants absent.
+pub fn is_confirmed_absent(kind: std::io::ErrorKind) -> bool {
+    matches!(
+        kind,
+        std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
+    )
+}
+
 /// The metadata of `path`, which must name a regular file.
 fn regular_file(path: &Path) -> std::io::Result<std::fs::Metadata> {
     vlie_common::filesystem::check_read(path)?;

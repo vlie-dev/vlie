@@ -1,0 +1,464 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! Type names, imports, and annotation references in source files.
+
+use vlie_common::SyntaxKind;
+use vlie_def::TypeRef;
+use vlie_hir::DefKind;
+use vlie_parser::{SyntaxNode, SyntaxToken};
+use vlie_salsa::{Db, SourceFile, TypeId};
+
+use crate::callables::{CallableLookup, CallableTarget};
+
+use super::{header_name, is_type_declaration, same_name, type_decl, type_parameters, view_of};
+
+/// The declaration a name in an annotation names that isn't an expression
+/// (ADR-0762): a segment of the annotation's own name names a package or a
+/// type, as in an `extends` clause, and in Java an element's name, `using` in
+/// `@JsonSerialize(using = …)`, names the annotation type's method. The
+/// element values are a body's expressions (ADR-0766).
+pub fn in_annotation<'db>(
+    db: &'db dyn Db,
+    file: SourceFile,
+    token: &SyntaxToken,
+) -> Option<DefKind<'db>> {
+    let enclosing = enclosing_class_path(token);
+    if let Some(symbol) = crate::argument_labels::annotation_label(db, file, token) {
+        return Some(symbol);
+    }
+    let parent = token.parent()?;
+    if matches!(
+        parent.kind(),
+        SyntaxKind::NAME_REF | SyntaxKind::KT_NAME_REF
+    ) && let Some(holder) = parent.parent()
+    {
+        match holder.kind() {
+            SyntaxKind::ANNOTATION | SyntaxKind::KT_ANNOTATION_ENTRY => {
+                let segments: Vec<SyntaxToken> = annotation_name(&holder)
+                    .into_iter()
+                    .take_while(|t| t.text_range().start() <= token.text_range().start())
+                    .collect();
+                return qualified_symbol(db, file, holder.kind(), &segments, &enclosing);
+            }
+            // The key of `key = value`: a single value has no key.
+            SyntaxKind::ANNOTATION_ELEM
+                if holder.first_child().as_ref() == Some(&parent)
+                    && holder
+                        .children_with_tokens()
+                        .any(|e| e.kind() == SyntaxKind::EQ) =>
+            {
+                let annotation = holder.parent()?;
+                let owner = resolve_segments(db, file, &annotation_name(&annotation), &enclosing)?;
+                let element = type_decl(db, view_of(db, file), owner)
+                    .members_by_name(
+                        db,
+                        &vlie_def::Name::new(vlie_parser::identifier_name(token.text())),
+                    )
+                    .iter()
+                    .find(|m| matches!(m.kind, vlie_def::MemberDeclKind::Method { .. }))?
+                    .member_index;
+                return Some(DefKind::Function(vlie_hir::MemberId {
+                    owner,
+                    index: element,
+                }));
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+/// The segments of the own name of a Java `ANNOTATION` or a Kotlin
+/// `KT_ANNOTATION_ENTRY`, without its arguments.
+pub fn annotation_name(annotation: &SyntaxNode) -> Vec<SyntaxToken> {
+    annotation
+        .children()
+        .filter(|c| matches!(c.kind(), SyntaxKind::NAME_REF | SyntaxKind::KT_NAME_REF))
+        .filter_map(|c| name_of(&c))
+        .collect()
+}
+
+/// The identifier of a name reference. In a Kotlin `@[A B]` group the node
+/// starts with the space before it.
+pub fn name_of(reference: &SyntaxNode) -> Option<SyntaxToken> {
+    reference
+        .children_with_tokens()
+        .filter_map(rowan::NodeOrToken::into_token)
+        .find(|t| t.kind() == SyntaxKind::IDENT)
+}
+
+/// The names of the import whose last name `token` is, that one included.
+pub fn import_ending_at(token: &SyntaxToken) -> Option<Vec<SyntaxToken>> {
+    let import = token.parent_ancestors().find(|n| {
+        matches!(
+            n.kind(),
+            SyntaxKind::IMPORT_DECL | SyntaxKind::KT_IMPORT_DIRECTIVE
+        )
+    })?;
+    let segments = name_segments(&import);
+    (segments.last() == Some(token)).then_some(segments)
+}
+
+/// The member an import's last name names when it isn't a type: a Java
+/// `import static p.Util.pad;`, or a Kotlin import of a class's member or of
+/// a top-level function or property. Every overload shares the name; the
+/// first stands for them, as it does for an import's own semantics.
+pub fn imported_member<'db>(
+    db: &'db dyn Db,
+    file: SourceFile,
+    token: &SyntaxToken,
+    projected: bool,
+) -> Option<DefKind<'db>> {
+    let segments = import_ending_at(token)?;
+    let (_, qualifier) = segments.split_last()?;
+    let name = vlie_parser::identifier_name(token.text());
+    if projected
+        && let Some(owner) = resolve_segments(db, file, qualifier, &[])
+        && let Some(member) = type_decl(db, view_of(db, file), owner)
+            .members_by_name(db, &vlie_def::Name::new(name))
+            .first()
+    {
+        return Some(crate::symbol::member_symbol(owner, member));
+    }
+    imported_class_members(db, file, qualifier, name)
+        .into_iter()
+        .next()
+        .or_else(|| {
+            imported_top_level(db, file, qualifier, name)
+                .into_iter()
+                .next()
+                .map(|target| callable_symbol(db, file, target))
+        })
+}
+
+/// The members and top-level callables that the import of `segments` names,
+/// every overload, each as it is declared. A class or typealias the same
+/// import names isn't listed: [`qualified_symbol`] gives it.
+pub fn imported_callables<'db>(
+    db: &'db dyn Db,
+    file: SourceFile,
+    segments: &[SyntaxToken],
+) -> Vec<DefKind<'db>> {
+    let Some((last, qualifier)) = segments.split_last() else {
+        return Vec::new();
+    };
+    // A Java import names members only when it is static.
+    let types_only = !file.language(db).is_kotlin()
+        && !last.parent_ancestors().any(|n| {
+            n.children_with_tokens()
+                .any(|e| e.kind() == SyntaxKind::STATIC_KW)
+                && n.kind() == SyntaxKind::IMPORT_DECL
+        });
+    if types_only {
+        return Vec::new();
+    }
+    let name = vlie_parser::identifier_name(last.text());
+    let mut out = imported_class_members(db, file, qualifier, name);
+    for target in imported_top_level(db, file, qualifier, name) {
+        if matches!(target, CallableTarget::TypeAlias(_)) {
+            continue;
+        }
+        let symbol = callable_symbol(db, file, target);
+        if !out.contains(&symbol) {
+            out.push(symbol);
+        }
+    }
+    out
+}
+
+/// The members named `name` of the class that `qualifier` spells, one for
+/// each declaration.
+pub fn imported_class_members<'db>(
+    db: &'db dyn Db,
+    file: SourceFile,
+    qualifier: &[SyntaxToken],
+    name: &str,
+) -> Vec<DefKind<'db>> {
+    let Some(owner) = resolve_segments(db, file, qualifier, &[]) else {
+        return Vec::new();
+    };
+    // The import reads the members as the file's analysis does, so a Java
+    // static import names a Kotlin class's JVM members.
+    let view = view_of(db, file);
+    let decl = type_decl(db, view, owner);
+    let mut out = Vec::new();
+    for member in decl.members_by_name(db, &vlie_def::Name::new(name)).iter() {
+        let member = crate::symbol::member_symbol(owner, member);
+        let declared = crate::symbol::declared_symbol(db, view, &member);
+        if !out.contains(&declared) {
+            out.push(declared);
+        }
+    }
+    out
+}
+
+/// The symbol of a top-level Kotlin declaration.
+pub fn callable_symbol<'db>(
+    db: &'db dyn Db,
+    file: SourceFile,
+    target: CallableTarget<'db>,
+) -> DefKind<'db> {
+    let symbol = match target {
+        CallableTarget::Function(id) => DefKind::Function(id),
+        CallableTarget::Property(id) => DefKind::Property(id),
+        CallableTarget::TypeAlias(alias) => alias_symbol(db, alias),
+    };
+    crate::symbol::declared_symbol(db, view_of(db, file), &symbol)
+}
+
+/// The alias declared in the class an import's qualifier names, if visible.
+pub fn imported_nested_alias<'db>(
+    db: &'db dyn Db,
+    file: SourceFile,
+    qualifier: &[SyntaxToken],
+    name: &str,
+) -> Option<DefKind<'db>> {
+    if !file.language(db).is_kotlin() {
+        return None;
+    }
+    let owner = resolve_segments(db, file, qualifier, &[])?;
+    let view = view_of(db, file);
+    if type_decl(db, view, owner).is_kotlin_file_facade(db) {
+        return None;
+    }
+    let alias = vlie_def::declared_type_alias(db, view, owner, name)?;
+    Some(DefKind::TypeAlias(alias))
+}
+
+/// The editor identity of an alias in its declaring compilation.
+pub fn alias_symbol<'db>(db: &'db dyn Db, loc: vlie_def::TypeAliasLoc<'db>) -> DefKind<'db> {
+    DefKind::TypeAlias(match loc {
+        vlie_def::TypeAliasLoc::Source { file, item_index } => vlie_def::TypeAliasLoc::Source {
+            file: vlie_salsa::declaring_file(db, file),
+            item_index,
+        },
+        loc => loc,
+    })
+}
+
+/// The expanded class of an alias in the requesting file's compilation.
+pub fn alias_class<'db>(
+    db: &'db dyn Db,
+    file: SourceFile,
+    loc: vlie_def::TypeAliasLoc<'db>,
+) -> Option<TypeId<'db>> {
+    let ty = vlie_def::aliased_type(db, file.file_id(db), loc)?;
+    vlie_resolve::resolve_type_ref_to_id(db, &vlie_resolve::file_import_map(db, file), &ty)
+}
+
+/// The top-level Kotlin declarations `name` of the package that `qualifier`
+/// spells.
+pub fn imported_top_level<'db>(
+    db: &'db dyn Db,
+    file: SourceFile,
+    qualifier: &[SyntaxToken],
+    name: &str,
+) -> Vec<CallableTarget<'db>> {
+    let package: Vec<&str> = qualifier
+        .iter()
+        .map(|segment| vlie_parser::identifier_name(segment.text()))
+        .collect();
+    let package = package.join(".");
+    crate::callables::kotlin_callables(db, file, CallableLookup::Name(name))
+        .into_iter()
+        .filter(|callable| callable.package == package)
+        .map(|callable| callable.target)
+        .collect()
+}
+
+/// A package declaration, type reference or import.
+pub fn is_qualified_name(kind: SyntaxKind) -> bool {
+    is_name_reference(kind)
+        || matches!(
+            kind,
+            SyntaxKind::PACKAGE_DECL | SyntaxKind::KT_PACKAGE_DIRECTIVE
+        )
+}
+
+/// Resolve the same prefix at the cursor and in the reference index.
+/// In `a.b.C`, the segment `b` names `a.b`, not every package ending in `b`.
+pub fn qualified_symbol<'db>(
+    db: &'db dyn Db,
+    file: SourceFile,
+    kind: SyntaxKind,
+    prefix: &[SyntaxToken],
+    enclosing: &[smol_str::SmolStr],
+) -> Option<DefKind<'db>> {
+    let declaration = matches!(
+        kind,
+        SyntaxKind::PACKAGE_DECL | SyntaxKind::KT_PACKAGE_DIRECTIVE
+    );
+    if kind == SyntaxKind::KT_IMPORT_DIRECTIVE {
+        let (name, qualifier) = prefix.split_last()?;
+        if import_ending_at(name).is_some() {
+            let name = vlie_parser::identifier_name(name.text());
+            if let Some(alias) = imported_top_level(db, file, qualifier, name)
+                .into_iter()
+                .find_map(|target| match target {
+                    CallableTarget::TypeAlias(alias) => Some(alias_symbol(db, alias)),
+                    _ => None,
+                })
+                .or_else(|| imported_nested_alias(db, file, qualifier, name))
+            {
+                return Some(alias);
+            }
+        }
+    }
+    if matches!(
+        kind,
+        SyntaxKind::KT_USER_TYPE | SyntaxKind::KT_ANNOTATION_ENTRY
+    ) {
+        let (name, qualifier) = prefix.split_last()?;
+        let reference = TypeRef::named(
+            qualifier
+                .iter()
+                .map(|t| vlie_def::Name::new(vlie_parser::identifier_name(t.text())))
+                .collect::<Vec<_>>(),
+            vlie_def::Name::new(vlie_parser::identifier_name(name.text())),
+        );
+        let from = file.file_id(db);
+        let imports = vlie_resolve::file_import_map(db, file);
+        let enclosing = if enclosing.is_empty() {
+            Vec::new()
+        } else {
+            let class = vlie_resolve::class_on_path(db, &imports, enclosing);
+            vlie_def::class_and_enclosing(db, class)
+        };
+        let shadowed = qualifier.is_empty()
+            && name.parent_ancestors().any(|scope| {
+                type_parameters(&scope)
+                    .any(|param| header_name(&param).is_some_and(|param| same_name(&param, name)))
+            });
+        if !shadowed
+            && let Some(alias) = vlie_def::type_alias_in_scope(db, from, &enclosing, &reference)
+        {
+            return Some(alias_symbol(db, alias));
+        }
+    }
+    if !declaration && let Some(tid) = resolve_segments(db, file, prefix, enclosing) {
+        return Some(DefKind::Type(tid));
+    }
+    let package = prefix
+        .iter()
+        .map(|t| t.text())
+        .collect::<Vec<_>>()
+        .join(".");
+    if !declaration && !vlie_def::package_exists(db, &package) {
+        return None;
+    }
+    Some(DefKind::Package(vlie_salsa::Name::new(
+        db,
+        smol_str::SmolStr::from(package),
+    )))
+}
+
+pub(super) fn in_header<'db>(
+    db: &'db dyn Db,
+    file: SourceFile,
+    token: &SyntaxToken,
+) -> Option<DefKind<'db>> {
+    let outer = token
+        .parent_ancestors()
+        .take_while(|n| !is_type_arguments(n.kind()))
+        .filter(|n| is_qualified_name(n.kind()))
+        .last()?;
+    let segments = name_segments(&outer);
+    let end = segments.iter().position(|t| t == token)?;
+    qualified_symbol(
+        db,
+        file,
+        outer.kind(),
+        &segments[..=end],
+        &enclosing_class_path(token),
+    )
+}
+
+pub fn is_type_arguments(kind: SyntaxKind) -> bool {
+    matches!(
+        kind,
+        SyntaxKind::TYPE_ARG_LIST | SyntaxKind::KT_TYPE_ARG_LIST
+    )
+}
+
+/// The identifiers of the qualified name `reference` spells, leaving out
+/// the names in its type arguments. One walk over the tree skips each type
+/// argument list whole, so a long chain costs time in proportion to its
+/// length.
+pub fn name_segments(reference: &SyntaxNode) -> Vec<SyntaxToken> {
+    if reference.kind() == SyntaxKind::KT_IMPORT_DIRECTIVE {
+        return reference
+            .children()
+            .filter(|node| node.kind() == SyntaxKind::KT_NAME_REF)
+            .filter_map(|node| {
+                node.last_token()
+                    .filter(|token| token.kind() == SyntaxKind::IDENT)
+            })
+            .collect();
+    }
+    let mut segments = Vec::new();
+    let mut walk = reference.preorder_with_tokens();
+    while let Some(event) = walk.next() {
+        match event {
+            rowan::WalkEvent::Enter(rowan::NodeOrToken::Node(node))
+                if node != *reference && is_type_arguments(node.kind()) =>
+            {
+                walk.skip_subtree();
+            }
+            rowan::WalkEvent::Enter(rowan::NodeOrToken::Token(token))
+                if token.kind() == SyntaxKind::IDENT =>
+            {
+                segments.push(token);
+            }
+            _ => {}
+        }
+    }
+    segments
+}
+
+/// Whether nodes of `kind` spell a qualified name that names a type: a
+/// type reference or an import.
+pub fn is_name_reference(kind: SyntaxKind) -> bool {
+    matches!(
+        kind,
+        SyntaxKind::CLASS_TYPE
+            | SyntaxKind::KT_USER_TYPE
+            | SyntaxKind::IMPORT_DECL
+            | SyntaxKind::KT_IMPORT_DIRECTIVE
+    )
+}
+
+/// The type the qualified name `segments` names, resolved in the scope of
+/// the classes `enclosing` names.
+pub fn resolve_segments<'db>(
+    db: &'db dyn Db,
+    file: SourceFile,
+    segments: &[SyntaxToken],
+    enclosing: &[smol_str::SmolStr],
+) -> Option<TypeId<'db>> {
+    let (name, qualifier) = segments.split_last()?;
+    let type_ref = TypeRef::Named {
+        qualifier: qualifier
+            .iter()
+            .map(|t| vlie_def::Name::new(vlie_parser::identifier_name(t.text())))
+            .collect(),
+        name: vlie_def::Name::new(vlie_parser::identifier_name(name.text())),
+        type_args: Box::new([]),
+        qualifier_args: Box::new([]),
+        // Nullability plays no part in resolving a name.
+        nullable: vlie_types::Nullability::NotNull,
+    };
+    let imports = vlie_resolve::file_import_map(db, file);
+    vlie_resolve::resolve_type_ref_to_id_in_class_scope(db, &imports, &type_ref, enclosing)
+}
+
+/// The names of the classes around `token`, outermost first.
+pub fn enclosing_class_path(token: &SyntaxToken) -> Vec<smol_str::SmolStr> {
+    let mut path: Vec<smol_str::SmolStr> = token
+        .parent_ancestors()
+        .filter(|n| is_type_declaration(n.kind()))
+        .filter_map(|n| header_name(&n).map(|t| t.text().into()))
+        .collect();
+    path.reverse();
+    path
+}

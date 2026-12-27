@@ -1067,3 +1067,123 @@ fn a_filtered_extra_execution_on_its_own_root_stays_out_of_main_and_test() {
         })
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn maven_sync_records_class_output_directories_for_default_and_extra_executions() {
+    let module = sync_with_compiler_executions(
+        "<execution><id>java9</id><goals><goal>compile</goal></goals>\
+         <configuration><release>9</release>\
+         <outputDirectory>${basedir}/target/classes-java9</outputDirectory>\
+         <compileSourceRoots><compileSourceRoot>${basedir}/src9</compileSourceRoot>\
+         </compileSourceRoots></configuration></execution>",
+    );
+    let compilation = |name: &str| module.compilations.iter().find(|c| c.name == name).unwrap();
+    assert!(
+        compilation("main")
+            .java_output
+            .as_deref()
+            .is_some_and(|p| p.ends_with("/target/classes")),
+        "{:?}",
+        compilation("main").java_output
+    );
+    assert!(
+        compilation("test")
+            .java_output
+            .as_deref()
+            .is_some_and(|p| p.ends_with("/target/test-classes")),
+        "{:?}",
+        compilation("test").java_output
+    );
+    assert!(
+        compilation("java9")
+            .java_output
+            .as_deref()
+            .is_some_and(|p| p.ends_with("/target/classes-java9")),
+        "{:?}",
+        compilation("java9").java_output
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn maven_sync_persists_default_execution_and_explicit_dash_d_overrides() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().canonicalize().unwrap();
+    std::fs::write(root.join("pom.xml"), "<project/>").unwrap();
+    for (path, source) in [
+        ("src/p/A.java", "package p; class A {}"),
+        ("test/p/ATest.java", "package p; class ATest {}"),
+        ("src9/p/B.java", "package p; class B {}"),
+    ] {
+        let file = root.join(path);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, source).unwrap();
+    }
+    std::fs::write(
+        root.join("mvnw"),
+        format!(
+            "#!/bin/sh\nmkdir -p .vlie; echo none > .vlie/dependencies.txt\n\
+             for arg in \"$@\"; do case \"$arg\" in -Doutput=*) out=\"${{arg#-Doutput=}}\";; esac; done\n\
+             case \"$*\" in *help:effective-pom*) cat > \"$out\" <<'EOF'\n\
+<projects><project><groupId>g</groupId><artifactId>m</artifactId><version>1</version><build>\n\
+<directory>{canon}/target</directory>\n\
+<sourceDirectory>{canon}/src</sourceDirectory>\n\
+<testSourceDirectory>{canon}/test</testSourceDirectory>\n\
+<plugins><plugin><artifactId>maven-compiler-plugin</artifactId>\n\
+<configuration><release>8</release></configuration><executions>\n\
+<execution><id>default-compile</id><goals><goal>compile</goal></goals>\n\
+<configuration>\n\
+<outputDirectory>{canon}/target/custom-main</outputDirectory>\n\
+<compilerArgs><arg>-encoding</arg><arg>-d</arg><arg>ignored</arg></compilerArgs>\n\
+</configuration></execution>\n\
+<execution><id>default-testCompile</id><goals><goal>testCompile</goal></goals>\n\
+<configuration>\n\
+<outputDirectory>{canon}/target/custom-test</outputDirectory>\n\
+<compilerArgs><arg>-d</arg><arg>target/arg-test-out</arg></compilerArgs>\n\
+</configuration></execution>\n\
+<execution><id>java9</id><goals><goal>compile</goal></goals>\n\
+<configuration><release>9</release>\n\
+<outputDirectory>{canon}/target/classes-java9</outputDirectory>\n\
+<compilerArgs><arg>-d</arg><arg>target/arg-java9</arg></compilerArgs>\n\
+<compileSourceRoots><compileSourceRoot>{canon}/src9</compileSourceRoot></compileSourceRoots>\n\
+</configuration></execution>\n\
+</executions></plugin></plugins>\n\
+</build></project></projects>\n\
+EOF\n;; esac\nexit 0\n",
+            canon = root.display(),
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(root.join("mvnw"), std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    sync_maven(&root, &SyncOptions::new(root.clone())).unwrap();
+    let project = crate::sync::load_project_config(&root).unwrap().unwrap();
+    let module = &project.modules[0];
+    let compilation = |name: &str| module.compilations.iter().find(|c| c.name == name).unwrap();
+    assert!(
+        compilation("main")
+            .java_output
+            .as_deref()
+            .is_some_and(|p| p.ends_with("/target/custom-main")),
+        "{:?}",
+        compilation("main").java_output
+    );
+    assert!(
+        compilation("test")
+            .java_output
+            .as_deref()
+            .is_some_and(|p| p.ends_with("/target/arg-test-out")),
+        "{:?}",
+        compilation("test").java_output
+    );
+    assert!(
+        compilation("java9")
+            .java_output
+            .as_deref()
+            .is_some_and(|p| p.ends_with("/target/arg-java9")),
+        "{:?}",
+        compilation("java9").java_output
+    );
+}

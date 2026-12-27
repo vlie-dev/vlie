@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: type-inference
-revised: 2026-12-24
+revised: 2026-12-27
 ---
 
 # Type Inference requirements
@@ -58,9 +58,10 @@ position, or a return expression, and pass inferred types up.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-27
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [crates/vlie-testsuite/tests/layers.rs,
+  crates/vlie-infer/src/walk/tests.rs]
 
 An inference variable still unsolved at fixup, with no lower bounds,
 MUST become `Error`.
@@ -138,7 +139,8 @@ empty initial result instead of panicking.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [crates/vlie-testsuite/tests/layers.rs,
+  crates/vlie-infer/tests/kotlin_extensions.rs]
 
 `InferenceResult` MUST record, for navigation, the resolved target of
 every call, field access, and method reference as a `DefId`.
@@ -172,7 +174,7 @@ narrow the binding to `T` in the `then` branch and record that it is not
 
 - class: functional
 - status: approved
-- revised: 2026-12-23
+- revised: 2026-12-27
 - verification: behavioural
 - tests: [tests/diagnostics/kotlin/17-smart-casts/InferSmartCastFlow.kt,
   tests/diagnostics/kotlin/17-smart-casts/SmartCastNotNullAssertContinuation.kt,
@@ -182,29 +184,39 @@ narrow the binding to `T` in the `then` branch and record that it is not
   tests/diagnostics/kotlin/17-smart-casts/SmartCastsApplyInWhenBranches.kt,
   tests/diagnostics/kotlin/17-smart-casts/CastStatementSmartCastsItsOperandIsClean.kt,
   tests/diagnostics/kotlin/17-smart-casts/ObjectExpressionMemberKeepsStableSmartCastsIsClean.kt,
-  tests/diagnostics/kotlin/17-smart-casts/ObjectExpressionMemberSmartCastsAreFlagged.kt]
+  tests/diagnostics/kotlin/17-smart-casts/ObjectExpressionMemberSmartCastsAreFlagged.kt,
+  tests/diagnostics/kotlin/17-smart-casts/WhenBranchesNarrowInOrderIsClean.kt,
+  tests/diagnostics/kotlin/17-smart-casts/ElvisExitSmartCastsItsOperandIsClean.kt,
+  tests/diagnostics/kotlin/17-smart-casts/ElvisFallbackThatCompletesKeepsNullable.kt,
+  tests/diagnostics/kotlin/17-smart-casts/CastSmartCastsStableMemberIsClean.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SafeCallSelectorSmartCastsReceiverIsClean.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SafeCallSmartCastEndsWithTheCall.kt,
+  tests/diagnostics/kotlin/17-smart-casts/QualifiedStablePathSmartcastIsClean.kt]
 
 When a binding is tested with `!= null` or `== null`, or asserted with
 `!!`, inference MUST narrow it to non-null in the branch or continuation
-where the test guarantees a value. A smart cast established inside a
-lambda MUST stay local to its body, even when a contract guarantees that
-the lambda runs.
+where the test guarantees a value. The same holds after an Elvis whose
+fallback diverges, inside the selector of a safe call, and for a
+property read through a chain of stable values. A smart cast established
+inside a lambda MUST stay local to its body, even when a contract
+guarantees that the lambda runs.
 
 ## REQ-2252
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-27
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/17-smart-casts/SmartCastReassignmentClears.kt,
   tests/diagnostics/kotlin/17-smart-casts/SmartCastConditionalRegionsDoNotLeak.kt,
   tests/diagnostics/kotlin/17-smart-casts/SmartCastPropertyReceivers.kt,
+  tests/diagnostics/kotlin/17-smart-casts/QualifiedPathSmartCastEndsWithAWrite.kt,
   crates/vlie-infer/src/refinements.rs,
   crates/vlie-infer/tests/refinements.rs]
 
 When a binding is reassigned, inference MUST clear every narrowing
-recorded for that binding.
+recorded for that binding and for every property read through it.
 
 ## REQ-2253
 
@@ -288,7 +300,8 @@ to non-null in the continuation.
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/17-smart-casts/AssignmentSmartCastsLocal.kt,
-  crates/vlie-infer/tests/refinements.rs]
+  crates/vlie-infer/tests/refinements.rs,
+  tests/diagnostics/kotlin/18-operators-and-conventions/IncrementResultSmartCast.kt]
 
 When Kotlin code writes a value of a known type to a local variable that
 no closure reassigns, by an assignment, a compound assignment that
@@ -681,9 +694,10 @@ question the same way.
 
 - class: functional
 - status: approved
-- revised: 2026-11-14
+- revised: 2026-12-27
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/diagnostics.rs]
+- tests: [crates/vlie-testsuite/tests/diagnostics.rs,
+  tests/diagnostics/java/08-type-compatibility/TypeMismatch_raw_receiver_shadowing_method_type_param.java]
 
 When Java code accesses a non-static field or method through a raw type,
 the type inference MUST give the field, the method's parameters and the
@@ -713,10 +727,12 @@ no `CharSequence`.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-27
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs,
-  crates/vlie-testsuite/tests/it/projects.rs]
+  crates/vlie-testsuite/tests/it/projects.rs,
+  tests/diagnostics/kotlin/10-type-inference/TrailingLambdaAfterArgumentsInfersReturnTypeIsClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/MappedOverloadedTrailingLambdaIsClean.kt]
 
 A type parameter solvable from a plain argument MUST inform the expected
 type of a later lambda or method-reference argument of the same call,
@@ -726,10 +742,12 @@ whatever their lexical order.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-27
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs,
-  crates/vlie-testsuite/tests/it/projects.rs]
+  crates/vlie-testsuite/tests/it/projects.rs,
+  tests/diagnostics/kotlin/10-type-inference/TrailingLambdaAfterArgumentsInfersReturnTypeIsClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/MappedOverloadedTrailingLambdaIsClean.kt]
 
 A type parameter that appears only in a callback argument's return
 position MUST be solved from that callback body's inferred return type,
@@ -752,9 +770,10 @@ arguments in their original lexical order.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-27
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [crates/vlie-testsuite/tests/layers.rs,
+  crates/vlie-infer/src/walk/tests.rs]
 
 An inference variable MUST NOT escape a call's own resolution into
 `InferenceResult`, a Salsa-stored value, or a diagnostic message.
@@ -1800,14 +1819,17 @@ enclosing invocation with that variable resolved, so
 
 - class: functional
 - status: approved
-- revised: 2026-12-06
+- revised: 2026-12-27
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [crates/vlie-testsuite/tests/layers.rs,
+  crates/vlie-infer/src/supertypes.rs]
 
 The least upper bound Vlie computes for a set of Java types MUST NOT
 depend on the order of the types, so `pick3(li, ll, ln)` and
 `pick3(ln, li, ll)` with `List<Integer> li`, `List<Long> ll` and
-`List<Number> ln` give the same type (JLS 4.10.4).
+`List<Number> ln` give the same type (JLS 4.10.4). Intersection parts
+MUST be ordered using declaration kinds in the active compilation's
+class view.
 
 ## REQ-5847
 

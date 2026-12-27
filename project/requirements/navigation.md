@@ -615,13 +615,14 @@ restart, so that a warm start does not rebuild them.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-27
 - verification: behavioural
 - tests: [crates/vlie-service/src/references.rs,
   crates/vlie-service/src/text_search.rs,
   crates/vlie-service/src/usages/tests.rs,
   crates/vlie-service/src/library/tests.rs,
-  crates/vlie-service/src/library/copy_tests.rs]
+  crates/vlie-service/src/library/copy_tests.rs,
+  crates/vlie-analysis/src/references/tests.rs]
 
 Every result of find-references and go-to-definition MUST be confirmed
 by semantic resolution. Each package segment in a qualified name MUST

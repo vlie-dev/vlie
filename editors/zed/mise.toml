@@ -18,12 +18,13 @@ run = "cargo clippy --target wasm32-wasip2 --all-targets -- -D warnings"
 description = "Run the crate's unit tests and the parity check's tests"
 run = [
   "cargo test",
-  "python3 -I -m unittest discover -s tests -p 'test_*.py'",
+  "cargo test --manifest-path {{config_root}}/../../Cargo.toml -p vlie-xtask check_zed",
 ]
 
 [tasks.parity]
 description = "Check the grammar pins and the version against the repository"
-run = "python3 -I {{config_root}}/../../tools/check-zed.py"
+dir = "{{config_root}}/../.."
+run = "cargo xtask check-zed"
 
 [tasks.build]
 description = "Compile the extension to wasm32-wasip2 with no warnings"

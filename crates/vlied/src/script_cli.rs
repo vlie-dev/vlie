@@ -373,7 +373,14 @@ fn finish_transform(
             || tx
                 .creates
                 .iter()
-                .any(|(path, _)| destination == Path::new(path))
+                .any(|(path, _)| destination == vlie_common::path_from_logical(path))
+            || tx.moves.iter().any(|(file, name)| {
+                db.lookup_file(*file).is_some_and(|source| {
+                    destination
+                        == vlie_common::path_from_logical(source.path(db).as_str())
+                            .with_file_name(name)
+                })
+            })
         {
             return Err(ScriptError::Raised(format!(
                 "diff destination {} is a source file",
@@ -496,6 +503,33 @@ fn report_output(output: RunOutput, rendered: Option<String>, options: Options<'
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn transform_diff_refuses_a_created_source_destination() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let path = root.join("New.java");
+        let mut tx = RefactoringTransaction::new("Create file");
+        tx.creates.push((
+            vlie_common::logical_path(&path).to_string(),
+            "class New {}".to_owned(),
+        ));
+        let options = TransformOptions {
+            apply: false,
+            diff: Some(path.clone()),
+        };
+        let error = finish_transform(
+            &root,
+            &vlie_salsa::VlieDatabase::new(),
+            &Vfs::new(),
+            &tx,
+            &options,
+            false,
+        )
+        .unwrap_err();
+        assert!(error.to_string().contains("is a source file"), "{error}");
+        assert!(!path.exists());
+    }
 
     #[test]
     fn writer_refusals_name_the_cli_override_and_preserve_sources() {

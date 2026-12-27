@@ -249,6 +249,7 @@ impl WorkspaceSession {
             &mut on_warning,
         )?;
 
+        crate::ensure_complete_sources(&loaded.layout)?;
         let Loaded {
             db,
             vfs,

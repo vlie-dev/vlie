@@ -27,7 +27,8 @@ use crate::walk::{ImplicitIt, substitute_solved_infer_vars};
 /// `on_missing` decides what an index with no entry in `solved` becomes:
 /// `Some(t)` substitutes `t`; `None` leaves the placeholder untouched, which
 /// is what a partially-applied (or entirely raw) owner needs — an unsupplied
-/// parameter there is a real state, not an error. A nullable occurrence,
+/// parameter there is a real state, not an error. Capture self-placeholders
+/// keep their identity (JLS 5.1.10). A nullable occurrence,
 /// Kotlin's `T?`, is the nullable form of what replaces `T`.
 ///
 /// One walk, three policies. This existed twice before — once returning
@@ -48,16 +49,19 @@ pub(crate) fn substitute_owner_type_params<'db>(
         return ty;
     }
     let recur = |t: Type<'db>| substitute_owner_type_params(db, owner, t, solved, on_missing);
-    match ty.kind(db) {
-        TypeKind::TypeParam { owner: o, index } if *o == owner => {
-            match solved.get(*index as usize).copied().or(on_missing) {
+    let kind = match ty.kind(db) {
+        TypeKind::TypeParam { owner: o, index }
+            if *o == owner && !ty.is_capture_placeholder_of(db, owner) =>
+        {
+            return match solved.get(*index as usize).copied().or(on_missing) {
                 Some(t) if ty.nullability(db) == Nullability::Nullable => nullable_type(db, t),
                 Some(t) => t,
                 None => ty,
-            }
+            };
         }
-        TypeKind::Applied { base, args, outer } => {
-            let new_args: Box<[TypeArg<'db>]> = args
+        TypeKind::Applied { base, args, outer } => TypeKind::Applied {
+            base: *base,
+            args: args
                 .iter()
                 .map(|a| match a {
                     TypeArg::Invariant(t) => TypeArg::Invariant(recur(*t)),
@@ -65,51 +69,65 @@ pub(crate) fn substitute_owner_type_params<'db>(
                     TypeArg::Contravariant(t) => TypeArg::Contravariant(recur(*t)),
                     TypeArg::Star => TypeArg::Star,
                 })
-                .collect();
-            Type::new(
-                db,
-                TypeKind::Applied {
-                    base: *base,
-                    args: new_args,
-                    outer: outer.map(recur),
-                },
-                ty.nullability(db),
-            )
-        }
-        TypeKind::Array(elem) => Type::new(db, TypeKind::Array(recur(*elem)), ty.nullability(db)),
+                .collect(),
+            outer: outer.map(recur),
+        },
+        TypeKind::Array(elem) => TypeKind::Array(recur(*elem)),
         TypeKind::Function {
             receiver,
             params,
             ret,
             suspend,
-        } => Type::new(
-            db,
-            TypeKind::Function {
-                receiver: receiver.map(recur),
-                params: params.iter().map(|p| recur(*p)).collect(),
-                ret: recur(*ret),
-                suspend: *suspend,
-            },
-            ty.nullability(db),
-        ),
-        TypeKind::Intersection(parts) => Type::new(
-            db,
-            TypeKind::Intersection(parts.iter().map(|p| recur(*p)).collect()),
-            ty.nullability(db),
-        ),
-        _ => ty,
-    }
+        } => TypeKind::Function {
+            receiver: receiver.map(recur),
+            params: params.iter().map(|p| recur(*p)).collect(),
+            ret: recur(*ret),
+            suspend: *suspend,
+        },
+        TypeKind::Intersection(parts) => {
+            TypeKind::Intersection(parts.iter().map(|p| recur(*p)).collect())
+        }
+        TypeKind::Captured {
+            owner,
+            index,
+            upper,
+            lower,
+            site,
+        } => TypeKind::Captured {
+            owner: *owner,
+            index: *index,
+            upper: recur(*upper),
+            lower: lower.map(recur),
+            site: *site,
+        },
+        TypeKind::Flexible { lower, upper } => TypeKind::Flexible {
+            lower: recur(*lower),
+            upper: recur(*upper),
+        },
+        TypeKind::Alias {
+            alias_id,
+            expansion,
+        } => TypeKind::Alias {
+            alias_id: *alias_id,
+            expansion: recur(*expansion),
+        },
+        TypeKind::Error
+        | TypeKind::Never
+        | TypeKind::Unit
+        | TypeKind::Primitive(_)
+        | TypeKind::IntegerLiteral(_)
+        | TypeKind::TypeParam { .. }
+        | TypeKind::InferVar { .. } => return ty,
+    };
+    Type::new(db, kind, ty.nullability(db))
 }
 
 /// Kotlin's `T?` for the type `T`, as a safe call, a safe cast and a type
-/// argument for a nullable type parameter give it. An error type has no
-/// nullable form, nor has a primitive or `void`, types only Java has.
+/// argument for a nullable type parameter give it. A type with one canonical
+/// nullability, such as an error type, a primitive or `void`, has no nullable
+/// form.
 pub(crate) fn nullable_type<'db>(db: &'db dyn vlie_salsa::Db, ty: Type<'db>) -> Type<'db> {
-    let kind = match ty.kind(db) {
-        TypeKind::Primitive(_) | TypeKind::Unit | TypeKind::Error => return ty,
-        kind => kind.clone(),
-    };
-    Type::new(db, kind, Nullability::Nullable)
+    ty.or_null(db)
 }
 
 /// The declaration of each owner a resolution names, read once per
@@ -229,6 +247,9 @@ pub(crate) enum Expected<'db> {
     Inferred(InferTy<'db>),
     /// This type, or a variable another expression decides.
     Type(InferTy<'db>),
+    /// The common inputs of an overloaded Kotlin call's lambda parameter.
+    /// Its result is inferred without a target from any one overload.
+    CallbackInputs(Arc<CallbackInputs<'db>>),
     /// A type that inference couldn't tell, such as the parameter of a call
     /// that resolves to no function.
     Unknown,
@@ -241,13 +262,25 @@ impl<'db> Expected<'db> {
         ty.map_or(Self::Unknown, Self::Type)
     }
 
-    /// The type expected, if any is known.
+    /// The complete type expected, if one is known.
     pub(crate) fn ty(&self) -> Option<&InferTy<'db>> {
         match self {
             Self::Inferred(ty) | Self::Type(ty) => Some(ty),
-            Self::Nothing | Self::Unknown => None,
+            Self::Nothing | Self::Unknown | Self::CallbackInputs(_) => None,
         }
     }
+}
+
+/// Input types on which potentially applicable extension overloads agree, without a
+/// result target. Shared by the call scheduler and the lambda's walk step.
+#[derive(Clone, Debug)]
+pub(crate) struct CallbackInputs<'db> {
+    /// The common receiver.
+    pub(crate) receiver: Option<Type<'db>>,
+    /// The common value parameters.
+    pub(crate) params: Box<[Type<'db>]>,
+    /// Whether the shared input shape belongs to a suspending function.
+    pub(crate) suspend: bool,
 }
 
 impl<'db> From<Option<InferTy<'db>>> for Expected<'db> {
@@ -260,11 +293,11 @@ impl<'db> From<Option<InferTy<'db>>> for Expected<'db> {
 /// What a lambda whose body the walk is typing inline knows of its function
 /// type before the body ran, which its step reads once the body is typed.
 pub(crate) enum LambdaFrame<'db> {
-    /// Every parameter type is written.
+    /// The parameter types are known independently of a result target.
     Explicit {
         /// The receiver the expected function type gives.
         receiver: Option<Type<'db>>,
-        /// The written parameter types, in order.
+        /// The known parameter types, in order.
         params: Vec<Type<'db>>,
         /// The written return type.
         declared_ret: Option<InferTy<'db>>,
@@ -334,6 +367,39 @@ impl Invocation<'_> {
     }
 }
 
+/// A pending stability report for a nullable or platform-typed read of an
+/// unstable member property, paired with its declared type so a use that does
+/// not need non-null (such as `val s = b.name`) can drop the report and recover
+/// the declared type.
+#[derive(Debug)]
+pub(crate) struct UnstableSmartcast<'db> {
+    pub(crate) declared: Type<'db>,
+    pub(crate) report: Diagnostic,
+}
+
+/// A deferred `K17005`/`K17006` stability check for a narrowed local read whose
+/// variable has closure writes in the body, settled at [`InferenceContext::fixup`]
+/// once [`InferenceContext::in_place_closures`] covers every call in the body.
+#[derive(Debug)]
+pub(crate) struct PendingLocalSmartcast<'db> {
+    pub(crate) expr: ExprId<'db>,
+    pub(crate) binding: vlie_hir::BindingId<'db>,
+    pub(crate) read: crate::refinements::LocalRead<'db>,
+    pub(crate) kind: vlie_common::DiagnosticKind,
+    pub(crate) narrowed: Type<'db>,
+    pub(crate) recorded_smart_cast: bool,
+}
+
+/// A non-null read of an unstable member property under a type test: the read
+/// keeps its declared type so uses that only need it stay silent
+/// (`MemberTypeTestWithoutASmartcast.kt`), and a consumer that fails on the
+/// declared type but succeeds on `narrowed` reports `report` instead.
+#[derive(Debug)]
+pub(crate) struct UnstableTypeTest<'db> {
+    pub(crate) narrowed: Type<'db>,
+    pub(crate) report: Diagnostic,
+}
+
 /// In-progress mutable accumulator for the inference walk.
 pub(crate) struct InProgressResult<'db> {
     /// Inferred `InferTy` per expression, filled during the walk.
@@ -393,11 +459,17 @@ pub(crate) struct InProgressResult<'db> {
     pub anonymous_supertypes: FxHashMap<u32, Type<'db>>,
     /// Collected diagnostics, using the shared pipeline-wide type directly.
     pub diagnostics: Vec<Diagnostic>,
-    /// The K17001-K17004 report each Kotlin read of an unstable member
-    /// property under a narrowing makes, keyed by the read, until the call
-    /// the read is an argument of shows whether its parameter needs the
-    /// smart cast; one no call settles is reported.
-    pub unstable_smartcasts: FxHashMap<ExprId<'db>, Diagnostic>,
+    /// The K17001-K17004/K17007 report each Kotlin read of an unstable member
+    /// property under a narrowing makes, keyed by the read, until its consumer
+    /// shows whether it needs the smart cast; one no consumer settles is
+    /// reported.
+    pub unstable_smartcasts: FxHashMap<ExprId<'db>, UnstableSmartcast<'db>>,
+    /// Non-null reads of unstable member properties under a type test, waiting
+    /// for a consumer that needs the narrowed type.
+    pub unstable_type_tests: FxHashMap<ExprId<'db>, UnstableTypeTest<'db>>,
+    /// Local reads whose `K17005`/`K17006` stability depends on full-body
+    /// `in_place_closures` classification, settled in `fixup`.
+    pub pending_local_smartcasts: Vec<PendingLocalSmartcast<'db>>,
 }
 
 impl<'db> InProgressResult<'db> {
@@ -423,6 +495,8 @@ impl<'db> InProgressResult<'db> {
             anonymous_creation_throws: FxHashMap::default(),
             anonymous_supertypes: FxHashMap::default(),
             unstable_smartcasts: FxHashMap::default(),
+            unstable_type_tests: FxHashMap::default(),
+            pending_local_smartcasts: Vec::new(),
             diagnostics: Vec::new(),
         }
     }
@@ -638,16 +712,18 @@ pub(crate) struct InferenceContext<'db> {
     /// Maps a lambda's own scope (`ScopeKind::Lambda`) to the receiver type of the
     /// extension-function-type (`T.() -> R`) parameter it was passed as —
     /// e.g. the `MutableList<E>` receiver of a `buildList { add(x) }`
-    /// builder lambda. Populated by `walk::func::schedule_lambda` when the
-    /// lambda's expected type carries a receiver; consulted by a bare
-    /// (no-explicit-receiver) call inside the lambda body
-    /// (`walk::bare_call::on_literal_receiver`) so `add(x)` resolves
-    /// against the receiver's member set the same way an ordinary
-    /// extension function's declared `this` would, without needing a new
-    /// HIR field or scope-tree change: the lambda's expected type — and
-    /// hence its receiver — is only known once the surrounding call is
-    /// inferred, which happens after HIR lowering, so the binding is
-    /// recorded here at the inference layer instead.
+    /// builder lambda. Populated once per lambda by
+    /// `walk::func::bind_lambda_implicit_scope` (from `schedule_lambda` for
+    /// inline lambdas and `infer_lambda_deferred` for Phase 2 deferred lambdas)
+    /// when the lambda's expected, unified, or written type carries a receiver;
+    /// consulted by `walk::receivers::kotlin_this` (`this` / `this@label`),
+    /// bare property paths (`walk::resolve::infer_path` via
+    /// `walk::extension_property`), and bare calls (`walk::bare_call`),
+    /// innermost receiver first, without needing a new HIR field or scope-tree
+    /// change: the lambda's expected type — and hence its receiver — is only
+    /// known once the surrounding call is inferred, which happens after HIR
+    /// lowering, so the binding is recorded here at the inference layer
+    /// instead.
     pub(crate) lambda_receiver_scopes: FxHashMap<vlie_hir::ScopeIdx<'db>, LambdaReceiver<'db>>,
     /// What `it` names in each Kotlin lambda written without a parameter
     /// list, from the time the walk reaches the lambda: its own implicit
@@ -801,24 +877,6 @@ impl<'db> InferenceContext<'db> {
         file: vlie_salsa::SourceFile,
     ) -> &'db Arc<vlie_def::ItemTree> {
         vlie_def::declarations_in(self.db, self.view, file)
-    }
-
-    /// The return type the body of the expression-bodied function at
-    /// `member_index` of the class at `loc` in `file`, as
-    /// [`Self::declarations`] lists it, gives it, recorded as read by this
-    /// body (see [`Self::record_implicit_return`]). A Java body reads a
-    /// Kotlin function's inferred type as the JVM type kotlinc writes for
-    /// it, because the projection can write no type the source leaves out
-    /// (ADR-0679).
-    pub(crate) fn inferred_return_type(
-        &self,
-        file: vlie_salsa::SourceFile,
-        loc: &vlie_def::ItemLoc,
-        member_index: u32,
-    ) -> Option<vlie_types::Type<'db>> {
-        let callee = self.declared_member_function(file, loc, member_index);
-        self.record_implicit_return(callee);
-        self.viewed_implicit_return_type(file, callee)
     }
 
     /// The function the member at `member_index` of the class at `loc` in
@@ -1511,6 +1569,33 @@ impl<'db> InferenceContext<'db> {
 
         let discarded_lambda_values = self.discarded_lambda_values(&expr_types);
 
+        // Settle K17005/K17006 local smart-cast stability now that
+        // `in_place_closures` covers every call in the body (including calls
+        // written after the read).
+        let pending_locals = std::mem::take(&mut self.in_progress.pending_local_smartcasts);
+        for pending in pending_locals {
+            if self.captured_mutable_locals.is_unstable(
+                pending.binding,
+                &self.bwsm.scopes,
+                &pending.read,
+                |lambda| self.in_place_closures.contains(&lambda),
+            ) {
+                if pending.recorded_smart_cast {
+                    self.smart_casts.remove(&pending.expr);
+                }
+                let narrowed =
+                    substitute_solved_infer_vars(db, pending.narrowed, &solved_postponed);
+                let display = self.type_printer().display_type(narrowed);
+                let name = self.bwsm.body.bindings[pending.binding].name.clone();
+                let range = self.expr_diagnostic_range(pending.expr);
+                self.in_progress.diagnostics.push(Diagnostic::with_args(
+                    pending.kind,
+                    range,
+                    [smol_str::SmolStr::new(&display), name],
+                ));
+            }
+        }
+
         // Convert resolution maps into compact sparse tables (ADR-0774).
         use vlie_hir::{
             DefId, DefKind, ExprTypeMap, InferenceExtras, SolvedTypeArgs, SparseMap, SparseSet,
@@ -1619,9 +1704,14 @@ impl<'db> InferenceContext<'db> {
                             Some(DefId::new(DefKind::Type(*tid)))
                         }
                         // A bare name that resolves to a field or property of an
-                        // enclosing class.
+                        // enclosing class, or of an implicit extension receiver.
+                        // `member_index` is in the owner's space either way.
                         vlie_resolve::ResolvedName::Member {
                             owner,
+                            member_index,
+                        }
+                        | vlie_resolve::ResolvedName::Extension {
+                            receiver: owner,
                             member_index,
                         } => Some(member_def_id(
                             db,
@@ -1646,9 +1736,6 @@ impl<'db> InferenceContext<'db> {
                                     DefKind::Function,
                                 )
                             }),
-                        // An extension's index is in its declaring file's space, not
-                        // the receiver's, so it has no `DefId` yet.
-                        vlie_resolve::ResolvedName::Extension { .. } => None,
                         _ => None,
                     };
                     def_id.map(|d| (id, d))
@@ -1715,7 +1802,17 @@ impl<'db> InferenceContext<'db> {
             .iter()
             .filter_map(|(scope, literal)| {
                 let ty = substitute_solved_infer_vars(db, literal.ty, &solved_postponed);
-                (!ty.has_solver_state(db)).then_some((*scope, ty))
+                if ty.has_solver_state(db) {
+                    return None;
+                }
+                let label = match self.bwsm.body.exprs[literal.lambda] {
+                    vlie_hir::Expr::Lambda {
+                        label: Some(written),
+                        ..
+                    } => Some(self.bwsm.body.labels[written].name.clone()),
+                    _ => self.implicit_lambda_labels.get(&literal.lambda).cloned(),
+                };
+                Some((*scope, vlie_hir::LambdaReceiverEntry { ty, label }))
             })
             .collect();
         let method_type_args = SparseMap::from_entries(
@@ -1813,6 +1910,7 @@ impl<'db> InferenceContext<'db> {
                 (class, param)
             })
             .collect();
+
         let extras = InferenceExtras {
             contextual_integer_types: SparseMap::from_entries(
                 self.in_progress
@@ -1899,10 +1997,10 @@ impl<'db> InferenceContext<'db> {
         };
 
         let mut diagnostics = self.in_progress.diagnostics;
-        let mut unsettled: Vec<(ExprId<'db>, Diagnostic)> =
+        let mut unsettled: Vec<(ExprId<'db>, UnstableSmartcast<'db>)> =
             self.in_progress.unstable_smartcasts.into_iter().collect();
         unsettled.sort_by_key(|(read, _)| read.into_raw().into_u32());
-        diagnostics.extend(unsettled.into_iter().map(|(_, diagnostic)| diagnostic));
+        diagnostics.extend(unsettled.into_iter().map(|(_, u)| u.report));
 
         InferenceResult::new(
             ExprTypeMap::from_slots(expr_types),
@@ -1996,7 +2094,7 @@ pub(crate) fn enclosing_type_of<'db>(
     qualifier: Option<Type<'db>>,
     lexical: Option<vlie_salsa::TypeId<'db>>,
 ) -> Option<Type<'db>> {
-    let enclosing = vlie_def::enclosing_instance_class(db, tid)?;
+    let enclosing = vlie_def::enclosing_instance_class_in(db, view, tid)?;
     if let Some(qualifier) = qualifier {
         return enclosing_type_through(db, view, tid, enclosing, qualifier);
     }
@@ -2065,7 +2163,7 @@ fn enclosing_type_through<'db>(
         };
         // An inner supertype's own enclosing type comes from the clause that
         // names it, which the parameterized supertype chain reads.
-        let outer = vlie_def::enclosing_instance_class(db, enclosing)
+        let outer = vlie_def::enclosing_instance_class_in(db, view, enclosing)
             .and_then(|_| {
                 crate::supertypes::parameterized_supertypes(db, view, qualifier)
                     .iter()
@@ -2101,10 +2199,11 @@ fn enclosing_type_through<'db>(
 /// from the same scope as the whole reference's.
 fn written_qualifier<'db>(
     db: &'db dyn Db,
+    view: vlie_def::ClassViewKey<'db>,
     tid: vlie_salsa::TypeId<'db>,
     type_ref: &vlie_def::TypeRef,
 ) -> Option<vlie_def::TypeRef> {
-    vlie_def::enclosing_instance_class(db, tid)?;
+    vlie_def::enclosing_instance_class_in(db, view, tid)?;
     type_ref.qualifier_type_ref()
 }
 
@@ -2121,7 +2220,7 @@ pub(crate) fn enclosing_type_of_ref<'db>(
     lexical: Option<vlie_salsa::TypeId<'db>>,
     resolve: &dyn Fn(&vlie_def::TypeRef) -> Type<'db>,
 ) -> Option<Type<'db>> {
-    match written_qualifier(db, tid, type_ref) {
+    match written_qualifier(db, view, tid, type_ref) {
         Some(qualifier) => {
             let qualifier = resolve(&qualifier);
             matches!(qualifier.kind(db), TypeKind::Applied { .. })
@@ -2345,8 +2444,8 @@ fn enclosing_class_type_param<'db>(
     name: &str,
     nullable: Nullability,
 ) -> Option<Type<'db>> {
-    std::iter::successors(vlie_def::enclosing_class_type_id(db, class), |c| {
-        vlie_def::enclosing_class_type_id(db, *c)
+    std::iter::successors(vlie_def::enclosing_class_type_id_in(db, view, class), |c| {
+        vlie_def::enclosing_class_type_id_in(db, view, *c)
     })
     .find_map(|enclosing| {
         let index = vlie_hir::class_type_params(db, view, enclosing)
@@ -3384,5 +3483,142 @@ pub(crate) fn resolve_type_arg_with_type_params_scoped<'db>(
             enclosing,
             local_lookup,
         )),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+    use std::path::Path;
+    use std::sync::Arc;
+
+    use vlie_def::{ClassViewKey, declared_nested_type_id_in, resolve_type_id_in_view};
+    use vlie_salsa::{
+        ClasspathInput, Compilation, CompilationId, FileCompilations, Language, TestDb,
+    };
+    use vlie_types::{Nullability, Type, TypeKind};
+
+    use super::enclosing_class_type_param;
+
+    fn utf8_cp(s: &str) -> Vec<u8> {
+        let mut e = vec![1u8];
+        e.extend((s.len() as u16).to_be_bytes());
+        e.extend(s.as_bytes());
+        e
+    }
+
+    fn outer_class_bytes(internal_name: &str, signature: &str) -> Vec<u8> {
+        let mut out = vec![0xCA, 0xFE, 0xBA, 0xBE, 0, 0, 0, 65, 0, 7];
+        out.extend(utf8_cp(internal_name)); // #1
+        out.extend([7, 0, 1]); // #2 Class
+        out.extend(utf8_cp("java/lang/Object")); // #3
+        out.extend([7, 0, 3]); // #4 Class
+        out.extend(utf8_cp("Signature")); // #5
+        out.extend(utf8_cp(signature)); // #6
+        out.extend([0, 0x21, 0, 2, 0, 4, 0, 0, 0, 0, 0, 0, 0, 1]);
+        out.extend([0, 5, 0, 0, 0, 2, 0, 6]);
+        out
+    }
+
+    fn inner_class_bytes(inner_internal: &str, outer_internal: &str, simple: &str) -> Vec<u8> {
+        let mut out = vec![0xCA, 0xFE, 0xBA, 0xBE, 0, 0, 0, 65, 0, 9];
+        out.extend(utf8_cp(inner_internal)); // #1
+        out.extend([7, 0, 1]); // #2
+        out.extend(utf8_cp("java/lang/Object")); // #3
+        out.extend([7, 0, 3]); // #4
+        out.extend(utf8_cp(outer_internal)); // #5
+        out.extend([7, 0, 5]); // #6
+        out.extend(utf8_cp(simple)); // #7
+        out.extend(utf8_cp("InnerClasses")); // #8
+        out.extend([0, 0x21, 0, 2, 0, 4, 0, 0, 0, 0, 0, 0, 0, 1]);
+        out.extend([0, 8, 0, 0, 0, 10, 0, 1, 0, 2, 0, 6, 0, 7, 0, 1]);
+        out
+    }
+
+    fn write_class_dir(
+        root: &Path,
+        name: &str,
+        classes: &[(&str, &[u8])],
+        tag: u8,
+    ) -> vlie_salsa::JarEntry {
+        let dir = root.join(name);
+        for (internal, bytes) in classes {
+            let path = dir.join(format!("{internal}.class"));
+            std::fs::create_dir_all(path.parent().expect("class file parent"))
+                .expect("create class dir");
+            std::fs::write(path, bytes).expect("write class file");
+        }
+        vlie_salsa::JarEntry::new(dir, [tag; 16])
+    }
+
+    #[test]
+    fn enclosing_class_type_param_ignores_hidden_outer() {
+        let dir = tempfile::tempdir().unwrap();
+        let outer = outer_class_bytes("p/Outer", "<T:Ljava/lang/Object;>Ljava/lang/Object;");
+        let inner = inner_class_bytes("p/Outer$Inner", "p/Outer", "Inner");
+
+        let full_dir = write_class_dir(
+            dir.path(),
+            "full",
+            &[("p/Outer", &outer), ("p/Outer$Inner", &inner)],
+            1,
+        );
+        let orphan_dir = write_class_dir(dir.path(), "orphan", &[("p/Outer$Inner", &inner)], 2);
+
+        let mut db = TestDb::new();
+        let classpath =
+            ClasspathInput::new(db.db(), Arc::from([full_dir.clone(), orphan_dir.clone()]));
+        db.db_mut().set_classpath(classpath);
+        let (_, full_file) = db.add_file_at("/w/full/Use.java", "class Use {}", Language::Java);
+        let (_, orphan_file) = db.add_file_at("/w/orphan/Use.java", "class Use {}", Language::Java);
+        db.seal_workspace();
+
+        let id = |m: &str| CompilationId {
+            module: m.into(),
+            name: "main".into(),
+        };
+        let compilations = FileCompilations::new(
+            db.db(),
+            BTreeMap::from([(full_file, id("full")), (orphan_file, id("orphan"))]),
+            BTreeMap::from([
+                (
+                    id("full"),
+                    Compilation {
+                        archives: Some(Arc::from([full_dir.path])),
+                        ..Default::default()
+                    },
+                ),
+                (
+                    id("orphan"),
+                    Compilation {
+                        archives: Some(Arc::from([orphan_dir.path])),
+                        ..Default::default()
+                    },
+                ),
+            ]),
+        );
+        db.db_mut().set_file_compilations(compilations);
+
+        let db = db.db();
+        let full_view = ClassViewKey::of_file(db, full_file);
+        let orphan_view = ClassViewKey::of_file(db, orphan_file);
+        let outer_tid = resolve_type_id_in_view(db, full_view, "p", "Outer").unwrap();
+        let inner_tid = declared_nested_type_id_in(db, full_view, outer_tid, "Inner").unwrap();
+
+        assert_eq!(
+            enclosing_class_type_param(db, full_view, inner_tid, "T", Nullability::NotNull),
+            Some(Type::new(
+                db,
+                TypeKind::TypeParam {
+                    owner: outer_tid,
+                    index: 0,
+                },
+                Nullability::NotNull,
+            ))
+        );
+        assert_eq!(
+            enclosing_class_type_param(db, orphan_view, inner_tid, "T", Nullability::NotNull),
+            None
+        );
     }
 }

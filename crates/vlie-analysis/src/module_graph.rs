@@ -4,11 +4,13 @@
 //! JPMS module graph and cross-module diagnostics (theme `EJ25`).
 //!
 //! `module_graph` is a workspace-wide salsa query that reads every compilation
-//! unit's `module-info` (and each source file's package) into an owned graph.
+//! unit's `module-info` (and each source file's package) into an owned graph,
+//! which `build` assembles.
 //! `module_diagnostics` re-walks a single file's CST and consults the graph,
 //! as `projection` narrows it to what the file's checks read, to emit the
 //! cross-module diagnostics. See `project/specs/SPC-0630-jpms-module-graph.md`.
 
+use std::cmp::Reverse;
 use std::sync::Arc;
 
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -16,9 +18,12 @@ use smol_str::SmolStr;
 use vlie_common::{Diagnostic, DiagnosticKind, Language, SyntaxKind};
 use vlie_def::DeclKind;
 use vlie_parser::SyntaxNode;
-use vlie_parser::queries::{diet_cst, full_cst};
+use vlie_parser::queries::full_cst;
 use vlie_salsa::{Db, DeclOrigin, FileId, SourceFile};
 
+mod build;
+#[cfg(test)]
+mod descriptor_tests;
 mod exports_leaks;
 mod member_access;
 mod membership;
@@ -28,6 +33,8 @@ mod projection;
 mod sites;
 mod visibility;
 
+pub use build::module_graph;
+use build::{class_file_deprecation, graph_with_jdk, module_root_dir};
 pub(crate) use module_path::option_modules;
 use module_path::{ModulePath, PathModule};
 
@@ -210,6 +217,7 @@ pub struct ProvidesDir {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ModuleNode {
     pub name: SmolStr,
+    /// The first `module-info.java` other modules read this module from.
     pub file: FileId,
     pub requires: Vec<RequiresDir>,
     pub exports: Vec<PackageDir>,
@@ -225,9 +233,9 @@ pub struct ModuleNode {
     /// one declaration, and a build that compiles both patches the second
     /// source root into the same module (`--patch-module`), so they describe
     /// one module and are merged into one node here. The node's own
-    /// `requires` and `exports` are the union, which other modules read; a
-    /// file of the module reads its own descriptor's. Descriptors whose file
-    /// had no logical path are omitted, so this can be empty.
+    /// directives and deprecation are those of its main descriptors, which
+    /// other modules read; a file of the module reads its own descriptor's.
+    /// One file two compilations compile is a descriptor of each.
     pub descriptors: Vec<Descriptor>,
     /// Packages declared by the source files attributed to this module, in
     /// first-seen order and de-duplicated.
@@ -252,13 +260,29 @@ pub struct Descriptor {
     /// The `module-info.java` that declares it.
     pub file: FileId,
     /// The descriptor's logical path with the trailing `/module-info.java`
-    /// stripped (e.g. `/p/moduleA`).
+    /// stripped (e.g. `/p/moduleA`). Empty for a descriptor whose path holds
+    /// no directory, which owns the files of its compilation and none by
+    /// their path.
     pub root_dir: SmolStr,
     /// The compilation that holds it, whose every source is in its module
     /// (ADR-0577); `None` when the workspace records no compilation for it.
     pub compilation: Option<vlie_salsa::CompilationId>,
+    /// Whether that compilation compiles tests, as the project model marks
+    /// it, so no other module reads this descriptor's directives.
+    pub test: bool,
     pub requires: Vec<RequiresDir>,
     pub exports: Vec<PackageDir>,
+}
+
+impl Descriptor {
+    /// How closely the root directory holds a file at `path`, the closest
+    /// first: the longest directory, and of one directory two compilations
+    /// share the descriptor that isn't a test compilation's. `None` when it
+    /// doesn't hold the file.
+    fn path_rank(&self, path: &str) -> Option<(Reverse<usize>, bool)> {
+        (!self.root_dir.is_empty() && path_under(path, &self.root_dir))
+            .then(|| (Reverse(self.root_dir.len()), self.test))
+    }
 }
 
 /// A JDK module, from the `Module` attribute of its `module-info` class
@@ -276,15 +300,6 @@ pub struct JdkModule {
     /// module's default roots, as an incubator module's does in the run-time
     /// image and not in `ct.sym`.
     pub not_resolved_by_default: bool,
-}
-
-/// The module deprecation a class file's annotations state.
-fn class_file_deprecation(deprecation: vlie_stubs::Deprecation) -> Option<Deprecation> {
-    match deprecation {
-        vlie_stubs::Deprecation::None => None,
-        vlie_stubs::Deprecation::Deprecated => Some(Deprecation::Deprecated),
-        vlie_stubs::Deprecation::ForRemoval => Some(Deprecation::ForRemoval),
-    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -353,6 +368,25 @@ impl ModuleGraph {
             let node = &self.modules[module];
             (node, &node.descriptors[descriptor])
         })
+    }
+
+    /// The descriptor of module `name` that `file`, which its placement puts
+    /// into that module, is compiled against: the one its compilation holds,
+    /// and for a file of no known compilation the one whose root directory
+    /// holds it. `None` for a compilation that patches the module with no
+    /// descriptor of its own, which reads the module as others do.
+    fn descriptor_in(&self, db: &dyn Db, file: SourceFile, name: &str) -> Option<&Descriptor> {
+        let descriptors = &self.by_name(name)?.descriptors;
+        match compilation_of(db, file) {
+            Some(compilation) => descriptors
+                .iter()
+                .find(|d| d.compilation.as_ref() == Some(&compilation)),
+            None => descriptors
+                .iter()
+                .filter_map(|d| Some((d, d.path_rank(file.path(db))?)))
+                .min_by_key(|&(_, rank)| rank)
+                .map(|(d, _)| d),
+        }
     }
 
     /// The indexes of the module and of the descriptor owning `file`.
@@ -499,10 +533,7 @@ fn owner_in_modules(
     modules: &[ModuleNode],
     file: SourceFile,
 ) -> Option<(usize, usize)> {
-    let compilation = db
-        .file_compilations()
-        .and_then(|c| c.compilation_of(db, file.file_id(db)));
-    if let Some(compilation) = compilation {
+    if let Some(compilation) = compilation_of(db, file) {
         let held = modules.iter().enumerate().find_map(|(i, m)| {
             m.descriptors
                 .iter()
@@ -514,9 +545,6 @@ fn owner_in_modules(
         }
     }
     let path = file.path(db);
-    if path.is_empty() {
-        return None;
-    }
     modules
         .iter()
         .enumerate()
@@ -524,69 +552,15 @@ fn owner_in_modules(
             m.descriptors
                 .iter()
                 .enumerate()
-                .filter(|(_, d)| !d.root_dir.is_empty() && path_under(path, &d.root_dir))
-                .map(move |(j, d)| (i, j, d.root_dir.len()))
+                .filter_map(move |(j, d)| Some(((i, j), d.path_rank(path)?)))
         })
-        .max_by_key(|&(_, _, len)| len)
-        .map(|(i, j, _)| (i, j))
+        .min_by_key(|&(_, rank)| rank)
+        .map(|(owner, _)| owner)
 }
 
-/// Convert the decoded JDK module descriptors of `archive`, keyed as
-/// [`vlie_stubs::jdk_module_descriptors_for_archive`] keys them, into
-/// [`JdkModule`] nodes once per archive version and release.
-#[salsa::tracked(returns(clone))]
-fn jdk_modules_for_archive<'db>(
-    db: &'db dyn Db,
-    archive: vlie_salsa::JarId<'db>,
-) -> Arc<[JdkModule]> {
-    vlie_stubs::jdk_module_descriptors_for_archive(db, archive)
-        .iter()
-        .map(|d| JdkModule {
-            name: d.name.clone(),
-            requires: d
-                .requires
-                .iter()
-                .map(|r| RequiresDir {
-                    name: r.name.clone(),
-                    transitive: r.transitive,
-                })
-                .collect(),
-            exports: d
-                .exports
-                .iter()
-                .map(|e| PackageDir {
-                    package: e.package.clone(),
-                    targets: e.targets.clone(),
-                })
-                .collect(),
-            packages: d.packages.clone(),
-            deprecation: class_file_deprecation(d.deprecation),
-            not_resolved_by_default: d.not_resolved_by_default,
-        })
-        .collect()
-}
-
-fn jdk_modules_for_resolved_archive<'db>(
-    db: &'db dyn Db,
-    resolved: Option<vlie_salsa::JarId<'db>>,
-) -> Arc<[JdkModule]> {
-    resolved.map_or_else(Arc::default, |archive| jdk_modules_for_archive(db, archive))
-}
-
-/// The module graph with the JDK's modules of `archive`, the archive a
-/// compilation's `--release` or `PlatformArchive` selects: the workspace's
-/// graph itself when that is the workspace's default JDK, else its project
-/// modules, shared without cloning, beside that archive's modules.
-fn graph_with_jdk(db: &dyn Db, archive: Option<vlie_salsa::JarId<'_>>) -> Arc<ModuleGraph> {
-    let base = module_graph(db);
-    if archive == vlie_stubs::jdk_module_archive_for_release(db, None) {
-        return base;
-    }
-    Arc::new(ModuleGraph {
-        modules: Arc::clone(&base.modules),
-        has_named_module: base.has_named_module,
-        jdk_modules: jdk_modules_for_resolved_archive(db, archive),
-    })
+/// The compilation that compiles `file`, when the project model records one.
+fn compilation_of(db: &dyn Db, file: SourceFile) -> Option<vlie_salsa::CompilationId> {
+    db.file_compilations()?.compilation_of(db, file.file_id(db))
 }
 
 /// Whether logical `path` lies under directory `dir` (a whole-segment prefix):
@@ -594,175 +568,6 @@ fn graph_with_jdk(db: &dyn Db, archive: Option<vlie_salsa::JarId<'_>>) -> Arc<Mo
 fn path_under(path: &str, dir: &str) -> bool {
     path == dir
         || (path.len() > dir.len() && path.as_bytes()[dir.len()] == b'/' && path.starts_with(dir))
-}
-
-/// Build the workspace module graph from every compilation unit's `module-info`.
-#[salsa::tracked(returns(clone))]
-pub fn module_graph(db: &dyn Db) -> Arc<ModuleGraph> {
-    let Some(workspace) = db.workspace() else {
-        return Arc::new(ModuleGraph::default());
-    };
-    let files = workspace.files(db).clone();
-
-    // Pass 1: parse every `module-info` into a module node, recording each
-    // module's root directory from its file's logical path.
-    let mut modules = Vec::new();
-    for &file_id in files.iter() {
-        let Some(sf) = db.lookup_file(file_id) else {
-            continue;
-        };
-        if sf.language(db) != Language::Java {
-            continue;
-        }
-        let path = sf.path(db).clone();
-        // JLS §7.7: a module declaration lives in `module-info.java` and
-        // nowhere else. Filtering on the name first means the diet parse below
-        // runs for the handful of module descriptors in a project rather than
-        // for every Java file in it.
-        // A descriptor on a source path names the module javac compiles
-        // into, which the graph doesn't hold (ADR-0570). One the build's
-        // compiler skips declares no module at all, as guava's excluded
-        // `module-info.java` leaves its classes in the unnamed module
-        // (REQ-9903).
-        if !vlie_parser::is_java_module_info_path(&path)
-            || vlie_salsa::is_source_path_file(db, file_id)
-            || db.default_build().is_some_and(|b| !b.builds(db, file_id))
-        {
-            continue;
-        }
-        let root = diet_cst(db, sf).cst();
-        for module_decl in root
-            .children()
-            .filter(|c| c.kind() == SyntaxKind::MODULE_DECL)
-        {
-            let mut node = parse_module(&module_decl, file_id, &path);
-            let compilation = db
-                .file_compilations()
-                .and_then(|c| c.compilation_of(db, file_id));
-            for descriptor in &mut node.descriptors {
-                descriptor.compilation = compilation.clone();
-            }
-            merge_module(&mut modules, node);
-        }
-    }
-    let has_named_module = !modules.is_empty();
-
-    // Pass 2: attribute each source file's package to its owning module, so
-    // split-package and cross-module visibility checks can query which module
-    // owns a package.
-    if has_named_module {
-        attribute_packages(db, &files, &mut modules);
-    }
-    let jdk_modules =
-        jdk_modules_for_resolved_archive(db, vlie_stubs::jdk_module_archive_for_release(db, None));
-    Arc::new(ModuleGraph {
-        modules: Arc::from(modules),
-        has_named_module,
-        jdk_modules,
-    })
-}
-
-/// Fill each module node's `packages` list by attributing every source file
-/// (non-`module-info`) to the module owning its logical path.
-fn attribute_packages(db: &dyn Db, files: &[FileId], modules: &mut [ModuleNode]) {
-    // Collect (owning module index, package) pairs first to avoid borrowing
-    // `modules` mutably while `owner_in_modules` borrows it immutably.
-    let mut adds: Vec<(usize, SmolStr)> = Vec::new();
-    // Built on the first file no module's root holds, once per graph.
-    let mut overlays: Option<FxHashMap<vlie_salsa::CompilationId, Vec<usize>>> = None;
-    for &file_id in files {
-        let Some(sf) = db.lookup_file(file_id) else {
-            continue;
-        };
-        if sf.language(db) != Language::Java {
-            continue;
-        }
-        let path = sf.path(db);
-        if path.is_empty() {
-            continue;
-        }
-        // Skip `module-info` compilation units — they declare no package
-        // type — and source path files, which no compilation compiles.
-        if vlie_parser::is_java_module_info_path(path)
-            || vlie_salsa::is_source_path_file(db, file_id)
-        {
-            continue;
-        }
-        // The package comes from `file_package`, a projection of the
-        // `ItemTree`, not a full parse: a body, declaration or import edit
-        // leaves the projected package equal, so the graph stays memoized.
-        let Some(pkg) = vlie_def::queries::file_package(db, sf)
-            .as_ref()
-            .map(package_to_smolstr)
-        else {
-            continue;
-        };
-        if let Some((idx, _)) = owner_in_modules(db, modules, sf) {
-            adds.push((idx, pkg));
-        } else if let Some(fc) = db.file_compilations()
-            && let Some(comp) = fc.compilation_of(db, file_id)
-            && let Some(overlay_mods) = overlays
-                .get_or_insert_with(|| overlay_modules(db, fc, modules))
-                .get(&comp)
-        {
-            adds.extend(overlay_mods.iter().map(|&idx| (idx, pkg.clone())));
-        }
-    }
-    for (idx, pkg) in adds {
-        let pkgs = &mut modules[idx].packages;
-        if !pkgs.contains(&pkg) {
-            pkgs.push(pkg);
-        }
-    }
-}
-
-/// The modules whose descriptor lives in an overlay of each compilation, by
-/// the compilation the overlay builds on. A multi-release JAR's overlay
-/// compilations (`compile-java11` or `compile-java18` depending on `main`)
-/// hold `module-info.java` while the base packages live in `main`, so a base
-/// package belongs to each module whose descriptor's compilation, other than
-/// a test compilation, depends on the base's in the same workspace module.
-fn overlay_modules(
-    db: &dyn Db,
-    fc: vlie_salsa::FileCompilations,
-    modules: &[ModuleNode],
-) -> FxHashMap<vlie_salsa::CompilationId, Vec<usize>> {
-    let table = fc.compilations(db);
-    let tests = fc.tests(db);
-    let mut overlays: FxHashMap<vlie_salsa::CompilationId, Vec<usize>> = FxHashMap::default();
-    for (idx, module) in modules.iter().enumerate() {
-        let bases = module
-            .descriptors
-            .iter()
-            .filter_map(|d| d.compilation.as_ref())
-            .filter(|overlay| !tests.contains(*overlay))
-            .filter_map(|overlay| Some((overlay, table.get(overlay)?)))
-            .flat_map(|(overlay, compilation)| {
-                compilation
-                    .depends_on
-                    .iter()
-                    .filter(move |base| base.module == overlay.module)
-            });
-        for base in bases {
-            let modules = overlays.entry(base.clone()).or_default();
-            if !modules.contains(&idx) {
-                modules.push(idx);
-            }
-        }
-    }
-    overlays
-}
-
-/// Dot-joined form of an `ItemTree` package name.
-fn package_to_smolstr(pkg: &vlie_def::PackageName) -> SmolStr {
-    let mut out = String::new();
-    for (i, seg) in pkg.segments().iter().enumerate() {
-        if i > 0 {
-            out.push('.');
-        }
-        out.push_str(seg.as_str());
-    }
-    SmolStr::new(out)
 }
 
 pub(crate) fn file_package(root: &SyntaxNode) -> Option<SmolStr> {
@@ -792,167 +597,6 @@ pub(crate) fn file_package(root: &SyntaxNode) -> Option<SmolStr> {
         None
     } else {
         Some(SmolStr::new(segs.join(".")))
-    }
-}
-
-/// Fold one parsed descriptor into `modules`, keyed by module **name**.
-///
-/// A module is identified by its name, not by the file that declares it. JLS
-/// §7.7 gives a module exactly one declaration, so several `module-info.java`
-/// files naming the same module are not several modules: that is the layout of
-/// a project whose test sources repeat the main artifact's module name
-/// (jackson-databind's `src/main/java` and `src/test/java` both declare
-/// `module tools.jackson.databind`), which the build compiles as one patched
-/// module. Every root directory attributes to the same node, so a test
-/// source's use of a main-source package is intra-module (JLS §6.6.1:
-/// `exports`/`requires` govern access *across* modules only). The node's
-/// directives are the union, which other modules read, and each descriptor
-/// keeps its own, which the files under its root are checked against
-/// (REQ-2856): javac compiles the test root against the test descriptor.
-fn merge_module(modules: &mut Vec<ModuleNode>, node: ModuleNode) {
-    let Some(existing) = modules.iter_mut().find(|m| m.name == node.name) else {
-        modules.push(node);
-        return;
-    };
-    for descriptor in node.descriptors {
-        if !existing
-            .descriptors
-            .iter()
-            .any(|d| d.root_dir == descriptor.root_dir)
-        {
-            existing.descriptors.push(descriptor);
-        }
-    }
-    for req in node.requires {
-        if !existing.requires.contains(&req) {
-            existing.requires.push(req);
-        }
-    }
-    for exp in node.exports {
-        if !existing.exports.contains(&exp) {
-            existing.exports.push(exp);
-        }
-    }
-    for prov in node.provides {
-        if !existing.provides.contains(&prov) {
-            existing.provides.push(prov);
-        }
-    }
-    existing.deprecation = existing.deprecation.or(node.deprecation);
-}
-
-/// Parse a `MODULE_DECL` into an owned [`ModuleNode`]. `path` is the logical
-/// path of the enclosing `module-info.java`, used to derive the module's root
-/// directory for source-file attribution.
-fn parse_module(node: &SyntaxNode, file: FileId, path: &str) -> ModuleNode {
-    let name = module_name(node);
-    let root_dir = module_root_dir(path);
-    let mut requires = Vec::new();
-    let mut exports = Vec::new();
-    let mut provides = Vec::new();
-
-    if let Some(body) = node
-        .children()
-        .find(|c| c.kind() == SyntaxKind::MODULE_BODY)
-    {
-        for directive in body
-            .children()
-            .filter(|c| c.kind() == SyntaxKind::MODULE_DIRECTIVE)
-        {
-            let (kw, operands) = directive_operands(&directive);
-            match kw.as_deref() {
-                Some("requires") => {
-                    if let Some(first) = operands.first() {
-                        requires.push(RequiresDir {
-                            name: first.clone(),
-                            transitive: directive_has_modifier(&directive, "transitive"),
-                        });
-                    }
-                }
-                Some("exports") => {
-                    if let Some((pkg, targets)) = split_to(&operands, &directive) {
-                        exports.push(PackageDir {
-                            package: pkg,
-                            targets,
-                        });
-                    }
-                }
-                Some("provides") => {
-                    if let Some((svc, impls)) = split_with(&directive) {
-                        provides.push(ProvidesDir {
-                            service: svc,
-                            impls,
-                        });
-                    }
-                }
-                _ => {}
-            }
-        }
-    }
-    let descriptors = if root_dir.is_empty() {
-        Vec::new()
-    } else {
-        vec![Descriptor {
-            file,
-            root_dir,
-            compilation: None,
-            requires: requires.clone(),
-            exports: exports.clone(),
-        }]
-    };
-    ModuleNode {
-        name,
-        file,
-        requires,
-        exports,
-        provides,
-        descriptors,
-        packages: Vec::new(),
-        deprecation: module_deprecation(node),
-    }
-}
-
-/// How the annotations of a module declaration deprecate it: those in the
-/// declaration's modifier list.
-fn module_deprecation(module_decl: &SyntaxNode) -> Option<Deprecation> {
-    vlie_parser::ast::java::modifier_annotations(module_decl)
-        .map(|annotation| vlie_parser::AstNode::syntax(&annotation).clone())
-        .filter_map(|annotation| {
-            let tokens: Vec<_> = annotation
-                .descendants_with_tokens()
-                .filter_map(|e| e.into_token())
-                .filter(|t| !t.kind().is_trivia())
-                .collect();
-            let name = tokens
-                .iter()
-                .take_while(|t| t.kind() != SyntaxKind::L_PAREN)
-                .filter(|t| t.kind() == SyntaxKind::IDENT)
-                .last()?;
-            if name.text() != "Deprecated" {
-                return None;
-            }
-            let for_removal = tokens.windows(3).any(|w| {
-                w[0].text() == "forRemoval" && w[1].text() == "=" && w[2].text() == "true"
-            });
-            Some(if for_removal {
-                Deprecation::ForRemoval
-            } else {
-                Deprecation::Deprecated
-            })
-        })
-        .max_by_key(|d| *d == Deprecation::ForRemoval)
-}
-
-/// The module root directory for a `module-info.java` at logical `path`: `path`
-/// with the trailing `/module-info.java` (or bare `module-info.java`) removed.
-/// Empty when `path` is empty or is not a `module-info.java` path.
-fn module_root_dir(path: &str) -> SmolStr {
-    if path == "module-info.java" {
-        return SmolStr::default();
-    }
-    match path.strip_suffix("/module-info.java") {
-        Some(dir) => SmolStr::new(dir),
-        None => SmolStr::default(),
     }
 }
 
@@ -1834,7 +1478,7 @@ fn emit_module_info_diagnostics<'db>(
 
     // J25002 CyclicRequires — a `requires` of this descriptor names a module
     // whose own `requires` lead back to this one, reported at that name.
-    // Past the first edge the walk reads each module's merged node, as
+    // Past the first edge the walk reads each module's main descriptors, as
     // readability does (REQ-2856).
     for directive in body
         .children()
@@ -2041,7 +1685,7 @@ fn emit_unresolved_service_types(
 }
 
 /// Whether module `from` is `name` or reaches it through `requires`, each
-/// module read as its merged node.
+/// module read through its main descriptors.
 fn reaches(graph: &ModuleGraph, from: &str, name: &str) -> bool {
     let mut stack: Vec<&str> = vec![from];
     let mut seen: FxHashSet<&str> = FxHashSet::default();
@@ -2185,7 +1829,9 @@ pub(crate) fn file_module(db: &dyn Db, file: SourceFile) -> Option<SmolStr> {
 /// module is named when the compilation compiles a descriptor no placement
 /// moves, or, with none, when the source path holds one at an entry's root,
 /// as `ModuleFinder.findSingleModule` reads it. A file the build patches
-/// into a module lies in the patch location, which javac accepts.
+/// into a module lies in the patch location, and a file under the
+/// compilation's class output directory (`-d`) lies in `CLASS_OUTPUT`, both
+/// of which javac's `Modules.checkSourceLocation` accepts.
 fn file_not_on_source_path(db: &dyn Db, file: SourceFile, graph: &ModuleGraph) -> bool {
     let own = file.file_id(db);
     if placement(db, file).is_some()
@@ -2194,32 +1840,96 @@ fn file_not_on_source_path(db: &dyn Db, file: SourceFile, graph: &ModuleGraph) -
             .and_then(|p| p.entries_of(db, own))
             .is_none()
         || vlie_resolve::source_path::on_source_path(db, own, file.path(db))
+        || on_class_output_dir(db, file)
     {
         return false;
     }
-    let compilations = db.file_compilations();
-    let assignments = db.module_assignments();
-    let same_compilation =
-        |other: FileId| match compilations.and_then(|c| c.compilation_of(db, own)) {
-            Some(compilation) => {
-                compilations.and_then(|c| c.compilation_of(db, other)) == Some(compilation)
-            }
-            None => {
-                assignments.and_then(|a| a.module_of(db, other))
-                    == assignments.and_then(|a| a.module_of(db, own))
-            }
-        };
     let compiles_descriptor = graph
         .modules
         .iter()
         .flat_map(|m| m.descriptors.iter())
         .any(|d| {
-            same_compilation(d.file)
+            crate::same_compilation(db, own, d.file)
                 && db
                     .lookup_file(d.file)
                     .is_some_and(|descriptor| placement(db, descriptor).is_none())
         });
     compiles_descriptor || vlie_resolve::source_path::module_on_source_path(db, own)
+}
+
+/// Whether `file` lies under its compilation's class output directory (`-d`),
+/// which javac's `Modules.checkSourceLocation` exempts from the source-path
+/// check.
+fn on_class_output_dir(db: &dyn Db, file: SourceFile) -> bool {
+    let own = file.file_id(db);
+    let Some(compilations) = db.file_compilations() else {
+        return false;
+    };
+    let Some(id) = compilations.compilation_of(db, own) else {
+        return false;
+    };
+    let Some(output_dir) = compilations
+        .compilations(db)
+        .get(&id)
+        .and_then(|c| c.class_output_dir.as_deref())
+    else {
+        return false;
+    };
+    path_under_dir(file.path(db), output_dir)
+}
+
+/// Whether `/`-separated logical `path` lies inside `dir`.
+fn path_under_dir(path: &str, dir: &std::path::Path) -> bool {
+    use std::path::Component;
+
+    if dir.as_os_str().is_empty() {
+        return false;
+    }
+    let mut prefix = String::new();
+    let mut has_root = false;
+    let mut segments: Vec<std::borrow::Cow<'_, str>> = Vec::new();
+    for comp in dir.components() {
+        match comp {
+            Component::Prefix(p) => {
+                prefix.push_str(&p.as_os_str().to_string_lossy());
+            }
+            Component::RootDir => {
+                has_root = true;
+            }
+            Component::CurDir => {}
+            Component::ParentDir => {
+                if segments.pop().is_none() && !has_root {
+                    return false;
+                }
+            }
+            Component::Normal(s) => {
+                segments.push(s.to_string_lossy());
+            }
+        }
+    }
+    if has_root {
+        prefix.push('/');
+    }
+    for (i, seg) in segments.iter().enumerate() {
+        if i > 0 || (!prefix.is_empty() && !prefix.ends_with('/')) {
+            prefix.push('/');
+        }
+        prefix.push_str(seg);
+    }
+    if prefix.is_empty() {
+        // Normalized to the relative root (such as `.` or `target/..`): matches
+        // any non-empty relative logical path, not an absolute or drive-prefixed one.
+        let is_drive_prefixed = path
+            .as_bytes()
+            .get(..2)
+            .is_some_and(|b| b[0].is_ascii_alphabetic() && b[1] == b':');
+        return !path.is_empty() && !path.starts_with('/') && !is_drive_prefixed;
+    }
+    if prefix.ends_with('/') {
+        return path.starts_with(prefix.as_str()) && path.len() > prefix.len();
+    }
+    path.strip_prefix(prefix.as_str())
+        .is_some_and(|rest| rest.starts_with('/'))
 }
 
 /// Where the project model places `file` in the module system.
@@ -2772,37 +2482,6 @@ mod tests {
         );
     }
 
-    /// REQ-9903: a `module-info.java` the build's compiler skips declares no
-    /// module, so the files beside it stay in the unnamed module.
-    #[test]
-    fn a_descriptor_outside_the_default_build_declares_no_module() {
-        let named = |built: bool| {
-            let mut db = vlie_salsa::TestDb::new();
-            let (_, file_id) = db.add_file_at(
-                "src/module-info.java",
-                "module m { exports p; }\n",
-                Language::Java,
-            );
-            db.add_file_at(
-                "src/p/A.java",
-                "package p;\npublic class A {}\n",
-                Language::Java,
-            );
-            db.seal_workspace();
-            if !built {
-                let inner = db.db_mut();
-                let default_build = vlie_salsa::DefaultBuild::new(
-                    inner,
-                    std::collections::BTreeSet::from([file_id]),
-                );
-                inner.set_default_build(default_build);
-            }
-            module_graph(db.db()).has_named_module
-        };
-        assert!(named(true));
-        assert!(!named(false));
-    }
-
     /// Of two module-path archives that are both module `dup`, the unnamed
     /// module follows the `requires` of the one first on the module path,
     /// as javac's module finder takes the first module of each name, though
@@ -3351,49 +3030,6 @@ mod tests {
         );
     }
 
-    /// A JDK replaced in place keeps its path, and the classpath pool records
-    /// it with a new hash, so the graph's JDK modules are converted again
-    /// from freshly read descriptors; an unchanged pool reuses both memos.
-    #[test]
-    fn a_jdk_replaced_in_place_rebuilds_the_graphs_jdk_modules() {
-        use parking_lot::Mutex;
-        use salsa::Setter;
-        use vlie_salsa::{ClasspathInput, JarEntry};
-
-        let logs: Arc<Mutex<Option<Vec<String>>>> = Arc::new(Mutex::new(None));
-        let mut db = vlie_salsa::TestDb::with_logs(Arc::clone(&logs));
-        db.add_file_at("A.java", "class A {}\n", Language::Java);
-        let image = PathBuf::from("/replaced-jdk/lib/modules");
-        let classpath =
-            ClasspathInput::new(db.db(), Arc::from([JarEntry::new(image.clone(), [1; 16])]));
-        vlie_salsa::Db::set_classpath(db.db_mut(), classpath);
-        db.seal_workspace();
-        let executed = |logs: &Mutex<Option<Vec<String>>>| {
-            let events = logs.lock().replace(Vec::new()).unwrap_or_default();
-            [
-                "jdk_modules_for_archive",
-                "jdk_module_descriptors_for_archive",
-            ]
-            .map(|query| events.iter().filter(|e| e.contains(query)).count())
-        };
-
-        *logs.lock() = Some(Vec::new());
-        module_graph(db.db());
-        assert_eq!(executed(&logs), [1, 1], "the first graph reads the JDK");
-        module_graph(db.db());
-        assert_eq!(executed(&logs), [0, 0], "an unchanged pool reuses both");
-
-        classpath
-            .set_jars(db.db_mut())
-            .to(Arc::from([JarEntry::new(image, [2; 16])]));
-        module_graph(db.db());
-        assert_eq!(
-            executed(&logs),
-            [1, 1],
-            "a new archive hash must read and convert the descriptors again"
-        );
-    }
-
     /// REQ-9422: a file's module diagnostics read the graph only as far as
     /// its module's `requires` reach, so a descriptor edit outside that
     /// closure leaves them cached, and one inside it computes them again.
@@ -3687,33 +3323,367 @@ mod tests {
         assert_eq!(executed(&logs), 1, "the placements are read once again");
     }
 
-    /// The annotations in a module declaration's modifier list deprecate it, whether
-    /// or not `open` follows them, and no others.
+    /// J25047 (`FileNotOnSourcePath`) matches a compiled `module-info.java`
+    /// only when it shares the file's `CompilationScope`: an unrecorded file
+    /// never treats a recorded descriptor as part of its compilation, even
+    /// with the same build module assignment.
     #[test]
-    fn a_module_declaration_is_deprecated_by_its_own_annotations() {
-        use vlie_parser::AstNode as _;
-        let deprecation = |text: &str| {
-            let parse = vlie_parser::parse_java_module(text);
-            let root = parse.tree().syntax().clone();
-            let decl = root
-                .children()
-                .find(|c| c.kind() == SyntaxKind::MODULE_DECL)
-                .expect("a module declaration");
-            module_deprecation(&decl)
+    fn file_not_on_source_path_requires_same_compilation_scope() {
+        use vlie_salsa::{Compilation, CompilationId, FileCompilations, ModuleAssignments};
+
+        let main = CompilationId {
+            module: ":app".into(),
+            name: "main".into(),
         };
-        assert_eq!(deprecation("module m {}"), None);
+        let count_j25047 = |db: &vlie_salsa::TestDb, file: SourceFile| {
+            module_diagnostics(db.db(), file)
+                .iter()
+                .filter(|d| d.kind == DiagnosticKind::FileNotOnSourcePath)
+                .count()
+        };
+
+        for with_same_module in [false, true] {
+            let mut db = vlie_salsa::TestDb::new();
+            let (_, sp_unused) = db.add_file_at(
+                "sourcepath/r/Unused.java",
+                "package r; class Unused {}",
+                Language::Java,
+            );
+            let (_, descriptor_id) =
+                db.add_file_at("m/module-info.java", "module m {}", Language::Java);
+            let (unrecorded, unrecorded_id) = db.add_file_at(
+                "m/q/Unrecorded.java",
+                "package q; class Unrecorded {}",
+                Language::Java,
+            );
+            let (recorded, recorded_id) = db.add_file_at(
+                "m/q/Recorded.java",
+                "package q; class Recorded {}",
+                Language::Java,
+            );
+            db.seal_workspace();
+
+            let entries = vec![SmolStr::new("sourcepath")];
+            let paths = vlie_salsa::SourcePaths::new(
+                db.db(),
+                BTreeMap::from([(SmolStr::new(":app"), entries.clone())]),
+                Some(entries),
+                [sp_unused].into_iter().collect(),
+            );
+            vlie_salsa::Db::set_source_paths(db.db_mut(), paths);
+
+            let compilations = FileCompilations::new(
+                db.db(),
+                BTreeMap::from([(descriptor_id, main.clone()), (recorded_id, main.clone())]),
+                BTreeMap::from([(main.clone(), Compilation::default())]),
+            );
+            vlie_salsa::Db::set_file_compilations(db.db_mut(), compilations);
+
+            if with_same_module {
+                let modules = ModuleAssignments::new(
+                    db.db(),
+                    BTreeMap::from([
+                        (descriptor_id, ":app".into()),
+                        (unrecorded_id, ":app".into()),
+                        (recorded_id, ":app".into()),
+                    ]),
+                    BTreeMap::new(),
+                );
+                db.db_mut().set_module_assignments(modules);
+            }
+
+            assert_eq!(
+                count_j25047(&db, unrecorded),
+                0,
+                "with_same_module={with_same_module}"
+            );
+            assert_eq!(
+                count_j25047(&db, recorded),
+                1,
+                "with_same_module={with_same_module}"
+            );
+        }
+    }
+
+    /// J25047 (`FileNotOnSourcePath`) exempts compiled source files located
+    /// under the compilation's class output directory (`-d`), matching javac's
+    /// `Modules.checkSourceLocation`, while still reporting files outside it
+    /// (including sibling directories that only share a string prefix).
+    #[test]
+    fn file_not_on_source_path_exempts_files_under_class_output_dir() {
+        use vlie_salsa::{Compilation, CompilationId, FileCompilations};
+
+        let main = CompilationId {
+            module: ":app".into(),
+            name: "main".into(),
+        };
+        let count_j25047 = |db: &vlie_salsa::TestDb, file: SourceFile| {
+            module_diagnostics(db.db(), file)
+                .iter()
+                .filter(|d| d.kind == DiagnosticKind::FileNotOnSourcePath)
+                .count()
+        };
+
+        let mut db = vlie_salsa::TestDb::new();
+        let (_, sp_descriptor) = db.add_file_at(
+            "/workspace/sourcepath/module-info.java",
+            "module m {}",
+            Language::Java,
+        );
+        let (in_output, in_output_id) = db.add_file_at(
+            "/workspace/target/classes/com/x/Generated.java",
+            "package com.x; public class Generated {}",
+            Language::Java,
+        );
+        let (sibling_prefix, sibling_prefix_id) = db.add_file_at(
+            "/workspace/target/classes_extra/com/x/Sibling.java",
+            "package com.x; public class Sibling {}",
+            Language::Java,
+        );
+        let (outside, outside_id) = db.add_file_at(
+            "/workspace/other/com/x/Outside.java",
+            "package com.x; public class Outside {}",
+            Language::Java,
+        );
+        db.seal_workspace();
+
+        let entries = vec![SmolStr::new("/workspace/sourcepath")];
+        let paths = vlie_salsa::SourcePaths::new(
+            db.db(),
+            BTreeMap::new(),
+            Some(entries),
+            [sp_descriptor].into_iter().collect(),
+        );
+        vlie_salsa::Db::set_source_paths(db.db_mut(), paths);
+
+        let compilation = Compilation {
+            class_output_dir: Some(PathBuf::from("/workspace/target/classes")),
+            ..Default::default()
+        };
+        let compilations = FileCompilations::new(
+            db.db(),
+            BTreeMap::from([
+                (in_output_id, main.clone()),
+                (sibling_prefix_id, main.clone()),
+                (outside_id, main.clone()),
+            ]),
+            BTreeMap::from([(main, compilation)]),
+        );
+        vlie_salsa::Db::set_file_compilations(db.db_mut(), compilations);
+
         assert_eq!(
-            deprecation("@Deprecated module m {}"),
-            Some(Deprecation::Deprecated)
+            count_j25047(&db, in_output),
+            0,
+            "file under the compilation's class_output_dir must be exempted from J25047"
         );
         assert_eq!(
-            deprecation("@Deprecated(forRemoval = true) open module m {}"),
-            Some(Deprecation::ForRemoval)
+            count_j25047(&db, sibling_prefix),
+            1,
+            "sibling directory sharing a string prefix with class_output_dir must still report J25047"
         );
         assert_eq!(
-            deprecation("@A @Deprecated(forRemoval = true) @B(1) module m {}"),
-            Some(Deprecation::ForRemoval)
+            count_j25047(&db, outside),
+            1,
+            "file outside source path and class_output_dir must still report J25047"
         );
-        assert_eq!(deprecation("@A module m { requires java.base; }"), None);
+    }
+
+    /// `path_under_dir` lexically normalizes `.` and `..` segments, handles
+    /// relative and absolute roots, rejects empty or escaping directories, and
+    /// requires a `/` path boundary.
+    #[test]
+    fn path_under_dir_normalizes_dot_parent_and_root_paths() {
+        let cases = [
+            ("com/x/A.java", ".", true),
+            ("A.java", ".", true),
+            ("com/x/A.java", "target/..", true),
+            ("com/x/A.java", "./target/..", true),
+            ("/abs/A.java", ".", false),
+            ("com/x/A.java", "", false),
+            ("com/x/A.java", "..", false),
+            ("com/x/A.java", "target/../..", false),
+            (
+                "/workspace/target/classes/com/x/A.java",
+                "/workspace/sub/../target/./classes/",
+                true,
+            ),
+            (
+                "/workspace/target/classes_extra/com/x/A.java",
+                "/workspace/sub/../target/classes",
+                false,
+            ),
+            ("/workspace/A.java", "/", true),
+            ("workspace/A.java", "/", false),
+            ("target/classes/A.java", "target/classes", true),
+            ("target/classes", "target/classes", false),
+        ];
+        for (path, dir, expected) in cases {
+            assert_eq!(
+                path_under_dir(path, std::path::Path::new(dir)),
+                expected,
+                "path={path:?}, dir={dir:?}"
+            );
+        }
+    }
+
+    /// A compilation's `class_output_dir` exempts only files belonging to that
+    /// compilation, never a file belonging to a sibling compilation.
+    #[test]
+    fn file_not_on_source_path_isolates_class_output_dir_across_compilations() {
+        use vlie_salsa::{Compilation, CompilationId, FileCompilations};
+
+        let app_a = CompilationId {
+            module: ":a".into(),
+            name: "main".into(),
+        };
+        let app_b = CompilationId {
+            module: ":b".into(),
+            name: "main".into(),
+        };
+        let mut db = vlie_salsa::TestDb::new();
+        let (_, sp_descriptor) = db.add_file_at(
+            "/workspace/sourcepath/module-info.java",
+            "module m {}",
+            Language::Java,
+        );
+        let (in_a_out, in_a_out_id) = db.add_file_at(
+            "/workspace/a/classes/com/x/InA.java",
+            "package com.x; public class InA {}",
+            Language::Java,
+        );
+        let (b_in_a_out, b_in_a_out_id) = db.add_file_at(
+            "/workspace/a/classes/com/x/FromB.java",
+            "package com.x; public class FromB {}",
+            Language::Java,
+        );
+        db.seal_workspace();
+
+        let entries = vec![SmolStr::new("/workspace/sourcepath")];
+        let paths = vlie_salsa::SourcePaths::new(
+            db.db(),
+            BTreeMap::new(),
+            Some(entries),
+            [sp_descriptor].into_iter().collect(),
+        );
+        vlie_salsa::Db::set_source_paths(db.db_mut(), paths);
+
+        let compilations = FileCompilations::new(
+            db.db(),
+            BTreeMap::from([(in_a_out_id, app_a.clone()), (b_in_a_out_id, app_b.clone())]),
+            BTreeMap::from([
+                (
+                    app_a,
+                    Compilation {
+                        class_output_dir: Some(PathBuf::from("/workspace/a/classes")),
+                        ..Default::default()
+                    },
+                ),
+                (
+                    app_b,
+                    Compilation {
+                        class_output_dir: Some(PathBuf::from("/workspace/b/classes")),
+                        ..Default::default()
+                    },
+                ),
+            ]),
+        );
+        vlie_salsa::Db::set_file_compilations(db.db_mut(), compilations);
+
+        let count_j25047 = |file: SourceFile| {
+            module_diagnostics(db.db(), file)
+                .iter()
+                .filter(|d| d.kind == DiagnosticKind::FileNotOnSourcePath)
+                .count()
+        };
+        assert_eq!(count_j25047(in_a_out), 0, "file in its own output dir");
+        assert_eq!(
+            count_j25047(b_in_a_out),
+            1,
+            "file in another compilation's output dir must still report J25047"
+        );
+    }
+
+    /// REQ-9422: mutating a compilation's `class_output_dir` in
+    /// `FileCompilations` invalidates `module_diagnostics` and toggles J25047.
+    #[test]
+    fn file_not_on_source_path_recomputes_when_class_output_dir_changes() {
+        use salsa::Setter;
+        use vlie_salsa::{Compilation, CompilationId, FileCompilations};
+
+        let main = CompilationId {
+            module: ":app".into(),
+            name: "main".into(),
+        };
+        let mut db = vlie_salsa::TestDb::new();
+        let (_, sp_descriptor) = db.add_file_at(
+            "/workspace/sourcepath/module-info.java",
+            "module m {}",
+            Language::Java,
+        );
+        let (generated, generated_id) = db.add_file_at(
+            "/workspace/target/classes/com/x/Generated.java",
+            "package com.x; public class Generated {}",
+            Language::Java,
+        );
+        db.seal_workspace();
+
+        let entries = vec![SmolStr::new("/workspace/sourcepath")];
+        let paths = vlie_salsa::SourcePaths::new(
+            db.db(),
+            BTreeMap::new(),
+            Some(entries),
+            [sp_descriptor].into_iter().collect(),
+        );
+        vlie_salsa::Db::set_source_paths(db.db_mut(), paths);
+
+        let compilations = FileCompilations::new(
+            db.db(),
+            BTreeMap::from([(generated_id, main.clone())]),
+            BTreeMap::from([(main.clone(), Compilation::default())]),
+        );
+        vlie_salsa::Db::set_file_compilations(db.db_mut(), compilations);
+
+        let count_j25047 = |db: &vlie_salsa::TestDb| {
+            module_diagnostics(db.db(), generated)
+                .iter()
+                .filter(|d| d.kind == DiagnosticKind::FileNotOnSourcePath)
+                .count()
+        };
+
+        assert_eq!(
+            count_j25047(&db),
+            1,
+            "without class_output_dir, file outside source path reports J25047"
+        );
+
+        compilations
+            .set_compilations(db.db_mut())
+            .to(BTreeMap::from([(
+                main.clone(),
+                Compilation {
+                    class_output_dir: Some(PathBuf::from("/workspace/target/classes")),
+                    ..Default::default()
+                },
+            )]));
+        assert_eq!(
+            count_j25047(&db),
+            0,
+            "setting class_output_dir covering the file clears J25047"
+        );
+
+        compilations
+            .set_compilations(db.db_mut())
+            .to(BTreeMap::from([(
+                main,
+                Compilation {
+                    class_output_dir: Some(PathBuf::from("/workspace/other/classes")),
+                    ..Default::default()
+                },
+            )]));
+        assert_eq!(
+            count_j25047(&db),
+            1,
+            "moving class_output_dir away restores J25047"
+        );
     }
 }

@@ -212,7 +212,7 @@ pub(super) fn gives_no_target(ctx: &InferenceContext<'_>) -> bool {
 pub(super) fn asks_nothing(ctx: &InferenceContext<'_>) -> bool {
     match ctx.expected() {
         Expected::Nothing | Expected::Inferred(_) => true,
-        Expected::Unknown => false,
+        Expected::Unknown | Expected::CallbackInputs(_) => false,
         // A function type for `Unit` coerces its lambda's last value.
         Expected::Type(InferTy::Resolved(ty)) => {
             crate::kotlin_view::is_unit(ctx.db, *ty) || is_open_result(ctx, *ty)

@@ -410,8 +410,13 @@ pub(super) fn extract(root: &Path, options: &SyncOptions) -> Result<Extracted, S
                         &toolchains,
                     )
                 });
-            compilation.java_output =
-                Some(project_info.outputs[slot].to_string_lossy().into_owned());
+            let effective_args = compilation
+                .java_compiler_args
+                .as_deref()
+                .unwrap_or(&main_compiler_args);
+            let effective_output = explicit_javac_output_dir(effective_args, &project_info.dir)
+                .unwrap_or_else(|| project_info.outputs[slot].clone());
+            compilation.java_output = Some(effective_output.to_string_lossy().into_owned());
             if project_info.kotlin {
                 compilation.other_outputs.push(CompilerOutput {
                     compiler: "kotlinc".into(),
@@ -473,6 +478,9 @@ pub(super) fn extract(root: &Path, options: &SyncOptions) -> Result<Extracted, S
             if extra.level.preview && !extra_args.iter().any(|a| a == "--enable-preview") {
                 extra_args.push("--enable-preview".to_string());
             }
+            let extra_output = explicit_javac_output_dir(&extra_args, &project_info.dir)
+                .or_else(|| extra.output.clone())
+                .unwrap_or_else(|| project_info.outputs[slot].clone());
             let java_compiler_args =
                 (!extra_args.is_empty() && extra_args != main_compiler_args).then_some(extra_args);
             compilations.push(super::config::CompilationConfig {
@@ -509,20 +517,15 @@ pub(super) fn extract(root: &Path, options: &SyncOptions) -> Result<Extracted, S
                             &toolchains,
                         )
                     }),
-                java_output: Some(
-                    extra
-                        .output
-                        .as_ref()
-                        .unwrap_or(&project_info.outputs[slot])
-                        .to_string_lossy()
-                        .into_owned(),
-                ),
+                java_output: Some(extra_output.to_string_lossy().into_owned()),
                 other_outputs: Vec::new(),
                 classpath: if extra.is_test {
                     test_classpath.clone().unwrap_or_default()
                 } else {
                     main_classpath.clone().unwrap_or_default()
                 },
+                classpath_incomplete: false,
+                generated_sources_incomplete: false,
             });
         }
         module.compilations = compilations;
@@ -534,6 +537,36 @@ pub(super) fn extract(root: &Path, options: &SyncOptions) -> Result<Extracted, S
         config: project,
         raw_output: None,
     })
+}
+
+/// The last `-d <dir>` passed in `args`, resolved against `module_dir`,
+/// respecting javac's option-operand grammar and preserving verbatim path
+/// spelling.
+pub(super) fn explicit_javac_output_dir(args: &[String], module_dir: &Path) -> Option<PathBuf> {
+    let mut output = None;
+    let mut i = 0;
+    while i < args.len() {
+        let word = args[i].as_str();
+        if word == "-d" {
+            if let Some(value) = args.get(i + 1)
+                && !value.is_empty()
+            {
+                let path = Path::new(value);
+                let resolved = if path.is_absolute() {
+                    path.to_path_buf()
+                } else {
+                    module_dir.join(path)
+                };
+                output = Some(compiler::normalize_pom_path(&resolved.to_string_lossy()));
+            }
+            i += 2;
+        } else if vlie_common::javac_option_takes_value(word) {
+            i += 2;
+        } else {
+            i += 1;
+        }
+    }
+    output
 }
 
 /// A usable reactor and any failure Maven reported while producing it.

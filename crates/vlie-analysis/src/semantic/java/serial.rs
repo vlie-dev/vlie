@@ -926,7 +926,7 @@ fn check_super_constructor(
     let has_no_arg = !no_arg.is_empty() || constructors.is_empty();
     let inner_member = matches!(s.origin(db), vlie_salsa::DeclOrigin::Source(_))
         && decl.kind(db).is_class_like()
-        && vlie_def::enclosing_class_type_id(db, s).is_some()
+        && vlie_def::enclosing_class_type_id_in(db, cx.view(), s).is_some()
         && !decl.modifiers(db).contains(vlie_def::Modifiers::STATIC);
     let inaccessible =
         no_arg.contains(&vlie_def::Visibility::Private) || (inner_member && has_no_arg);

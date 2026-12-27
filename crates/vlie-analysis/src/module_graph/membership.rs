@@ -19,6 +19,7 @@ use vlie_salsa::{Db, FileId, SourceFile};
 
 use super::module_path::{ModulePath, path_modules, unnamed_module_resolved};
 use super::{ModuleGraph, RequiresDir, placement};
+use crate::CompilationScope;
 
 /// The named module a file compiles into, with the `requires` of the
 /// descriptor it is compiled against (REQ-2856).
@@ -114,11 +115,17 @@ fn membership(
 ) -> Membership {
     let file_id = file.file_id(db);
     if let Some(name) = patched_module(db, file_id, graph) {
-        let requires = graph.requires_of(&name).or_else(|| {
-            path.named(&name)
-                .filter(|m| !m.is_automatic())
-                .map(|m| m.requires.as_slice())
-        });
+        // The patching compilation's own descriptor of the module, as a test
+        // root's, is the one javac compiles against (REQ-2856).
+        let requires = graph
+            .descriptor_in(db, file, &name)
+            .map(|d| d.requires.as_slice())
+            .or_else(|| graph.requires_of(&name))
+            .or_else(|| {
+                path.named(&name)
+                    .filter(|m| !m.is_automatic())
+                    .map(|m| m.requires.as_slice())
+            });
         return match requires {
             Some(requires) => Membership::Named(NamedOwner {
                 name,
@@ -143,32 +150,6 @@ fn membership(
         Membership::Unnamed
     } else {
         Membership::Unknown
-    }
-}
-
-/// The files javac compiles in one run, as the project model groups them.
-#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
-enum CompilationScope {
-    /// A compilation the model records.
-    Compilation(vlie_salsa::CompilationId),
-    /// A build module the model gives no compilations.
-    BuildModule(SmolStr),
-    /// The workspace, which the model splits into neither.
-    Workspace,
-}
-
-impl CompilationScope {
-    fn of(db: &dyn Db, file: FileId) -> Self {
-        if let Some(id) = db
-            .file_compilations()
-            .and_then(|fc| fc.compilation_of(db, file))
-        {
-            return Self::Compilation(id);
-        }
-        match db.module_assignments().and_then(|a| a.module_of(db, file)) {
-            Some(module) => Self::BuildModule(module),
-            None => Self::Workspace,
-        }
     }
 }
 
@@ -224,9 +205,4 @@ pub(super) fn patched_module(db: &dyn Db, file: FileId, graph: &ModuleGraph) -> 
                 .cloned()
         }
     }
-}
-
-/// Whether `file` and `other` compile in one javac run.
-pub(super) fn same_compilation(db: &dyn Db, file: FileId, other: FileId) -> bool {
-    CompilationScope::of(db, file) == CompilationScope::of(db, other)
 }

@@ -427,7 +427,7 @@ impl<'db> super::SubtypeChecker<'db> {
                     TypeKind::Applied { base, .. } => {
                         let fqn = base.fqn(db);
                         let interface = !matches!(
-                            vlie_def::type_decl(db, *base).kind(db),
+                            vlie_def::type_decl_in(db, self.view, *base).kind(db),
                             vlie_def::DeclKind::Class
                                 | vlie_def::DeclKind::ValueClass
                                 | vlie_def::DeclKind::Enum
@@ -721,7 +721,14 @@ impl<'db> super::SubtypeChecker<'db> {
                     )
                     .unwrap_or_default();
                     match bounds.len() {
-                        0 => return self.get_or_create_object_type(current.nullability(db)),
+                        0 => {
+                            let nullability = if crate::kotlin_view::is_kotlin(self.view) {
+                                Nullability::Nullable
+                            } else {
+                                current.nullability(db)
+                            };
+                            return self.get_or_create_object_type(nullability);
+                        }
                         1 => bounds.pop().expect("one bound"),
                         _ => Type::new(
                             db,

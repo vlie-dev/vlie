@@ -528,9 +528,9 @@ any existing attribution or license notice the command reports. Pass
 `-- --copyright "<notice>"` to supply a different notice when it applies
 to the files being updated.
 
-Run `mise run check-license-headers` to check the worktree. The
-pre-commit hook checks the staged version, and CI checks the full source
-tree. AST codegen emits its own headers, so regenerate the output with
+Run `mise run license-headers` to check the worktree. The pre-commit
+hook checks the staged version, and CI checks the full source tree. AST
+codegen emits its own headers, so regenerate the output with
 `cargo xtask codegen`.
 
 Keep third-party source, corpus inputs, and byte-sensitive fixtures

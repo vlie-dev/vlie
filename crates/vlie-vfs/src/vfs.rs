@@ -37,13 +37,6 @@ pub enum OverlayRemoval {
     Deleted,
 }
 
-fn is_confirmed_absent(error: &std::io::Error) -> bool {
-    matches!(
-        error.kind(),
-        std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory
-    )
-}
-
 #[derive(Clone)]
 pub struct Vfs {
     entries: Vec<Option<VfsEntry>>,
@@ -342,7 +335,7 @@ impl Vfs {
                     FileContent::Lazy | FileContent::Deleted => Ok(OverlayRemoval::NotOpen),
                 }
             }
-            Err(e) if is_confirmed_absent(&e) => {
+            Err(e) if crate::is_confirmed_absent(e.kind()) => {
                 self.mark_deleted(file);
                 Ok(OverlayRemoval::Deleted)
             }

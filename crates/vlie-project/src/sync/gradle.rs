@@ -10,12 +10,20 @@ use std::process::Command;
 use rustc_hash::FxHashSet;
 use vlie_common::jdk_feature_version;
 
+mod generation;
 mod retry;
+
+pub(crate) use generation::remove_raw_files;
+use generation::{
+    GenerationOutcome, GenerationState, apply_generation_outcome, load_outcome, run_generation,
+    save_outcome,
+};
 
 use super::Extracted;
 use super::config::{FailedBuild, ProjectConfig};
 use super::model_file::ModelError;
 use super::options::{BuildTool, SyncError, SyncOptions};
+use super::refinement::ExtractionScope;
 use super::tool;
 
 /// Where, under a build's root, the init script writes the model a Gradle
@@ -74,7 +82,9 @@ fn sync_gradle_on(
     let options = options
         .clone()
         .with_trust_policy(crate::TrustPolicy::ClientTrusted);
-    super::sync_alone(root, &options, || extract_on(root, &options, jvms))
+    super::sync_alone(root, &options, || {
+        extract_on(root, &options, jvms, ExtractionScope::Root)
+    })
 }
 
 /// The model of the Gradle build at `root` alone, which the caller writes:
@@ -84,8 +94,12 @@ fn sync_gradle_on(
 /// # Errors
 ///
 /// A [`SyncError`] when Gradle gave no model.
-pub(super) fn extract(root: &Path, options: &SyncOptions) -> Result<Extracted, SyncError> {
-    extract_on(root, options, &Jvms::of_host())
+pub(super) fn extract(
+    root: &Path,
+    options: &SyncOptions,
+    scope: ExtractionScope,
+) -> Result<Extracted, SyncError> {
+    extract_on(root, options, &Jvms::of_host(), scope)
 }
 
 pub(super) fn raw_output_path(root: &Path) -> PathBuf {
@@ -93,9 +107,14 @@ pub(super) fn raw_output_path(root: &Path) -> PathBuf {
 }
 
 /// [`extract`] with the JVMs it may run Gradle on.
-fn extract_on(root: &Path, options: &SyncOptions, jvms: &Jvms) -> Result<Extracted, SyncError> {
+fn extract_on(
+    root: &Path,
+    options: &SyncOptions,
+    jvms: &Jvms,
+    scope: ExtractionScope,
+) -> Result<Extracted, SyncError> {
     let gradle = find_gradle(root, options)?;
-    let result = extract_on_binary(root, options, jvms, &gradle);
+    let result = extract_on_binary(root, options, jvms, &gradle, scope);
     let Err(SyncError::GradleFailed(message)) = &result else {
         return result;
     };
@@ -115,7 +134,7 @@ fn extract_on(root: &Path, options: &SyncOptions, jvms: &Jvms) -> Result<Extract
             "Retrying with Gradle {}.{}.{}",
             selected.release.major, selected.release.minor, selected.patch
         ));
-        return extract_on_binary(root, options, jvms, &selected.binary);
+        return extract_on_binary(root, options, jvms, &selected.binary, scope);
     }
     result
 }
@@ -125,10 +144,11 @@ fn extract_on_binary(
     options: &SyncOptions,
     jvms: &Jvms,
     gradle: &Path,
+    scope: ExtractionScope,
 ) -> Result<Extracted, SyncError> {
     let script = bundled_gradle_init_script()?;
     let mut java_home = jvms.default.clone();
-    let result = extract_model(root, options, jvms, gradle, &script, &mut java_home);
+    let result = extract_model(root, options, jvms, gradle, &script, &mut java_home, scope);
     // Stop only daemons that this sync created, even if extraction failed.
     if script.registry().is_dir() {
         let _ = invoke_gradle(
@@ -149,6 +169,7 @@ fn extract_model(
     gradle: &Path,
     script: &InitScript,
     java_home: &mut String,
+    scope: ExtractionScope,
 ) -> Result<Extracted, SyncError> {
     let output_path = root.join(SYNC_OUTPUT);
 
@@ -157,21 +178,31 @@ fn extract_model(
     // contributed, so the root build's entry in `failed_builds` says so and
     // the model is never reported as complete (REQ-8698). Both go through
     // the same post-processing as a model from a clean run.
-    let (mut raw, failure) = match recover_interrupted(&output_path, options)? {
-        Some(recovered) => {
+    let (mut raw, failure, generation_outcome) = match recover_interrupted(&output_path, options)? {
+        Some((recovered, outcome)) => {
             tracing::warn!(
                 root = %root.display(),
                 modules = recovered.modules.len(),
                 "recovered the model an interrupted sync left, recorded as incomplete; run \
                  `vlie sync --resync` to rebuild it"
             );
-            (recovered, Some(INTERRUPTED.to_string()))
+            (recovered, Some(INTERRUPTED.to_string()), outcome)
         }
         None => {
-            let run = run_model(gradle, script, root, &output_path, jvms, options, java_home)?;
-            (run.raw, run.failure)
+            let ctx = ModelRunContext {
+                gradle,
+                script,
+                root,
+                output_path: &output_path,
+                jvms,
+                options,
+                scope,
+            };
+            let run = run_model(&ctx, java_home)?;
+            (run.raw, run.failure, run.generation_outcome)
         }
     };
+    apply_generation_outcome(&mut raw, &generation_outcome);
     sync_and_merge_buildsrc(root, gradle, script, java_home, options, &mut raw)?;
     drop_kotlin_dsl_roots(&mut raw);
     drop_javac_operands(&mut raw);
@@ -227,11 +258,14 @@ fn record_root_failure(raw: &mut ProjectConfig, error: String) {
 fn recover_interrupted(
     output_path: &Path,
     options: &SyncOptions,
-) -> Result<Option<ProjectConfig>, SyncError> {
-    let remove = || match std::fs::remove_file(output_path) {
-        Ok(()) => Ok(()),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
-        Err(error) => Err(SyncError::from(error)),
+) -> Result<Option<(ProjectConfig, GenerationOutcome)>, SyncError> {
+    let remove = || {
+        let _ = std::fs::remove_file(generation::state_path_for(output_path));
+        match std::fs::remove_file(output_path) {
+            Ok(()) => Ok(()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(error) => Err(SyncError::from(error)),
+        }
     };
     if options.resync {
         remove()?;
@@ -243,13 +277,24 @@ fn recover_interrupted(
         Err(error) => return Err(error.into()),
     };
     match serde_json::from_reader(std::io::BufReader::new(file)) {
-        Ok(recovered) => Ok(Some(recovered)),
+        Ok(recovered) => Ok(Some((recovered, load_outcome(output_path)))),
         Err(error) if error.is_io() => Err(SyncError::IoError(error.into())),
         Err(_) => {
             remove()?;
             Ok(None)
         }
     }
+}
+
+/// Inputs shared across the Gradle generation and model-extraction phases.
+struct ModelRunContext<'a> {
+    gradle: &'a Path,
+    script: &'a InitScript,
+    root: &'a Path,
+    output_path: &'a Path,
+    jvms: &'a Jvms,
+    options: &'a SyncOptions,
+    scope: ExtractionScope,
 }
 
 /// What the model run of a Gradle sync gave.
@@ -259,6 +304,9 @@ struct ModelRun {
     /// The first relevant lines Gradle reported, when it failed after
     /// writing the model.
     failure: Option<String>,
+    /// Source-generation failures or skipped native codegen plugins attributed
+    /// during `vlieGenerate`.
+    generation_outcome: GenerationOutcome,
 }
 
 /// Advertises every installed JDK to Gradle's toolchain resolution, so a
@@ -288,7 +336,7 @@ fn toolchain_paths_arg(release: Option<GradleRelease>, installed: &[PathBuf]) ->
 }
 
 /// Run the build's source generators and then the model task, on a JVM the
-/// build's Gradle runs on, and read the model it writes to `output_path`.
+/// build's Gradle runs on, and read the model it writes to `ctx.output_path`.
 ///
 /// # Errors
 ///
@@ -296,14 +344,18 @@ fn toolchain_paths_arg(release: Option<GradleRelease>, installed: &[PathBuf]) ->
 /// [`SyncError::GradleFailed`] with the first relevant lines of its report
 /// (REQ-1142), when Gradle wrote no model.
 fn run_model(
-    gradle: &Path,
-    script: &InitScript,
-    root: &Path,
-    output_path: &Path,
-    jvms: &Jvms,
-    options: &SyncOptions,
+    ctx: &ModelRunContext<'_>,
     java_home_used: &mut String,
 ) -> Result<ModelRun, SyncError> {
+    let ModelRunContext {
+        gradle,
+        script,
+        root,
+        output_path,
+        jvms,
+        options,
+        scope,
+    } = *ctx;
     let release = wrapper_release(gradle).or_else(|| retry::installed_release(gradle));
     let mut args = script.model_args(release);
 
@@ -323,14 +375,14 @@ fn run_model(
     // JVM, which can't read its class files (disruptor's Gradle 8.10 on 25).
     // Generation runs first, so its failure picks the JVM both runs use.
     // Generator warnings already reported, so a repeated run adds none.
-    let mut reported = FxHashSet::default();
+    let mut gen_state = GenerationState::default();
     let generation = run_generation(
         gradle,
         &mut args,
         root,
         java_home_used,
         options,
-        &mut reported,
+        &mut gen_state,
     )?;
     if let Some(other) = generation.as_ref().and_then(|out| {
         fitting_java_home(
@@ -342,15 +394,17 @@ fn run_model(
         )
     }) {
         *java_home_used = other.to_string_lossy().into_owned();
+        gen_state.reset_for_retry(&args);
         run_generation(
             gradle,
             &mut args,
             root,
             java_home_used,
             options,
-            &mut reported,
+            &mut gen_state,
         )?;
     }
+    save_outcome(output_path, &gen_state.outcome);
     let mut output = invoke_gradle(gradle, &args, root, java_home_used, options)?;
     if !output.status.success() {
         // A model run that wrote no model on a JVM its Gradle doesn't run on
@@ -373,15 +427,17 @@ fn run_model(
             && other.to_string_lossy() != java_home_used.as_str()
         {
             *java_home_used = other.to_string_lossy().into_owned();
-            std::fs::remove_file(output_path).ok();
+            remove_raw_files(output_path);
+            gen_state.reset_for_retry(&args);
             run_generation(
                 gradle,
                 &mut args,
                 root,
                 java_home_used,
                 options,
-                &mut reported,
+                &mut gen_state,
             )?;
+            save_outcome(output_path, &gen_state.outcome);
             output = invoke_gradle(gradle, &args, root, java_home_used, options)?;
         }
     }
@@ -396,14 +452,16 @@ fn run_model(
         options
             .report_warn("Retrying with the supported JFrog plugin from the build's repositories");
         args.push("-PvlieSubstituteDeadJcenterPlugins=true".into());
+        gen_state.reset_for_retry(&args);
         run_generation(
             gradle,
             &mut args,
             root,
             java_home_used,
             options,
-            &mut reported,
+            &mut gen_state,
         )?;
+        save_outcome(output_path, &gen_state.outcome);
         output = invoke_gradle(gradle, &args, root, java_home_used, options)?;
     }
 
@@ -425,14 +483,16 @@ fn run_model(
         let mut target = std::ffi::OsString::from("-Dvlie.includedBuild=");
         target.push(included);
         args.push(target.into());
+        gen_state.reset_for_retry(&args);
         run_generation(
             gradle,
             &mut args,
             outer,
             java_home_used,
             options,
-            &mut reported,
+            &mut gen_state,
         )?;
+        save_outcome(output_path, &gen_state.outcome);
         match invoke_gradle(gradle, &args, outer, java_home_used, options) {
             Ok(retry) if output_path.exists() => output = retry,
             Err(error) if error.ends_sync() => return Err(error),
@@ -459,16 +519,16 @@ fn run_model(
     // whatever the exit code, so the sync names the rule and module (REQ-1127).
     let parsed = std::fs::File::open(output_path)
         .ok()
-        .map(|file| super::model_file::read_model(std::io::BufReader::new(file)));
+        .map(|file| super::model_file::read_model_with_scope(std::io::BufReader::new(file), scope));
     let raw = match parsed {
         Some(Ok(raw)) => raw,
         Some(Err(ModelError::Invalid(violation))) => {
-            std::fs::remove_file(output_path).ok();
+            remove_raw_files(output_path);
             return Err(violation.into());
         }
         Some(Err(ModelError::Path(error))) => return Err(error.into()),
         Some(Err(ModelError::Json(parse_error))) => {
-            std::fs::remove_file(output_path).ok();
+            remove_raw_files(output_path);
             if output.status.success() {
                 return Err(SyncError::ParseError(parse_error.to_string()));
             }
@@ -507,7 +567,11 @@ fn run_model(
         options.report_warn(&format!("Warning: {warning}"));
     }
 
-    Ok(ModelRun { raw, failure })
+    Ok(ModelRun {
+        raw,
+        failure,
+        generation_outcome: gen_state.outcome,
+    })
 }
 
 fn model_error_lines(output: &std::process::Output) -> String {
@@ -667,155 +731,6 @@ fn wrapper_release(gradle: &Path) -> Option<GradleRelease> {
     GradleRelease::from_distribution(url.rsplit('/').next()?)
 }
 
-/// Runs the build's source generators, the init script's `vlieGenerate`
-/// task, in an invocation of its own before the model task (REQ-9761).
-///
-/// `--continue` lets every generator that can run do so, and a failure only
-/// leaves that generator's output missing: the model task still runs after
-/// it, so a module whose generator fails still gets a model (ADR-0402).
-/// `None` when Gradle couldn't be started.
-///
-/// # Errors
-///
-/// An error that [`SyncError::ends_sync`], which no later run would avoid.
-fn run_generation(
-    gradle: &Path,
-    model_args: &mut Vec<PathBuf>,
-    root: &Path,
-    java_home: &str,
-    options: &SyncOptions,
-    reported: &mut FxHashSet<String>,
-) -> Result<Option<std::process::Output>, SyncError> {
-    let mut args: Vec<PathBuf> = model_args
-        .iter()
-        .map(|a| {
-            if a.as_os_str() == "vlieProjectModel" {
-                PathBuf::from("vlieGenerate")
-            } else {
-                a.clone()
-            }
-        })
-        .chain(std::iter::once(PathBuf::from("--continue")))
-        .collect();
-    match plan_generation(gradle, &mut args, root, java_home, options, reported) {
-        Ok(output) => {
-            if !output.status.success() {
-                // A protoc plugin the build locates by an executable that
-                // still doesn't exist, as one it compiles from C++ on a host
-                // with no C++ toolchain, fails its generator: the retry runs
-                // protoc without the missing plugins, so the messages and
-                // every other plugin's output are still generated.
-                let stderr = String::from_utf8_lossy(&output.stderr);
-                let missing = missing_protoc_plugins(&stderr);
-                if !missing.is_empty()
-                    && !model_args
-                        .iter()
-                        .any(|arg| arg.as_os_str() == "-PvlieSkipNativeCodegen=true")
-                {
-                    options.report_warn(&format!(
-                        "Warning: protoc plugins whose executable is missing ({}); \
-                         generating without them.",
-                        missing.join("; ")
-                    ));
-                    let mut fallback = args.clone();
-                    fallback.push(PathBuf::from("-PvlieSkipNativeCodegen=true"));
-                    match plan_generation(gradle, &mut fallback, root, java_home, options, reported)
-                    {
-                        Ok(retry) if retry.status.success() => {
-                            model_args.push(PathBuf::from("-PvlieSkipNativeCodegen=true"));
-                            return Ok(Some(retry));
-                        }
-                        Err(e) if e.ends_sync() => return Err(e),
-                        Ok(_) | Err(_) => {}
-                    }
-                }
-                options.report_warn(
-                    "Warning: some of the build's source generators failed; their output is \
-                     missing from the model.",
-                );
-            }
-            Ok(Some(output))
-        }
-        Err(e) if e.ends_sync() => Err(e),
-        Err(e) => {
-            options.report_warn(&format!(
-                "Warning: the build's source generators did not run: {e}"
-            ));
-            Ok(None)
-        }
-    }
-}
-
-/// The most tasks one generation run leaves out before it gives up.
-const MAX_EXCLUDED_TASKS: usize = 16;
-
-/// Runs `vlieGenerate`, leaving out each task Gradle cannot plan.
-///
-/// A task whose dependencies cannot be determined, as a compile task that
-/// reads a generator which throws on creation, fails the whole plan before
-/// any task runs, and `--continue` does not cover it. Only Gradle's planner
-/// resolves every dependency under the right locks, so the task it names is
-/// excluded from `args` and the run repeated.
-fn plan_generation(
-    gradle: &Path,
-    args: &mut Vec<PathBuf>,
-    root: &Path,
-    java_home: &str,
-    options: &SyncOptions,
-    reported: &mut FxHashSet<String>,
-) -> Result<std::process::Output, SyncError> {
-    let mut excluded = 0;
-    loop {
-        let output = invoke_gradle(gradle, args, root, java_home, options)?;
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        for warning in prefixed_lines(&stderr, "vlie-generator-warning: ") {
-            report_once(warning, reported, options);
-        }
-        if output.status.success() || excluded == MAX_EXCLUDED_TASKS {
-            return Ok(output);
-        }
-        let Some((task, cause)) = unplannable_task(&stderr) else {
-            return Ok(output);
-        };
-        if args.iter().any(|arg| arg.as_os_str() == task) {
-            return Ok(output);
-        }
-        report_once(
-            &format!("source generation left out task {task}, which cannot be planned: {cause}"),
-            reported,
-            options,
-        );
-        args.push(PathBuf::from("--exclude-task"));
-        args.push(PathBuf::from(task));
-        excluded += 1;
-    }
-}
-
-/// Reports `warning` unless this sync already has.
-fn report_once(warning: &str, reported: &mut FxHashSet<String>, options: &SyncOptions) {
-    if reported.insert(warning.to_owned()) {
-        options.report_warn(&format!("Warning: {warning}"));
-    }
-}
-
-/// The task Gradle's failure report says it could not determine the
-/// dependencies of, and the first cause it gives. `None` for the tasks the
-/// sync itself asks for, which must not be excluded.
-fn unplannable_task(stderr: &str) -> Option<(&str, &str)> {
-    let mut lines = stderr.lines().map(str::trim);
-    let task = lines.find_map(|line| {
-        let (_, rest) = line.split_once("Could not determine the dependencies of task '")?;
-        rest.split_once('\'').map(|(task, _)| task)
-    })?;
-    if task.ends_with(":vlieGenerate") {
-        return None;
-    }
-    let cause = lines
-        .find_map(|line| line.strip_prefix("> "))
-        .unwrap_or("no cause given");
-    Some((task, cause))
-}
-
 /// What follows `prefix` on the lines of `stderr` that start with it, each
 /// once, in order.
 fn prefixed_lines<'a>(stderr: &'a str, prefix: &str) -> Vec<&'a str> {
@@ -912,7 +827,10 @@ fn sync_and_merge_buildsrc(
         }
         return Ok(());
     };
-    let parsed = super::model_file::read_model(std::io::BufReader::new(file));
+    let parsed = super::model_file::read_model_with_scope(
+        std::io::BufReader::new(file),
+        ExtractionScope::Nested,
+    );
     std::fs::remove_file(&output_path).ok();
     if let Ok(buildsrc_raw) = parsed {
         merge_buildsrc_model(root, raw, buildsrc_raw);
@@ -1329,6 +1247,8 @@ fn wrapper_in(dir: &Path) -> Result<Option<PathBuf>, SyncError> {
 #[cfg(unix)]
 mod failure_tests;
 
+#[cfg(test)]
+mod output_tests;
 #[cfg(test)]
 mod resolution_tests;
 
@@ -3385,13 +3305,22 @@ mod tests {
             sink.lock().push(line.to_owned());
         });
         let mut args = vec![PathBuf::from("vlieProjectModel")];
-        let mut reported = FxHashSet::default();
+        let mut gen_state = GenerationState::default();
         for _ in 0..2 {
-            run_generation(&gradle, &mut args, tmp.path(), "", &options, &mut reported).unwrap();
+            run_generation(&gradle, &mut args, tmp.path(), "", &options, &mut gen_state).unwrap();
         }
         let warnings = warnings.lock();
         let generator = warnings.iter().filter(|w| w.contains(":bad")).count();
         assert_eq!(generator, 1, "{warnings:?}");
+        assert!(gen_state.outcome.failed_modules.contains(&":".to_owned()));
+        assert!(
+            gen_state
+                .outcome
+                .failed_compilations
+                .contains(&(":".to_owned(), "main".to_owned())),
+            "missing protoc plugin retry must keep the affected compilation marked incomplete: {:?}",
+            gen_state.outcome
+        );
     }
 
     /// Recovery must preserve a complete model for promotion and must
@@ -3405,8 +3334,9 @@ mod tests {
         let mut model = empty_project_config();
         model.modules.push(module(":app", "app"));
         std::fs::write(&path, serde_json::to_vec(&model).unwrap()).unwrap();
-        let recovered = recover_interrupted(&path, &options).unwrap().unwrap();
+        let (recovered, outcome) = recover_interrupted(&path, &options).unwrap().unwrap();
         assert_eq!(recovered.modules[0].id, ":app");
+        assert!(outcome.is_empty());
         assert!(path.is_file());
 
         assert!(matches!(
@@ -3808,14 +3738,16 @@ exit 1
                        Could not determine the dependencies of task ':app:compileJava'.\n\
                        > Could not create task ':app:badGen'.\n";
         assert_eq!(
-            unplannable_task(failure),
+            generation::unplannable_task(failure),
             Some((":app:compileJava", "Could not create task ':app:badGen'."))
         );
         assert_eq!(
-            unplannable_task("Could not determine the dependencies of task ':vlieGenerate'."),
+            generation::unplannable_task(
+                "Could not determine the dependencies of task ':vlieGenerate'."
+            ),
             None
         );
-        assert_eq!(unplannable_task(stderr), None);
+        assert_eq!(generation::unplannable_task(stderr), None);
         assert_eq!(
             build_warnings(stderr),
             [":a resolves from JCenter", ":b resolves from JCenter"]

@@ -2,7 +2,7 @@
 id: SPC-1550
 artifact: spec
 status: live
-revised: 2026-12-24
+revised: 2026-12-27
 states: [REQ-5751, REQ-5752, REQ-5753, REQ-5754]
 ---
 
@@ -77,22 +77,45 @@ Every code in this theme has `Error` severity and is non-configurable.
   `KT_TYPEALIAS_DECL` and secondary constructor: return, parameter,
   property, receiver, supertype, type-parameter bound and `typealias`
   expansion, with the type arguments inside each. It resolves each named
-  head with `cx.resolve_type_ref_at` and reports when the type is
-  `Internal` or `Private` and strictly less visible than the
-  declaration. Both sides use the effective visibility, the most
-  restrictive of the declaration's own and those of the declarations
-  around it, so `Container.Nested` of a private `Container` is private.
-  (`REQ-5751`)
+  head with `cx.resolve_type_ref_at` and reports when some code that can
+  use the declaration can't use the type. Both sides combine the
+  visibility of the declaration with those of the declarations around
+  it, so `Container.Nested` of a private `Container` is private. A
+  private type is exposed by any declaration that isn't private, an
+  internal type by one that isn't internal, and a type `protected` in
+  class `C` by one that is not `protected` in `C` or in a subclass of
+  `C`. A private declaration exposes nothing. (`REQ-5751`)
+- **Overrides**: an override that writes no visibility has the
+  visibility of the member it overrides, found by name and signature as
+  `SPC-1100` describes (`vlie_def::overridden_visibility`), with
+  `internal` kept.
 - **Constructors**: a primary constructor's parameter is compared with
-  the constructor's visibility, which is private for an enum class and
-  protected for a sealed class unless written, and a `val` or `var`
-  parameter also with its property's.
+  the constructor's visibility, which is private for an enum or a sealed
+  class. A `val` or `var` parameter that passes there is also compared
+  with its property's visibility.
 - **Supertypes**: a class is compared with the class it extends and an
   interface with the interfaces it extends. A class that implements a
   less visible interface exposes nothing.
-- **Local declarations**: a function body, an object literal and a
-  secondary constructor's body are local contexts, whose declarations
-  expose nothing. A `Protected` type is skipped.
+- **Local declarations**: a function body, a lambda, an accessor, an
+  initializer block, an object literal and a secondary constructor's
+  body are local contexts, whose declarations, local classes included,
+  expose nothing.
+- **Containers**: the classes around a declaration are identified by
+  their file and class path, so a member class named like an outer class
+  doesn't stand for it.
+- **Conditions and fixtures**, under
+  `tests/diagnostics/kotlin/04-visibility-and-access/`:
+
+  | Condition                                   | Fixtures                                                                         |
+  | ------------------------------------------- | -------------------------------------------------------------------------------- |
+  | Return, parameter, property, type argument  | `ExposedReturnType.kt`, `ExposedPropertyAndParam.kt`, `ExposedInTypeArgument.kt` |
+  | Supertype of the same kind                  | `ExposedSupertypeKind.kt`                                                        |
+  | Protected types and containers              | `ExposedProtectedType.kt`, `ProtectedExposureIsClean.kt`                         |
+  | Namesake of an outer class among containers | `ExposureInNamesakeNestIsClean.kt`                                               |
+  | Visibility inherited by overloads           | `ProtectedOverloadExposureIsClean.kt`                                            |
+  | Constructor parameters                      | `ExposedByConstructor.kt`                                                        |
+  | Local declarations                          | `LocalDeclarationsExposeNothingIsClean.kt`                                       |
+
 - **Message**:
   `"'{0}' exposes the {1} type '{2}', which is less visible than '{0}' itself. Widen '{2}', or reduce the visibility of '{0}'."`
 - **Emission**: Semantic analysis (`vlie-analysis`).

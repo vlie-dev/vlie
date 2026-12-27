@@ -4,7 +4,6 @@
 //! The builds one attempt of a sync reads its model from, between their
 //! snapshot and the publication of the model.
 
-use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
@@ -97,7 +96,7 @@ impl InFlight {
     pub(super) fn settle_published(self) {
         for (index, build) in self.builds.iter().enumerate() {
             if let Some(raw_output) = &build.raw_output {
-                let _ = fs::remove_file(raw_output);
+                super::gradle::remove_raw_files(raw_output);
             }
             let published = build.record.in_state(RunState::Published);
             if index > 0 || run::write_run(&build.root, &published).is_err() {
@@ -110,7 +109,7 @@ impl InFlight {
     /// a build run.
     pub(super) fn discard(&self) {
         for raw_output in self.builds.iter().filter_map(|b| b.raw_output.as_ref()) {
-            let _ = fs::remove_file(raw_output);
+            super::gradle::remove_raw_files(raw_output);
         }
     }
 

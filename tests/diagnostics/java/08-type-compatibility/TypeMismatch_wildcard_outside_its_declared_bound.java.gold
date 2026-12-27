@@ -12,4 +12,4 @@ class Narrow {
 
 ## Diagnostics
   (count: 1)
-J08001    TypeMismatch                         Incompatible types: 'UseNumber<capture of ? extends ... & ...>' cannot be converted to 'UseNumber<? extends Integer>'. Convert the value, or change the declared type.  6:49..6:52    "obj"
+J08001    TypeMismatch                         Incompatible types: 'UseNumber<capture#1 of ? extends ... & ...>' cannot be converted to 'UseNumber<? extends Integer>'. Convert the value, or change the declared type.  6:49..6:52    "obj"

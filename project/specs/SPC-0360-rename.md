@@ -2,7 +2,7 @@
 id: SPC-0360
 artifact: spec
 status: live
-revised: 2026-12-26
+revised: 2026-12-27
 states:
   [
     REQ-1440,
@@ -21,11 +21,11 @@ states:
 
 ## Status
 
-| Property          | Value                                                                                                                                                                                                        |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| State             | Implemented (core Java, Kotlin, and cross-language rename)                                                                                                                                                   |
-| Owning crates     | `vlie-service` (`crates/vlie-service/src/rename.rs`, `crates/vlie-service/src/rename/`, `crates/vlie-service/src/spelling.rs`), `vlie-lsp` (`crates/vlie-lsp/src/rename.rs`, `crates/vlie-lsp/src/edits.rs`) |
-| Related consumers | `crates/vlie-service/src/file_moves.rs` (`workspace/willRenameFiles`)                                                                                                                                        |
+| Property          | Value                                                                                                                                                                                                         |
+| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| State             | Implemented (core Java, Kotlin, and cross-language rename)                                                                                                                                                    |
+| Owning crates     | `vlie-service` (`crates/vlie-service/src/rename.rs`, `crates/vlie-service/src/rename/`, `crates/vlie-analysis/src/spelling.rs`), `vlie-lsp` (`crates/vlie-lsp/src/rename.rs`, `crates/vlie-lsp/src/edits.rs`) |
+| Related consumers | `crates/vlie-service/src/file_moves.rs` (`workspace/willRenameFiles`)                                                                                                                                         |
 
 ## Scope
 
@@ -284,7 +284,9 @@ flowchart LR
   takes. `isCallback` spells both: renaming it to `getHandler` turns
   `j.isCallback(1)` into `j.handler(1)` and `j.isCallback()` into
   `j.getHandler()`.
-- Rewrites declaration-language uses to `new_name`.
+- Rewrites declaration-language uses to `new_name`. Java uses of a
+  Kotlin internal member take the new function or accessor name with its
+  projected JVM suffix preserved.
 - Writes a name in a Kotlin file in backticks where Kotlin needs them,
   at declarations, uses, imports, argument labels and short template
   entries. A use in a Java file whose new text is no Java identifier

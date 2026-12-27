@@ -379,7 +379,7 @@ fn temporary_sources<'a>(
         {
             let logical = vlie_common::logical_path(path);
             sources.push(TemporarySource::Create {
-                file: created.get(Path::new(logical.as_str())).copied(),
+                file: created.get(path).copied(),
                 path: logical,
                 text: Arc::clone(text),
             });
@@ -416,10 +416,11 @@ pub(crate) fn with_staged_turn(
         let (sources, records, written) = temporary_sources(db, vfs, changes, &created);
         with_temporary_sources(db, vfs, layout, &sources, |db, vfs, _| {
             for source in &sources {
-                if let TemporarySource::Create { path, .. } = source
-                    && let Some(id) = vfs.lookup(Path::new(path.as_str()))
-                {
-                    created.insert(PathBuf::from(path.as_str()), vfs.file_of(id));
+                if let TemporarySource::Create { path, .. } = source {
+                    let native = vlie_common::path_from_logical(path.as_str());
+                    if let Some(id) = vfs.lookup(&native) {
+                        created.insert(native, vfs.file_of(id));
+                    }
                 }
             }
             let touched: FxHashSet<FileId> = written

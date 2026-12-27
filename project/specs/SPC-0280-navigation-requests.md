@@ -2,7 +2,7 @@
 id: SPC-0280
 artifact: spec
 status: live
-revised: 2026-12-26
+revised: 2026-12-27
 states:
   [
     REQ-1330,
@@ -30,10 +30,10 @@ states:
 
 ## Status
 
-| Field          | Value                                                                                                                                                                                                                                                      |
-| -------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation | Partially implemented                                                                                                                                                                                                                                      |
-| Owning modules | `crates/vlie-service/src/{navigation,implementation,hierarchy,moniker,library,structure}.rs`, `crates/vlie-infer/src/subtypes.rs`, `crates/vlie-infer/src/subtypes/workspace.rs`, `crates/vlie-lsp/src/{navigation,hierarchy,library,document,convert}.rs` |
+| Field          | Value                                                                                                                                                                                                                                                                                                                                                                       |
+| -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation | Partially implemented                                                                                                                                                                                                                                                                                                                                                       |
+| Owning modules | `crates/vlie-service/src/{navigation,implementation,hierarchy,moniker,library,structure}.rs`, `crates/vlie-analysis/src/navigation/`, `crates/vlie-analysis/src/{body_classes,symbol,spelling,references}.rs`, `crates/vlie-infer/src/subtypes.rs`, `crates/vlie-infer/src/subtypes/workspace.rs`, `crates/vlie-lsp/src/{navigation,hierarchy,library,document,convert}.rs` |
 
 All ten navigation feature families — go to definition, declaration,
 type definition, and implementation, document and workspace symbols,
@@ -165,9 +165,9 @@ one symbol and read `symbol_at`, its first:
 - Expression-level type names (qualified nested or package-qualified
   type segments and class literals, including those inside annotation
   arguments via `file_annotation_bodies`) resolve through
-  `InferenceResult::type_names` -> `vlie_service::spelling::resolutions`
-  as `DefKind::Type`, sharing one path across definition, references,
-  and rename.
+  `InferenceResult::type_names` ->
+  `vlie_analysis::spelling::resolutions` as `DefKind::Type`, sharing one
+  path across definition, references, and rename.
 - Package declarations and package prefixes of imports and type
   references produce `DefKind::Package`. A package has no single
   declaration target.
@@ -286,7 +286,9 @@ diagnostics.
   implicit root and of a library type come from
   `workspace_named_subtypes`, which resolves every file's item tree.
   Both joins lower no body and are warmed in the background after
-  indexing (`warm_subtypes`).
+  indexing (`warm_subtypes`). Kotlin sealed `when` shorthand resolution
+  reads the named portion alone, through `workspace_named_subtypes_of`,
+  without searching function bodies.
 - **Classes in bodies** come from every function, constructor, property
   value, accessor, class initialization, Java field initializer and
   annotation element value, at any depth. Only the files whose

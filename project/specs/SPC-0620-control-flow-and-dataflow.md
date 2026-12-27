@@ -76,9 +76,10 @@ infrastructure. `vlie-infer` never depends on `vlie-cfg`, and
 `InferenceResult` (`REQ-2700`), taking constant values
 (`BodyConstants`), `expected_exhaustive` switch IDs, and the Kotlin
 compound-assignment rebinding predicate
-(`compound_assign_rebinds(assignment, binding)`) as explicit side
-inputs. Keeping flow outside inference requires a second body walk and
-keeps type-dependent exception flow (Java checked-exception checking,
+(`compound_assign_rebinds(assignment, binding)`) and the set of calls
+whose inferred type is non-null `Nothing` as explicit side inputs.
+Keeping flow outside inference requires a second body walk and keeps
+type-dependent exception flow (Java checked-exception checking,
 `SPC-0650`) in `infer_body` while CFG exception edges remain
 over-approximated; `flow_diagnostics` reads `InferenceResult` for
 resolved calls, switch selector types, the Kotlin compound-assignment
@@ -89,10 +90,10 @@ diagnostic requires inferred-type precision that outgrows explicit side
 inputs to `cfg`, or if profiling shows the separate CFG walk accounts
 for a large share of `vlie check` time relative to inference.
 
-| Tier           | Owner                           | Purpose                                                                                |
-| -------------- | ------------------------------- | -------------------------------------------------------------------------------------- |
-| Type inference | `vlie-infer::TypeRefinementMap` | Smart casts on locals and enclosing properties during the HIR walk                     |
-| CFG / dataflow | `vlie-cfg`                      | Definite assignment, finality, captures, reachability, exhaustiveness, non-local jumps |
+| Tier           | Owner                           | Purpose                                                                                       |
+| -------------- | ------------------------------- | --------------------------------------------------------------------------------------------- |
+| Type inference | `vlie-infer::TypeRefinementMap` | Smart casts on locals, enclosing properties, and qualified property paths during the HIR walk |
+| CFG / dataflow | `vlie-cfg`                      | Definite assignment, finality, captures, reachability, exhaustiveness, non-local jumps        |
 
 Smart casts live in `vlie-infer`'s forward `TypeRefinementMap` walk
 (`REQ-2733`) rather than in `vlie-cfg` because expression-local type
@@ -104,6 +105,19 @@ targets, so it consumes no CFG or post-dominator data. Branch-divergence
 and loop-mutation tracking therefore exist in both `vlie-infer` and
 `vlie-cfg`, and a narrowing that holds only through control flow the
 forward walk does not model leaves the value un-narrowed.
+
+A Kotlin call inferred to have non-null `Nothing` evaluates its receiver
+and arguments, emits the call, and ends the block with a throw edge to
+the active handler or exit. The following code lowers through a dead
+successor, preserving Kotlin's definite-assignment state for unreachable
+code. Nested lambda graphs receive the same set of non-returning calls.
+The set excludes calls with an unresolved receiver type, since inference
+can select `Nothing` from a fallback lambda alone. It also excludes
+calls whose in-place lambda jumps to an enclosing loop: nested graphs
+have separate loop stacks, so the call retains a conservative
+continuation. A do-while loop uses the generic loop body and step
+representation, so it accepts a recovered or non-block body without
+requiring a specific synthetic block shape.
 
 ## Boundary
 
@@ -169,7 +183,7 @@ pub fn file_flow_diagnostics(db: &dyn Db, file: SourceFile) -> Arc<[Diagnostic]>
 | -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `lib.rs`                                           | Public exports for CFG types, builder, dataflow solver, analyses, dominators/SSA, exhaustiveness, and Salsa flow queries.                                                                                                                                                                                               |
 | `cfg.rs`                                           | `Cfg`, `BasicBlock`, `BasicBlockId`, `CfgOp`, `Terminator`, `NestedGraph`, `Traversal`, `rpo`/`po`/`traversal` walks.                                                                                                                                                                                                   |
-| `builder.rs`                                       | `cfg(body, scopes, constants, expected_exhaustive)` and `kotlin_cfg(body, scopes, compound_assign_rebinds, called_in_place)` HIR → CFG lowering, exception/finally duplication, constant folding, Kotlin dead edges after jumps, and nested lambda graphs.                                                              |
+| `builder.rs`                                       | `cfg(body, scopes, constants, expected_exhaustive)` and `kotlin_cfg(body, scopes, compound_assign_rebinds, called_in_place, nothing_calls)` HIR → CFG lowering, exception/finally duplication, constant folding, Kotlin dead edges after jumps, and nested lambda graphs.                                               |
 | `bitset.rs`                                        | Fixed-width `BitSet` for dataflow lattice states: a tree of `u64` words that shares unchanged subtrees between sets cloned from one another, keeps them shared through an operation that changes nothing, and holds a subtree of equal bits as one node (`REQ-8530`).                                                   |
 | `dataflow.rs`                                      | Generic forward/backward worklist `Analysis` trait and `solve` engine (10,000-round cap).                                                                                                                                                                                                                               |
 | `definite_assignment.rs`                           | Forward intersection definite assignment (`DefiniteAssignment`), forward possibly-assigned / unassignment tracking, `definite_assignment_with_lambdas`, `final_write_violations`, `not_effectively_final`, `unassigned_at_exit`, `unassigned_at_normal_completion`.                                                     |
@@ -275,16 +289,16 @@ local's name through the body's scope index (`BodyScopes::local_named`,
 
 ### CFG construction and exception modeling
 
-`cfg(body, scopes, constants, expected_exhaustive)` and
-`kotlin_cfg(body, scopes, compound_assign_rebinds, called_in_place)`
-(`crates/vlie-cfg/src/builder.rs`) lower HIR structurally (`REQ-8581`).
-`builder.rs` takes `BodyScopes` specifically because raw HIR lowers
-local reads and writes as `Expr::Path` rather than `Expr::LocalRef`.
-Although `crates/vlie-cfg/Cargo.toml` depends on `vlie-infer` for
-`flow_diagnostics` and exhaustiveness, module discipline keeps
-`builder.rs` free of `InferenceResult`, passing inference-derived facts
-(such as `expected_exhaustive` and the Kotlin compound-assignment
-rebinding predicate) as explicit side inputs.
+`cfg(body, scopes, constants, expected_exhaustive)` and `kotlin_cfg`
+(with the compound-assignment, in-place lambda, and non-returning call
+inputs) (`crates/vlie-cfg/src/builder.rs`) lower HIR structurally
+(`REQ-8581`). `builder.rs` takes `BodyScopes` specifically because raw
+HIR lowers local reads and writes as `Expr::Path` rather than
+`Expr::LocalRef`. Although `crates/vlie-cfg/Cargo.toml` depends on
+`vlie-infer` for `flow_diagnostics` and exhaustiveness, module
+discipline keeps `builder.rs` free of `InferenceResult`, passing
+inference-derived facts (such as `expected_exhaustive` and the Kotlin
+compound-assignment rebinding predicate) as explicit side inputs.
 
 `CfgBuilder` drives HIR lowering with one heap-backed LIFO worklist
 (`REQ-2903`, `REQ-9889`). Tasks carry arena IDs, operands to visit, and
@@ -635,9 +649,9 @@ Kotlin flow builds the CFG with empty `BodyConstants` and empty
 - `K20001 KNoReturnInFunctionWithBlockBody`: Block-body function with an
   explicit `Named` return type that doesn't expand to `Unit` or
   `Nothing` through its typealiases (`vlie_def::expand_kotlin_type`)
-  where `falls_through` finds a path to the exit that meets no
-  expression of type `Nothing` and no in-place lambda that cannot
-  complete (`SPC-1710`), reported at the closing brace.
+  where `falls_through` finds a normal path to the exit that meets no
+  non-completing expression or in-place lambda (`SPC-1710`), reported at
+  the closing brace.
 - `K29001`–`K29004`: Off by default, as kotlinc reports them only under
   `-Wextra`. Unused, never-read and overwritten locals from `liveness`
   (`REQ-8583`, `SPC-1929`).

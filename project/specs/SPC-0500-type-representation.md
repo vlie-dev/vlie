@@ -2,7 +2,7 @@
 id: SPC-0500
 artifact: spec
 status: live
-revised: 2026-12-23
+revised: 2026-12-27
 states:
   [
     REQ-2000,
@@ -33,12 +33,12 @@ states:
 
 ## Status
 
-| Field                           | Value                                                                                                                                                                                        |
-| ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| State                           | Implemented                                                                                                                                                                                  |
-| Owning crates                   | `vlie-types` (`kind`, `nullability`, `type_arg`, `primitive`, `infer_ty`, `mapping`, `constant`), `vlie-salsa` (`TypeId`, `DeclOrigin`)                                                      |
-| Consuming cross-language layers | `vlie-def` (`jvm_projection`, `jvm_names`, `collector::types`), `vlie-infer` (`java_view`, `kotlin_view`, `subtype_checker`, `table`, `type_printer`), `vlie-stubs` (`nullability`, unwired) |
-| Child specifications            | `SPC-0510` (subtype checker and assignability), `SPC-0520` (type printer), `SPC-0530` (Kotlin core and JVM mapped types), `SPC-0570` (constraint inference engine)                           |
+| Field                           | Value                                                                                                                                                                                                     |
+| ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| State                           | Implemented                                                                                                                                                                                               |
+| Owning crates                   | `vlie-types` (`kind`, `nullability`, `type_arg`, `primitive`, `infer_ty`, `mapping`, `constant`), `vlie-salsa` (`TypeId`, `DeclOrigin`)                                                                   |
+| Consuming cross-language layers | `vlie-def` (`jvm_projection`, `jvm_names`, `collector::types`, `source_nullability`), `vlie-infer` (`java_view`, `kotlin_view`, `subtype_checker`, `table`, `type_printer`), `vlie-stubs` (`nullability`) |
+| Child specifications            | `SPC-0510` (subtype checker and assignability), `SPC-0520` (type printer), `SPC-0530` (Kotlin core and JVM mapped types), `SPC-0570` (constraint inference engine)                                        |
 
 Core interned types, three-state nullability, wildcards and projections,
 capture conversion, transient `InferTy`, Java constant folding, and
@@ -65,7 +65,7 @@ Prerequisites are declarations (`SPC-0700`–`SPC-0720`) and HIR lowering
 ```mermaid
 flowchart LR
  Salsa["vlie-salsa (TypeId, DeclOrigin)"] --> Types["vlie-types (Type, TypeKind, Nullability, TypeArg, InferTy, mapping, constant)"]
- Types --> Def["vlie-def (jvm_projection, jvm_names, collector::types)"]
+ Types --> Def["vlie-def (jvm_projection, jvm_names, collector::types, source_nullability)"]
  Types --> Infer["vlie-infer (java_view, kotlin_view, table, subtype_checker, type_printer)"]
  Def --> Infer
 ```
@@ -85,9 +85,10 @@ flowchart LR
 - **`vlie-def`**: Depends on `vlie-types` and re-exports
   `vlie_types::Nullability`. Owns `jvm_projection` (projecting Kotlin
   source declarations to JVM signatures for Java callers), `jvm_names`
-  (`jvm_mapped_name` and builtin mappings), and `collector::types`
-  (extracting `TypeRef` nullability during single-file ItemTree
-  collection).
+  (`jvm_mapped_name` and builtin mappings), `collector::types`
+  (extracting written annotations and Kotlin nullability), and
+  `source_nullability` (normalizing Java source types in the declaration
+  view).
 - **`vlie-infer`**: Owns `java_view::kotlin_type_for_java` (mapping
   Kotlin-inferred types for Java callers), `kotlin_view` (each
   language's value types, and a Java type as Kotlin reads it),
@@ -103,7 +104,7 @@ flowchart LR
 
 | Type            | Crate        | Purpose                                                                                                                                                                                                    |
 | --------------- | ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Type<'db>`     | `vlie-types` | Salsa-interned `(TypeKind<'db>, Nullability)` with `O(1)` equality and hashing (REQ-2000, REQ-7461, REQ-7464).                                                                                             |
+| `Type<'db>`     | `vlie-types` | Salsa-interned `(TypeKind<'db>, Nullability)` with cached `TypeFlags` and `O(1)` equality and hashing (REQ-2000, REQ-7461, REQ-7464).                                                                      |
 | `TypeKind<'db>` | `vlie-types` | Structural type shape across 14 variants (nominal, integer literal, array, primitive, function, type parameter, intersection, flexible, alias, inference variable, captured variable, error, never, unit). |
 | `Nullability`   | `vlie-types` | Three-state enum: `NotNull`, `Nullable`, `Unknown` (platform type) (REQ-2001).                                                                                                                             |
 | `TypeArg<'db>`  | `vlie-types` | Use-site type argument: `Invariant(Type)`, `Covariant(Type)`, `Contravariant(Type)`, `Star`.                                                                                                               |
@@ -114,8 +115,9 @@ flowchart LR
 Every resolved `Type<'db>` is Salsa-interned
 (`#[salsa::interned(debug, constructor = new_raw)]`) over a flat
 `enum TypeKind<'db>`, with `#[returns(ref)] pub kind: TypeKind<'db>` and
-`#[returns(clone)] pub nullability: Nullability`. Returning `kind` by
-reference avoids cloning boxed slices on hot paths.
+`#[returns(clone)] pub nullability: Nullability`. Its cached `TypeFlags`
+is returned by copy. Returning `kind` by reference avoids cloning boxed
+slices on hot paths.
 
 **Interned flat-enum rationale, trade-offs, and revisit conditions**:
 Vlie uses a Chalk-style Salsa-interned handle over a flat `TypeKind`
@@ -143,6 +145,8 @@ pub struct Type<'db> {
  pub kind: TypeKind<'db>,
  #[returns(clone)]
  pub nullability: Nullability,
+ #[returns(copy)]
+ pub flags: TypeFlags,
 }
 
 pub enum TypeKind<'db> {
@@ -194,8 +198,10 @@ Key structural invariants in `crates/vlie-types/src/kind.rs`:
 
 - **Canonical nullability**: `Type::new` debug-asserts
   `Nullability::NotNull` for `Error`, `Unit` and `Primitive(_)`. An
-  `InferVar` is `NotNull` for the variable `α` itself and `Nullable` for
-  `α?`.
+  `InferVar` is `NotNull` for the variable `α` itself, `Nullable` for
+  `α?` and `Unknown` for a platform `α!`. The deep nullability helpers
+  never make a variable platform; `with_top_nullability` and `Type::new`
+  do.
 - **One representation per language**: `Primitive(_)` and `Unit`
   (`void`) are types only Java has. Kotlin's value types and `Unit` are
   class types, `Applied(kotlin.Int)` and `Applied(kotlin.Unit)`, which
@@ -252,9 +258,9 @@ Key structural invariants in `crates/vlie-types/src/kind.rs`:
   components for `T <: A & B`. Member lookup searches components in
   order. `parameterized_supertypes` includes each applied component and
   its parameterized ancestors in first-visit order (SPC-0510).
-- **Flexible types**: `SubtypeChecker`, `TypePrinter`, and
-  `contains_infer_var` handle `TypeKind::Flexible { lower, upper }`, and
-  no production path constructs it; platform types use
+- **Flexible types**: `SubtypeChecker`, `TypePrinter`, and structural
+  walkers handle `TypeKind::Flexible { lower, upper }`, and no
+  production path constructs it; platform types use
   `Nullability::Unknown` on an ordinary `TypeKind`.
 - **Inference variables in `Type`**:
   `TypeKind::InferVar { id: InferVarId, flavour: InferVarFlavour }`
@@ -268,26 +274,37 @@ Key structural invariants in `crates/vlie-types/src/kind.rs`:
   `InferenceResult`) from invocation-local captures (`Receiver`,
   `Argument(u16)`, `Resolution(InferVarId)`). For F-bounded type
   parameters (`<T, S extends Self<T, S>>`), `upper` stores a
-  self-placeholder (`TypeParam` with `CAPTURE_SELF = 0x8000` flag or
-  matching owner/index) so the interned value stays acyclic; callers
-  read the effective bound through `Type::captured_upper`. Code outside
-  inference expecting a class type (semantic checks, switch selectors,
-  `instanceof` operands, version gates, and LSP `class_of` and member
-  completion) reads top-level captures through
-  `Type::capture_upper_bound` (JLS §4.9).
+  self-placeholder (`TypeParam` with the matching owner and
+  `CAPTURE_SELF = 0x8000` flag on the index) so the interned value stays
+  acyclic; callers read the effective bound through
+  `Type::captured_upper`. Code outside inference expecting a class type
+  (semantic checks, switch selectors, `instanceof` operands, version
+  gates, and LSP `class_of` and member completion) reads top-level
+  captures through `Type::capture_upper_bound` (JLS §4.9).
+- **Structural traversal**: Session and final fixup inference-variable
+  substitution, owner type parameter substitution, occurrence checks,
+  and deep nullability operations visit every compound kind, including
+  enclosing applied types, function receivers, parameters and results,
+  intersection components, both flexible and captured bounds, and alias
+  expansions. These operations inspect the stored capture bounds so
+  self-references remain acyclic. Owner substitution preserves capture
+  self-placeholders. The self-placeholder replacement used by
+  `Type::captured_upper` traverses alias expansions and leaves nested
+  captures intact, since their bounds name their own parameters.
+- **Type flags**: `Type::new` computes `TypeFlags` by combining a kind's
+  own flags with the flags of every direct child. `Type::has_infer_var`
+  and `Type::has_error` answer structural presence without walking the
+  type again.
 - **Reifiability and nullability helpers**: `Type` provides
   `is_reifiable`, `with_nullability_stripped`,
   `with_platform_nullability`, `with_nullability_everywhere`, and
-  `contains_platform_nullability`. `Type::with_nullability_everywhere`
-  (`crates/vlie-types/src/kind.rs:419-423`) preserves
-  `TypeKind::Never`'s nullability when stripping to
-  `Nullability::Unknown` so `null` continues to fail against primitives
-  and Kotlin `Nothing?` is not widened to Java `null`. Currently
-  `Type::with_nullability_everywhere` does not recurse into `Flexible`
-  or `Alias`, `Type::contains_platform_nullability` does not recurse
-  into `Intersection`, `Captured`, `Flexible`, or `Alias`, and
-  `vlie_infer::contains_infer_var` does not recurse into `Applied.outer`
-  or `Captured.{upper, lower}`.
+  `contains_platform_nullability`. The latter detects
+  `Nullability::Unknown` at any level. Deep nullability changes preserve
+  types whose nullability is canonical and preserve `TypeKind::Never`'s
+  nullability when stripping to `Nullability::Unknown` so `null`
+  continues to fail against primitives and Kotlin `Nothing?` keeps
+  Kotlin null semantics. Deep platform rewrites also preserve an
+  inference variable's occurrence nullability.
 
 ### Nullability
 
@@ -356,16 +373,25 @@ carried directly on every `Type` (REQ-2001, REQ-7461).
   (`org.checkerframework.checker.nullness.qual`), SpotBugs
   (`edu.umd.cs.findbugs.annotations`), Lombok (`lombok.NonNull`), Spring
   (`org.springframework.lang`), and JSpecify
-  (`org.jspecify.annotations`). The Java source collector recognizes
-  annotations on named types by simple name and preserves explicit
-  type-use nullability. On arrays, including varargs, it identifies
-  leading annotations by their qualified spelling or explicit
-  single-type import. JSR-305 `javax.annotation.Nullable` and `Nonnull`
-  qualify the outer array. Leading JSpecify and JetBrains nullability
-  annotations qualify the base element. An unresolved annotation leaves
-  the array and element as collected. The bytecode nullability helper in
+  (`org.jspecify.annotations`). JSR-305 and SpotBugs include
+  `CheckForNull`. The Java ItemTree preserves written annotations and
+  leaves written Java reference types at `Unknown`. The source
+  declaration view resolves annotation names against qualified names,
+  explicit imports, the declaring package, and on-demand imports in the
+  file's visible workspace and classpath. Unresolved or ambiguous names
+  and annotations outside the recognized families leave nullability
+  unknown. Annotations written on a type take precedence over
+  declaration annotations and classify each annotated type argument,
+  bound, and array dimension. Source class and method bounds resolve
+  from the normalized declaration view, including bounds read during
+  Kotlin inference. Single-static-imports name class members and cannot
+  name the top-level annotation classes the families recognize. Leading
+  JSR-305 annotations qualify the outer array, while leading JSpecify
+  and `org.jetbrains.annotations` annotations qualify the base element,
+  including for varargs. Kotlin source nullability follows its type
+  syntax. The bytecode nullability helper in
   `vlie-stubs/src/nullability.rs` uses a separate annotation family list
-  and is unwired.
+  for class-file descriptors (SPC-0730).
 
 ### Type arguments
 
@@ -421,7 +447,7 @@ into dependent expressions (REQ-2012, REQ-2013, REQ-2014):
   `unify`, `is_subtype`, and `is_assignable` return `bool` and never
   panic. Every type operation in `vlie-types` and `vlie-infer` handles
   `TypeKind::Error` explicitly, and every mismatch check inspects both
-  sides (including nested `Error` via `type_contains_error`) before
+  sides (including nested `Error` via `Type::has_error`) before
   reporting a mismatch—omitting the guard causes diagnostic cascades,
   while over-eager nested-`Error` checks can mask an unrelated real
   mismatch.
@@ -541,8 +567,7 @@ pub enum InferTy<'db> {
 - `InferTy` lives strictly inside body inference
   (`vlie-infer/src/table.rs`) and never appears in a Salsa query output
   (REQ-2007). It derives `salsa::SalsaValue` despite not being stored in
-  Salsa, and `InferenceTable::{add_lower_bound, add_upper_bound}` carry
-  `#[expect(dead_code)]`.
+  Salsa.
 - `InferenceTable::resolve_completely` resolves every `InferTy` to a
   ground `Type<'db>` at fixup:
 - `LongLiteral` and `FloatLiteral` always resolve to `Primitive(Long)`

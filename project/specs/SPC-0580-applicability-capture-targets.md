@@ -2,7 +2,7 @@
 id: SPC-0580
 artifact: spec
 status: live
-revised: 2026-12-23
+revised: 2026-12-27
 states:
   [
     REQ-2430,
@@ -303,6 +303,16 @@ fixed.
   not index local and anonymous classes directly.
 - Callee placeholders are substituted only in callee parameter, return,
   and bound types—never in argument types (`REQ-2442`).
+- Raw-receiver invocation erasure
+  (`walk/call.rs::erased_invocation_type` via
+  `walk/overload.rs::erased_member_return`) and member return lookup
+  (`walk/resolve.rs::member_type_from_index`, consolidated onto
+  `walk/candidate.rs::declared_method_return` across source, bytecode,
+  and local/anonymous owners) resolve a generic method's own type
+  parameters under its method type-parameter owner ahead of the
+  declaring class's type parameters, so a shadowing method type
+  parameter erases to its own leftmost bound rather than the class's
+  (JLS §4.8, §6.4.1).
 - **One overload implementation**: Call selection
   (`select_best_candidate`), ambiguity checks (`J11006`, `K06008`),
   receiver member lookup, and method-reference compile-time declaration
@@ -599,18 +609,19 @@ and `switch` leaves) propagates its `NestedCall` context via
   return-target constraint (`void_target` guard), mirroring javac's
   `ExpressionLambdaReturnContext.compatible`.
 - For non-`void` targets, `solve_with` adds `ret -> target` as
-  `Rel::Compatible` (not `Rel::Equal`), which `reduce_with` rewrites to
-  `Rel::Subtype` (yielding an upper bound on a bare return type
-  variable, except when the target is primitive where JLS §18.2.2
+  `Rel::Compatible` (not `Rel::Equal`), which `JavaPolicy::reduce`
+  rewrites to `Rel::Subtype` (yielding an upper bound on a bare return
+  type variable, except when the target is primitive where JLS §18.2.2
   reduces to `Rel::Equal` against `box(target)`), while every
-  decomposition path through `reduce_with` and `reduce_type_argument`
-  keeps nested bare type arguments at invariant type-parameter positions
-  as `Rel::Equal` so nested arguments do not loosen alongside bare
-  return variables (`REQ-2459`). Binding the target as a compatibility
-  constraint rather than equality prevents wider enclosing return types
-  from pinning bare return type parameters and violating their declared
-  bounds (for example, `<E extends Subscriber<...>> E subscribeWith(E)`
-  returned from a wider-typed method).
+  decomposition path through `constraints::reduce_structural` and
+  `reduce_type_argument` keeps nested bare type arguments at invariant
+  type-parameter positions as `Rel::Equal` so nested arguments do not
+  loosen alongside bare return variables (`REQ-2459`). Binding the
+  target as a compatibility constraint rather than equality prevents
+  wider enclosing return types from pinning bare return type parameters
+  and violating their declared bounds (for example,
+  `<E extends Subscriber<...>> E subscribeWith(E)` returned from a
+  wider-typed method).
 - In invocation contexts (argument or lambda result, `retry_for` ->
   `Retry::Never`) and during `attribute_in_order`, `solve_joint` never
   retries without its target. Only assignment and return contexts use
@@ -622,10 +633,10 @@ and `switch` leaves) propagates its `NestedCall` context via
 - **Array nullability**: Declared Java arrays default to
   `Nullability::Unknown` (platform nullability). For a source
   declaration, `context.rs` reads the outer array nullability from the
-  collected `TypeRef`; dimensioned array creation expressions
-  (`new T[n]`) get `Nullability::NotNull` (`REQ-2461`), while
-  initialized array creation expressions (`new T[]{...}`) receive
-  `Nullability::Unknown` in `Expr::ArrayNew`
+  source declaration view's `TypeRef` (SPC-0500); dimensioned array
+  creation expressions (`new T[n]`) get `Nullability::NotNull`
+  (`REQ-2461`), while initialized array creation expressions
+  (`new T[]{...}`) receive `Nullability::Unknown` in `Expr::ArrayNew`
   (`crates/vlie-infer/src/walk/expr.rs`) because `dimensions` is empty
   after lowering.
 

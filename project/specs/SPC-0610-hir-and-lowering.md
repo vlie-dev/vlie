@@ -26,6 +26,7 @@ states:
     REQ-2623,
     REQ-2624,
     REQ-2625,
+    REQ-5265,
     REQ-6885,
     REQ-6891,
     REQ-6893,
@@ -118,6 +119,11 @@ by `crates/vlie-testsuite/tests/layers.rs`.
 | `local_anon_lookup.rs`            | Canonical `TypeId` minting (`anonymous_class_type_id`, `local_class_type_id`, `body_class_type_id`) and member/signature/type-parameter lookup for body-local and anonymous classes.                                                                                                                                         |
 | `lower/`                          | `entry.rs` (`lower_function_body`), `ctx.rs` (`LoweringCtx`), `inner.rs` (members of anonymous and local classes), `class_init.rs` (`class_init_parts`), `util.rs`, `lower_java/` (`mod`, `expr`, `field_init`, `introduction`, `kind`, `stmt/`, `switch`), and `lower_kotlin/` (`mod`, `expr/`, `kind`, `members`, `stmt`). |
 | `counters.rs`                     | Lowering telemetry counters (`BODIES_LOWERED`, `CLASS_INIT_BODIES_LOWERED`, `EXPRS_LOWERED`).                                                                                                                                                                                                                                |
+
+Java local and anonymous class signatures read from the body CST use
+`vlie-def`'s source nullability normalization after extraction, so their
+declaration and type-use annotations resolve in the owning file
+(SPC-0500).
 
 ### Salsa queries and `FunctionLoc` addressing
 
@@ -574,6 +580,19 @@ statements to the case. The first statement starts the body and ends the
 label list. Lowering keeps an empty statement in that body and never
 treats it as a constant expression.
 
+- **Release-sensitive `yield` lowering**: Java lowering reads the file's
+  resolved target version. Below Java 14, a `YIELD_STMT` whose value is
+  a `PAREN_EXPR` outside a switch expression lowers to an unqualified
+  `Expr::Call` of `yield`, with the inner expression as its single
+  argument (REQ-5265, JLS 3.9 and 14.21). The call is a statement
+  expression and maps its method name and argument-list opening
+  parenthesis to their source ranges. The Java body sites record the
+  opening parenthesis as the invocation position and the argument's own
+  range and position, including only parentheses within that argument.
+  Lambda arguments participate in invocation inference. Genuine yield
+  statements lower to `Expr::Yield` and do not mark their lambda values
+  as invocation arguments. The CST remains release-independent.
+
 - **Declarations and type-use annotations**: `LOCAL_VAR_DECL` lowers to
   one `Stmt::Let` per declarator, skipping `MODIFIER_LIST`, type nodes,
   and type-use annotations when locating initializers (`REQ-2619`).
@@ -940,6 +959,27 @@ CST checks, while resolved-call-aware Kotlin non-local jump checks
 for lowering diagnostics would hide real lowering bugs behind unrelated
 diagnostics, so any cleanly parsed construct without an HIR form is
 either rejected by syntax or semantic checks or fixed as a lowering bug.
+
+Lowering walks the left spine of a left-associative operator chain
+iteratively. The parser builds `a + b + c` as `((a + b) + c)`, so a
+chain of `n` operands nests `n - 1` binary nodes down their first
+children. `left_spine` (`crates/vlie-hir/src/lower/util.rs`) collects
+that spine, outermost first, for Java `BINARY_EXPR` (`lower_binary_expr`
+in `crates/vlie-hir/src/lower/lower_java/expr.rs`) and Kotlin
+`KT_BINARY_EXPR` (`lower_kt_binary_expr` in
+`crates/vlie-hir/src/lower/lower_kotlin/expr/mod.rs`). The chain takes
+one level of the recursion budget, its innermost left operand and each
+right operand one more, so a chain of any length that javac or kotlinc
+accepts lowers in full (`REQ-9714`, `REQ-9889`). Genuinely nested
+operands, such as a parenthesized or right-hand chain, still count one
+level each against the limit. The lowered form matches a recursive
+lowering exactly: the same left-leaning `Expr::BinaryOp` nodes, each
+mapped to its own syntax node, allocated left to right (the innermost
+left operand, then each right operand before the node that joins it),
+and the right operand of a Java `&&` or `||` sees the pattern variables
+its left operand introduces when true or false (JLS 6.3.1.1, 6.3.1.2). A
+spine node without a recognized operator ends the spine and lowers as an
+ordinary operand, to `Expr::Missing`.
 
 ### `BodyOwner`, `body_sites`, and split inference dispatch
 

@@ -27,6 +27,10 @@
 //!
 //! | Invariant | Category (REQ-9420) | Requirement | Test |
 //! | :-- | :-- | :-- | :-- |
+//! | A diagnostic-stage query revalidates the shared reference index of another file after editing it. | incremental recomputation | REQ-9204 | `semantic::reference_index_tests::diagnostic_stage_reads_and_revalidates_another_files_index` |
+//! | Kotlin convention and callable-reference uses share one index. | pure data structure or algorithm | REQ-9930 | `references::tests::shared_index_records_kotlin_conventions_and_callable_references` |
+//! | Java JVM names resolve to Kotlin source declarations. | pure data structure or algorithm | REQ-9905 | `references::tests::shared_index_normalizes_java_calls_to_kotlin_declarations` |
+//! | KDoc links are indexed by their resolved declarations. | pure data structure or algorithm | REQ-9843 | `references::tests::shared_index_resolves_kdoc_links_to_declarations` |
 //! | Shared driver workers keep the Java and Kotlin gold diagnostics and report order. | concurrency or cancellation | REQ-9893 | `driver::pool::tests::shared_workers_preserve_gold_diagnostics` |
 //! | Platform advisories follow archive and workspace membership changes. | incremental recomputation | REQ-7514 | `configuration::tests::platform_faults_follow_archives_and_workspace_membership` |
 //! | Root advisory counts follow changes to classpath completeness. | incremental recomputation | REQ-7514 | `configuration::tests::root_counts_follow_membership_and_completeness` |
@@ -42,23 +46,37 @@
 //! | Every failed stage remains visible alongside a source error at the same position. | an error path that no source file can reach | REQ-1228 | `driver::unit::tests::multiple_stage_errors_survive_suppression_and_a_shared_source_error_position` |
 //! | Both analysis pool schedules carry the caller's tracing context to worker events. | concurrency or cancellation | REQ-8875 | `tests/jobs_invariance.rs::analysis_workers_inherit_the_callers_tracing_context` |
 //! | Shared scheduler workers enter the coordinator's tracing span. | concurrency or cancellation | REQ-8875 | `driver::pool::tests::shared_pass_uses_exactly_the_session_jobs` |
+//! | Class output directory containment normalizes dot/parent segments and roots and enforces path boundaries. | pure data structure or algorithm | REQ-6836 | `module_graph::tests::path_under_dir_normalizes_dot_parent_and_root_paths` |
+//! | A compilation's class output directory exempts only files in that compilation from J25047. | pure data structure or algorithm | REQ-6836 | `module_graph::tests::file_not_on_source_path_isolates_class_output_dir_across_compilations` |
+//! | Mutating a compilation's class output directory recomputes J25047. | incremental recomputation | REQ-6836 | `module_graph::tests::file_not_on_source_path_recomputes_when_class_output_dir_changes` |
 
+pub mod argument_labels;
+pub mod body_classes;
+pub mod callables;
 pub mod class_files;
 pub mod compilation;
+mod compilation_scope;
 mod configuration;
 pub mod counters;
+pub mod documentation;
 pub mod driver;
 pub mod external;
 pub mod hir;
 pub mod kotlin_stdlib;
 pub mod module_graph;
+pub mod navigation;
 mod processing;
+pub mod reference_types;
+pub mod references;
 pub mod semantic;
+pub mod spelling;
 pub mod suppression;
+pub mod symbol;
 pub mod views;
 
 pub use class_files::{CompletedClassFiles, class_file_diagnostics, class_files_completed};
 pub use compilation::{CompilationDiagnostic, compilation_diagnostics, werror_diagnostic};
+pub(crate) use compilation_scope::{CompilationScope, same_compilation};
 pub use configuration::configuration_diagnostics;
 pub use driver::{
     BatchResult, CostKey, CostLedger, DriverError, DriverEvent, ForcingTotals, Jobs, JobsSource,
@@ -564,20 +582,13 @@ fn earlier_files_of_compilation(db: &dyn Db, file: SourceFile) -> Vec<SourceFile
         return Vec::new();
     };
     let own = file.file_id(db);
-    let compilations = db.file_compilations();
-    let assignments = db.module_assignments();
-    let own_compilation = compilations.and_then(|c| c.compilation_of(db, own));
-    let own_module = assignments.and_then(|a| a.module_of(db, own));
     workspace
         .files(db)
         .iter()
         .copied()
         .take_while(|&f| f != own)
         .filter(|&f| !vlie_salsa::is_source_path_file(db, f))
-        .filter(|&f| match &own_compilation {
-            Some(own) => compilations.and_then(|c| c.compilation_of(db, f)).as_ref() == Some(own),
-            None => assignments.and_then(|a| a.module_of(db, f)) == own_module,
-        })
+        .filter(|&f| same_compilation(db, own, f))
         .filter_map(|f| db.lookup_file(f))
         .filter(|sf| sf.language(db) == vlie_common::Language::Java)
         .collect()
@@ -799,6 +810,129 @@ mod tests {
             "{:?}",
             report.diagnostics
         );
+    }
+
+    #[test]
+    fn source_path_miss_is_per_compilation_scope() {
+        use std::collections::BTreeMap;
+        use vlie_common::DiagnosticKind::SourceFileWithoutClass;
+        use vlie_common::Language;
+        use vlie_salsa::{Compilation, CompilationId, FileCompilations, ModuleAssignments};
+
+        let main = CompilationId {
+            module: ":app".into(),
+            name: "main".into(),
+        };
+        let count_j06010 = |db: &TestDb, file: SourceFile| {
+            all_diagnostics(db.db(), file)
+                .iter()
+                .filter(|d| d.kind == SourceFileWithoutClass)
+                .count()
+        };
+
+        for with_same_module in [false, true] {
+            let mut db = TestDb::new();
+            // Recorded first, unrecorded second: both refer to p.A.
+            let (rec_first, rec_first_id) =
+                db.add_file_at("a/First.java", "class First { p.A a; }", Language::Java);
+            let (unrec_second, unrec_second_id) =
+                db.add_file_at("b/Second.java", "class Second { p.A a; }", Language::Java);
+            // Unrecorded first, recorded second: both refer to p.B.
+            let (unrec_first, unrec_first_id) =
+                db.add_file_at("c/Third.java", "class Third { p.B b; }", Language::Java);
+            let (rec_second, rec_second_id) =
+                db.add_file_at("d/Fourth.java", "class Fourth { p.B b; }", Language::Java);
+            // Positive control: both in the same recorded compilation refer to p.C.
+            let (same_first, same_first_id) =
+                db.add_file_at("e/Fifth.java", "class Fifth { p.C c; }", Language::Java);
+            let (same_second, same_second_id) =
+                db.add_file_at("f/Sixth.java", "class Sixth { p.C c; }", Language::Java);
+
+            let (_, sp_a) = db.add_file_at(
+                "sourcepath/p/A.java",
+                "package q; class A {}",
+                Language::Java,
+            );
+            let (_, sp_b) = db.add_file_at(
+                "sourcepath/p/B.java",
+                "package q; class B {}",
+                Language::Java,
+            );
+            let (_, sp_c) = db.add_file_at(
+                "sourcepath/p/C.java",
+                "package q; class C {}",
+                Language::Java,
+            );
+            db.seal_workspace();
+
+            let entries = vec![SmolStr::new("sourcepath")];
+            let paths = vlie_salsa::SourcePaths::new(
+                db.db(),
+                BTreeMap::from([(SmolStr::new(":app"), entries.clone())]),
+                Some(entries),
+                [sp_a, sp_b, sp_c].into_iter().collect(),
+            );
+            db.db_mut().set_source_paths(paths);
+
+            let compilations = FileCompilations::new(
+                db.db(),
+                BTreeMap::from([
+                    (rec_first_id, main.clone()),
+                    (rec_second_id, main.clone()),
+                    (same_first_id, main.clone()),
+                    (same_second_id, main.clone()),
+                ]),
+                BTreeMap::from([(main.clone(), Compilation::default())]),
+            );
+            db.db_mut().set_file_compilations(compilations);
+
+            if with_same_module {
+                let modules = ModuleAssignments::new(
+                    db.db(),
+                    BTreeMap::from([
+                        (rec_first_id, ":app".into()),
+                        (unrec_second_id, ":app".into()),
+                        (unrec_first_id, ":app".into()),
+                        (rec_second_id, ":app".into()),
+                        (same_first_id, ":app".into()),
+                        (same_second_id, ":app".into()),
+                    ]),
+                    BTreeMap::new(),
+                );
+                db.db_mut().set_module_assignments(modules);
+            }
+
+            assert_eq!(
+                count_j06010(&db, rec_first),
+                1,
+                "with_same_module={with_same_module}"
+            );
+            assert_eq!(
+                count_j06010(&db, unrec_second),
+                1,
+                "with_same_module={with_same_module}"
+            );
+            assert_eq!(
+                count_j06010(&db, unrec_first),
+                1,
+                "with_same_module={with_same_module}"
+            );
+            assert_eq!(
+                count_j06010(&db, rec_second),
+                1,
+                "with_same_module={with_same_module}"
+            );
+            assert_eq!(
+                count_j06010(&db, same_first),
+                1,
+                "with_same_module={with_same_module}"
+            );
+            assert_eq!(
+                count_j06010(&db, same_second),
+                0,
+                "with_same_module={with_same_module}"
+            );
+        }
     }
 
     #[test]
@@ -1796,6 +1930,8 @@ mod bug_1027_conformance_tests {
 pub fn set_memo_capacity(db: &mut dyn Db, budget: vlie_common::MemoBudget) {
     if let Some(cap) = budget.capacity(128, 8) {
         suppression::set_memo_capacity(db, cap);
+        references::set_memo_capacity(db, cap);
+        argument_labels::set_memo_capacity(db, cap);
         class_files::set_memo_capacity(db, cap);
         module_graph::set_memo_capacity(db, cap);
         semantic::set_memo_capacity(db, cap);

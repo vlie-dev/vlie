@@ -2,7 +2,7 @@
 id: SPC-1100
 artifact: spec
 status: live
-revised: 2026-12-20
+revised: 2026-12-27
 states:
   [
     REQ-2326,
@@ -79,7 +79,9 @@ unreadable class files, non-public service implementations, and javac's
   different roots declaring the same module name (such as a main root
   and a patched test root) share one module identity, and accesses
   between them are intra-module (emitting none of `J04002`, `J04003`, or
-  `J04011`).
+  `J04011`). Another module reads only the `exports` and `requires` of
+  the module's main descriptors, so a package a test compilation's
+  descriptor alone exports stays hidden from it (`REQ-2856`).
 - **Module membership (`REQ-9784`)**: The cross-module checks decide
   first which module a file compiles into, one of three facts. A file is
   of a named module when `--patch-module` compiles it into one — its own
@@ -163,15 +165,41 @@ overridden member's visibility:
   each Kotlin class's raw `ItemTree` plus Java and bytecode
   declarations) and never another file's JVM projection, preventing
   Salsa query cycles when two files' classes mutually inherit.
-- The walk matches a function by name and a property by name or
-  Java/bytecode getter (`is<Upper>...` / `get<Name>`), skips
-  intermediate overrides carrying `INHERITED_VISIBILITY`, maps
-  `internal` to `public` (matching `kotlinc`), and defaults to `public`
-  when no supertype declares a matching member.
-- Only Java's JVM projection applies this inherited visibility
-  (preventing false `J13005` diagnostics on `protected` Java overrides);
-  the Kotlin view still reads unmarked overrides as `public` in the item
-  tree.
+- A candidate is a supertype function of the same name, or for a
+  property a property of the same name or its Java or class-file getter
+  (`is<Upper>...` / `get<Name>`), that is neither `private` nor
+  `static`, is `suspend` exactly when the override is, and takes the
+  same erased parameters: context parameters, extension receiver, then
+  value parameters. An extension and a member never match, nor do
+  members with different numbers of context parameters.
+- Type arguments of the supertype clauses are substituted first, and a
+  Kotlin type compares as the JVM type it maps to: `Int` as `int`, and
+  `Int?` as `Integer`. `Int` also matches a Java `Integer` of unknown
+  nullness, or a type parameter given `Int`, when no candidate takes
+  `int` itself. An `Array<*>` or `Array<in T>` is an `Object` array, and
+  a function type is its `kotlin.jvm.functions.Function<N>`.
+- A compiled Kotlin candidate's parameters are those its metadata
+  declares, and a compiled Java candidate's those of its class file. A
+  source candidate's parameter types and type parameter bounds are read
+  as the declaring file writes them, through its imports, Kotlin's
+  default imports and typealiases, without a class lookup, which could
+  read another file's JVM projection. Two types compare by qualified
+  name when both state one, and by simple name otherwise. An unresolved
+  supertype argument matches any type.
+- The walk goes past intermediate overrides carrying
+  `INHERITED_VISIBILITY` and takes the widest declared visibility of the
+  members found on the supertype paths, preferring `public` to
+  `internal` when both occur. It defaults to `public` when no supertype
+  declares a matching member. For a property, the setter inherits its
+  visibility independently, following an intermediate override's
+  implicit setter even if that property states its own visibility. The
+  JVM projection retains `internal` until it determines the
+  module-suffixed name (SPC-0700), then exposes it as `public`.
+- Java's JVM projection applies this inherited visibility (preventing
+  false `J13005` diagnostics on `protected` Java overrides), and so does
+  Kotlin's exposed-visibility check through
+  `vlie_def::overridden_visibility`, which keeps `internal`
+  (`SPC-1550`). The item tree reads unmarked overrides as `public`.
 
 ### J04001 InaccessibleMember
 
@@ -471,6 +499,9 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | Code     | Condition                                                                 | What the fixture shows                                                                                                                                                                                                                                                                                                                                   |
 | -------- | ------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `J04001` | `private-field-from-another-file`                                         | a private field is read from another file of its package                                                                                                                                                                                                                                                                                                 |
+| `J04001` | `protected-override`                                                      | Java calls a Kotlin override that writes no visibility and overrides a `protected` function, beside a `public` overload of another arity                                                                                                                                                                                                                 |
+| `J04001` | `protected-override-of-property`                                          | Java calls the getter of a Kotlin override that writes no visibility and overrides a `protected` property                                                                                                                                                                                                                                                |
+| `J04001` | `override-beside-private-overload`                                        | near miss: an override of a `public` member beside a `private` member or another overload of its name stays `public`                                                                                                                                                                                                                                     |
 | `J04001` | `private-backing-field-of-a-kotlin-property`                              | Java reads a Kotlin property as a field, `box.name`, which names the property's private backing field in kotlinc's class files                                                                                                                                                                                                                           |
 | `J04001` | `private-method-from-another-file`                                        | a private method is called from another file of its package                                                                                                                                                                                                                                                                                              |
 | `J04001` | `package-private-inherited-method-from-another-package`                   | `new p.B().n()` from package `q`, where `B` inherits the package-private `n()` of `A` in `p`: the method the call can't access is its one candidate, javac's `not.def.public.cant.access`                                                                                                                                                                |
@@ -571,6 +602,9 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J04003` | `qualified-service-of-module-not-read`                                    | module `m` reads `java.base` alone, and each of its `uses` and `provides` directives names a `java.sql` type by its qualified name                                                                                                                                                                                                                       |
 | `J04003` | `qualified-service-of-module-read`                                        | near miss: `m` requires `java.sql`, so the qualified service names are visible                                                                                                                                                                                                                                                                           |
 | `J04003` | `service-named-by-its-import-alone`                                       | a `module-info.java` imports `java.sql.Driver`, which its module doesn't read, and its `uses` names it by its simple name, so only the import reports                                                                                                                                                                                                    |
+| `J04002` | `package-exported-only-by-a-test-descriptor`                              | module `b` calls a method on a type of `a.internal`, a main package of `a` that only the descriptor of `a`'s test compilation exports (REQ-2856)                                                                                                                                                                                                         |
+| `J04002` | `main-package-from-a-test-source-of-the-module`                           | near miss: a test source of `a`, compiled against `a`'s test descriptor, names a type of a main package neither descriptor exports (REQ-2856)                                                                                                                                                                                                            |
+| `J04003` | `owner-module-required-by-own-test-descriptor`                            | near miss: a test source of `a` names a type of module `tool`, which only `a`'s test descriptor requires (REQ-2856)                                                                                                                                                                                                                                      |
 | `J04009` | `star-import-of-module-path-package-not-read`                             | the unnamed module star-imports `p`, which only unresolved module-path module `lib` holds                                                                                                                                                                                                                                                                |
 | `J04009` | `star-import-of-package-the-class-path-holds`                             | near miss: a class-path JAR also holds `p`, so the star import names the unnamed module's own package                                                                                                                                                                                                                                                    |
 | `J04009` | `star-import-of-package-the-unnamed-module-declares`                      | near miss: the compilation's own sources declare `p`, so the star import names the unnamed module's own package                                                                                                                                                                                                                                          |

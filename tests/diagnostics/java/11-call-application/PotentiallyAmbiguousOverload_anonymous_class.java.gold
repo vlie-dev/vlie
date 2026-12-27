@@ -1,0 +1,45 @@
+## Source
+//! tests: J11009 anonymous-class
+//! xlint: overloads
+//! verdict: javac 25.0.5 accept h=1c3243d313a59334 compiler.warn.potentially.ambiguous.overload@15:14 compiler.warn.potentially.ambiguous.overload@22:18 compiler.warn.potentially.ambiguous.overload@26:81 compiler.warn.potentially.ambiguous.overload@34:14
+import java.util.function.Consumer;
+import java.util.function.Function;
+
+class Box<T> {
+    void m(Consumer<String> c) {}
+    void m(T t) {}
+}
+
+class InMethodAndField {
+    Object field = new Object() {
+        void f(Consumer<String> c) {}
+        void f(Function<String, String> g) {}
+        //~^ J11009 anonymous-class
+    };
+
+    void m() {
+        Object o = new Object() {
+            void f(Consumer<String> c) {}
+            void f(Function<String, String> g) {}
+            //~^ J11009 anonymous-class
+        };
+
+        Box<Function<String, Integer>> b = new Box<Function<String, Integer>>() {};
+        //~^ J11009 anonymous-class
+    }
+}
+
+enum ConstantBody {
+    A {
+        void f(Consumer<String> c) {}
+        void f(Function<String, String> g) {}
+        //~^ J11009 anonymous-class
+    };
+}
+
+## Diagnostics
+  (count: 4)
+J11009    PotentiallyAmbiguousOverload         'f(Function<String, String>)' in '<anonymous Object>' and 'f(Consumer<String>)' in '<anonymous Object>' take different functional interfaces of the same arity at one position, so a call passing an implicitly typed lambda there is ambiguous. Rename one, or change its parameters.  15:14..15:15  "f"
+J11009    PotentiallyAmbiguousOverload         'f(Function<String, String>)' in '<anonymous Object>' and 'f(Consumer<String>)' in '<anonymous Object>' take different functional interfaces of the same arity at one position, so a call passing an implicitly typed lambda there is ambiguous. Rename one, or change its parameters.  22:18..22:19  "f"
+J11009    PotentiallyAmbiguousOverload         'm(Function<String, Integer>)' in 'Box' and 'm(Consumer<String>)' in 'Box' take different functional interfaces of the same arity at one position, so a call passing an implicitly typed lambda there is ambiguous. Rename one, or change its parameters.  26:81..26:82  "{"
+J11009    PotentiallyAmbiguousOverload         'f(Function<String, String>)' in '<anonymous ConstantBody>' and 'f(Consumer<String>)' in '<anonymous ConstantBody>' take different functional interfaces of the same arity at one position, so a call passing an implicitly typed lambda there is ambiguous. Rename one, or change its parameters.  34:14..34:15  "f"

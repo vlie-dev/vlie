@@ -2,7 +2,7 @@
 id: SPC-0510
 artifact: spec
 status: live
-revised: 2026-12-23
+revised: 2026-12-27
 states:
   [
     REQ-2050,
@@ -89,12 +89,16 @@ constraint solving and overload applicability policies live in
 
 - `SubtypeChecker`, `is_functional_interface`,
   `parameterized_supertypes`, and `castability` live in `vlie-infer`.
+- Kotlin overload specificity for converted functional signatures uses
+  the checker's `with_flexible_platform` mode. A platform subtype can
+  satisfy a non-null target in that comparison, including the parameter
+  and return components of a function type.
 - **SAM rule (`subtype_checker/functional.rs`)**:
   `SamRule::{Java, Kotlin}` names the language whose rule decides which
   interfaces a lambda or method reference converts to.
   `SamRule::of(language)` gives `Kotlin` for a Kotlin source or script
-  and `Java` otherwise. `functional_shape` and `functional_arity` take
-  the rule. `SamRule::Java` admits every `DeclKind::Interface` and
+  and `Java` otherwise. `functional_shape` and `sam_arity` take the
+  rule. `SamRule::Java` admits every `DeclKind::Interface` and
   `DeclKind::FunInterface` (JLS 9.8). `SamRule::Kotlin` admits a
   `DeclKind::FunInterface`, an interface whose
   `vlie_def::declaring_language` is Java (Java source, or a class file
@@ -105,7 +109,17 @@ constraint solving and overload applicability policies live in
   shape `FunctionalShape::NotFunInterface`. `is_functional_interface`
   and the `overloads` lint's `descriptor_arity` use `SamRule::Java`. A
   `SubtypeChecker` uses `SamRule::Java` until `with_sam_rule` sets
-  another.
+  another. When deduplicating or filtering override-equivalent methods
+  of the same name and arity across superinterfaces or declared
+  overrides, `abstract_signatures` propagates `None` (unknown) whenever
+  either method's parameter erasures cannot be read, rather than merging
+  unrelated methods. `functional_shape` and `is_functional_interface`
+  return `None` for that unknown state, `sam_arity` distinguishes
+  `SamArity::Unknown` from `SamArity::NotFunctional` so
+  `SubtypeChecker::is_assignable` avoids false-positive mismatches on
+  broken overrides, and `descriptor_arity` also checks that the
+  surviving abstract method's parameter erasures are readable so
+  `J11009` skips interfaces with an unreadable lone abstract method.
 - **Per-compilation class view**: Every `SubtypeChecker` and
   `parameterized_supertypes` call is parameterized by the compilation's
   `ClassViewKey` so library class hierarchies, type parameters, and
@@ -188,7 +202,10 @@ impl<'db> SubtypeChecker<'db> {
 returning on the first match (REQ-2050). `is_subtype`, `is_assignable`,
 and `unify` return `bool` and never panic (REQ-2013).
 
-1. **Identity**: `sub == sup` in `O(1)` via Salsa interned IDs.
+1. **Identity**: `sub == sup` in `O(1)` via Salsa interned IDs. **Alias
+   transparency**: Expands `Alias { expansion, .. }` on either side and
+   retries before inspecting either type's kind or nullability in the
+   remaining rules.
 2. **Error and inference-variable absorption**: `Error` and `InferVar`
    absorb on either side (`Error <: T`, `T <: Error`, `InferVar <: T`,
    `T <: InferVar`).
@@ -262,14 +279,17 @@ and `unify` return `bool` and never panic (REQ-2013).
   `MutableList<Animal>`. The checker reads the declared variance
   whatever the language of the checked code; a type parameter declared
   in Java is always `Variance::Invariant`, and the constraint reducer
-  applies declared variance only under `Lang::Kotlin` (`SPC-0570`).
+  applies declared variance only when
+  `ReductionOptions::declaration_site_variance` is enabled
+  (`KotlinPolicy`, `SPC-0570`).
 - **Wildcards and platform nullability (`REQ-8473`)**: Checks
   `List<String> <: List<? extends CharSequence>` and wildcard
   containment; `bounded_arg_subtype` strips nullability deeply to
   `Nullability::Unknown` via `with_nullability_stripped` only when at
   least one side carries platform nullability
-  (`contains_platform_nullability`), leaving pure-Kotlin comparisons
-  unaffected.
+  (`contains_platform_nullability`), including platform nullability
+  within intersection components, captured or flexible bounds, and alias
+  expansions. Pure-Kotlin comparisons retain their nullability.
 - **Strict mode**: Under `strict`, rejects raw-to-parameterized
   unchecked conversion (`raw_subtype`) and enforces JLS §4.5.1/§5.1.10
   capture-first containment (`strictly_contained`), so
@@ -278,16 +298,18 @@ and `unify` return `bool` and never panic (REQ-2013).
 - **Cast mode**: Under `for_cast`, permits `?`, `? extends A`, and
   `? super A` against invariant/contravariant targets when bounds
   relate.
-- **Invariant argument compatibility**: In non-strict
-  `invariant_arg_compatible`, accepts unresolved markers (`Error`,
-  `InferVar`, non-rigid `TypeParam`), tolerates platform nullability,
-  recurses argument-wise for same-base non-empty `Applied` types and
-  `Array` elements (array recursion in `invariant_arg_compatible`
-  bypasses `check_type_args_compatible`'s rigid type-variable guard),
-  and checks exact `TypeKind` equality otherwise. A `Captured` type is
-  distinct from a rigid `TypeParam` in invariant type-argument positions
-  (`rigid_mismatch`, making `(List<T>) some` on `List<? extends T>`
-  unchecked `J09012`).
+- **Invariant argument compatibility**: `invariant_arg_compatible`
+  accepts unresolved markers (`Error`, `InferVar`, non-rigid
+  `TypeParam`), tolerates platform nullability, recurses argument-wise
+  for same-base non-empty `Applied` types and `Array` elements, and
+  checks exact `TypeKind` equality otherwise. Aliases on either side
+  expand before the invariant comparison. The rigid type-variable guard
+  applies at each invariant position, including nested array elements
+  and enclosing types, and rejects every concrete type kind against a
+  rigid variable. Under `distinct_rigid`, distinct rigid variables also
+  fail to match. A `Captured` type is distinct from a rigid `TypeParam`
+  in invariant type-argument positions (`rigid_mismatch`, making
+  `(List<T>) some` on `List<? extends T>` unchecked `J09012`).
 
 1. **Arrays (JLS §4.10.3)**: `Array(A) <: Array(B)` iff `A <: B`
    (REQ-2052; distinct primitives are not subtypes, so primitive arrays
@@ -328,23 +350,40 @@ and `unify` return `bool` and never panic (REQ-2013).
   `suspend` flags (REQ-8486, REQ-8487), contravariant parameters of
   matching arity, and a covariant return type (REQ-2053). An extension
   function type's receiver is its first parameter, so `A.(B) -> C` and
-  `(A, B) -> C` are subtypes of each other. In Kotlin a function type is
-  the class `kotlin.FunctionN`, or `kotlin.coroutines.SuspendFunctionN`
-  when it is `suspend`, with its parameter types and result as type
-  arguments. Compared with a class type on either side it is read as
-  that class, so a class that implements `(Int) -> String` is a value of
-  the type and `(Int) -> String` is a `Function<String>`. A Java
-  lambda's function type is a subtype of no class.
+  `(A, B) -> C` are subtypes of each other, and inference reduction
+  relates their parts in the same order (SPC-0570). In Kotlin a function
+  type is the class `kotlin.FunctionN`, or
+  `kotlin.coroutines.SuspendFunctionN` when it is `suspend`, with its
+  parameter types and result as type arguments. Compared with a class
+  type on either side it is read as that class, so a class that
+  implements `(Int) -> String` is a value of the type and
+  `(Int) -> String` is a `Function<String>`. A Java lambda's function
+  type is a subtype of no class.
 - **Flexible types**: `Flexible(L, U) <: T` iff `L <: T`;
   `T <: Flexible(L, U)` iff `T <: U`. (No production path constructs
   `TypeKind::Flexible`; in `subtype_checker/mod.rs`, Rules 4, 5, and 9
-  run before Rules 12 and 13.)
-- **Alias transparency**: Expands `Alias { expansion, .. }` on either
-  side and retries (after Rules 4, 5, and 9).
+  run before Rule 12.)
 
 `is_subtype_or_primitive_widening` adds JLS §5.1.2 primitive widening on
 top of `is_subtype` for overload most-specific selection (JLS
 §15.12.2.5).
+
+### Nullability under substitution
+
+When inference replaces an occurrence of a variable, by a proper
+equality (`InferenceSession::replace_var`) or by the variable's
+instantiation (`InferenceSession::substitute`), in Java and in Kotlin:
+
+| Occurrence | Result                                        |
+| ---------- | --------------------------------------------- |
+| `α?`       | The substituted type, nullable                |
+| `α!`       | The substituted type, platform                |
+| `α`        | The substituted type with its own nullability |
+
+A type with one canonical nullability, such as a Java primitive or
+`Error`, stays as it is, and the `null` type stays nullable. A type
+parameter occurrence `T?` of a declared signature is nullable for every
+type argument (`substitute_owner_type_params`).
 
 ### Parameterized supertypes and raw types
 
@@ -488,8 +527,8 @@ recursion bounding keeping probe-set latency regression below 10%):
   supertypes, merges each parameterization via
   `merge_parameterizations`, and returns either a single type or a
   deterministically sorted `TypeKind::Intersection` (class before
-  interfaces, sorted by FQN; sorting currently reads
-  `vlie_def::type_decl(db, *base)`).
+  interfaces, sorted by FQN). Class kinds come from the active
+  `ClassViewKey` via `vlie_def::type_decl_in`.
 - **`merge_parameterizations` raw/enclosing rule**: Any raw
   parameterization yields a raw result, and enclosing `outer`
   parameterizations merge recursively.

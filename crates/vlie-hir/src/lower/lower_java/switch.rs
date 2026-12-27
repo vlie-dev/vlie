@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use smallvec::SmallVec;
+use smol_str::SmolStr;
 use vlie_common::SyntaxKind;
 use vlie_parser::ast::java;
 use vlie_parser::{AstNode, SyntaxNode};
@@ -11,6 +12,7 @@ use super::introduced_when;
 use super::lower_expr;
 use super::lower_pattern_node;
 use super::lower_stmt_or_expr;
+use super::node_ident_range;
 use super::open_introduced_scopes;
 use super::ptr_of;
 use crate::scopes::ScopeKind;
@@ -558,4 +560,69 @@ pub(super) fn lower_switch_expr<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNo
         },
         node,
     )
+}
+
+/// Lower a yield statement or its legacy unqualified method-call form.
+pub(super) fn lower_yield_stmt<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -> ExprId<'db> {
+    let value = node.children().next();
+    // JLS 3.9 and 14.21: before Java 14, the ambiguous parenthesized
+    // spelling calls a method named `yield` outside a switch expression.
+    // The parser keeps the same CST for every release.
+    if let Some(paren) = value
+        .as_ref()
+        .filter(|c| c.kind() == SyntaxKind::PAREN_EXPR)
+        && vlie_salsa::resolve_target_versions(ctx.db, ctx.func.file(ctx.db)).java
+            < vlie_common::JavaVersion(14)
+        && !node
+            .ancestors()
+            .skip(1)
+            .take_while(|ancestor| {
+                !matches!(
+                    ancestor.kind(),
+                    SyntaxKind::METHOD_DECL
+                        | SyntaxKind::CONSTRUCTOR_DECL
+                        | SyntaxKind::LAMBDA_EXPR
+                        | SyntaxKind::CLASS_BODY
+                )
+            })
+            .any(|ancestor| ancestor.kind() == SyntaxKind::SWITCH_EXPR)
+    {
+        let argument = paren
+            .children()
+            .next()
+            .map(|child| lower_expr(ctx, &child))
+            .unwrap_or_else(|| ctx.absent_expr(paren));
+        let call = ctx.alloc_expr_with_ptr(
+            Expr::Call {
+                receiver: None,
+                method_name: SmolStr::new_inline("yield"),
+                args: Box::new([argument]),
+                arg_names: Box::new([None]),
+                type_args: Box::new([]),
+                outer: None,
+            },
+            node,
+        );
+        if let Some(range) = node_ident_range(node) {
+            ctx.source_map.member_names.insert(call, range);
+        }
+        if let Some(open) = paren
+            .children_with_tokens()
+            .filter_map(|element| element.into_token())
+            .find(|token| token.kind() == SyntaxKind::L_PAREN)
+        {
+            ctx.source_map
+                .invocation_sites
+                .insert(call, open.text_range());
+        }
+        ctx.statement_exprs.push(call);
+        return call;
+    }
+
+    // yield-outside-switch (J19005) and missing-value (J01064) are caught
+    // by syntax analysis.
+    let value = value
+        .map(|c| lower_expr(ctx, &c))
+        .unwrap_or_else(|| ctx.absent_expr(node));
+    ctx.alloc_expr_with_ptr(Expr::Yield { value }, node)
 }

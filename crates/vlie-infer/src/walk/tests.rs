@@ -4,12 +4,178 @@
 use vlie_hir::{ExprId, FunctionLoc};
 use vlie_resolve::import_map::file_import_map;
 use vlie_salsa::{DeclOrigin, FqName, TestDb, TypeId};
-use vlie_types::{InferTy, InferVarFlavour, InferVarId, Nullability, Type, TypeArg, TypeKind};
+use vlie_types::{
+    CaptureSite, InferTy, InferVarFlavour, InferVarId, Nullability, Type, TypeArg, TypeKind,
+};
 
 use crate::context::InferenceContext;
 
 use super::call::{extract_postponed_bindings, mint_postponed_var_id, type_arg_inner};
 use super::func::refine_sam_return_type_arg;
+
+#[test]
+fn fixup_substitutes_inference_variables_in_every_compound_position() {
+    let db = TestDb::default();
+    let db = db.db();
+    let owner = TypeId::new(db, DeclOrigin::Bytecode, FqName::empty());
+    let id = InferVarId::new(7);
+    let fixed = Type::new_never(db, Nullability::NotNull);
+    let error = Type::new_error(db);
+    let solved = rustc_hash::FxHashMap::from_iter([(id, fixed)]);
+    let missing = rustc_hash::FxHashMap::default();
+    let compound_types = |leaf| {
+        let other = Type::new_unit(db);
+        [
+            TypeKind::Applied {
+                base: owner,
+                args: Box::new([]),
+                outer: Some(leaf),
+            },
+            TypeKind::Applied {
+                base: owner,
+                args: Box::new([TypeArg::Invariant(leaf), TypeArg::Covariant(other)]),
+                outer: None,
+            },
+            TypeKind::Applied {
+                base: owner,
+                args: Box::new([TypeArg::Covariant(leaf), TypeArg::Star]),
+                outer: None,
+            },
+            TypeKind::Applied {
+                base: owner,
+                args: Box::new([TypeArg::Contravariant(leaf)]),
+                outer: None,
+            },
+            TypeKind::Array(leaf),
+            TypeKind::Function {
+                receiver: Some(leaf),
+                params: Box::new([other]),
+                ret: other,
+                suspend: true,
+            },
+            TypeKind::Function {
+                receiver: None,
+                params: Box::new([leaf]),
+                ret: other,
+                suspend: false,
+            },
+            TypeKind::Function {
+                receiver: None,
+                params: Box::new([]),
+                ret: leaf,
+                suspend: false,
+            },
+            TypeKind::Intersection(Box::new([other, leaf])),
+            TypeKind::Captured {
+                owner,
+                index: 0,
+                upper: leaf,
+                lower: None,
+                site: CaptureSite::Expression(0),
+            },
+            TypeKind::Captured {
+                owner,
+                index: 0,
+                upper: other,
+                lower: Some(leaf),
+                site: CaptureSite::Expression(0),
+            },
+            TypeKind::Flexible {
+                lower: leaf,
+                upper: other,
+            },
+            TypeKind::Flexible {
+                lower: other,
+                upper: leaf,
+            },
+            TypeKind::Alias {
+                alias_id: owner,
+                expansion: leaf,
+            },
+        ]
+        .map(|kind| Type::new(db, kind, Nullability::Nullable))
+    };
+
+    for flavour in [
+        InferVarFlavour::BuilderReceiver,
+        InferVarFlavour::Invocation,
+    ] {
+        let leaf = Type::new(db, TypeKind::InferVar { id, flavour }, Nullability::NotNull);
+        for ((ty, expected_fixed), expected_error) in compound_types(leaf)
+            .into_iter()
+            .zip(compound_types(fixed))
+            .zip(compound_types(error))
+        {
+            let resolved = super::substitute_solved_infer_vars(db, ty, &solved);
+            assert_eq!(
+                resolved,
+                expected_fixed,
+                "solved {flavour:?} in {:?}",
+                ty.kind(db)
+            );
+            assert!(
+                !resolved.has_solver_state(db),
+                "solved {flavour:?} in {:?}",
+                ty.kind(db)
+            );
+            let unresolved = super::substitute_solved_infer_vars(db, ty, &missing);
+            assert_eq!(
+                unresolved,
+                expected_error,
+                "missing {flavour:?} in {:?}",
+                ty.kind(db)
+            );
+            assert!(
+                !unresolved.has_solver_state(db),
+                "missing {flavour:?} in {:?}",
+                ty.kind(db)
+            );
+        }
+    }
+}
+
+#[test]
+fn fixup_settles_a_definitely_non_null_inference_variable() {
+    let db = TestDb::default();
+    let db = db.db();
+    let id = InferVarId::new(7);
+    let variable = Type::new(
+        db,
+        TypeKind::InferVar {
+            id,
+            flavour: InferVarFlavour::BuilderReceiver,
+        },
+        Nullability::NotNull,
+    );
+    let any = Type::new(
+        db,
+        TypeKind::Applied {
+            base: TypeId::new(
+                db,
+                DeclOrigin::Bytecode,
+                FqName::from_segments("kotlin", &["Any"]),
+            ),
+            args: Box::new([]),
+            outer: None,
+        },
+        Nullability::NotNull,
+    );
+    let ty = Type::new(
+        db,
+        TypeKind::Intersection(Box::new([variable, any])),
+        Nullability::NotNull,
+    );
+    let fixed = Type::new_never(db, Nullability::Nullable);
+    let solved = rustc_hash::FxHashMap::from_iter([(id, fixed)]);
+    assert_eq!(
+        super::substitute_solved_infer_vars(db, ty, &solved),
+        Type::new_never(db, Nullability::NotNull)
+    );
+    assert_eq!(
+        super::substitute_solved_infer_vars(db, ty, &rustc_hash::FxHashMap::default()),
+        Type::new_error(db)
+    );
+}
 
 /// Run full-body inference over the top-level function of `sf` and collect its
 /// diagnostics.
@@ -5458,4 +5624,61 @@ fn kotlin_script_string_template_types_as_kotlin_string() {
         };
         assert_eq!(base.fqn(db.db()).display(), "kotlin.String", "{path}");
     }
+}
+
+/// Kotlin `require(cond)` and `check(cond)` apply the condition's positive
+/// narrowings after the call, unless a user-defined function shadows them.
+#[test]
+fn kotlin_require_and_check_boolean_contracts_narrow_unless_shadowed() {
+    let mut db = TestDb::new();
+    let (sf, _) = db.add_file_at(
+        "/w/p/Precond.kt",
+        "open class Base
+         class Sub : Base() {
+             fun only(): Int = 1
+         }
+         fun narrowed(b: Base, s: String?): Int {
+             require(b is Sub)
+             check(s != null)
+             val n = b.only()
+             val len = s.length
+             return n + len
+         }",
+        vlie_salsa::Language::Kotlin,
+    );
+    db.seal_workspace();
+    let diags = crate::type_diagnostics(db.db(), sf);
+    assert!(
+        !diags
+            .iter()
+            .any(|d| d.kind == vlie_common::DiagnosticKind::KUnsafeCall),
+        "check(s != null) should narrow s to non-null: {diags:?}"
+    );
+    assert!(
+        !diags.iter().any(|d| {
+            d.kind == vlie_common::DiagnosticKind::KUnresolvedReference
+                && d.message().contains("'only'")
+        }),
+        "require(b is Sub) should narrow b so b.only() resolves: {diags:?}"
+    );
+
+    let mut shadowed_db = TestDb::new();
+    let (shadowed, _) = shadowed_db.add_file_at(
+        "/w/p/Shadowed.kt",
+        "fun check(cond: Boolean) {}
+         fun f(s: String?): Int {
+             check(s != null)
+             return s.length
+         }",
+        vlie_salsa::Language::Kotlin,
+    );
+    shadowed_db.seal_workspace();
+    let shadowed_diags: Vec<_> = crate::type_diagnostics(shadowed_db.db(), shadowed)
+        .iter()
+        .map(|d| d.kind)
+        .collect();
+    assert!(
+        shadowed_diags.contains(&vlie_common::DiagnosticKind::KUnsafeCall),
+        "user-defined check(Boolean) must not narrow continuation: {shadowed_diags:?}"
+    );
 }

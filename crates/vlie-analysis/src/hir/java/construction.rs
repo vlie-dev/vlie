@@ -296,7 +296,8 @@ fn early_instance_member_uses<'db>(
                         tid.origin(db),
                         vlie_salsa::DeclOrigin::Source(_) | vlie_salsa::DeclOrigin::Bytecode
                     )
-                    && vlie_def::enclosing_class_type_id(db, tid).is_some_and(&mut is_self)
+                    && vlie_def::enclosing_class_type_id_in(db, cx.view(), tid)
+                        .is_some_and(&mut is_self)
             });
             if inner_of_this && let Some(at) = token_range("new") {
                 let name = match type_ref.unannotated() {

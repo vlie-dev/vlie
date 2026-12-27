@@ -175,29 +175,6 @@ impl<'db> InferenceTable<'db> {
         }
     }
 
-    /// Add a lower bound to a variable: `bound <: var`.
-    #[cfg_attr(
-        not(test),
-        expect(
-            dead_code,
-            reason = "REQ-2209 lower bounds, which no inference step records yet"
-        )
-    )]
-    pub(crate) fn add_lower_bound(&mut self, var: InferenceVarId, bound: InferTy<'db>) {
-        let root = self.find_root(var.index());
-        self.var_data[root as usize].lower_bounds.push(bound);
-    }
-
-    /// Add an upper bound to a variable: `var <: bound`.
-    #[expect(
-        dead_code,
-        reason = "upper bounds, which no inference step records yet"
-    )]
-    pub(crate) fn add_upper_bound(&mut self, var: InferenceVarId, bound: InferTy<'db>) {
-        let root = self.find_root(var.index());
-        self.var_data[root as usize].upper_bounds.push(bound);
-    }
-
     /// Whether `ty` resolves (after following union-find and any equality
     /// constraint) to a variable that carries no information at all — no
     /// equality constraint, no lower bound, no upper bound. A variable in this
@@ -403,19 +380,6 @@ mod tests {
         let mut table = InferenceTable::new(vlie_def::ClassViewKey::POOL);
         let result = table.resolve_completely(InferTy::FloatLiteral, None, db.db());
         assert_eq!(result, kotlin_value(db.db(), PrimitiveType::Float));
-    }
-
-    #[test]
-    fn lower_bound_recorded() {
-        let db = db();
-        let mut table = InferenceTable::new(vlie_def::ClassViewKey::POOL);
-        let InferTy::Var(v) = table.fresh_var() else {
-            panic!();
-        };
-        let bound = InferTy::Resolved(Type::new_primitive(db.db(), PrimitiveType::Int));
-        table.add_lower_bound(v, bound.clone());
-        let root = table.find(v).index();
-        assert!(table.var_data[root as usize].lower_bounds.contains(&bound));
     }
 
     #[test]

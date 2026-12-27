@@ -11,6 +11,15 @@ Kotlin file is parsed and gains semantic detail as the workspace and
 classpath load. Go to definition offers the overload candidates when a
 Java or Kotlin call is ambiguous or has no applicable overload.
 
+Kotlin `when` branch analysis resolves bare singleton object names
+through sealed hierarchies in source files and classpath libraries.
+
+Java callers resolve Kotlin internal member functions and property
+accessors under their JVM names when the owning Kotlin compilation's
+module name is known. Go to definition and find references follow these
+module-suffixed names, and rename preserves the suffix on Java uses.
+Changed-file checks also follow Java callers through these names.
+
 Hover and signature help display Javadoc and KDoc from attached library
 sources, including the JDK source archive.
 
@@ -81,10 +90,15 @@ formatting. Kotlin signatures display platform nullability, mutable
 properties, extension receivers, modifiers, default-value markers,
 variadic parameters, and primitive arrays.
 
-Kotlin analysis honors Java source nullability annotations on record
-accessors, including accessors that return a varargs component's array.
-Kotlin overload resolution follows applicable receiver and import
-scopes, including functions with default and vararg parameters.
+Kotlin analysis honors Java source nullability annotations from
+recognized packages, including record accessors that return a varargs
+component's array. Annotation names resolve through Java imports and the
+declaring package. Kotlin overload resolution follows applicable
+receiver and import scopes, including functions with default and vararg
+parameters. A Kotlin function-type overload takes precedence over a
+Kotlin declaration requiring conversion to a Java functional interface
+when both apply at the same scope level, except for overrides of Java
+methods.
 
 Find references and rename follow Kotlin property overrides, including
 related Java getter and setter declarations. Java field renames also
@@ -343,16 +357,16 @@ a protocol version.
 When the workspace has different paths on each side, declare one or more
 `--path-map CLIENT_ROOT:DAEMON_ROOT` options (or a semicolon-separated
 `VLIE_PATH_MAP`). The daemon translates CLI paths, project model paths,
-and LSP file URIs. The daemon administrator can repeat `--allow-root` to
-limit workspace admission, `--token-root` to limit the TCP token, and
-`--allow-library-root` to admit mapped dependency caches outside the
-workspace. A confined attachment reads a model prepared inside the
-container, runs analysis and formatting within its own workspace, and
-refuses build execution, trust changes, and `fmt --changed-since`. The
-daemon runs the command with its own environment and toolchains. TCP
-needs a token and is not encrypted, so keep it on the loopback or a
-container network. The daemon leaves after its idle time like any other;
-raise `VLIE_DAEMON_IDLE_SECS` to keep it.
+MCP source paths, and LSP file URIs. The daemon administrator can repeat
+`--allow-root` to limit workspace admission, `--token-root` to limit the
+TCP token, and `--allow-library-root` to admit mapped dependency caches
+outside the workspace. A confined attachment reads a model prepared
+inside the container, runs analysis and formatting within its own
+workspace, and refuses build execution, trust changes, and
+`fmt --changed-since`. The daemon runs the command with its own
+environment and toolchains. TCP needs a token and is not encrypted, so
+keep it on the loopback or a container network. The daemon leaves after
+its idle time like any other; raise `VLIE_DAEMON_IDLE_SECS` to keep it.
 
 A release's notes list each Windows platform as `signed` or `unsigned`.
 For a `signed` `win32` archive, download its `.sha256` file beside it
@@ -368,17 +382,23 @@ Authenticode signatures, trusted timestamps, and the expected signer.
 
 For a Maven or Gradle project with no synced model, `vlie check` prints
 a hint to run `vlie sync --trust` if the workspace is untrusted. Until a
-model is available, Vlie suppresses unresolved dependency errors and
-continues to check syntax and other source errors. The classpath
-configuration warning counts affected files per workspace root. Vlie
-also reports one workspace warning when any compilation lacks its JDK or
-Kotlin standard library. In a trusted workspace, `vlie check` syncs
-automatically on the first check and after build-file changes. Use
-`--no-sync` to skip automatic sync and the missing-model hint. The
-configuration advisory still reports affected files. When build files
-changed since the last sync and no sync ran or it failed, `vlie check`
-and the language server report "Project model is stale. Run
-`vlie sync`." on a changed build file.
+complete model is available for a compilation—including an unsynced
+workspace or a synced compilation view whose dependency resolution,
+source generation, or nested build did not complete—Vlie suppresses
+unresolved dependency, type, method, and import errors on that
+incomplete view while continuing to check syntax, local semantic errors,
+and complete sibling compilation views of the same file. Re-running
+`vlie sync` (or `vlie sync --resync` to discard an interrupted or
+partial sync) restores full unresolved-name checks once the build
+resolves cleanly. The classpath configuration warning counts affected
+files per workspace root. Vlie also reports one workspace warning when
+any compilation lacks its JDK or Kotlin standard library. In a trusted
+workspace, `vlie check` syncs automatically on the first check and after
+build-file changes. Use `--no-sync` to skip automatic sync and the
+missing-model hint. The configuration advisory still reports affected
+files. When build files changed since the last sync and no sync ran or
+it failed, `vlie check` and the language server report "Project model is
+stale. Run `vlie sync`." on a changed build file.
 
 To sync a project you trust and then analyze the resulting model:
 
@@ -417,7 +437,10 @@ workspace root.
 says on stderr how many it left out. Pass `--limit <N>` for another
 bound, or `--limit 0` to list them all. SARIF, GitHub Actions and GitLab
 Code Quality output is whole unless you pass `--limit`. The exit code
-counts every diagnostic either way.
+counts every diagnostic either way. If source discovery cannot read a
+workspace source file or directory, the check reports its path on stderr
+and exits with code `2`, including with `--quiet`. A path that
+disappears during discovery counts as absent.
 
 To check a snippet without writing a file, pipe it in:
 
@@ -445,11 +468,11 @@ run with `vlie eval` or MCP `vlie_eval` accept the same proposals via
 `workspace.diagnostics(overlays = [{"path": "src/A.java", "text": "..."}])`.
 
 `vlie check --base <REF>` (as well as `vlie eval --base <REF>`,
-`vlie run --base <REF>`, and MCP `vlie_eval` with `base`) analyzes a Git
-ref in a trusted repository through a read-only overlay without creating
-a worktree or mutating the working tree, editor overlays, or store
-entries, refusing refs whose build or extension configuration files
-differ from the working tree.
+`vlie run --base <REF>`, and unconfined MCP `vlie_eval` with `base`)
+analyzes a Git ref in a trusted repository through a read-only overlay
+without creating a worktree or mutating the working tree, editor
+overlays, or store entries, refusing refs whose build or extension
+configuration files differ from the working tree.
 
 `vlie check --dump-cst --file A.java` prints the file's syntax tree as
 JSON (node kinds and byte ranges) without running analysis.
@@ -771,6 +794,10 @@ unsaved, `vlie_eval` reads the editor's text and says so; pass
 `disk: true` for the saved files. To check proposed edits in memory
 without writing to disk, call
 `workspace.diagnostics(overlays = [{"path": "src/A.java", "text": "..."}])`.
+A daemon attachment with `VLIE_PATH_MAP` or root restrictions serves MCP
+in a private worker. Read-only calls and dry-run previews use saved
+files and the existing model, translate client source paths and
+diagnostics, and refuse Git `base` and `commit` individually.
 
 ## Editor integrations
 
@@ -914,8 +941,8 @@ mise exec cargo:cargo-fuzz -- rustup run nightly-2026-12-23 cargo fuzz run \
 ```
 
 Release maintainers can preview patch, minor, or major releases with
-`python3 tools/release-notes.py prepare` and select a specific version
-with `--version 0.1.0-alpha`. See
+`cargo xtask release-notes prepare` and select a specific version with
+`--version 0.1.0-alpha`. See
 [the release workflow](WORKFLOW.md#releases) for channel validation and
 applying the version updates.
 
@@ -928,6 +955,10 @@ Vlie is licensed under [Apache-2.0](LICENSE). Third-party notices are
 supplied alongside the corresponding assets. Server archives include
 `THIRD-PARTY-NOTICES.txt` at their root, and platform-specific VSIX
 packages include the same file beside the bundled server.
+
+Vlie is an independent project, not affiliated with, sponsored by or
+endorsed by the owners of the Java and Kotlin trademarks, and the names
+only say which languages it supports.
 
 [configuration]: project/specs/SPC-0770-vlie-toml-configuration.md
 [agent-skills]:

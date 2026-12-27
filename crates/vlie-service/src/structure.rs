@@ -10,6 +10,8 @@
 //! `FullyParsed`, before any body is analyzed. The rest walk the full tree
 //! of the file, which an open document already has.
 
+pub(crate) use vlie_analysis::navigation::declaration_range;
+
 use rowan::{TextRange, TextSize, WalkEvent};
 use smol_str::SmolStr;
 use vlie_common::SyntaxKind;
@@ -301,17 +303,6 @@ fn member_ast_id(member: &MemberItem) -> vlie_def::FileAstId {
         MemberItem::Nested(class) => class.ast_id,
         MemberItem::TypeAlias(alias) => alias.ast_id,
     }
-}
-
-/// A declaration's range without the trivia before it, so the outline
-/// highlights the declaration and not the blank lines above.
-pub(crate) fn declaration_range(node: &SyntaxNode) -> TextRange {
-    let start = node
-        .descendants_with_tokens()
-        .filter_map(|e| e.into_token())
-        .find(|t| !t.kind().is_trivia())
-        .map_or(node.text_range().start(), |t| t.text_range().start());
-    TextRange::new(start, node.text_range().end())
 }
 
 /// The identifier that names declaration `node` as `name`, found in its own

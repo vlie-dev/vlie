@@ -29,6 +29,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - run: rustup toolchain install
+      - run: cargo build --locked -p vlie-xtask
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           # This job runs without mise and repeats its Node.js pin.
@@ -45,7 +47,7 @@ jobs:
       - name: test
         run: |
           npm exec -- vitest run
-          python3 test/e2e/test_prepare.py
+          cargo test -p vlie-xtask editor_test::prepare
           xvfb-run -a npm run -s test:integration
       - name: build
         run: |
@@ -90,11 +92,11 @@ jobs:
         id: repository
         with:
           path: ~/.m2/repository
-          key: editor-e2e-maven-v1-${{ runner.os }}-${{ hashFiles('mise.toml', 'editors/vscode/test/e2e/maven/pom.xml', 'editors/vscode/test/e2e/prepare.py') }}
+          key: editor-e2e-maven-v1-${{ runner.os }}-${{ hashFiles('mise.toml', 'editors/vscode/test/e2e/maven/pom.xml', 'crates/vlie-xtask/src/editor_test/prepare.rs') }}
       - name: Prepare offline dependency repository
         env:
           VLIE_E2E_CACHE_HIT: ${{ steps.repository.outputs.cache-hit }}
-        run: mise exec java maven python -- python editors/vscode/test/e2e/prepare.py
+        run: mise exec java maven -- cargo xtask editor-test prepare-e2e
       # The local packager generates license notices offline from the lockfile.
       - run: cargo fetch --locked
       - run: cargo build --release --locked -p vlie -p vlied

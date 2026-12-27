@@ -10,7 +10,6 @@ use crate::context::{Expected, InferenceContext, resolve_type_ref_with_owner};
 use super::call::schedule_call;
 use super::drive::{
     PostStep, Step, push_post, run_worklist, sched_child, sched_child_with_expected,
-    sched_conditional,
 };
 use super::entry::{java_class_type, string_type};
 use super::flow::{clear_narrowings_for_target, is_java, lub_infer, strip_nullable_infer};
@@ -70,10 +69,11 @@ fn eval_one_counted<'db>(
     match &hir.body.exprs[expr_id] {
         Expr::FieldAccess { receiver, .. } => {
             push_post(stack, PostStep::Expr(expr_id));
-            // A field access's receiver is a standalone expression (JLS
-            // 15.11.1), so `int a = pair.apply(f)._2;` gives `apply` no
-            // target, where the `int` made its `U` an `Integer`.
-            super::drive::sched_operand(stack, *receiver, super::flow::is_java(ctx));
+            // A field access's receiver is a standalone expression in both
+            // languages (JLS 15.11.1), as a call's is: `int a =
+            // pair.apply(f)._2;` gives `apply` no target, nor does Kotlin's
+            // `val a: Int = make(sink).length` give `make` one.
+            super::drive::sched_child_with_expected(stack, *receiver, Expected::Nothing);
         }
 
         Expr::Index { base, index } => {
@@ -347,8 +347,7 @@ fn eval_one_counted<'db>(
                     ));
             }
             push_post(stack, PostStep::Expr(expr_id));
-            sched_conditional(stack, *call);
-            sched_child(stack, *receiver);
+            super::drive::sched_safe_selector(stack, *receiver, *call);
         }
 
         Expr::Elvis {
@@ -356,7 +355,8 @@ fn eval_one_counted<'db>(
             fallback,
         } => {
             push_post(stack, PostStep::Expr(expr_id));
-            sched_conditional(stack, *fallback);
+            sched_child(stack, *fallback);
+            stack.push(Step::SaveRefinements);
             sched_child(stack, *lhs_e);
         }
 
@@ -704,8 +704,13 @@ pub(super) fn post_expr<'db>(
                 clear_narrowings_for_target(ctx, target);
             } else {
                 super::operator_call::record_indexed_assignment(ctx, target, value);
+                if let InferTy::Resolved(t) = ctx.expr_ty(target)
+                    && t.nullability(ctx.db) != Nullability::NotNull
+                {
+                    super::flow::settle_unstable_in_nullable_value(ctx, value);
+                }
                 let stored = ctx.expr_ty(value);
-                super::flow::narrow_to_assigned(ctx, target, Some(stored));
+                let _ = super::flow::narrow_to_assigned(ctx, target, Some(stored));
             }
             let ty = if java {
                 ctx.expr_ty(target)
@@ -738,7 +743,7 @@ pub(super) fn post_expr<'db>(
                     != Some(&vlie_hir::CompoundAssignOperator::Assign)
                 {
                     super::setter_access::check(ctx, target, Write::Update);
-                    super::flow::narrow_to_assigned(ctx, target, stored);
+                    let _ = super::flow::narrow_to_assigned(ctx, target, stored);
                 }
             }
             ctx.in_progress.record_expr(expr_id, ty);
@@ -774,9 +779,9 @@ pub(super) fn post_expr<'db>(
                 super::flow::report_operator_not_applicable(ctx, range, symbol, &[&ty]);
             }
             super::setter_access::check(ctx, target, Write::Update);
-            // The variable keeps its type, which `inc` and `dec` return.
-            if super::flow::is_java(ctx) {
+            let ty = if super::flow::is_java(ctx) {
                 clear_narrowings_for_target(ctx, target);
+                ty
             } else {
                 let convention = if symbol == "++" {
                     vlie_resolve::ConventionName::Inc
@@ -785,8 +790,15 @@ pub(super) fn post_expr<'db>(
                 };
                 let stored =
                     super::operator_call::record_increment(ctx, expr_id, target, convention);
-                super::flow::narrow_to_assigned(ctx, target, stored);
-            }
+                let read = super::flow::narrow_to_assigned(ctx, target, stored);
+                // K2 (KT-57178) types prefix updates as a read after the
+                // write, while postfix updates yield the old operand.
+                if prefix {
+                    read.map_or(ty, InferTy::Resolved)
+                } else {
+                    ty
+                }
+            };
             ctx.in_progress.record_expr(expr_id, ty);
         }
 
@@ -822,6 +834,19 @@ pub(super) fn post_expr<'db>(
                 inferred_val.clone(),
             );
             if let (Some(v), Some(inferred)) = (*value, inferred_val) {
+                if !super::flow::is_java(ctx) {
+                    let declared = if ctx.lambda_depth == 0 || !targets_lambda {
+                        super::entry::kotlin_declared_return_ty(ctx)
+                    } else {
+                        match ctx.return_target() {
+                            Some(InferTy::Resolved(ty)) => Some(ty),
+                            _ => None,
+                        }
+                    };
+                    if declared.is_some_and(|ty| ty.nullability(ctx.db) != Nullability::NotNull) {
+                        super::flow::settle_unstable_in_nullable_value(ctx, v);
+                    }
+                }
                 // K46001: `return platformValue` against a non-null Kotlin
                 // declared return type. Skipped inside lambdas, matching
                 // the K12002 null-return check `eval_one` makes.
@@ -1201,6 +1226,18 @@ pub(super) fn post_expr<'db>(
             ctx.in_progress.unstable_smartcasts.remove(lhs_e);
             let lhs = ctx.expr_ty(*lhs_e);
             let rhs = ctx.expr_ty(*fallback);
+            if super::flow::is_never(ctx, &rhs) {
+                // The fallback never completes, so discard any writes it made
+                // and keep the facts from after `lhs_e`, then prove `lhs_e`
+                // non-null (or `x` a non-null `T` for `x as? T ?: return`)
+                // on the only continuing path.
+                ctx.refinements.restore_saved();
+                if !super::flow::is_java(ctx) {
+                    super::drive::assume_expr_non_null(ctx, *lhs_e);
+                }
+            } else {
+                ctx.refinements.join_saved();
+            }
             let lhs_nonnull = strip_nullable_infer(ctx, lhs);
             let ty = lub_infer(ctx, lhs_nonnull, rhs);
             ctx.in_progress.record_expr(expr_id, ty);
@@ -1295,7 +1332,12 @@ pub(super) fn post_expr<'db>(
             ctx.in_progress.record_expr(expr_id, ty);
         }
 
-        Expr::StringConcat(_) => {
+        Expr::StringConcat(parts) => {
+            if !super::flow::is_java(ctx) {
+                for part in parts {
+                    ctx.in_progress.unstable_smartcasts.remove(part);
+                }
+            }
             let ty = string_type(ctx.db, ctx.view);
             ctx.in_progress.record_expr(expr_id, InferTy::Resolved(ty));
         }
@@ -1305,6 +1347,9 @@ pub(super) fn post_expr<'db>(
             target_type,
             safe,
         } => {
+            if !super::flow::is_java(ctx) {
+                ctx.in_progress.unstable_smartcasts.remove(operand);
+            }
             let operand_ty = ctx.expr_ty(*operand);
             let ty = super::resolve::resolve_type_ref_in_body_scope(
                 ctx,
@@ -1342,6 +1387,9 @@ pub(super) fn post_expr<'db>(
             pattern,
             ..
         } => {
+            if !super::flow::is_java(ctx) {
+                ctx.in_progress.unstable_smartcasts.remove(operand);
+            }
             let (binding, pattern, tested) = (*binding, *pattern, *operand);
             super::resolve::report_unresolved_type_ref(ctx, expr_id, target_type);
             let narrow_ty = super::resolve::resolve_type_ref_in_body_scope(

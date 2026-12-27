@@ -2,7 +2,7 @@
 id: SPC-0755
 artifact: spec
 status: live
-revised: 2026-12-26
+revised: 2026-12-27
 states:
   [
     REQ-0722,
@@ -328,20 +328,19 @@ and configuration paths and request-derived filesystem reads and writes
 at their access boundaries. The worker operates on daemon-side paths and
 uses native filesystem watching. Its workspace state cannot be reused by
 an attachment with different grants. Confined calls accept analysis
-(`check`, `run`, `eval`, `lsp`), formatter (`fmt`), fix (`fix`), and
-query requests. They read the project model produced in the client's
+(`check`, `run`, `eval`, `mcp`, `lsp`), formatter (`fmt`), fix (`fix`),
+and query requests. They read the project model produced in the client's
 container, skip automatic build sync, and treat the workspace as
 untrusted for build and extension execution. For `fix`, the daemon
 translates `--project-dir` and the path portion of `<target>` under the
 attached workspace root, runs without automatic sync, permits preview,
 `--apply`, `--restore`, and `--discard` within that root, and refuses
 paths outside the root as well as internal stop-injection flags.
-Explicit `sync`, `trust`, `mcp`, internal session probes,
-`check --base`, `check --changed-since`, `check --staged`, and
-`fmt --changed-since` (which invoke Git) are refused. Formatter project
-and configuration discovery stop at the attached workspace root.
-Unconfined addressed calls retain the existing host environment and
-launch rules.
+Explicit `sync`, `trust`, internal session probes, `check --base`,
+`check --changed-since`, `check --staged`, and `fmt --changed-since`
+(which invoke Git) are refused. Formatter project and configuration
+discovery stop at the attached workspace root. Unconfined addressed
+calls retain the existing host environment and launch rules.
 
 Navigation path-qualified targets are resolved relative to the attached
 root, with client absolute paths mapped and checked against the
@@ -566,47 +565,48 @@ admission when the lane is full. When the root has attached editors,
 their workspace actor owns a single writable database. The command
 submits admission and refresh turns through a live endpoint. It verifies
 filesystem and bootstrap inputs off the writer, then admits a snapshot
-only if the revision still matches. If indexing failed, the endpoint
-closed, or the configuration or trust decision differs, the command uses
-a disk session and reports disk provenance for divergent editor buffers.
-`vlie check --fix` always analyzes and modifies saved disk files on a
-disk session, reports `text_source=disk` provenance for unsaved editor
-buffers under the workspace root, and restores any in-memory overlays
-and content hashes on `--dry-run`, error, cancellation, or unwind.
-Navigation fallback loads are temporary and do not retain a duplicate
-workspace while the editor is attached. A stale bootstrap is reloaded
-before a shared revision becomes available. The analysis worker releases
-the writer between turns and checks snapshots in waves. The writer
-sweeps between waves after outstanding snapshots finish. That sweep
-changes no input and keeps the revision, so a background usage
-collection that holds no snapshot meanwhile goes on (`SPC-0260`). A
-changed revision causes the command to retry. A script's semantic gate
-cancels the snapshots of the commands beside it without changing the
-revision (`SPC-0350`). A command starts again after one gate. A second
-gate that cancels it ends it with exit `2` and an error that names the
-gate. A script's read of its staged edits takes a turn of the same kind,
-and the error then names the staged read. A gate between two waves
-cancels nothing, and the command goes on. Disk or severity overrides use
-an independent revision and restore editor inputs before the next turn.
-The agent hook uses a finite disk check in the retained session or a
-daemon-launched worker and a private earlier-buffer check for dependent
-diagnostic comparison. It requires a trusted workspace with a saved
-model and skips automatic sync (`SPC-0750`). A check that needs a build
-invocation, a watch, a CST dump, a process-wide instrumentation run, and
-commands requiring a separate process use worker processes. Matching
-`run` and `eval` calls first explore the script on the interactive lane.
-A script that needs a semantic workspace acquires a batch permit. A
-`commit` uses a compatible attached editor workspace when available,
-otherwise it loads its own workspace with the attached buffers. Other
-modes load their own workspace. The host consumes a returned transform's
-validated physical transaction within that workspace's write turn,
-publishing the diff or applying the edits with the shared atomic writer
-as `vlie run` requests (`SPC-0750`, `SPC-0350`). A relative diff
-destination belongs to the caller's directory. Scripts that need
-automatic external build synchronization use the worker process path. A
-launch mismatch also uses a worker with the client's engine,
-environment, directory and umask (`REQ-0768`). Resource limits and
-scheduling priority are the daemon's.
+only if the revision still matches. A source read or discovery failure
+reports the affected path and fails the call. If indexing failed, the
+endpoint closed, or the configuration or trust decision differs, the
+command uses a disk session and reports disk provenance for divergent
+editor buffers. `vlie check --fix` always analyzes and modifies saved
+disk files on a disk session, reports `text_source=disk` provenance for
+unsaved editor buffers under the workspace root, and restores any
+in-memory overlays and content hashes on `--dry-run`, error,
+cancellation, or unwind. Navigation fallback loads are temporary and do
+not retain a duplicate workspace while the editor is attached. A stale
+bootstrap is reloaded before a shared revision becomes available. The
+analysis worker releases the writer between turns and checks snapshots
+in waves. The writer sweeps between waves after outstanding snapshots
+finish. That sweep changes no input and keeps the revision, so a
+background usage collection that holds no snapshot meanwhile goes on
+(`SPC-0260`). A changed revision causes the command to retry. A script's
+semantic gate cancels the snapshots of the commands beside it without
+changing the revision (`SPC-0350`). A command starts again after one
+gate. A second gate that cancels it ends it with exit `2` and an error
+that names the gate. A script's read of its staged edits takes a turn of
+the same kind, and the error then names the staged read. A gate between
+two waves cancels nothing, and the command goes on. Disk or severity
+overrides use an independent revision and restore editor inputs before
+the next turn. The agent hook uses a finite disk check in the retained
+session or a daemon-launched worker and a private earlier-buffer check
+for dependent diagnostic comparison. It requires a trusted workspace
+with a saved model and skips automatic sync (`SPC-0750`). A check that
+needs a build invocation, a watch, a CST dump, a process-wide
+instrumentation run, and commands requiring a separate process use
+worker processes. Matching `run` and `eval` calls first explore the
+script on the interactive lane. A script that needs a semantic workspace
+acquires a batch permit. A `commit` uses a compatible attached editor
+workspace when available, otherwise it loads its own workspace with the
+attached buffers. Other modes load their own workspace. The host
+consumes a returned transform's validated physical transaction within
+that workspace's write turn, publishing the diff or applying the edits
+with the shared atomic writer as `vlie run` requests (`SPC-0750`,
+`SPC-0350`). A relative diff destination belongs to the caller's
+directory. Scripts that need automatic external build synchronization
+use the worker process path. A launch mismatch also uses a worker with
+the client's engine, environment, directory and umask (`REQ-0768`).
+Resource limits and scheduling priority are the daemon's.
 
 A command-only session reuses valid Salsa inputs and memos until it is
 hibernated or evicted, an editor attaches, or the daemon ends. Editor
@@ -619,22 +619,26 @@ scanner walks source names using the roots and filters discovery
 recorded, checking omitted copies against their recorded content
 identities. The session runs full discovery when membership or content
 changes, reusing validated VFS hashes during copy detection (`SPC-0140`,
-`REQ-0766`). Changes to the project model, source-root location,
-captured compilation record, configuration path or applied workspace
-settings, trust, classpath content fingerprints, or extension lock
-invalidate the bootstrap. Ignored workspace daemon table edits leave the
-bootstrap warm, and each check reports the current warning. Classpath
-fingerprints include directories of classes, archives (even replacements
-with equal size and modification time), processor paths, captured
-generated classes, and missing entries that may arrive later. The
-session keeps the fingerprints the bootstrap used before reading class
-metadata. `--jobs` sets each call's batch-lane share ceiling and memo
-capacities, and `--min-severity` updates the diagnostics configuration
-input. Neither discards the session. The extension loader checks trust
-before each warm call, rereads permitted manifests, entry scripts and
-their configuration files, and updates only changed inputs (`REQ-0664`,
-`REQ-0792`, `SPC-0330`). The native watcher can drop events or fail to
-start without invalidating the synchronous freshness check.
+`REQ-0766`). A source or directory that cannot be read for a reason
+other than confirmed absence marks the layout incomplete. A finite check
+reports the path and exits `2`, and a later call rediscovers the
+incomplete layout to pick up restored access. Changes to the project
+model, source-root location, captured compilation record, configuration
+path or applied workspace settings, trust, classpath content
+fingerprints, or extension lock invalidate the bootstrap. Ignored
+workspace daemon table edits leave the bootstrap warm, and each check
+reports the current warning. Classpath fingerprints include directories
+of classes, archives (even replacements with equal size and modification
+time), processor paths, captured generated classes, and missing entries
+that may arrive later. The session keeps the fingerprints the bootstrap
+used before reading class metadata. `--jobs` sets each call's batch-lane
+share ceiling and memo capacities, and `--min-severity` updates the
+diagnostics configuration input. Neither discards the session. The
+extension loader checks trust before each warm call, rereads permitted
+manifests, entry scripts and their configuration files, and updates only
+changed inputs (`REQ-0664`, `REQ-0792`, `SPC-0330`). The native watcher
+can drop events or fail to start without invalidating the synchronous
+freshness check.
 
 The command-only call boundary catches unwinds under the session lock,
 discards the affected workspace's state and reports exit `2` for an
@@ -816,12 +820,25 @@ launch rules (`crates/vlied/src/daemon/mcp.rs`). A session whose launch
 doesn't match the daemon's, one that asks for verbose or JSON logs, and
 one whose root isn't a directory run in a worker. The worker asks the
 daemon for the unsaved editor buffers below the root and loads the
-workspace for each call. A confined attachment's session is refused, as
-the attachment rules above say.
+workspace for each call. A confined attachment also runs in a private
+worker. The root is translated and authorized at attachment. The session
+serves discovery, API resources, built-in scripts and inline `vlie_eval`
+in `read_only` and `dry_run` modes. Calls use the saved files and
+existing project model with no build sync or editor buffers. The host
+resolves source paths, path-qualified declaration targets, staged edits
+and proposed overlay paths in client coordinates, checking that they
+stay within its workspace. Declaration targets in `tx.rename_symbol`,
+`tx.change_signature`, and `tx.add_parameter` use the same path policy
+as `workspace.find` and `arg.target`. Workspace globs use relative
+paths. Results, diagnostic messages and logs carry the client's paths.
+`base` and `commit` receive individual tool errors; untrusted workspace
+extensions are unavailable. The session remains open after a refused
+call.
 
-Each session has a thread that reads its input and one that evaluates
-its calls, so a script occupies none of the shared analysis workers. A
-call resolves its root's slot anew and reads one of these states:
+Each in-process session has a thread that reads its input and one that
+evaluates its calls, so a script occupies none of the shared analysis
+workers. A call resolves its root's slot anew and reads one of these
+states:
 
 - **An attached editor's workspace.** The call takes a snapshot through
   the endpoint as a finite check does, without the root's admission

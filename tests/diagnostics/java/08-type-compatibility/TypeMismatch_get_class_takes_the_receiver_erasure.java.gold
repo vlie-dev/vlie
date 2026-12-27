@@ -17,4 +17,4 @@ class Probe<T> {
 
 ## Diagnostics
   (count: 1)
-J08001    TypeMismatch                         Incompatible types: 'Class<capture of ? extends RuntimeException>' cannot be converted to 'Class<? extends String>'. Convert the value, or change the declared type.  12:45..12:63  "failure.getClass()"
+J08001    TypeMismatch                         Incompatible types: 'Class<capture#1 of ? extends RuntimeException>' cannot be converted to 'Class<? extends String>'. Convert the value, or change the declared type.  12:45..12:63  "failure.getClass()"

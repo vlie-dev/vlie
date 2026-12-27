@@ -42,7 +42,9 @@ use std::sync::OnceLock;
 use libtest_mimic::{Arguments, Failed};
 use vlie_common::{Language, Severity, carries_javac_verdict, fixture_source_hash};
 use vlie_gold::annotations::{match_expectations, parse_annotations};
-use vlie_gold::layer::{collect_fixtures, fixture_language, sidecar, trial_name, workspace_root};
+use vlie_gold::layer::{
+    collect_fixtures, fixture_language, retain_listed, sidecar, trial_name, workspace_root,
+};
 use vlie_gold::{DecodedFixture, GoldWriter, Mismatch, decode_fixture, fixture_trial};
 
 /// The two gold trees and how each renders its fixtures.
@@ -265,7 +267,7 @@ fn check_diagnostics_fixture(fixture: &Path) -> Result<(), Failed> {
         }
     }
 
-    if carries_javac_verdict(writer.files())
+    if carries_javac_verdict(writer.files(), writer.header().kotlin_module_name.is_some())
         && let Some(problem) = stale_verdict(fixture, &whole, &writer)
     {
         problems.push(problem);
@@ -570,6 +572,7 @@ fn main() {
             }));
         }
     }
+    retain_listed(&mut trials);
     if let Some((shard, total)) = gold_shard() {
         trials = trials
             .into_iter()

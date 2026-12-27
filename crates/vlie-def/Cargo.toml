@@ -28,6 +28,7 @@ smol_str = { workspace = true }
 rowan = "0.17"
 rustc-hash = { workspace = true }
 smallvec = "1"
+unicode-general-category = "1"
 salsa = "0.28"
 tracing = { workspace = true }
 xxhash-rust = { workspace = true }

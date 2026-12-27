@@ -125,6 +125,9 @@ pub(crate) struct ModuleRoot {
     /// The files under the root the build's compiler compiles, so the module
     /// doesn't claim the others (REQ-9903).
     pub(crate) filter: vlie_project::sync::SourceFilter,
+    /// Whether this root's compilation has an incomplete classpath or missing
+    /// generated sources.
+    pub(crate) classpath_incomplete: bool,
 }
 
 impl ModuleRoot {
@@ -137,6 +140,7 @@ impl ModuleRoot {
             java_preview: None,
             java_compiler: None,
             filter: vlie_project::sync::SourceFilter::default(),
+            classpath_incomplete: false,
         }
     }
 
@@ -234,6 +238,7 @@ pub(crate) struct FileView {
     pub(crate) compilation: vlie_salsa::CompilationId,
     pub(crate) versions: Option<TargetVersions>,
     pub(crate) placement: Option<vlie_salsa::ModulePlacement>,
+    pub(crate) classpath_incomplete: bool,
 }
 
 /// Pre-interned metadata carried alongside a scanned file during sibling attach.
@@ -830,6 +835,8 @@ fn discover_modules(
                                     compilation,
                                     versions: (versions != default_versions).then_some(versions),
                                     placement,
+                                    classpath_incomplete: module.classpath_incomplete
+                                        || root.classpath_incomplete,
                                 });
                             }
                         }
@@ -908,7 +915,7 @@ fn discover_modules(
                 {
                     path_placements.insert(path.clone(), placement);
                 }
-                if module.classpath_incomplete {
+                if module.classpath_incomplete || root.classpath_incomplete {
                     classpath_incomplete.insert(path.clone());
                 }
                 if idx < resolved.synced_root_count {
@@ -934,7 +941,7 @@ fn discover_modules(
         }
     }
 
-    let layout = SourceLayout::new(
+    let mut layout = SourceLayout::new(
         &resolved.modules,
         &layout::ScanContext {
             workspace_root,
@@ -959,7 +966,7 @@ fn discover_modules(
             reader.admits(path, trusted.contains(path)) && fits
         })
         .collect();
-    let trusted_roots = resolved
+    let trusted_roots: Vec<_> = resolved
         .modules
         .iter()
         .take(resolved.synced_root_count)
@@ -971,6 +978,15 @@ fn discover_modules(
                 .flat_map(|m| m.source_path.iter().flatten().cloned()),
         )
         .collect();
+    let mut reader = reader.clone();
+    reader.set_trusted_roots(trusted_roots.iter().cloned());
+    layout.record_unread(unread.iter().filter(|path| !reader.prunes(path)).cloned());
+    let unread_files: Vec<_> = files
+        .iter()
+        .filter(|(path, _)| layout.unread_candidate(path))
+        .map(|(path, _)| path.clone())
+        .collect();
+    layout.record_unread(unread_files);
     span.record("file_count", files.len());
     DiscoveredWorkspace {
         scan: WorkspaceScan {
@@ -1153,7 +1169,7 @@ pub(crate) fn apply_workspace_scan_with_interner<D: Db>(
         source_path_files,
         captured,
         model_warning,
-        layout,
+        mut layout,
         copy_keepers,
         unread: _,
     } = scan;
@@ -1186,7 +1202,9 @@ pub(crate) fn apply_workspace_scan_with_interner<D: Db>(
             // is never interned.
             Ok(vlie_vfs::DiskRead::TooLarge) => continue,
             Ok(read) => read,
+            Err(e) if vlie_vfs::is_confirmed_absent(e.kind()) => continue,
             Err(e) => {
+                layout.record_unread([path.clone()]);
                 tracing::warn!(
                     path = %path.display(),
                     error = %e,
@@ -1262,17 +1280,31 @@ pub(crate) fn apply_workspace_scan_with_interner<D: Db>(
     // ADR-0437: one view of a shared file for each further compilation that
     // compiles it, so every query keyed by the view answers for that
     // compilation.
+    let existing_compilations: BTreeMap<FileId, vlie_salsa::CompilationId> = db
+        .file_compilations()
+        .map(|fc| fc.by_file(db).clone())
+        .unwrap_or_default();
+    let mut reused_views: FxHashSet<FileId> = FxHashSet::default();
     let interned: FxHashSet<FileId> = file_ids.iter().copied().collect();
     let mut view_compilations: Vec<(FileId, vlie_salsa::CompilationId)> = Vec::new();
     let mut view_versions: Vec<(FileId, Option<TargetVersions>)> = Vec::new();
     let mut view_placements: Vec<(FileId, Option<vlie_salsa::ModulePlacement>)> = Vec::new();
+    let mut view_incomplete: Vec<(FileId, bool)> = Vec::new();
     for file_view in views {
         vlie_common::cancellation::checkpoint();
         let Some(file) = resolve_id(vfs, &file_view.path).filter(|file| interned.contains(file))
         else {
             continue;
         };
-        let view = vfs.add_view(file);
+        let view = vfs
+            .ids_of(file)
+            .into_iter()
+            .skip(1)
+            .find(|id| {
+                existing_compilations.get(id) == Some(&file_view.compilation)
+                    && reused_views.insert(*id)
+            })
+            .unwrap_or_else(|| vfs.add_view(file));
         let shared = interned_by_id
             .get(&file)
             .map(crate::interner::InternedFile::shared_content)
@@ -1282,6 +1314,7 @@ pub(crate) fn apply_workspace_scan_with_interner<D: Db>(
             view_compilations.push((view, file_view.compilation));
             view_versions.push((view, file_view.versions));
             view_placements.push((view, file_view.placement));
+            view_incomplete.push((view, file_view.classpath_incomplete));
         }
     }
 
@@ -1337,15 +1370,24 @@ pub(crate) fn apply_workspace_scan_with_interner<D: Db>(
     by_file.extend(view_compilations);
 
     let scanned: FxHashSet<FileId> = file_ids.iter().copied().collect();
+    let view_ids: FxHashSet<FileId> = view_incomplete.iter().map(|(id, _)| *id).collect();
     let mut incomplete: BTreeSet<FileId> = db
         .classpath_completeness()
         .map(|cc| cc.incomplete(db).clone())
         .unwrap_or_default();
     incomplete.retain(|id| !scanned.contains(id));
     for &file_id in &file_ids {
+        if view_ids.contains(&file_id) {
+            continue;
+        }
         let canonical = vfs.file_path(file_id);
         if classpath_incomplete.contains(canonical) {
             incomplete.insert(file_id);
+        }
+    }
+    for (view, is_incomplete) in view_incomplete {
+        if is_incomplete {
+            incomplete.insert(view);
         }
     }
 
@@ -2496,6 +2538,13 @@ fn synced_modules(
             })
             .clone()
     };
+    let incomplete_compilations = config.incomplete_compilations();
+    let failed_nested_builds = config.failed_nested_build_paths();
+    let under_failed_nested = |path: &str| {
+        failed_nested_builds
+            .iter()
+            .any(|failed| vlie_project::ProjectConfig::path_is_within(path, failed))
+    };
     let mut composites = crate::kmp_metadata::CompositeArchives::default();
     let modules: Vec<ModuleRoots> = config
         .modules
@@ -2504,6 +2553,8 @@ fn synced_modules(
             if m.source_roots.is_empty() {
                 return None;
             }
+            let module_incomplete = !m.unresolved_dependencies.is_empty()
+                || m.path.as_deref().is_some_and(&under_failed_nested);
             let mut seen = FxHashSet::default();
             // Skip `kind: "resource"`/`"test-resource"` entries (no
             // `language`) — the Gradle init script reports a source set's
@@ -2559,6 +2610,8 @@ fn synced_modules(
                         let mut root = ModuleRoot::new(path, None);
                         root.generated = r.generated;
                         root.filter = SourceFilter::excluding(&r.excludes);
+                        root.classpath_incomplete =
+                            module_incomplete || under_failed_nested(&r.path);
                         roots.push(root);
                     }
                     continue;
@@ -2568,6 +2621,8 @@ fn synced_modules(
                         let mut root = ModuleRoot::new(path.clone(), Some(&c.name));
                         root.generated = r.generated;
                         root.filter = c.filter_for(r);
+                        root.classpath_incomplete = module_incomplete
+                            || incomplete_compilations.contains(&(m.id.clone(), c.name.clone()));
                         root.java = c
                             .java_release
                             .map(|r| (vlie_common::JavaVersion(r), true))
@@ -2694,6 +2749,11 @@ fn synced_modules(
                             name: smol_str::SmolStr::new(name),
                         })
                         .collect();
+                    let class_output_dir = options
+                        .as_ref()
+                        .and_then(|o| o.output_dir.as_deref())
+                        .or_else(|| c.java_output.as_deref().map(Path::new))
+                        .map(|dir| module_dir.join(dir));
                     (
                         smol_str::SmolStr::new(&c.name),
                         vlie_salsa::Compilation {
@@ -2707,6 +2767,7 @@ fn synced_modules(
                             depends_on,
                             platform,
                             patches,
+                            class_output_dir,
                         },
                     )
                 })
@@ -2904,7 +2965,7 @@ fn synced_modules(
                 }
             }
             Some(ModuleRoots {
-                classpath_incomplete: false,
+                classpath_incomplete: module_incomplete,
                 id: Some(smol_str::SmolStr::new(&m.id)),
                 source_path,
                 roots,
@@ -3370,7 +3431,7 @@ pub(crate) fn walk_source_files(
             Err(error) => {
                 let gone = error
                     .io_error()
-                    .is_some_and(|io| io.kind() == std::io::ErrorKind::NotFound);
+                    .is_some_and(|io| vlie_vfs::is_confirmed_absent(io.kind()));
                 if !gone {
                     unread.push(error.path().unwrap_or(root).to_path_buf());
                 }
@@ -3614,6 +3675,8 @@ mod tests {
                     other_outputs: Vec::new(),
                     classpath: Vec::new(),
                     source_filter: None,
+                    classpath_incomplete: false,
+                    generated_sources_incomplete: false,
                 }],
                 java_module: None,
                 declared_java_module: None,
@@ -4917,6 +4980,8 @@ mod tests {
                 other_outputs: Vec::new(),
                 classpath: Vec::new(),
                 source_filter: None,
+                classpath_incomplete: false,
+                generated_sources_incomplete: false,
             };
         let root = |path: &str| vlie_project::sync::SourceRootConfig {
             path: path.to_string(),
@@ -5043,6 +5108,8 @@ mod tests {
                 other_outputs: Vec::new(),
                 classpath,
                 source_filter: None,
+                classpath_incomplete: false,
+                generated_sources_incomplete: false,
             }
         };
         let archive = |index| vlie_project::sync::ClasspathItem::Archive { index };
@@ -5777,6 +5844,8 @@ mod tests {
             other_outputs: Vec::new(),
             classpath: Vec::new(),
             source_filter: None,
+            classpath_incomplete: false,
+            generated_sources_incomplete: false,
         };
         // `test` alone runs processors, from a processor path the build
         // names relative to the module, where javac runs.
@@ -6201,6 +6270,8 @@ mod tests {
                 other_outputs: Vec::new(),
                 classpath: Vec::new(),
                 source_filter: None,
+                classpath_incomplete: false,
+                generated_sources_incomplete: false,
             }
         };
         let mk_root = |path: &str, kind: &str| vlie_project::sync::SourceRootConfig {

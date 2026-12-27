@@ -15,7 +15,7 @@
 //!   frameworks, Compose, and Android Kotlin projects holding no `.java`
 //!   sources.
 //! - [`Language::Mixed`]: 100 Maven or Gradle projects holding both `.java`
-//!   and `.kt` sources, including the Kotlin compiler (`JetBrains/kotlin`),
+//!   and `.kt` sources, including the Kotlin repository,
 //!   Compose Multiplatform core, and Gradle.
 //!
 //! Every list is ordered smallest first by source bytes, followed by compiler
@@ -119,7 +119,7 @@ pub(crate) enum Model {
     /// `vlie sync` asks the project's own Maven or Gradle build (ADR-0532).
     Sync,
     /// Like [`Model::Sync`], with a sparse checkout that omits the listed
-    /// gitignore-style patterns (such as `**/testData/` in `JetBrains/kotlin`).
+    /// gitignore-style patterns (such as `**/testData/` in the Kotlin repository).
     SyncExcluding(&'static [&'static str]),
     /// The harness writes the model of an OpenJDK source tree, which builds
     /// with neither, compiled on a JDK of the tree's own feature version

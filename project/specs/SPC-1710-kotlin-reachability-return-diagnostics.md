@@ -16,7 +16,7 @@ states: [REQ-6551, REQ-6552, REQ-6593]
 | Implemented codes | `3` (`K20001`–`K20003`; severity: `2` errors, `1` warning)                                |
 | Reserved codes    | `0` pending-marker (`K20NNN`) cards                                                       |
 | Counterparts      | `3` mapped (`Counterpart::Kotlinc`) in `kind.rs`                                          |
-| Gold fixtures     | `15` (`K20001`: 3, `K20002`: 1, `K20003`: 3, clean: 8)                                    |
+| Gold fixtures     | `25` (`K20001`: 6, `K20002`: 1, `K20003`: 4, clean: 13, resolution errors only: 1)        |
 | Emitting crates   | `vlie-cfg` (`src/flow_diagnostics.rs`), `vlie-parser` (`analysis/kotlin/syntax_shape.rs`) |
 
 ## Scope
@@ -57,9 +57,10 @@ warning (`K20003`).
   (`!has_expression_body`), a function's own or an object expression's,
   `falls_through` finds a path from the CFG entry to a block ending in
   `Terminator::Goto(cfg.exit)` (explicit `return` and `throw` use
-  dedicated terminators; a path also ends at an expression of type
-  `Nothing`, such as `error(..)`, and at a lambda run in place that
-  cannot complete) while `kotlin_function_returns_value` sees a declared
+  dedicated terminators; calls in the non-returning set end their normal
+  CFG path as specified in `SPC-0620`. Other expressions of type
+  `Nothing` and lambdas run in place that cannot complete also end the
+  path) while `kotlin_function_returns_value` sees a declared
   `TypeRef::Named` return type that doesn't expand to `Unit` or
   `Nothing`. The expansion resolves the written name in its scope (the
   enclosing classes outward, the file, explicit imports, the package's
@@ -114,8 +115,10 @@ warning (`K20003`).
   loop's exit test (`SPC-0610`), except after a loop whose condition is
   the constant `true` and that no `break` leaves. An abrupt exit out of
   a `try` routes through a fresh copy of each enclosing `finally`; calls
-  to `Nothing`-returning functions (such as `error`) are modeled as
-  normal calls in the CFG and do not trigger `K20003`. (REQ-6593)
+  inferred to return non-null `Nothing` (such as `error`) end their
+  normal CFG path and can trigger `K20003` when the receiver type is
+  known and no in-place lambda jumps to an enclosing loop (`SPC-0620`).
+  (REQ-6593)
 - **Stage and range**: flow analysis
   (`crates/vlie-cfg/src/flow_diagnostics.rs`); anchored on the earliest
   unreachable expression; `Severity::Warning` with

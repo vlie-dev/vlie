@@ -26,6 +26,7 @@ pub struct SourceLayout {
     claims: Vec<RootClaim>,
     order: crate::layout::SourceOrder,
     candidates: BTreeMap<PathBuf, crate::layout::SourceFingerprint>,
+    unread: BTreeSet<PathBuf>,
 }
 
 /// One root's claim on the files under it.
@@ -74,6 +75,7 @@ struct Claimed {
     compilation: Option<CompilationId>,
     versions: Option<TargetVersions>,
     placement: Option<ModulePlacement>,
+    classpath_incomplete: bool,
 }
 
 /// Where a file belongs: its first claim, the further compilations that
@@ -82,7 +84,6 @@ struct Claimed {
 struct Placement {
     file: Claimed,
     views: Vec<Claimed>,
-    classpath_incomplete: bool,
     trusted: bool,
     unbuilt: bool,
     on_source_path: bool,
@@ -107,7 +108,14 @@ impl SourceLayout {
     /// Indexed files have already been checked by the VFS scanner. Check
     /// omitted copies separately, since they have no VFS entry.
     pub fn discovery_changed(&self, snapshot: &vlie_vfs::ScanSnapshot) -> bool {
-        let paths = self.order.candidate_paths();
+        if !self.unread.is_empty() {
+            return true;
+        }
+        let mut unread = Vec::new();
+        let paths = self.order.candidate_paths(&mut unread);
+        if unread.iter().any(|path| !snapshot.reader.prunes(path)) {
+            return true;
+        }
         if paths.len() != self.candidates.len() || !paths.iter().eq(self.candidates.keys()) {
             return true;
         }
@@ -182,6 +190,7 @@ impl SourceLayout {
             claims,
             order,
             candidates,
+            unread: BTreeSet::new(),
         }
     }
 
@@ -191,6 +200,25 @@ impl SourceLayout {
         self.claims.extend(other.claims);
         self.order.append(other.order);
         self.candidates.extend(other.candidates);
+        self.unread.extend(other.unread);
+    }
+
+    /// Paths whose contents the scan could not establish.
+    pub fn unread_paths(&self) -> impl Iterator<Item = &Path> {
+        self.unread.iter().map(PathBuf::as_path)
+    }
+
+    /// Record paths whose reads failed while establishing this layout.
+    pub fn record_unread(&mut self, paths: impl IntoIterator<Item = PathBuf>) {
+        self.unread.extend(paths);
+    }
+
+    /// Whether a selected source could not be read for a reason other than absence.
+    pub(super) fn unread_candidate(&self, path: &Path) -> bool {
+        matches!(
+            self.candidates.get(path),
+            Some(crate::layout::SourceFingerprint::Unreadable(kind)) if !vlie_vfs::is_confirmed_absent(*kind)
+        )
     }
 
     /// Whether a disk file would be admitted by the same scan.
@@ -222,6 +250,7 @@ impl SourceLayout {
             claims: self.claims.clone(),
             order: self.order.clone(),
             candidates: BTreeMap::new(),
+            unread: BTreeSet::new(),
         }
     }
 
@@ -272,6 +301,7 @@ impl SourceLayout {
             claims,
             order,
             candidates,
+            unread: BTreeSet::new(),
         })
     }
 
@@ -291,7 +321,6 @@ impl SourceLayout {
                 placed = Some(Placement {
                     file: claim.claimed(path),
                     views: Vec::new(),
-                    classpath_incomplete: claim.classpath_incomplete,
                     trusted: claim.trusted,
                     unbuilt: claim.synced_scan && !claim.trusted,
                     on_source_path: claim.source_path,
@@ -354,7 +383,7 @@ impl RootClaim {
             root: Vfs::canonical_path(&root.path),
             filter: root.filter.clone(),
             source_path: false,
-            classpath_incomplete: module.classpath_incomplete,
+            classpath_incomplete: module.classpath_incomplete || root.classpath_incomplete,
             trusted,
             synced_scan,
             module: module.id.clone(),
@@ -388,6 +417,7 @@ impl RootClaim {
             compilation: self.compilation.clone(),
             versions: self.versions,
             placement,
+            classpath_incomplete: self.classpath_incomplete,
         }
     }
 }
@@ -419,7 +449,7 @@ pub(crate) fn place_new_file<D: Db>(
     record_modules(db, &placed);
     record_versions(db, &placed);
     record_placements(db, &placed);
-    record_set(db, &ids, &placement);
+    record_set(db, &placed, &ids, &placement);
 }
 
 /// Set `map`'s entry for `id` to `value`, or remove it for `None`.
@@ -487,10 +517,22 @@ fn record_placements<D: Db>(db: &mut D, placed: &[(FileId, Claimed)]) {
 }
 
 /// Put `ids` in, or take them out of, each set the scan decides per file.
-fn record_set<D: Db>(db: &mut D, ids: &[FileId], placement: &Placement) {
+fn record_set<D: Db>(
+    db: &mut D,
+    placed: &[(FileId, Claimed)],
+    ids: &[FileId],
+    placement: &Placement,
+) {
     let file = &ids[..1];
     if let Some(input) = db.classpath_completeness() {
-        let updated = toggled(input.incomplete(db), ids, placement.classpath_incomplete);
+        let mut updated = input.incomplete(db).clone();
+        for (id, claimed) in placed {
+            if claimed.classpath_incomplete {
+                updated.insert(*id);
+            } else {
+                updated.remove(id);
+            }
+        }
         if &updated != input.incomplete(db) {
             input.set_incomplete(db).to(updated);
         }
@@ -585,6 +627,33 @@ mod tests {
             path: vlie_common::logical_path(vfs.file_path(file)),
             durability: FileDurability::Medium,
             undecodable: None,
+        }
+    }
+
+    /// An absent candidate is normal even when the file was listed before the read.
+    #[test]
+    fn only_genuine_fingerprint_read_failures_are_unreadable() {
+        use std::io::ErrorKind;
+        use std::path::PathBuf;
+
+        use crate::layout::SourceFingerprint;
+
+        use super::SourceLayout;
+
+        let path = PathBuf::from("A.java");
+        let mut layout = SourceLayout::default();
+        for kind in [
+            ErrorKind::NotFound,
+            ErrorKind::NotADirectory,
+            ErrorKind::PermissionDenied,
+        ] {
+            layout
+                .candidates
+                .insert(path.clone(), SourceFingerprint::Unreadable(kind));
+            assert_eq!(
+                layout.unread_candidate(&path),
+                kind == ErrorKind::PermissionDenied
+            );
         }
     }
 

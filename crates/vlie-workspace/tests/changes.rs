@@ -713,12 +713,54 @@ fn an_unreadable_directory_keeps_its_members() {
         return;
     }
 
+    assert!(
+        summary.unread.contains(&Vfs::canonical_path(&sibling)),
+        "{summary:?}"
+    );
     assert!(summary.removed.is_empty(), "{summary:?}");
     assert!(db.lookup_file(kept_id).is_some());
     let listed = listed_paths(&db, pipeline.vfs());
     assert!(listed.contains(&Vfs::canonical_path(&kept)), "{listed:?}");
     assert!(listed.contains(&Vfs::canonical_path(&added)), "{listed:?}");
     assert_eq!(listed, fresh_listed_paths(root));
+}
+
+/// A selected source can disappear after discovery, including when its parent
+/// directory is replaced by a file. Neither cold nor retained installation
+/// treats its absence as incomplete source contents.
+#[test]
+fn a_source_that_disappears_after_discovery_is_absent() {
+    for replace_parent in [false, true] {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().canonicalize().unwrap();
+        let (mut db, mut pipeline) = bootstrapped(&root);
+        let parent = root.join("sources");
+        std::fs::create_dir(&parent).unwrap();
+        let path = parent.join("A.java");
+        std::fs::write(&path, "class A {}").unwrap();
+        let reader = pipeline.vfs().disk_reader();
+        let discovered = vlie_workspace::discover_workspace(&root, &reader);
+        let discovery = Discovery::of(std::slice::from_ref(&root), &reader);
+        assert_eq!(discovered.file_count(), 1);
+        std::fs::remove_file(&path).unwrap();
+        if replace_parent {
+            std::fs::remove_dir(&parent).unwrap();
+            std::fs::write(&parent, "replacement").unwrap();
+        }
+
+        let summary = reconcile_membership(&mut db, pipeline.vfs_mut(), &discovery, &[]);
+        assert!(summary.unread.is_empty(), "{summary:?}");
+        assert!(summary.added.is_empty());
+        let mut cold_db = VlieDatabase::new();
+        let mut cold_vfs = Vfs::new();
+        let report = vlie_workspace::apply_workspace_scan(
+            &mut cold_db,
+            &mut cold_vfs,
+            discovered.read(&reader, || {}),
+        );
+        assert!(report.files_indexed.is_empty());
+        assert!(report.layout.unread_paths().next().is_none());
+    }
 }
 
 /// REQ-1089: a source over the size limit is interned by neither bootstrap

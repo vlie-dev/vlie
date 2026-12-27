@@ -10,13 +10,14 @@ mod diagnostics;
 mod selection;
 
 pub(super) use diagnostics::{
-    KotlinChoice, declared_param_refs, diagnose_kt_arity, diagnose_kt_inapplicable_candidate,
-    diagnose_kt_named_arguments, diagnose_kt_spread_errors, kotlin_choice,
+    KotlinChoice, diagnose_kt_arity, diagnose_kt_inapplicable_candidate,
+    diagnose_kt_named_arguments, diagnose_kt_spread_errors, fixed_value_param_refs, kotlin_choice,
     kotlin_overload_ambiguity, kt_argument_mapping, kt_arguments_are_judged, kt_candidate_params,
     mentions_function_type, report_kotlin_overload, required_parameters,
 };
 pub(super) use selection::{KotlinSelection, select_reference};
 
+use vlie_hir::ExprId;
 use vlie_resolve::ResolvedName;
 use vlie_salsa::TypeId;
 use vlie_types::{InferTy, Nullability, Type, TypeArg, TypeKind};
@@ -98,20 +99,11 @@ pub(super) fn receiver_members<'db>(
                     .collect();
                 let overridden = met.iter().any(|(declaring, params, m)| {
                     *declaring != class
-                        && params.len() == erased.len()
-                        && params
-                            .iter()
-                            .zip(&erased)
-                            .enumerate()
-                            .all(|(index, (a, b))| {
-                                is_same_parameter(
-                                    ctx,
-                                    index,
-                                    (&m.candidate.name, *a),
-                                    (&candidate.name, *b),
-                                )
-                            })
-                        && m.candidate.varargs == candidate.varargs
+                        && same_override_parameters(
+                            ctx,
+                            (&m.candidate, params),
+                            (&candidate, &erased),
+                        )
                 });
                 if !overridden {
                     met.push((class, erased, ReceiverMember { candidate, outer }));
@@ -120,6 +112,148 @@ pub(super) fn receiver_members<'db>(
         }
     }
     met.into_iter().map(|(_, _, member)| member).collect()
+}
+
+/// Argument-mapped functional parameter types for specificity. Keep the
+/// declared types for applicability, invocation inference and the final
+/// comparison between otherwise equally specific SAM overloads.
+struct ConvertedParameters<'db> {
+    types: Vec<Type<'db>>,
+    sam: bool,
+    java_sam: bool,
+}
+
+impl<'db> ConvertedParameters<'db> {
+    /// Read callback conversions at the applicable candidate's mapped
+    /// arguments, including the function types of JVM function classes.
+    fn for_call(
+        ctx: &InferenceContext<'db>,
+        params: &[Type<'db>],
+        types: &[Type<'db>],
+        args: &[vlie_hir::ExprId<'db>],
+    ) -> Option<Self> {
+        let mut sam = false;
+        let mut java_sam = false;
+        let converted = params
+            .iter()
+            .zip(types)
+            .enumerate()
+            .map(|(i, (&param, &arg))| {
+                let callback = matches!(arg.kind(ctx.db), TypeKind::Function { .. })
+                    || args
+                        .get(i)
+                        .is_some_and(|&expr| super::call::is_callback_argument(ctx, expr));
+                if callback
+                    && let TypeKind::Applied { base, .. } = param.kind(ctx.db)
+                    && let Some((params, ret)) =
+                        crate::walk::func::extract_sam_signature(param, ctx)
+                {
+                    if !crate::subtype_checker::is_kotlin_function_class(ctx.db, *base) {
+                        sam = true;
+                        java_sam |= crate::walk::call::owner_is_java(ctx, *base);
+                    }
+                    Type::new(
+                        ctx.db,
+                        TypeKind::Function {
+                            receiver: None,
+                            params: params.into_boxed_slice(),
+                            ret,
+                            suspend: false,
+                        },
+                        Nullability::NotNull,
+                    )
+                } else {
+                    param
+                }
+            })
+            .collect::<Vec<_>>();
+        (converted != params).then_some(Self {
+            types: converted,
+            sam,
+            java_sam,
+        })
+    }
+}
+
+/// Compare erased parameters using the Kotlin view of JVM signatures, shared
+/// by inherited-member lookup and Java-override recognition.
+fn same_override_parameters<'db>(
+    ctx: &InferenceContext<'db>,
+    (a, a_params): (&Candidate<'db>, &[Type<'db>]),
+    (b, b_params): (&Candidate<'db>, &[Type<'db>]),
+) -> bool {
+    a.varargs == b.varargs
+        && a_params.len() == b_params.len()
+        && a_params
+            .iter()
+            .zip(b_params)
+            .enumerate()
+            .all(|(index, (&ap, &bp))| is_same_parameter(ctx, index, (&a.name, ap), (&b.name, bp)))
+}
+
+/// Whether a Kotlin member overrides an inherited Java method. Re-read the
+/// declaration before call-site argument mapping and compare each inherited
+/// signature through the declaring class's own type arguments.
+fn overrides_java_method<'db>(
+    ctx: &InferenceContext<'db>,
+    owner: TypeId<'db>,
+    name: &ResolvedName<'db>,
+) -> bool {
+    let Some(own) = Candidate::of(ctx, name, Site::Declared) else {
+        return false;
+    };
+    let erased = |candidate: &Candidate<'db>| {
+        candidate
+            .params
+            .iter()
+            .map(|&ty| super::overload::erasure(ctx, ty))
+            .collect::<Vec<_>>()
+    };
+    let own_params = erased(&own);
+    if own_params.iter().any(|ty| ty.has_error(ctx.db)) {
+        return false;
+    }
+    let root = super::resolve::identity_class_type(ctx, owner);
+    let inherited = crate::inherited_method_closure(ctx.db, ctx.view, owner);
+    crate::supertypes::parameterized_supertypes(ctx.db, ctx.view, root)
+        .iter()
+        .copied()
+        .any(|ty| {
+            let TypeKind::Applied { base, .. } = ty.kind(ctx.db) else {
+                return false;
+            };
+            if !super::call::owner_is_java(ctx, *base) {
+                return false;
+            }
+            let site = Site::Receiver(Receiver {
+                ty,
+                whole: root,
+                written: None,
+            });
+            inherited
+                .methods
+                .iter()
+                .filter(|method| {
+                    method.owner == *base
+                        && !method.is_static
+                        && method.name.as_str() == own.method_name.as_str()
+                })
+                .any(|method| {
+                    let name = ResolvedName::Member {
+                        owner: *base,
+                        member_index: method.index,
+                    };
+                    Candidate::of(ctx, &name, site).is_some_and(|parent| {
+                        let params = erased(&parent);
+                        !params.iter().any(|ty| ty.has_error(ctx.db))
+                            && same_override_parameters(
+                                ctx,
+                                (&own, &own_params),
+                                (&parent, &params),
+                            )
+                    })
+                })
+        })
 }
 
 /// Whether the parameter at `index` of the method `a` and that of `b`, given
@@ -212,6 +346,71 @@ pub(super) enum ArityFallback {
 /// it, the member recovery takes among those of the call's arity, else the
 /// declared result of the first member of the name, a best-effort type for
 /// a call nothing fits; `None` when it refuses.
+/// When a Kotlin call has no applicable candidate with the arguments' declared
+/// types and at least one argument carries a pending [`UnstableTypeTest`],
+/// retry selection with those arguments narrowed. If a candidate becomes
+/// applicable, emit the stability diagnostic for every argument whose narrowing
+/// was actually required and return the narrowed selection and argument types.
+pub(super) fn retry_with_unstable_type_test_args<'db>(
+    ctx: &mut InferenceContext<'db>,
+    candidates: &[Candidate<'db>],
+    call: ExprId<'db>,
+    arg_tys: &[InferTy<'db>],
+    args: &[ExprId<'db>],
+    witnesses: &[Type<'db>],
+) -> Option<(KotlinSelection<'db>, Vec<InferTy<'db>>)> {
+    if !args
+        .iter()
+        .any(|arg| ctx.in_progress.unstable_type_tests.contains_key(arg))
+    {
+        return None;
+    }
+    let narrowed_tys: Vec<InferTy<'db>> = args
+        .iter()
+        .enumerate()
+        .map(
+            |(i, arg)| match ctx.in_progress.unstable_type_tests.get(arg) {
+                Some(test) => InferTy::Resolved(test.narrowed),
+                None => arg_tys[i].clone(),
+            },
+        )
+        .collect();
+    let selection = KotlinSelection::of_candidates(
+        ctx,
+        candidates.to_vec(),
+        call,
+        &narrowed_tys,
+        args,
+        witnesses,
+    );
+    selection.applicable_candidate()?;
+    let mut needed = Vec::new();
+    for (i, &arg) in args.iter().enumerate() {
+        if !ctx.in_progress.unstable_type_tests.contains_key(&arg) {
+            continue;
+        }
+        let mut without = narrowed_tys.clone();
+        without[i] = arg_tys[i].clone();
+        let test_sel = KotlinSelection::of_candidates(
+            ctx,
+            candidates.to_vec(),
+            call,
+            &without,
+            args,
+            witnesses,
+        );
+        if test_sel.applicable_candidate().is_none() {
+            needed.push(arg);
+        }
+    }
+    for arg in needed {
+        if let Some(test) = ctx.in_progress.unstable_type_tests.remove(&arg) {
+            ctx.in_progress.diagnostics.push(test.report);
+        }
+    }
+    Some((selection, narrowed_tys))
+}
+
 pub(super) fn type_receiver_call<'db>(
     ctx: &mut InferenceContext<'db>,
     lookup: &super::call::SelectionLookup<'_, 'db>,
@@ -234,20 +433,53 @@ pub(super) fn type_receiver_call<'db>(
         call.type_args,
         ctx.expr_position(call.expr_id),
     );
-    let selection = KotlinSelection::of_candidates(
+    let candidate_list: Vec<Candidate<'db>> = members
+        .iter()
+        .filter(|member| {
+            fallback == ArityFallback::Allowed
+                || (member.candidate.accessible
+                    && !matches!(
+                        &member.candidate.name,
+                        ResolvedName::Member {
+                            owner,
+                            member_index
+                        } if super::resolve::kotlin_member_hidden(
+                            ctx,
+                            lookup.tid,
+                            *owner,
+                            *member_index
+                        )
+                    ))
+        })
+        .map(|m| m.candidate.clone())
+        .collect();
+    let mut selection = KotlinSelection::of_candidates(
         ctx,
-        members.iter().filter(|member| {
-            fallback == ArityFallback::Allowed || (member.candidate.accessible && !matches!(&member.candidate.name,
-                ResolvedName::Member { owner, member_index } if super::resolve::kotlin_member_hidden(ctx, lookup.tid, *owner, *member_index)))
-        }).map(|m| m.candidate.clone()).collect(),
+        candidate_list.clone(),
         call.expr_id,
         call.arg_tys,
         call.args,
         &witnesses,
     );
+    let mut narrowed_arg_tys: Option<Vec<InferTy<'db>>> = None;
+    if fallback == ArityFallback::Refused
+        && selection.applicable_candidate().is_none()
+        && let Some((retried, tys)) = retry_with_unstable_type_test_args(
+            ctx,
+            &candidate_list,
+            call.expr_id,
+            call.arg_tys,
+            call.args,
+            &witnesses,
+        )
+    {
+        selection = retried;
+        narrowed_arg_tys = Some(tys);
+    }
+    let effective_arg_tys = narrowed_arg_tys.as_deref().unwrap_or(call.arg_tys);
     let chosen = match fallback {
         ArityFallback::Refused => selection.applicable_candidate(),
-        ArityFallback::Allowed => selection.typed_candidate(call.arg_tys.len()),
+        ArityFallback::Allowed => selection.typed_candidate(effective_arg_tys.len()),
     };
     let Some(candidate) = chosen.cloned() else {
         return match fallback {
@@ -275,7 +507,7 @@ pub(super) fn type_receiver_call<'db>(
             call.expr_id,
             call.method_name,
             &selection,
-            call.arg_tys,
+            effective_arg_tys,
             lookup.written,
         );
     }
@@ -295,7 +527,7 @@ pub(super) fn type_receiver_call<'db>(
         ctx,
         call.expr_id,
         &candidate,
-        call.arg_tys,
+        effective_arg_tys,
         call.args,
         call.type_args,
         lookup.written,

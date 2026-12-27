@@ -2,7 +2,7 @@
 id: SPC-0330
 artifact: spec
 status: live
-revised: 2026-12-26
+revised: 2026-12-27
 states:
   [
     REQ-5869,
@@ -474,10 +474,14 @@ description = "Most files read, callers listed for one declaration and calls lis
 
 `vlie_starlark::args::ArgSchema` checks an invocation against this
 declaration before the script runs, for `--arg name=value` text and for
-MCP's JSON values alike (`REQ-0789`). An unknown name, a missing
-argument, or a value of another type ends the run with a message that
-gives the declared names or what the value must be. The manifest alone
-gives the argument schema, so listing a script evaluates nothing.
+MCP's JSON values alike (`REQ-0789`). In a confined MCP session, a
+client-supplied absolute `path` argument is first translated to a
+validated workspace-relative path. Path-qualified targets and source
+lookups similarly resolve under the attached workspace, including
+targets passed to staging calls. An unknown name, a missing argument, or
+a value of another type ends the run with a message that gives the
+declared names or what the value must be. The manifest alone gives the
+argument schema, so listing a script evaluates nothing.
 
 Inline text and a single `.star` file need no manifest (`REQ-0791`). The
 result is what `main(args)` returns, or the value of the last expression
@@ -647,15 +651,17 @@ lands whole or not at all (`REQ-1416`, `REQ-1417`).
 
 Every path resolves within the canonical workspace root, including
 symbolic links and existing ancestors of create targets. The host
-retains only owned transaction data. Quick fixes offered through several
-compilation views of a shared source are compared and staged on the
-declaring file. The host merges primitive edits on the original
-snapshot, then organizes imports and formats selected files on their
-staged text. Both postprocessing calls select existing source files from
-the snapshot. Files created in the same transaction require a later
-evaluation after creation. The merge checks ranges, overlap, staleness
-and targets, and by default checks for additional syntax errors
-(`parse_ok`). `verify = none` omits this final syntax check.
+converts slash-separated logical paths back to native paths for
+filesystem resolution, staging, and writing, including Windows verbatim
+paths. The host retains only owned transaction data. Quick fixes offered
+through several compilation views of a shared source are compared and
+staged on the declaring file. The host merges primitive edits on the
+original snapshot, then organizes imports and formats selected files on
+their staged text. Both postprocessing calls select existing source
+files from the snapshot. Files created in the same transaction require a
+later evaluation after creation. The merge checks ranges, overlap,
+staleness and targets, and by default checks for additional syntax
+errors (`parse_ok`). `verify = none` omits this final syntax check.
 `verify = no_new_errors` also runs the semantic gate (`SPC-0350`) on the
 merged staged set before `dry_run` returns or `commit` writes, returning
 `diagnostics_delta: {fixed, introduced}` with each introduced error in
@@ -1136,14 +1142,14 @@ Key invariants and validation rules on plugin outputs:
 
 - **Data, not callbacks**: Plugin facts (`modify`, `sneaky_throws`,
   `extension_methods`, `delegate`, `report`, `local_types`) are pure
-  data computed from one file with unresolved written types, never
-  Starlark callbacks invoked during inference. `vlie-def` performs no
-  name or type resolution on facts; `plugin_outputs` and
-  `java_declarations` are Salsa memos unaffected by body-only edits, and
-  each downstream Java-only stage resolves written types in the class's
-  scope. The fact constructors are a fixed set, and body effects are
-  limited to `helpers`, `local_types`, and `report_uses`; no Starlark
-  hook runs per body.
+  data computed from one file with written types and classified Java
+  nullability annotations, never Starlark callbacks invoked during
+  inference. `vlie-def` performs no name or type resolution on facts;
+  `plugin_outputs` and `java_declarations` are Salsa memos unaffected by
+  body-only edits, and each downstream Java-only stage resolves written
+  types in the class's scope. The fact constructors are a fixed set, and
+  body effects are limited to `helpers`, `local_types`, and
+  `report_uses`; no Starlark hook runs per body.
 - **`cause` attribution and plugin annotations**: `cause` names a field
   of the class (or `None` for the class itself) and sets the synthetic
   member's `FileAstId` to that declaration so go-to-definition lands on
@@ -1241,8 +1247,9 @@ feed every downstream Java stage:
   are unchanged. Cancellation propagates through the host boundary via
   the cancellation probe, with Salsa unwinding after the evaluator
   returns.
-- `java_declarations(db, file)`: clones the file's `ItemTree` (persisted
-  at `ItemTreeIndex::FORMAT_VERSION = 23`), applies `modify` facts in
+- `java_declarations(db, file)`: reads the file's normalized declaration
+  view from its `ItemTree` (persisted at
+  `ItemTreeIndex::FORMAT_VERSION = 24`), applies `modify` facts in
   place, appends synthetic members after source members (preserving
   source slot indices), and records `SyntheticMember` (including
   `PluginConstructorInit` and `Constant` at arbitrary nesting depth),

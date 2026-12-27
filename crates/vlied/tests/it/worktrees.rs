@@ -86,6 +86,14 @@ fn worktrees(dir: &Path) -> [PathBuf; 2] {
     let (main, linked) = (dir.join("main"), dir.join("linked-elsewhere"));
     std::fs::create_dir(&main).expect("a directory");
     git(&main, &["init", "-q"]);
+    // Exercise the line-ending conversion common on Windows. The source
+    // bytes must agree between checkouts for a content-addressed store hit.
+    git(&main, &["config", "core.autocrlf", "true"]);
+    std::fs::write(
+        main.join(".gitattributes"),
+        "*.java text eol=lf\n*.kt text eol=lf\n",
+    )
+    .expect("a line-ending policy");
     for (path, text) in SOURCES {
         let path = main.join(path);
         std::fs::create_dir_all(path.parent().expect("a parent")).expect("a directory");
@@ -109,6 +117,13 @@ fn worktrees(dir: &Path) -> [PathBuf; 2] {
         ],
     );
     for root in [&main, &linked] {
+        for (path, text) in SOURCES {
+            assert_eq!(
+                std::fs::read(root.join(path)).expect("the checkout contains the fixture source"),
+                text.as_bytes(),
+                "{path}"
+            );
+        }
         sync(root);
     }
     [main, linked]

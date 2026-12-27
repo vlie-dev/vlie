@@ -34,6 +34,7 @@
 //!   receivers.rs  — Kotlin implicit receiver computation + DSL marker check
 //!   convention.rs — ConventionName, the method names constructs call by convention
 //!   declaration_tokens.rs — the tokens of a file's declarations
+//!   hierarchy.rs — tracked direct hierarchy and member-type resolution
 //!   subtype_edges.rs — the stored per-file supertype names
 //!   word_filter.rs — the stored per-file identifier Bloom filter
 //!   unresolved_type.rs — the diagnostic for a signature type that names nothing
@@ -44,6 +45,9 @@
 //! | Invariant | Category (REQ-9420) | Requirement | Test |
 //! | :-- | :-- | :-- | :-- |
 //! | Stored subtype edges equal the live ones, and list every declared type. | incremental recomputation | REQ-8305 | `subtype_edges::tests::stored_edges_equal_the_live_ones` |
+//! | A recursive hierarchy lookup recovers and an edit replaces the provisional answer. | incremental recomputation | REQ-6216 | `tests/hierarchy.rs::qualified_supertype_cycle_recovers_and_revalidates` |
+//! | Editing an import changes the superclass answer. | incremental recomputation | REQ-6216 | `tests/hierarchy.rs::editing_imports_revalidates_resolved_superclass` |
+//! | The hierarchy reads the superclass and nested member types of binary declarations. | bytecode decoding | REQ-6216 | `import_map::tests::hierarchy_queries_read_bytecode_superclass_and_member_types` |
 //! | Building a file's subtype edges runs no full parse. | incremental recomputation | REQ-1007 | `subtype_edges::tests::the_index_runs_no_full_parse` |
 
 pub mod completion;
@@ -51,6 +55,7 @@ pub mod constant;
 mod convention;
 pub mod counters;
 mod declaration_tokens;
+mod hierarchy;
 pub mod import_map;
 pub(crate) mod receivers;
 pub mod resolve;
@@ -64,6 +69,7 @@ pub mod word_filter;
 
 pub use convention::{ConventionName, is_component_name, operator_functions, operator_tokens};
 pub use declaration_tokens::{DeclarationPart, for_each_declaration_token, walk_declarations};
+pub use hierarchy::{resolved_interfaces, resolved_nested_type, resolved_superclass};
 pub use import_map::{
     FileImportMap, declaring_file_name, file_import_map, import_map_with, resolution_diagnostics,
     set_memo_capacity,
@@ -80,9 +86,9 @@ pub use resolve::{
     captured_local, enclosing_type_ids, inner_class_supertype_ids, is_inherited, is_inherited_by,
     is_visible, java_file_scope, members_over_type_closure, package_class, resolve_callee_in_body,
     resolve_extension_in_body, resolve_extension_in_body_any, resolve_extension_in_written_scopes,
-    resolve_extension_property_in_body, resolve_kotlin_call_in_body, resolve_name_in_body,
-    resolve_name_in_body_any, resolve_name_in_class, resolve_path, visible_by_origin,
-    visible_names_at,
+    resolve_extension_property_in_body, resolve_kotlin_call_in_body,
+    resolve_matching_value_in_body, resolve_name_in_body, resolve_name_in_body_any,
+    resolve_name_in_class, resolve_path, visible_by_origin, visible_names_at,
 };
 pub use scopes::{
     BodyScopes, ImplicitReceiver, ImplicitReceiverKind, ScopeData, ScopeIdx, ScopeKind,

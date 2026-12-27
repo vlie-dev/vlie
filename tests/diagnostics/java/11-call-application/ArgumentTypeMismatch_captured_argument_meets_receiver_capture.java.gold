@@ -26,7 +26,7 @@ class Captures {
 
 ## Diagnostics
   (count: 4)
-J11003    ArgumentTypeMismatch                 Argument 1 of 'put' requires 'Box<? extends capture of ?>' but 'Box<capture of ?>' was passed. Convert the argument, or pick a matching overload.  15:17..15:20  "any"
-J11003    ArgumentTypeMismatch                 Argument 1 of 'put' requires 'Box<? extends capture of ? extends Number>' but 'Box<capture of ? extends Number>' was passed. Convert the argument, or pick a matching overload.  17:21..17:28  "numbers"
-J11003    ArgumentTypeMismatch                 Argument 1 of 'set' requires 'capture of ?' but 'capture of ?' was passed. Convert the argument, or pick a matching overload.  19:17..19:26  "any.get()"
-J11003    ArgumentTypeMismatch                 Argument 1 of 'addAll' requires 'Collection<? extends capture of ?>' but 'List<capture of ?>' was passed. Convert the argument, or pick a matching overload.  21:21..21:25  "list"
+J11003    ArgumentTypeMismatch                 Argument 1 of 'put' requires 'Box<? extends capture#1 of ?>' but 'Box<capture#2 of ?>' was passed. Convert the argument, or pick a matching overload.  15:17..15:20  "any"
+J11003    ArgumentTypeMismatch                 Argument 1 of 'put' requires 'Box<? extends capture#1 of ? extends Number>' but 'Box<capture#2 of ? extends Number>' was passed. Convert the argument, or pick a matching overload.  17:21..17:28  "numbers"
+J11003    ArgumentTypeMismatch                 Argument 1 of 'set' requires 'capture#1 of ?' but 'capture#2 of ?' was passed. Convert the argument, or pick a matching overload.  19:17..19:26  "any.get()"
+J11003    ArgumentTypeMismatch                 Argument 1 of 'addAll' requires 'Collection<? extends capture#1 of ?>' but 'List<capture#2 of ?>' was passed. Convert the argument, or pick a matching overload.  21:21..21:25  "list"

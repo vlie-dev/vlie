@@ -2,7 +2,7 @@
 id: SPC-0120
 artifact: spec
 status: live
-revised: 2026-12-25
+revised: 2026-12-27
 states: [REQ-1060, REQ-1061, REQ-1062, REQ-1063, REQ-1371]
 ---
 
@@ -102,13 +102,18 @@ whether or not it changes the body's length:
   `function_body`, can re-execute when requested. Their source maps
   reflect the current positions even when declaration queries backdate.
 
-Java declaration augmentation reads the `item_tree` result through
-`plugin_outputs(db, file, id)` and `java_declarations(db, file)`. Each
-plugin output memo tracks its own extension descriptor and backdates
-when its outputs remain equal. Body-only edits leave these declaration
-memos cached; extension content writes re-execute only the changed
-extension's output queries and the augmented declarations whose outputs
-change (`SPC-0330`).
+Java declaration augmentation reads `normalized_java_declarations`,
+which classifies nullability in the raw `item_tree` using the declaring
+file's import scope and visible types. A read-only scan skips copying
+classes with no candidate annotation, and the raw tree remains shared
+when no type changes. Changes to those types can invalidate
+normalization without changing the raw ItemTree.
+`plugin_outputs(db, file, id)` and `java_declarations(db, file)` read
+this normalized declaration view. Each plugin output memo tracks its own
+extension descriptor and backdates when its outputs remain equal.
+Body-only edits leave these declaration memos cached; extension content
+writes re-execute only the changed extension's output queries and the
+augmented declarations whose outputs change (`SPC-0330`).
 
 ```text
 SourceFile input updated (body-only edit)
@@ -178,7 +183,7 @@ parses nothing.
 | Reference lens targets   | `reference_lens_targets` (exact command locations)                                                                                                                                                                                                                                                                                                                                                                                                                                               | `128` (8 per worker)                                          |
 | Global, never evicted    | `item_tree`, `workspace_type_index`, `type_decl`, `module_graph`, `classpath_class_index`, `jar_class_index`, `jar_symbol_index` (one archive's declaration FST and its top-level Kotlin declarations, which its process-wide memo also keeps whole), `jar_may_hold_callables` (one flag per archive), `unit_top_levels`, `unit_extensions` and `package_units` (each module's top-level Kotlin declarations by name and by receiver, and the modules of each package), per-file service indexes | Unlimited                                                     |
 | Class stubs              | `lookup_class_stub`                                                                                                                                                                                                                                                                                                                                                                                                                                                                              | `2048`                                                        |
-| Fixpoint, never evicted  | `inference_cyclic`, `implicit_return`, `source_field_constant`, `view_matters`, `supertypes_in_view`                                                                                                                                                                                                                                                                                                                                                                                             | Unlimited (enforced by `fixpoint_queries_never_evict.rs`)     |
+| Fixpoint, never evicted  | `inference_cyclic`, `implicit_return`, `source_field_constant`, `view_matters`, `supertypes_in_view`, `direct_edges`, `nested_candidates`                                                                                                                                                                                                                                                                                                                                                        | Unlimited (enforced by `fixpoint_queries_never_evict.rs`)     |
 
 - **Unified pool and scale sizing (`vlie_common::memo_capacity`,
   `vlie_analysis::set_memo_capacity`)**: Each bounded query declares its
@@ -285,23 +290,23 @@ sets each bounded cap to `1` for idle sweeps.
 
 Cross-file query cache policies:
 
-| Query                             | Crate          | Cache policy        | Role                                                                                                                     |
-| :-------------------------------- | :------------- | :------------------ | :----------------------------------------------------------------------------------------------------------------------- |
-| `file_import_map`                 | `vlie-resolve` | LRU 128             | Per-file import map read across files                                                                                    |
-| `member_closure`                  | `vlie-resolve` | LRU 1024            | Parameterized member closure keyed by type, name, reading file, access mode, and parameter keying                        |
-| `inherited_methods`               | `vlie-infer`   | LRU 512             | Owned method signatures and hierarchy edges keyed by class view and type (`SPC-1280`)                                    |
-| `decl_name_ranges`                | `vlie-hir`     | LRU 128             | Cross-file declaration name ranges for diagnostic locations                                                              |
-| `file_header`                     | `vlie-def`     | Persistent (no LRU) | Per-file package and imports (part of the declaration firewall)                                                          |
-| `import_spans`                    | `vlie-def`     | LRU 128             | Per-file import source spans, index for index with `ItemTree::imports`, read only to report                              |
-| `classpath_facade_members`        | `vlie-def`     | Persistent (no LRU) | Sorted per-package static file-facade members from `@Metadata` for binary-search lookup                                  |
-| `file_references`                 | `vlie-service` | LRU 128             | Per-file reference index for find-references                                                                             |
-| `declaration_hashes`              | `vlie-service` | LRU 128             | Hash of each declaration of a file, backed by `declaration_hashes_with_headers`                                          |
-| `declaration_hashes_with_headers` | `vlie-service` | LRU 128             | Per-declaration and per-type header hashes of a held changed file for the dependent search                               |
-| `doc_comment`                     | `vlie-service` | LRU 128             | Declaration documentation as CommonMark, shared by hover, completion resolve and signature help                          |
-| `source_docs`                     | `vlie-service` | LRU 128             | Attached library source declarations and comments for hover, signature help, completion resolve, and inlay hint tooltips |
-| `source_entries`                  | `vlie-service` | LRU 128             | Source archive entries indexed by filename for nonstandard source roots                                                  |
-| `body_hints`                      | `vlie-service` | LRU 128             | Per-body inlay hints for visible open bodies                                                                             |
-| `ranked_symbols`                  | `vlie-service` | LRU 32              | Bounded workspace symbol results keyed by query and scope                                                                |
+| Query                             | Crate           | Cache policy        | Role                                                                                                                     |
+| :-------------------------------- | :-------------- | :------------------ | :----------------------------------------------------------------------------------------------------------------------- |
+| `file_import_map`                 | `vlie-resolve`  | LRU 128             | Per-file import map read across files                                                                                    |
+| `member_closure`                  | `vlie-resolve`  | LRU 1024            | Parameterized member closure keyed by type, name, reading file, access mode, and parameter keying                        |
+| `inherited_methods`               | `vlie-infer`    | LRU 512             | Owned method signatures and hierarchy edges keyed by class view and type (`SPC-1280`)                                    |
+| `decl_name_ranges`                | `vlie-hir`      | LRU 128             | Cross-file declaration name ranges for diagnostic locations                                                              |
+| `file_header`                     | `vlie-def`      | Persistent (no LRU) | Per-file package and imports (part of the declaration firewall)                                                          |
+| `import_spans`                    | `vlie-def`      | LRU 128             | Per-file import source spans, index for index with `ItemTree::imports`, read only to report                              |
+| `classpath_facade_members`        | `vlie-def`      | Persistent (no LRU) | Sorted per-package static file-facade members from `@Metadata` for binary-search lookup                                  |
+| `file_references`                 | `vlie-analysis` | LRU 128             | Shared per-file semantic reference index                                                                                 |
+| `declaration_hashes`              | `vlie-service`  | LRU 128             | Hash of each declaration of a file, backed by `declaration_hashes_with_headers`                                          |
+| `declaration_hashes_with_headers` | `vlie-service`  | LRU 128             | Per-declaration and per-type header hashes of a held changed file for the dependent search                               |
+| `doc_comment`                     | `vlie-service`  | LRU 128             | Declaration documentation as CommonMark, shared by hover, completion resolve and signature help                          |
+| `source_docs`                     | `vlie-service`  | LRU 128             | Attached library source declarations and comments for hover, signature help, completion resolve, and inlay hint tooltips |
+| `source_entries`                  | `vlie-service`  | LRU 128             | Source archive entries indexed by filename for nonstandard source roots                                                  |
+| `body_hints`                      | `vlie-service`  | LRU 128             | Per-body inlay hints for visible open bodies                                                                             |
+| `ranked_symbols`                  | `vlie-service`  | LRU 32              | Bounded workspace symbol results keyed by query and scope                                                                |
 
 The `inherited_methods` query uses `max(512, 32 * workers) * scale` for
 pool sizing and restoration. Its callers share a result across files in

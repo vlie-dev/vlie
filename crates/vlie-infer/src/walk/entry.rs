@@ -207,7 +207,7 @@ fn java_field_type<'db>(ctx: &InferenceContext<'db>) -> Option<Type<'db>> {
     // writes, which a processor plugin may have replaced for every other
     // reader: `@Getter(lazy = true)`'s field holds a holder, while its
     // initializer computes the declared value (ADR-0688).
-    let tree = vlie_def::queries::item_tree(ctx.db, sf);
+    let tree = vlie_def::normalized_java_declarations(ctx.db, sf);
     let MemberItem::Field(field) = ctx.func.class_member(ctx.db, tree)? else {
         return None;
     };
@@ -689,6 +689,7 @@ pub(crate) fn walk_body<'db>(ctx: &mut InferenceContext<'db>) {
     }
 
     if !super::flow::is_java(ctx) {
+        super::contracts::preclassify_in_place_closures(ctx);
         super::class_facts::assume(ctx);
     }
 
@@ -748,6 +749,11 @@ pub(crate) fn walk_body<'db>(ctx: &mut InferenceContext<'db>) {
         // non-null declared return type.
         maybe_emit_null_return(ctx, body_expr);
         let inferred = infer_expr(ctx, body_expr);
+        if !super::flow::is_java(ctx)
+            && target.is_some_and(|t| t.nullability(ctx.db) != vlie_types::Nullability::NotNull)
+        {
+            super::flow::settle_unstable_in_nullable_value(ctx, body_expr);
+        }
         // K46001: `fun g(): T = platformValue` — a platform-typed expression
         // body against a non-null declared return type.
         maybe_emit_return_platform_coercion(ctx, body_expr, &inferred);
@@ -930,3 +936,6 @@ fn argument_calls<'db>(
     }
     calls
 }
+
+#[cfg(test)]
+mod tests;

@@ -2,7 +2,7 @@
 id: SPC-1590
 artifact: spec
 status: live
-revised: 2026-12-24
+revised: 2026-12-27
 states: [REQ-5951]
 ---
 
@@ -11,8 +11,8 @@ states: [REQ-5951]
 ## Status
 
 - **Descriptors in `kind.rs`:** 1 (`K08001`), `Error`, emitted, with
-  `Counterpart::Kotlinc`, and 52 gold fixtures under
-  `tests/diagnostics/kotlin/08-type-compatibility/`, 35 of which fire
+  `Counterpart::Kotlinc`, and 56 gold fixtures under
+  `tests/diagnostics/kotlin/08-type-compatibility/`, 37 of which fire
   `K08001`.
 - **Reserved cards:** 0.
 - **Emitting crate:** `vlie-infer` (`walk/flow.rs`, in
@@ -94,6 +94,12 @@ Every descriptor in this theme has severity `Error` and carries
   the declared type is `Int`.
 - A package-qualified read of a Kotlin source property supplies the
   property's type to the initializer check.
+- A generic method whose own type parameter shadows the declaring
+  class's resolves its return type through the method's own type
+  parameter across Kotlin source, classpath, local, and anonymous
+  owners, and non-generic expression-bodied member methods supply their
+  inferred return type through the shared owner-aware member reader
+  (`walk/candidate.rs::declared_method_return`).
 - Skipped when the mismatch is purely due to nullability (non-null forms
   are assignable; handed off to theme `12`).
 - A generic type is compared with its arguments: `Cell<String?>` is no

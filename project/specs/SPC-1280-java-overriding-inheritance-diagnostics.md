@@ -2,7 +2,7 @@
 id: SPC-1280
 artifact: spec
 status: live
-revised: 2026-12-19
+revised: 2026-12-27
 states:
   [
     REQ-6894,
@@ -65,7 +65,7 @@ the primary diagnostic each fixture tests.
 | `J13005` | `OverrideWeakerAccess`              | Error   | —           | `Semantic` | `vlie-analysis` | 7        |
 | `J13006` | `OverrideThrowsBroaderChecked`      | Error   | —           | `Semantic` | `vlie-analysis` | 10       |
 | `J13007` | `OverridesFinalStaticOrPrivate`     | Error   | —           | `Semantic` | `vlie-analysis` | 5        |
-| `J13008` | `AbstractMethodNotImplemented`      | Error   | —           | `Semantic` | `vlie-analysis` | 28       |
+| `J13008` | `AbstractMethodNotImplemented`      | Error   | —           | `Semantic` | `vlie-analysis` | 29       |
 | `J13009` | `NameClashSameErasure`              | Error   | —           | `Semantic` | `vlie-analysis` | 5        |
 | `J13010` | `InheritsUnrelatedDefaults`         | Error   | —           | `Semantic` | `vlie-analysis` | 10       |
 | `J13026` | `InheritsDefaultAndAbstract`        | Error   | —           | `Semantic` | `vlie-analysis` | 2        |
@@ -748,6 +748,7 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J13008` | `interface-method`                               | a concrete class leaves an interface method unimplemented                                                                                                                                                                                                                 |
 | `J13008` | `through-abstract-superclass`                    | an interface method reaches a concrete class through an abstract superclass that doesn't implement it                                                                                                                                                                     |
 | `J13008` | `method-implemented`                             | near miss: the concrete class implements the interface method                                                                                                                                                                                                             |
+| `J13008` | `kotlin-internal-overload`                       | near miss: A concrete Java subclass inherits Kotlin implementations of both a public and a module-suffixed internal overload.                                                                                                                                             |
 | `J13008` | `inherited-member-type-parameter`                | near miss: the implementation names a parameter type by a member type it inherits from another interface                                                                                                                                                                  |
 | `J13008` | `object-method-redeclared`                       | near miss: an interface redeclares `Object` methods, which `Object` implements                                                                                                                                                                                            |
 | `J13008` | `class-file-interface-method`                    | a class implements the JDK's `Runnable` without `run`                                                                                                                                                                                                                     |

@@ -3,6 +3,7 @@
 
 use rowan::TextSize;
 use rustc_hash::{FxHashMap, FxHashSet};
+use smallvec::SmallVec;
 use vlie_hir::{
     BindingId, BodyScopes, BodyWithSourceMap, Expr, ExprId, FunctionLoc, HirNode, InnerClass,
     InnerMember, ScopeIdx, each_child,
@@ -26,20 +27,63 @@ use super::{NarrowTarget, resolve_local};
 /// `CapturedVariableSmartcastImpossibleReadInEarlierClosure.kt`).
 #[derive(Debug, Default)]
 pub(crate) struct CapturedLocals<'db> {
-    captures: FxHashMap<BindingId<'db>, Capture>,
+    captures: FxHashMap<BindingId<'db>, Vec<Capture<'db>>>,
     /// The declaring scope of each captured local.
     declared_in: FxHashMap<BindingId<'db>, ScopeIdx<'db>>,
     /// Each lambda of the body, by the scope its parameters live in.
     lambdas: FxHashMap<ScopeIdx<'db>, ExprId<'db>>,
 }
 
-/// How a captured local is reassigned.
-#[derive(Copy, Clone, Debug)]
-struct Capture {
-    /// Where the first closure that reassigns the local is entered.
-    first_closure: TextSize,
-    /// What the capturing writes store.
+/// One write that can reassign a local from a closure.
+#[derive(Clone, Debug)]
+struct Capture<'db> {
+    /// The closure the write runs in.
+    closure: CapturingClosure<'db>,
+    /// What the write stores.
     stores: Stored,
+}
+
+/// The closure a capturing write runs in.
+#[derive(Clone, Debug)]
+enum CapturingClosure<'db> {
+    /// The lambdas and local functions around the write that the local's
+    /// declaring scope encloses, the outermost first, each with where it is
+    /// entered. Which of them runs in place is known only once the walk
+    /// selects the call it is an argument of.
+    Lambdas(SmallVec<[(ExprId<'db>, TextSize); 2]>),
+    /// A deferred member body of a class the body declares (method, local
+    /// class member, or closure inside a member body), together with any
+    /// enclosing lambdas in the scanned body around the class's declaration.
+    Member {
+        lambdas: SmallVec<[(ExprId<'db>, TextSize); 2]>,
+        class_start: TextSize,
+    },
+}
+
+impl<'db> CapturingClosure<'db> {
+    /// Where the closure that can run the write after the code around it is
+    /// entered: the outermost lambda around the write that doesn't run in
+    /// place, since kotlinc's `FirLocalVariableAssignmentAnalyzer` makes a
+    /// local unstable only on entering such a closure. `None` when every
+    /// lambda around the write runs in place, so the write is an ordinary
+    /// one of the code around it
+    /// (`CapturedVariableWrittenInPlaceIsClean.kt`).
+    fn entered(&self, runs_in_place: &impl Fn(ExprId<'db>) -> bool) -> Option<TextSize> {
+        match self {
+            CapturingClosure::Lambdas(lambdas) => lambdas
+                .iter()
+                .find(|(lambda, _)| !runs_in_place(*lambda))
+                .map(|&(_, entered_at)| entered_at),
+            CapturingClosure::Member {
+                lambdas,
+                class_start,
+            } => lambdas
+                .iter()
+                .find(|(lambda, _)| !runs_in_place(*lambda))
+                .map(|&(_, entered_at)| entered_at)
+                .or(Some(*class_start)),
+        }
+    }
 }
 
 /// What the capturing writes of a local store.
@@ -54,6 +98,7 @@ enum Stored {
 
 /// A smart-cast read of a local, as [`CapturedLocals::is_unstable`] judges
 /// it.
+#[derive(Copy, Clone, Debug)]
 pub(crate) struct LocalRead<'db> {
     /// The scope the read sits in.
     pub(crate) scope: ScopeIdx<'db>,
@@ -64,16 +109,36 @@ pub(crate) struct LocalRead<'db> {
 }
 
 impl<'db> CapturedLocals<'db> {
-    /// Whether some closure of the body reassigns `binding`.
-    pub(crate) fn contains(&self, binding: BindingId<'db>) -> bool {
+    /// Whether the body has no closure writes at all.
+    pub(crate) fn is_empty(&self) -> bool {
+        self.captures.is_empty()
+    }
+
+    /// Whether `binding` has any candidate closure write in the body (before
+    /// filtering by `runs_in_place`).
+    pub(crate) fn has_captures(&self, binding: BindingId<'db>) -> bool {
         self.captures.contains_key(&binding)
     }
 
+    /// Whether some closure of the body that doesn't run in place, as
+    /// `runs_in_place` judges each lambda, reassigns `binding`.
+    pub(crate) fn reassigns(
+        &self,
+        binding: BindingId<'db>,
+        runs_in_place: impl Fn(ExprId<'db>) -> bool,
+    ) -> bool {
+        self.captures.get(&binding).is_some_and(|captures| {
+            captures
+                .iter()
+                .any(|capture| capture.closure.entered(&runs_in_place).is_some())
+        })
+    }
+
     /// Whether a smart cast on `binding` at `read` is unstable: a write that
-    /// can break the narrowing runs in a closure that starts before the
-    /// read, or the read is inside a closure the local's declaring scope
-    /// encloses and that `runs_in_place` doesn't accept, which can run
-    /// after any capturing write.
+    /// can break the narrowing runs in a closure that doesn't run in place
+    /// and starts before the read, or the read is inside a closure the
+    /// local's declaring scope encloses and that `runs_in_place` doesn't
+    /// accept, which can run after any capturing write.
     pub(crate) fn is_unstable(
         &self,
         binding: BindingId<'db>,
@@ -81,14 +146,24 @@ impl<'db> CapturedLocals<'db> {
         read: &LocalRead<'db>,
         runs_in_place: impl Fn(ExprId<'db>) -> bool,
     ) -> bool {
-        let Some(capture) = self.captures.get(&binding) else {
+        let Some(captures) = self.captures.get(&binding) else {
             return false;
         };
-        if capture.stores == Stored::OnlyNull && !read.narrowed_to_non_null {
-            return false;
+        let mut captured = false;
+        for capture in captures {
+            if capture.stores == Stored::OnlyNull && !read.narrowed_to_non_null {
+                continue;
+            }
+            let Some(entered_at) = capture.closure.entered(&runs_in_place) else {
+                continue;
+            };
+            if entered_at < read.at {
+                return true;
+            }
+            captured = true;
         }
-        if capture.first_closure < read.at {
-            return true;
+        if !captured {
+            return false;
         }
         let Some(&declared) = self.declared_in.get(&binding) else {
             return false;
@@ -98,19 +173,11 @@ impl<'db> CapturedLocals<'db> {
             .any(|&lambda| !runs_in_place(lambda))
     }
 
-    fn record(&mut self, binding: BindingId<'db>, first_closure: TextSize, stores: Stored) {
+    fn record(&mut self, binding: BindingId<'db>, closure: CapturingClosure<'db>, stores: Stored) {
         self.captures
             .entry(binding)
-            .and_modify(|capture| {
-                capture.first_closure = capture.first_closure.min(first_closure);
-                if stores == Stored::Values {
-                    capture.stores = Stored::Values;
-                }
-            })
-            .or_insert(Capture {
-                first_closure,
-                stores,
-            });
+            .or_default()
+            .push(Capture { closure, stores });
     }
 }
 
@@ -168,8 +235,8 @@ pub(crate) fn compute_captured_mutated_locals<'db>(
         if !bwsm.body.bindings[binding].is_mutable {
             continue;
         }
-        if let Some(start) = closures.capturing_start(bwsm, binding, scope) {
-            captured.record(binding, start, stored_by(&bwsm.body, expr));
+        if let Some(closure) = closures.capturing_closure(bwsm, binding, scope) {
+            captured.record(binding, closure, stored_by(&bwsm.body, expr));
         }
     }
     let anonymous = (0..bwsm.body.anonymous_classes.len()).map(|i| InnerClass::Anonymous(i as u32));
@@ -249,21 +316,37 @@ impl<'db> Closures<'db> {
         }
     }
 
-    /// Where the outermost lambda is entered that encloses `scope` and that
-    /// the declaring scope of `binding` strictly encloses: the closure a
-    /// write at `scope` reassigns `binding` from. `None` when no such lambda
-    /// exists.
-    fn capturing_start(
+    /// The lambdas around `scope` that the declaring scope of `binding`
+    /// strictly encloses, the outermost first, each with where it is entered.
+    fn enclosing_lambdas(
         &self,
         bwsm: &BodyWithSourceMap<'db>,
         binding: BindingId<'db>,
         scope: ScopeIdx<'db>,
-    ) -> Option<TextSize> {
-        let declared = *self.declared_in.get(&binding)?;
-        lambdas_within(&bwsm.scopes, declared, scope)
-            .filter_map(|at| self.lambdas.get(&at))
-            .last()
-            .map(|lambda| lambda.entered_at)
+    ) -> SmallVec<[(ExprId<'db>, TextSize); 2]> {
+        let Some(&declared) = self.declared_in.get(&binding) else {
+            return SmallVec::new();
+        };
+        let mut lambdas: SmallVec<[(ExprId<'db>, TextSize); 2]> =
+            lambdas_within(&bwsm.scopes, declared, scope)
+                .filter_map(|at| self.lambdas.get(&at))
+                .map(|lambda| (lambda.expr, lambda.entered_at))
+                .collect();
+        lambdas.reverse();
+        lambdas
+    }
+
+    /// The lambdas around `scope` that the declaring scope of `binding`
+    /// strictly encloses, the outermost first, which a write at `scope`
+    /// reassigns `binding` from. `None` when no such lambda exists.
+    fn capturing_closure(
+        &self,
+        bwsm: &BodyWithSourceMap<'db>,
+        binding: BindingId<'db>,
+        scope: ScopeIdx<'db>,
+    ) -> Option<CapturingClosure<'db>> {
+        let lambdas = self.enclosing_lambdas(bwsm, binding, scope);
+        (!lambdas.is_empty()).then_some(CapturingClosure::Lambdas(lambdas))
     }
 }
 
@@ -356,11 +439,21 @@ fn record_member_writes<'db>(
             return;
         };
         let in_closure = in_lambda(&member_body.scopes, member_body.scopes.scope_of(id));
-        let start = closures
-            .capturing_start(bwsm, local.binding, placement.scope)
-            .or((placement.deferred || in_closure).then_some(placement.class_start));
-        if let Some(start) = start {
-            captured.record(local.binding, start, stores);
+        let lambdas = closures.enclosing_lambdas(bwsm, local.binding, placement.scope);
+        if placement.deferred || in_closure {
+            captured.record(
+                local.binding,
+                CapturingClosure::Member {
+                    lambdas,
+                    class_start: placement.class_start,
+                },
+                stores,
+            );
+        } else if !lambdas.is_empty() {
+            // A direct anonymous-object `init` block or property initializer
+            // runs in place when the object is constructed, so it captures
+            // only if an enclosing lambda does not run in place.
+            captured.record(local.binding, CapturingClosure::Lambdas(lambdas), stores);
         }
     }
 }

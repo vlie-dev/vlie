@@ -544,7 +544,7 @@ fn checked_arguments(
             None => ArgSchema::default(),
         },
     };
-    let values = given.check(&schema)?;
+    let values = given.check(&schema, run)?;
     let declares = script.schema.is_some() || top_level.declares_args();
     if declares && !top_level.has_main() {
         return Err(without_main(script));

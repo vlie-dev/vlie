@@ -92,29 +92,42 @@ pub fn is_functional_interface<'db>(
         .map(|shape| matches!(shape, FunctionalShape::Functional { .. }))
 }
 
-/// The parameter count of the one abstract method that makes `base` an
-/// interface a lambda of `rule`'s language implements (JLS 9.9), or `None`
-/// when it is none: `rule` must admit it, and the abstract methods it
-/// declares and inherits, one per override-equivalent signature, less those
-/// it declares a default for, must be exactly one.
-pub(crate) fn functional_arity<'db>(
+/// Outcome of classifying an interface's SAM arity under a [`SamRule`].
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub(crate) enum SamArity {
+    /// Known functional interface with exactly one abstract method of this arity.
+    Known(usize),
+    /// Known non-functional type (not an interface, not admitted by the rule,
+    /// unresolved error declaration, or zero / multiple abstract methods).
+    NotFunctional,
+    /// Admitted interface whose abstract-method or override parameter erasures
+    /// could not be read, so its functional shape is unknown.
+    Unknown,
+}
+
+/// Classifies `base`'s SAM arity under `rule`, distinguishing a known
+/// non-functional type from an admitted interface whose signatures could not
+/// be read.
+pub(crate) fn sam_arity<'db>(
     db: &'db dyn vlie_salsa::Db,
     view: vlie_def::ClassViewKey<'db>,
     base: TypeId<'db>,
     rule: SamRule,
-) -> Option<usize> {
+) -> SamArity {
     if !matches!(
         vlie_def::type_decl_in(db, view, base).kind(db),
         vlie_def::DeclKind::Interface | vlie_def::DeclKind::FunInterface
     ) || !rule.admits(db, view, base)
     {
-        return None;
+        return SamArity::NotFunctional;
     }
     let mut methods: Vec<AbstractMethod<'_>> = Vec::new();
-    abstract_signatures(db, view, base, base, 0, &mut methods)?;
+    if abstract_signatures(db, view, base, base, 0, &mut methods).is_none() {
+        return SamArity::Unknown;
+    }
     match methods.as_slice() {
-        [method] => Some(method.arity),
-        _ => None,
+        [method] => SamArity::Known(method.arity),
+        _ => SamArity::NotFunctional,
     }
 }
 
@@ -197,20 +210,22 @@ impl<'db> AbstractMethod<'db> {
     /// declarations whose signatures are override-equivalent, the
     /// erasures of their parameter types the same once the superinterface
     /// type arguments `root` gives are substituted (JLS 8.4.2, 9.4.1). Two
-    /// members of one declaration are two methods. A pair whose erasures
-    /// can't be read is taken by name and arity alone.
+    /// members of one declaration are two methods. `None` when a member's
+    /// parameter erasures can't be read, so the caller treats the
+    /// interface's functional shape as unknown rather than merging
+    /// unrelated methods.
     fn same_method(
         &self,
         db: &'db dyn vlie_salsa::Db,
         view: vlie_def::ClassViewKey<'db>,
         root: TypeId<'db>,
         other: &AbstractMethod<'db>,
-    ) -> bool {
+    ) -> Option<bool> {
         if self.name != other.name || self.arity != other.arity {
-            return false;
+            return Some(false);
         }
         if self.owner == other.owner {
-            return self.member_index == other.member_index;
+            return Some(self.member_index == other.member_index);
         }
         let erased = |m: &AbstractMethod<'db>| {
             crate::member_parameters::erased_parameter_names(
@@ -221,17 +236,15 @@ impl<'db> AbstractMethod<'db> {
                 m.member_index,
             )
         };
-        match (erased(self), erased(other)) {
-            (Some(a), Some(b)) => a == b,
-            _ => true,
-        }
+        Some(erased(self)? == erased(other)?)
     }
 }
 
 /// Adds to `out` every abstract method `base` declares or inherits through
 /// its superinterfaces, read as members of `root`, once each, less those
 /// `base` declares a default or static method of the same signature for.
-/// `None` when a member's arity is unknown or the hierarchy runs past
+/// `None` when a member's arity is unknown, two same-name and same-arity
+/// methods have unreadable parameter erasures, or the hierarchy runs past
 /// `depth` 16, a cycle only broken code has.
 fn abstract_signatures<'db>(
     db: &'db dyn vlie_salsa::Db,
@@ -281,18 +294,30 @@ fn abstract_signatures<'db>(
     // signature, which are then no members of it; methods inherited from two
     // superinterfaces are both members, so each is kept to be weighed
     // (JLS 9.9).
-    inherited.retain(|k| {
-        !own_concrete
-            .iter()
-            .chain(&own_abstract)
-            .any(|c| c.same_method(db, view, root, k))
-    });
-    for method in own_abstract.into_iter().chain(inherited) {
-        match out
-            .iter_mut()
-            .find(|o| o.same_method(db, view, root, &method))
-        {
-            Some(existing) => {
+    let mut kept_inherited = Vec::with_capacity(inherited.len());
+    for k in inherited {
+        let mut overridden = false;
+        for c in own_concrete.iter().chain(&own_abstract) {
+            if c.same_method(db, view, root, &k)? {
+                overridden = true;
+                break;
+            }
+        }
+        if !overridden {
+            kept_inherited.push(k);
+        }
+    }
+    for method in own_abstract.into_iter().chain(kept_inherited) {
+        let mut found = None;
+        for (i, o) in out.iter().enumerate() {
+            if o.same_method(db, view, root, &method)? {
+                found = Some(i);
+                break;
+            }
+        }
+        match found {
+            Some(i) => {
+                let existing = &mut out[i];
                 let keys =
                     std::iter::once((method.owner, method.member_index)).chain(method.merged);
                 for key in keys {

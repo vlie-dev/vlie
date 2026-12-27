@@ -22,6 +22,8 @@
 //! | A disabled stage does not extract fields or create a timer. | a pure data structure or algorithm | REQ-8877 | `stage_spans::tests::disabled_stage_does_not_extract_identity_or_start_timer` |
 //! | An unwinding stage closes without a successful completion. | concurrency or cancellation | REQ-8877 | `stage_spans::tests::unwinding_closes_the_stage_without_a_completion` |
 //! | A completed stage records elapsed nanoseconds as an unsigned 64-bit number. | a pure data structure or algorithm | REQ-8877 | `stage_spans::tests::completion_records_numeric_elapsed_nanoseconds` |
+//! | Existing and missing canonical filesystem targets round-trip through logical paths. | a pure data structure or algorithm | REQ-6221 | `path::tests::logical_path_round_trips_to_a_canonical_filesystem_target` |
+//! | Windows verbatim drive and UNC logical paths recover native separators. | a pure data structure or algorithm | REQ-6221 | `path::tests::windows_verbatim_logical_paths_restore_native_separators` |
 
 pub mod alloc_stats;
 pub mod cancellation;
@@ -64,8 +66,9 @@ pub use diagnostics::{
 };
 pub use file_id::{ContentHash, FileId, FileStamp};
 pub use fixture::{
-    FixtureFile, JAR_MANIFEST, SOURCE_PATH_DIR, carries_javac_verdict, class_path_jars,
-    module_path_jars, patch_archives, patch_module_args, split_multi_file_fixture,
+    FixtureFile, JAR_MANIFEST, SOURCE_PATH_DIR, build_modules, carries_javac_verdict,
+    class_path_jars, declared_module, module_path_jars, patch_archives, patch_module_args,
+    split_multi_file_fixture,
 };
 pub use generated::{GENERATED_SOURCE_DIRS, is_generated_source_path, may_hold_generated_source};
 pub use import_order::{AliasImports, StaticImports};
@@ -87,12 +90,14 @@ pub use kotlin_testdata::{
 };
 pub use language::Language;
 pub use path::{
-    configured_user_cache_dir, logical_path, path_from_bytes, replace_root, repo_group_cache_dir,
-    user_cache_dir, user_config_dir,
+    configured_user_cache_dir, logical_path, path_from_bytes, path_from_logical, replace_root,
+    repo_group_cache_dir, user_cache_dir, user_config_dir,
 };
 pub use syntax_kind::SyntaxKind;
 pub use undecodable::{Undecodable, UndecodableSequence};
-pub use verdict::{Verdict, VerdictDiagnostic, fixture_header_line, fixture_source_hash};
+pub use verdict::{
+    Verdict, VerdictDiagnostic, fixture_header_line, fixture_source_hash, is_kotlin_fixture_option,
+};
 pub use version::{
     FeatureStatus, JAVA_FEATURES, JavaFeature, JavaFeatureRow, JavaVersion, KotlinVersion,
     ParseKotlinVersionError, TargetVersions, jdk_feature_version,

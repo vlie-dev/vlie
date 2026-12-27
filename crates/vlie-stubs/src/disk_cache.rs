@@ -107,7 +107,8 @@ use crate::jdk_modules::ModuleDescriptor;
 //     class file's `LocalVariableTable`.
 // 64: an interface's default methods are marked `is_default`, and a class
 //     stub records its `SourceFile` attribute.
-pub(crate) const CACHE_FORMAT_VERSION: u32 = 64;
+// 65: a named context parameter is no longer also a legacy context receiver.
+pub(crate) const CACHE_FORMAT_VERSION: u32 = 65;
 
 /// The value format of the archive class indexes in `decl_index`. The
 /// index's schema and stub format versions are part of each index key, so
@@ -421,7 +422,7 @@ mod tests {
                 DECL_INDEX_FORMAT_VERSION,
                 xxhash_rust::xxh3::xxh3_64(&bytes)
             ),
-            (64, 58, 16_231_448_645_261_843_771)
+            (65, 58, 16_231_448_645_261_843_771)
         );
     }
 

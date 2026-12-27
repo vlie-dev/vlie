@@ -11,8 +11,8 @@
 //! of one name stay apart. The command rewrites only the fixture's header: it
 //! writes one verdict line and, when that line is new, moves each `//! at:`
 //! position down with the code. It reports each verdict that changed and each
-//! recorded key no descriptor maps (REQ-9428). Kotlin fixtures are skipped,
-//! because Kotlin conformance is postponed.
+//! recorded key no descriptor maps (REQ-9428). Mixed fixtures with an explicit
+//! Kotlin module name compile their Kotlin sources before javac runs.
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -23,8 +23,9 @@ use anyhow::{Context, Result, bail};
 use clap::Args;
 use rayon::prelude::*;
 use vlie_common::{
-    FixtureFile, JavaVersion, Language, Verdict, VerdictDiagnostic, carries_javac_verdict,
-    fixture_header_line, fixture_source_hash, split_multi_file_fixture,
+    FixtureFile, JavaVersion, Language, Verdict, VerdictDiagnostic, build_modules,
+    carries_javac_verdict, declared_module, fixture_header_line, fixture_source_hash,
+    is_kotlin_fixture_option, split_multi_file_fixture,
 };
 use walkdir::WalkDir;
 
@@ -74,7 +75,7 @@ enum Outcome {
         text: Vec<u8>,
         keys: Vec<String>,
     },
-    /// A Kotlin fixture, or a Java one embedding a Kotlin file.
+    /// A fixture with no javac verdict requirement.
     Skipped,
 }
 
@@ -204,6 +205,9 @@ struct CompilerInputs {
     processors: Vec<String>,
     /// One build module's options of its own, after the fixture's.
     module_options: Vec<(String, Vec<String>)>,
+    kotlin_module_name: Option<String>,
+    kotlin_args: Vec<String>,
+    language_version: Option<String>,
     no_module_source_path: bool,
 }
 
@@ -224,9 +228,21 @@ impl CompilerInputs {
                 "source" => inputs.source = inputs.source.or_else(|| value.parse().ok()),
                 "preview" => inputs.preview |= value == "true",
                 "xlint" => inputs.xlint.extend(list(value)),
-                "options" => inputs
-                    .options
-                    .extend(value.split_whitespace().map(str::to_string)),
+                "options" => {
+                    for word in value.split_whitespace() {
+                        if is_kotlin_fixture_option(word) {
+                            inputs.kotlin_args.push(word.to_string());
+                        } else {
+                            inputs.options.push(word.to_string());
+                        }
+                    }
+                }
+                "language-version" => {
+                    let _: vlie_common::KotlinVersion = value.parse()?;
+                    if inputs.language_version.replace(value.to_string()).is_some() {
+                        bail!("`language-version:` needs one version");
+                    }
+                }
                 "processors" => inputs.processors.extend(list(value)),
                 "module-options" => {
                     let mut words = value.split_whitespace().map(str::to_string);
@@ -234,6 +250,16 @@ impl CompilerInputs {
                         .next()
                         .context("`module-options:` names a build module")?;
                     inputs.module_options.push((module, words.collect()));
+                }
+                "kotlin-module-name" => {
+                    if value.is_empty()
+                        || inputs
+                            .kotlin_module_name
+                            .replace(value.to_string())
+                            .is_some()
+                    {
+                        bail!("`kotlin-module-name:` needs one nonempty name");
+                    }
                 }
                 "module-source-path" => inputs.no_module_source_path |= value == "none",
                 _ => {}
@@ -245,9 +271,11 @@ impl CompilerInputs {
 
 /// Compiles one fixture and returns its text with the new verdict line.
 fn capture(fixture: &Path, dir: &Path, tool: &Tool<'_>) -> Result<Outcome> {
-    if fixture.extension().and_then(|e| e.to_str()) == Some("kt") {
-        return Ok(Outcome::Skipped);
-    }
+    let language = if fixture.extension().is_some_and(|ext| ext == "kt") {
+        Language::Kotlin
+    } else {
+        Language::Java
+    };
     let raw = fs::read(fixture).with_context(|| format!("reading {}", fixture.display()))?;
     // ADR-0546: a fixture's body may hold bytes no UTF-8 decoder reads, which
     // javac compiles as they stand. The header is text; the body's bytes are
@@ -283,8 +311,27 @@ fn capture(fixture: &Path, dir: &Path, tool: &Tool<'_>) -> Result<Outcome> {
         mut options,
         processors: processor_ids,
         module_options,
+        kotlin_module_name,
+        kotlin_args,
+        language_version,
         no_module_source_path,
     } = CompilerInputs::read(&header)?;
+    let placeholder_index = header.len();
+    header.push(format!("//! {VERDICT_KEY}: pending\n"));
+    let body: String = lines[header_len..].concat();
+    let draft = format!("{}{body}", header.concat());
+
+    let analyzed = match draft
+        .match_indices(AFTER_EDIT)
+        .find(|(i, _)| *i == 0 || draft.as_bytes()[i - 1] == b'\n')
+    {
+        Some((start, _)) => &draft[..start],
+        None => draft.as_str(),
+    };
+    let files = split_multi_file_fixture(analyzed, language);
+    if !carries_javac_verdict(&files, kotlin_module_name.is_some()) {
+        return Ok(Outcome::Skipped);
+    }
     // `processors:` runs each named bundled plugin's processor from the
     // archive `reference.toml` pins, as a build with it on the processor
     // path does (ADR-0686).
@@ -302,22 +349,6 @@ fn capture(fixture: &Path, dir: &Path, tool: &Tool<'_>) -> Result<Outcome> {
         options.push("-proc:full".to_string());
         options.push("-processorpath".to_string());
         options.push(joined.to_string_lossy().into_owned());
-    }
-    let placeholder_index = header.len();
-    header.push(format!("//! {VERDICT_KEY}: pending\n"));
-    let body: String = lines[header_len..].concat();
-    let draft = format!("{}{body}", header.concat());
-
-    let analyzed = match draft
-        .match_indices(AFTER_EDIT)
-        .find(|(i, _)| *i == 0 || draft.as_bytes()[i - 1] == b'\n')
-    {
-        Some((start, _)) => &draft[..start],
-        None => draft.as_str(),
-    };
-    let files = split_multi_file_fixture(analyzed, Language::Java);
-    if !carries_javac_verdict(&files) {
-        return Ok(Outcome::Skipped);
     }
     // The draft's bytes: its header and the fixture's own body bytes.
     let draft_bytes: Vec<u8> = match raw_body {
@@ -436,6 +467,9 @@ fn capture(fixture: &Path, dir: &Path, tool: &Tool<'_>) -> Result<Outcome> {
         class_path: &class_path,
         root: &src,
         module_source_path: modular.then_some(src.as_path()),
+        kotlin_module_name: kotlin_module_name.as_deref(),
+        kotlin_args: &kotlin_args,
+        language_version: language_version.as_deref(),
     };
     let reported = match build_modules(&files) {
         // A fixture that declares its build-module graph compiles one module
@@ -803,6 +837,9 @@ struct Javac<'a> {
     /// `options` reads as the gold harness reads it.
     root: &'a Path,
     module_source_path: Option<&'a Path>,
+    kotlin_module_name: Option<&'a str>,
+    kotlin_args: &'a [String],
+    language_version: Option<&'a str>,
 }
 
 impl Javac<'_> {
@@ -821,6 +858,50 @@ impl Javac<'_> {
         patch: Option<(&str, &Path)>,
         own: &[String],
     ) -> Result<String> {
+        let mut classpath: Vec<PathBuf> =
+            classpath.iter().chain(self.class_path).cloned().collect();
+        if let Some(module) = self.kotlin_module_name {
+            let stdlib = vlie_stubs::detect_kotlin_stdlib()
+                .context("finding the Kotlin standard library")?;
+            classpath.push(stdlib);
+            if sources
+                .iter()
+                .any(|p| p.extension().is_some_and(|e| e == "kt"))
+            {
+                let mut kotlinc = Command::new("kotlinc");
+                kotlinc
+                    .current_dir(self.root)
+                    .arg("-module-name")
+                    .arg(module)
+                    .arg("-d")
+                    .arg(out)
+                    .arg("-classpath")
+                    .arg(std::env::join_paths(&classpath)?)
+                    .args(self.kotlin_args);
+                if let Some(version) = self.language_version {
+                    kotlinc.args(["-language-version", version]);
+                }
+                kotlinc.args(sources);
+                let output = kotlinc
+                    .output()
+                    .context("running kotlinc for the Java verdict")?;
+                if !output.status.success() {
+                    bail!(
+                        "compiling Kotlin sources failed: {}",
+                        String::from_utf8_lossy(&output.stderr).trim()
+                    );
+                }
+                classpath.push(out.to_path_buf());
+            }
+        }
+        let java_sources: Vec<_> = sources
+            .iter()
+            .copied()
+            .filter(|p| p.extension().is_none_or(|e| e != "kt"))
+            .collect();
+        if java_sources.is_empty() {
+            return Ok(String::new());
+        }
         let mut command = Command::new(self.tool.java);
         for export in EXPORTS {
             command.arg("--add-exports").arg(export);
@@ -869,7 +950,6 @@ impl Javac<'_> {
                 }
             }
         }
-        let classpath: Vec<&PathBuf> = classpath.iter().chain(self.class_path).collect();
         if !classpath.is_empty() {
             command
                 .arg("-classpath")
@@ -881,7 +961,7 @@ impl Javac<'_> {
                 .arg(std::env::join_paths(module_path)?);
         }
         command.arg("--");
-        command.args(sources);
+        command.args(java_sources);
         let output = command
             .output()
             .with_context(|| format!("running {}", self.tool.java.display()))?;
@@ -893,47 +973,6 @@ impl Javac<'_> {
         }
         Ok(String::from_utf8_lossy(&output.stdout).into_owned())
     }
-}
-
-/// The fixture's build modules in dependency order, each with the modules it
-/// depends on, when every file names a module and states its dependencies.
-/// `None` when the fixture declares no graph, or only part of one, because a
-/// module whose edges are unstated sees every other module and so compiles
-/// with them in one pass.
-fn build_modules(files: &[FixtureFile]) -> Option<Vec<(&str, Vec<&str>)>> {
-    let mut modules: Vec<(&str, Vec<&str>)> = Vec::new();
-    for file in files {
-        let id = file.module_id.as_deref()?;
-        let deps = file.module_deps.as_ref()?;
-        if !modules.iter().any(|(m, _)| *m == id) {
-            modules.push((id, deps.iter().map(String::as_str).collect()));
-        }
-    }
-    let mut order: Vec<(&str, Vec<&str>)> = Vec::new();
-    while !modules.is_empty() {
-        let ready = modules
-            .iter()
-            .position(|(_, deps)| deps.iter().all(|d| order.iter().any(|(m, _)| m == d)))?;
-        order.push(modules.remove(ready));
-    }
-    Some(order)
-}
-
-/// The name of the module that build module `id`'s `module-info.java`
-/// declares, the dotted name after its `module` keyword.
-fn declared_module<'a>(files: &'a [FixtureFile], id: &str) -> Option<&'a str> {
-    let descriptor = files.iter().find(|f| {
-        f.module_id.as_deref() == Some(id)
-            && f.name
-                .as_deref()
-                .is_some_and(|n| n.ends_with("module-info.java"))
-    })?;
-    let mut words = descriptor
-        .content
-        .split(|c: char| c.is_whitespace() || c == '{')
-        .filter(|w| !w.is_empty());
-    words.find(|w| *w == "module")?;
-    words.next()
 }
 
 /// A directory name for build module `id`, which may hold `:` and `/`.
@@ -1021,9 +1060,14 @@ mod tests {
             ("source", "8"),
             ("preview", "true"),
             ("xlint", "unchecked, rawtypes"),
-            ("options", "-Werror"),
+            (
+                "options",
+                "-Werror -XXLanguage:+ForbidParenthesizedLhsInAssignments -Wextra",
+            ),
+            ("language-version", "2.2"),
             ("processors", "lombok"),
             ("module-options", ":app -nowarn"),
+            ("kotlin-module-name", "core-lib"),
             ("module-source-path", "none"),
         ];
         let read = |spell: fn(&str, &str) -> String| {
@@ -1038,6 +1082,12 @@ mod tests {
             options: vec!["-Werror".into()],
             processors: vec!["lombok".into()],
             module_options: vec![(":app".into(), vec!["-nowarn".into()])],
+            kotlin_module_name: Some("core-lib".into()),
+            kotlin_args: vec![
+                "-XXLanguage:+ForbidParenthesizedLhsInAssignments".into(),
+                "-Wextra".into(),
+            ],
+            language_version: Some("2.2".into()),
             no_module_source_path: true,
         };
         assert_eq!(read(|k, v| format!("//! {k}: {v}\n")), expected);

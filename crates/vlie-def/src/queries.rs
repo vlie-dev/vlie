@@ -351,12 +351,17 @@ mod tests {
     #[test]
     fn java_nullability_three_state_method_field_and_param() {
         use crate::item_tree::{Item, MemberItem, TypeRef};
-        use vlie_types::Nullability;
+        use vlie_salsa::TestDb;
+        use vlie_types::Nullability::{self, NotNull, Nullable, Unknown};
 
-        let mut db = setup_db();
-        let file_id = vlie_common::FileId::new(7);
-        let src = r#"
+        let mut db = TestDb::new();
+        db.add_java("package androidx.annotation; public @interface Nullable {}");
+        db.add_java("package androidx.annotation; public @interface NonNull {}");
+        let (file, _) = db.add_java(
+            r#"
             package test;
+            import androidx.annotation.Nullable;
+            import androidx.annotation.NonNull;
             class Box {
                 String unannotated;
                 @Nullable String nullable;
@@ -368,83 +373,74 @@ mod tests {
 
                 void m(String p, @Nullable String pn, @NonNull String pnn) {}
             }
-        "#;
-        let sf = SourceFile::new(
-            &db,
-            file_id,
-            Arc::from(src),
-            ContentHash::of(src),
-            Language::Java,
-            smol_str::SmolStr::default(),
+        "#,
         );
-        db.insert_file(file_id, sf);
-
-        let tree = item_tree(&db, db.lookup_file(file_id).unwrap());
-        let Item::Class(class) = &tree.items[0] else {
-            panic!("expected a class item");
-        };
+        db.seal_workspace();
 
         fn nullability_of(t: &TypeRef) -> Nullability {
-            match t {
+            match t.unannotated() {
                 TypeRef::Named { nullable, .. } => *nullable,
                 other => panic!("expected TypeRef::Named, got {other:?}"),
             }
         }
 
-        for member in class.members.iter() {
-            match member {
-                MemberItem::Field(f) => {
-                    let expected = match f.name.as_str() {
-                        "unannotated" => Nullability::Unknown,
-                        "nullable" => Nullability::Nullable,
-                        "nonNull" => Nullability::NotNull,
-                        other => panic!("unexpected field {other}"),
-                    };
-                    assert_eq!(
-                        nullability_of(&f.type_ref),
-                        expected,
-                        "field {}",
-                        f.name.as_str()
-                    );
+        // The raw tree preserves written annotations without resolving them.
+        // The shared declaration view classifies their resolved names.
+        for (tree, nullable, non_null) in [
+            (item_tree(db.db(), file), Unknown, Unknown),
+            (
+                crate::extensions::source_declarations(db.db(), file),
+                Nullable,
+                NotNull,
+            ),
+        ] {
+            let Item::Class(class) = &tree.items[0] else {
+                panic!("expected a class item");
+            };
+            let mut fields = Vec::new();
+            let mut returns = Vec::new();
+            let mut params = Vec::new();
+            for member in &class.members {
+                match member {
+                    MemberItem::Field(field) => {
+                        fields.push((field.name.as_str(), nullability_of(&field.type_ref)));
+                    }
+                    MemberItem::Method(method) if method.name.as_str() == "m" => {
+                        params.extend(
+                            method.params.iter().map(|param| {
+                                (param.name.as_str(), nullability_of(&param.type_ref))
+                            }),
+                        );
+                    }
+                    MemberItem::Method(method) => {
+                        returns.push((
+                            method.name.as_str(),
+                            nullability_of(method.return_type.as_ref().unwrap()),
+                        ));
+                    }
+                    _ => {}
                 }
-                MemberItem::Method(fun) => {
-                    let expected = match fun.name.as_str() {
-                        "getUnannotated" => Nullability::Unknown,
-                        "getNullable" => Nullability::Nullable,
-                        "getNonNull" => Nullability::NotNull,
-                        "m" => {
-                            assert_eq!(fun.params.len(), 3);
-                            assert_eq!(
-                                nullability_of(&fun.params[0].type_ref),
-                                Nullability::Unknown,
-                                "param p"
-                            );
-                            assert_eq!(
-                                nullability_of(&fun.params[1].type_ref),
-                                Nullability::Nullable,
-                                "param pn"
-                            );
-                            assert_eq!(
-                                nullability_of(&fun.params[2].type_ref),
-                                Nullability::NotNull,
-                                "param pnn"
-                            );
-                            continue;
-                        }
-                        other => panic!("unexpected method {other}"),
-                    };
-                    let Some(return_type) = &fun.return_type else {
-                        panic!("expected a return type for {}", fun.name.as_str());
-                    };
-                    assert_eq!(
-                        nullability_of(return_type),
-                        expected,
-                        "method {}",
-                        fun.name.as_str()
-                    );
-                }
-                _ => {}
             }
+            assert_eq!(
+                fields,
+                [
+                    ("unannotated", Unknown),
+                    ("nullable", nullable),
+                    ("nonNull", non_null)
+                ]
+            );
+            assert_eq!(
+                returns,
+                [
+                    ("getUnannotated", Unknown),
+                    ("getNullable", nullable),
+                    ("getNonNull", non_null)
+                ]
+            );
+            assert_eq!(
+                params,
+                [("p", Unknown), ("pn", nullable), ("pnn", non_null)]
+            );
         }
     }
 

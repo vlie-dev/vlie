@@ -46,6 +46,7 @@ pub mod layer;
 pub mod lex_parse;
 pub mod module_path;
 pub mod resolve;
+mod test_modules;
 mod worker;
 
 use std::collections::BTreeMap;
@@ -285,22 +286,7 @@ fn module_source_path_placements(
         return placements;
     }
     let descriptor_dirs = descriptor_dirs(files);
-    // The module a build module's descriptor declares, the dotted name after
-    // its `module` keyword.
-    let declared = |id: &str| -> Option<&str> {
-        let descriptor = files.iter().find(|f| {
-            f.module_id.as_deref() == Some(id)
-                && f.name
-                    .as_deref()
-                    .is_some_and(|n| n.ends_with("module-info.java"))
-        })?;
-        let mut words = descriptor
-            .content
-            .split(|c: char| c.is_whitespace() || c == '{')
-            .filter(|w| !w.is_empty());
-        words.find(|w| *w == "module")?;
-        words.next()
-    };
+    let declared = |id: &str| vlie_common::declared_module(files, id);
     let patched = |file: &FixtureFile| {
         let (Some(id), Some(deps)) = (file.module_id.as_deref(), file.module_deps.as_ref()) else {
             return false;
@@ -616,6 +602,8 @@ impl GoldWriter {
                 std::sync::Arc::new(options_of(&args)),
             );
         }
+        test_modules::check(&header, &files, !patch_archives.is_empty())
+            .map_err(|message| HeaderError { line: 1, message })?;
         let mut placements = module_source_path_placements(&files, &file_ids, &header);
         for (file, &id) in files.iter().zip(&file_ids) {
             let Some(name) = file.name.as_deref() else {
@@ -631,12 +619,27 @@ impl GoldWriter {
             }
         }
         let force_preview = javac.hidden.force_preview;
+        let class_output_dir = javac.output_dir.clone();
+        let module_output_dirs: BTreeMap<smol_str::SmolStr, std::path::PathBuf> = by_module
+            .iter()
+            .filter_map(|(module, opts)| {
+                opts.output_dir
+                    .as_ref()
+                    .map(|dir| (module.clone(), dir.clone()))
+            })
+            .collect();
+        let has_any_output_dir = class_output_dir.is_some() || !module_output_dirs.is_empty();
         // `-Wextra` or `-Xuse-fir-experimental-checkers` among the Kotlin
         // arguments reaches the checks through the file's compilation, as a
         // synced module's does.
-        let kotlinc = (vlie_common::kotlinc_extra_warnings(&header.kotlin_args)
-            || vlie_common::kotlinc_experimental_checkers(&header.kotlin_args))
-        .then(|| std::sync::Arc::new(vlie_salsa::KotlincOptions::parse(&header.kotlin_args)));
+        let mut kotlin_args = header.kotlin_args.clone();
+        if let Some(module) = &header.kotlin_module_name {
+            kotlin_args.push(format!("-module-name={module}"));
+        }
+        let kotlinc = (header.kotlin_module_name.is_some()
+            || vlie_common::kotlinc_extra_warnings(&kotlin_args)
+            || vlie_common::kotlinc_experimental_checkers(&kotlin_args))
+        .then(|| std::sync::Arc::new(vlie_salsa::KotlincOptions::parse(&kotlin_args)));
         let options = vlie_salsa::CompilerOptions::new(
             db.db(),
             by_module,
@@ -647,68 +650,53 @@ impl GoldWriter {
         );
         vlie_salsa::Db::set_compiler_options(db.db_mut(), options);
         db.seal_workspace();
-        // `module-source-path: none` compiles every file in one javac run,
-        // so every file is of one compilation, and so is every file of a
-        // fixture with a patch archive, whose compilation names the archive
-        // with the module it patches.
-        if header.no_module_source_path || !patch_archives.is_empty() {
-            let id = vlie_salsa::CompilationId {
-                module: smol_str::SmolStr::new(":fixture"),
-                name: smol_str::SmolStr::new("main"),
-            };
-            let by_file = file_ids.iter().map(|&f| (f, id.clone())).collect();
-            let compilation = vlie_salsa::Compilation {
-                archives: None,
-                depends_on: Vec::new(),
-                platform: None,
-                patches: patch_archives
-                    .iter()
-                    .map(|(module, jar)| vlie_salsa::PatchArchive {
-                        module: smol_str::SmolStr::new(module),
-                        path: jar.path.clone(),
-                    })
-                    .collect(),
-                kotlinc,
-                ..Default::default()
-            };
-            let compilations = BTreeMap::from([(id, compilation)]);
-            let compilations = vlie_salsa::FileCompilations::new(db.db(), by_file, compilations);
-            vlie_salsa::Db::set_file_compilations(db.db_mut(), compilations);
-        } else if (!module_assignments.is_empty() || kotlinc.is_some())
-            && files
-                .iter()
-                .any(|file| matches!(file.language, Language::Kotlin | Language::KotlinScript))
-        {
+        let patches: std::sync::Arc<[vlie_salsa::PatchArchive]> = patch_archives
+            .iter()
+            .map(|(module, jar)| vlie_salsa::PatchArchive {
+                module: smol_str::SmolStr::new(module),
+                path: jar.path.clone(),
+            })
+            .collect();
+        let has_kotlin = files
+            .iter()
+            .any(|file| matches!(file.language, Language::Kotlin | Language::KotlinScript));
+        let per_module_compilations = !header.test_modules.is_empty()
+            || !module_assignments.is_empty() && (has_kotlin || has_any_output_dir);
+        if per_module_compilations {
             let id = |module: &str| vlie_salsa::CompilationId {
                 module: module.into(),
                 name: "main".into(),
             };
-            // A fixture with no `// MODULE:` line is one module.
-            let assignments: BTreeMap<_, _> = if module_assignments.is_empty() {
-                file_ids
-                    .iter()
-                    .map(|&f| (f, ":fixture".to_string()))
-                    .collect()
-            } else {
-                module_assignments
-                    .iter()
-                    .map(|(&f, m)| (f, m.to_string()))
-                    .collect()
-            };
-            let by_file = assignments
-                .iter()
-                .map(|(&file, module)| (file, id(module)))
-                .collect();
-            let mut compilations: BTreeMap<_, _> = assignments
-                .values()
-                .map(|module| {
-                    let compilation = vlie_salsa::Compilation {
+            let mut by_file = BTreeMap::new();
+            let mut compilations = BTreeMap::new();
+            for &file_id in &file_ids {
+                let comp_id = if let Some(module) = module_assignments.get(&file_id) {
+                    id(module.as_str())
+                } else if header.no_module_source_path
+                    || !patches.is_empty()
+                    || class_output_dir.is_some()
+                {
+                    id(":fixture")
+                } else {
+                    continue;
+                };
+                let effective_output = module_output_dirs
+                    .get(&comp_id.module)
+                    .cloned()
+                    .or_else(|| class_output_dir.clone());
+                compilations
+                    .entry(comp_id.clone())
+                    .or_insert_with(|| vlie_salsa::Compilation {
+                        archives: None,
+                        depends_on: Vec::new(),
+                        platform: None,
+                        patches: std::sync::Arc::clone(&patches),
                         kotlinc: kotlinc.clone(),
+                        class_output_dir: effective_output,
                         ..Default::default()
-                    };
-                    (id(module), compilation)
-                })
-                .collect();
+                    });
+                by_file.insert(file_id, comp_id);
+            }
             for (module, deps) in &mut module_dependencies {
                 let compilation = compilations
                     .get_mut(&id(module))
@@ -727,8 +715,33 @@ impl GoldWriter {
                     compilation.depends_on.push(id(dep));
                 }
             }
-            let table = vlie_salsa::FileCompilations::new(db.db(), by_file, compilations);
+            let tests = header.test_modules.iter().map(|m| id(m)).collect();
+            let table = vlie_salsa::FileCompilations::builder(by_file, compilations)
+                .tests(tests)
+                .new(db.db());
             vlie_salsa::Db::set_file_compilations(db.db_mut(), table);
+        } else if header.no_module_source_path
+            || !patches.is_empty()
+            || class_output_dir.is_some()
+            || (kotlinc.is_some() && has_kotlin)
+        {
+            let id = vlie_salsa::CompilationId {
+                module: smol_str::SmolStr::new(":fixture"),
+                name: smol_str::SmolStr::new("main"),
+            };
+            let by_file = file_ids.iter().map(|&f| (f, id.clone())).collect();
+            let compilation = vlie_salsa::Compilation {
+                archives: None,
+                depends_on: Vec::new(),
+                platform: None,
+                patches,
+                kotlinc,
+                class_output_dir,
+                ..Default::default()
+            };
+            let compilations = BTreeMap::from([(id, compilation)]);
+            let compilations = vlie_salsa::FileCompilations::new(db.db(), by_file, compilations);
+            vlie_salsa::Db::set_file_compilations(db.db_mut(), compilations);
         }
         if !placements.is_empty() {
             let placements = vlie_salsa::ModulePlacements::new(db.db(), placements);
@@ -1132,5 +1145,87 @@ impl GoldWriter {
             out.push_str(section);
         }
         out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use super::*;
+
+    #[test]
+    fn module_options_output_dir_preserves_compilations_and_overrides_default() {
+        let source = "\
+//! options: -d out/default
+//! module-options: :a -d out/a
+//! expect: none
+// ===== file: a/A.java =====
+// MODULE: :a
+class A {}
+// ===== file: b/B.java =====
+// MODULE: :b -> :a
+class B {}
+";
+        let writer = GoldWriter::try_new(source, "MultiOut.java", Language::Java)
+            .expect("valid multi-module fixture with -d");
+        let db = writer.db.db();
+        let fc = vlie_salsa::Db::file_compilations(db)
+            .expect("multi-module fixture with -d populates FileCompilations");
+        let id_a = vlie_salsa::CompilationId {
+            module: ":a".into(),
+            name: "main".into(),
+        };
+        let id_b = vlie_salsa::CompilationId {
+            module: ":b".into(),
+            name: "main".into(),
+        };
+        let comp_a = fc.compilations(db).get(&id_a).expect("compilation for :a");
+        let comp_b = fc.compilations(db).get(&id_b).expect("compilation for :b");
+        assert_eq!(comp_a.class_output_dir, Some(PathBuf::from("out/a")));
+        assert_eq!(comp_b.class_output_dir, Some(PathBuf::from("out/default")));
+        assert_eq!(comp_b.depends_on, vec![id_a]);
+    }
+
+    #[test]
+    fn global_output_dir_preserves_kotlin_module_compilations_and_edges() {
+        let source = "\
+//! options: -d out/shared
+//! expect: none
+// ===== file: common/Common.kt =====
+// MODULE: :common
+class Common
+// ===== file: jvm/Jvm.kt =====
+// MODULE: :jvm -> friend::common, refines::common
+class Jvm
+";
+        let writer = GoldWriter::try_new(source, "KotlinOut.kt", Language::Kotlin)
+            .expect("valid multi-module Kotlin fixture with -d");
+        let db = writer.db.db();
+        let fc = vlie_salsa::Db::file_compilations(db)
+            .expect("Kotlin multi-module fixture populates FileCompilations");
+        let id_common = vlie_salsa::CompilationId {
+            module: ":common".into(),
+            name: "main".into(),
+        };
+        let id_jvm = vlie_salsa::CompilationId {
+            module: ":jvm".into(),
+            name: "main".into(),
+        };
+        let comp_common = fc
+            .compilations(db)
+            .get(&id_common)
+            .expect("compilation for :common");
+        let comp_jvm = fc
+            .compilations(db)
+            .get(&id_jvm)
+            .expect("compilation for :jvm");
+        assert_eq!(
+            comp_common.class_output_dir,
+            Some(PathBuf::from("out/shared"))
+        );
+        assert_eq!(comp_jvm.class_output_dir, Some(PathBuf::from("out/shared")));
+        assert_eq!(comp_jvm.friend_compilations, vec![id_common.clone()]);
+        assert_eq!(comp_jvm.kmp_depends_on, vec![id_common]);
     }
 }

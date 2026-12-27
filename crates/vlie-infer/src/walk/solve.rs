@@ -730,6 +730,7 @@ fn solve_with<'db>(
         } else {
             *arg
         };
+        let arg = suspend_converted(db, param, arg);
         sess.add_constraint(
             db,
             policy,
@@ -1347,6 +1348,7 @@ fn join_call<'db>(
             continue;
         }
         let arg = super::overload::captured_argument(ctx, *arg, param, k);
+        let arg = suspend_converted(db, param, arg);
         sess.add_constraint(
             db,
             policy,
@@ -1885,6 +1887,7 @@ fn as_function_type<'db>(
     let TypeKind::Function {
         receiver: None,
         params: arg_params,
+        suspend,
         ..
     } = arg.kind(db)
     else {
@@ -1900,10 +1903,31 @@ fn as_function_type<'db>(
                 receiver: None,
                 params: params.into_boxed_slice(),
                 ret,
-                suspend: false,
+                suspend: *suspend,
             },
             param.nullability(db),
         ),
         _ => param,
     }
+}
+
+/// `arg` as the argument of a parameter of type `param`: Kotlin converts a
+/// plain function value passed to a `suspend` function type, only as the
+/// argument itself, so a function type nested in either side keeps its own.
+/// Java has no `suspend` function types.
+fn suspend_converted<'db>(
+    db: &'db dyn vlie_salsa::Db,
+    param: Type<'db>,
+    arg: Type<'db>,
+) -> Type<'db> {
+    let (TypeKind::Function { suspend: true, .. }, TypeKind::Function { .. }) =
+        (param.kind(db), arg.kind(db))
+    else {
+        return arg;
+    };
+    let mut kind = arg.kind(db).clone();
+    if let TypeKind::Function { suspend, .. } = &mut kind {
+        *suspend = true;
+    }
+    Type::new(db, kind, arg.nullability(db))
 }

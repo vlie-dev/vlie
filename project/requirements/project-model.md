@@ -670,20 +670,29 @@ fall back gracefully when no convention matches.
 
 - class: functional
 - status: approved
-- revised: 2026-12-23
+- revised: 2026-12-27
 - verification: behavioural
 - tests: [crates/vlie-project/src/sync/gradle.rs,
+  crates/vlie-project/src/sync/gradle/output_tests.rs,
   crates/vlie-project/src/sync/gradle/resolution_tests.rs,
   crates/vlie-project/src/sync/maven.rs,
+  crates/vlie-project/src/sync/maven/pom_tests.rs,
+  crates/vlie-project/src/sync/maven/compilation_tests.rs,
   crates/vlie-project/src/sync/nested.rs,
-  crates/vlie-project/tests/kotlin_sync.rs]
+  crates/vlie-project/tests/kotlin_sync.rs,
+  crates/vlie-salsa/src/javac_options.rs,
+  crates/vlie-service/src/portable.rs,
+  crates/vlie-workspace/src/bootstrap/model_tests.rs]
 
 `vlie sync` MUST extract the resolved project model from Gradle or Maven
-and write its classpath, dependencies, source sets, and compiler options
-to `.vlie/project.json`. Synced source roots MUST be workspace-relative
-and load successfully from the written model. The bundled init script
-MUST compile on every supported Gradle release running on a compatible
-JVM.
+and write its classpath, dependencies, source sets, class output
+directories (`java_output`, absent when the build passes no `-d`), and
+compiler options to `.vlie/project.json`, and workspace bootstrap MUST
+thread each compilation's class output directory into
+`vlie_salsa::Compilation`. Synced source roots MUST be
+workspace-relative and load successfully from the written model. The
+bundled init script MUST compile on every supported Gradle release
+running on a compatible JVM.
 
 ## REQ-8722
 

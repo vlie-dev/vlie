@@ -1,0 +1,27 @@
+## Source
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+fun <T, C : Collection<T>> C?.intersectVararg(vararg expected: T) =
+    this!!.intersect(setOf(expected))
+
+fun <T> intersectArray(xs: Collection<T>, ys: Array<out T>) = xs.intersect(setOf(ys))
+
+fun <T, C : Collection<T>> C.intersectSet(ys: Set<T>) = intersect(ys)
+
+## Inference: intersectVararg
+  161..170    ""                    This                T1?
+  161..172    ""                    NotNullAssert       T1
+  189..197    "expected"            Path                Array<out T0>
+  183..198    "setOf(expected)"     Call                Set<Array<out T0>>
+  161..199    ""                    Call                Set<Any?>
+
+## Inference: intersectArray
+  262..265    " xs"                 Path                Collection<T0>
+  282..284    "ys"                  Path                Array<out T0>
+  276..285    "setOf(ys)"           Call                Set<Array<out T0>>
+  262..286    " xs.intersect(setOf(ys))"  Call                Set<Any?>
+
+## Inference: intersectSet
+  354..356    "ys"                  Path                Set<T0>
+  343..357    " intersect(ys)"      Call                Set<T0>

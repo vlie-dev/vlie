@@ -495,7 +495,7 @@ fn collect_supertypes<'db>(
 /// an unrelated top-level `WithMember` elsewhere in the same file's import
 /// set, made `new WithMember<Access>() { ... }`'s declared supertype
 /// `WithMember<Access>` project onto the wrong `WithMember` entirely, so the
-/// projection in `reduce_with`'s different-bases arm never found it and
+/// projection in `reduce_structural`'s different-bases arm never found it and
 /// silently degraded the anonymous instance's actual parameterization to
 /// `Object`.
 /// The member type `name` of `class`, declared or inherited (JLS 8.5). A
@@ -1244,7 +1244,10 @@ fn members_scope_name<'db>(
         }
         current = next;
     }
-    std::iter::successors(current, |c| vlie_def::enclosing_class_type_id(db, *c)).find_map(|c| {
+    std::iter::successors(current, |c| {
+        vlie_def::enclosing_class_type_id_in(db, view, *c)
+    })
+    .find_map(|c| {
         let own = vlie_hir::class_type_params(db, view, c);
         if let Some(index) = type_param_index(own.iter().map(|tp| tp.name.as_str()), name) {
             return Some(SignatureTypeName::TypeVariable { owner: c, index });
@@ -1761,8 +1764,10 @@ pub(crate) fn is_generic_class<'db>(
     view: ClassViewKey<'db>,
     class: TypeId<'db>,
 ) -> bool {
-    std::iter::successors(Some(class), |c| vlie_def::enclosing_instance_class(db, *c))
-        .any(|c| !vlie_hir::class_type_params(db, view, c).is_empty())
+    std::iter::successors(Some(class), |c| {
+        vlie_def::enclosing_instance_class_in(db, view, *c)
+    })
+    .any(|c| !vlie_hir::class_type_params(db, view, c).is_empty())
 }
 
 /// Whether the class type `ty` is a raw type (JLS 4.8): a generic class
@@ -2479,7 +2484,7 @@ pub(crate) fn erased_enclosing<'db>(
     view: ClassViewKey<'db>,
     class: TypeId<'db>,
 ) -> Option<Type<'db>> {
-    let enclosing = vlie_def::enclosing_instance_class(db, class)?;
+    let enclosing = vlie_def::enclosing_instance_class_in(db, view, class)?;
     let outer = erased_enclosing(db, view, enclosing);
     if outer.is_none() && type_decl_in(db, view, enclosing).type_params(db).is_empty() {
         return None;
@@ -2526,7 +2531,7 @@ fn qualified_clause_outer<'db>(
     class: TypeId<'db>,
     sup: TypeId<'db>,
 ) -> Option<Option<Type<'db>>> {
-    let enclosing = vlie_def::enclosing_instance_class(db, sup)?;
+    let enclosing = vlie_def::enclosing_instance_class_in(db, view, sup)?;
     let file = match class.origin(db) {
         DeclOrigin::Source(file) => file,
         DeclOrigin::Bytecode => {
@@ -2586,7 +2591,7 @@ fn signature_outer<'db>(
     own: &[TypeArg<'db>],
 ) -> Option<Type<'db>> {
     let (args, rest) = levels.split_first()?;
-    let outer = vlie_def::enclosing_instance_class(db, class)
+    let outer = vlie_def::enclosing_instance_class_in(db, view, class)
         .and_then(|enclosing| signature_outer(db, view, enclosing, rest, own));
     if args.is_empty() && outer.is_none() {
         return None;
@@ -2642,6 +2647,59 @@ mod tests {
         hash[..tag.len().min(16)].copy_from_slice(&tag.as_bytes()[..tag.len().min(16)]);
         hash[15] = std::process::id() as u8;
         vlie_salsa::JarEntry::new(dir, hash)
+    }
+
+    #[test]
+    fn jls_lub_orders_intersection_parts_in_the_compilation_view() {
+        use std::collections::BTreeMap;
+        let interface = |name| {
+            let mut bytes = class_file(name, "java/lang/Object");
+            let flags = bytes.len() - 14;
+            bytes[flags..flags + 2].copy_from_slice(&0x0601u16.to_be_bytes());
+            bytes
+        };
+        let first = class_directory(
+            "lub-kind-first",
+            &[("lib/A", interface("lib/A")), ("lib/Z", interface("lib/Z"))],
+        );
+        let second = class_directory(
+            "lub-kind-second",
+            &[("lib/Z", class_file("lib/Z", "java/lang/Object"))],
+        );
+        let (id, compilation) = reading(":lub", &[&second.path, &first.path]);
+        let mut db = TestDb::new();
+        let classpath = vlie_salsa::ClasspathInput::new(db.db_mut(), Arc::from([first, second]));
+        db.db_mut().set_classpath(classpath);
+        let (_, file) = db.add_java("package p; class One extends lib.Z implements lib.A {} class Two extends lib.Z implements lib.A {}");
+        db.seal_workspace();
+        let input = vlie_salsa::FileCompilations::new(
+            db.db(),
+            BTreeMap::from([(file, id.clone())]),
+            BTreeMap::from([(id, compilation)]),
+        );
+        db.db_mut().set_file_compilations(input);
+        let db = db.db();
+        let view = ClassViewKey::of_file(db, file);
+        let class = |package, name| {
+            let base = vlie_def::resolve_type_id_in_view(db, view, package, name).unwrap();
+            erased_class_type(db, view, base, vlie_types::Nullability::NotNull)
+        };
+        let (a, z) = (class("lib", "A"), class("lib", "Z"));
+        let TypeKind::Applied { base, .. } = z.kind(db) else {
+            panic!("expected a class")
+        };
+        assert_eq!(
+            vlie_def::type_decl(db, *base).kind(db),
+            vlie_def::DeclKind::Interface
+        );
+        assert_eq!(
+            vlie_def::type_decl_in(db, view, *base).kind(db),
+            vlie_def::DeclKind::Class
+        );
+        let mut checker = crate::SubtypeChecker::new(db, view);
+        let operands = [class("p", "One"), class("p", "Two")];
+        let lub = checker.jls_lub(&operands);
+        assert_eq!(lub.kind(db), &TypeKind::Intersection(Box::new([z, a])));
     }
 
     /// ADR-0620: a library class two archives hold with different

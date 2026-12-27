@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: conformance
-revised: 2026-12-24
+revised: 2026-12-27
 ---
 
 # Conformance requirements
@@ -227,11 +227,17 @@ hides which one moved.
 - status: approved
 - revised: 2026-11-02
 - verification: behavioural
-- tests: [crates/vlie-oracle/src/jdk.rs]
+- tests: [crates/vlie-oracle/src/jdk.rs,
+  crates/vlie-oracle/src/oracle/kotlin_testdata/runs.rs]
 
 For each Java or Kotlin source file it is given, the conformance oracle
 MUST report whether `javac` or `kotlinc` accepts the file and whether
-`vlie check` reports an error in it.
+`vlie check` reports an error in it, when both tools' runs on the file's
+test bundle hold a valid verdict. A run that crashes, ends abnormally,
+can't start, or exits with an error and no diagnostic on a source file
+holds no verdict: the oracle MUST report it as a failed run naming its
+bundle, tool, and reason, and MUST count nothing from the bundle in any
+conformance figure.
 
 ## REQ-9702
 
@@ -280,7 +286,8 @@ can't be compared with a later one.
 - status: approved
 - revised: 2026-11-02
 - verification: behavioural
-- tests: [crates/vlie-oracle/src/oracle/report.rs]
+- tests: [crates/vlie-oracle/src/oracle/report.rs,
+  crates/vlie-oracle/src/oracle/kotlin_testdata/runs.rs]
 
 A conformance figure computed only from code that compiles MUST be
 reported as a false-positive measure.
@@ -307,7 +314,9 @@ agrees with Vlie by construction.
 - status: approved
 - revised: 2026-11-02
 - verification: behavioural
-- tests: [crates/vlie-oracle/src/oracle/kotlin_testdata.rs]
+- tests: [crates/vlie-oracle/src/oracle/kotlin_testdata.rs,
+  crates/vlie-oracle/src/oracle/test_dependencies.rs,
+  crates/vlie-oracle/tests/kotlin_testdata.rs]
 
 The false-negative measure MUST draw its inputs from compiler test
 sources marked as rejected, read from the local cache and never
@@ -365,12 +374,15 @@ it against the other sources needs one.
 
 - class: functional
 - status: approved
-- revised: 2026-12-20
+- revised: 2026-12-27
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/diagnostics.rs,
   tests/diagnostics/java/04-visibility-and-access/PackageNotExportedToUnnamed_below_java_9_negative.java,
+  tests/diagnostics/java/08-type-compatibility/TypeMismatch_raw_receiver_shadowing_method_type_param.java,
+  tests/diagnostics/java/08-type-compatibility/TypeMismatch_method_ref_explicit_type_args_shadowing_negative.java,
   tests/diagnostics/java/11-call-application/TypeMismatch_reference_search_reads_a_type_variable_input_negative.java,
-  tests/diagnostics/java/11-call-application/ArgumentTypeMismatch_reference_through_an_unread_local_class_bound_negative.java]
+  tests/diagnostics/java/11-call-application/ArgumentTypeMismatch_reference_through_an_unread_local_class_bound_negative.java,
+  tests/diagnostics/java/33-compilation/InternalLimit_long_left_associative_chain_negative.java]
 
 Vlie MUST report no error-level diagnostic on a Java source file that
 javac 25 compiles without an error at the project's language level.
@@ -403,12 +415,20 @@ compiler-internal diagnostics are out of scope.
 
 - class: functional
 - status: approved
-- revised: 2026-12-24
+- revised: 2026-12-27
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/diagnostics.rs,
   tests/diagnostics/kotlin/06-resolution/CallTowerPriority.kt,
   tests/diagnostics/kotlin/06-resolution/CallTowerReviewClean.kt,
-  tests/diagnostics/kotlin/06-resolution/LocalClassConstructorsClean.kt]
+  tests/diagnostics/kotlin/06-resolution/LocalClassConstructorsClean.kt,
+  tests/diagnostics/kotlin/06-resolution/FunctionOverSamClean.kt,
+  tests/diagnostics/kotlin/06-resolution/SamPriorityReviewClean.kt,
+  tests/diagnostics/kotlin/06-resolution/SamPriorityGenericOverrideClean.kt,
+  tests/diagnostics/kotlin/11-call-application/SumOfCallbackInputsClean.kt,
+  tests/diagnostics/kotlin/08-type-compatibility/ReceiverFunctionTypeInterchange.kt,
+  tests/diagnostics/kotlin/10-type-inference/PropertyReceiverTakesNoExpectedType.kt,
+  tests/diagnostics/kotlin/12-nullability/NullableTypeVariableOccurrenceStaysNullable.kt,
+  tests/diagnostics/kotlin/18-operators-and-conventions/IncrementResultSmartCast.kt]
 
 Vlie MUST report no error-level diagnostic on a Kotlin source file that
 kotlinc compiles without an error at the project's language version and
@@ -423,7 +443,8 @@ features.
 - tests:
   [tests/diagnostics/kotlin/06-resolution/CallTowerReviewAmbiguity.kt,
   tests/diagnostics/kotlin/06-resolution/CallTowerReviewContext.kt,
-  tests/diagnostics/kotlin/11-call-application/CallTowerReviewDiagnostics.kt]
+  tests/diagnostics/kotlin/11-call-application/CallTowerReviewDiagnostics.kt,
+  tests/diagnostics/kotlin/12-nullability/NullableTypeVariableOccurrenceStaysNullable.kt]
 
 When kotlinc reports an in-scope error on a line of a Kotlin source file
 at the project's language version and enabled features, Vlie MUST report
@@ -503,12 +524,17 @@ reports with the warnings Vlie reports.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-27
 - verification: behavioural
-- tests: [crates/vlie-oracle/src/jdk.rs]
+- tests: [crates/vlie-oracle/src/jdk.rs,
+  crates/vlie-oracle/src/oracle/kotlin_testdata/annotation_tests.rs,
+  crates/vlie-oracle/tests/kotlin_testdata.rs]
 
 The conformance oracle MUST analyze each Kotlin input in Vlie against
-the same Kotlin standard library that kotlinc compiles it against.
+the same Kotlin standard library that kotlinc compiles it against, and
+each Kotlin compiler test against the same annotation definitions as
+kotlinc, recording a test whose annotation definitions are unavailable
+as an invalid comparison.
 
 Without it, an unresolved reference to a standard library name counts as
 a Vlie false positive that is really a difference in setup.
@@ -971,13 +997,17 @@ whether the class declares that constructor or gets a default one.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-27
 - verification: behavioural
-- tests: [crates/vlie-types/tests/cross_language_mapping.rs]
+- tests: [crates/vlie-types/tests/cross_language_mapping.rs,
+  crates/vlie-infer/src/subtype_checker/tests.rs,
+  tests/diagnostics/java/08-type-compatibility/TypeMismatch_rigid_array_arguments.java]
 
 Vlie MUST treat a Java type as a subtype of a type variable that isn't
 being inferred only when JLS 4.10.2 makes it one, so that `return "x";`
-in `static <S> S make()` is rejected.
+in `static <S> S make()` is rejected. A rigid type variable MUST retain
+its rigidity at every depth of an invariant type argument, including
+array elements.
 
 ## REQ-9756
 

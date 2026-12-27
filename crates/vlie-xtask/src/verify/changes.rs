@@ -67,6 +67,31 @@ pub(super) fn changed_files(root: &Path, base: Option<&str>) -> Result<(Vec<Stri
     Ok((files.into_iter().collect(), true))
 }
 
+/// The diff of the Rust files the branch and the worktree change since `base`,
+/// or since the main line, without context lines. Empty when git can't tell.
+pub(super) fn rust_diff(root: &Path, base: Option<&str>) -> String {
+    let since = match base {
+        Some(base) => git_output(root, &["merge-base", base, "HEAD"]),
+        None => main_line_base(root),
+    };
+    since
+        .and_then(|rev| {
+            git_output(
+                root,
+                &[
+                    "diff",
+                    "--unified=0",
+                    "--no-ext-diff",
+                    "--no-color",
+                    &rev,
+                    "--",
+                    "*.rs",
+                ],
+            )
+        })
+        .unwrap_or_default()
+}
+
 /// The newest main-line commit `HEAD` contains: of `HEAD`'s merge bases with
 /// `main` and `origin/main`, the one descending from the other. A branch
 /// rebased onto `origin/main` past a local `main` that was never updated

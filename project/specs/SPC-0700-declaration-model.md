@@ -2,7 +2,7 @@
 id: SPC-0700
 artifact: spec
 status: live
-revised: 2026-12-26
+revised: 2026-12-27
 states:
   [
     REQ-3005,
@@ -20,10 +20,10 @@ states:
 
 ## Status
 
-| Aspect                    | State                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Implementation status     | **Implemented**                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| Owning crates and modules | `vlie-salsa` (`core_types.rs`, `interned.rs`), `vlie-def` (`item_tree.rs`, `ast_ids.rs`, `decl_provider.rs`, `decl_queries.rs`, `jvm_projection.rs`, `jvm_names.rs`, `extensions.rs`, `persist.rs`), `vlie-hir` (`def_id.rs`, `lib.rs`), `vlie-stubs` (`class_stub.rs`, `queries.rs`, `disk_cache.rs`), `vlie-store` (`lib.rs`), `vlie-ext-abi`, `vlie-starlark`, `vlie-workspace`, `vlie-service` (`symbol.rs`, `library.rs`, `workspace_symbols.rs`) |
+| Aspect                    | State                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| ------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation status     | **Implemented**                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| Owning crates and modules | `vlie-salsa` (`core_types.rs`, `interned.rs`), `vlie-def` (`item_tree.rs`, `ast_ids.rs`, `decl_provider.rs`, `decl_queries.rs`, `jvm_projection.rs`, `jvm_names.rs`, `extensions.rs`, `source_nullability.rs`, `persist.rs`), `vlie-hir` (`def_id.rs`, `lib.rs`), `vlie-stubs` (`class_stub.rs`, `queries.rs`, `disk_cache.rs`), `vlie-store` (`lib.rs`), `vlie-ext-abi`, `vlie-starlark`, `vlie-workspace`, `vlie-service` (`symbol.rs`, `library.rs`, `workspace_symbols.rs`) |
 
 ## Scope
 
@@ -109,6 +109,13 @@ rather than inspecting raw source trees or `.class` files directly
   the tracked `supertypes_in_view` query and the untracked walk for
   types containing invocation-local captures (`SPC-0510`).
 
+- **Declaration-level hierarchy queries** in `vlie-resolve` expose the
+  resolved direct superclass, interfaces, and unique declared or
+  inherited member type by `TypeId` (SPC-0600). Source hierarchy
+  resolution reads the declaring file's imports and written type
+  references. Bytecode hierarchy resolution reads the declaration's
+  stub.
+
 ### Boundary failure paths
 
 - An unhandled `DeclOrigin` (including `Local`, `Anonymous`, and
@@ -144,12 +151,14 @@ flowchart LR
  Src["Source file (Java / Kotlin)"] --> Diet["Diet CST (vlie-parser)"]
  Diet --> IT["ItemTree (vlie-def::queries::item_tree)"]
  Store["LMDB workspace store (vlie-store)"] <--> IT
- IT --> Ext["java_declarations (vlie-def::extensions + ExtensionHost)"]
+ IT --> Nullability["normalized_java_declarations (vlie-def::source_nullability)"]
+ Nullability --> Ext["java_declarations (vlie-def::extensions + ExtensionHost)"]
  IT --> JvmProj["jvm_projection (vlie-def::jvm_projection)"]
  Ext --> Boundary["ClassViewKey + type_decl_in / declarations_in"]
  JvmProj --> Boundary
 
- CP["Classpath (JAR / jimage / ct.sym)"] --> Stub["ClassStub (vlie-stubs::lookup_class_stub)"]
+ CP["Classpath (JAR / jimage / ct.sym)"] --> Nullability
+ CP --> Stub["ClassStub (vlie-stubs::lookup_class_stub)"]
  StubCache["LMDB stub cache (vlie-stubs::disk_cache)"] <--> Stub
  Stub --> Boundary
 
@@ -220,20 +229,32 @@ metadata (`SPC-0310`). Java hover retains the JVM member identity for
 signature rendering and uses its declared-view identity for source
 navigation and documentation.
 
-| Source or bytecode construct                  | Other-language view                                                                                                                                                                    | Owning mechanism                                                             |
-| --------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| Kotlin property `foo`                         | Java getter `getFoo` / setter `setFoo` (or static/instance field for `const`, `@JvmField`, `lateinit`, and companion backing fields)                                                   | `vlie-def::jvm_projection` + `jvm_names`                                     |
-| Kotlin `object` / `companion object`          | Java `final` class with `public static final INSTANCE` field; outer class gains `Companion` (or named) static field, `const`/`@JvmField` static fields, and `@JvmStatic` static copies | `vlie-def::jvm_projection`                                                   |
-| Kotlin top-level functions and properties     | Static members of synthetic `FileKt` (or `@file:JvmName` / `@file:JvmMultifileClass`) facade class                                                                                     | `vlie-def::jvm_projection`, `source_facade_classes`, `SourceFacadeDecl`      |
-| Kotlin `@JvmOverloads` functions/constructors | Additional overloaded Java methods/constructors appended after Kotlin slots                                                                                                            | `vlie-def::jvm_projection`                                                   |
-| Kotlin `suspend` functions                    | Projected with a trailing `kotlin.coroutines.Continuation<? super R>` parameter and `java.lang.Object` return type                                                                     | `vlie-def::jvm_projection`                                                   |
-| Kotlin types read from Java                   | Non-null primitives unboxed (`Int` → `int`), nullable/type-arg primitives boxed (`Integer`), mapped collections (`kotlin.collections.List` → `java.util.List`), `Nothing` → `Void`     | `vlie-def::jvm_projection` + `vlie-infer::java_view`                         |
-| Java field / getter-setter read from Kotlin   | Java field exposed as property; Java getter/setter pairs exposed as synthetic properties; JVM primitives viewed as Kotlin primitive classes (`int` → `kotlin.Int`)                     | `vlie-infer::kotlin_view`, `vlie-resolve`, `vlie-infer`                      |
-| Java platform type (`T`)                      | Flexible type (`T!`) carrying `Nullability::Unknown`, normalized across 9 nullability annotation families                                                                              | `vlie-types::nullability` + `vlie-types::mapping`, `vlie-stubs::nullability` |
-| Compiled Kotlin library properties            | `MemberKind::Property` decoded from `@kotlin.Metadata` and linked to accessors and backing field                                                                                       | `vlie-stubs::kotlin_metadata` (`REQ-9890`)                                   |
+| Source or bytecode construct                  | Other-language view                                                                                                                                                                    | Owning mechanism                                                                                             |
+| --------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------ |
+| Kotlin property `foo`                         | Java getter `getFoo` / setter `setFoo` (or static/instance field for `const`, `@JvmField`, `lateinit`, and companion backing fields)                                                   | `vlie-def::jvm_projection` + `jvm_names`                                                                     |
+| Kotlin `object` / `companion object`          | Java `final` class with `public static final INSTANCE` field; outer class gains `Companion` (or named) static field, `const`/`@JvmField` static fields, and `@JvmStatic` static copies | `vlie-def::jvm_projection`                                                                                   |
+| Kotlin top-level functions and properties     | Static members of synthetic `FileKt` (or `@file:JvmName` / `@file:JvmMultifileClass`) facade class                                                                                     | `vlie-def::jvm_projection`, `source_facade_classes`, `SourceFacadeDecl`                                      |
+| Kotlin `@JvmOverloads` functions/constructors | Additional overloaded Java methods/constructors appended after Kotlin slots                                                                                                            | `vlie-def::jvm_projection`                                                                                   |
+| Kotlin `suspend` functions                    | Projected with a trailing `kotlin.coroutines.Continuation<? super R>` parameter and `java.lang.Object` return type                                                                     | `vlie-def::jvm_projection`                                                                                   |
+| Kotlin types read from Java                   | Non-null primitives unboxed (`Int` → `int`), nullable/type-arg primitives boxed (`Integer`), mapped collections (`kotlin.collections.List` → `java.util.List`), `Nothing` → `Void`     | `vlie-def::jvm_projection` + `vlie-infer::java_view`                                                         |
+| Java field / getter-setter read from Kotlin   | Java field exposed as property; Java getter/setter pairs exposed as synthetic properties; JVM primitives viewed as Kotlin primitive classes (`int` → `kotlin.Int`)                     | `vlie-infer::kotlin_view`, `vlie-resolve`, `vlie-infer`                                                      |
+| Java platform type (`T`)                      | Flexible type (`T!`) carrying `Nullability::Unknown`, normalized across 9 nullability annotation families                                                                              | `vlie-types::nullability` + `vlie-types::mapping`, `vlie-def::source_nullability`, `vlie-stubs::nullability` |
+| Compiled Kotlin library properties            | `MemberKind::Property` decoded from `@kotlin.Metadata` and linked to accessors and backing field                                                                                       | `vlie-stubs::kotlin_metadata` (`REQ-9890`)                                                                   |
 
 Key `jvm_projection` invariants:
 
+- **Internal JVM names**: The owning compilation's
+  `KotlincOptions.module_name` supplies the suffix `$module` for
+  internal Kotlin member functions and property accessors read from
+  Java. The module name retains Unicode letters, ASCII digits and
+  underscores, replacing other characters with underscores. Top-level
+  members, fields, `@PublishedApi` members and explicit `@JvmName` names
+  have no internal suffix. A setter uses its effective visibility,
+  including visibility inherited from the overridden setter. Functions
+  inherit visibility from the matching parameter signature. The module
+  suffix follows any value-class hash. A missing module name is
+  represented by `None` in `JvmProjection`, and the member keeps its
+  unsuffixed name. Compiler-option changes invalidate the projection.
 - **Slot preservation**: Kotlin classes keep their `ItemLoc` and
   existing members keep their slot indices. When a Kotlin member has no
   JVM member at its own slot (such as a companion `@JvmField` lifted to

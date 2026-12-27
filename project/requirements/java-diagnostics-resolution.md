@@ -78,12 +78,17 @@ report J06004 UnresolvedName. This includes the simple receiver in
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-27
 - verification: behavioural
 - tests: [tests/diagnostics/java/01-syntax/ExpectedComma_003.java,
   tests/diagnostics/java/01-syntax/FinallyWithoutTry_003.java,
   tests/diagnostics/java/01-syntax/UnexpectedInPrimaryExpression.java,
-  tests/diagnostics/java/06-resolution/EnumSuperMethod.java]
+  tests/diagnostics/java/06-resolution/EnumSuperMethod.java,
+  tests/diagnostics/java/06-resolution/UnresolvedMethod_kotlin_internal_module_name.java,
+  tests/diagnostics/java/06-resolution/UnresolvedMethod_kotlin_internal_module_name_positive.java,
+  tests/diagnostics/java/06-resolution/UnresolvedMethod_kotlin_internal_overloads_positive.java,
+  tests/diagnostics/java/06-resolution/UnresolvedMethod_kotlin_internal_setter.java,
+  tests/diagnostics/java/06-resolution/UnresolvedMethod_kotlin_internal_unknown_module.java]
 
 When a method call whose receiver type is not `Error` finds no matching
 method in member lookup or in scope resolution in any overload phase,
@@ -335,6 +340,7 @@ attributes the value.
   [tests/diagnostics/java/02-modifiers-and-declaration/VarWithArrayNotation_beside_later_stage_errors.java,
   tests/diagnostics/java/02-modifiers-and-declaration/VarWithMultipleDeclarators_beside_later_stage_errors.java,
   tests/diagnostics/java/04-visibility-and-access/InaccessibleType_003.java,
+  tests/diagnostics/java/06-resolution/SourceFileWithoutClass_mixed_scope.java,
   crates/vlie-analysis/src/lib.rs]
 
 When a type name in a compiled Java file resolves to no type, and javac

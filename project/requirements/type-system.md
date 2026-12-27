@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: type-system
-revised: 2026-12-20
+revised: 2026-12-27
 ---
 
 # Type System requirements
@@ -21,9 +21,10 @@ for equality in constant time.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-27
 - verification: static
-- tests: [crates/vlie-types/tests/cross_language_mapping.rs]
+- tests: [crates/vlie-types/tests/cross_language_mapping.rs,
+  crates/vlie-types/src/kind.rs]
 
 The type representation MUST keep `Nullability::Unknown` as a third
 state for platform types, distinct from `NotNull` and `Nullable`.
@@ -56,6 +57,8 @@ null pointer exception.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-def/src/source_nullability/tests.rs,
+  tests/diagnostics/kotlin/12-nullability/JavaAnnotationFamilyNullability.kt]
 
 The analyzer MUST recognize nullability annotations from the
 `org.jetbrains.annotations`, JSR-305, AndroidX,
@@ -182,15 +185,17 @@ never cascades into a second.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-27
 - verification: behavioural
 - tests: [crates/vlie-types/tests/cross_language_mapping.rs,
-  tests/diagnostics/kotlin/08-type-compatibility/NothingIsASubtypeOfEveryType.kt]
+  crates/vlie-infer/src/subtype_checker/tests.rs,
+  tests/diagnostics/kotlin/08-type-compatibility/NothingIsASubtypeOfEveryType.kt,
+  tests/diagnostics/kotlin/08-type-compatibility/TypeAliasSubtypeChecks.kt]
 
 The subtype checker MUST apply its thirteen subtyping rules in the order
-identity, error absorption, bottom, top, nullability, nominal, variance,
-array covariance, type parameter bounds, intersection, function types,
-flexible types, and alias transparency.
+identity, alias transparency, error absorption, bottom, top,
+nullability, nominal, variance, array covariance, type parameter bounds,
+intersection, function types, and flexible types.
 
 ## REQ-2051
 
@@ -677,7 +682,7 @@ chains.
 - revised: 2026-12-23
 - verification: behavioural
 - tests: [crates/vlie-infer/src/subtype_checker/tests.rs,
-  crates/vlie-infer/src/infer/java.rs,
+  crates/vlie-infer/src/infer/constraints/tests.rs,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/DeclaredVarianceArgumentIsClean.kt,
   tests/diagnostics/kotlin/09-generics-and-type-arguments/DeclaredVarianceArgumentAgainstVarianceIsFlagged.kt,
   tests/diagnostics/kotlin/10-type-inference/DeclaredOutVarianceInfersCommonSupertypeIsClean.kt,

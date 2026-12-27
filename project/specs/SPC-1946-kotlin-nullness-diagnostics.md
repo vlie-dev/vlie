@@ -10,11 +10,11 @@ states: [REQ-6192]
 
 ## Status
 
-| Field             | Value                                                                                                                                                                                                                                                         |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Theme             | `46` (`nullness`), `ThemeKind::Advisory` (`Category::Nullness`)                                                                                                                                                                                               |
-| Implemented codes | `K46001` `KPlatformTypeCoercion` is a Vlie-only warning. Of the nine theme fixtures, seven report it and two are clean. It is also reported by one fixture each of themes 06, 08 and 11 (`JavaInterfaceConstructor.kt`, two reports), and by two of theme 12. |
-| Emitting crates   | `vlie-infer` (`walk/call.rs`, `walk/expr.rs`, `walk/flow.rs`, `walk/entry.rs`, `walk/overload.rs`)                                                                                                                                                            |
+| Field             | Value                                                                                                                                                                                                                                                           |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Theme             | `46` (`nullness`), `ThemeKind::Advisory` (`Category::Nullness`)                                                                                                                                                                                                 |
+| Implemented codes | `K46001` `KPlatformTypeCoercion` is a Vlie-only warning. Of the nine theme fixtures, seven report it and two are clean. It is also reported by one fixture each of themes 06, 08 and 11 (`JavaInterfaceConstructor.kt`, two reports), and by three of theme 12. |
+| Emitting crates   | `vlie-infer` (`walk/call.rs`, `walk/expr.rs`, `walk/flow.rs`, `walk/entry.rs`, `walk/overload.rs`)                                                                                                                                                              |
 
 ## Scope
 
@@ -109,7 +109,8 @@ off silences no compiler-parity diagnostic.
 - Kotlin library declarations retain the nullability of their metadata
   types. A Java field reached through a Kotlin extension still has its
   Java nullability, including platform nullability when the field is
-  unannotated.
+  unannotated or its annotation resolves outside the recognized families
+  (SPC-0500).
 - **Message**:
   `"Java platform type '{0}' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit."`,
   where `{0}` is the platform type's display name from `TypePrinter`.

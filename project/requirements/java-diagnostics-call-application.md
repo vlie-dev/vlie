@@ -207,26 +207,42 @@ argument supplies a distinct parameter.
 
 - class: functional
 - status: approved
-- revised: 2026-11-14
+- revised: 2026-12-27
 - verification: behavioural
 - elaborates: [REQ-9720]
+- tests:
+  [tests/diagnostics/java/11-call-application/PotentiallyAmbiguousOverload.java,
+  tests/diagnostics/java/11-call-application/PotentiallyAmbiguousOverload_anonymous_class.java,
+  tests/diagnostics/java/11-call-application/PotentiallyAmbiguousOverload_both_inherited.java,
+  tests/diagnostics/java/11-call-application/PotentiallyAmbiguousOverload_local_class.java,
+  tests/diagnostics/java/11-call-application/PotentiallyAmbiguousOverload_one_abstract_by_signature.java,
+  tests/diagnostics/java/11-call-application/PotentiallyAmbiguousOverload_substituted_supertype.java,
+  tests/diagnostics/java/11-call-application/PotentiallyAmbiguousOverload_unreadable_abstract_parameter_negative.java,
+  tests/diagnostics/java/11-call-application/PotentiallyAmbiguousOverload_unresolved_supertype_argument_negative.java,
+  tests/diagnostics/kotlin/08-type-compatibility/FunInterfaceUnreadableAbstractParameterIsUnknown.kt]
 
-When a class, interface, enum or record C has as members two methods of
-one name, neither declared in C under `@SuppressWarnings("overloads")`,
-that take as many parameters, a variable-arity one taking fewer padded
-to the other's count with its component type, and whose types at each
-position, read as members of C, by erasure where C reaches the declaring
-type raw, and a variable-arity one by its component, are related by
-subtyping (JLS 4.10, boxing and unchecked conversion excluded) or are
-functional interfaces (JLS 9.8, override-equivalent abstract methods
-counted once) whose function types take the same nonzero number of
+When a class, interface, enum, or record C—including local types and
+anonymous classes (such as enum constant class bodies)—has as members
+two methods of one name, neither declared in C under
+`@SuppressWarnings("overloads")`, whose parameter types all resolve
+(keeping unresolved supertype arguments as errors rather than reading
+them raw), that take as many parameters, a variable-arity one taking
+fewer padded to the other's count with its component type, and whose
+types at each position, read as members of C, by erasure where C reaches
+the declaring type raw, and a variable-arity one by its component, are
+related by subtyping (JLS 4.10, boxing and unchecked conversion
+excluded) or are functional interfaces (JLS 9.8, override-equivalent
+abstract methods counted once, treating any interface with unreadable
+abstract-method or same-name/arity concrete-override parameter erasures
+as unknown) whose function types take the same nonzero number of
 parameters, the latter at least once, unless a proper supertype of C has
 as members the methods these are, override or hide, and they meet this
 test there, and when neither was taken by an earlier pair in C's member
 order, the semantic analysis MUST report the warning J11009
 PotentiallyAmbiguousOverload at the first method's name when C declares
-it, or else at C's declaration keyword, in javac's lint category
-`overloads`, off by default, because javac 25 reports
+it, or else at C's declaration keyword, an anonymous class body's `{`,
+or an enum constant's name, in javac's lint category `overloads`, off by
+default, because javac 25 reports
 `compiler.warn.potentially.ambiguous.overload` there under
 `-Xlint:overloads`.
 

@@ -5,11 +5,19 @@
 //!
 //! | Invariant | Category (REQ-9420) | Requirement | Test |
 //! | :-- | :-- | :-- | :-- |
+//! | Occurrence checks see inference variables in every compound type position. | pure data structure or algorithm | — | `infer::substitution::tests::compound_mentions_checks_every_position` |
+//! | Fixed inference variables are substituted in every compound type position while preserving occurrence nullability. | pure data structure or algorithm | — | `infer::substitution::tests::compound_substitution_replaces_fixed_variables` |
+//! | A selected inference variable is replaced throughout compound types. | pure data structure or algorithm | — | `infer::substitution::tests::compound_replace_var_rewrites_all_occurrences` |
+//! | Owner substitution rewrites compound bounds and expansions while preserving capture self-placeholders. | pure data structure or algorithm | — | `infer::substitution::tests::compound_owner_substitution_rewrites_bounds_and_expansions` |
+//! | Final fixup replaces solved and unsolved inference variables in every compound type position. | pure data structure or algorithm | REQ-2204, REQ-2401 | `walk::tests::fixup_substitutes_inference_variables_in_every_compound_position` |
+//! | Final fixup settles a definitely non-null intersection when its inference variable is resolved or missing. | pure data structure or algorithm | REQ-2204, REQ-2401 | `walk::tests::fixup_settles_a_definitely_non_null_inference_variable` |
+//! | Wildcard containment retries with stripped nullability when platform nullability occurs inside an intersection or captured bound. | pure data structure or algorithm | REQ-8473 | `subtype_checker::tests::bounded_argument_retries_nullability_inside_intersection_and_capture` |
 //! | Checked-exception diagnostics preserve handler, rethrow, resource, and lambda scopes in traversal order. | pure data structure or algorithm | REQ-2903 | `walk::tests::checked_exception_walk_preserves_scoped_diagnostics` |
 //! | Inference reports a checked throw deeper than the recursion budget on a default-size stack. | property over generated input | REQ-9889 | `walk::tests::checked_exception_walk_reports_deep_throw_on_default_stack` |
 //! | A `try` body deeper than the recursion budget yields its thrown set on a default-size stack. | property over generated input | REQ-2202 | `walk::tests::checked_exception_thrown_set_reaches_deep_call_on_default_stack` |
 //! | A type is closed only when no subtype can exist beyond the listed ones. | pure data structure or algorithm | REQ-9204 | `subtypes::tests::final_sealed_and_private_java_types_are_closed` |
 //! | A method body edit does not run `known_subtypes` again. | incremental recomputation | REQ-9204 | `subtypes::tests::editing_a_method_body_runs_the_query_no_more` |
+//! | A collection-bounded receiver selects `Iterable.intersect` with the common element type instead of an array overload. | pure data structure or algorithm | REQ-5858 | `tests::collection_bounded_receiver_intersect_selects_iterable_extension` |
 
 mod abstract_members;
 mod castability;
@@ -7234,6 +7242,66 @@ class A {
                 "wrong extension for contains({argument})"
             );
         }
+    }
+
+    #[test]
+    fn collection_bounded_receiver_intersect_selects_iterable_extension() {
+        let Some(stdlib) = stdlib_jar() else {
+            return;
+        };
+        let source = "fun <T, C : Collection<T>> C?.f(vararg expected: T) = this!!.intersect(setOf(expected))";
+        let (mut test_db, file) = TestDb::single_kotlin(source);
+        if over_stdlib(&mut test_db, stdlib).is_none() {
+            return;
+        }
+        let db = test_db.db();
+        let func = func_loc(db, file);
+        let result = inference(db, func);
+        assert!(
+            result.diagnostics.is_empty(),
+            "unexpected diagnostics for {source}: {:?}",
+            result.diagnostics
+        );
+        let view = vlie_def::ClassViewKey::of_file(db, file.file_id(db));
+        let (call_expr, selected) = result
+            .call_resolutions
+            .iter()
+            .find_map(|(expr, def)| {
+                let DefKind::Function(member) = def.kind else {
+                    return None;
+                };
+                let declaration = vlie_def::type_decl_in(db, view, member.owner);
+                let function = declaration.kotlin_member(member.index)?.function()?;
+                if function.name != "intersect" {
+                    return None;
+                }
+                let receiver = function.receiver.as_ref()?.classifier.clone();
+                let first = function.value_parameters.first()?.ty.classifier.clone();
+                Some((
+                    expr,
+                    (member.owner.fqn(db).class_path.join("."), receiver, first),
+                ))
+            })
+            .expect("intersect call should resolve to a stdlib extension");
+        use vlie_stubs::kotlin_model::KotlinClassifier::Class;
+        assert_eq!(
+            selected,
+            (
+                "CollectionsKt___CollectionsKt".to_string(),
+                Class("kotlin.collections.Iterable".into()),
+                Class("kotlin.collections.Iterable".into()),
+            ),
+            "wrong intersect overload selected for {source}"
+        );
+        let inferred = result
+            .expr_types
+            .get(call_expr)
+            .expect("intersect call should have an inferred type");
+        assert_eq!(
+            TypePrinter::new(db).display_type(inferred),
+            "Set<Any?>",
+            "expected common element type Set<Any?> for {source}"
+        );
     }
 
     /// `Result.getOrNull` is a member of a value class, which the class file

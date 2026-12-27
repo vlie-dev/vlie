@@ -23,14 +23,17 @@ the semantic analysis MUST report J25001 ModuleNotFound.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-27
 - verification: behavioural
 - tests: [tests/diagnostics/java/25-modules/CyclicRequires.java,
   tests/diagnostics/java/25-modules/CyclicRequires_002.java,
-  tests/diagnostics/java/25-modules/CyclicRequires_003.java]
+  tests/diagnostics/java/25-modules/CyclicRequires_003.java,
+  tests/diagnostics/java/25-modules/CyclicRequires_test_compilation_descriptor_negative.java,
+  crates/vlie-analysis/src/module_graph/descriptor_tests.rs]
 
 When a `requires` directive names a module whose own `requires`,
-followed through every module's merged node, lead back to the requiring
+followed through every module's main descriptors, or its test
+descriptors when only tests declare it, lead back to the requiring
 module, the semantic analysis MUST report J25002 CyclicRequires at that
 directive's module name, once per such directive, because javac 25
 reports `compiler.err.cyclic.requires` there and not at a `requires` of
@@ -688,37 +691,50 @@ there (JLS 7.7.4).
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-27
 - verification: behavioural
+- tests:
+  [tests/diagnostics/java/25-modules/RequiresDeprecatedModule.java,
+  tests/diagnostics/java/25-modules/RequiresDeprecatedModule_module_path_jar.java,
+  tests/diagnostics/java/25-modules/RequiresDeprecatedModule_negative.java,
+  tests/diagnostics/java/25-modules/RequiresDeprecatedModule_test_descriptor_negative.java]
 - elaborates: [REQ-7200]
 
-When a `requires` names a source module, a JDK module, or an explicit
-module of a class-path or module-path archive whose module declaration
-or `module-info` class is annotated `@Deprecated` without
-`forRemoval = true`, the module-graph stage MUST report the warning
-J25040 RequiresDeprecatedModule at the required name, in javac's lint
-category `deprecation`, off by default, because javac 25 reports
-`compiler.warn.has.been.deprecated.module` under `-Xlint:deprecation`
-for both source declarations and compiled `module-info` classes (via
-`ClassReader.attachAnnotations` and `Check.checkDeprecated`).
+When a `requires` names a source module, by its main descriptors
+(`REQ-2856`), a JDK module, or an explicit module of a class-path or
+module-path archive whose module declaration or `module-info` class is
+annotated `@Deprecated` without `forRemoval = true`, the module-graph
+stage MUST report the warning J25040 RequiresDeprecatedModule at the
+required name, in javac's lint category `deprecation`, off by default,
+because javac 25 reports `compiler.warn.has.been.deprecated.module`
+under `-Xlint:deprecation` for both source declarations and compiled
+`module-info` classes (via `ClassReader.attachAnnotations` and
+`Check.checkDeprecated`).
 
 ## REQ-6778
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-27
 - verification: behavioural
+- tests:
+  [tests/diagnostics/java/25-modules/RequiresModuleDeprecatedForRemoval.java,
+  tests/diagnostics/java/25-modules/RequiresDeprecatedModule_module_path_jar.java,
+  tests/diagnostics/java/25-modules/RequiresModuleDeprecatedForRemoval_jdk_module.java,
+  tests/diagnostics/java/25-modules/RequiresModuleDeprecatedForRemoval_suppressed_negative.java,
+  tests/diagnostics/java/25-modules/RequiresModuleDeprecatedForRemoval_test_descriptor_negative.java]
 - elaborates: [REQ-7200]
 
-When a `requires` directive names a module—whether a source module, a
-JDK module, or an explicit module of a class-path or module-path
-archive—whose `module-info` declaration or class file is annotated
-`@Deprecated(forRemoval = true)`, the module-graph stage MUST report the
-warning J25041 RequiresModuleDeprecatedForRemoval at the required name,
-in javac's lint category `removal`, on by default, because javac 25
-marks such module symbols as deprecated for removal (including JDK
-modules such as `jdk.jsobject` and `jdk.jstatd` at release 25) and
-reports `compiler.warn.has.been.deprecated.for.removal.module` there.
+When a `requires` directive names a module—whether a source module, by
+its main descriptors (`REQ-2856`), a JDK module, or an explicit module
+of a class-path or module-path archive—whose `module-info` declaration
+or class file is annotated `@Deprecated(forRemoval = true)`, the
+module-graph stage MUST report the warning J25041
+RequiresModuleDeprecatedForRemoval at the required name, in javac's lint
+category `removal`, on by default, because javac 25 marks such module
+symbols as deprecated for removal (including JDK modules such as
+`jdk.jsobject` and `jdk.jstatd` at release 25) and reports
+`compiler.warn.has.been.deprecated.for.removal.module` there.
 
 ## REQ-6779
 
@@ -860,21 +876,27 @@ location holds.
 
 - class: functional
 - status: approved
-- revised: 2026-12-01
+- revised: 2026-12-27
 - verification: behavioural
 - elaborates: [REQ-7200]
 - tests: [tests/diagnostics/java/25-modules/FileNotOnSourcePath.java,
   tests/diagnostics/java/25-modules/FileNotOnSourcePath_compiled_descriptor.java,
-  tests/diagnostics/java/25-modules/FileNotOnSourcePath_descriptor_below_root_negative.java]
+  tests/diagnostics/java/25-modules/FileNotOnSourcePath_descriptor_below_root_negative.java,
+  tests/diagnostics/java/25-modules/FileNotOnSourcePath_mixed_scope_negative.java,
+  tests/diagnostics/java/25-modules/FileNotOnSourcePath_class_output_dir_negative.java,
+  tests/diagnostics/java/25-modules/FileNotOnSourcePath_root_output_dir_negative.java,
+  tests/diagnostics/java/25-modules/FileNotOnSourcePath_outside_class_output_dir.java,
+  crates/vlie-analysis/src/module_graph.rs]
 
 When a compilation that no module source path places is given a source
 path and compiles a named module, because it compiles a
 `module-info.java` or an entry of its source path holds one at its root,
 the module analysis MUST report J25047 FileNotOnSourcePath at the first
 token of each compiled file, the descriptor included, that lies under no
-entry of the source path and that no placement patches into a module.
-javac 25's `Modules.setCompilationUnitModules` calls
-`checkSourceLocation` for each compilation unit in that case and reports
+entry of the source path, that no placement patches into a module, and
+that lies outside the compilation's class output directory (`-d`). javac
+25's `Modules.setCompilationUnitModules` calls `checkSourceLocation` for
+each compilation unit in that case and reports
 `compiler.err.file.sb.on.source.or.patch.path.for.module` for one the
 source path, the patch location and the class output don't contain; an
 empty source path given as `-sourcepath ""` counts as given.

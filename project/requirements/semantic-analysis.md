@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: semantic-analysis
-revised: 2026-12-24
+revised: 2026-12-27
 ---
 
 # Semantic Analysis requirements
@@ -731,6 +731,8 @@ loops, `catch` clauses, try resources, `when` branches, and blocks.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-def/src/source_nullability/tests.rs,
+  tests/diagnostics/kotlin/12-nullability/JavaAnnotationFamilyNullability.kt]
 
 The type system MUST normalize `org.jetbrains.annotations`, JSR-305,
 Lombok, and Spring nullability annotations to the same nullability
@@ -762,9 +764,13 @@ Kotlin references to Java declarations.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-27
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [crates/vlie-testsuite/tests/layers.rs,
+  tests/diagnostics/kotlin/10-type-inference/InferScopeFunctions.kt,
+  tests/diagnostics/kotlin/10-type-inference/ScopeFunctionReceiverAndItChainIsClean.kt,
+  tests/diagnostics/kotlin/06-resolution/ScopeFunctionUnresolvedNameFires.kt,
+  tests/diagnostics/kotlin/17-smart-casts/LambdaReceiverSmartCastIsolation.kt]
 
 Kotlin name resolution MUST resolve `this` and unqualified member access
 through a priority tower of nested dispatch and extension receivers,
@@ -1105,15 +1111,25 @@ check narrows regardless of unrelated assignments in the loop.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-def/src/collector/mod.rs,
+- tests: [crates/vlie-def/src/source_nullability/tests.rs,
+  crates/vlie-def/src/collector/mod.rs, crates/vlie-def/src/queries.rs,
+  tests/pipeline/java/01-expressions/expr_annotated_cast.java,
+  tests/pipeline/java/02-statements/stmt_qualified_annotated_local.java,
+  crates/vlie-infer/src/declared_bounds.rs,
+  crates/vlie-infer/src/walk/entry/tests.rs,
+  tests/diagnostics/kotlin/12-nullability/JavaNullableBounds.kt,
+  tests/diagnostics/kotlin/12-nullability/JavaAnnotationFamilyNullability.kt,
   tests/diagnostics/kotlin/12-nullability/JavaRecordAccessorNullability.kt,
   tests/layers/items/java/AnnotatedRecord.java,
   tests/diagnostics/kotlin/12-nullability/JSpecifyArrayElementNullability.kt,
-  tests/diagnostics/kotlin/12-nullability/JetBrainsArrayElementNullability.kt]
+  tests/diagnostics/kotlin/12-nullability/AnnotatedArrayElementNullability.kt]
 
-A Java type annotated `@NonNull` MUST resolve to not-null and one
-annotated `@Nullable` to nullable, while a Kotlin type without `?`
-resolves to not-null.
+A Java type with a recognized not-null annotation MUST resolve to
+not-null, and one with a recognized nullable annotation MUST resolve to
+nullable. Recognition MUST use the resolved fully qualified annotation
+name (REQ-2004). An unresolved or unrelated annotation MUST leave a Java
+reference type's nullability unknown in the absence of a recognized
+nullability annotation. A Kotlin type without `?` resolves to not-null.
 
 ## REQ-8465
 
@@ -1177,9 +1193,11 @@ A Kotlin index assignment `base[i] = v` MUST dispatch to the receiver's
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-27
 - verification: behavioural
-- tests: [crates/vlie-types/tests/cross_language_mapping.rs]
+- tests: [crates/vlie-types/tests/cross_language_mapping.rs,
+  crates/vlie-infer/src/subtype_checker/tests.rs,
+  tests/diagnostics/java/10-type-inference/CapturedIntersectionPlatformNullabilityIsClean.java]
 
 The assignability check MUST accept a `List<String>` where a
 `List<? extends CharSequence>` is expected.
@@ -1295,9 +1313,13 @@ capability.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-27
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [crates/vlie-testsuite/tests/layers.rs,
+  tests/diagnostics/kotlin/10-type-inference/InferScopeFunctions.kt,
+  tests/diagnostics/kotlin/10-type-inference/ScopeFunctionReceiverAndItChainIsClean.kt,
+  tests/diagnostics/kotlin/06-resolution/ScopeFunctionUnresolvedNameFires.kt,
+  tests/diagnostics/kotlin/17-smart-casts/LambdaReceiverSmartCastIsolation.kt]
 
 Inside the lambda of `obj.let { }` or `obj.also { }`, `it` MUST have the
 type of `obj`, and inside `list.map { }` the element type of `list`, at
@@ -1517,12 +1539,20 @@ reordered.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-27
 - verification: behavioural
+- tests:
+  [tests/diagnostics/kotlin/06-resolution/SealedWhenTransitiveLeaf.kt,
+  tests/diagnostics/kotlin/06-resolution/SealedWhenBinaryTransitiveLeaf.kt,
+  tests/diagnostics/kotlin/06-resolution/SealedWhenUnrelatedLeaf.kt,
+  tests/diagnostics/kotlin/06-resolution/SealedWhenCallableNames.kt,
+  tests/diagnostics/kotlin/06-resolution/SealedWhenImportedSameLeaf.kt,
+  tests/layers/types/kotlin/SealedWhenTransitiveLeaf.kt]
 
 A bare identifier in a `when` branch that names a singleton `object`
-subtype of the subject's sealed type SHOULD resolve against that sealed
-type, as a bare enum constant resolves against the subject's enum type.
+subtype (direct or through sealed intermediates) of the subject's sealed
+type SHOULD resolve against that sealed type, as a bare enum constant
+resolves against the subject's enum type.
 
 ## REQ-8526
 
@@ -1584,7 +1614,8 @@ large generated parser file does not dominate a project's analysis time.
 - verification: static
 - tests: [crates/vlie-salsa/tests/it/availability_levels.rs,
   crates/vlie-salsa/tests/it/partial_eq_guard.rs,
-  crates/vlie-analysis/src/incremental_property/single_file.rs]
+  crates/vlie-analysis/src/incremental_property/single_file.rs,
+  crates/vlie-analysis/src/module_graph/descriptor_tests.rs]
 
 A change that adds or widens a memo MUST come with a test that mutates a
 Salsa input, re-queries, and compares the result with a fresh database.
@@ -1700,7 +1731,10 @@ KInternalError. For Java files it reports J90001 JInternalError.
   crates/vlie-analysis/src/module_graph/sites.rs,
   crates/vlie-cfg/tests/flow_jumps.rs, crates/vlie-cfg/tests/cfg.rs,
   crates/vlie-infer/src/walk/tests.rs,
-  crates/vlie-cfg/tests/flow_depth.rs]
+  crates/vlie-cfg/tests/flow_depth.rs,
+  crates/vlie-hir/src/lower/util.rs,
+  tests/diagnostics/java/33-compilation/InternalLimit_long_left_associative_chain_negative.java,
+  tests/diagnostics/kotlin/18-operators-and-conventions/InternalLimit_long_left_associative_chain_negative.kt]
 
 Analysis MUST NOT overflow the stack on any input, on a thread with the
 default stack size of the platform's Rust runtime.

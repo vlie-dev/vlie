@@ -6,8 +6,8 @@
 //!
 //! Run via `cargo xtask <command>`. This crate links no analysis crate, so it
 //! builds in seconds and its code generator runs even when the parser it
-//! generates doesn't compile. It runs `codegen`, `check-jobs` and `sweep`
-//! itself and forwards the jobs that need the engine in process to their own
+//! generates doesn't compile. It runs `codegen`, `check-jobs`, `sweep` and the
+//! repository checks itself and forwards the jobs that need the engine in process to their own
 //! crates.
 
 #![expect(
@@ -20,7 +20,14 @@
 )]
 
 mod check_jobs;
+mod check_zed;
 mod codegen;
+mod contribution;
+mod editor_protocol;
+mod editor_test;
+mod license_headers;
+mod release;
+mod server_notices;
 mod slots;
 mod sweep;
 mod verify;
@@ -50,6 +57,25 @@ enum Command {
     },
     /// Assert `vlie check` reports identical diagnostics at every worker count.
     CheckJobs(check_jobs::CheckJobsArgs),
+    /// Check squash text, contributor sign-offs and verified Dependabot
+    /// updates of the pull request in `GITHUB_EVENT_PATH`.
+    CheckContribution(contribution::CheckContributionArgs),
+    /// Require an editor protocol bump for changes to its wire surface.
+    CheckEditorProtocol(editor_protocol::CheckEditorProtocolArgs),
+    /// Test the editor clients and prepare their end-to-end projects.
+    EditorTest(editor_test::EditorTestArgs),
+    /// Check the Zed extension against the grammar pins and the server version.
+    CheckZed(check_zed::CheckZedArgs),
+    /// Check or add SPDX headers on the source files Git selects.
+    LicenseHeaders(license_headers::LicenseHeadersArgs),
+    /// Read release version metadata.
+    ReleaseVersion(release::version::VersionArgs),
+    /// Prepare a release or print its notes.
+    ReleaseNotes(release::notes::NotesArgs),
+    /// Generate CycloneDX release inventories.
+    ReleaseSbom(release::sbom::SbomArgs),
+    /// Generate the third-party notices for locked release targets.
+    ServerNotices(server_notices::ServerNoticesArgs),
     /// Remove the build variants in `target/` no build has used for days.
     Sweep(sweep::SweepArgs),
     /// Run the tiered, multi-agent-aware local verification loop.
@@ -98,6 +124,15 @@ fn main() -> Result<ExitCode> {
             check_jobs::run(args)?;
             Ok(ExitCode::SUCCESS)
         }
+        Command::CheckContribution(args) => contribution::run(&args),
+        Command::CheckEditorProtocol(args) => editor_protocol::run(&args),
+        Command::EditorTest(args) => editor_test::run(args),
+        Command::CheckZed(args) => check_zed::run(args),
+        Command::LicenseHeaders(args) => license_headers::run(&args),
+        Command::ReleaseVersion(args) => release_result(release::version::run(&args)),
+        Command::ReleaseNotes(args) => release_result(release::notes::run(args)),
+        Command::ReleaseSbom(args) => release_result(release::sbom::run(args)),
+        Command::ServerNotices(args) => server_notices::run(&args),
         Command::Sweep(args) => {
             sweep::run(&args)?;
             Ok(ExitCode::SUCCESS)
@@ -135,4 +170,14 @@ fn forward(package: &str, job: &str, forwarded: Forwarded) -> Result<ExitCode> {
         Some(code) => ExitCode::from(u8::try_from(code).unwrap_or(1)),
         None => ExitCode::FAILURE,
     })
+}
+
+fn release_result(result: Result<()>) -> Result<ExitCode> {
+    match result {
+        Ok(()) => Ok(ExitCode::SUCCESS),
+        Err(error) => {
+            eprintln!("release: {error:#}");
+            Ok(ExitCode::FAILURE)
+        }
+    }
 }

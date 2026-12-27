@@ -12,11 +12,13 @@
 
 use smol_str::SmolStr;
 use vlie_def::ClassViewKey;
-use vlie_hir::{DefKind, MemberId};
+use vlie_hir::DefKind;
 use vlie_salsa::{Db, DeclOrigin, TypeId};
 
 /// What ends the usage key of a library type, whichever archive holds it.
 const LIBRARY_TYPE: &str = "@library";
+
+pub(crate) use vlie_analysis::symbol::{declared_symbol, member_symbol};
 
 mod library_key;
 
@@ -323,91 +325,6 @@ pub(crate) fn type_index_key<'db>(
     tid: TypeId<'db>,
 ) -> Option<SmolStr> {
     index_key(db, view, &DefKind::Type(tid))
-}
-
-/// The symbol `symbol`, which a reader in `view` resolved, as the editor
-/// features name it: the declaration in the declared view (ADR-0679).
-///
-/// A member index belongs to the view that produced it, and a Java file
-/// reads Kotlin source through its JVM projection, where a getter, a setter,
-/// a static copy, an overload, a facade member or an `INSTANCE` field has an
-/// index the Kotlin class doesn't give it. Every symbol an editor feature
-/// takes from what a file resolved passes through here once, so definition,
-/// find references, the usage index, hover and rename all read the Kotlin
-/// declaration, in [`crate::navigation::symbol_view`], and compare symbols
-/// from Java and Kotlin files alike.
-pub(crate) fn declared_symbol<'db>(
-    db: &'db dyn Db,
-    view: vlie_def::ClassViewKey<'db>,
-    symbol: &DefKind<'db>,
-) -> DefKind<'db> {
-    let member = match symbol {
-        DefKind::Function(m)
-        | DefKind::Field(m)
-        | DefKind::Property(m)
-        | DefKind::Constructor(m) => *m,
-        _ => return *symbol,
-    };
-    if matches!(member.owner.origin(db), DeclOrigin::Bytecode) {
-        let decl = vlie_def::type_decl_in(db, view, member.owner);
-        if matches!(
-            decl.kotlin_member(member.index),
-            Some(vlie_stubs::kotlin_model::KotlinMemberInfo::PropertyPart { .. })
-        ) && let Some(copy) = decl.class_copy()
-            && let Some(stub) = crate::library::class_stub(db, copy.jar_index, &copy.class_path)
-            && let Some(found) = stub.members.get(member.index as usize)
-            && let Some(property) = library_key::property_of(&stub, found)
-            && let Some(index) = stub
-                .members
-                .iter()
-                .position(|candidate| std::ptr::eq(candidate, property))
-            && let Ok(index) = u32::try_from(index)
-        {
-            return DefKind::Property(MemberId::new(member.owner, index));
-        }
-    }
-    // Only the JVM view of a Kotlin class differs from the declared one, and
-    // there even a member at its own slot can change kind, a getter
-    // standing for its property.
-    if view.source_view() != vlie_def::SourceView::Jvm
-        || !declared_in_kotlin_source(db, member.owner)
-    {
-        return *symbol;
-    }
-    match vlie_def::declared_member(db, view, member.owner, member.index) {
-        vlie_def::DeclaredMember::Type(tid) => DefKind::Type(tid),
-        vlie_def::DeclaredMember::Member { owner, index } => {
-            match vlie_def::type_decl_in(db, view.declared(), owner).member(db, index) {
-                Some(found) => member_symbol(owner, &found),
-                None => *symbol,
-            }
-        }
-    }
-}
-
-fn declared_in_kotlin_source(db: &dyn Db, tid: TypeId<'_>) -> bool {
-    match tid.origin(db) {
-        DeclOrigin::Source(file) => db.lookup_file(file).is_some_and(|source| {
-            matches!(
-                source.language(db),
-                vlie_salsa::Language::Kotlin | vlie_salsa::Language::KotlinScript
-            )
-        }),
-        _ => false,
-    }
-}
-
-/// The symbol of `owner`'s member `found`, by the kind its declaration has.
-pub(crate) fn member_symbol<'db>(owner: TypeId<'db>, found: &vlie_def::MemberDecl) -> DefKind<'db> {
-    let id = MemberId::new(owner, found.member_index);
-    match found.kind {
-        vlie_def::MemberDeclKind::Method { .. } => DefKind::Function(id),
-        vlie_def::MemberDeclKind::Constructor { .. } => DefKind::Constructor(id),
-        vlie_def::MemberDeclKind::Property { .. } => DefKind::Property(id),
-        vlie_def::MemberDeclKind::Field { .. } | vlie_def::MemberDeclKind::EnumConstant { .. } => {
-            DefKind::Field(id)
-        }
-    }
 }
 
 /// The archive, as a hex hash, that holds the JVM class `mapped`.

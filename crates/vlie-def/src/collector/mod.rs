@@ -829,7 +829,7 @@ mod tests {
     }
 
     #[test]
-    fn java_record_component_declaration_nullability() {
+    fn java_record_component_written_annotations() {
         use vlie_types::Nullability;
 
         let tree = java_tree(
@@ -846,14 +846,14 @@ mod tests {
         assert!(matches!(
             nickname.type_ref,
             TypeRef::Named {
-                nullable: Nullability::Nullable,
+                nullable: Nullability::Unknown,
                 ..
             }
         ));
         assert!(matches!(
             name.type_ref,
             TypeRef::Named {
-                nullable: Nullability::NotNull,
+                nullable: Nullability::Unknown,
                 ..
             }
         ));
@@ -862,11 +862,14 @@ mod tests {
             TypeRef::Array { element, nullable: Nullability::Unknown }
                 if matches!(element.as_ref(), TypeRef::Named { nullable: Nullability::Unknown, .. })
         ));
+        assert_eq!(nickname.annotations[0].name.as_str(), "Nullable");
+        assert_eq!(name.annotations[0].name.as_str(), "NonNull");
+        assert_eq!(aliases.annotations[0].name.as_str(), "Nullable");
         assert!(aliases.modifiers.contains(Modifiers::VARARG));
         assert_eq!(annotated_shape(&aliases.type_ref), "@A^0 array(String)");
         assert!(matches!(
             aliases.type_ref.unannotated(),
-            TypeRef::Array { element, nullable: Nullability::Nullable }
+            TypeRef::Array { element, nullable: Nullability::Unknown }
                 if matches!(element.as_ref(), TypeRef::Named { nullable: Nullability::Unknown, .. })
         ));
 

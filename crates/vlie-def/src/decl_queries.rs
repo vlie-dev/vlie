@@ -2566,6 +2566,17 @@ pub fn declared_nested_type_id_in<'db>(
 /// same file for a source class and the same JAR for a class file. `None`
 /// for a top-level type.
 pub fn enclosing_class_type_id<'db>(db: &'db dyn Db, tid: TypeId<'db>) -> Option<TypeId<'db>> {
+    enclosing_class_type_id_in(db, ClassViewKey::POOL, tid)
+}
+
+/// [`enclosing_class_type_id`] as the view `view` sees the classpath: a
+/// bytecode enclosing class resolves only when an archive `view` reads holds
+/// it.
+pub fn enclosing_class_type_id_in<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    tid: TypeId<'db>,
+) -> Option<TypeId<'db>> {
     let fqn = tid.fqn(db);
     let (_, enclosing_path) = fqn.class_path.split_last()?;
     if enclosing_path.is_empty() {
@@ -2577,8 +2588,8 @@ pub fn enclosing_class_type_id<'db>(db: &'db dyn Db, tid: TypeId<'db>) -> Option
             Some(TypeId::new(db, DeclOrigin::Source(file_id), enclosing))
         }
         DeclOrigin::Bytecode => {
-            let classpath = db.classpath()?;
-            vlie_stubs::classpath_class_index(db, classpath).location(&binary_name(&enclosing))?;
+            class_copy_in(db, view, tid)?;
+            class_copy_named(db, view, &binary_name(&enclosing))?;
             Some(TypeId::new(db, DeclOrigin::Bytecode, enclosing))
         }
         _ => None,
@@ -2589,10 +2600,23 @@ pub fn enclosing_class_type_id<'db>(db: &'db dyn Db, tid: TypeId<'db>) -> Option
 /// `tid` (JLS 8.1.3): its [`enclosing_class_type_id`] when `tid` is an inner
 /// class, and `None` for any other type.
 pub fn enclosing_instance_class<'db>(db: &'db dyn Db, tid: TypeId<'db>) -> Option<TypeId<'db>> {
-    if !type_decl(db, tid).is_inner_class(db) {
+    enclosing_instance_class_in(db, ClassViewKey::POOL, tid)
+}
+
+/// [`enclosing_instance_class`] reading `tid`'s declaration and enclosing
+/// class from the copy `view` selects.
+pub fn enclosing_instance_class_in<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    tid: TypeId<'db>,
+) -> Option<TypeId<'db>> {
+    if matches!(tid.origin(db), DeclOrigin::Bytecode) && class_copy_in(db, view, tid).is_none() {
         return None;
     }
-    enclosing_class_type_id(db, tid)
+    if !type_decl_in(db, view, tid).is_inner_class(db) {
+        return None;
+    }
+    enclosing_class_type_id_in(db, view, tid)
 }
 
 /// The companion object `tid` declares, as a `TypeId`.
@@ -2610,8 +2634,21 @@ pub fn enclosing_instance_class<'db>(db: &'db dyn Db, tid: TypeId<'db>) -> Optio
 /// `companion_object_name` for bytecode), and the type is then the ordinary
 /// nested type under that name. `None` when the declaration has no companion.
 pub fn companion_type_id<'db>(db: &'db dyn Db, tid: TypeId<'db>) -> Option<TypeId<'db>> {
-    let name = type_decl(db, tid).companion_object_name(db)?;
-    declared_nested_type_id(db, tid, name.as_str())
+    companion_type_id_in(db, ClassViewKey::POOL, tid)
+}
+
+/// [`companion_type_id`] reading `tid`'s declaration and nested companion
+/// class from the copy `view` selects.
+pub fn companion_type_id_in<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    tid: TypeId<'db>,
+) -> Option<TypeId<'db>> {
+    if matches!(tid.origin(db), DeclOrigin::Bytecode) && class_copy_in(db, view, tid).is_none() {
+        return None;
+    }
+    let name = type_decl_in(db, view, tid).companion_object_name(db)?;
+    declared_nested_type_id_in(db, view, tid, name.as_str())
 }
 
 /// Resolve a nested type named `name` reachable *through* `parent`, following the

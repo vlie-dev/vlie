@@ -2,7 +2,7 @@
 id: SPC-0815
 artifact: spec
 status: live
-revised: 2026-12-26
+revised: 2026-12-27
 states:
   [
     REQ-7071,
@@ -139,8 +139,10 @@ compare diagnostics through `oracle::report::compare`
   coordinates, with line `0` reserved for compilation-level diagnostics
   (`REQ-9998`).
 - **Property-labeled summary (`REQ-9700`).** `Report` records `versions`
-  (`REQ-9704`), `summary`, `files`, `lines`, `unmapped_keys`, and
-  `vlie_only`. Every summary count names the property it measures:
+  (`REQ-9704`), `summary`, `files`, `lines`, `unmapped_keys`,
+  `vlie_only`, and `failed_runs` (the tool runs that left no valid
+  verdict, outside every count). Every summary count names the property
+  it measures:
 - **Acceptance (`REQ-9701`, `REQ-9705`):** per file, `agree`,
   `false_positive` (compiler accepts, Vlie emits an error), or
   `false_negative` (compiler emits an error, Vlie accepts), alongside
@@ -258,12 +260,44 @@ section and directive drift:
   `target/oracle/kotlin-testdata/projects/t<N>` with
   `module_edges_complete: true`, `kotlin-stdlib.jar` on every module's
   classpath, and `all_lints_toml` as `.vlie.toml`.
+- Adds the install's `annotations-13.0.jar` to every module's classpath
+  in the Vlie project and to `kotlinc`'s `-cp`, ahead of the outputs of
+  a module's dependency modules, for exactly the bundles that need it: a
+  source names a class of `org.jetbrains.annotations` in an import or by
+  its qualified name, and no source of the bundle declares that package.
+  Comments and string literals don't count, so a mention there doesn't
+  stage the jar. A bundle that declares the package brings its own
+  definitions, which both tools compile as sources. Any other bundle
+  runs with the standard library alone. `kotlinc` resolves the package
+  from no other source, so a bundle that uses it without the jar would
+  fail to compile for a reason of setup, and the filter hides no
+  compiler verdict.
+- Treats a bundle that needs `annotations-13.0.jar` as an invalid
+  comparison when the install ships none: neither tool runs it, the run
+  prints its name and counts it as `invalid`, and the report lists it
+  under `invalid_comparisons`. It enters no figure, and a run holding
+  only such bundles still writes its report.
 - Compiles each module holding `.kt` files in declaration order with
   `kotlinc -Xrender-internal-diagnostic-names`, passing both `.kt` and
   `.java` files of that module plus `-cp` and `-Xfriend-paths=` pointing
   at prior dependency outputs.
-- Compares diagnostics reported on `.kt` files through
-  `report::compare`, leaving the repository untouched.
+- Decides each run's verdict in `kotlin_testdata/runs.rs`. A `kotlinc`
+  run is a verdict only when it exits `0`, or exits `1` after printing
+  an error diagnostic on a staged source file; a printed path names a
+  staged file only when it matches the file's path by whole components
+  and no other staged file of the module. A signal, any other exit
+  status (such as `2` for an internal compiler error), an error exit
+  with no source error, or a run that can't start or be read is a failed
+  run. A `vlie check` run is a verdict only when it exits `0` or `1`;
+  any other exit status, a signal, or a run that can't start is a failed
+  run.
+- Leaves a bundle with a failed run out of every figure: its files stay
+  out of the acceptance denominator and the diagnostics of both tools on
+  it enter no count. The report lists each failed run in `failed_runs`
+  with its bundle, the tool (`kotlinc` or `vlie`), and the reason, and
+  the run prints them.
+- Compares diagnostics reported on `.kt` files of the valid comparisons
+  through `report::compare`, leaving the repository untouched.
 
 ### Whole projects (`--project`)
 

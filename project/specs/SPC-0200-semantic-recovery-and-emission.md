@@ -2,7 +2,7 @@
 id: SPC-0200
 artifact: spec
 status: live
-revised: 2026-12-24
+revised: 2026-12-27
 states:
   [
     REQ-1200,
@@ -174,6 +174,8 @@ rules apply to the stages that remain available.
   (`crates/vlie-analysis/src/semantic.rs`) exposes memoized
   `import_map`, `type_decl`, `functions`, and `db` queries so semantic
   checks read cached results instead of recomputing them (`REQ-7800`).
+  `reference_index` reads the shared per-file semantic reference query
+  (`SPC-0290`) for any file without requesting that file’s diagnostics.
 - **Filed where detected**: Purely structural rules run in the CST
   validator (`vlie-parser`) even when `javac` or `kotlinc` reports them
   in a later compiler phase (`REQ-1208`), keeping each rule next to the
@@ -248,12 +250,15 @@ rules apply to the stages that remain available.
    misses across earlier files of the compilation eligible for full
    semantic analysis (`SPC-0240`).
 4. For Kotlin: applies the `has_syntax_errors` filter.
-5. When `ClasspathCompleteness` marks a file incomplete, suppresses
-   unresolved-symbol and missing-import-target diagnostics. This applies
-   to catch-all files and convention-detected Maven or Gradle sources in
-   workspaces with no loadable synced model. Compilation-level
-   configuration advisories explain classpath incompleteness and absent
-   platform libraries (SPC-1833, REQ-7514).
+5. When `ClasspathCompleteness` marks a file or compilation view
+   incomplete, suppresses unresolved-symbol and missing-import-target
+   diagnostics on that view while keeping complete sibling compilation
+   views of the same file active. This applies to catch-all files,
+   convention-detected Maven or Gradle sources in workspaces with no
+   loadable synced model, and synced compilation views whose model is
+   incomplete (`SPC-0150`). Compilation-level configuration advisories
+   explain classpath incompleteness and absent platform libraries
+   (SPC-1833, REQ-7514).
 6. When `DefaultBuild` marks a file outside the default build, retains
    warnings and drops `Error` diagnostics (`REQ-9760`).
 7. In `finish`: filters by `vlie_salsa::check_enabled`, applies
@@ -301,7 +306,9 @@ thread-local recursion counter (`MAX_DEPTH = 2_000`) with an RAII
   `depth::enter`; on exhaustion calls `LoweringCtx::depth_exceeded`,
   allocating `Expr::Missing` and recording `JInternalLimit` or
   `KInternalLimit` at most once per body into
-  `BodySourceMap::diagnostics`.
+  `BodySourceMap::diagnostics`. Left-associative binary operator chains
+  walk their left spine iteratively (`left_spine`), consuming one depth
+  unit for the chain rather than one per operand (`SPC-0610`).
 - **Iterative walks**: Expression typing
   (`vlie-infer/src/walk/drive.rs`), the Java checked-exception
   diagnostic walk and thrown-set collection (`SPC-0650`), Java constant

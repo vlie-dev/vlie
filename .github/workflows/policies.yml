@@ -46,7 +46,8 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - run: python3 tools/check-contribution.py
+      - run: rustup toolchain install
+      - run: cargo xtask check-contribution
 
   # The checks that need no build of an analysis crate, in one job because each
   # takes seconds. A failed step doesn't hide the ones after it. The code
@@ -65,8 +66,9 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - run: rustup toolchain install
       - name: Test editor protocol guard
-        run: python3 tools/test-editor-protocol.py
+        run: cargo test --locked -p vlie-xtask editor_protocol
       - name: Check editor protocol changes
         if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
         env:
@@ -75,8 +77,9 @@ jobs:
           if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
             BASE=$(git rev-parse HEAD^1)
           fi
-          python3 tools/check-editor-protocol.py --base "$BASE"
-      - run: rustup toolchain install
+          cargo xtask check-editor-protocol --base "$BASE"
+      - name: Test release commands
+        run: cargo test --locked -p vlie-xtask release
       - name: Test repository scripts
         run: python3 tools/test-release-workflow.py
       - name: Test installers
@@ -84,7 +87,7 @@ jobs:
         run: python3 tools/test-installers.py
       - name: Check SPDX headers
         if: ${{ !cancelled() }}
-        run: python3 tools/license-headers.py
+        run: cargo xtask license-headers
       - name: Check Rust formatting
         if: ${{ !cancelled() }}
         run: cargo fmt --all -- --check
@@ -149,7 +152,7 @@ jobs:
       - name: Generate third-party notices for each release target
         run: |
           set -euo pipefail
-          mise exec github:EmbarkStudios/cargo-about -- python3 tools/server-notices.py \
+          mise exec github:EmbarkStudios/cargo-about -- cargo xtask server-notices \
             --target x86_64-unknown-linux-gnu --target aarch64-unknown-linux-gnu \
             --target x86_64-unknown-linux-musl --target aarch64-unknown-linux-musl \
             --target x86_64-apple-darwin --target aarch64-apple-darwin \

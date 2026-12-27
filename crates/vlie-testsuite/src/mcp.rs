@@ -29,9 +29,17 @@ impl McpClient {
     /// Panics when the process can't be started.
     #[must_use]
     pub fn start(mut vlie: Command, root: &Path) -> Self {
+        vlie.args(["mcp", "--root"]).arg(root);
+        Self::launch(vlie)
+    }
+
+    /// Starts a command containing the configured MCP server arguments.
+    ///
+    /// # Panics
+    /// Panics when the process cannot be started.
+    #[must_use]
+    pub fn launch(mut vlie: Command) -> Self {
         let mut child = vlie
-            .args(["mcp", "--root"])
-            .arg(root)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
@@ -63,10 +71,8 @@ impl McpClient {
     ///
     /// Panics when the server's input is closed.
     pub fn send(&mut self, id: Option<u64>, method: &str, mut params: Value) {
-        params["_meta"] = json!({
-            "io.modelcontextprotocol/protocolVersion":"2026-07-28",
-            "io.modelcontextprotocol/clientCapabilities":{},
-        });
+        params["_meta"]["io.modelcontextprotocol/protocolVersion"] = json!("2026-07-28");
+        params["_meta"]["io.modelcontextprotocol/clientCapabilities"] = json!({});
         let mut message = json!({"jsonrpc":"2.0","method":method,"params":params});
         if let Some(id) = id {
             message["id"] = json!(id);

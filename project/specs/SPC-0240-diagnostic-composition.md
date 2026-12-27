@@ -2,7 +2,7 @@
 id: SPC-0240
 artifact: spec
 status: live
-revised: 2026-12-26
+revised: 2026-12-27
 states:
   [
     REQ-1228,
@@ -178,10 +178,12 @@ and source-path-only requests before measuring a full parse.
   `(code, feature_name)` for single-report Java version gates,
   preferring syntax-stage detections over later stages.
 - `keep_first_source_path_miss`: keeps `J06010`
-  (`SourceFileWithoutClass`) once per compilation per class, preferring
-  declaration signatures over bodies and earlier files eligible for full
-  semantic analysis in workspace order. Capped earlier files do not
-  suppress a later eligible finding.
+  (`SourceFileWithoutClass`) once per compilation scope
+  (`same_compilation` over `CompilationScope`: recorded compilation,
+  else build module, else workspace, excluding source-path files) per
+  class, preferring declaration signatures over bodies and earlier files
+  eligible for full semantic analysis in workspace order. Capped earlier
+  files do not suppress a later eligible finding.
 - **Kotlin and KotlinScript**: Drops a curated set of flow, resolution,
   receiver, and type-position codes whenever `syntax_diagnostics` holds
   a finding of `Error` severity (`has_syntax_errors`); warning-only
@@ -189,13 +191,15 @@ and source-path-only requests before measuring a full parse.
 
 1. **Project-context filters**:
 
-- **Incomplete classpath**: For files marked in
+- **Incomplete classpath**: For files and compilation views marked in
   `db.classpath_completeness`, drops unresolved-symbol and
-  missing-import-target diagnostics, including missing on-demand
-  packages and missing static-import owners. The input marks catch-all
-  files and convention-detected sources in Maven or Gradle workspaces
-  with no loadable synced model. Syntax and structural diagnostics
-  remain active.
+  missing-import-target diagnostics on the incomplete view, including
+  missing on-demand packages and missing static-import owners, while
+  complete sibling compilation views of the same file retain full
+  diagnostics. The input marks catch-all files, convention-detected
+  sources in Maven or Gradle workspaces with no loadable synced model,
+  and synced compilation views whose model is incomplete (`SPC-0150`).
+  Syntax and structural diagnostics remain active.
 - **Unbuilt files (`REQ-9760`)**: For files excluded by
   `db.default_build`, drops `Error`-severity diagnostics and keeps
   warnings.

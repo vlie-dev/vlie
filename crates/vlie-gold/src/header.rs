@@ -25,6 +25,8 @@
 //!   flags, `-Wextra`, which turns on the Kotlin warnings kotlinc reports
 //!   only under it, and `-Xuse-fir-experimental-checkers`, which turns on the
 //!   warnings only kotlinc's experimental checkers report.
+//! - `kotlin-module-name:` sets the Kotlin JVM module name and enables a
+//!   recorded javac verdict against the compiled Kotlin sources in a Java fixture.
 //! - `preview: true` compiles the fixture's Java with `--enable-preview`.
 //! - `verdict:` holds the reference compiler's recorded verdict, written by
 //!   `cargo xtask verdict` in the grammar of [`vlie_common::Verdict`].
@@ -57,6 +59,13 @@
 //!   `options:`'s grammar, so a fixture whose files each name a build module
 //!   holds one compilation per module, each with its own options; the
 //!   verdict compiles each module apart, with its options.
+//! - `test-modules:` names the build modules, as `// MODULE:` lines name
+//!   them and separated by commas or spaces, whose compilation compiles
+//!   tests, as a project model marks a `test` source set: the harness gives
+//!   each build module of the fixture a compilation of its own and marks
+//!   these. The verdict compiles them as it does any other build module, so
+//!   every file states its build module and its dependencies, and neither
+//!   `module-source-path: none` nor a `patcharchive/` file joins the header.
 //! - `processors:` names the bundled processor plugins whose processor the
 //!   fixture's compilation runs, such as `lombok`: the harness enables each,
 //!   and the verdict's javac runs the processor from the archive
@@ -90,6 +99,7 @@ pub const VALUE_OPTIONS: &[&str] = &[
     "--add-exports",
     "--add-reads",
     "--add-opens",
+    "-d",
     "-encoding",
     "-profile",
     "-m",
@@ -147,6 +157,8 @@ pub struct FixtureHeader {
     /// Kotlin compiler arguments from `options:` (feature switches and
     /// `-Wextra`), kept separate from javac's options.
     pub kotlin_args: Vec<String>,
+    /// Kotlin JVM module name from `kotlin-module-name:`.
+    pub kotlin_module_name: Option<String>,
     /// Whether `preview: true` enables Java preview features.
     pub preview: bool,
     /// The recorded compiler verdict from `verdict:`.
@@ -167,6 +179,9 @@ pub struct FixtureHeader {
     /// compilation besides `options:`, each with the module's `// MODULE:`
     /// id, so a fixture holds several compilations with options of their own.
     pub module_options: Vec<(String, Vec<String>)>,
+    /// The build modules `test-modules:` marks as test compilations, each by
+    /// its `// MODULE:` id.
+    pub test_modules: Vec<String>,
     /// The bundled processor plugins `processors:` names, whose processor
     /// the fixture's compilation runs: the harness enables them, and the
     /// verdict's javac puts the processor on its processor path (ADR-0686).
@@ -260,6 +275,17 @@ impl FixtureHeader {
                         KotlinVersion::from_str(value).map_err(|e| error(e.to_string()))?;
                     set_once(&mut header.language_version, version, "language-version")
                         .map_err(error)?;
+                }
+                "kotlin-module-name" => {
+                    if value.is_empty() {
+                        return Err(error("`kotlin-module-name:` needs a nonempty name".into()));
+                    }
+                    set_once(
+                        &mut header.kotlin_module_name,
+                        value.to_string(),
+                        "kotlin-module-name",
+                    )
+                    .map_err(error)?;
                 }
                 "verdict" => {
                     let verdict = Verdict::parse(value).map_err(error)?;
@@ -364,6 +390,17 @@ impl FixtureHeader {
                     let words = parse_options("module-options", &rest, None).map_err(error)?;
                     header.module_options.push((module.to_string(), words));
                 }
+                "test-modules" => {
+                    for module in value.split([',', ' ']).filter(|m| !m.is_empty()) {
+                        if !module.starts_with(':') {
+                            return Err(error(format!(
+                                "`test-modules:` names build modules, as a `// MODULE:` line \
+                                 names them, such as `:test`, found {module:?}"
+                            )));
+                        }
+                        header.test_modules.push(module.to_string());
+                    }
+                }
                 other => return Err(error(format!("unknown header key {other:?}"))),
             }
         }
@@ -408,8 +445,7 @@ fn parse_options(
         // `-Xuse-fir-experimental-checkers` those only its experimental
         // checkers report.
         if let Some(features) = language_features.as_deref_mut()
-            && (vlie_common::KotlinFeatures::opt_in(word).is_some()
-                || matches!(*word, "-Wextra" | "-Xuse-fir-experimental-checkers"))
+            && vlie_common::is_kotlin_fixture_option(word)
         {
             features.push(word.to_string());
             continue;
@@ -561,6 +597,26 @@ mod tests {
         for invalid in ["+Unknown", "ForbidParenthesizedLhsInAssignments", "-"] {
             assert!(FixtureHeader::parse(&format!("//! options: -XXLanguage:{invalid}")).is_err());
         }
+    }
+
+    #[test]
+    fn test_modules_names_build_modules() {
+        let header = FixtureHeader::parse("//! test-modules: :a-test, :b-test\n").unwrap();
+        assert_eq!(header.test_modules, [":a-test", ":b-test"]);
+        let error = FixtureHeader::parse("//! test-modules: test\n").unwrap_err();
+        assert!(error.message.contains("names build modules"), "{error}");
+    }
+
+    #[test]
+    fn kotlin_module_name_is_an_explicit_compilation_input() {
+        let header = FixtureHeader::parse("//! kotlin-module-name: core-lib\n").unwrap();
+        assert_eq!(header.kotlin_module_name.as_deref(), Some("core-lib"));
+        assert!(header.options.is_empty());
+        assert!(FixtureHeader::parse("//! kotlin-module-name:\n").is_err());
+        assert!(
+            FixtureHeader::parse("//! kotlin-module-name: core\n//! kotlin-module-name: lib\n")
+                .is_err()
+        );
     }
 
     #[test]

@@ -511,12 +511,12 @@ also hold.
   install the parsers by those names. `lua/vlie/pins.lua` repeats
   `grammars/tree-sitter/pins.toml`.
 
-`test/test_client.py` runs headless specs (`test/spec/`) against a built
-`vlie` for the root, binary resolution and download, settings, trust,
-progress, library documents, commands, several workspaces, health,
-completion, highlighting, indentation and protocol compatibility, and
-checks the version, grammar pins and settings table against the
-repository.
+`cargo xtask editor-test neovim` runs headless specs (`test/spec/`)
+against a built `vlie` for the root, binary resolution and download,
+settings, trust, progress, library documents, commands, several
+workspaces, health, completion, highlighting, indentation and protocol
+compatibility, and checks the version, grammar pins and settings table
+against the repository.
 
 ### Semantic token mappings
 
@@ -571,7 +571,8 @@ until the user sets `semantic_tokens` or `semanticTokens.enable`.
   `editors/neovim/test/spec/input.lua`,
   `editors/emacs/test/vlie-input-test.el` (Eglot and lsp-mode) and
   `editors/sublime/test/test_client.py`. The Neovim and Emacs tests run
-  the clients against `editors/testing/input_server.py`.
+  the clients against `cargo xtask editor-test input-server`, a server
+  that only asks `vlie/inputRequest`.
 - Pre-releases carry a stage suffix and go only to a pre-release
   channel. VS Code uses a numeric manifest version and a separate
   pre-release flag. npm uses `next` for suffixed versions and `latest`
@@ -634,7 +635,7 @@ until the user sets `semantic_tokens` or `semanticTokens.enable`.
   merge groups and Dependabot pull requests for changes to `grammars/`,
   `mise.toml`, or its own or the CI workflow file (`REQ-9988`). The Zed
   check runs for changes to `editors/zed/`, `grammars/tree-sitter/`,
-  `tools/check-zed.py`, the root `mise.toml`, `Cargo.toml` and
+  `cargo xtask check-zed`, the root `mise.toml`, `Cargo.toml` and
   `rust-toolchain.toml`, this specification, `SPC-0888`, and
   `.github/workflows/{ci,editors,editor-zed,release}.yml`.
 
@@ -683,6 +684,46 @@ move), exercising server restarts and a second VS Code window launch on
 the same workspace and daemon directory, and verifying that exactly one
 `vlied --serve` and one `vlied --log-relay` remain and that the daemon
 log records its stop reason.
+
+### Client test automation
+
+The tests of the Neovim, Emacs and Helix clients, and the preparation of
+the end-to-end projects, run as `cargo xtask editor-test` subcommands of
+`vlie-xtask`, which links no analysis crate. None of these jobs needs
+Python. Each client test subcommand prints `ok`, `skip` or `FAIL` per
+case, named `Class.test_name`, and exits non-zero on a failure. It takes
+the names of the cases to run (a case, its class or its test name; all
+when none is named) and `-q`, `-v` and `-f` (stop at the first failure).
+A case whose tool is missing skips, unless `VLIE_TEST_REQUIRE` is set,
+as in CI, and then fails. A tool counts as found when an executable file
+of its name is on `PATH`, and Neovim's specs look up the JDK only when a
+spec is about to run.
+
+| Subcommand       | Runs                                                        |
+| ---------------- | ----------------------------------------------------------- |
+| `neovim`         | The headless specs and the plugin's checks                  |
+| `neovim-parsers` | Builds the pinned grammars into `<out>/parser`              |
+| `neovim-e2e`     | Opens the Maven and Gradle projects in the installed client |
+| `emacs`          | The configuration check and the Eglot and lsp-mode tests    |
+| `helix`          | The `languages.toml` check                                  |
+| `prepare-e2e`    | Warms the Maven cache for offline end-to-end runs           |
+| `input-server`   | A server that only asks `vlie/inputRequest`                 |
+
+`prepare-e2e` falls back to the Central mirror when Central refuses, and
+then runs the same goals offline, which the warmed cache has to allow.
+Without arguments it prepares a copy of the Maven fixture, skips the
+warm-up when `VLIE_E2E_CACHE_HIT` is `true`, and appends `MAVEN_ARGS=-o`
+to the file `GITHUB_ENV` names, so the server's own Maven runs stay
+offline. With `--model-project` it prepares a copy of that
+mixed-language project instead: it always warms the sync goals, runs
+them offline, and exports nothing. `neovim-e2e` reads `VLIE_E2E_BINARY`
+and `VLIE_E2E_FIXTURES`. The release acceptance job builds `xtask`
+before it isolates `HOME` and runs that binary.
+
+The Sublime Text test stays a Python script, because Sublime Text runs
+the package's `plugin.py` in the interpreter it brings, and the test
+loads that module against stand-ins for `sublime` and `LSP.plugin`. The
+VS Code extension's local packaging also still runs Python.
 
 ## Failure paths
 

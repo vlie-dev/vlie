@@ -71,7 +71,8 @@ impl HirFileCheck for SyntheticNameConflictCheck {
             if !matches!(class.origin(db), DeclOrigin::Source(_)) {
                 continue;
             }
-            let Some(enclosing) = vlie_def::enclosing_instance_class(db, class) else {
+            let Some(enclosing) = vlie_def::enclosing_instance_class_in(db, cx.view(), class)
+            else {
                 continue;
             };
             let Some(at) = vlie_parser::positioning::declaration_keyword(&node) else {
@@ -244,7 +245,8 @@ impl<'db> Candidate<'db> {
         let db = cx.db();
         let mut depth = 0;
         let mut outer = self.enclosing;
-        while let Some(next) = vlie_def::enclosing_instance_class(db, outer) {
+        let view = cx.view();
+        while let Some(next) = vlie_def::enclosing_instance_class_in(db, view, outer) {
             depth += 1;
             outer = next;
         }

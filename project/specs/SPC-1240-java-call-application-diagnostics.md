@@ -2,7 +2,7 @@
 id: SPC-1240
 artifact: spec
 status: live
-revised: 2026-12-22
+revised: 2026-12-27
 states:
   [
     REQ-5825,
@@ -382,11 +382,13 @@ skipped.
 
 ### J11009 PotentiallyAmbiguousOverload
 
-A class, interface, enum, or record whose member methods include two
-methods of the same name that a call passing an implicitly typed lambda
-could find both applicable and neither more specific (JLS 15.12.2.1,
-15.12.2.5) fires once for the pair (REQ-4661). The check runs in
-semantic analysis over type declarations, excluding constructors.
+A class, interface, enum, or record—including local types and anonymous
+classes (such as enum constant class bodies)—whose member methods
+include two methods of the same name that a call passing an implicitly
+typed lambda could find both applicable and neither more specific (JLS
+15.12.2.1, 15.12.2.5) fires once for the pair (REQ-4661). The check runs
+in semantic analysis over type declarations and anonymous class bodies,
+excluding constructors.
 
 - **Members:** Members are collected in order: the type's declared
   methods (last declared first), then the superclass closure's members,
@@ -396,7 +398,10 @@ semantic analysis over type declarations, excluding constructors.
   package-private methods from another package are not inherited (JLS
   8.4.8), and `Object` methods never pair. Parameter types are
   instantiated as members of the checked type, or erased when reached
-  through a raw supertype (JLS 4.8).
+  through a raw supertype (JLS 4.8). A supertype whose type arguments
+  fail to resolve keeps its error types rather than being read as raw,
+  so any member whose instantiated parameter type mentions an unresolved
+  type leaves that method name unchecked.
 - **Pair test (`vlie_infer::potentially_ambiguous`):** Both methods take
   the same parameter count (a varargs method with fewer parameters is
   padded by repeating its component type; a varargs method with more
@@ -414,9 +419,13 @@ semantic analysis over type declarations, excluding constructors.
   functional when its declared and inherited abstract methods (excluding
   `Object`'s `equals(Object)`, `hashCode`, and `toString`, and
   deduplicating override-equivalent signatures under JLS 8.4.2 / 9.8)
-  reduce to one. Two generic methods with equal type-parameter counts
-  and matching bounds compare with renamed type variables; otherwise
-  type variables remain rigid.
+  reduce to one; if two same-name and same-arity methods compared during
+  override filtering or deduplication have unreadable parameter
+  erasures, or if the surviving abstract method's parameter erasures
+  cannot be read, `descriptor_arity` returns `None` and the pair is
+  skipped rather than matching unrelated methods. Two generic methods
+  with equal type-parameter counts and matching bounds compare with
+  renamed type variables; otherwise type variables remain rigid.
 - **Responsibility:** A pair is silent when a proper supertype already
   has the same pair (or overridden/hidden counterparts) satisfying the
   pair test as its own members, regardless of suppression on that
@@ -431,8 +440,9 @@ semantic analysis over type declarations, excluding constructors.
   the warning as usual.
 - **Position:** Reported on the first method's name when declared by the
   checked type, or on the type's declaration keyword (`class`,
-  `interface`, `enum`, or `record`) otherwise. A member with an
-  unresolved type leaves that method name unchecked.
+  `interface`, `enum`, or `record`), an anonymous class body's `{`, or
+  an enum constant's name otherwise. A member with an unresolved type
+  leaves that method name unchecked.
 
 - **Level:** Warning (`lint = "overloads"`, off by default)
 - **Stage:** `Semantic` (`vlie-analysis`: `semantic/java/overloads.rs`)
@@ -604,6 +614,8 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J11001` | `unresolved-receiver`                                             | `missing.g(1, 2)` reports only `J06004` on `missing` even when the enclosing class declares `g()`                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `J11001` | `receiver-parameter`                                              | near miss: a method and an inner class's constructor that declare a receiver parameter, `Box this` and `Box Box.this`, are called without an argument for it (JLS 8.4)                                                                                                                                                                                                                                                                                                                                            |
 | `J11002` | `record-overloads`                                                | neither the explicit canonical constructor nor a delegating overload accepts a boolean                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| `J11002` | `protected-override-of-generic`                                   | a Kotlin override of a generic `protected` method is `protected`, so a call passing its argument type meets no applicable method beside a `public` overload                                                                                                                                                                                                                                                                                                                                                       |
+| `J11002` | `protected-override-of-java-method`                               | a Kotlin override of a `protected` Java method is `protected`, past a `public static` method of the same signature                                                                                                                                                                                                                                                                                                                                                                                                |
 | `J11002` | `object-overloads`                                                | no overload of `Object.wait` accepts three arguments on an array                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 | `J11003` | `record-argument`                                                 | incompatible component arguments for explicit, compact and generic record constructors, including a local record. Failed diamond inference reports `J10001`                                                                                                                                                                                                                                                                                                                                                       |
 | `J11003` | `object-wait-argument`                                            | the only one-argument `wait` overload requires a `long` and rejects a string                                                                                                                                                                                                                                                                                                                                                                                                                                      |
@@ -777,6 +789,10 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J11009` | `not-a-member`                                                    | near miss: a private superclass method, a static interface method, and `Object.equals`                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `J11009` | `suppressed`                                                      | near miss: `@SuppressWarnings("overloads")` on the class, an enclosing class, either method, or the declared one of an inherited pair                                                                                                                                                                                                                                                                                                                                                                             |
 | `J11009` | `lint-off`                                                        | near miss: the `overloads` lint is off by default                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| `J11009` | `anonymous-class`                                                 | anonymous classes in methods, field initializers, and enum constant bodies report declared ambiguous pairs at the first method's name and inherited pairs at `{`                                                                                                                                                                                                                                                                                                                                                  |
+| `J11009` | `local-class`                                                     | local classes in methods and field-initializer lambdas report declared ambiguous pairs at the first method's name and inherited or substituted pairs at `class`                                                                                                                                                                                                                                                                                                                                                   |
+| `J11009` | `unresolved-supertype-argument`                                   | near miss: a subclass whose supertype's type argument fails to resolve is not read as raw, so the inherited overload is skipped rather than erased to its bound                                                                                                                                                                                                                                                                                                                                                   |
+| `J11009` | `unreadable-abstract-parameter`                                   | near miss: an interface whose lone, inherited, declared-abstract, or declared-default method has unreadable parameter erasures leaves its functional shape unknown rather than matching another method of the same name and arity or reporting a SAM arity                                                                                                                                                                                                                                                        |
 | `J11003` | `single-static-import-inherited-overload`                         | near miss: `import static a.MoreChecks.check` brings in the inherited `check(int)` beside `MoreChecks`'s own `check(CharSequence)`, which has another signature and hides nothing (JLS 7.5.3, 8.4.8), so `check(1)` applies to it                                                                                                                                                                                                                                                                                 |
 | `J11002` | `inherited-overload-of-a-same-named-class`                        | near miss: a class-file subclass declares `configure(CborParser.Feature, boolean)` beside three inherited `configure` overloads whose parameters are other classes named `Feature`; an overload of another erased signature hides nothing (JLS 8.4.8), so each call applies to its own overload (REQ-7933)                                                                                                                                                                                                        |
 | `J11002` | `source-overload-of-a-same-named-class`                           | near miss: the same in source, the new method's parameter written `CborParser.Feature` and the inherited ones `Feature` and `Parser.Feature` (REQ-7933)                                                                                                                                                                                                                                                                                                                                                           |

@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: cli
-revised: 2026-12-26
+revised: 2026-12-27
 ---
 
 # CLI requirements
@@ -87,11 +87,12 @@ how long and for whom each result may be cached.
 
 - class: functional
 - status: approved
-- revised: 2026-12-26
+- revised: 2026-12-27
 - verification: behavioural
 - tests: [tests/it/check_cli.rs, tests/it/daemon.rs,
   tests/it/lsp_process/overlays.rs, tests/it/daemon/address/mapped.rs,
-  tests/it/script_surfaces.rs, crates/vlie-script/tests/it/answers.rs,
+  tests/it/daemon/address/mcp.rs, tests/it/script_surfaces.rs,
+  crates/vlie-script/tests/it/answers.rs,
   crates/vlie-script/tests/it/edits.rs, crates/vlied/src/overlay.rs,
   tests/it/daemon/mcp.rs,
   crates/vlied/src/workspace_session/script/tests/gate.rs]
@@ -189,14 +190,15 @@ detailed flag documentation to each subcommand's `--help` output.
 
 - class: functional
 - status: approved
-- revised: 2026-12-25
+- revised: 2026-12-27
 - verification: behavioural
 - tests: [tests/it/daemon.rs, tests/it/daemon/parity.rs,
   tests/it/daemon/ends.rs, tests/it/lsp_process.rs,
   tests/it/lsp_process/overlays.rs, src/client/relay.rs,
   tests/it/mcp_process.rs, tests/it/daemon_e2e.rs,
   tests/it/daemon/mcp.rs, tests/it/navigation_cli.rs,
-  tests/it/daemon/address/mapped.rs, tests/it/inspection_cli.rs]
+  tests/it/daemon/address/mapped.rs, tests/it/daemon/address/mcp.rs,
+  tests/it/inspection_cli.rs]
 
 For identical input file texts, a command MUST produce the same output
 and exit code whether answered by the `vlied` daemon or executed
@@ -371,13 +373,16 @@ formats.
 
 - class: functional
 - status: approved
-- revised: 2026-12-23
+- revised: 2026-12-27
 - verification: behavioural
-- tests: [tests/it/exit_codes.rs, src/usage.rs, src/cli.rs]
+- tests: [tests/it/exit_codes.rs, src/usage.rs, src/cli.rs,
+  crates/vlied/tests/it/main.rs]
 
 Every CLI command MUST report a usage error by printing
 `vlie: <what was wrong>` and the command's one-line usage to standard
-error with no diagnostic code and exiting with code `2`.
+error with no diagnostic code and exiting with code `2`. The shared
+argument parser and usage-error renderer MUST support calls from a 1 MiB
+stack on every supported platform, including debug builds.
 
 Reporting usage errors uniformly across all commands (including
 `vlie check`, `vlie sync`, and all other subcommands) lets callers
@@ -426,11 +431,12 @@ without an extra round trip to discover available fixes.
 
 - class: functional
 - status: approved
-- revised: 2026-12-26
+- revised: 2026-12-27
 - verification: behavioural
 - tests: [crates/vlie-workspace/src/git_scope/tests.rs,
   crates/vlie-service/src/declarations/each/tests.rs,
   crates/vlie-service/src/dependents.rs,
+  crates/vlie-service/src/dependents/tests/spellings.rs,
   crates/vlie-service/src/dependents/tests/widening.rs,
   tests/it/smoke.rs]
 - imposed: the owner's instruction of 2026-12-06
@@ -453,8 +459,9 @@ changes its supertypes, users of workspace members whose declared type
 spells a type with a changed header (without expanding member-only edits
 of that type), lambda callers of methods and constructors taking changed
 functional interfaces, and users of Kotlin declarations whose inferred
-types can change. These routes MUST compose transitively and terminate
-even on cyclic declarations.
+types can change, including Java references that spell internal Kotlin
+members with their JVM module suffix. These routes MUST compose
+transitively and terminate even on cyclic declarations.
 
 ## REQ-0735
 
@@ -510,9 +517,9 @@ from `2025-11-25` clients.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-27
 - verification: behavioural
-- tests: [tests/it/mcp_process.rs]
+- tests: [tests/it/mcp_process.rs, tests/it/daemon/address/mcp.rs]
 
 When running over the stdio transport, the MCP server MUST write nothing
 to standard output other than valid MCP protocol messages, directing all
@@ -1009,13 +1016,16 @@ exit codes of file-based mode.
 - revised: 2026-12-26
 - verification: behavioural
 - tests: [crates/vlied/src/main.rs, tests/it/smoke.rs,
-  tests/it/exit_codes.rs, crates/vlied/src/lib.rs, src/atomic_output.rs]
+  tests/it/exit_codes.rs, tests/it/daemon/management.rs,
+  crates/vlied/src/lib.rs, src/atomic_output.rs]
 
 `vlie check` MUST exit with `2` on a configuration error, invalid
-arguments, a missing file, or an internal failure (including analysis
-canceled before every file was checked), or a failure to publish an
-output report, so a caller can tell a run that failed from a run that
-found diagnostics.
+arguments, a missing required file, an unreadable workspace source file
+or directory, or an internal failure (including analysis canceled before
+every file was checked), or a failure to publish an output report, so a
+caller can tell a run that failed from a run that found diagnostics.
+Confirmed absence during source discovery MUST leave the path out of the
+workspace.
 
 ## REQ-3228
 
@@ -1047,7 +1057,7 @@ JSON object per diagnostic carrying `partial_ast`, `enclosing_scope`,
 
 - class: functional
 - status: approved
-- revised: 2026-12-26
+- revised: 2026-12-27
 - verification: behavioural
 - tests: [tests/it/daemon_e2e.rs, tests/it/script_cli/transform_mcp.rs,
   tests/it/refactor_cli.rs, tests/it/rename_cli.rs,
@@ -1062,9 +1072,11 @@ JSON object per diagnostic carrying `partial_ast`, `enclosing_scope`,
   crates/vlie-mcp/tests/it/conformance.rs,
   crates/vlied/src/script/transaction.rs,
   crates/vlied/src/workspace_session/script/tests.rs,
-  crates/vlied/tests/it/script.rs,
+  crates/vlied/tests/it/script.rs, crates/vlied/src/transaction.rs,
+  crates/vlie-common/src/path.rs,
   crates/vlie-workspace/src/write/tests.rs,
   crates/vlie-workspace/tests/write.rs, tests/it/daemon/mcp.rs,
+  tests/it/daemon/address/mcp.rs,
   crates/vlied/src/workspace_session/script/tests/gate.rs,
   crates/vlied/src/refactor.rs, tests/it/unsaved_buffers.rs]
 
@@ -1082,13 +1094,14 @@ changes under `--check` and `--diff`.
 
 - class: usability
 - status: approved
-- revised: 2026-12-26
+- revised: 2026-12-27
 - verification: behavioural
 - tests: [src/agent_setup/patch.rs, src/agent_setup/agents.rs,
   src/agent_setup/skills.rs, tests/it/agent_setup_patch.rs,
   tests/it/agent_setup_agents.rs, tests/it/agent_setup_skills.rs,
   tests/it/agent_cli.rs, tests/it/agent_daemon.rs,
-  tests/it/agent_daemon_status.rs, tests/it/daemon.rs, src/hook.rs]
+  tests/it/agent_daemon_status.rs, tests/it/daemon.rs,
+  tests/it/daemon/address/mcp.rs, src/hook.rs]
 
 Vlie MUST provide `vlie agent setup`, `update`, `status`, and
 `uninstall` commands that detect, configure, and update Vlie MCP wiring
@@ -1111,7 +1124,7 @@ seconds, and it MUST never start a sync or build.
   crates/vlie-script/src/skills.rs, crates/vlie-script/tests/it/api.rs,
   src/agent_setup/skills.rs, tests/it/agent_setup_skills.rs,
   tests/it/script_cli.rs, tests/it/agent_page.rs,
-  tools/test-release-workflow.py]
+  crates/vlie-xtask/tests/it/release.rs]
 
 Vlie MUST ship and test canonical Agent Skill documents (`vlie-cli`,
 `vlie-mcp`, and `vlie-starlark`) teaching agents how to use the CLI,

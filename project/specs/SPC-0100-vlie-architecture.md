@@ -2,7 +2,7 @@
 id: SPC-0100
 artifact: spec
 status: live
-revised: 2026-12-26
+revised: 2026-12-27
 states:
   [
     REQ-9460,
@@ -326,10 +326,10 @@ declared in `Cargo.toml`. A plain `cargo build` builds `vlie` and
 | `vlie-types`     | Interned `Type<'db>`, `TypeKind`, `Nullability`, `TypeArg`, `PrimitiveType`, `InferTy`, and Java/Kotlin mapped-type conversions                                                                                                                                                                                                         |
 | `vlie-def`       | `ItemTree`, declaration collectors, `DeclProvider`, `type_decl`, `workspace_type_index`, JVM projection, expect/actual index, runtime-neutral extension host adapter                                                                                                                                                                    |
 | `vlie-hir`       | Unified Java/Kotlin HIR (`Expr`, `Pat`, `Stmt`, `Body`, `BodySourceMap`), lowering, `FunctionLoc`, `DefId`, and local scope trees                                                                                                                                                                                                       |
-| `vlie-resolve`   | Name resolution, `file_import_map`, scope lookup, visible names, constant evaluation, sealed hierarchies, source-path resolution, and the per-file word filter and subtype edges                                                                                                                                                        |
+| `vlie-resolve`   | Name resolution, `file_import_map`, tracked declaration hierarchy, scope lookup, visible names, constant evaluation, sealed hierarchies, source-path resolution, and the per-file word filter and subtype edges                                                                                                                         |
 | `vlie-infer`     | Bidirectional body inference (`infer_body`), constraint solver, overload selection, subtype checker, smart casts, inference diagnostics, and the subtype index (`known_subtypes`)                                                                                                                                                       |
 | `vlie-cfg`       | Control-flow graph builder, worklist dataflow analyses (reachability, definite assignment, field init, exhaustiveness, liveness), flow diagnostics                                                                                                                                                                                      |
-| `vlie-analysis`  | `all_diagnostics`, multi-file parallel `driver` (`diagnostics_for`), semantic and HIR check passes, JPMS `module_graph`, suppressions, classfile checks                                                                                                                                                                                 |
+| `vlie-analysis`  | `all_diagnostics`, multi-file parallel `driver` (`diagnostics_for`), semantic and HIR check passes, the shared per-file semantic reference index (`SPC-0290`), JPMS `module_graph`, suppressions, classfile checks                                                                                                                      |
 | `vlie-workspace` | Workspace bootstrap, source-root and classpath scanning, `.vlie.toml` and extension application, script discovery, Git source scopes, and VFS-to-Salsa change application                                                                                                                                                               |
 | `vlie-formatter` | Salsa-free `FormatElement` IR, lossless comment attachment, language-agnostic Wadler-Lindig printer, Java/Kotlin CST frontends, range slicing, and canonical import layout                                                                                                                                                              |
 | `vlie-service`   | Protocol-agnostic diagnostic reporting, IDE features (completion, hover, signature help, navigation, references, rename, hierarchy, hints, fixes, transactions) and indexes                                                                                                                                                             |
@@ -338,23 +338,25 @@ declared in `Cargo.toml`. A plain `cargo build` builds `vlie` and
 | `vlie-mcp`       | MCP framing, discovery, validation, cancellation, progress, logging, change notifications, and bounded results. The `EvalHost` boundary supplies evaluation, the packaged scripts, and API text. Workspace dependencies stop at `vlie-common`.                                                                                          |
 | `vlie-gold`      | Unified gold test output format, fixture headers, and JDK/Kotlin stdlib harness wiring                                                                                                                                                                                                                                                  |
 | `vlie-testsuite` | Diagnostics gold suite (`tests/diagnostics`), coverage, counts, counterpart, and Salsa fixpoint-eviction guard tests; its library is the end-to-end harness of the `vlie` binary                                                                                                                                                        |
-| `vlie-xtask`     | `cargo xtask` dispatcher running `codegen`, `check-jobs`, `sweep`, `verify`, and `worktree-seed` directly and forwarding engine jobs; links no workspace crate                                                                                                                                                                          |
+| `vlie-xtask`     | `cargo xtask` dispatcher running `codegen`, the repository checks, the editor client tests and the other development jobs directly and forwarding engine jobs; links no workspace crate                                                                                                                                                 |
 | `vlie-corpus`    | Upstream source corpus download and checks (`corpus`), and real-world project checking (`check-corpus`)                                                                                                                                                                                                                                 |
 | `vlie-bench`     | Performance and server comparison tools and CI memory and latency gates                                                                                                                                                                                                                                                                 |
 | `vlie-oracle`    | `javac` and `kotlinc` conformance oracle (`oracle`) and recorded fixture verdict runner (`verdict`)                                                                                                                                                                                                                                     |
 
 Every development job starts through `cargo xtask <job>`, which runs
-`codegen`, `check-jobs`, `sweep`, `verify`, and `worktree-seed` directly
-and forwards `corpus`, `check-corpus`, `bench`, `oracle`, and `verdict`
-to their own crates in its active build profile (`REQ-9460`). Hot-loop
-tasks in `mise.toml` invoke `vlie-corpus`, `vlie-bench`, and
-`vlie-oracle` directly to avoid nested `cargo run` overhead while
-`cargo xtask <job>` remains the single CLI entry point forwarding every
-job. Because `vlie-xtask` links no workspace crate at all (only
-`anyhow`, `clap`, and `ungrammar`), `cargo xtask codegen` builds and
-runs even when `vlie-parser` or `vlie-common` does not compile, and
-edits to analysis crates leave `vlie-xtask` nothing to recompile
-(`REQ-9461`).
+`codegen`, `check-jobs`, `check-contribution`, `check-editor-protocol`,
+`check-zed`, `editor-test`, `license-headers`, `release-version`,
+`release-notes`, `release-sbom`, `server-notices`, `sweep`, `verify`,
+and `worktree-seed` directly and forwards `corpus`, `check-corpus`,
+`bench`, `oracle`, and `verdict` to their own crates in its active build
+profile (`REQ-9460`). Hot-loop tasks in `mise.toml` invoke
+`vlie-corpus`, `vlie-bench`, and `vlie-oracle` directly to avoid nested
+`cargo run` overhead while `cargo xtask <job>` remains the single CLI
+entry point forwarding every job. Because `vlie-xtask` links no
+workspace crate at all (only third-party crates), `cargo xtask codegen`
+builds and runs even when `vlie-parser` or `vlie-common` does not
+compile, and edits to analysis crates leave `vlie-xtask` nothing to
+recompile (`REQ-9461`).
 
 ## Behaviour
 

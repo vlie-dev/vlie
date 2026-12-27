@@ -2,7 +2,7 @@
 id: SPC-0150
 artifact: spec
 status: live
-revised: 2026-12-26
+revised: 2026-12-27
 states:
   [
     REQ-8875,
@@ -228,7 +228,17 @@ REQ-7029):
   than the directory's absence (`WorkspaceScan::unread`,
   `Discovery::leaves_unknown`). What lies under one is unknown, not
   gone, so a reconciliation keeps the members it holds and leaves its
-  arrivals waiting (`REQ-8266`).
+  arrivals waiting (`REQ-8266`). Excluded directories that can contain
+  neither admitted files nor generated sources are omitted from this
+  failure report. `SourceLayout` records unread directories and selected
+  files whose fingerprint or source read failed. Confirmed absence
+  (`NotFound` or `NotADirectory`) during walking, fingerprinting,
+  bootstrap reads, or reconciliation reads leaves the path absent.
+  Reconciliation reports other source read failures while placing
+  arrivals. `Discovery::into_layout` merges the layouts of all
+  discovered folders in order. A finite check rejects an incomplete
+  layout and a subsequent call discovers it again so restored access
+  brings the source into the workspace.
 - A duplicate is skipped only when `shares_copy` confirms the current
   compilation can safely rely on the keeper's copy: either side has no
   compilation (catch-all or unstated edges), or the current compilation
@@ -270,8 +280,10 @@ Salsa inputs from the resolved roots:
 - **`FileCompilations`**: Maps each `SourceFile` (`FileId`) to at most
   one `CompilationId` (`(module, compilation)`) and records each
   compilation's archive list, intra-module `depends_on` edges, platform
-  archive, and `--patch-module` archives
-  (`PatchArchive { module, path }`).
+  archive, `--patch-module` archives (`PatchArchive { module, path }`),
+  and resolved class output directory (`class_output_dir`, `None` when
+  neither `-d` in `java_compiler_args` nor
+  `CompilationConfig::java_output` specifies one).
 - **Secondary compilation views**: When multiple compilations share a
   physical source root (for example, a Kotlin Multiplatform common
   source set or a root compiled under two tasks or multi-release
@@ -291,10 +303,16 @@ Salsa inputs from the resolved roots:
 - **Unknown-module semantics**: Module-comparing diagnostics treat an
   unknown or unassigned module as non-firing (REQ-1112):
   `K14036 SealedInheritorInDifferentModule` fires only when both sides
-  resolve to different known modules, and `J05001 DuplicateClass` treats
-  two declarations as belonging to the same compilation unless they
-  carry different known compilations or, when either lacks a
-  compilation, different known modules.
+  resolve to different known modules. Compilation-scoped Java checks
+  (`J05001 DuplicateClass`, `J05015 DuplicatePackageInfo`, `J06010`
+  deduplication, and `J25047` compiled-descriptor matching) compare
+  files by `CompilationScope` equality (`Compilation(CompilationId)`,
+  else `BuildModule(SmolStr)`, else `Workspace`), excluding source-path
+  files: a file in a recorded compilation or a known build module never
+  matches an unassigned file (satisfying REQ-1112 when one side has an
+  unknown module), while two unassigned files in an unsynced workspace
+  with neither compilations nor module assignments both have `Workspace`
+  scope and compare workspace-wide.
 - **Scoped type visibility**: `vlie-def` scopes declaration visibility
   by module dependencies and compilation edges recorded in
   `ModuleAssignments` and `FileCompilations`. Unassigned catch-all files
@@ -358,18 +376,33 @@ compiled root:
   cases where `javac` under default `-implicit:class` attributes them),
   are excluded from `J05001` and `J05003` duplicate checks, and
   contribute no descriptors to `module_graph`: a `module-info.java` at a
-  source-path root triggers `J25047`, while compiled files remain in the
-  unnamed module for access checks.
+  source-path root triggers `J25047` on compiled files outside the
+  source path, patch locations, and the compilation's class output
+  directory (`SPC-1460`), while compiled files remain in the unnamed
+  module for access checks.
 
 ### Classpath-incomplete and default-build gating
 
 - **`ClasspathCompleteness`**: A Salsa input tracked via
-  `VlieDatabase::handles`, marks files owned by the catch-all and files
-  owned by convention-detected Maven or Gradle modules when the
-  workspace has no loadable synced model. The same root claims classify
-  files admitted after the initial scan. Membership merges across
-  workspace roots and is recomputed on re-index, so files claimed by a
-  synced module, including a nested build (REQ-9762), regain full
+  `VlieDatabase::handles`, marks per `FileId` (primary file or secondary
+  compilation view): files owned by the catch-all, files owned by
+  convention-detected Maven or Gradle modules when the workspace has no
+  loadable synced model, and synced compilation views whose model is
+  incomplete (`CompilationConfig::classpath_incomplete`,
+  `CompilationConfig::generated_sources_incomplete`, a compilation
+  transitively depending on a producer with
+  `generated_sources_incomplete`, a module with non-empty
+  `unresolved_dependencies`, a module or source root under a failed
+  nested build in `failed_builds`, or a compilation named in an
+  `unresolved_only` failure report of a model without per-compilation
+  flags). Completeness is evaluated per compilation view, so an
+  incomplete view (such as a KMP target whose classpath failed to
+  resolve, or a test compilation with a failed test-only generator) does
+  not suppress diagnostics on a complete sibling view of the same source
+  file. The same per-root claims classify files admitted after the
+  initial scan. Membership merges across workspace roots and is
+  recomputed on re-index, so files claimed by a complete synced
+  compilation, including a merged nested build (REQ-9762), regain full
   classpath diagnostics. At the shared diagnostic emission boundary in
   `vlie_analysis::all_diagnostics_inner`, only the 12 unresolved-symbol
   and import diagnostics (`UnresolvedImport`, `PackageDoesNotExist`,
@@ -380,10 +413,10 @@ compiled root:
   suppressed identically across `vlie check` and `vlie lsp` (REQ-1113,
   REQ-1115), while syntax, structural, and intra-file semantic
   diagnostics plus navigation and outline remain active (REQ-1114).
-  Keeping catch-all files rather than excluding them preserves
-  navigation and local checks for partial syncs and unrecognized layouts
-  (REQ-1110), accepting the trade-off that genuine unresolved references
-  in classpath-incomplete files go unreported.
+  Keeping catch-all and incomplete synced views rather than excluding
+  them preserves navigation and local checks for partial syncs and
+  unrecognized layouts (REQ-1110), accepting the trade-off that genuine
+  unresolved references in classpath-incomplete views go unreported.
 - **Configuration advisories:** `J33061` reports the number of
   classpath-incomplete source files per workspace root. `J33062` reports
   missing JVM JDK or Kotlin stdlib libraries once per workspace,
@@ -637,7 +670,15 @@ source sets.
   returns a warning listing each failed build's path and error in
   `BootstrapReport::model_warning` for the caller to report (REQ-8661).
   The CLI reports this warning through its explicit warning sink and LSP
-  emits it through the subscriber once.
+  emits it through the subscriber once. Any compilation marked
+  `classpath_incomplete` or `generated_sources_incomplete` (plus
+  compilations transitively depending on a producer with
+  `generated_sources_incomplete`), any module with
+  `unresolved_dependencies`, any outer module or root under a failed
+  nested build, and any compilation reported in an `unresolved_only`
+  failure entry of a model without per-compilation flags has its views
+  placed in `ClasspathCompleteness` so missing-model gaps do not emit
+  false unresolved-symbol errors.
 - **Unlisted nested build reactors**: Files discovered only by the
   catch-all (such as an unlisted same-kind sub-build or a failed nested
   sync) have no dependency classpath beyond the JDK and Kotlin stdlib;

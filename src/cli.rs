@@ -1109,6 +1109,29 @@ pub struct Invocation {
     pub color_choice: ColorChoice,
 }
 
+/// Stack reservation for Clap's generated command construction, parsing, and
+/// usage rendering. Debug builds can exhaust the 1 MiB Windows main stack;
+/// this reservation is independent of the caller and the analysis stack.
+const PARSER_STACK_SIZE: usize = 4 * 1024 * 1024;
+
+fn on_parser_stack<T: Send>(work: impl FnOnce() -> T + Send) -> Result<T, i32> {
+    std::thread::scope(|scope| {
+        let worker = std::thread::Builder::new()
+            .stack_size(PARSER_STACK_SIZE)
+            .spawn_scoped(scope, work)
+            .map_err(|error| {
+                let _ = writeln!(
+                    std::io::stderr(),
+                    "vlie: cannot start the argument parser: {error}"
+                );
+                2
+            })?;
+        Ok(worker
+            .join()
+            .unwrap_or_else(|panic| std::panic::resume_unwind(panic)))
+    })
+}
+
 /// Parses `args`, the program name first, for a standard output in the state
 /// `terminal`.
 ///
@@ -1116,8 +1139,12 @@ pub struct Invocation {
 ///
 /// Returns the exit code of a run that ends here: `0` once help or the version
 /// has been printed, `2` once a usage error has been reported on stderr
-/// (`REQ-0731`).
+/// (`REQ-0731`) or the parser thread could not start.
 pub fn parse(args: &[OsString], terminal: TerminalState) -> Result<Invocation, i32> {
+    on_parser_stack(|| parse_on_stack(args, terminal))?
+}
+
+fn parse_on_stack(args: &[OsString], terminal: TerminalState) -> Result<Invocation, i32> {
     // The one color decision (REQ-0736), taken before clap renders anything.
     let color_choice = ColorChoice::from_args(args);
     let color = terminal.color(color_choice);
@@ -1131,7 +1158,7 @@ pub fn parse(args: &[OsString], terminal: TerminalState) -> Result<Invocation, i
                 color,
                 color_choice,
             }),
-            Err(message) => Err(usage_error(args, message).report()),
+            Err(message) => Err(UsageError::new(&Cli::command(), &lossy(args), message).report()),
         },
         Err(err) if err.use_stderr() => {
             Err(UsageError::from_clap(&Cli::command(), &lossy(args), &err).report())
@@ -1146,12 +1173,14 @@ pub fn parse(args: &[OsString], terminal: TerminalState) -> Result<Invocation, i
 
 /// The usage error for a command that reads source from stdin while stdin is a
 /// terminal, where it would wait for someone to type (`REQ-0735`).
-#[must_use]
+///
+/// # Errors
+/// Returns exit code `2` if the parser thread could not start.
 pub fn terminal_input_error<S: AsRef<OsStr>>(
     args: &[S],
     cli: &Cli,
     stdin_terminal: bool,
-) -> Option<UsageError> {
+) -> Result<Option<UsageError>, i32> {
     if let Some(Commands::Check(check)) = &cli.command {
         let count = check
             .overlay
@@ -1159,27 +1188,46 @@ pub fn terminal_input_error<S: AsRef<OsStr>>(
             .filter(|(_, file)| file == Path::new("-"))
             .count();
         if count > 1 {
-            return Some(usage_error(args, "--overlay may read stdin only once"));
+            return usage_error(args, "--overlay may read stdin only once").map(Some);
         }
         if stdin_terminal && check.stdin {
-            return Some(usage_error(
+            return usage_error(
                 args,
                 "--stdin needs source text piped or redirected to stdin",
-            ));
+            )
+            .map(Some);
         }
         if stdin_terminal && count == 1 {
-            return Some(usage_error(
+            return usage_error(
                 args,
                 "--overlay needs source text piped or redirected to stdin",
-            ));
+            )
+            .map(Some);
         }
     }
-    None
+    Ok(None)
 }
 
 /// The usage error for `message` in the command `args` invoke.
-pub fn usage_error<S: AsRef<OsStr>>(args: &[S], message: impl Into<String>) -> UsageError {
-    UsageError::new(&Cli::command(), &lossy(args), message)
+///
+/// # Errors
+/// Returns exit code `2` if the parser thread could not start.
+pub fn usage_error<S: AsRef<OsStr>>(
+    args: &[S],
+    message: impl Into<String>,
+) -> Result<UsageError, i32> {
+    let args = lossy(args);
+    let message = message.into();
+    on_parser_stack(|| UsageError::new(&Cli::command(), &args, message))
+}
+
+/// Reports a usage error or the failure to start the parser thread, returning `2`.
+#[must_use]
+pub fn report_usage_error<S: AsRef<OsStr>>(args: &[S], message: impl Into<String>) -> i32 {
+    match usage_error(args, message) {
+        Ok(error) => error.report(),
+        Err(code) => code,
+    }
 }
 
 fn lossy<S: AsRef<OsStr>>(args: &[S]) -> Vec<String> {
@@ -1268,19 +1316,19 @@ mod tests {
     fn a_stdin_check_at_a_terminal_is_a_usage_error() {
         let args = ["vlie", "check", "--stdin", "--language", "java"];
         let cli = Cli::try_parse_from(args).expect("the flags parse");
-        assert!(terminal_input_error(&args, &cli, true).is_some());
-        assert!(terminal_input_error(&args, &cli, false).is_none());
+        assert!(terminal_input_error(&args, &cli, true).unwrap().is_some());
+        assert!(terminal_input_error(&args, &cli, false).unwrap().is_none());
         let args = ["vlie", "check"];
         let cli = Cli::try_parse_from(args).expect("the flags parse");
-        assert!(terminal_input_error(&args, &cli, true).is_none());
+        assert!(terminal_input_error(&args, &cli, true).unwrap().is_none());
     }
 
     #[test]
     fn overlay_stdin_terminal_and_duplicate_input_are_usage_errors() {
         let args = ["vlie", "check", "--overlay", "A.java=-"];
         let cli = Cli::try_parse_from(args).unwrap();
-        assert!(terminal_input_error(&args, &cli, true).is_some());
-        assert!(terminal_input_error(&args, &cli, false).is_none());
+        assert!(terminal_input_error(&args, &cli, true).unwrap().is_some());
+        assert!(terminal_input_error(&args, &cli, false).unwrap().is_none());
         let args = [
             "vlie",
             "check",
@@ -1290,7 +1338,7 @@ mod tests {
             "B.kt=-",
         ];
         let cli = Cli::try_parse_from(args).unwrap();
-        assert!(terminal_input_error(&args, &cli, false).is_some());
+        assert!(terminal_input_error(&args, &cli, false).unwrap().is_some());
     }
 
     /// `-f` follows the log, and is still `--format` elsewhere.

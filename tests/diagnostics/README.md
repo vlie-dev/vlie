@@ -93,6 +93,10 @@ The fixture can also open with `//!` header lines:
   fixture carries one, and the harness fails a Java fixture whose
   verdict is missing, was captured on other source text or with another
   javac, so editing a Java fixture means recording its verdict again.
+- `//! kotlin-module-name: core-lib` specifies a Kotlin JVM module name
+  for the fixture's Kotlin compilation. A mixed fixture ending in Java
+  records javac's verdict against classes compiled by kotlinc with that
+  module name.
 - `//! from:` names the upstream test a reduced fixture came from.
 - `//! enable:` turns on configurable codes that are off by default,
   such as `J50002`. Separate codes with commas or spaces. For a code
@@ -109,6 +113,14 @@ The fixture can also open with `//!` header lines:
   fixture's `options:`, so a fixture whose files each name their build
   module and its dependencies holds one compilation per module; the
   verdict compiles each module apart with its options.
+- `//! test-modules: :a-test` names the build modules, as `// MODULE:`
+  lines name them and separated by commas or spaces, whose compilation
+  compiles tests, as a project model marks a `test` source set. The
+  harness gives each build module of the fixture a compilation of its
+  own; the verdict compiles them as it does any other build module.
+  Every file needs a `// MODULE: :id -> :dep` line, and the harness
+  rejects the key beside `//! module-source-path: none`, a
+  `patcharchive/` file, an unknown build module or a dependency cycle.
 
 - `//! processors: lombok` names the bundled processor plugins whose
   processor the fixture's compilation runs: the harness enables each

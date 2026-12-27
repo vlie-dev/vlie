@@ -7,9 +7,9 @@
 //! Replaces the old workflow that deferred full test and gold runs to CI with
 //! three explicit local tiers coordinated by [`crate::slots::AgentBudget`]:
 //!
-//! - `--fast`: inner loop for active edits (affected crates, relevant gold
-//!   themes, `VLIE_GOLD_EDITS=stated`, `vlie-testsuite` meta checks when
-//!   analysis/diagnostics changed).
+//! - `--fast`: inner loop for active edits (changed crates, the gold fixtures
+//!   [`selection`] picks for the change, `VLIE_GOLD_EDITS=stated`,
+//!   `vlie-testsuite` meta checks when analysis/diagnostics changed).
 //! - default (`--commit`): commit gate (`fmt`, `codegen --check`, workspace
 //!   `clippy`, transitive reverse-dependency crate tests, `vlie-testsuite`
 //!   meta + `layers`, affected gold themes with `VLIE_GOLD_EDITS=sample`,
@@ -30,11 +30,12 @@ use anyhow::{Context, Result, bail};
 use clap::{Args, ValueEnum};
 use serde::Deserialize;
 
-use self::changes::changed_files;
+use self::changes::{changed_files, rust_diff};
 use crate::slots::AgentBudget;
 use crate::workspace::workspace_root;
 
 mod changes;
+mod selection;
 
 /// Edit-test scope forwarded to `VLIE_GOLD_EDITS`.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, ValueEnum)]
@@ -529,6 +530,25 @@ impl ChangeScope {
     }
 }
 
+/// The selected fixtures' paths in a temporary file, for `VLIE_GOLD_ONLY`.
+struct SelectionFile(PathBuf);
+
+impl SelectionFile {
+    fn write(fixtures: &BTreeSet<String>) -> Result<Self> {
+        let path = std::env::temp_dir().join(format!("vlie-gold-only-{}", std::process::id()));
+        let lines: String = fixtures.iter().map(|path| format!("{path}\n")).collect();
+        std::fs::write(&path, lines).with_context(|| format!("writing {}", path.display()))?;
+        Ok(Self(path))
+    }
+}
+
+impl Drop for SelectionFile {
+    fn drop(&mut self) {
+        // A file left behind in the temporary directory harms nothing.
+        std::fs::remove_file(&self.0).ok();
+    }
+}
+
 /// Extract `tests/diagnostics/<lang>/<theme>/` from a fixture or gold path.
 fn diagnostic_theme_filter(path: &str) -> Option<String> {
     let rest = path.strip_prefix("tests/diagnostics/")?;
@@ -804,10 +824,10 @@ pub(crate) fn run(args: &VerifyArgs) -> Result<()> {
 
     if tier != Tier::Fast
         && !runner.run_cmd(
-            "check-license-headers",
-            "python3",
-            &strs(&["tools/license-headers.py"]),
-            &[],
+            "license-headers",
+            cargo,
+            &strs(&["xtask", "license-headers"]),
+            &cargo_env,
             false,
         )?
     {
@@ -978,6 +998,22 @@ pub(crate) fn run(args: &VerifyArgs) -> Result<()> {
         runner.skip("testsuite meta", "no analysis/spec/diagnostic changes");
     }
 
+    // The gold fixtures the inner loop runs; `None` runs all of them.
+    let selected = if tier == Tier::Fast && scope.git_available {
+        let diff = rust_diff(&root, args.base.as_deref());
+        Some(selection::select(&root, &scope, &diff)?)
+    } else {
+        None
+    };
+    let selected_file = match &selected {
+        Some(fixtures) => Some(SelectionFile::write(fixtures)?),
+        None => None,
+    };
+    let mut gold_env = cargo_env.clone();
+    if let Some(file) = &selected_file {
+        gold_env.push(("VLIE_GOLD_ONLY", file.0.to_string_lossy().into_owned()));
+    }
+
     // 6. Layer gold trees (single combined binary: 0.66s!)
     if tier == Tier::Push || scope.run_layers {
         let mut cmd_args = strs(&[
@@ -993,7 +1029,7 @@ pub(crate) fn run(args: &VerifyArgs) -> Result<()> {
             "layer gold trees (layers)",
             cargo,
             &cmd_args,
-            &cargo_env,
+            &gold_env,
             true,
         )? {
             failed = true;
@@ -1008,9 +1044,13 @@ pub(crate) fn run(args: &VerifyArgs) -> Result<()> {
         Tier::Commit => EditScope::Sample,
         Tier::Push => EditScope::Full,
     });
-    let mut diag_env = cargo_env.clone();
+    let mut diag_env = gold_env;
     diag_env.push(("VLIE_GOLD_EDITS", edits.as_env().to_owned()));
-    let diagnostic_runs = scope.diagnostic_runs(tier);
+    let diagnostic_runs = match &selected {
+        Some(fixtures) if fixtures.is_empty() => vec![],
+        Some(_) => vec![None],
+        None => scope.diagnostic_runs(tier),
+    };
     if diagnostic_runs.is_empty() {
         runner.skip("diagnostics gold", "no diagnostic stage or fixture changes");
     }
@@ -1030,7 +1070,10 @@ pub(crate) fn run(args: &VerifyArgs) -> Result<()> {
         }
         let label = format!(
             "diagnostics gold ({}, edits={})",
-            filter.unwrap_or("all"),
+            match (&selected, filter) {
+                (Some(fixtures), _) => format!("{} fixtures", fixtures.len()),
+                (None, filter) => filter.unwrap_or("all").to_owned(),
+            },
             edits.as_env()
         );
         if !runner.run_cmd(label, cargo, &cmd_args, &diag_env, true)? {

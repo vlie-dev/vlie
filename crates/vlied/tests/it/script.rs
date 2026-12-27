@@ -281,3 +281,66 @@ fn staging_uses_its_selected_verification_on_an_owned_workspace() {
     assert_eq!(report.status, "dry_run");
     assert_eq!(std::fs::read_to_string(path).unwrap(), source);
 }
+
+/// Logical paths also round-trip through the owned workspace's staged resource
+/// operations, including targets that do not yet exist on disk.
+#[test]
+fn staging_resource_operations_resolve_native_paths() {
+    use vlie_common::evaluation::{EvalMode, Verify};
+
+    let root = workspace();
+    let kotlin = root.path().join("p/B.kt");
+    std::fs::write(&kotlin, "package p\nclass B\n").unwrap();
+    let loaded = open(root.path());
+    let script = Script::text(
+        "inline",
+        "tx.rename_file('p/A.java', 'p/Renamed.java', update_references = False)\ntx.create_file('p/New.kt', 'package p\\nclass New\\n')\ntx.delete_file('p/B.kt')",
+    )
+    .with_evaluation(EvalMode::DryRun, Verify::ParseOk);
+    let output = loaded.run(
+        &script,
+        Arguments::Json(&Map::new()),
+        None,
+        Attached::Nothing,
+        &AtomicBool::new(false),
+    );
+    let report = output.result.unwrap().transaction_report.unwrap();
+    assert_eq!(report.status, "dry_run");
+    assert_eq!(report.files_changed, 3);
+    for name in ["A.java", "Renamed.java", "B.kt", "New.kt"] {
+        assert!(report.diff.contains(name), "{}", report.diff);
+    }
+    assert!(root.path().join("p/A.java").is_file());
+    assert!(kotlin.is_file());
+    assert!(!root.path().join("p/Renamed.java").exists());
+    assert!(!root.path().join("p/New.kt").exists());
+}
+
+/// A staged resource keeps its FileId across reads of the owned workspace.
+#[test]
+fn staged_resource_handles_resolve_in_later_turns() {
+    use vlie_common::evaluation::{EvalMode, Verify};
+
+    let root = workspace();
+    let loaded = open(root.path());
+    let script = Script::text(
+        "inline",
+        "tx.rename_file('p/A.java', 'Renamed.java', update_references = False)\ntx.create_file('p/New.java', 'package p; class New {}')\ntx.create_file('p/More.kt', 'package p\\nclass More\\n')\nfound = [ws.file('p/Renamed.java').declarations()[0], ws.find('New').items[0], ws.file('p/More.kt').declarations()[0]]\n[d.name for d in found]",
+    )
+    .with_evaluation(EvalMode::DryRun, Verify::ParseOk);
+    let result = loaded
+        .run(
+            &script,
+            Arguments::Json(&Map::new()),
+            None,
+            Attached::Nothing,
+            &AtomicBool::new(false),
+        )
+        .result
+        .unwrap();
+    assert_eq!(result.text, r#"["Old","New","More"]"#);
+    assert!(root.path().join("p/A.java").is_file());
+    for name in ["Renamed.java", "New.java", "More.kt"] {
+        assert!(!root.path().join("p").join(name).exists());
+    }
+}

@@ -3,6 +3,8 @@
 
 //! The disk as a finite command found it, applied in the writer's turn.
 
+use std::path::PathBuf;
+
 use vlie_vfs::{FileDurability, RawFileEvent};
 use vlie_workspace::Discovery;
 
@@ -14,23 +16,19 @@ pub(crate) fn refresh_for_command(
     state: &mut ServerState,
     events: &[RawFileEvent],
     discovery: Option<Discovery>,
-) {
+) -> Vec<PathBuf> {
     state
         .workspace
         .membership
         .rescans
         .settle(events.iter().map(|event| event.path.as_path()));
-    let validated = state
+    let mut validated = state
         .workspace
         .vfs
         .validate_disk_events(events, |_| FileDurability::Medium);
+    let mut unread = std::mem::take(&mut validated.unread);
     let summary = apply_changes(state, validated);
     if let Some(discovery) = discovery {
-        if state.roots.len() == 1
-            && let Some(layout) = discovery.layout()
-        {
-            state.workspace.layout = layout.clone();
-        }
         if let Some(summary) = &summary {
             state
                 .workspace
@@ -39,16 +37,17 @@ pub(crate) fn refresh_for_command(
                 .extend(summary.arrived.iter().copied());
         }
         let generation = state.workspace.watch.generation();
-        discovered(
+        unread.extend(discovered(
             state,
             Discovered {
                 generation,
                 discovery,
             },
-        );
+        ));
     }
     if summary.is_some() {
         state.refresh_published_sibling_bases();
         crate::delivery::files_changed(state);
     }
+    unread
 }

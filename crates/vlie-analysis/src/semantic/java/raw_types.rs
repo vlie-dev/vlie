@@ -162,8 +162,9 @@ fn is_raw<'db>(
     if !cx.type_decl(tid).type_params(db).is_empty() {
         return true;
     }
-    if !std::iter::successors(vlie_def::enclosing_instance_class(db, tid), |c| {
-        vlie_def::enclosing_instance_class(db, *c)
+    let view = cx.view();
+    if !std::iter::successors(vlie_def::enclosing_instance_class_in(db, view, tid), |c| {
+        vlie_def::enclosing_instance_class_in(db, view, *c)
     })
     .any(|c| !cx.type_decl(c).type_params(db).is_empty())
     {

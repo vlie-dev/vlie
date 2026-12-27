@@ -16,6 +16,8 @@ use vlie_salsa::WellKnownType;
 use crate::semantic::common::significant_text;
 use crate::semantic::{SemanticCheck, SemanticContext, SemanticVisitor};
 
+use super::modifiers::has_modifier;
+
 /// Whether `name` is a compound-assignment convention. Kotlin requires each to
 /// return `Unit` (they mutate the receiver in place). `modAssign` is the legacy
 /// name for `remAssign`, still recognized by the compiler.
@@ -391,18 +393,6 @@ fn params_have_vararg_or_default(param_list: &SyntaxNode) -> bool {
 /// Whether the function declaration carries the `operator` modifier.
 fn has_operator_modifier(fun: &SyntaxNode) -> bool {
     has_modifier(fun, "operator")
-}
-
-/// Whether the function declaration carries a modifier with the given soft-keyword
-/// text (`operator`, `infix`, …), kept as a token in the `KT_MODIFIER_LIST`.
-fn has_modifier(fun: &SyntaxNode, modifier: &str) -> bool {
-    fun.children()
-        .find(|c| c.kind() == SyntaxKind::KT_MODIFIER_LIST)
-        .is_some_and(|ml| {
-            ml.descendants_with_tokens()
-                .filter_map(|c| c.into_token())
-                .any(|t| t.text() == modifier)
-        })
 }
 
 /// The declared function name — the `IDENT` inside the `KT_NAME` child.

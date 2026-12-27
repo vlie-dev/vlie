@@ -174,15 +174,23 @@ impl ProjectConfig {
 
     /// Whether every build of the project synced in full: no nested build
     /// failed, the root build's model wasn't salvaged from a failed or
-    /// interrupted run and no Gradle dependency was left unresolved, so the
-    /// model may be reported as synced (REQ-8661, REQ-8698).
+    /// interrupted run, no Gradle/Maven dependency was left unresolved, and
+    /// no compilation lacks its classpath or generated sources, so the model
+    /// may be reported as synced and stored as a complete template (REQ-8661,
+    /// REQ-8698).
     pub fn is_complete(&self) -> bool {
         self.failed_builds.is_empty()
+            && self.modules.iter().all(|m| {
+                m.unresolved_dependencies.is_empty()
+                    && m.compilations
+                        .iter()
+                        .all(|c| !c.classpath_incomplete && !c.generated_sources_incomplete)
+            })
     }
 
     /// What keeps the model from being complete, for the user: each failed
-    /// build, or build with unresolved dependencies, and its lines
-    /// (REQ-8661, REQ-8698). `None` for a complete model.
+    /// build, or build with unresolved dependencies or incomplete compilations,
+    /// and its lines (REQ-8661, REQ-8698). `None` for a complete model.
     pub fn incomplete_report(&self) -> Option<String> {
         let mut report = String::new();
         for failed in &self.failed_builds {
@@ -194,6 +202,32 @@ impl ProjectConfig {
             report.extend(["\n  the build in ", &failed.path, " ", what, ":"]);
             for line in failed.error.lines() {
                 report.extend(["\n    ", line]);
+            }
+        }
+        if report.is_empty() {
+            for module in &self.modules {
+                if !module.unresolved_dependencies.is_empty() {
+                    report.extend(["\n  module ", &module.id, " has unresolved dependencies"]);
+                }
+                for compilation in &module.compilations {
+                    if compilation.generated_sources_incomplete {
+                        report.extend([
+                            "\n  compilation ",
+                            &module.id,
+                            ":",
+                            &compilation.name,
+                            " is missing generated sources",
+                        ]);
+                    } else if compilation.classpath_incomplete {
+                        report.extend([
+                            "\n  compilation ",
+                            &module.id,
+                            ":",
+                            &compilation.name,
+                            " has an incomplete classpath",
+                        ]);
+                    }
+                }
             }
         }
         (!report.is_empty()).then(|| report.split_off(1))
@@ -634,8 +668,10 @@ pub struct CompilationConfig {
     /// JDK the build runs on.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub java_home: Option<String>,
-    /// The class directory the build's javac writes for it, as the build
-    /// leaves it, after any step of the build that rewrites the classes.
+    /// The class output directory (`-d`) the build's javac writes for this
+    /// compilation, as Maven and Gradle report it, after any step of the build
+    /// that rewrites the classes. `None` when the build passes no output
+    /// directory or in older models that did not record it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub java_output: Option<String>,
     /// The class directories compilers other than javac write for it, such
@@ -656,6 +692,21 @@ pub struct CompilationConfig {
     /// leaves each root's own excludes in force.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub source_filter: Option<SourceFilter>,
+    /// Whether sync could not supply the full classpath for this compilation
+    /// (unresolved dependencies, missing KMP metadata resolution, or a failed
+    /// nested build fallback), so workspace bootstrap suppresses
+    /// unresolved-symbol diagnostics on this compilation's views without
+    /// suppressing complete sibling compilations.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub classpath_incomplete: bool,
+    /// Whether one or more source generators feeding this compilation failed,
+    /// could not be planned or created, or skipped a missing native codegen
+    /// plugin. Because this compilation's own generated declarations are
+    /// absent, workspace bootstrap marks this compilation and any compilation
+    /// that transitively depends on it classpath-incomplete, while unrelated
+    /// compilations remain complete.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub generated_sources_incomplete: bool,
 }
 
 /// The files under a source root that a compilation compiles, as Ant-style
@@ -800,6 +851,8 @@ impl ModuleConfig {
             other_outputs: Vec::new(),
             classpath: Vec::new(),
             source_filter: None,
+            classpath_incomplete: false,
+            generated_sources_incomplete: false,
         };
         let has_main = !main.source_roots.is_empty();
         let test = CompilationConfig {
@@ -830,6 +883,8 @@ impl ModuleConfig {
             other_outputs: Vec::new(),
             classpath: Vec::new(),
             source_filter: None,
+            classpath_incomplete: false,
+            generated_sources_incomplete: false,
         };
         [main, test]
             .into_iter()
@@ -1156,12 +1211,14 @@ pub struct CompilerConfig {
 
 /// The `project.json` schema a sync writes. Version 2 keeps a `--release`
 /// level in `java_release` and a `-source` one in `java_source`; version 1
-/// wrote either into `java_release`.
+/// wrote either into `java_release`; version 3 added Kotlin Multiplatform
+/// compilation metadata; version 4 records each compilation's class output
+/// directory (`-d`) in [`CompilationConfig::java_output`].
 ///
 /// A new version only adds fields and never changes what an existing field
 /// means, so a reader of an older version loads a newer file by ignoring the
 /// fields it doesn't know (REQ-1127).
-pub const PROJECT_CONFIG_VERSION: u32 = 3;
+pub const PROJECT_CONFIG_VERSION: u32 = 4;
 
 #[cfg(test)]
 mod tests {
@@ -1666,6 +1723,8 @@ mod tests {
             other_outputs: Vec::new(),
             classpath: Vec::new(),
             source_filter: None,
+            classpath_incomplete: false,
+            generated_sources_incomplete: false,
         };
         assert!(compilation("test", &[]).compiles_tests());
         assert!(compilation("jvmTest", &["jvmTest"]).compiles_tests());
@@ -1698,6 +1757,8 @@ mod tests {
             other_outputs: Vec::new(),
             classpath: Vec::new(),
             source_filter: None,
+            classpath_incomplete: false,
+            generated_sources_incomplete: false,
         };
         let module = ModuleConfig {
             id: ":kmp".into(),
@@ -1874,5 +1935,55 @@ mod tests {
                 "root: {root:?}, candidate_base: {candidate_base:?}"
             );
         }
+    }
+
+    #[test]
+    fn older_models_read_missing_java_output_as_none_and_empty_java_output_is_rejected() {
+        let dir = tempfile::TempDir::new().unwrap();
+        std::fs::create_dir_all(dir.path().join(".vlie")).unwrap();
+
+        // A version-3 model without `java_output` loads with `None` (unknown).
+        std::fs::write(
+            dir.path().join(".vlie/project.json"),
+            r#"{"version": 3, "modules": [{"id": ":app", "source_roots": [],
+                "compilations": [{"name": "main", "source_roots": [], "scopes": []}]}]}"#,
+        )
+        .unwrap();
+        let loaded = load_project_config(dir.path()).unwrap().unwrap();
+        assert!(!loaded.from_newer_schema());
+        assert_eq!(loaded.modules[0].compilations[0].java_output, None);
+
+        // A current-version model preserves `java_output`.
+        std::fs::write(
+            dir.path().join(".vlie/project.json"),
+            format!(
+                r#"{{"version": {PROJECT_CONFIG_VERSION}, "modules": [{{"id": ":app", "source_roots": [],
+                "compilations": [{{"name": "main", "source_roots": [], "scopes": [],
+                  "java_output": "/tmp/app/target/classes"}}]}}]}}"#
+            ),
+        )
+        .unwrap();
+        let loaded = load_project_config(dir.path()).unwrap().unwrap();
+        assert_eq!(
+            loaded.modules[0].compilations[0].java_output.as_deref(),
+            Some("/tmp/app/target/classes")
+        );
+
+        // An empty `java_output` is rejected by model validation.
+        std::fs::write(
+            dir.path().join(".vlie/project.json"),
+            format!(
+                r#"{{"version": {PROJECT_CONFIG_VERSION}, "modules": [{{"id": ":app", "source_roots": [],
+                "compilations": [{{"name": "main", "source_roots": [], "scopes": [],
+                  "java_output": ""}}]}}]}}"#
+            ),
+        )
+        .unwrap();
+        let err = load_project_config(dir.path()).unwrap_err();
+        assert!(
+            err.to_string()
+                .contains("invalid compilation path or archive reference"),
+            "{err}"
+        );
     }
 }

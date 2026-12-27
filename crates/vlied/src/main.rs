@@ -1203,7 +1203,7 @@ fn run_command(
                     outcome.exit_code
                 }
                 Err(vlied::fmt::FmtError::Usage(message)) => {
-                    vlie::cli::usage_error(args, message).report()
+                    vlie::cli::report_usage_error(args, message)
                 }
                 Err(e) => {
                     report(format_args!(

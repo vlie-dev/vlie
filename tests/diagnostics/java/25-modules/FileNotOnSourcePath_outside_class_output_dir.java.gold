@@ -1,0 +1,21 @@
+## Source
+//! options: -d target/classes
+//! tests: J25047 outside-class-output-dir
+//! verdict: javac 25.0.5 reject h=fcc80bc644981dcd compiler.err.file.sb.on.source.or.patch.path.for.module@12:1
+// ===== file: sourcepath/module-info.java =====
+module m { }
+// ===== file: target/classes/com/x/Generated.java =====
+package com.x;
+
+public class Generated {
+}
+// ===== file: target/classes_extra/com/x/Sibling.java =====
+package com.x;
+//~^ J25047 outside-class-output-dir
+
+public class Sibling {
+}
+
+## Diagnostics
+  (count: 1)
+J25047    FileNotOnSourcePath                  This file is compiled into a named module with a source path, but lies on no entry of it. Move it under the source path, or add its directory to the source path.  12:1..12:8    "package"

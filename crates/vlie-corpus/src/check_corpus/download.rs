@@ -28,7 +28,7 @@ use super::projects::{Model, Project};
 /// Git sparse-checkout patterns (`--no-cone`) for `model`, or `None` when the
 /// whole repository is checked out. A Maven or Gradle project keeps everything
 /// its build may read (except any excluded test-data trees, as for
-/// `JetBrains/kotlin` under ADR-0861), and an OpenJDK tree keeps only the
+/// the Kotlin repository under ADR-0861), and an OpenJDK tree keeps only the
 /// source directories its model compiles from (ADR-0860).
 fn sparse_patterns(model: Model) -> Option<Vec<String>> {
     match model {
