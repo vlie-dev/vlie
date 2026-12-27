@@ -4,6 +4,8 @@
 //! Gradle source-generation (`vlieGenerate`) driver, per-compilation failure
 //! attribution, native protoc-plugin skip retention, and recovery persistence.
 
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -537,10 +539,12 @@ pub(super) fn apply_generation_outcome(config: &mut ProjectConfig, outcome: &Gen
         }
     }
 
-    let summary = if outcome.reasons.is_empty() {
-        "source generation was incomplete".to_owned()
-    } else {
-        outcome.reasons.join("\n")
+    let summary = || {
+        if outcome.reasons.is_empty() {
+            "source generation was incomplete".to_owned()
+        } else {
+            outcome.reasons.join("\n")
+        }
     };
     match config
         .failed_builds
@@ -548,16 +552,52 @@ pub(super) fn apply_generation_outcome(config: &mut ProjectConfig, outcome: &Gen
         .find(|failed| failed.path == ".")
     {
         Some(root) => {
-            if !root.error.contains(&summary) {
-                if !root.error.is_empty() {
-                    root.error.push('\n');
+            // Preserve the one-line-per-module format of `vlieResolutionFailureReport`:
+            // only append lines for modules whose generator failure isn't already
+            // reported in the root entry (or when generation failed globally).
+            if outcome.all_failed {
+                let text = summary();
+                if !root.error.contains(&text) {
+                    if !root.error.is_empty() {
+                        root.error.push('\n');
+                    }
+                    root.error.push_str(&text);
                 }
-                root.error.push_str(&summary);
+            } else {
+                let mut by_module: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
+                for mod_id in &outcome.failed_modules {
+                    by_module.entry(mod_id.as_str()).or_default();
+                }
+                for (mod_id, ss) in &outcome.failed_compilations {
+                    by_module
+                        .entry(mod_id.as_str())
+                        .or_default()
+                        .insert(ss.as_str());
+                }
+                for (mod_id, sets) in by_module {
+                    let prefix = format!("module {mod_id}:");
+                    if root.error.lines().any(|line| line.starts_with(&prefix)) {
+                        continue;
+                    }
+                    if !root.error.is_empty() {
+                        root.error.push('\n');
+                    }
+                    if sets.is_empty() {
+                        let _ = write!(root.error, "module {mod_id}: source generation failed");
+                    } else {
+                        let joined: Vec<&str> = sets.into_iter().collect();
+                        let _ = write!(
+                            root.error,
+                            "module {mod_id}: source generation failed ({})",
+                            joined.join(", ")
+                        );
+                    }
+                }
             }
         }
         None => config.failed_builds.push(FailedBuild {
             path: ".".into(),
-            error: summary,
+            error: summary(),
             unresolved_only: true,
         }),
     }
@@ -596,4 +636,65 @@ fn unplannable_vlie_generate(stderr: &str) -> Option<&str> {
         let (task, _) = rest.split_once('\'')?;
         (task == ":vlieGenerate" || task.ends_with(":vlieGenerate")).then_some(task)
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn apply_generation_outcome_preserves_one_line_per_module_root_report() {
+        let mut model: ProjectConfig = serde_json::from_str(
+            r#"{
+                "version": 2,
+                "failed_builds": [{
+                    "path": ".",
+                    "error": "module :processor: 1 unresolved or skipped dependency: org.missing:p:1 (annotationProcessor)",
+                    "unresolved_only": true
+                }],
+                "modules": [
+                    {
+                        "id": ":processor",
+                        "path": "processor",
+                        "source_roots": [{"path": "processor/src/main/java", "kind": "source", "language": "java"}],
+                        "compilations": [{"name": "main", "source_roots": ["processor/src/main/java"], "scopes": ["compile"]}]
+                    },
+                    {
+                        "id": ":gen",
+                        "path": "gen",
+                        "source_roots": [
+                            {"path": "gen/src/main/java", "kind": "source", "language": "java"},
+                            {"path": "gen/src/test/java", "kind": "test", "language": "java"}
+                        ],
+                        "compilations": [
+                            {"name": "main", "source_roots": ["gen/src/main/java"], "scopes": ["compile"]},
+                            {"name": "test", "source_roots": ["gen/src/test/java"], "scopes": ["test"]}
+                        ]
+                    }
+                ]
+            }"#,
+        )
+        .unwrap();
+
+        let mut outcome = GenerationOutcome::default();
+        outcome.record_compilation(":processor".into(), "main".into());
+        outcome.record_reason("source generator task :processor:compileJava failed".into());
+        apply_generation_outcome(&mut model, &outcome);
+
+        // Already-reported module must not add duplicate lines to the root entry.
+        assert_eq!(model.failed_builds.len(), 1);
+        assert_eq!(model.failed_builds[0].error.lines().count(), 1);
+        assert!(model.modules[0].compilations[0].generated_sources_incomplete);
+
+        // A module not already listed gets one concise module-prefixed line.
+        let mut extra = GenerationOutcome::default();
+        extra.record_compilation(":gen".into(), "test".into());
+        apply_generation_outcome(&mut model, &extra);
+
+        let lines: Vec<&str> = model.failed_builds[0].error.lines().collect();
+        assert_eq!(lines.len(), 2, "{lines:?}");
+        assert_eq!(lines[1], "module :gen: source generation failed (test)");
+        assert!(!model.modules[1].compilations[0].generated_sources_incomplete);
+        assert!(model.modules[1].compilations[1].generated_sources_incomplete);
+    }
 }
