@@ -28,6 +28,8 @@ const CHECK_WAVE_SIZE: usize = 512;
 
 /// What one change batch did to the watched workspace.
 pub(super) struct Batch {
+    /// Sources whose reads failed during the membership reconciliation.
+    pub(super) unread: Vec<PathBuf>,
     /// The working-set files whose diagnostics may have changed.
     pub(super) affected: Vec<FileId>,
     /// The files and views that left the workspace.
@@ -360,6 +362,7 @@ impl WatchSession {
                         self.completed.forget_file(id);
                     }
                     return Batch {
+                        unread: summary.unread,
                         reverted: files.is_empty() && had_findings && !summary.modified.is_empty(),
                         affected: files,
                         removed: summary.removed,
@@ -381,6 +384,7 @@ impl WatchSession {
                         self.scope(&workspace_files)
                     };
                     return Batch {
+                        unread: summary.unread,
                         affected,
                         removed: summary.removed,
                         reverted: false,
@@ -396,6 +400,7 @@ impl WatchSession {
             self.scope(&workspace_files)
         };
         Batch {
+            unread: summary.unread,
             affected,
             removed: summary.removed,
             reverted: false,

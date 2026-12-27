@@ -450,6 +450,7 @@ pub struct CommandRefreshResult {
     bootstrap_current: bool,
     events: Vec<vlie_vfs::RawFileEvent>,
     discovery: Option<vlie_workspace::Discovery>,
+    unread: Vec<PathBuf>,
 }
 
 impl CommandRefresh {
@@ -460,7 +461,7 @@ impl CommandRefresh {
                 .fingerprints
                 .iter()
                 .all(vlie_workspace::BootstrapFingerprint::is_current);
-        let events = vlie_vfs::scan_known_files(&self.scan);
+        let (events, unread) = vlie_vfs::scan_known_files_with_errors(&self.scan);
         let discovery = if !events.is_empty() || self.layout.discovery_changed(&self.scan) {
             Some(
                 if events.is_empty()
@@ -479,6 +480,7 @@ impl CommandRefresh {
             bootstrap_current,
             events,
             discovery,
+            unread,
         }
     }
 }
@@ -516,6 +518,7 @@ impl ServerState {
     /// Apply a verified filesystem refresh.
     /// # Errors
     /// The caller must retry if the revision changed or bootstrap was stale.
+    /// Returns a disk error if the refresh could not read a source or directory.
     pub fn apply_command_refresh(
         &mut self,
         result: CommandRefreshResult,
@@ -527,7 +530,19 @@ impl ServerState {
             self.reload();
             return Err(SessionError::Refreshing);
         }
-        crate::disk_sync::refresh_for_command(self, &result.events, result.discovery);
+        let mut unread = result.unread;
+        unread.extend(crate::disk_sync::refresh_for_command(
+            self,
+            &result.events,
+            result.discovery,
+        ));
+        self.workspace.layout.record_unread(unread.iter().cloned());
+        if let Some(path) = unread.into_iter().next() {
+            return Err(SessionError::Disk {
+                path,
+                error: std::io::Error::other("could not establish workspace source contents"),
+            });
+        }
         Ok(())
     }
 

@@ -347,6 +347,9 @@ flowchart LR
     limit, all before the file is interned, so neither an excluded path
     nor an oversized file ever gets a `FileId`, whether a direct event
     or a rescan reports it (`REQ-1089`, `REQ-1090`).
+  - `DiskValidation::unread` identifies source paths whose read failed
+    for a reason other than absence. Existing content is preserved on
+    such a failure.
   - Coalescing runs after the expansion, so a rename chain, such as `B`
     to `C` then `A` to `B` in one report, reads each path once and
     reports `B` modified and `C` created.
@@ -360,9 +363,12 @@ flowchart LR
   is unchanged is read through the snapshot's `DiskReader` and reported
   `Modified` when its decoded content hash or undecodable record
   differs, so an edit that kept its timestamp is still found
-  (`REQ-1095`, `REQ-8259`). Every `walk_every_n_cycles` passes (default
-  2, `with_walk_every_n_cycles`), the pass calls its discovery closure
-  and reports `Created` for each discovered source the snapshot doesn't
+  (`REQ-1095`, `REQ-8259`). Synchronous verification with
+  `scan_known_files_with_errors` also returns paths whose metadata or
+  decoded content could not be read, so a finite command can report an
+  incomplete snapshot. Every `walk_every_n_cycles` passes (default 2,
+  `with_walk_every_n_cycles`), the pass calls its discovery closure and
+  reports `Created` for each discovered source the snapshot doesn't
   hold; the CLI and the language server pass
   `vlie_workspace::discover_sources`, which discovers each root as
   bootstrap does (`SPC-0150`), so a pass never reports a file bootstrap
@@ -402,7 +408,10 @@ excluded files do not leak into Salsa as false diagnostics:
   generated-source directory.
 - `BUILTIN_PATTERNS` exclude `build/`, `target/`, `.gradle/`,
   `node_modules/`, `.idea/`, `.git/`, `out/`, `bin/`, `.vlie/`,
-  `*.class`, `*.jar`, and `*.war` (`REQ-1089`).
+  `*.class`, `*.jar`, and `*.war` (`REQ-1089`). A directory pattern
+  matches complete path components, including the directory itself when
+  deciding whether to prune it. A directory such as `mybin` or
+  `checkout` remains eligible for discovery.
 - `is_build_config` excludes `*.gradle`, `*.gradle.kts`, `pom.xml`, and
   `gradle.properties` from ordinary source walks.
 - `populate_from_walk_trusted` bypasses `ExclusionSet` for files under
@@ -657,10 +666,11 @@ excluded files do not leak into Salsa as false diagnostics:
   arrival. For a finite command, the worker verifies known disk files
   and discovers membership or copy identity changes off the main loop.
   The writer validates the resulting report against its current revision
-  and reconciles it before analysis. Open overlays remain authoritative
-  for that refresh. The files that reconciliation leaves waiting, an
-  arrival or a displaced member an editor holds, stay in
-  `ServerState::membership`. A reload forgets the waiting files and
+  and reconciles it before analysis. A failed disk read or incomplete
+  discovery produces a command error naming the path. Open overlays
+  remain authoritative for that refresh. The files that reconciliation
+  leaves waiting, an arrival or a displaced member an editor holds, stay
+  in `ServerState::membership`. A reload forgets the waiting files and
   rescans. Closing a document the workspace doesn't list, such as a new
   file saved while open, or one still waiting, such as an indexed file
   an earlier copy that decodes to the same text displaced while it was

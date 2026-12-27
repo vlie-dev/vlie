@@ -220,9 +220,9 @@ fn discovered(
         generation,
         discovery,
     }: Discovered,
-) {
+) -> Vec<PathBuf> {
     if generation != state.workspace.watch.generation() {
-        return;
+        return Vec::new();
     }
     state.workspace.membership.discovery_pending = false;
     let arrived = std::mem::take(&mut state.workspace.membership.arrived);
@@ -242,6 +242,7 @@ fn discovered(
     if summary.changed_membership() || !summary.rejected.is_empty() {
         crate::delivery::files_changed(state);
     }
+    summary.unread
 }
 
 /// Register the handlers of the membership discoveries' and the rescans'
@@ -249,7 +250,8 @@ fn discovered(
 pub(crate) fn register(router: &mut Router<ServerState>) {
     crate::executor::on_job::<Option<Discovered>>(router, |state, result| {
         if let Some(result) = result {
-            discovered(state, result);
+            let unread = discovered(state, result);
+            state.workspace.layout.record_unread(unread);
         } else {
             state.workspace.membership.discovery_pending = false;
         }

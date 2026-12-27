@@ -123,10 +123,9 @@ impl SourceOrder {
 
     /// Walk the same roots and compiler filters as discovery, including paths
     /// that deduplication may have omitted. No source text is read.
-    pub(crate) fn candidate_paths(&self) -> BTreeSet<PathBuf> {
-        let mut unread = Vec::new();
+    pub(crate) fn candidate_paths(&self, unread: &mut Vec<PathBuf>) -> BTreeSet<PathBuf> {
         let paths = self.roots.iter().flat_map(|root| {
-            crate::bootstrap::walk_source_files(&root.path, &mut unread)
+            crate::bootstrap::walk_source_files(&root.path, unread)
                 .into_iter()
                 .filter(move |(path, language)| {
                     (!root.java_only || *language == FileLanguage::Java)
@@ -151,8 +150,11 @@ impl SourceOrder {
     ) -> bool {
         let mut covered: Vec<(&Path, bool)> = Vec::new();
         for root in &self.roots {
-            if !root.path.is_dir() {
-                continue;
+            match std::fs::metadata(&root.path) {
+                Ok(metadata) if metadata.is_dir() => {}
+                Ok(_) => continue,
+                Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(_) => return true,
             }
             let walk = WalkDir::new(&root.path)
                 .follow_links(false)

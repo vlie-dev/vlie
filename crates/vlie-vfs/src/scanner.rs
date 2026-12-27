@@ -324,7 +324,7 @@ impl BackgroundScanner {
             if stopped.load(Ordering::SeqCst) {
                 return false;
             }
-            if let Some(event) = known_change(&snapshot.reader, known) {
+            if let Ok(Some(event)) = known_change(&snapshot.reader, known) {
                 self.disk.send(event);
             }
         }
@@ -370,44 +370,60 @@ pub fn scan_source_names(
 /// Verify known files synchronously before answering a request. The same
 /// comparison drives the background scanner, including same-stamp edits.
 pub fn scan_known_files(snapshot: &ScanSnapshot) -> Vec<RawFileEvent> {
-    snapshot
-        .files
-        .iter()
-        .filter_map(|known| known_change(&snapshot.reader, known))
-        .collect()
+    scan_known_files_with_errors(snapshot).0
 }
 
-fn known_change(reader: &DiskReader, known: &KnownFile) -> Option<RawFileEvent> {
+/// Verify known files, retaining the paths that could not be verified.
+/// A finite check uses these paths to report an incomplete disk snapshot.
+pub fn scan_known_files_with_errors(snapshot: &ScanSnapshot) -> (Vec<RawFileEvent>, Vec<PathBuf>) {
+    let mut events = Vec::new();
+    let mut unread = Vec::new();
+    for known in &snapshot.files {
+        match known_change(&snapshot.reader, known) {
+            Ok(Some(event)) => events.push(event),
+            Ok(None) => {}
+            Err(_) => unread.push(known.path.clone()),
+        }
+    }
+    (events, unread)
+}
+
+fn known_change(reader: &DiskReader, known: &KnownFile) -> io::Result<Option<RawFileEvent>> {
     vlie_common::cancellation::checkpoint();
     if known.open {
-        return None;
+        return Ok(None);
     }
     let kind = match std::fs::metadata(&known.path) {
         Ok(meta) if meta.modified().ok() != known.mtime => ChangeKind::Modified,
-        Ok(_) if content_changed(reader, known) => ChangeKind::Modified,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => ChangeKind::Deleted,
-        _ => return None,
+        Ok(_) => match reader.read(&known.path) {
+            Ok(DiskRead::Loaded {
+                hash, undecodable, ..
+            }) if hash == known.hash && undecodable == known.undecodable => return Ok(None),
+            Ok(_) => ChangeKind::Modified,
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
+                ) =>
+            {
+                ChangeKind::Deleted
+            }
+            Err(error) => return Err(error),
+        },
+        Err(error)
+            if matches!(
+                error.kind(),
+                io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
+            ) =>
+        {
+            ChangeKind::Deleted
+        }
+        Err(error) => return Err(error),
     };
-    Some(RawFileEvent {
+    Ok(Some(RawFileEvent {
         path: known.path.clone(),
         kind,
-    })
-}
-
-/// Whether `known`'s text on disk differs from the text the VFS read, an
-/// edit that kept the file's modification time. A file the VFS read no text
-/// of has nothing to compare with.
-fn content_changed(reader: &DiskReader, known: &KnownFile) -> bool {
-    if known.hash.is_unknown() {
-        return false;
-    }
-    match reader.read(&known.path) {
-        Ok(DiskRead::Loaded {
-            hash, undecodable, ..
-        }) => hash != known.hash || undecodable != known.undecodable,
-        Ok(DiskRead::TooLarge) => true,
-        Err(_) => false,
-    }
+    }))
 }
 
 #[cfg(test)]

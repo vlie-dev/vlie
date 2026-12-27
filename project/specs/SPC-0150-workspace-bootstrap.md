@@ -228,7 +228,13 @@ REQ-7029):
   than the directory's absence (`WorkspaceScan::unread`,
   `Discovery::leaves_unknown`). What lies under one is unknown, not
   gone, so a reconciliation keeps the members it holds and leaves its
-  arrivals waiting (`REQ-8266`).
+  arrivals waiting (`REQ-8266`). Excluded directories that can contain
+  neither admitted files nor generated sources are omitted from this
+  failure report. `SourceLayout` records unread directories and selected
+  files whose fingerprint or source read failed. Reconciliation also
+  reports source reads that fail while placing arrivals. A finite check
+  rejects an incomplete layout and a subsequent call discovers it again
+  so restored access brings the source into the workspace.
 - A duplicate is skipped only when `shares_copy` confirms the current
   compilation can safely rely on the keeper's copy: either side has no
   compilation (catch-all or unstated edges), or the current compilation

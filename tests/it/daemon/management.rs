@@ -93,7 +93,13 @@ fn daemon_management_lifecycle() {
     );
     let list: serde_json::Value =
         serde_json::from_str(&command(&["list", "--format", "json"])).unwrap();
-    assert_eq!(list[0]["files"], 1);
+    assert_eq!(
+        list[0]["files"],
+        1,
+        "list: {list}\nlog: {}",
+        std::fs::read_to_string(status["log"].as_str().unwrap())
+            .unwrap_or_else(|error| error.to_string())
+    );
     assert_eq!(list[0]["busy"], false);
     assert!(list[0]["memory_bytes"].as_u64().unwrap() > 0);
     let other = tempfile::tempdir().unwrap();
@@ -115,6 +121,117 @@ fn daemon_management_lifecycle() {
     );
     command(&["stop"]);
     eventually("daemon stops", || !is_running(pid));
+}
+
+#[test]
+fn daemon_indexes_workspace_with_build_directory_suffix() {
+    let home = Home::new();
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join(".tmp123bin");
+    std::fs::create_dir(&root).unwrap();
+    std::fs::write(root.join("A.java"), "class A {}").unwrap();
+    std::fs::write(root.join("B.kt"), "class B").unwrap();
+    let checked = check(home.vlie(), &root);
+    assert!(checked.status.success(), "{checked:?}");
+    let output = home
+        .vlie()
+        .args(["daemon", "list", "--format", "json"])
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let list: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(list[0]["files"], 2, "{list}");
+}
+
+#[cfg(unix)]
+#[test]
+fn daemon_check_reports_unreadable_sources() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let home = Home::new();
+    // Each failure must be reported on a cold and a retained check, and the
+    // session must recover after access is restored. Privileged users may
+    // still be able to read mode 000.
+    for directory_unreadable in [true, false] {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join("sources");
+        std::fs::create_dir(&dir).unwrap();
+        let file = dir.join("A.java");
+        std::fs::write(&file, "class A {}").unwrap();
+        std::fs::write(dir.join("B.kt"), "class B").unwrap();
+        let path = if directory_unreadable { &dir } else { &file };
+        let permissions = path.metadata().unwrap().permissions();
+        for _ in 0..2 {
+            std::fs::set_permissions(path, std::fs::Permissions::from_mode(0)).unwrap();
+            let denied = if directory_unreadable {
+                std::fs::read_dir(path).is_err()
+            } else {
+                std::fs::read(path).is_err()
+            };
+            let output = check(home.vlie(), root.path());
+            std::fs::set_permissions(path, permissions.clone()).unwrap();
+            if denied {
+                assert_eq!(output.status.code(), Some(2), "{output:?}");
+                assert!(
+                    String::from_utf8_lossy(&output.stderr).contains(path.to_str().unwrap()),
+                    "{output:?}"
+                );
+            }
+            let recovered = check(home.vlie(), root.path());
+            assert!(recovered.status.success(), "{recovered:?}");
+            let output = home
+                .vlie()
+                .args(["daemon", "list", "--format", "json"])
+                .output()
+                .unwrap();
+            let list: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+            let canonical = root.path().canonicalize().unwrap();
+            let entry = list
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|entry| entry["root"] == canonical.to_str().unwrap())
+                .unwrap_or_else(|| panic!("{list}"));
+            assert_eq!(entry["files"], 2, "{list}");
+        }
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn daemon_check_reports_unreadable_new_directory() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let home = Home::new();
+    let root = tempfile::tempdir().unwrap();
+    let checked = check(home.vlie(), root.path());
+    assert!(checked.status.success(), "{checked:?}");
+    let dir = root.path().join("sources");
+    std::fs::create_dir(&dir).unwrap();
+    std::fs::write(dir.join("A.kt"), "class A").unwrap();
+    let permissions = dir.metadata().unwrap().permissions();
+    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0)).unwrap();
+    let denied = std::fs::read_dir(&dir).is_err();
+    // There are no known files for the scanner to report. Only the source
+    // name walk can notice the unreadable directory.
+    let checked = check(home.vlie(), root.path());
+    std::fs::set_permissions(&dir, permissions).unwrap();
+    if denied {
+        assert_eq!(checked.status.code(), Some(2), "{checked:?}");
+        assert!(
+            String::from_utf8_lossy(&checked.stderr).contains(dir.to_str().unwrap()),
+            "{checked:?}"
+        );
+    }
+    let recovered = check(home.vlie(), root.path());
+    assert!(recovered.status.success(), "{recovered:?}");
+    let output = home
+        .vlie()
+        .args(["daemon", "list", "--format", "json"])
+        .output()
+        .unwrap();
+    let list: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(list[0]["files"], 1, "{list}");
 }
 
 #[test]

@@ -30,7 +30,7 @@ pub use reader::{DiskRead, DiskReader, read_bytes};
 pub use registry::{FileDurability, SourceRootId, SourceRootRegistry};
 pub use scanner::{
     BackgroundScanner, Discover, KnownFile, ScanSnapshot, ScanTrigger, ScannerHandle,
-    SnapshotRequest, scan_known_files, scan_source_names,
+    SnapshotRequest, scan_known_files, scan_known_files_with_errors, scan_source_names,
 };
 pub use types::{
     ChangeEvent, ChangeKind, FileContent, FileLanguage, FileSource, OverlayEdit, RawFileEvent,

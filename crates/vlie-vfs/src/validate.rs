@@ -52,6 +52,8 @@ pub struct DiskValidation {
     /// How many events changed nothing: repeats of one path, events for a
     /// file an overlay holds, and rereads of unchanged content.
     pub deduplicated: u64,
+    /// Source paths whose reads failed for a reason other than absence.
+    pub unread: Vec<PathBuf>,
 }
 
 /// What the disk held for one batch of raw disk events, read ahead of the
@@ -197,6 +199,7 @@ impl Vfs {
         let mut validation = DiskValidation {
             changes: Vec::with_capacity(events.len()),
             deduplicated: count.saturating_sub(events.len() as u64),
+            unread: Vec::new(),
         };
         for event in events {
             if self.held(&event.path).is_some_and(|f| self.has_overlay(f))
@@ -208,8 +211,12 @@ impl Vfs {
             let durability = durability(&event.path);
             let read = reads.remove(&event.path);
             match self.validate(event, read, durability) {
-                Some(change) => validation.changes.push(change),
-                None => validation.deduplicated += 1,
+                Ok(Some(change)) => validation.changes.push(change),
+                Ok(None) => validation.deduplicated += 1,
+                Err(path) => {
+                    validation.unread.push(path);
+                    validation.deduplicated += 1;
+                }
             }
         }
         validation
@@ -290,10 +297,10 @@ impl Vfs {
         event: RawFileEvent,
         read: Option<io::Result<DiskRead>>,
         durability: FileDurability,
-    ) -> Option<ValidatedChange> {
+    ) -> Result<Option<ValidatedChange>, PathBuf> {
         let RawFileEvent { path, kind } = event;
         if kind == ChangeKind::Deleted {
-            return self.delete(&path, durability);
+            return Ok(self.delete(&path, durability));
         }
         // The stage reads source files only, so a file the VFS holds under
         // another name, as an editor opened it, is read here.
@@ -305,14 +312,14 @@ impl Vfs {
                     io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
                 ) =>
             {
-                return self.delete(&path, durability);
+                return Ok(self.delete(&path, durability));
             }
-            Err(_) => return None,
+            Err(_) => return Err(path),
         };
         if read == DiskRead::TooLarge {
             // REQ-1089: no file over the limit is interned, and one the VFS
             // holds leaves as a deleted one does.
-            return self.delete(&path, durability);
+            return Ok(self.delete(&path, durability));
         }
         let known = self.held(&path);
         let file = known.unwrap_or_else(|| {
@@ -327,9 +334,9 @@ impl Vfs {
             && old_hash == self.content_hash(file)
             && old_undecodable == self.undecodable(file);
         if !arrived && unchanged {
-            return None;
+            return Ok(None);
         }
-        Some(ValidatedChange {
+        Ok(Some(ValidatedChange {
             file,
             new_content: self.content(file),
             new_hash: self.content_hash(file),
@@ -342,7 +349,7 @@ impl Vfs {
             path: vlie_common::logical_path(&path),
             durability,
             undecodable: self.undecodable(file),
-        })
+        }))
     }
 
     /// Mark the file the VFS holds at `path` deleted and return the

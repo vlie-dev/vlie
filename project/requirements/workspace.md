@@ -12,7 +12,8 @@ revised: 2026-12-19
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-workspace/src/lib.rs]
+- tests: [crates/vlie-workspace/src/lib.rs,
+  tests/it/daemon/management.rs]
 
 Workspace bootstrap MUST analyze every recognized source file under the
 workspace root, including files that neither the synced project model

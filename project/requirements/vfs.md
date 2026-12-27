@@ -65,12 +65,12 @@ without debouncing.
 - revised: 2026-12-20
 - verification: behavioural
 - tests: [crates/vlie-vfs/src/validate.rs,
-  crates/vlie-vfs/src/reader.rs, crates/vlie-vfs/tests/vfs.rs,
-  crates/vlie-workspace/tests/changes.rs]
+  crates/vlie-vfs/src/exclusion.rs, crates/vlie-vfs/src/reader.rs,
+  crates/vlie-vfs/tests/vfs.rs, crates/vlie-workspace/tests/changes.rs]
 
 The VFS MUST NOT intern files under VCS directories, build outputs,
 dependency caches, or `.vlie/cache`, or files above the configured size
-limit.
+limit. Directory exclusions MUST match complete path components.
 
 ## REQ-1090
 
@@ -78,6 +78,7 @@ limit.
 - status: approved
 - revised: 2026-12-20
 - verification: behavioural
+- tests: [crates/vlie-vfs/src/exclusion.rs]
 
 The VFS MUST NOT intern a file excluded by `.gitignore`, `.vlieignore`,
 or a configured exclusion glob.

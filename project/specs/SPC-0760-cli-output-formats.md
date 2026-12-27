@@ -552,12 +552,12 @@ and `--output` use pretty-printed JSON:
 
 ## Failure paths
 
-Invalid CLI arguments, unreadable configuration files, missing
-toolchains, or unavailable external tools return structured non-zero
-exit statuses and actionable error messages rather than panicking. When
-any compilation view of a source file has a partial diagnostic report,
-every output format appends `[partial analysis]` to the file’s
-diagnostic messages. This applies to regular checks and watch batches.
-Partial files omit the quick fixes of `text`, `json`, and `agent` and
-use `null` for the agent format’s CST-derived fields. Those enrichments
-can revisit a failed dependency.
+Invalid CLI arguments, unreadable configuration or workspace source
+files or directories, missing toolchains, or unavailable external tools
+return structured non-zero exit statuses and actionable error messages
+rather than panicking. When any compilation view of a source file has a
+partial diagnostic report, every output format appends
+`[partial analysis]` to the file’s diagnostic messages. This applies to
+regular checks and watch batches. Partial files omit the quick fixes of
+`text`, `json`, and `agent` and use `null` for the agent format’s
+CST-derived fields. Those enrichments can revisit a failed dependency.

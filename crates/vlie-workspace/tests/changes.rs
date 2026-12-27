@@ -713,6 +713,10 @@ fn an_unreadable_directory_keeps_its_members() {
         return;
     }
 
+    assert!(
+        summary.unread.contains(&Vfs::canonical_path(&sibling)),
+        "{summary:?}"
+    );
     assert!(summary.removed.is_empty(), "{summary:?}");
     assert!(db.lookup_file(kept_id).is_some());
     let listed = listed_paths(&db, pipeline.vfs());

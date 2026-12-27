@@ -301,7 +301,10 @@ configuration across a daemon restart (SPC-0755).
   `REQ-9927`). A member discovery displaces while an editor holds it
   stays until the editor closes it. Closing a document the workspace
   doesn't list, or one that discovery left waiting while it was open,
-  waits on the same discovery.
+  waits on the same discovery. A finite command that refreshes that
+  workspace reports an error if verification or discovery cannot read a
+  source file or directory, and the next refresh discovers an incomplete
+  layout again (`SPC-0140`, `SPC-0755`).
 
 ### File operations (`REQ-9865`–`REQ-9869`)
 

@@ -487,7 +487,14 @@ pub fn reconcile_membership<D: Db>(
     discovery: &Discovery,
     arrived: &[FileId],
 ) -> ChangeSummary {
-    let mut summary = ChangeSummary::default();
+    let mut summary = ChangeSummary {
+        unread: discovery
+            .roots
+            .iter()
+            .flat_map(|root| root.scan.layout.unread_paths().map(Path::to_path_buf))
+            .collect(),
+        ..ChangeSummary::default()
+    };
     let Some(workspace) = db.workspace() else {
         return summary;
     };
@@ -558,8 +565,12 @@ pub fn reconcile_membership<D: Db>(
         let file = match known {
             Some(file) if placed_ahead => file,
             _ => match with_current_text(vfs, canonical) {
-                Some(file) => file,
-                None => continue,
+                Ok(Some(file)) => file,
+                Ok(None) => continue,
+                Err(_) => {
+                    summary.unread.push(canonical.clone());
+                    continue;
+                }
             },
         };
         let (index, walked) = selected[canonical];
@@ -619,22 +630,22 @@ pub fn reconcile_membership<D: Db>(
 /// reading it when the VFS holds none or holds the file as deleted. A file
 /// that can't be read stays out, as bootstrap leaves out a file it can't
 /// read, and one over the size limit is never interned (REQ-1089).
-fn with_current_text(vfs: &mut Vfs, canonical: &Path) -> Option<FileId> {
+fn with_current_text(vfs: &mut Vfs, canonical: &Path) -> std::io::Result<Option<FileId>> {
     let known = vfs.lookup(canonical);
     if let Some(file) = known
         && !vfs.is_deleted(file)
         && !vfs.content_hash(file).is_unknown()
     {
-        return Some(file);
+        return Ok(Some(file));
     }
-    let read = vfs.disk_reader().read(canonical).ok()?;
+    let read = vfs.disk_reader().read(canonical)?;
     if read == DiskRead::TooLarge {
-        return None;
+        return Ok(None);
     }
     let file =
         known.unwrap_or_else(|| vfs.intern_file(canonical, FileLanguage::from_path(canonical)));
     vfs.install(file, read);
-    Some(file)
+    Ok(Some(file))
 }
 
 /// Record the members `discovery` kept a byte-identical copy out for, so a

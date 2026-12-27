@@ -1011,13 +1011,14 @@ exit codes of file-based mode.
 - revised: 2026-12-26
 - verification: behavioural
 - tests: [crates/vlied/src/main.rs, tests/it/smoke.rs,
-  tests/it/exit_codes.rs, crates/vlied/src/lib.rs, src/atomic_output.rs]
+  tests/it/exit_codes.rs, tests/it/daemon/management.rs,
+  crates/vlied/src/lib.rs, src/atomic_output.rs]
 
 `vlie check` MUST exit with `2` on a configuration error, invalid
-arguments, a missing file, or an internal failure (including analysis
-canceled before every file was checked), or a failure to publish an
-output report, so a caller can tell a run that failed from a run that
-found diagnostics.
+arguments, a missing file, an unreadable workspace source file or
+directory, or an internal failure (including analysis canceled before
+every file was checked), or a failure to publish an output report, so a
+caller can tell a run that failed from a run that found diagnostics.
 
 ## REQ-3228
 
