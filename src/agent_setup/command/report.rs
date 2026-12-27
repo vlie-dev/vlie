@@ -4,6 +4,11 @@
 //! `vlie agent detect` and `status`, which write nothing.
 
 use std::io;
+use std::path::Path;
+
+use vlie_ipc::Address;
+use vlie_ipc::Endpoint;
+use vlie_ipc::Token;
 
 use super::ALL_AGENTS;
 use super::Console;
@@ -12,6 +17,7 @@ use super::Host;
 use super::REFUSED;
 use super::UNHEALTHY;
 use super::entry::Entry;
+use super::entry::EntryDaemon;
 use super::entry::McpState;
 use super::named;
 use super::skills_dirs;
@@ -76,6 +82,7 @@ pub(super) fn status(
     let mut found = false;
     let mut unhealthy = false;
     let mut failed = false;
+    let mut runtime: Option<tokio::runtime::Runtime> = None;
     for &scope in scopes {
         for agent in &agents {
             let entry = match Entry::read(host, agent, scope) {
@@ -103,6 +110,22 @@ pub(super) fn status(
                 agent.id,
                 entry.path.display()
             )?;
+            let daemon_check = probe_daemon(&entry.daemon_target(host), &mut runtime);
+            match daemon_check {
+                DaemonCheck::Reachable(target) => {
+                    writeln!(console.output, "  daemon: reachable ({target})")?;
+                }
+                DaemonCheck::NotRunning => {
+                    writeln!(console.output, "  daemon: not running (starts on demand)")?;
+                }
+                DaemonCheck::Disabled => {
+                    writeln!(console.output, "  daemon: disabled")?;
+                }
+                DaemonCheck::Unreachable { target, reason } => {
+                    unhealthy = true;
+                    writeln!(console.output, "  daemon: unreachable ({target}): {reason}")?;
+                }
+            }
         }
         for dir in skills_dirs(host, &agents, scope) {
             let state = match skills::status(&dir.path) {
@@ -147,4 +170,166 @@ pub(super) fn status(
     } else {
         DONE
     })
+}
+
+/// Returns a one-line notice when installed Vlie skills or MCP entries are
+/// outdated, or `None` when everything installed is current or nothing is
+/// installed.
+///
+/// Unreadable configuration files or skills directories are skipped so callers
+/// such as `vlie daemon status` remain non-intrusive.
+#[must_use]
+pub fn drift_notice(host: &Host) -> Option<String> {
+    let all = agents::all();
+    let all_refs: Vec<_> = all.iter().collect();
+    let mut outdated_mcp = false;
+    let mut outdated_skills = false;
+    for scope in [Scope::User, Scope::Project] {
+        if !outdated_mcp {
+            for agent in &all_refs {
+                if let Some(Ok(entry)) = Entry::read(host, agent, scope)
+                    && entry.is_outdated(host)
+                {
+                    outdated_mcp = true;
+                    break;
+                }
+            }
+        }
+        if !outdated_skills {
+            for dir in skills_dirs(host, &all_refs, scope) {
+                if matches!(skills::status(&dir.path), Ok(SkillsStatus::Outdated { .. })) {
+                    outdated_skills = true;
+                    break;
+                }
+            }
+        }
+    }
+    match (outdated_skills, outdated_mcp) {
+        (true, true) => {
+            Some("Notice: outdated Vlie skills and MCP entries — run vlie agent update".to_owned())
+        }
+        (true, false) => Some("Notice: outdated Vlie skills — run vlie agent update".to_owned()),
+        (false, true) => {
+            Some("Notice: outdated Vlie MCP entries — run vlie agent update".to_owned())
+        }
+        (false, false) => None,
+    }
+}
+
+enum DaemonCheck {
+    Reachable(String),
+    NotRunning,
+    Disabled,
+    Unreachable { target: String, reason: String },
+}
+
+fn probe_daemon(
+    target: &EntryDaemon,
+    runtime: &mut Option<tokio::runtime::Runtime>,
+) -> DaemonCheck {
+    match target {
+        EntryDaemon::Disabled => DaemonCheck::Disabled,
+        EntryDaemon::Local { daemon_dir } => {
+            let endpoint = match daemon_dir {
+                Some(dir) => Endpoint::in_directory(crate::BUILD_ID, Path::new(dir)),
+                None => Endpoint::for_build(crate::BUILD_ID),
+            };
+            let endpoint = match endpoint {
+                Ok(endpoint) => endpoint,
+                Err(error) => {
+                    return DaemonCheck::Unreachable {
+                        target: "local".to_owned(),
+                        reason: error.to_string(),
+                    };
+                }
+            };
+            let rt = match ensure_runtime(runtime) {
+                Ok(rt) => rt,
+                Err(error) => {
+                    return DaemonCheck::Unreachable {
+                        target: "local".to_owned(),
+                        reason: error.to_string(),
+                    };
+                }
+            };
+            match rt.block_on(endpoint.connect()) {
+                Ok(_channel) => DaemonCheck::Reachable("local".to_owned()),
+                Err(error) if error.is_unserved() => DaemonCheck::NotRunning,
+                Err(error) => DaemonCheck::Unreachable {
+                    target: "local".to_owned(),
+                    reason: error.to_string(),
+                },
+            }
+        }
+        EntryDaemon::Addressed {
+            address,
+            token_file,
+            env_token,
+        } => {
+            let parsed: Address = match address.parse() {
+                Ok(parsed) => parsed,
+                Err(error) => {
+                    return DaemonCheck::Unreachable {
+                        target: address.clone(),
+                        reason: error.to_string(),
+                    };
+                }
+            };
+            let token = match token_file {
+                Some(path) => match Token::from_file(path) {
+                    Ok(token) => Some(token),
+                    Err(error) => {
+                        return DaemonCheck::Unreachable {
+                            target: address.clone(),
+                            reason: format!("token file {}: {error}", path.display()),
+                        };
+                    }
+                },
+                None => env_token.as_deref().and_then(Token::new),
+            };
+            let rt = match ensure_runtime(runtime) {
+                Ok(rt) => rt,
+                Err(error) => {
+                    return DaemonCheck::Unreachable {
+                        target: address.clone(),
+                        reason: error.to_string(),
+                    };
+                }
+            };
+            match rt.block_on(vlie_ipc::connect_at(
+                &parsed,
+                crate::BUILD_ID,
+                token.as_ref(),
+            )) {
+                Ok(_channel) => DaemonCheck::Reachable(address.clone()),
+                Err(vlie_ipc::Error::Closed) => DaemonCheck::Unreachable {
+                    target: address.clone(),
+                    reason: "connection closed; is the token right?".to_owned(),
+                },
+                Err(vlie_ipc::Error::NoToken) => DaemonCheck::Unreachable {
+                    target: address.clone(),
+                    reason: format!(
+                        "no token in {} or --token-file",
+                        crate::daemon::TOKEN_FILE_VAR
+                    ),
+                },
+                Err(error) => DaemonCheck::Unreachable {
+                    target: address.clone(),
+                    reason: error.to_string(),
+                },
+            }
+        }
+    }
+}
+
+fn ensure_runtime(
+    slot: &mut Option<tokio::runtime::Runtime>,
+) -> io::Result<&tokio::runtime::Runtime> {
+    if slot.is_none() {
+        let rt = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()?;
+        *slot = Some(rt);
+    }
+    Ok(slot.as_ref().expect("invariant: runtime initialized above"))
 }

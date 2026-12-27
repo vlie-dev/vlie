@@ -12,11 +12,13 @@ mod report;
 use std::io;
 use std::io::BufRead;
 use std::io::Write;
+use std::path::Path;
 use std::path::PathBuf;
 
 use self::plan::Plan;
 use self::plan::plan;
 use self::report::detect;
+pub use self::report::drift_notice;
 use self::report::status;
 use super::agents;
 use super::agents::AgentAdapter;
@@ -37,6 +39,65 @@ const UNHEALTHY: i32 = 1;
 /// The exit code of a refusal or a failed run (`REQ-0729`).
 const REFUSED: i32 = 2;
 
+/// Daemon connection settings passed into generated MCP entries (`REQ-6225`).
+///
+/// Only the address, path mapping, and token-file path are carried here;
+/// `VLIE_DAEMON_TOKEN` is never written to any file.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct DaemonEnv {
+    /// Daemon address (`--daemon-addr`, `VLIE_DAEMON_ADDRESS`, or `VLIE_DAEMON_ADDR`).
+    pub address: Option<String>,
+    /// Semicolon-separated client:daemon path mappings (`--path-map` or `VLIE_PATH_MAP`).
+    pub path_map: Option<String>,
+    /// Path to the TCP bearer token file (`--token-file` or `VLIE_DAEMON_TOKEN_FILE`).
+    pub token_file: Option<String>,
+    /// Whether `VLIE_DAEMON_TOKEN` is set in the caller's environment without a
+    /// token file; used only to emit a warning, never written.
+    pub raw_token_present: bool,
+}
+
+impl DaemonEnv {
+    /// Captures daemon passthrough settings from CLI flags and the current
+    /// process environment.
+    #[must_use]
+    pub fn from_process(
+        project_root: &Path,
+        daemon_addr: Option<&str>,
+        path_map: &[String],
+        token_file: Option<&Path>,
+    ) -> Self {
+        let env_non_empty = |key: &str| std::env::var(key).ok().filter(|value| !value.is_empty());
+        let address = daemon_addr
+            .map(str::to_owned)
+            .or_else(|| std::env::var(crate::daemon::ADDRESS_VAR).ok())
+            .or_else(|| std::env::var(crate::daemon::ADDRESS_ALIAS_VAR).ok());
+        let path_map = if path_map.is_empty() {
+            env_non_empty(crate::daemon::PATH_MAP_VAR)
+        } else {
+            Some(path_map.join(";"))
+        };
+        let token_file = token_file
+            .filter(|path| !path.as_os_str().is_empty())
+            .map(|path| {
+                if path.is_relative() {
+                    project_root.join(path)
+                } else {
+                    path.to_path_buf()
+                }
+            })
+            .and_then(|path| path.to_str().map(str::to_owned))
+            .or_else(|| env_non_empty(crate::daemon::TOKEN_FILE_VAR));
+        let raw_token_present =
+            std::env::var_os(crate::daemon::TOKEN_VAR).is_some_and(|value| !value.is_empty());
+        Self {
+            address,
+            path_map,
+            token_file,
+            raw_token_present,
+        }
+    }
+}
+
 /// The machine and project an agent command works on.
 #[derive(Clone, Debug)]
 pub struct Host {
@@ -44,6 +105,8 @@ pub struct Host {
     pub env: HostEnv,
     /// The root of `--scope project`.
     pub project_root: PathBuf,
+    /// Daemon connection settings to write into MCP entries.
+    pub daemon: DaemonEnv,
 }
 
 /// The streams an agent command talks through.
@@ -201,6 +264,7 @@ fn change(
         steps,
         records,
         notes,
+        warn_raw_token,
         mut errors,
     } = match plan(host, request) {
         Ok(plan) => plan,
@@ -211,6 +275,14 @@ fn change(
     };
     for note in &notes {
         writeln!(console.errors, "{note}")?;
+    }
+    if warn_raw_token {
+        writeln!(
+            console.errors,
+            "warning: {} is never written to agent configs; pass --token-file or set {}",
+            crate::daemon::TOKEN_VAR,
+            crate::daemon::TOKEN_FILE_VAR
+        )?;
     }
     for step in &steps {
         for warning in step.warnings() {

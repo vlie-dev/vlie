@@ -6,6 +6,8 @@
 //! workspace.
 
 mod agent_cli;
+mod agent_daemon;
+mod agent_daemon_status;
 mod agent_page;
 mod agent_setup_agents;
 mod agent_setup_patch;

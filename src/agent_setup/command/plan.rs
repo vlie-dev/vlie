@@ -14,6 +14,7 @@ use super::Parts;
 use super::Request;
 use super::SkillsDir;
 use super::entry::Entry;
+use super::entry::EntryDaemon;
 use super::entry::read_optional;
 use super::skills_dirs;
 use crate::agent_setup::agents::AgentAdapter;
@@ -362,6 +363,7 @@ pub(super) struct Plan {
     pub steps: Vec<Step>,
     pub records: Ledger,
     pub notes: Vec<String>,
+    pub warn_raw_token: bool,
     pub errors: Vec<String>,
 }
 
@@ -371,6 +373,7 @@ pub(super) fn plan(host: &Host, request: &Request) -> Result<Plan, String> {
         steps: Vec::new(),
         records: Ledger::load(host)?,
         notes: Vec::new(),
+        warn_raw_token: false,
         errors: Vec::new(),
     };
     let parts = match request.action {
@@ -420,7 +423,19 @@ fn plan_entry(
     let backup_text = read_optional(&backup_path)?;
     let patched = match (request.action, &entry.current) {
         (Action::Setup(_), _) | (Action::Update { .. }, Some(_)) => {
-            agent.patch_mcp_value(request.scope, document, &entry.desired(host))
+            let desired = entry.desired(host);
+            if host.daemon.raw_token_present
+                && matches!(
+                    entry.daemon_target_for(host, &desired),
+                    EntryDaemon::Addressed {
+                        token_file: None,
+                        ..
+                    }
+                )
+            {
+                plan.warn_raw_token = true;
+            }
+            agent.patch_mcp_value(request.scope, document, &desired)
         }
         (Action::Uninstall, Some(_)) => agent.unpatch_mcp_doc(request.scope, document),
         (Action::Update { .. } | Action::Uninstall, None) => return Ok(()),
@@ -429,6 +444,7 @@ fn plan_entry(
     if !patched.changed {
         return Ok(());
     }
+    let has_raw_token = entry.has_raw_token();
     let (after, note, back_up, drop_backup) = if matches!(request.action, Action::Uninstall) {
         let removal = plan.records.saved.removal(
             &entry.path,
@@ -439,7 +455,7 @@ fn plan_entry(
         (
             removal.after,
             Note::Removed,
-            removal.back_up,
+            removal.back_up && !has_raw_token,
             removal.drop_backup,
         )
     } else {
@@ -447,10 +463,16 @@ fn plan_entry(
         (
             Some(patched.content),
             Note::Wrote { had_entry },
-            true,
+            !has_raw_token,
             false,
         )
     };
+    if has_raw_token && backup_text.is_none() && entry.document.is_some() {
+        plan.notes.push(format!(
+            "{path}: skipped backup because the existing entry contains {}",
+            crate::daemon::TOKEN_VAR
+        ));
+    }
     let backup = match backup_text {
         Some(text) if drop_backup => Backup::Delete(backup_path, text),
         None if back_up && entry.document.is_some() => Backup::Create(backup_path),

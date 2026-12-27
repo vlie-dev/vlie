@@ -279,11 +279,12 @@ or doesn't start the call, are errors that name the address, with exit
 code `2`, or `1` for `lsp`. The client needs no engine beside it.
 
 Over `unix://` and `npipe://` each side checks that its peer is the same
-user. A TCP listener needs a bearer token, from `--token-file` or else
-`VLIE_DAEMON_TOKEN`, without surrounding white space; `vlied` binds no
-TCP address without one. The client sends the token from the same
-sources. A connection whose first frame doesn't carry it is closed
-without an answer. TCP is not encrypted.
+user. A TCP listener needs a bearer token, from `--token-file`, else
+`VLIE_DAEMON_TOKEN_FILE`, or else `VLIE_DAEMON_TOKEN`, without
+surrounding white space; `vlied` binds no TCP address without one. The
+client sends the token from the same sources. A connection whose first
+frame doesn't carry it is closed without an answer. TCP is not
+encrypted.
 
 A call that arrives at an address may come from another file system, so
 it runs with the daemon's own engine, environment, and umask. The client

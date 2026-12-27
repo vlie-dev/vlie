@@ -58,6 +58,29 @@ pub enum EntryShape {
 }
 
 impl EntryShape {
+    /// The object key this shape uses for environment variables (`env`,
+    /// `environment`, or `envs`).
+    #[must_use]
+    pub const fn env_key(self) -> &'static str {
+        match self {
+            Self::Standard | Self::TypedLocal | Self::TypedStdio | Self::ContinueServer => "env",
+            Self::CommandArrayLocal => "environment",
+            Self::GooseExtension => "envs",
+        }
+    }
+
+    /// The environment map an existing entry of this shape sets, if any.
+    #[must_use]
+    pub fn env(self, entry: &Value) -> BTreeMap<String, String> {
+        entry
+            .get(self.env_key())
+            .and_then(Value::as_object)
+            .into_iter()
+            .flatten()
+            .filter_map(|(key, value)| Some((key.clone(), value.as_str()?.to_owned())))
+            .collect()
+    }
+
     /// Renders `spec` into the JSON value shape expected by this agent.
     #[must_use]
     pub fn build_entry(self, spec: &McpServerSpec) -> Value {

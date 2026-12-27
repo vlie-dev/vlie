@@ -422,7 +422,11 @@ what the file system finds there.
   directories outside the attached workspace.
 - `status` reports process and workspace metrics, and `list` lists
   retained workspace sessions. Status includes the number of admitted
-  editor reconnects since daemon startup.
+  editor reconnects since daemon startup. When installed Vlie skills or
+  MCP entries are outdated, text output appends one drift notice line
+  (`Notice: outdated Vlie … — run vlie agent update`) and JSON output
+  includes an `agent_drift` string field; unreadable agent files are
+  skipped.
 - `evict <PATH>` releases the session for the canonical workspace root,
   resolving relative paths from the client's directory.
 - `stop` requests shutdown after finite calls finish and open-ended LSP,
@@ -459,8 +463,8 @@ Global options on `Cli` are accepted before or after any subcommand
 | `--quiet`               | `-q`  | off     | Suppress non-error progress, timing, worker-count, and summary lines on stderr in `check` and `sync` while keeping errors on stderr, and the `Created .vlie.toml` line of `init` on stdout. Conflicts with `-v`. The line that counts what `--limit` left out stays.                                                                                                                                                                                             |
 | `--no-daemon`           |       | off     | Run the command without the background daemon, and start none (`REQ-0762`, `SPC-0755`).                                                                                                                                                                                                                                                                                                                                                                          |
 | `--daemon-addr`         |       | unset   | Send the forwarded commands to the daemon at `unix://`, `npipe://` or `tcp://` address `<ADDR>`, and start none. Overrides the address variables; conflicts with `--no-daemon` (`SPC-0755`).                                                                                                                                                                                                                                                                     |
-| `--path-map`            |       | unset   | Repeatable `CLIENT_ROOT:DAEMON_ROOT` path mapping for a daemon attachment. Replaces `VLIE_PATH_MAP`; requires forwarding and conflicts with `--no-daemon` or effective configuration that disables forwarding (`SPC-0755`).                                                                                                                                                                                                                                      |
-| `--token-file`          |       | unset   | File with the bearer token of a TCP daemon, in place of `VLIE_DAEMON_TOKEN` (`SPC-0755`).                                                                                                                                                                                                                                                                                                                                                                        |
+| `--path-map`            |       | unset   | Repeatable `CLIENT_ROOT:DAEMON_ROOT` path mapping for a daemon attachment or `vlie agent setup`/`update` passthrough. Replaces `VLIE_PATH_MAP`; on other commands requires forwarding and conflicts with `--no-daemon` or effective configuration that disables forwarding (`SPC-0755`).                                                                                                                                                                         |
+| `--token-file`          |       | unset   | File with the bearer token of a TCP daemon, in place of `VLIE_DAEMON_TOKEN_FILE` and `VLIE_DAEMON_TOKEN` (`SPC-0755`), or written as `VLIE_DAEMON_TOKEN_FILE` by `vlie agent setup`/`update`.                                                                                                                                                                                                                                                                    |
 | `--verbose`             | `-v`  | off     | Raise the default log level to at least `info` and show build-system output in `vlie sync`. Conflicts with `-q`.                                                                                                                                                                                                                                                                                                                                                 |
 | `--help`                | `-h`  | —       | Print help and exit `0`.                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | `--version`             | `-V`  | —       | Print `vlie <version>` and exit `0` (`REQ-9962`).                                                                                                                                                                                                                                                                                                                                                                                                                |
@@ -492,10 +496,11 @@ accepts, global ones included.
 | `NO_COLOR`                      | all                                                                                              | A non-empty value turns `--color auto` off; `--color always` still forces color. Help follows it too.                                                                                                                                                                                                                                                                                                                     |
 | `XDG_CONFIG_HOME`               | `check`, `run`, `eval`, `fmt`, `fix`, `mcp`, `sync`, `trust`, `doctor`, `lsp`, `daemon`, `bench` | Base directory for Vlie's per-user daemon configuration (SPC-0770) and trust list (`$XDG_CONFIG_HOME/vlie/trust.toml`; defaults to `$HOME/.config/vlie/trust.toml`, or `%USERPROFILE%\.config\vlie\trust.toml` on Windows; empty and relative configuration roots count as unset; the trust list is ignored if it resolves inside the workspace; no workspace is trusted when unset and no home directory is known).      |
 | `VLIE_NO_DAEMON`                | `check`, `run`, `eval`, `fmt`, `fix`, `sync`, `trust`, `lsp`, `mcp`                              | Any value but the empty string or `0` acts as `--no-daemon`.                                                                                                                                                                                                                                                                                                                                                              |
-| `VLIE_DAEMON_ADDRESS`           | `check`, `run`, `eval`, `fmt`, `fix`, `sync`, `trust`, `lsp`, `mcp`, `daemon`                    | The daemon's address, as `--daemon-addr`. Once set to any Unicode value, even an empty one, no local daemon is used or started, and the command doesn't run without the one named. Explicit `daemon` administration exits `2`.                                                                                                                                                                                            |
+| `VLIE_DAEMON_ADDRESS`           | `check`, `run`, `eval`, `fmt`, `fix`, `sync`, `trust`, `lsp`, `mcp`, `daemon`, `agent`           | The daemon's address, as `--daemon-addr`. Once set to any Unicode value, even an empty one, no local daemon is used or started, and the command doesn't run without the one named. Explicit `daemon` administration exits `2`. `vlie agent setup` and `update` write it as `VLIE_DAEMON_ADDR` into MCP entries.                                                                                                           |
 | `VLIE_DAEMON_ADDR`              | as `VLIE_DAEMON_ADDRESS`                                                                         | An alias of `VLIE_DAEMON_ADDRESS`, read when that one isn't set.                                                                                                                                                                                                                                                                                                                                                          |
-| `VLIE_PATH_MAP`                 | daemon-forwarded commands                                                                        | Semicolon-separated `CLIENT_ROOT:DAEMON_ROOT` mappings; explicit `--path-map` flags take precedence (`SPC-0755`).                                                                                                                                                                                                                                                                                                         |
-| `VLIE_DAEMON_TOKEN`             | a TCP client and listener                                                                        | The bearer token of a `tcp://` address, unless `--token-file` is given (`SPC-0755`).                                                                                                                                                                                                                                                                                                                                      |
+| `VLIE_PATH_MAP`                 | daemon-forwarded commands, `vlie agent`                                                          | Semicolon-separated `CLIENT_ROOT:DAEMON_ROOT` mappings; explicit `--path-map` flags take precedence (`SPC-0755`). Passed into MCP entries by `vlie agent setup` and `update`.                                                                                                                                                                                                                                             |
+| `VLIE_DAEMON_TOKEN`             | a TCP client and listener                                                                        | The bearer token of a `tcp://` address, unless `--token-file` or `VLIE_DAEMON_TOKEN_FILE` is given (`SPC-0755`). Never written to agent configuration files.                                                                                                                                                                                                                                                              |
+| `VLIE_DAEMON_TOKEN_FILE`        | a TCP client, listener, and `vlie agent`                                                         | Path to a file containing the bearer token of a `tcp://` address, read when `--token-file` is unset (`SPC-0755`). Passed into agent MCP entries by `vlie agent setup` and `update`.                                                                                                                                                                                                                                       |
 | `VLIE_DAEMON_DIR`               | `check`, `run`, `eval`, `fmt`, `fix`, `sync`, `trust`, `lsp`, `mcp`                              | The absolute path of an existing directory. Its callers share a daemon of their own, which keeps its files in `vlie` there (`SPC-0755`).                                                                                                                                                                                                                                                                                  |
 | `VLIE_DAEMON_IDLE_SECS`         | the daemon                                                                                       | Seconds the daemon stays without a client, read when it starts. Overrides `[daemon] idle_timeout_secs` when VLIE_DAEMON_IDLE_TIMEOUT_SECS is absent; the default is 600 (`SPC-0755`).                                                                                                                                                                                                                                     |
 | `VLIE_DAEMON_ENABLED`           | daemon clients                                                                                   | Overrides enabled; true/false or 1/0.                                                                                                                                                                                                                                                                                                                                                                                     |
@@ -1315,8 +1320,28 @@ configuration patcher and skills installer described below. It supports
   directories that have a manifest, and adds neither.
 - **The MCP entry** runs `vlie mcp`. A refresh keeps a command that runs
   an executable named `vlie`, arguments that start with `mcp`,
-  `enabled`, `tools` and every key the agent's entry shape doesn't set.
-  A command that doesn't resolve to such an executable becomes `vlie`.
+  `enabled`, `tools`, unrelated environment variables and every key the
+  agent's entry shape doesn't set. A command that doesn't resolve to
+  such an executable becomes `vlie`.
+- **Daemon passthrough.** `setup` and `update` write daemon settings
+  into each entry's native environment block (`env`, `environment` for
+  OpenCode, `envs` for Goose) when present in the environment or global
+  flags: `VLIE_DAEMON_ADDR` (from `--daemon-addr`, else
+  `VLIE_DAEMON_ADDRESS`, else `VLIE_DAEMON_ADDR`, preserving explicit
+  empty values), `VLIE_PATH_MAP` (from repeatable `--path-map` joined
+  with `;`, else `VLIE_PATH_MAP`), and `VLIE_DAEMON_TOKEN_FILE` (from
+  `--token-file`, resolved against the current directory when relative,
+  else `VLIE_DAEMON_TOKEN_FILE`). `VLIE_DAEMON_TOKEN` is never written
+  to any configuration file, backup, or setup record; if an existing
+  entry contains `VLIE_DAEMON_TOKEN`, migration removes it and skips
+  creating a `.bak` copy with a note on stderr. When `VLIE_DAEMON_TOKEN`
+  is set in the environment and an effective entry has an address
+  without a token file, a warning on stderr directs the caller to
+  `--token-file` or `VLIE_DAEMON_TOKEN_FILE` (including on `--dry-run`
+  and no-op runs). Existing unrelated environment values (including
+  non-strings) and existing daemon keys not overridden by the current
+  invocation are preserved, and the environment block is omitted when
+  empty.
 - **Preview and confirmation.** Each mutating command first prints every
   file it will create, change or delete, one line naming the verb and
   the path, followed by its unified diff: configuration files, skill
@@ -1361,9 +1386,21 @@ configuration patcher and skills installer described below. It supports
   (`current`, `outdated`, `missing`, `can't start`, `not supported`,
   `unreadable`) and skills (`current`, `outdated`, `newer`, `modified`,
   `missing`, `unreadable`).
-- **Status** reports each installed entry and skills directory. It exits
-  `1` when an entry's command isn't an executable `vlie` or its shape is
-  outdated, when skills are outdated
+- **Status** reports each installed entry and skills directory. For each
+  configured MCP entry it also checks the `vlied` connection through the
+  IPC handshake using that entry's own daemon settings (`--daemon-addr`,
+  `--token-file`, `--no-daemon`, and its native environment map,
+  ignoring the caller's `VLIE_DAEMON_DIR`): addressed entries report
+  `daemon: reachable (<addr>)` or
+  `daemon: unreachable (<addr>): <reason>`, local entries report
+  `daemon: reachable (local)`, `daemon: not running (starts on demand)`
+  without starting a daemon, or `daemon: unreachable (local): <reason>`
+  on transport or handshake errors, and entries with `--no-daemon`,
+  non-empty/non-`0` `VLIE_NO_DAEMON`, or `VLIE_DAEMON_ENABLED` set to
+  `false`/`0` report `daemon: disabled` without probing. It exits `1`
+  when an entry's command isn't an executable `vlie` or its shape is
+  outdated, when an addressed daemon is unreachable or a local handshake
+  fails, when skills are outdated
   (`installed vX.Y.Z < binary vA.B.C — run vlie agent update`), or when
   a Vlie skill file was modified or removed. `update` keeps modified
   files unless given `--force`.
