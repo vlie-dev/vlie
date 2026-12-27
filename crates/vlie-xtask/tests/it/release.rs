@@ -3,6 +3,7 @@
 
 //! Release command integration tests using temporary Git repositories.
 
+use super::xtask;
 use anyhow::{Context, Result, ensure};
 use std::{
     fs,
@@ -67,7 +68,7 @@ fn repo(tags: &[&str], files: &[(&str, &str)]) -> Result<TempDir> {
     Ok(dir)
 }
 fn prepare(root: &Path, args: &[&str]) -> Result<Output> {
-    Ok(Command::new(env!("CARGO_BIN_EXE_xtask"))
+    Ok(Command::new(xtask())
         .args(["release-notes", "prepare"])
         .args(args)
         .current_dir(root)
@@ -199,7 +200,7 @@ fn release_workflow_tag_check_allows_reruns_but_rejects_reuse() {
         ("v0.0.2-pre-alpha\n", 0),
         ("v0.0.1\nunrelated\n", 0),
     ] {
-        let mut child = Command::new(env!("CARGO_BIN_EXE_xtask"))
+        let mut child = Command::new(xtask())
             .args(["release-version", "0.0.2-pre-alpha", "check-tags"])
             .stdin(Stdio::piped())
             .stderr(Stdio::piped())
@@ -369,7 +370,7 @@ fn release_metadata_fields() {
             ),
             ("npm_tag", if stage == "stable" { "latest" } else { "next" }),
         ] {
-            let result = Command::new(env!("CARGO_BIN_EXE_xtask"))
+            let result = Command::new(xtask())
                 .args(["release-version", text, field])
                 .output()
                 .unwrap();
