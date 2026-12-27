@@ -6,10 +6,11 @@
 //! Kotlin gives an override without a visibility modifier the visibility of
 //! the member it overrides, and kotlinc writes that into the class file, so
 //! Java reads `override fun f()` over a `protected open fun f()` as
-//! `protected`. The member overridden is one of the same name and erased
-//! parameters, never a `private` or `static` one. The walk reads the supertypes in the declared view, each
-//! Kotlin class's own item tree, never another file's projection, so a
-//! projection never depends on another.
+//! `protected`. The member overridden is one of the same name, erased
+//! parameters and `suspend`, never a `private` or `static` one. The walk
+//! reads the supertypes in the declared view, each Kotlin class's own item
+//! tree, never another file's projection, so a projection never depends on
+//! another.
 
 mod signature;
 
@@ -17,13 +18,16 @@ use std::sync::Arc;
 
 use rustc_hash::FxHashSet;
 use vlie_salsa::{Db, DeclOrigin, FileId, TypeId};
+use vlie_stubs::kotlin_model::{
+    KotlinMemberInfo, KotlinType, KotlinTypeParameter, KotlinValueParameter,
+};
 
 use crate::decl_provider::{MemberDecl, MemberDeclKind, TypeDecl};
 use crate::item_tree::{
     ItemTree, MemberItem, Modifiers, Name, ParamItem, TypeParam, TypeRef, Visibility,
 };
 use crate::{ClassViewKey, ItemLoc};
-use signature::{Binding, Erased, Scope};
+use signature::{Binding, Erased, Fit, Scope};
 
 /// What an override is: a function, which a supertype declares under its
 /// name, or a property, which a Java or class-file supertype declares as its
@@ -83,11 +87,11 @@ pub(crate) fn inherited_visibility(
         bindings: &member_bindings,
         ..scope
     };
-    let wanted: Vec<Option<Erased>> = overriding
-        .receiver
-        .map(|r| member_scope.erase(r))
+    // As the JVM orders them: context parameters, receiver, value parameters.
+    let wanted: Vec<Option<Erased>> = member_scope
+        .params(overriding.context_params)
         .into_iter()
-        .chain(member_scope.params(overriding.context_params))
+        .chain(overriding.receiver.map(|r| member_scope.erase(r)))
         .chain(member_scope.params(overriding.params))
         .collect();
 
@@ -101,14 +105,11 @@ pub(crate) fn inherited_visibility(
         }
         let decl = crate::type_decl_in(db, key, tid);
         let type_params = decl.type_params(db);
-        // A raw supertype leaves its variables to their bounds.
-        let declared = Scope {
-            db,
-            source: None,
-            kotlin: false,
-            bindings: &[],
-        }
-        .bindings_of(&signature::decl_params(&type_params));
+        // A raw supertype leaves its variables to their bounds, which the
+        // supertype's own file writes.
+        let declared = Written::of(db, key, tid)
+            .scope(db, &[])
+            .bindings_of(&signature::decl_params(&type_params));
         let bindings: Vec<Binding> = declared
             .into_iter()
             .enumerate()
@@ -192,7 +193,8 @@ struct Candidates<'a, 'db> {
 
 impl Candidates<'_, '_> {
     /// The member the override overrides: one of its name, or its getter,
-    /// that is neither `private` nor `static` and takes its parameters.
+    /// that is neither `private` nor `static`, is `suspend` as it is and
+    /// takes its parameters, a primitive one before its wrapper.
     fn overridden(&self) -> Option<MemberDecl> {
         let kind = self.overriding.kind;
         let name = self.overriding.name;
@@ -207,7 +209,7 @@ impl Candidates<'_, '_> {
                         &Name::new(wanted_name),
                     )
                     .iter()
-                    .find(|m| {
+                    .filter(|m| {
                         let shape = match (&m.kind, kind) {
                             (MemberDeclKind::Method { .. }, OverrideKind::Function) => true,
                             (MemberDeclKind::Property { .. }, OverrideKind::Property) => true,
@@ -219,29 +221,36 @@ impl Candidates<'_, '_> {
                         shape
                             && m.visibility != Visibility::Private
                             && !m.modifiers.contains(Modifiers::STATIC)
-                            && self.takes_the_parameters(m)
+                            && m.modifiers.contains(Modifiers::SUSPEND)
+                                == self.overriding.is_suspend
                     })
-                    .cloned()
+                    .filter_map(|m| Some((self.fit(m)?, m)))
+                    .min_by_key(|(fit, _)| *fit)
+                    .map(|(_, m)| m.clone())
             })
     }
 
-    fn takes_the_parameters(&self, member: &MemberDecl) -> bool {
+    /// How `member` takes the override's parameters.
+    fn fit(&self, member: &MemberDecl) -> Option<Fit> {
         match self.tid.origin(self.db) {
-            DeclOrigin::Source(file) => self.source_parameters(file, member.member_index),
+            DeclOrigin::Source(_) => self.source_parameters(member.member_index),
             _ => self.binary_parameters(member.member_index),
         }
     }
 
-    fn source_parameters(&self, file: FileId, index: u32) -> bool {
-        let Some(source) = self.db.lookup_file(file) else {
-            return false;
-        };
-        let tree = crate::declarations_in(self.db, self.key, source);
-        let Some(member) = crate::class_item_for_fqn(tree, &self.tid.fqn(self.db))
-            .and_then(|class| class.members.get(index as usize))
-        else {
-            return false;
-        };
+    /// Whether a member with `context` context parameters, and a receiver or
+    /// none, has the override's shape: an extension never overrides a member,
+    /// nor a member an extension.
+    fn same_shape(&self, context: usize, receiver: bool) -> bool {
+        context == self.overriding.context_params.len()
+            && receiver == self.overriding.receiver.is_some()
+    }
+
+    fn source_parameters(&self, index: u32) -> Option<Fit> {
+        let written = Written::of(self.db, self.key, self.tid);
+        let member = crate::class_item_for_fqn(written.tree?, &self.tid.fqn(self.db))?
+            .members
+            .get(index as usize)?;
         let (receiver, context_params, params, type_params) = match member {
             MemberItem::Method(f) => (
                 f.receiver_type.as_ref(),
@@ -255,38 +264,101 @@ impl Candidates<'_, '_> {
                 &[][..],
                 &*p.type_params,
             ),
-            _ => return false,
+            _ => return None,
         };
-        // An extension never overrides a member, nor a member an extension.
-        if receiver.is_some() != self.overriding.receiver.is_some() {
-            return false;
+        if !self.same_shape(context_params.len(), receiver.is_some()) {
+            return None;
         }
-        let scope = Scope {
-            db: self.db,
-            source: Some((file, &tree.imports)),
-            kotlin: matches!(
-                source.language(self.db),
-                vlie_salsa::Language::Kotlin | vlie_salsa::Language::KotlinScript
-            ),
-            bindings: self.bindings,
-        };
+        let scope = written.scope(self.db, self.bindings);
         let bindings = scope.bindings_of(&signature::item_params(type_params));
         let scope = Scope {
             bindings: &bindings,
             ..scope
         };
-        let theirs: Vec<Option<Erased>> = receiver
-            .map(|r| scope.erase(r))
+        let theirs: Vec<Option<Erased>> = scope
+            .params(context_params)
             .into_iter()
-            .chain(scope.params(context_params))
+            .chain(receiver.map(|r| scope.erase(r)))
             .chain(scope.params(params))
             .collect();
         signature::same_parameters(self.wanted, &theirs)
     }
 
-    /// A class file's parameters, which hold an extension's receiver and a
-    /// `suspend` function's continuation.
-    fn binary_parameters(&self, index: u32) -> bool {
+    /// A compiled Kotlin member as its metadata declares it, which keeps
+    /// what the class file's descriptor loses; a Java one by its descriptor.
+    fn binary_parameters(&self, index: u32) -> Option<Fit> {
+        match self.decl.kotlin_member(index) {
+            Some(KotlinMemberInfo::Function(f)) => self.metadata_parameters(
+                &f.context_receivers,
+                &f.context_parameters,
+                f.receiver.as_ref(),
+                &f.value_parameters,
+                &f.type_parameters,
+            ),
+            Some(KotlinMemberInfo::Property(p)) => self.metadata_parameters(
+                &p.context_receivers,
+                &p.context_parameters,
+                p.receiver.as_ref(),
+                &[],
+                &p.type_parameters,
+            ),
+            // The property itself is the candidate, not its accessor.
+            Some(KotlinMemberInfo::PropertyPart { .. }) => None,
+            _ => self.java_parameters(index),
+        }
+    }
+
+    fn metadata_parameters(
+        &self,
+        context_receivers: &[KotlinType],
+        context_params: &[KotlinValueParameter],
+        receiver: Option<&KotlinType>,
+        params: &[KotlinValueParameter],
+        type_params: &[KotlinTypeParameter],
+    ) -> Option<Fit> {
+        let context = context_receivers.len() + context_params.len();
+        if !self.same_shape(context, receiver.is_some()) {
+            return None;
+        }
+        let scope = Scope {
+            db: self.db,
+            source: None,
+            kotlin: true,
+            bindings: self.bindings,
+        };
+        let bounds: Vec<(&str, Vec<TypeRef>)> = type_params
+            .iter()
+            .map(|p| {
+                let bounds = p
+                    .upper_bounds
+                    .iter()
+                    .map(crate::decl_provider::declared_kotlin_type);
+                (p.name.as_str(), bounds.collect())
+            })
+            .collect();
+        let declared: Vec<signature::Declared<'_>> = bounds
+            .iter()
+            .map(|(name, bounds)| (*name, bounds.as_slice()))
+            .collect();
+        let bindings = scope.bindings_of(&declared);
+        let scope = Scope {
+            bindings: &bindings,
+            ..scope
+        };
+        let theirs: Vec<Option<Erased>> = context_receivers
+            .iter()
+            .chain(context_params.iter().map(|p| &p.ty))
+            .chain(receiver)
+            .chain(params.iter().map(|p| &p.ty))
+            .map(|ty| scope.erase(&crate::decl_provider::declared_kotlin_type(ty)))
+            .collect();
+        signature::same_parameters(self.wanted, &theirs)
+    }
+
+    fn java_parameters(&self, index: u32) -> Option<Fit> {
+        if !self.same_shape(0, false) {
+            return None;
+        }
         let scope = Scope {
             db: self.db,
             source: None,
@@ -302,12 +374,49 @@ impl Candidates<'_, '_> {
             bindings: &bindings,
             ..scope
         };
-        let mut types = self.decl.member_param_type_refs(self.db, index).into_vec();
-        if self.overriding.is_suspend {
-            types.pop();
-        }
-        let theirs: Vec<Option<Erased>> = types.iter().map(|t| scope.erase(t)).collect();
+        let theirs: Vec<Option<Erased>> = self
+            .decl
+            .member_param_type_refs(self.db, index)
+            .iter()
+            .map(|t| scope.erase(t))
+            .collect();
         signature::same_parameters(self.wanted, &theirs)
+    }
+}
+
+/// How the file declaring a supertype writes its types.
+struct Written<'db> {
+    file: Option<FileId>,
+    /// The declaring file's tree; `None` for a class file.
+    tree: Option<&'db ItemTree>,
+    kotlin: bool,
+}
+
+impl<'db> Written<'db> {
+    fn of(db: &'db dyn Db, key: ClassViewKey<'db>, tid: TypeId<'db>) -> Self {
+        let source = match tid.origin(db) {
+            DeclOrigin::Source(file) => db.lookup_file(file).map(|source| (file, source)),
+            _ => None,
+        };
+        Self {
+            file: source.map(|(file, _)| file),
+            tree: source.map(|(_, source)| &**crate::declarations_in(db, key, source)),
+            kotlin: source.is_some_and(|(_, source)| {
+                matches!(
+                    source.language(db),
+                    vlie_salsa::Language::Kotlin | vlie_salsa::Language::KotlinScript
+                )
+            }),
+        }
+    }
+
+    fn scope<'a>(&'a self, db: &'a dyn Db, bindings: &'a [Binding]) -> Scope<'a> {
+        Scope {
+            db,
+            source: self.file.zip(self.tree.map(|tree| &*tree.imports)),
+            kotlin: self.kotlin,
+            bindings,
+        }
     }
 }
 
@@ -330,17 +439,49 @@ fn getter_name(name: &str) -> String {
 
 #[cfg(test)]
 mod tests {
-    use vlie_salsa::TestDb;
+    use std::sync::Arc;
+
+    use vlie_salsa::{ClasspathInput, JarEntry, TestDb};
 
     use crate::item_tree::{Item, MemberItem, Visibility};
 
     /// The projected visibility of each method of `Impl` in `kotlin`, with
     /// `java` beside it.
     fn projected(kotlin: &str, java: &str) -> Vec<(String, Visibility)> {
+        projected_over(&[java], &[], kotlin, &[])
+    }
+
+    /// [`projected`] with several Java and further Kotlin files, and the
+    /// fixture jars `jars` on the classpath.
+    fn projected_over(
+        java: &[&str],
+        others: &[&str],
+        kotlin: &str,
+        jars: &[&str],
+    ) -> Vec<(String, Visibility)> {
         let mut db = TestDb::new();
-        db.add_java(java);
+        for source in java {
+            db.add_java(source);
+        }
+        for source in others {
+            db.add_kotlin(source);
+        }
         let (file, _) = db.add_kotlin(kotlin);
         db.seal_workspace();
+        let jars: Vec<JarEntry> = jars
+            .iter()
+            .map(|name| {
+                let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("../vlie-stubs/tests/fixtures")
+                    .join(name);
+                let hash = *vlie_common::ContentHash::of_archive(&path)
+                    .unwrap()
+                    .as_bytes();
+                JarEntry::new(path, hash)
+            })
+            .collect();
+        let classpath = ClasspathInput::new(db.db(), Arc::from(jars));
+        db.db_mut().set_classpath(classpath);
         let projection = crate::jvm_projection::jvm_projection(db.db(), file);
         projection
             .tree
@@ -450,5 +591,136 @@ mod tests {
             "class Unused {}",
         );
         assert_eq!(visibility, named(&[("both", Visibility::Public)]));
+    }
+
+    /// Overrides of `lib.overrides`, each of a `protected` member declared
+    /// after a `public` one of its name.
+    const OVERRIDES: &str = r#"
+        import lib.overrides.Base
+        import lib.overrides.Cell
+        class Impl : Base() {
+            override fun boxed(x: Int?) {}
+            override fun primitive(x: Int) {}
+            override suspend fun load(x: Int) {}
+            override val label: String = ""
+            context(a: String)
+            override fun Int.mix(b: Long) {}
+            override fun fill(x: Array<*>) {}
+            override fun drain(x: Array<in String>) {}
+            override fun on(action: (String) -> Unit) {}
+        }
+        class Numbers : Cell<Int>() {
+            override fun set(x: Int) {}
+        }
+    "#;
+
+    fn assert_all_protected(visibility: &[(String, Visibility)], count: usize) {
+        for (name, found) in visibility {
+            assert_eq!(*found, Visibility::Protected, "{name}");
+        }
+        assert_eq!(visibility.len(), count, "{visibility:?}");
+    }
+
+    #[test]
+    fn a_source_overload_is_told_apart_by_its_jvm_shape() {
+        let base = include_str!("../../vlie-stubs/tests/fixtures/kotlin-overrides/Overrides.kt");
+        let visibility = projected_over(&[], &[base], OVERRIDES, &[]);
+        assert_all_protected(&visibility, 8);
+        let numbers = OVERRIDES.replace("class Impl", "class Other");
+        let numbers = numbers.replace("class Numbers", "class Impl");
+        assert_all_protected(&projected_over(&[], &[base], &numbers, &[]), 1);
+    }
+
+    #[test]
+    fn a_compiled_overload_is_told_apart_by_its_metadata() {
+        let jars = ["stdlib-slice.jar", "kotlin-overrides.jar"];
+        let visibility = projected_over(&[], &[], OVERRIDES, &jars);
+        assert_all_protected(&visibility, 8);
+        let numbers = OVERRIDES.replace("class Impl", "class Other");
+        let numbers = numbers.replace("class Numbers", "class Impl");
+        assert_all_protected(&projected_over(&[], &[], &numbers, &jars), 1);
+    }
+
+    #[test]
+    fn suspend_context_and_extension_members_keep_to_their_own() {
+        let visibility = projected(
+            r#"
+            abstract class Base {
+                open suspend fun run(x: Int) {}
+                protected open fun run(x: Long) {}
+                open fun String.ext() {}
+                protected open fun ext(x: String) {}
+                context(a: Long) open fun tie(b: Int) {}
+                protected open fun tie(a: Long, b: Int) {}
+                open suspend fun stop() {}
+                protected open fun halt() {}
+            }
+            class Impl : Base() {
+                override fun run(x: Long) {}
+                override fun ext(x: String) {}
+                override fun tie(a: Long, b: Int) {}
+                override fun halt() {}
+                override fun stop() {}
+            }
+            "#,
+            "class Unused {}",
+        );
+        let (stop, others) = visibility.split_last().unwrap();
+        // Only a `suspend` member is overridden by one, so this overrides none.
+        assert_eq!(*stop, ("stop".to_owned(), Visibility::Public));
+        assert_all_protected(others, 4);
+    }
+
+    #[test]
+    fn a_java_parameter_is_read_as_kotlin_sees_it() {
+        let java = [
+            "package p; import java.util.List; public class Parent {
+                public void exact(Integer x) {}
+                protected void exact(int x) {}
+                protected void boxed(Integer x) {}
+                public void call(Object x) {}
+                protected void call(kotlin.jvm.functions.Function1<String, Object> f) {}
+            }",
+            "package p; public class Mid extends Bounded {}",
+        ];
+        let bounded = "package p
+            abstract class Bounded<T : CharSequence> {
+                open fun take(x: Any) {}
+                protected open fun take(x: T) {}
+            }";
+        let visibility = projected_over(
+            &java,
+            &[bounded],
+            r#"
+            class Impl : p.Parent() {
+                override fun exact(x: Int) {}
+                override fun boxed(x: Int) {}
+                override fun call(f: (String) -> Any) {}
+            }
+            "#,
+            &[],
+        );
+        assert_all_protected(&visibility, 3);
+        let raw = projected_over(
+            &java,
+            &[bounded],
+            "class Impl : p.Mid() { override fun take(x: CharSequence) {} }",
+            &[],
+        );
+        assert_all_protected(&raw, 1);
+    }
+
+    #[test]
+    fn a_static_member_of_the_same_signature_is_passed_over() {
+        let visibility = projected_over(
+            &["package p; public interface Statics { static void go(String x) {} }"],
+            &[],
+            r#"
+            abstract class Base { protected open fun go(x: String) {} }
+            class Impl : Base(), p.Statics { override fun go(x: String) {} }
+            "#,
+            &[],
+        );
+        assert_eq!(visibility, named(&[("go", Visibility::Protected)]));
     }
 }

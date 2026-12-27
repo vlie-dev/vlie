@@ -1,4 +1,5 @@
 //! expect: none
+//! tests: J04001 override-beside-private-overload
 // ===== file: k/Base.kt =====
 package k
 

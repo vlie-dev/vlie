@@ -15,7 +15,7 @@ use vlie_salsa::{Db, FileId};
 use crate::ImportItem;
 use crate::decl_provider::{SupertypeTypeArg, TypeParamDecl};
 use crate::item_tree::{
-    Modifiers, Name, Nullability, ParamItem, PrimitiveType, TypeParam, TypeRef,
+    Modifiers, Name, Nullability, ParamItem, PrimitiveType, TypeParam, TypeRef, WildcardBound,
 };
 use crate::jvm_projection::{default_import, kotlin_primitive, primitive_array, primitive_wrapper};
 
@@ -30,6 +30,18 @@ pub(super) struct Erased {
     name: SmolStr,
     qualified: bool,
     dims: u32,
+    /// A wrapper of unknown nullness, which a Kotlin `Int` overrides as well
+    /// as `int`: a Java `Integer`, or the non-null `Int` a supertype clause
+    /// gives a type parameter.
+    or_primitive: bool,
+}
+
+/// How well two parameter lists erase alike, the better first.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) enum Fit {
+    Exact,
+    /// A primitive met a wrapper that may stand for it.
+    Boxed,
 }
 
 impl Erased {
@@ -38,6 +50,7 @@ impl Erased {
             name: SmolStr::new(name),
             qualified: true,
             dims: 0,
+            or_primitive: false,
         }
     }
 
@@ -45,13 +58,26 @@ impl Erased {
         self.name.rsplit('.').next().unwrap_or(&self.name)
     }
 
-    fn matches(&self, other: &Self) -> bool {
-        self.dims == other.dims
-            && if self.qualified && other.qualified {
-                self.name == other.name
-            } else {
-                self.simple_name() == other.simple_name()
-            }
+    fn fit(&self, other: &Self) -> Option<Fit> {
+        if self.dims != other.dims {
+            return None;
+        }
+        let same = if self.qualified && other.qualified {
+            self.name == other.name
+        } else {
+            self.simple_name() == other.simple_name()
+        };
+        if same {
+            return Some(Fit::Exact);
+        }
+        (self.boxes(other) || other.boxes(self)).then_some(Fit::Boxed)
+    }
+
+    /// Whether `self` is a wrapper that may stand for the primitive `other`.
+    fn boxes(&self, other: &Self) -> bool {
+        self.or_primitive
+            && java_primitive(&other.name)
+                .is_some_and(|p| primitive_wrapper(p) == self.simple_name())
     }
 
     fn array(mut self) -> Self {
@@ -60,13 +86,18 @@ impl Erased {
     }
 }
 
-/// Whether two parameter lists erase alike; a type that states nothing, such
-/// as one a supertype clause leaves unresolved, matches any.
-pub(super) fn same_parameters(mine: &[Option<Erased>], theirs: &[Option<Erased>]) -> bool {
-    mine.len() == theirs.len()
-        && mine.iter().zip(theirs).all(|pair| match pair {
-            (Some(a), Some(b)) => a.matches(b),
-            _ => true,
+/// How two parameter lists erase alike, `None` when they differ; a type that
+/// states nothing, such as one a supertype clause leaves unresolved, matches
+/// any.
+pub(super) fn same_parameters(mine: &[Option<Erased>], theirs: &[Option<Erased>]) -> Option<Fit> {
+    if mine.len() != theirs.len() {
+        return None;
+    }
+    mine.iter()
+        .zip(theirs)
+        .try_fold(Fit::Exact, |worst, pair| match pair {
+            (Some(a), Some(b)) => a.fit(b).map(|fit| worst.max(fit)),
+            _ => Some(worst),
         })
 }
 
@@ -106,37 +137,42 @@ impl Scope<'_> {
 
     /// `vararg xs: Int` is `int[]`, while `Array<Int>` is `Integer[]`.
     fn vararg(&self, element: &TypeRef) -> Option<Erased> {
-        if let TypeRef::Named {
-            qualifier,
-            name,
-            nullable,
-            ..
-        } = element.unannotated()
-            && *nullable != Nullability::Nullable
-            && let Some(primitive) = self
-                .builtin_name(qualifier, name)
-                .as_deref()
-                .and_then(kotlin_primitive)
-        {
-            return Some(Erased::qualified(primitive_name(primitive)).array());
-        }
         self.erase(element).map(Erased::array)
     }
 
-    fn erase_at(&self, ty: &TypeRef, element: bool) -> Option<Erased> {
-        if let Some(class) = ty.function_class() {
-            return self.erase_at(&class, element);
-        }
+    /// The erasure of `ty`; `boxed` for a Kotlin type argument, where a
+    /// primitive is its wrapper.
+    fn erase_at(&self, ty: &TypeRef, boxed: bool) -> Option<Erased> {
         match ty.unannotated() {
-            TypeRef::Primitive(primitive) => Some(primitive_erasure(*primitive, element)),
-            TypeRef::Array { element, .. } => self.erase_at(element, true).map(Erased::array),
-            TypeRef::DefinitelyNonNull(inner) => self.erase_at(inner, element),
-            TypeRef::Wildcard { bound } => self.erase_at(&bound.as_ref()?.1, element),
+            TypeRef::Primitive(primitive) => Some(Erased::qualified(primitive_name(*primitive))),
+            TypeRef::Array { element, .. } => self.erase(element).map(Erased::array),
+            TypeRef::DefinitelyNonNull(inner) => self.erase_at(inner, boxed),
+            // Only an upper bound says more than `Object`.
+            TypeRef::Wildcard { bound } => match bound {
+                Some((WildcardBound::Extends, upper)) => self.erase_at(upper, boxed),
+                _ => Some(Erased::qualified("java.lang.Object")),
+            },
             TypeRef::TypeVariable { name, .. } => self.variable(name.as_str()).flatten(),
+            TypeRef::Function {
+                context,
+                receiver,
+                params,
+                suspend,
+                ..
+            } => {
+                let arity = context.len()
+                    + usize::from(receiver.is_some())
+                    + params.len()
+                    + usize::from(*suspend);
+                Some(Erased::qualified(&format!(
+                    "kotlin.jvm.functions.Function{arity}"
+                )))
+            }
             TypeRef::Named {
                 qualifier,
                 name,
                 type_args,
+                nullable,
                 ..
             } => {
                 if qualifier.is_empty()
@@ -149,22 +185,26 @@ impl Scope<'_> {
                     && let Some(aliased) = crate::expand_type_alias(self.db, file, ty)
                     && aliased != *ty
                 {
-                    return self.erase_at(&aliased, element);
+                    return self.erase_at(&aliased, boxed);
                 }
                 if let Some(builtin) = self.builtin_name(qualifier, name) {
                     if builtin == "kotlin.Array" {
-                        return self.erase(type_args.first()?).map(Erased::array);
+                        return self.erase_at(type_args.first()?, true).map(Erased::array);
                     }
                     if let Some(primitive) = primitive_array(&builtin) {
                         return Some(Erased::qualified(primitive_name(primitive)).array());
                     }
                     if let Some(primitive) = kotlin_primitive(&builtin) {
-                        return Some(primitive_erasure(primitive, false));
+                        return Some(if boxed || *nullable == Nullability::Nullable {
+                            wrapper(primitive)
+                        } else {
+                            Erased::qualified(primitive_name(primitive))
+                        });
                     }
                     let mapped = crate::jvm_mapped_name(&builtin, vlie_common::TargetPlatform::Jvm);
                     return Some(Erased::qualified(mapped));
                 }
-                Some(self.class_name(qualifier, name, element))
+                Some(self.class_name(qualifier, name, *nullable))
             }
             _ => None,
         }
@@ -190,6 +230,8 @@ impl Scope<'_> {
         if self.imported(head).is_some() {
             return None;
         }
+        // Metadata names every type in full.
+        self.source?;
         let head_name = default_import(head)?;
         Some(format!("{head_name}{}", &written[head.len()..]))
     }
@@ -210,19 +252,27 @@ impl Scope<'_> {
         })
     }
 
-    fn class_name(&self, qualifier: &[Name], name: &Name, element: bool) -> Erased {
+    fn class_name(&self, qualifier: &[Name], name: &Name, nullable: Nullability) -> Erased {
+        let mut erased = self.written_name(qualifier, name);
+        erased.or_primitive = !self.kotlin
+            && nullable != Nullability::Nullable
+            && is_wrapper(erased.simple_name())
+            && (!erased.qualified || erased.name.starts_with("java.lang."));
+        erased
+    }
+
+    fn written_name(&self, qualifier: &[Name], name: &Name) -> Erased {
         if qualifier.is_empty() {
             if self.source.is_none()
                 && let Some(primitive) = java_primitive(name.as_str())
             {
-                return primitive_erasure(primitive, element);
+                return Erased::qualified(primitive_name(primitive));
             }
             return match self.imported(name.as_str()).and_then(<[Name]>::split_last) {
                 Some((last, package)) => Erased::qualified(&dotted(package, last)),
                 None => Erased {
-                    name: SmolStr::new(name.as_str()),
                     qualified: self.source.is_none(),
-                    dims: 0,
+                    ..Erased::qualified(name.as_str())
                 },
             };
         }
@@ -233,9 +283,8 @@ impl Scope<'_> {
                 .as_str()
                 .starts_with(|c: char| c.is_lowercase());
         Erased {
-            name: SmolStr::new(written),
             qualified,
-            dims: 0,
+            ..Erased::qualified(&written)
         }
     }
 
@@ -297,6 +346,16 @@ pub(super) fn argument(
     arg: &SupertypeTypeArg<'_>,
     bindings: &[Binding],
 ) -> Option<Erased> {
+    stated_argument(db, arg, bindings, false)
+}
+
+/// [`argument`] for an argument a Kotlin clause states `nullable`.
+fn stated_argument(
+    db: &dyn Db,
+    arg: &SupertypeTypeArg<'_>,
+    bindings: &[Binding],
+    nullable: bool,
+) -> Option<Erased> {
     match arg {
         SupertypeTypeArg::OwnTypeParam(index) => bindings.get(usize::from(*index))?.1.clone(),
         SupertypeTypeArg::Concrete(class, args, _) => {
@@ -313,11 +372,17 @@ pub(super) fn argument(
             if let Some(primitive) = primitive_array(&name) {
                 return Some(Erased::qualified(primitive_name(primitive)).array());
             }
-            if let Some(primitive) = kotlin_primitive(&name) {
-                return Some(primitive_erasure(primitive, false));
-            }
-            let mapped = crate::jvm_mapped_name(&name, vlie_common::TargetPlatform::Jvm);
-            Some(Erased::qualified(mapped))
+            let mut erased = match kotlin_primitive(&name) {
+                Some(primitive) => wrapper(primitive),
+                None => Erased::qualified(crate::jvm_mapped_name(
+                    &name,
+                    vlie_common::TargetPlatform::Jvm,
+                )),
+            };
+            erased.or_primitive = !nullable
+                && erased.name.starts_with("java.lang.")
+                && is_wrapper(erased.simple_name());
+            Some(erased)
         }
         SupertypeTypeArg::Array(element) => match element.as_ref() {
             SupertypeTypeArg::Primitive(primitive) => {
@@ -325,25 +390,36 @@ pub(super) fn argument(
             }
             element => argument(db, element, bindings).map(Erased::array),
         },
-        SupertypeTypeArg::Primitive(primitive) => Some(primitive_erasure(*primitive, false)),
-        SupertypeTypeArg::Extends(bound) => argument(db, bound, bindings),
-        SupertypeTypeArg::Stated { ty, .. } => argument(db, ty, bindings),
-        SupertypeTypeArg::EnclosingTypeParam { .. }
-        | SupertypeTypeArg::Super(_)
-        | SupertypeTypeArg::Wildcard
-        | SupertypeTypeArg::Unresolved => None,
+        SupertypeTypeArg::Primitive(primitive) => {
+            Some(Erased::qualified(primitive_name(*primitive)))
+        }
+        SupertypeTypeArg::Extends(bound) => stated_argument(db, bound, bindings, nullable),
+        SupertypeTypeArg::Stated { nullable, ty } => stated_argument(db, ty, bindings, *nullable),
+        SupertypeTypeArg::Super(_) | SupertypeTypeArg::Wildcard => {
+            Some(Erased::qualified("java.lang.Object"))
+        }
+        SupertypeTypeArg::EnclosingTypeParam { .. } | SupertypeTypeArg::Unresolved => None,
     }
 }
 
-/// A primitive as a parameter erases: itself inside an array, and its wrapper
-/// otherwise, since one Kotlin `Int` overrides both `int` and `Integer`.
-fn primitive_erasure(primitive: PrimitiveType, element: bool) -> Erased {
-    if element {
-        Erased::qualified(primitive_name(primitive))
-    } else {
-        Erased::qualified(&format!("java.lang.{}", primitive_wrapper(primitive)))
-    }
+fn wrapper(primitive: PrimitiveType) -> Erased {
+    Erased::qualified(&format!("java.lang.{}", primitive_wrapper(primitive)))
 }
+
+fn is_wrapper(name: &str) -> bool {
+    PRIMITIVES.iter().any(|p| primitive_wrapper(*p) == name)
+}
+
+const PRIMITIVES: [PrimitiveType; 8] = [
+    PrimitiveType::Boolean,
+    PrimitiveType::Byte,
+    PrimitiveType::Short,
+    PrimitiveType::Int,
+    PrimitiveType::Long,
+    PrimitiveType::Float,
+    PrimitiveType::Double,
+    PrimitiveType::Char,
+];
 
 fn primitive_name(primitive: PrimitiveType) -> &'static str {
     match primitive {
@@ -360,18 +436,7 @@ fn primitive_name(primitive: PrimitiveType) -> &'static str {
 }
 
 fn java_primitive(name: &str) -> Option<PrimitiveType> {
-    [
-        PrimitiveType::Boolean,
-        PrimitiveType::Byte,
-        PrimitiveType::Short,
-        PrimitiveType::Int,
-        PrimitiveType::Long,
-        PrimitiveType::Float,
-        PrimitiveType::Double,
-        PrimitiveType::Char,
-    ]
-    .into_iter()
-    .find(|p| primitive_name(*p) == name)
+    PRIMITIVES.into_iter().find(|p| primitive_name(*p) == name)
 }
 
 fn dotted(qualifier: &[Name], name: &Name) -> String {

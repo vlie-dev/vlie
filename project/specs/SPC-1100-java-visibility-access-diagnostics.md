@@ -2,7 +2,7 @@
 id: SPC-1100
 artifact: spec
 status: live
-revised: 2026-12-20
+revised: 2026-12-27
 states:
   [
     REQ-2326,
@@ -165,16 +165,25 @@ overridden member's visibility:
   Salsa query cycles when two files' classes mutually inherit.
 - A candidate is a supertype function of the same name, or for a
   property a property of the same name or its Java or class-file getter
-  (`is<Upper>...` / `get<Name>`), that is neither `private` nor `static`
-  and takes the same erased parameters, the extension receiver and
-  context parameters included. Type arguments of the supertype clauses
-  are substituted first, and a Kotlin type compares as the JVM type it
-  maps to, `Int` as either `int` or `Integer`.
-- Parameter types are read as the declaring file writes them, through
-  its imports, Kotlin's default imports and typealiases, without a class
-  lookup, which could read another file's JVM projection. Two types
-  compare by qualified name when both state one, and by simple name
-  otherwise. An unresolved supertype argument matches any type.
+  (`is<Upper>...` / `get<Name>`), that is neither `private` nor
+  `static`, is `suspend` exactly when the override is, and takes the
+  same erased parameters: context parameters, extension receiver, then
+  value parameters. An extension and a member never match, nor do
+  members with different numbers of context parameters.
+- Type arguments of the supertype clauses are substituted first, and a
+  Kotlin type compares as the JVM type it maps to: `Int` as `int`, and
+  `Int?` as `Integer`. `Int` also matches a Java `Integer` of unknown
+  nullness, or a type parameter given `Int`, when no candidate takes
+  `int` itself. An `Array<*>` or `Array<in T>` is an `Object` array, and
+  a function type is its `kotlin.jvm.functions.Function<N>`.
+- A compiled Kotlin candidate's parameters are those its metadata
+  declares, and a compiled Java candidate's those of its class file. A
+  source candidate's parameter types and type parameter bounds are read
+  as the declaring file writes them, through its imports, Kotlin's
+  default imports and typealiases, without a class lookup, which could
+  read another file's JVM projection. Two types compare by qualified
+  name when both state one, and by simple name otherwise. An unresolved
+  supertype argument matches any type.
 - The walk goes past intermediate overrides carrying
   `INHERITED_VISIBILITY`, takes the widest visibility of the members
   found on the supertype paths, maps `internal` to `public` (matching
@@ -483,6 +492,9 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | Code     | Condition                                                                 | What the fixture shows                                                                                                                                                                                                                                                                                                                                   |
 | -------- | ------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `J04001` | `private-field-from-another-file`                                         | a private field is read from another file of its package                                                                                                                                                                                                                                                                                                 |
+| `J04001` | `protected-override`                                                      | Java calls a Kotlin override that writes no visibility and overrides a `protected` function, beside a `public` overload of another arity                                                                                                                                                                                                                 |
+| `J04001` | `protected-override-of-property`                                          | Java calls the getter of a Kotlin override that writes no visibility and overrides a `protected` property                                                                                                                                                                                                                                                |
+| `J04001` | `override-beside-private-overload`                                        | near miss: an override of a `public` member beside a `private` member or another overload of its name stays `public`                                                                                                                                                                                                                                     |
 | `J04001` | `private-backing-field-of-a-kotlin-property`                              | Java reads a Kotlin property as a field, `box.name`, which names the property's private backing field in kotlinc's class files                                                                                                                                                                                                                           |
 | `J04001` | `private-method-from-another-file`                                        | a private method is called from another file of its package                                                                                                                                                                                                                                                                                              |
 | `J04001` | `package-private-inherited-method-from-another-package`                   | `new p.B().n()` from package `q`, where `B` inherits the package-private `n()` of `A` in `p`: the method the call can't access is its one candidate, javac's `not.def.public.cant.access`                                                                                                                                                                |

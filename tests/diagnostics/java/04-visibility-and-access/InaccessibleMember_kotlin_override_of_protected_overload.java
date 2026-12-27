@@ -11,11 +11,8 @@ abstract class Sized<T> {
     protected open fun put(value: T) {}
 }
 
-abstract class Titled {
-    private val title: String = ""
-}
-
-abstract class Guarded : Titled() {
+abstract class Guarded {
+    open val Int.label: String get() = ""
     protected open val label: String = ""
 }
 
@@ -30,7 +27,7 @@ class Words : Sized<String>() {
 class Tag : Guarded() {
     override val label: String = "x"
 }
-class Child : base.Parent() {
+class Child : base.Parent(), base.Statics {
     override fun go(text: String) {}
 }
 // ===== file: base/Parent.java =====
@@ -40,6 +37,12 @@ public class Parent {
     public static void go(int number) {}
 
     protected void go(String text) {}
+}
+// ===== file: base/Statics.java =====
+package base;
+
+public interface Statics {
+    static void go(String text) {}
 }
 // ===== file: j/Use.java =====
 package j;
