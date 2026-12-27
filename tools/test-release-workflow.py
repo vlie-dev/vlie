@@ -534,22 +534,6 @@ class ReleaseAcceptance(unittest.TestCase):
                 count = {"failed_trust": 1, "failed_sync": 2, "missing_model": 2}.get(name, 3)
                 self.assertEqual((project / "calls").read_text().splitlines(), calls[:count])
 
-    def test_maven_model_cache_retries_using_the_mirror(self):
-        prepare = runpy.run_path(TOOLS.parent / "editors/vscode/test/e2e/prepare.py")
-        warm_cache = prepare["warm_cache"]
-        goals = prepare["MODEL_GOALS"]
-        with tempfile.TemporaryDirectory() as directory:
-            project = Path(directory) / "maven"
-            project.mkdir()
-            with mock.patch.dict(warm_cache.__globals__, {"run_maven": mock.Mock(
-                side_effect=[subprocess.CalledProcessError(1, "mvn"), None])}):
-                warm_cache(project, goals)
-                run = warm_cache.__globals__["run_maven"]
-                settings = project.parent / "mirror-settings.xml"
-                self.assertIn("maven-central.storage-download.googleapis.com", settings.read_text())
-                self.assertEqual(run.call_args_list, [mock.call(project, *goals),
-                    mock.call(project, "-s", str(settings), "-U", *goals)])
-
     def test_mcp_failure_and_wrong_callers_fail_the_scenario(self):
         check_mcp = ACCEPTANCE["check_mcp"]
         responses = [

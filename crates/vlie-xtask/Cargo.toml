@@ -22,8 +22,7 @@ clap = { version = "4", features = ["derive"] }
 regex = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = { workspace = true }
+# Temporary directories for the editor tests; the same crate the thin client uses.
+tempfile = "3"
 toml = "1"
 ungrammar = "1.16"
-
-[dev-dependencies]
-tempfile = "3"

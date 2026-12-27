@@ -152,11 +152,12 @@ when nvim-treesitter is too.
 
 ```sh
 cargo build -p vlie -p vlied
-python3 editors/neovim/test/build-parsers.py /tmp/vlie-parsers
-VLIE_TEST_PARSERS=/tmp/vlie-parsers python3 editors/neovim/test/test_client.py
+cargo xtask editor-test neovim-parsers /tmp/vlie-parsers
+VLIE_TEST_PARSERS=/tmp/vlie-parsers cargo xtask editor-test neovim
 ```
 
 `VLIE_TEST_NVIM` picks the Neovim. `VLIE_TEST_PLUGINS` names a directory
 holding `nvim-cmp`, `cmp-nvim-lsp`, `blink.cmp` and `nvim-treesitter`
-for the completion and indentation tests. `run-e2e.py` opens the Maven
-and Gradle projects with a release build.
+for the completion and indentation tests.
+`cargo xtask editor-test neovim-e2e` opens the Maven and Gradle projects
+with a release build.

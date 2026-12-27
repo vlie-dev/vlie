@@ -114,8 +114,8 @@ def run(assets, version):
         binary = bin_dir / 'vlie'
         require(subprocess.check_output([binary, 'version'], env=env, text=True).strip() == f'vlie {version}',
                 'Installed version does not match the candidate')
-        subprocess.run(['python3', ROOT / 'editors/vscode/test/e2e/prepare.py',
-                        '--model-project', HERE / 'maven'], env=env, check=True)
+        subprocess.run(['cargo', 'xtask', 'editor-test', 'prepare-e2e',
+                        '--model-project', HERE / 'maven'], cwd=ROOT, env=env, check=True)
         env['MAVEN_ARGS'] += ' -o'
         for name in PROJECTS:
             project = scratch / name
@@ -129,7 +129,7 @@ def run(assets, version):
         subprocess.run(['xvfb-run', '-a', 'node', 'scripts/e2e.ts',
                         assets / f'vlie-{version}-linux-{arch}.vsix'], cwd=ROOT / 'editors/vscode',
                        env=editor_env, check=True)
-        subprocess.run(['python3', ROOT / 'editors/neovim/run-e2e.py'], env=env, check=True)
+        subprocess.run(['cargo', 'xtask', 'editor-test', 'neovim-e2e'], cwd=ROOT, env=env, check=True)
 
 
 def main():

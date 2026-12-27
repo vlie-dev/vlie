@@ -511,12 +511,12 @@ also hold.
   install the parsers by those names. `lua/vlie/pins.lua` repeats
   `grammars/tree-sitter/pins.toml`.
 
-`test/test_client.py` runs headless specs (`test/spec/`) against a built
-`vlie` for the root, binary resolution and download, settings, trust,
-progress, library documents, commands, several workspaces, health,
-completion, highlighting, indentation and protocol compatibility, and
-checks the version, grammar pins and settings table against the
-repository.
+`cargo xtask editor-test neovim` runs headless specs (`test/spec/`)
+against a built `vlie` for the root, binary resolution and download,
+settings, trust, progress, library documents, commands, several
+workspaces, health, completion, highlighting, indentation and protocol
+compatibility, and checks the version, grammar pins and settings table
+against the repository.
 
 ### Semantic token mappings
 
@@ -571,7 +571,8 @@ until the user sets `semantic_tokens` or `semanticTokens.enable`.
   `editors/neovim/test/spec/input.lua`,
   `editors/emacs/test/vlie-input-test.el` (Eglot and lsp-mode) and
   `editors/sublime/test/test_client.py`. The Neovim and Emacs tests run
-  the clients against `editors/testing/input_server.py`.
+  the clients against `cargo xtask editor-test input-server`, a server
+  that only asks `vlie/inputRequest`.
 - Pre-releases carry a stage suffix and go only to a pre-release
   channel. VS Code uses a numeric manifest version and a separate
   pre-release flag. npm uses `next` for suffixed versions and `latest`
@@ -683,6 +684,36 @@ move), exercising server restarts and a second VS Code window launch on
 the same workspace and daemon directory, and verifying that exactly one
 `vlied --serve` and one `vlied --log-relay` remain and that the daemon
 log records its stop reason.
+
+### Client test automation
+
+The editor clients' tests and the preparation of their end-to-end
+projects run as `cargo xtask editor-test` subcommands of `vlie-xtask`,
+which links no analysis crate, so no editor job needs Python. Each
+client test subcommand prints `ok`, `skip` or `FAIL` per case and exits
+non-zero on a failure. A case whose tool is missing skips, unless
+`VLIE_TEST_REQUIRE` is set, as in CI, and then fails.
+
+| Subcommand       | Runs                                                        |
+| ---------------- | ----------------------------------------------------------- |
+| `neovim`         | The headless specs and the plugin's checks                  |
+| `neovim-parsers` | Builds the pinned grammars into `<out>/parser`              |
+| `neovim-e2e`     | Opens the Maven and Gradle projects in the installed client |
+| `emacs`          | The configuration check and the Eglot and lsp-mode tests    |
+| `helix`          | The `languages.toml` check                                  |
+| `prepare-e2e`    | Warms the Maven cache for offline end-to-end runs           |
+| `input-server`   | A server that only asks `vlie/inputRequest`                 |
+
+`prepare-e2e` falls back to the Central mirror when Central refuses, and
+then runs the same goals offline. It appends `MAVEN_ARGS=-o` to the file
+`GITHUB_ENV` names, so the server's own Maven runs stay offline, and
+`--model-project` warms only the sync goals of a mixed-language project.
+`VLIE_E2E_CACHE_HIT=true` skips the warm-up. `neovim-e2e` reads
+`VLIE_E2E_BINARY` and `VLIE_E2E_FIXTURES`.
+
+The Sublime Text test stays a Python script, because Sublime Text runs
+the package's `plugin.py` in the interpreter it brings, and the test
+loads that module against stand-ins for `sublime` and `LSP.plugin`.
 
 ## Failure paths
 
