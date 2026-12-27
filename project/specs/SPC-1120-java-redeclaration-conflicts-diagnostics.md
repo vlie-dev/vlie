@@ -162,10 +162,12 @@ outside the resources' scope (REQ-6865, JLS 14.20.3).
 when either variable is a pattern variable, it reads the scopes lowering
 builds for the method under JLS 6.3.1 and 6.3.2, skipping any scope a
 statement does not introduce (SPC-0610). Whether it introduces reads the
-switches inference finds exhaustive, so a switch statement enhanced only
-by its selector's type, such as one over a sealed interface with
-qualified enum constant labels, can't complete normally (JLS 14.11.2,
-14.22). javac ref: `compiler.err.already.defined` and
+switches inference finds must be exhaustive, so a switch statement
+enhanced only by its selector's type, such as one over a sealed
+interface with qualified enum constant labels, can't complete normally
+by matching no label (JLS 14.11.2, 14.22). An arm that completes
+normally or a reachable `break` still completes it. javac ref:
+`compiler.err.already.defined` and
 `compiler.err.already.defined.in.clinit`. Message:
 `"A variable named '{0}' is already in scope here. Rename this one."`
 
@@ -340,6 +342,8 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J05005` | `local-named-as-out-of-scope-pattern`               | near miss: a local takes the name of a pattern variable whose `if` introduces nothing after it                                                                                                 |
 | `J05005` | `local-redeclares-pattern-after-exhaustive-switch`  | a local is declared after an `if` whose abrupt branch ends in an exhaustive switch over a sealed interface with qualified enum constant labels (JLS 14.11.2, 14.22)                            |
 | `J05005` | `exhaustive-else-switch-introduces-nothing`         | near miss: that switch ends the other branch too, so the `if` introduces nothing and the local after it is only unreachable (JLS 6.3.2.2)                                                      |
+| `J05005` | `local-redeclares-pattern-past-unreachable-break`   | a local is declared after a loop or a labeled statement whose only `break` follows an exhaustive switch whose arms all throw, so no reachable `break` leaves it (JLS 6.3.2)                    |
+| `J05005` | `exhaustive-switch-that-can-complete`               | near miss: an arm of the exhaustive switch completes normally or reaches a `break`, so the `if` around it introduces nothing                                                                   |
 | `J05005` | `pattern-redeclares-variable-in-scope`              | a pattern variable is declared where a local or an earlier `if`'s pattern variable of its name is in scope (JLS 6.4)                                                                           |
 | `J05005` | `pattern-redeclares-pattern-variable-through-block` | a pattern variable is declared inside a block, a lambda body or a `for` statement where a pattern variable of its name is in scope                                                             |
 | `J05005` | `local-redeclares-case-label-variable`              | a local is declared in a case's group or rule block where its label's pattern variable of the name is in scope (JLS 6.3.3)                                                                     |

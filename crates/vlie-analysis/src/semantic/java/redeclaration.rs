@@ -335,7 +335,7 @@ fn pattern_variables<'db>(
             out.push(Diagnostic::with_args(kind, at, [name.clone()]));
         }
     };
-    // The switches inference finds exhaustive, which an introduction's
+    // The switches inference finds must be exhaustive, which an introduction's
     // completion reads (JLS 14.11.2). Inferred at the first introduction met.
     let exhaustive = std::cell::LazyCell::new(|| {
         vlie_cfg::expected_exhaustive_switches(
