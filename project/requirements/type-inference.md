@@ -1802,14 +1802,17 @@ enclosing invocation with that variable resolved, so
 
 - class: functional
 - status: approved
-- revised: 2026-12-06
+- revised: 2026-12-27
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [crates/vlie-testsuite/tests/layers.rs,
+  crates/vlie-infer/src/supertypes.rs]
 
 The least upper bound Vlie computes for a set of Java types MUST NOT
 depend on the order of the types, so `pick3(li, ll, ln)` and
 `pick3(ln, li, ll)` with `List<Integer> li`, `List<Long> ll` and
-`List<Number> ln` give the same type (JLS 4.10.4).
+`List<Number> ln` give the same type (JLS 4.10.4). Intersection parts
+MUST be ordered using declaration kinds in the active compilation's
+class view.
 
 ## REQ-5847
 

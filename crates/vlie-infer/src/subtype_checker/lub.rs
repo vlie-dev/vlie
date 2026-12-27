@@ -427,7 +427,7 @@ impl<'db> super::SubtypeChecker<'db> {
                     TypeKind::Applied { base, .. } => {
                         let fqn = base.fqn(db);
                         let interface = !matches!(
-                            vlie_def::type_decl(db, *base).kind(db),
+                            vlie_def::type_decl_in(db, self.view, *base).kind(db),
                             vlie_def::DeclKind::Class
                                 | vlie_def::DeclKind::ValueClass
                                 | vlie_def::DeclKind::Enum

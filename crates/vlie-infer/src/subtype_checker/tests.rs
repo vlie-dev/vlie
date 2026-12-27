@@ -512,7 +512,7 @@ fn flexible_upper_is_subtype_bound() {
     assert!(chk.is_subtype(s, flex));
 }
 
-// ── Rule 13: Alias ────────────────────────────────────────────────────
+// ── Alias transparency ────────────────────────────────────────────────────
 
 #[test]
 fn alias_expands_to_underlying_type() {
@@ -529,6 +529,88 @@ fn alias_expands_to_underlying_type() {
     );
     // Alias(String) <: Object via expansion to String
     assert!(chk.is_subtype(alias, object_ty(db.db())));
+}
+
+#[test]
+fn aliases_are_transparent_before_top_nullability_and_type_parameter_rules() {
+    let db = new_db();
+    let db = db.db();
+    let owner = make_type_id(db, "p", "Owner");
+    let variable = Type::new(
+        db,
+        TypeKind::TypeParam { owner, index: 0 },
+        Nullability::NotNull,
+    );
+    let alias = |expansion, nullability| {
+        Type::new(
+            db,
+            TypeKind::Alias {
+                alias_id: make_type_id(db, "p", "Alias"),
+                expansion,
+            },
+            nullability,
+        )
+    };
+    let string = applied_ty(db, make_type_id(db, "java.lang", "String"), &[]);
+    let any = applied_ty(db, make_type_id(db, "kotlin", "Any"), &[]);
+    let mut chk = SubtypeChecker::with_rigid(db, ClassViewKey::POOL, FxHashSet::from_iter([owner]));
+    for (sub, sup) in [
+        (int_ty(db), object_ty(db)),
+        (nullable_ty(string, db), any),
+        (string, nullable_ty(string, db)),
+        (nullable_ty(string, db), string),
+        (variable, variable),
+        (never_nullable(db), int_ty(db)),
+    ] {
+        let expected = chk.is_subtype(sub, sup);
+        assert_eq!(
+            chk.is_subtype(alias(sub, Nullability::NotNull), sup),
+            expected
+        );
+        assert_eq!(
+            chk.is_subtype(sub, alias(sup, Nullability::NotNull)),
+            expected
+        );
+        assert_eq!(
+            chk.is_subtype(
+                alias(sub, Nullability::NotNull),
+                alias(sup, Nullability::NotNull)
+            ),
+            expected
+        );
+    }
+}
+
+#[test]
+fn rigid_type_variables_stay_rigid_inside_invariant_arrays() {
+    let db = new_db();
+    let db = db.db();
+    let owner = make_type_id(db, "p", "Owner");
+    let list = make_type_id(db, "java.util", "List");
+    let variable = |index| {
+        Type::new(
+            db,
+            TypeKind::TypeParam { owner, index },
+            Nullability::NotNull,
+        )
+    };
+    let string = applied_ty(db, make_type_id(db, "java.lang", "String"), &[]);
+    let array = |element| Type::new(db, TypeKind::Array(element), Nullability::NotNull);
+    let arg = |element| applied_ty(db, list, &[TypeArg::Invariant(array(array(element)))]);
+    let rigid = FxHashSet::from_iter([owner]);
+    for mut chk in [
+        SubtypeChecker::with_rigid(db, ClassViewKey::POOL, rigid.clone()),
+        SubtypeChecker::with_rigid(db, ClassViewKey::POOL, rigid.clone()).strict(),
+        SubtypeChecker::with_distinct_rigid(db, ClassViewKey::POOL, rigid.clone()),
+    ] {
+        assert!(!chk.is_subtype(arg(variable(0)), arg(string)));
+        assert!(!chk.is_subtype(arg(string), arg(variable(0))));
+        assert!(chk.is_subtype(arg(variable(0)), arg(variable(0))));
+    }
+    let mut chk = SubtypeChecker::with_distinct_rigid(db, ClassViewKey::POOL, rigid);
+    assert!(!chk.is_subtype(arg(variable(0)), arg(variable(1))));
+    let mut chk = SubtypeChecker::new(db, ClassViewKey::POOL);
+    assert!(chk.is_subtype(arg(variable(0)), arg(string)));
 }
 
 // ── Assignability: widening ───────────────────────────────────────────

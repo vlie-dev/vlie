@@ -182,15 +182,17 @@ never cascades into a second.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-27
 - verification: behavioural
 - tests: [crates/vlie-types/tests/cross_language_mapping.rs,
-  tests/diagnostics/kotlin/08-type-compatibility/NothingIsASubtypeOfEveryType.kt]
+  crates/vlie-infer/src/subtype_checker/tests.rs,
+  tests/diagnostics/kotlin/08-type-compatibility/NothingIsASubtypeOfEveryType.kt,
+  tests/diagnostics/kotlin/08-type-compatibility/TypeAliasSubtypeChecks.kt]
 
 The subtype checker MUST apply its thirteen subtyping rules in the order
-identity, error absorption, bottom, top, nullability, nominal, variance,
-array covariance, type parameter bounds, intersection, function types,
-flexible types, and alias transparency.
+identity, alias transparency, error absorption, bottom, top,
+nullability, nominal, variance, array covariance, type parameter bounds,
+intersection, function types, and flexible types.
 
 ## REQ-2051
 

@@ -2644,6 +2644,59 @@ mod tests {
         vlie_salsa::JarEntry::new(dir, hash)
     }
 
+    #[test]
+    fn jls_lub_orders_intersection_parts_in_the_compilation_view() {
+        use std::collections::BTreeMap;
+        let interface = |name| {
+            let mut bytes = class_file(name, "java/lang/Object");
+            let flags = bytes.len() - 14;
+            bytes[flags..flags + 2].copy_from_slice(&0x0601u16.to_be_bytes());
+            bytes
+        };
+        let first = class_directory(
+            "lub-kind-first",
+            &[("lib/A", interface("lib/A")), ("lib/Z", interface("lib/Z"))],
+        );
+        let second = class_directory(
+            "lub-kind-second",
+            &[("lib/Z", class_file("lib/Z", "java/lang/Object"))],
+        );
+        let (id, compilation) = reading(":lub", &[&second.path, &first.path]);
+        let mut db = TestDb::new();
+        let classpath = vlie_salsa::ClasspathInput::new(db.db_mut(), Arc::from([first, second]));
+        db.db_mut().set_classpath(classpath);
+        let (_, file) = db.add_java("package p; class One extends lib.Z implements lib.A {} class Two extends lib.Z implements lib.A {}");
+        db.seal_workspace();
+        let input = vlie_salsa::FileCompilations::new(
+            db.db(),
+            BTreeMap::from([(file, id.clone())]),
+            BTreeMap::from([(id, compilation)]),
+        );
+        db.db_mut().set_file_compilations(input);
+        let db = db.db();
+        let view = ClassViewKey::of_file(db, file);
+        let class = |package, name| {
+            let base = vlie_def::resolve_type_id_in_view(db, view, package, name).unwrap();
+            erased_class_type(db, view, base, vlie_types::Nullability::NotNull)
+        };
+        let (a, z) = (class("lib", "A"), class("lib", "Z"));
+        let TypeKind::Applied { base, .. } = z.kind(db) else {
+            panic!("expected a class")
+        };
+        assert_eq!(
+            vlie_def::type_decl(db, *base).kind(db),
+            vlie_def::DeclKind::Interface
+        );
+        assert_eq!(
+            vlie_def::type_decl_in(db, view, *base).kind(db),
+            vlie_def::DeclKind::Class
+        );
+        let mut checker = crate::SubtypeChecker::new(db, view);
+        let operands = [class("p", "One"), class("p", "Two")];
+        let lub = checker.jls_lub(&operands);
+        assert_eq!(lub.kind(db), &TypeKind::Intersection(Box::new([z, a])));
+    }
+
     /// ADR-0620: a library class two archives hold with different
     /// superclasses is one type, and each compilation walks the supertypes
     /// of the copy it reads, in the subtype checker as in the supertype

@@ -979,13 +979,17 @@ whether the class declares that constructor or gets a default one.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-27
 - verification: behavioural
-- tests: [crates/vlie-types/tests/cross_language_mapping.rs]
+- tests: [crates/vlie-types/tests/cross_language_mapping.rs,
+  crates/vlie-infer/src/subtype_checker/tests.rs,
+  tests/diagnostics/java/08-type-compatibility/TypeMismatch_rigid_array_arguments.java]
 
 Vlie MUST treat a Java type as a subtype of a type variable that isn't
 being inferred only when JLS 4.10.2 makes it one, so that `return "x";`
-in `static <S> S make()` is rejected.
+in `static <S> S make()` is rejected. A rigid type variable MUST retain
+its rigidity at every depth of an invariant type argument, including
+array elements.
 
 ## REQ-9756
 

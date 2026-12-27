@@ -2,7 +2,7 @@
 id: SPC-1180
 artifact: spec
 status: live
-revised: 2026-12-22
+revised: 2026-12-27
 states:
   [
     REQ-6031,
@@ -310,9 +310,10 @@ dimension expressions (`check_java_index` on `Expr::ArrayNew` in
 `vlie-infer/src/walk/expr.rs`), boxed switch case labels that fail
 conversion (REQ-9780), and wildcard-lambda ground-target mismatches
 (`functional.rs`). In-scope type variables are rigid (JLS 4.10.2), so
-`return "x";` fires `J08001` in `<S> S make`. A method reached through a
-raw type returns the erasure of its declared return type (JLS 4.8,
-REQ-2347).
+`return "x";` fires `J08001` in `<S> S make`. Rigidity also applies
+inside invariant array type arguments: `List<T[][]>` cannot be returned
+as `List<String[][]>` (SPC-0510). A method reached through a raw type
+returns the erasure of its declared return type (JLS 4.8, REQ-2347).
 
 Assignment and return contexts leave a signature-polymorphic
 invocation's declared `Object` result intact. Both
@@ -997,6 +998,7 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J08001` | `assignment`                                                       | `x = e` with an `e` the variable's type can't take                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | `J08001` | `array-initializer-element`                                        | an array initializer's element has a type the component type can't take                                                                                                                                                                                                                                                                                                                                                                                                                                         |
 | `J08001` | `return-to-rigid-type-variable`                                    | `return "x";` in `<S> S make()`, a `String` being no `S` (JLS 4.10.2)                                                                                                                                                                                                                                                                                                                                                                                                                                           |
+| `J08001` | `rigid-array-arguments`                                            | returning a `List<T[][]>` as `List<String[][]>` with `T` rigid; returning it as `List<T[][]>` is accepted (JLS 4.10.2, SPC-0510)                                                                                                                                                                                                                                                                                                                                                                                |
 | `J08001` | `conditional-operand`                                              | a reference conditional's operand that the target can't take, reported at the operand                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | `J08001` | `non-boolean-condition`                                            | an `int` or a `String` as the condition of a `while`, an `if` and a `?:`                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | `J08001` | `non-integral-array-index`                                         | a `String` array index                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |

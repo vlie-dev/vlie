@@ -2,7 +2,7 @@
 id: SPC-0510
 artifact: spec
 status: live
-revised: 2026-12-23
+revised: 2026-12-27
 states:
   [
     REQ-2050,
@@ -188,7 +188,10 @@ impl<'db> SubtypeChecker<'db> {
 returning on the first match (REQ-2050). `is_subtype`, `is_assignable`,
 and `unify` return `bool` and never panic (REQ-2013).
 
-1. **Identity**: `sub == sup` in `O(1)` via Salsa interned IDs.
+1. **Identity**: `sub == sup` in `O(1)` via Salsa interned IDs. **Alias
+   transparency**: Expands `Alias { expansion, .. }` on either side and
+   retries before inspecting either type's kind or nullability in the
+   remaining rules.
 2. **Error and inference-variable absorption**: `Error` and `InferVar`
    absorb on either side (`Error <: T`, `T <: Error`, `InferVar <: T`,
    `T <: InferVar`).
@@ -278,14 +281,14 @@ and `unify` return `bool` and never panic (REQ-2013).
 - **Cast mode**: Under `for_cast`, permits `?`, `? extends A`, and
   `? super A` against invariant/contravariant targets when bounds
   relate.
-- **Invariant argument compatibility**: In non-strict
-  `invariant_arg_compatible`, accepts unresolved markers (`Error`,
-  `InferVar`, non-rigid `TypeParam`), tolerates platform nullability,
-  recurses argument-wise for same-base non-empty `Applied` types and
-  `Array` elements (array recursion in `invariant_arg_compatible`
-  bypasses `check_type_args_compatible`'s rigid type-variable guard),
-  and checks exact `TypeKind` equality otherwise. A `Captured` type is
-  distinct from a rigid `TypeParam` in invariant type-argument positions
+- **Invariant argument compatibility**: `invariant_arg_compatible`
+  accepts unresolved markers (`Error`, `InferVar`, non-rigid
+  `TypeParam`), tolerates platform nullability, recurses argument-wise
+  for same-base non-empty `Applied` types and `Array` elements, and
+  checks exact `TypeKind` equality otherwise. The rigid type-variable
+  guard applies at each invariant position, including nested array
+  elements and enclosing types. A `Captured` type is distinct from a
+  rigid `TypeParam` in invariant type-argument positions
   (`rigid_mismatch`, making `(List<T>) some` on `List<? extends T>`
   unchecked `J09012`).
 
@@ -338,9 +341,7 @@ and `unify` return `bool` and never panic (REQ-2013).
 - **Flexible types**: `Flexible(L, U) <: T` iff `L <: T`;
   `T <: Flexible(L, U)` iff `T <: U`. (No production path constructs
   `TypeKind::Flexible`; in `subtype_checker/mod.rs`, Rules 4, 5, and 9
-  run before Rules 12 and 13.)
-- **Alias transparency**: Expands `Alias { expansion, .. }` on either
-  side and retries (after Rules 4, 5, and 9).
+  run before Rule 12.)
 
 `is_subtype_or_primitive_widening` adds JLS §5.1.2 primitive widening on
 top of `is_subtype` for overload most-specific selection (JLS
@@ -488,8 +489,8 @@ recursion bounding keeping probe-set latency regression below 10%):
   supertypes, merges each parameterization via
   `merge_parameterizations`, and returns either a single type or a
   deterministically sorted `TypeKind::Intersection` (class before
-  interfaces, sorted by FQN; sorting currently reads
-  `vlie_def::type_decl(db, *base)`).
+  interfaces, sorted by FQN). Class kinds come from the active
+  `ClassViewKey` via `vlie_def::type_decl_in`.
 - **`merge_parameterizations` raw/enclosing rule**: Any raw
   parameterization yields a raw result, and enclosing `outer`
   parameterizations merge recursively.
