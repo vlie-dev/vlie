@@ -17,7 +17,6 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 use anyhow::{Context, Result, bail};
 use clap::ValueEnum;
@@ -30,10 +29,12 @@ use vlie_project::sync::{
 };
 use walkdir::WalkDir;
 
+mod runs;
+
+use runs::{ToolRun, ValidRuns, collect_runs, run_kotlinc_test, run_vlie_test};
+
 use super::keymap::KeyMap;
-use super::parse::{Level, ToolDiagnostic, parse_kotlinc_line, parse_vlie_line};
-use super::report::FailedRun;
-use super::{KotlinStdlib, all_lints_toml, check_command, kotlin_stdlib, report, tool_version};
+use super::{KotlinStdlib, all_lints_toml, kotlin_stdlib, report, tool_version};
 
 /// Which subset of Kotlin compiler `testData` tests `--kotlin-testdata` runs.
 #[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Hash, ValueEnum)]
@@ -151,7 +152,7 @@ pub(super) fn run(
         .par_iter()
         .map(|test| run_vlie_test(vlie, test, &stdlib.jar))
         .collect();
-    let runs = collect_runs(&tests, compiler_runs, vlie_runs)?;
+    let runs = collect_runs(&tests, compiler_runs, vlie_runs);
     let ValidRuns {
         file_names,
         compiler: compiler_diagnostics,
@@ -450,234 +451,6 @@ fn build_compiler_config(directives: &vlie_common::KotlinTestDirectives) -> Opti
     })
 }
 
-/// What one tool run on one staged test yields: the diagnostics it printed
-/// and, when the run can't stand as that tool's verdict, why.
-struct ToolRun {
-    diagnostics: Vec<ToolDiagnostic>,
-    failure: Option<String>,
-}
-
-impl ToolRun {
-    fn failed(reason: String) -> Self {
-        Self {
-            diagnostics: Vec::new(),
-            failure: Some(reason),
-        }
-    }
-}
-
-/// The first line the tool printed, cut to a length a report line can hold.
-fn first_line(text: &str) -> String {
-    let line = text.lines().map(str::trim).find(|l| !l.is_empty());
-    line.map_or_else(String::new, |l| {
-        let cut: String = l.chars().take(200).collect();
-        format!(": {cut}")
-    })
-}
-
-/// Names how a child exited when the exit can't produce a verdict, or `None`
-/// when the exit is one of `valid` codes.
-fn abnormal_exit(status: std::process::ExitStatus, valid: &[i32]) -> Option<String> {
-    match status.code() {
-        Some(code) if valid.contains(&code) => None,
-        Some(code) => Some(format!("exited with status {code}")),
-        None => Some("ended without an exit status (killed by a signal)".to_string()),
-    }
-}
-
-/// Compiles every module of `test` with `kotlinc` in dependency order, passing
-/// both `.kt` and `.java` files of each module so `kotlinc` checks mixed
-/// Java+Kotlin tests against Java declarations.
-///
-/// The compiler's verdict stands only when it exits `0`, or exits `1` after
-/// printing an error on a staged source file. Any other exit, such as `2` for
-/// an internal error, or an error exit with no source diagnostic, is a failed
-/// run that holds no verdict.
-fn run_kotlinc_test(kotlinc: &Path, test: &StagedTest) -> Result<ToolRun> {
-    let mut diagnostics = Vec::new();
-    let mut outputs: FxHashMap<&str, PathBuf> = FxHashMap::default();
-    let directive_args = test.bundle.directives.kotlinc_args();
-
-    for (idx, module) in test.modules.iter().enumerate() {
-        let has_kt = module.files.iter().any(|(_, _, l)| *l == Language::Kotlin);
-        if !has_kt {
-            continue;
-        }
-        let classes = test.project_dir.join("classes").join(format!("m{idx}"));
-        fs::create_dir_all(&classes)?;
-
-        let mut command = Command::new(kotlinc);
-        command.arg("-Xrender-internal-diagnostic-names");
-        command.args(&directive_args);
-
-        let dep_paths: Vec<PathBuf> = module
-            .deps
-            .iter()
-            .filter_map(|dep| outputs.get(dep.as_str()).cloned())
-            .collect();
-        if !dep_paths.is_empty() {
-            let joined =
-                std::env::join_paths(&dep_paths).context("joining module classpath for kotlinc")?;
-            command.arg("-cp").arg(&joined);
-            let friends: Vec<String> = dep_paths
-                .iter()
-                .map(|p| p.to_string_lossy().into_owned())
-                .collect();
-            command.arg(format!("-Xfriend-paths={}", friends.join(",")));
-        }
-
-        command.arg("-d").arg(&classes);
-        for (_, path, _) in &module.files {
-            command.arg(path);
-        }
-
-        let output = command
-            .output()
-            .context("running kotlinc — is it on PATH?")?;
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        let mut source_error = false;
-        for line in stderr.lines() {
-            if let Some(mut diagnostic) = parse_kotlinc_line(line)
-                && let Some((report_name, _, lang)) = find_module_file(module, &diagnostic.file)
-            {
-                source_error |= diagnostic.level == Level::Error;
-                if *lang == Language::Kotlin {
-                    diagnostic.file = report_name.clone();
-                    diagnostics.push(diagnostic);
-                }
-            }
-        }
-        if let Some(exit) = abnormal_exit(output.status, &[0, 1]) {
-            return Ok(ToolRun::failed(format!(
-                "kotlinc {exit}{}",
-                first_line(&stderr)
-            )));
-        }
-        if output.status.code() == Some(1) && !source_error {
-            return Ok(ToolRun::failed(format!(
-                "kotlinc exited with status 1 and printed no source error{}",
-                first_line(&stderr)
-            )));
-        }
-        outputs.insert(module.name.as_str(), classes);
-    }
-
-    Ok(ToolRun {
-        diagnostics,
-        failure: None,
-    })
-}
-
-/// Checks `test` with `vlie check`. Its verdict stands only when it exits `0`
-/// (no error) or `1` (errors reported); any other exit is a failed run.
-fn run_vlie_test(vlie: &Path, test: &StagedTest, stdlib_jar: &Path) -> Result<ToolRun> {
-    let output = check_command(vlie)
-        .args(["--jobs", "1"])
-        .arg("--config")
-        .arg(test.project_dir.join(".vlie.toml"))
-        .arg("--project")
-        .arg(&test.project_dir)
-        .current_dir(&test.project_dir)
-        .env("KOTLIN_STDLIB", stdlib_jar)
-        .env("VLIE_NO_DAEMON", "1")
-        .output()
-        .with_context(|| format!("running {}", vlie.display()))?;
-
-    if let Some(exit) = abnormal_exit(output.status, &[0, 1]) {
-        return Ok(ToolRun::failed(format!(
-            "vlie check {exit}{}",
-            first_line(&String::from_utf8_lossy(&output.stderr))
-        )));
-    }
-    let mut diagnostics = Vec::new();
-    for line in String::from_utf8_lossy(&output.stdout).lines() {
-        if let Some(mut diagnostic) = parse_vlie_line(line)
-            && let Some((report_name, _, lang)) = find_test_file(test, &diagnostic.file)
-            && *lang == Language::Kotlin
-        {
-            diagnostic.file = report_name.clone();
-            diagnostics.push(diagnostic);
-        }
-    }
-    Ok(ToolRun {
-        diagnostics,
-        failure: None,
-    })
-}
-
-/// The comparisons both tools completed, and the runs that left none.
-struct ValidRuns {
-    /// The Kotlin files of the valid comparisons: the acceptance denominator.
-    file_names: Vec<String>,
-    compiler: Vec<ToolDiagnostic>,
-    vlie: Vec<ToolDiagnostic>,
-    failed: Vec<FailedRun>,
-}
-
-/// Pairs each test's `kotlinc` and `vlie` runs. A test whose either run
-/// failed is no comparison: neither tool's output, nor its files, enter a
-/// figure, and every failed run is named with its bundle and reason.
-fn collect_runs(
-    tests: &[StagedTest],
-    compiler_runs: Vec<Result<ToolRun>>,
-    vlie_runs: Vec<Result<ToolRun>>,
-) -> Result<ValidRuns> {
-    let mut valid = ValidRuns {
-        file_names: Vec::new(),
-        compiler: Vec::new(),
-        vlie: Vec::new(),
-        failed: Vec::new(),
-    };
-    for ((test, compiler), vlie) in tests.iter().zip(compiler_runs).zip(vlie_runs) {
-        let (compiler, vlie) = (compiler?, vlie?);
-        let mut failed = false;
-        for (tool, run) in [("kotlinc", &compiler), ("vlie", &vlie)] {
-            if let Some(reason) = &run.failure {
-                failed = true;
-                valid.failed.push(FailedRun {
-                    bundle: test.name.clone(),
-                    tool,
-                    reason: reason.clone(),
-                });
-            }
-        }
-        if failed {
-            continue;
-        }
-        valid.file_names.extend(
-            test.modules
-                .iter()
-                .flat_map(|m| m.files.iter())
-                .filter(|(_, _, lang)| *lang == Language::Kotlin)
-                .map(|(name, _, _)| name.clone()),
-        );
-        valid.compiler.extend(compiler.diagnostics);
-        valid.vlie.extend(vlie.diagnostics);
-    }
-    Ok(valid)
-}
-
-fn find_module_file<'a>(
-    module: &'a StagedModule,
-    printed: &str,
-) -> Option<&'a (String, PathBuf, Language)> {
-    let printed = printed.replace('\\', "/");
-    module.files.iter().find(|(_, path, _)| {
-        path.to_string_lossy()
-            .replace('\\', "/")
-            .ends_with(&printed)
-    })
-}
-
-fn find_test_file<'a>(
-    test: &'a StagedTest,
-    printed: &str,
-) -> Option<&'a (String, PathBuf, Language)> {
-    test.modules
-        .iter()
-        .find_map(|module| find_module_file(module, printed))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -687,42 +460,6 @@ mod tests {
             jar: dir.join("kotlin-stdlib.jar"),
             version: "2.4.20".to_string(),
         }
-    }
-
-    /// A diagnostic cut from `vlie check`'s list would read as compiler-only,
-    /// so the run asks for the whole list: the stand-in `vlie` reports its
-    /// finding only then.
-    #[cfg(unix)]
-    #[test]
-    fn a_kotlin_test_run_asks_vlie_for_every_diagnostic() {
-        use std::os::unix::fs::PermissionsExt;
-
-        let dir = tempfile::tempdir().unwrap();
-        let file = dir.path().join("a.kt");
-        let vlie = dir.path().join("vlie");
-        fs::write(
-            &vlie,
-            r#"#!/bin/sh
-case "$*" in *"--limit 0"*) ;; *) exit 0 ;; esac
-echo '{"file":"a.kt","severity":"error","code":"K08001","range":{"start":{"line":0,"character":0},"end":{"line":0,"character":1}}}'
-"#,
-        )
-        .unwrap();
-        fs::set_permissions(&vlie, fs::Permissions::from_mode(0o755)).unwrap();
-        let test = StagedTest {
-            name: "a.kt".to_string(),
-            project_dir: dir.path().to_path_buf(),
-            bundle: parse_kotlin_testdata("fun f() {}\n", "a.kt"),
-            modules: vec![StagedModule {
-                name: "main".to_string(),
-                deps: Vec::new(),
-                root: dir.path().to_path_buf(),
-                files: vec![("a.kt".to_string(), file, Language::Kotlin)],
-            }],
-        };
-
-        let found = run_vlie_test(&vlie, &test, &dir.path().join("stdlib.jar")).unwrap();
-        assert_eq!(found.diagnostics.len(), 1);
     }
 
     #[test]
@@ -865,158 +602,5 @@ fun use(l: Lib) = l
                 .iter()
                 .any(|a| a == "-XXLanguage:+ContextParameters")
         );
-    }
-
-    /// A staged one-file test and stand-in tools that exit as scripted.
-    #[cfg(unix)]
-    struct Scripted {
-        dir: tempfile::TempDir,
-        test: StagedTest,
-    }
-
-    #[cfg(unix)]
-    impl Scripted {
-        fn new() -> Self {
-            let dir = tempfile::tempdir().unwrap();
-            let file = dir.path().join("a.kt");
-            fs::write(&file, "fun f() {}\n").unwrap();
-            let test = StagedTest {
-                name: "diagnostics/a.kt".to_string(),
-                project_dir: dir.path().to_path_buf(),
-                bundle: parse_kotlin_testdata("fun f() {}\n", "a.kt"),
-                modules: vec![StagedModule {
-                    name: "main".to_string(),
-                    deps: Vec::new(),
-                    root: dir.path().to_path_buf(),
-                    files: vec![("diagnostics/a.kt".to_string(), file, Language::Kotlin)],
-                }],
-            };
-            Self { dir, test }
-        }
-
-        fn tool(&self, name: &str, body: &str) -> PathBuf {
-            use std::os::unix::fs::PermissionsExt;
-
-            let path = self.dir.path().join(name);
-            fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
-            fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
-            path
-        }
-
-        /// A `kotlinc` that prints `stderr` (with `FILE` the staged file) and
-        /// exits with `code`.
-        fn kotlinc(&self, stderr: &str, code: i32) -> PathBuf {
-            self.tool(
-                "kotlinc",
-                &format!("for a; do FILE=$a; done\ncat >&2 <<EOF\n{stderr}\nEOF\nexit {code}"),
-            )
-        }
-
-        /// A `vlie` that prints `stdout` and exits with `code`.
-        fn vlie(&self, stdout: &str, code: i32) -> PathBuf {
-            self.tool("vlie", &format!("echo '{stdout}'\nexit {code}"))
-        }
-
-        fn compare(&self, kotlinc: &Path, vlie: &Path) -> report::Report {
-            let compiler = run_kotlinc_test(kotlinc, &self.test);
-            let analyzer = run_vlie_test(vlie, &self.test, &self.dir.path().join("stdlib.jar"));
-            let runs = collect_runs(
-                std::slice::from_ref(&self.test),
-                vec![compiler],
-                vec![analyzer],
-            )
-            .unwrap();
-            let mut report = report::compare(
-                &runs.file_names,
-                &runs.compiler,
-                &runs.vlie,
-                &KeyMap::from_entries(&[], &[], &[]),
-                BTreeMap::new(),
-            );
-            report.failed_runs = runs.failed;
-            report
-        }
-    }
-
-    #[cfg(unix)]
-    const VLIE_ERROR: &str = r#"{"file":"a.kt","severity":"error","code":"K08001","range":{"start":{"line":0,"character":0},"end":{"line":0,"character":1}}}"#;
-
-    #[cfg(unix)]
-    const KOTLINC_ERROR: &str = "$FILE:1:1: error: [TYPE_MISMATCH] mismatch";
-
-    #[cfg(unix)]
-    #[test]
-    fn a_file_both_tools_accept_is_a_valid_agreeing_comparison() {
-        let s = Scripted::new();
-        let report = s.compare(&s.kotlinc("", 0), &s.vlie("", 0));
-        assert!(report.failed_runs.is_empty());
-        assert_eq!(report.summary.files_compiler_accepts, 1);
-        assert_eq!(report.summary.acceptance_agree, 1);
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn an_ordinary_compilation_error_is_a_valid_comparison() {
-        let s = Scripted::new();
-        let report = s.compare(&s.kotlinc(KOTLINC_ERROR, 1), &s.vlie(VLIE_ERROR, 1));
-        assert!(report.failed_runs.is_empty());
-        assert_eq!(report.summary.files_compiler_accepts, 0);
-        assert_eq!(report.summary.acceptance_agree, 1);
-
-        let missed = s.compare(&s.kotlinc(KOTLINC_ERROR, 1), &s.vlie("", 0));
-        assert_eq!(missed.summary.acceptance_false_negative, 1);
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn a_compiler_crash_is_a_failed_run_not_an_accepted_file() {
-        let s = Scripted::new();
-        // The backend exception follows a parsed diagnostic and exits 2, as
-        // on `javaInheritsPrivateKtClassDisabled.kt`.
-        let report = s.compare(
-            &s.kotlinc(
-                "$FILE:1:1: warning: [UNUSED] w\nexception: backend failed",
-                2,
-            ),
-            &s.vlie("", 0),
-        );
-        assert_eq!(report.failed_runs.len(), 1);
-        assert_eq!(report.failed_runs[0].bundle, "diagnostics/a.kt");
-        assert_eq!(report.failed_runs[0].tool, "kotlinc");
-        assert!(report.failed_runs[0].reason.contains("status 2"));
-        assert!(report.files.is_empty());
-        assert_eq!(report.summary.files_compiler_accepts, 0);
-        assert_eq!(report.summary.acceptance_agree, 0);
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn a_compiler_error_exit_without_a_source_error_is_a_failed_run() {
-        let s = Scripted::new();
-        let report = s.compare(&s.kotlinc("error: bad option", 1), &s.vlie("", 0));
-        assert_eq!(report.failed_runs.len(), 1);
-        assert!(report.failed_runs[0].reason.contains("no source error"));
-        assert!(report.files.is_empty());
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn an_analyzer_failure_is_a_failed_run_whatever_the_compiler_says() {
-        let s = Scripted::new();
-        let report = s.compare(&s.kotlinc("", 0), &s.vlie("", 101));
-        assert_eq!(report.failed_runs.len(), 1);
-        assert_eq!(report.failed_runs[0].tool, "vlie");
-        assert!(report.failed_runs[0].reason.contains("status 101"));
-        assert!(report.files.is_empty());
-        assert_eq!(report.summary.files_compiler_accepts, 0);
-    }
-
-    #[cfg(unix)]
-    #[test]
-    fn both_tools_failing_names_both_runs() {
-        let s = Scripted::new();
-        let report = s.compare(&s.kotlinc("", 2), &s.vlie("", 2));
-        let tools: Vec<_> = report.failed_runs.iter().map(|f| f.tool).collect();
-        assert_eq!(tools, ["kotlinc", "vlie"]);
     }
 }

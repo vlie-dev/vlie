@@ -264,12 +264,16 @@ section and directive drift:
   `kotlinc -Xrender-internal-diagnostic-names`, passing both `.kt` and
   `.java` files of that module plus `-cp` and `-Xfriend-paths=` pointing
   at prior dependency outputs.
-- Accepts a `kotlinc` run as a verdict only when it exits `0`, or exits
-  `1` after printing an error diagnostic on a staged source file. A
-  signal, any other exit status (such as `2` for an internal compiler
-  error), or an error exit with no source diagnostic is a failed run. A
-  `vlie check` run is a verdict only when it exits `0` or `1`; any other
-  exit status or a signal is a failed run.
+- Decides each run's verdict in `kotlin_testdata/runs.rs`. A `kotlinc`
+  run is a verdict only when it exits `0`, or exits `1` after printing
+  an error diagnostic on a staged source file; a printed path names a
+  staged file only when it matches the file's path by whole components
+  and no other staged file of the module. A signal, any other exit
+  status (such as `2` for an internal compiler error), an error exit
+  with no source error, or a run that can't start or be read is a failed
+  run. A `vlie check` run is a verdict only when it exits `0` or `1`;
+  any other exit status, a signal, or a run that can't start is a failed
+  run.
 - Leaves a bundle with a failed run out of every figure: its files stay
   out of the acceptance denominator and the diagnostics of both tools on
   it enter no count. The report lists each failed run in `failed_runs`
