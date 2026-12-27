@@ -11,12 +11,13 @@ mod selection;
 
 pub(super) use diagnostics::{
     KotlinChoice, diagnose_kt_arity, diagnose_kt_inapplicable_candidate,
-    diagnose_kt_named_arguments, diagnose_kt_spread_errors, kotlin_choice,
+    diagnose_kt_named_arguments, diagnose_kt_spread_errors, fixed_value_param_refs, kotlin_choice,
     kotlin_overload_ambiguity, kt_argument_mapping, kt_arguments_are_judged, kt_candidate_params,
     mentions_function_type, report_kotlin_overload, required_parameters,
 };
 pub(super) use selection::{KotlinSelection, select_reference};
 
+use vlie_hir::ExprId;
 use vlie_resolve::ResolvedName;
 use vlie_salsa::TypeId;
 use vlie_types::{InferTy, Nullability, Type, TypeArg, TypeKind};
@@ -345,6 +346,71 @@ pub(super) enum ArityFallback {
 /// it, the member recovery takes among those of the call's arity, else the
 /// declared result of the first member of the name, a best-effort type for
 /// a call nothing fits; `None` when it refuses.
+/// When a Kotlin call has no applicable candidate with the arguments' declared
+/// types and at least one argument carries a pending [`UnstableTypeTest`],
+/// retry selection with those arguments narrowed. If a candidate becomes
+/// applicable, emit the stability diagnostic for every argument whose narrowing
+/// was actually required and return the narrowed selection and argument types.
+pub(super) fn retry_with_unstable_type_test_args<'db>(
+    ctx: &mut InferenceContext<'db>,
+    candidates: &[Candidate<'db>],
+    call: ExprId<'db>,
+    arg_tys: &[InferTy<'db>],
+    args: &[ExprId<'db>],
+    witnesses: &[Type<'db>],
+) -> Option<(KotlinSelection<'db>, Vec<InferTy<'db>>)> {
+    if !args
+        .iter()
+        .any(|arg| ctx.in_progress.unstable_type_tests.contains_key(arg))
+    {
+        return None;
+    }
+    let narrowed_tys: Vec<InferTy<'db>> = args
+        .iter()
+        .enumerate()
+        .map(
+            |(i, arg)| match ctx.in_progress.unstable_type_tests.get(arg) {
+                Some(test) => InferTy::Resolved(test.narrowed),
+                None => arg_tys[i].clone(),
+            },
+        )
+        .collect();
+    let selection = KotlinSelection::of_candidates(
+        ctx,
+        candidates.to_vec(),
+        call,
+        &narrowed_tys,
+        args,
+        witnesses,
+    );
+    selection.applicable_candidate()?;
+    let mut needed = Vec::new();
+    for (i, &arg) in args.iter().enumerate() {
+        if !ctx.in_progress.unstable_type_tests.contains_key(&arg) {
+            continue;
+        }
+        let mut without = narrowed_tys.clone();
+        without[i] = arg_tys[i].clone();
+        let test_sel = KotlinSelection::of_candidates(
+            ctx,
+            candidates.to_vec(),
+            call,
+            &without,
+            args,
+            witnesses,
+        );
+        if test_sel.applicable_candidate().is_none() {
+            needed.push(arg);
+        }
+    }
+    for arg in needed {
+        if let Some(test) = ctx.in_progress.unstable_type_tests.remove(&arg) {
+            ctx.in_progress.diagnostics.push(test.report);
+        }
+    }
+    Some((selection, narrowed_tys))
+}
+
 pub(super) fn type_receiver_call<'db>(
     ctx: &mut InferenceContext<'db>,
     lookup: &super::call::SelectionLookup<'_, 'db>,
@@ -367,20 +433,53 @@ pub(super) fn type_receiver_call<'db>(
         call.type_args,
         ctx.expr_position(call.expr_id),
     );
-    let selection = KotlinSelection::of_candidates(
+    let candidate_list: Vec<Candidate<'db>> = members
+        .iter()
+        .filter(|member| {
+            fallback == ArityFallback::Allowed
+                || (member.candidate.accessible
+                    && !matches!(
+                        &member.candidate.name,
+                        ResolvedName::Member {
+                            owner,
+                            member_index
+                        } if super::resolve::kotlin_member_hidden(
+                            ctx,
+                            lookup.tid,
+                            *owner,
+                            *member_index
+                        )
+                    ))
+        })
+        .map(|m| m.candidate.clone())
+        .collect();
+    let mut selection = KotlinSelection::of_candidates(
         ctx,
-        members.iter().filter(|member| {
-            fallback == ArityFallback::Allowed || (member.candidate.accessible && !matches!(&member.candidate.name,
-                ResolvedName::Member { owner, member_index } if super::resolve::kotlin_member_hidden(ctx, lookup.tid, *owner, *member_index)))
-        }).map(|m| m.candidate.clone()).collect(),
+        candidate_list.clone(),
         call.expr_id,
         call.arg_tys,
         call.args,
         &witnesses,
     );
+    let mut narrowed_arg_tys: Option<Vec<InferTy<'db>>> = None;
+    if fallback == ArityFallback::Refused
+        && selection.applicable_candidate().is_none()
+        && let Some((retried, tys)) = retry_with_unstable_type_test_args(
+            ctx,
+            &candidate_list,
+            call.expr_id,
+            call.arg_tys,
+            call.args,
+            &witnesses,
+        )
+    {
+        selection = retried;
+        narrowed_arg_tys = Some(tys);
+    }
+    let effective_arg_tys = narrowed_arg_tys.as_deref().unwrap_or(call.arg_tys);
     let chosen = match fallback {
         ArityFallback::Refused => selection.applicable_candidate(),
-        ArityFallback::Allowed => selection.typed_candidate(call.arg_tys.len()),
+        ArityFallback::Allowed => selection.typed_candidate(effective_arg_tys.len()),
     };
     let Some(candidate) = chosen.cloned() else {
         return match fallback {
@@ -408,7 +507,7 @@ pub(super) fn type_receiver_call<'db>(
             call.expr_id,
             call.method_name,
             &selection,
-            call.arg_tys,
+            effective_arg_tys,
             lookup.written,
         );
     }
@@ -428,7 +527,7 @@ pub(super) fn type_receiver_call<'db>(
         ctx,
         call.expr_id,
         &candidate,
-        call.arg_tys,
+        effective_arg_tys,
         call.args,
         call.type_args,
         lookup.written,

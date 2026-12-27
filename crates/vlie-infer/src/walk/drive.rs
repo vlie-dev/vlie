@@ -131,6 +131,9 @@ pub(super) enum Step<'db> {
     DeclareClass(vlie_hir::InnerClass),
     /// Snapshot facts immediately before a conditional child starts.
     SaveRefinements,
+    /// Prove the place an expression names non-null, as the selector of a
+    /// safe call `x?.f(..)` runs only when its receiver `x` isn't null.
+    AssumeNonNull(ExprId<'db>),
     /// Push an expected-type frame for the duration of the next scheduled child.
     PushExpected(Expected<'db>),
     /// Pop the expected-type frame pushed by a matching [`Step::PushExpected`].
@@ -168,6 +171,7 @@ pub(super) fn run_worklist<'db>(ctx: &mut InferenceContext<'db>, root: ExprId<'d
             Step::PopYieldTarget => ctx.pop_yield_target(),
             Step::DeclareClass(class) => super::class_facts::record(ctx, class),
             Step::SaveRefinements => ctx.refinements.save_top(),
+            Step::AssumeNonNull(expr) => assume_expr_non_null(ctx, expr),
             Step::Post(post) => run_post(ctx, post, &mut stack),
             // A synthesized desugar can reuse one `ExprId` as the child of two
             // different parents (a loop's iterator temporary is the receiver
@@ -273,12 +277,42 @@ fn run_post<'db>(ctx: &mut InferenceContext<'db>, post: PostStep<'db>, stack: &m
     }
 }
 
-/// Schedule a possibly skipped child. Save at evaluation time so preceding
-/// siblings (such as the receiver of a safe call) contribute their facts.
-pub(super) fn sched_conditional<'db>(stack: &mut Vec<Step<'db>>, child: ExprId<'db>) {
+/// Record that `expr` evaluated to a non-null value in Kotlin: narrow the
+/// place `expr` names to `NotNull`, or — when `expr` is a safe cast `x as? T`
+/// — narrow `x` to the non-null `T` (`x as? T ?: return`, `(x as? T)?.let`).
+pub(super) fn assume_expr_non_null<'db>(ctx: &mut InferenceContext<'db>, expr: ExprId<'db>) {
+    if let Some(target) = super::resolve_narrow_target(ctx, expr) {
+        ctx.refinements.narrow_target(target, Narrowing::NotNull);
+    } else if let vlie_hir::Expr::Cast {
+        expr: operand,
+        safe: true,
+        ..
+    } = &ctx.bwsm.body.exprs[expr]
+        && let InferTy::Resolved(cast_ty) = ctx.expr_ty(expr)
+        && !cast_ty.has_error(ctx.db)
+        && let Some(target) = super::resolve_narrow_target(ctx, *operand)
+    {
+        let narrowed = crate::kotlin_view::non_null(ctx.db, ctx.view, cast_ty);
+        ctx.refinements
+            .narrow_target(target, Narrowing::IsType(narrowed));
+    }
+}
+
+/// Schedule the receiver of a Kotlin safe call `x?.f(a)` and then its
+/// selector, which runs only when `x` isn't null: the selector, its arguments
+/// and its lambdas see the place `x` names as non-null, and the path that
+/// skips the selector keeps the facts after the receiver. Java has no safe
+/// call, and its targets are only locals that a safe call never names.
+pub(super) fn sched_safe_selector<'db>(
+    stack: &mut Vec<Step<'db>>,
+    receiver: ExprId<'db>,
+    selector: ExprId<'db>,
+) {
     push_post(stack, PostStep::JoinRefinements);
-    sched_child(stack, child);
+    sched_child(stack, selector);
+    stack.push(Step::AssumeNonNull(receiver));
     stack.push(Step::SaveRefinements);
+    sched_child(stack, receiver);
 }
 
 /// Schedule a lambda body: `expected` becomes both the body's

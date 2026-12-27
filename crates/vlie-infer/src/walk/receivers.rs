@@ -507,7 +507,7 @@ pub(crate) fn resolve_narrow_target<'db>(
         }
         Expr::FieldAccess { receiver, name } => {
             let Expr::This { qualifier } = &body.exprs[*receiver] else {
-                return None;
+                return qualified_target(ctx, expr);
             };
             let (kind, ty) = kotlin_this(ctx, *receiver, qualifier.as_deref())?;
             let TypeKind::Applied { base, .. } = ty.kind(ctx.db) else {
@@ -524,9 +524,176 @@ pub(crate) fn resolve_narrow_target<'db>(
     })
 }
 
+/// The place a Kotlin field access `a.b`, or a longer chain such as
+/// `this.a.b.c`, reads. Stability of the intermediate receivers and the leaf
+/// property is judged by [`receiver_chain_stability`] once the receivers have
+/// been typed, so the write prepass can also resolve chains before typing and
+/// unstable intermediate receivers report `K17001`–`K17007` rather than going
+/// silent. A chain is walked with a loop, however long.
+fn qualified_target<'db>(
+    ctx: &InferenceContext<'db>,
+    expr: ExprId<'db>,
+) -> Option<NarrowTarget<'db>> {
+    let body = &ctx.bwsm.body;
+    // Each name read along the chain, the last read first.
+    let mut names = Vec::new();
+    let mut innermost = expr;
+    while let Expr::FieldAccess { receiver, name } = &body.exprs[innermost] {
+        if matches!(body.exprs[*receiver], Expr::This { .. }) {
+            break;
+        }
+        names.push(name.clone());
+        innermost = *receiver;
+    }
+    // The chain starts at a name, `it`, or a `this.x` read, none of which
+    // leads back here.
+    let base = resolve_narrow_target(ctx, innermost)?;
+    Some(NarrowTarget::qualified(base, names.into_iter().rev()))
+}
+
+/// Smart-cast stability of a property read or a qualified chain `a.b.c`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) enum ChainStability {
+    /// Every receiver along the chain and the leaf property are stable.
+    /// `is_kotlin_property` is `false` for a plain Java field read directly on
+    /// `this` or as a bare member.
+    Stable { is_kotlin_property: bool },
+    /// At least one property along the chain, or the leaf property itself, is
+    /// unstable and reports this diagnostic code naming the offending property
+    /// (`inner` for `c.inner.text` when `inner` is `var` and `text` is `val`).
+    Unstable {
+        kind: vlie_common::DiagnosticKind,
+        property_name: smol_str::SmolStr,
+    },
+    /// An intermediate receiver cannot carry a stable smart cast (a captured
+    /// mutable local, a closure-reassigned local, or a non-property receiver).
+    Untrackable,
+}
+
+/// Judge the stability of the receiver chain `receiver` leading up to a leaf
+/// member `(leaf_owner, leaf_member, leaf_name)` (Kotlin specification,
+/// "Smart cast sink stability").
+pub(super) fn receiver_chain_stability<'db>(
+    ctx: &InferenceContext<'db>,
+    receiver: ExprId<'db>,
+    leaf_owner: TypeId<'db>,
+    leaf_member: u32,
+    leaf_name: &smol_str::SmolStr,
+) -> ChainStability {
+    let leaf = super::resolve::member_property_stability(ctx, leaf_owner, leaf_member);
+    let body = &ctx.bwsm.body;
+    if matches!(body.exprs[receiver], Expr::This { .. }) {
+        return match leaf {
+            Some(Ok(())) => ChainStability::Stable {
+                is_kotlin_property: true,
+            },
+            Some(Err(kind)) => ChainStability::Unstable {
+                kind,
+                property_name: leaf_name.clone(),
+            },
+            None => ChainStability::Stable {
+                is_kotlin_property: false,
+            },
+        };
+    }
+    // Collect intermediate receivers from innermost to outermost so an earlier
+    // unstable property along the chain reports first with its own name.
+    let mut chain = Vec::new();
+    let mut cur = receiver;
+    loop {
+        chain.push(cur);
+        match &body.exprs[cur] {
+            Expr::FieldAccess {
+                receiver: inner, ..
+            } if !matches!(body.exprs[*inner], Expr::This { .. }) => {
+                cur = *inner;
+            }
+            _ => break,
+        }
+    }
+    let mut first_err: Option<(vlie_common::DiagnosticKind, smol_str::SmolStr)> = None;
+    for node in chain.into_iter().rev() {
+        match &body.exprs[node] {
+            Expr::FieldAccess { name, .. } => {
+                let Some((owner, member_index)) = ctx
+                    .in_progress
+                    .field_resolutions
+                    .get(node)
+                    .copied()
+                    .flatten()
+                else {
+                    return ChainStability::Untrackable;
+                };
+                match super::resolve::member_property_stability(ctx, owner, member_index) {
+                    Some(Ok(())) => {}
+                    Some(Err(kind)) => {
+                        first_err.get_or_insert_with(|| (kind, name.clone()));
+                    }
+                    None => return ChainStability::Untrackable,
+                }
+            }
+            _ => match resolve_narrow_target(ctx, node) {
+                Some(NarrowTarget::Local(local)) => {
+                    if super::resolve::closure_reassigns(ctx, local) {
+                        return ChainStability::Untrackable;
+                    }
+                }
+                Some(NarrowTarget::ImplicitIt(_)) => {}
+                Some(NarrowTarget::Captured { owner, binding }) => {
+                    if vlie_hir::function_body(ctx.db, owner).body.bindings[binding].is_mutable {
+                        return ChainStability::Untrackable;
+                    }
+                }
+                Some(NarrowTarget::Property { name, .. }) => {
+                    let member = match ctx.in_progress.path_resolutions.get(node) {
+                        Some(
+                            ResolvedName::Member {
+                                owner,
+                                member_index,
+                            }
+                            | ResolvedName::Extension {
+                                receiver: owner,
+                                member_index,
+                            },
+                        ) => Some((*owner, *member_index)),
+                        _ => None,
+                    };
+                    let Some((owner, member_index)) = member else {
+                        return ChainStability::Untrackable;
+                    };
+                    match super::resolve::member_property_stability(ctx, owner, member_index) {
+                        Some(Ok(())) => {}
+                        Some(Err(kind)) => {
+                            first_err.get_or_insert((kind, name));
+                        }
+                        None => return ChainStability::Untrackable,
+                    }
+                }
+                _ => return ChainStability::Untrackable,
+            },
+        }
+    }
+    if let Some((kind, property_name)) = first_err {
+        return ChainStability::Unstable {
+            kind,
+            property_name,
+        };
+    }
+    match leaf {
+        Some(Ok(())) => ChainStability::Stable {
+            is_kotlin_property: true,
+        },
+        Some(Err(kind)) => ChainStability::Unstable {
+            kind,
+            property_name: leaf_name.clone(),
+        },
+        None => ChainStability::Untrackable,
+    }
+}
+
 /// The place the property a call names holds, for `f()` on an implicit
-/// dispatch receiver of `owner` and for `this.f()`, as
-/// [`resolve_narrow_target`] keys a read of it.
+/// dispatch receiver of `owner`, for `this.f()`, and for a qualified `a.f()`,
+/// as [`resolve_narrow_target`] keys a read of it.
 pub(super) fn callee_narrow_target<'db>(
     ctx: &InferenceContext<'db>,
     call: ExprId<'db>,
@@ -546,11 +713,12 @@ pub(super) fn callee_narrow_target<'db>(
             ImplicitReceiverKind::Dispatch,
             dispatch_receiver_id(ctx, owner),
         ),
-        Some(this) => {
-            let Expr::This { qualifier } = &body.exprs[this] else {
-                return None;
+        Some(recv) => {
+            let Expr::This { qualifier } = &body.exprs[recv] else {
+                let base = resolve_narrow_target(ctx, recv)?;
+                return Some(NarrowTarget::qualified(base, [method_name.clone()]));
             };
-            let (kind, ty) = kotlin_this(ctx, this, qualifier.as_deref())?;
+            let (kind, ty) = kotlin_this(ctx, recv, qualifier.as_deref())?;
             let TypeKind::Applied { base, .. } = ty.kind(ctx.db) else {
                 return None;
             };

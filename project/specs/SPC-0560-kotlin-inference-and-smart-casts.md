@@ -633,14 +633,36 @@ pub(crate) struct TypeRefinementMap<'db> {
     view: vlie_def::ClassViewKey<'db>,
 }
 
-pub(crate) enum NarrowTarget<'db> {
+pub enum NarrowRoot<'db> {
     Local(BindingId<'db>),
+    Captured {
+        owner: FunctionLoc<'db>,
+        binding: BindingId<'db>,
+    },
+    ImplicitIt(ParameterlessLambda<'db>),
     Property {
         receiver: TypeId<'db>,
         kind: vlie_hir::ImplicitReceiverKind,
         name: smol_str::SmolStr,
     },
+}
+
+pub enum NarrowTarget<'db> {
+    Local(BindingId<'db>),
+    Captured {
+        owner: FunctionLoc<'db>,
+        binding: BindingId<'db>,
+    },
     ImplicitIt(ParameterlessLambda<'db>),
+    Property {
+        receiver: TypeId<'db>,
+        kind: vlie_hir::ImplicitReceiverKind,
+        name: smol_str::SmolStr,
+    },
+    Qualified {
+        root: Box<NarrowRoot<'db>>,
+        segments: Box<[smol_str::SmolStr]>,
+    },
 }
 
 pub(crate) enum Narrowing<'db> {
@@ -662,6 +684,22 @@ pub(crate) enum Narrowing<'db> {
   when their types coincide. Reads use the resolved path, and the write
   prepass uses the same lookup before the path is typed. The member read
   checks stability as described in `SPC-1680`.
+- A field access `a.b`, and a longer chain such as `this.a.b.c`, is
+  keyed as a flat `Qualified` place (`NarrowRoot` plus a non-empty
+  segment slice, `receivers::qualified_target`) without waiting for
+  typing, so the write prepass resolves chains too and cloning,
+  comparing, hashing, and dropping stay non-recursive (`REQ-9889`). Only
+  after confirming a Kotlin non-assignment read has an active narrowing
+  does `receivers::receiver_chain_stability` judge the chain: each
+  intermediate receiver must be a local that no closure reassigns, the
+  implicit `it`, an immutable captured local, or a Kotlin member
+  property. When every receiver and the leaf property are stable, the
+  chain narrows; when any property along the chain or at the leaf is
+  unstable, the read reports its stability code naming that offending
+  property (`SPC-1680`); an untrackable intermediate receiver keeps the
+  read at its declared type. A write to a place clears the facts of
+  every place read through it (`NarrowTarget::is_within`), so
+  `o = other` ends a smart cast of `o.inner.text`.
 - `extract_narrowings` walks conditions with an explicit worklist. A
   Kotlin `x is T` supplies `IsType(T)` on success and `IsNotType(T)` on
   failure. A negated test swaps the facts. Pattern bindings receive the
@@ -669,8 +707,9 @@ pub(crate) enum Narrowing<'db> {
   15.20.2, `REQ-2250`).
 - A class declared in a body starts from the facts that hold at its
   declaration (`walk/class_facts.rs`): the members of an object literal
-  or a local class keep a guard's smart cast of a captured value. A
-  local that a closure reassigns passes on no fact.
+  or a local class keep a guard's smart cast of a captured value, and of
+  a property read through it. A local that a closure reassigns passes on
+  no fact.
 - `IsType(T)` selects a subtype or forms an intersection. `IsNotType(T)`
   records exclusion while preserving the effective type, including any
   positive narrowing. It cannot trigger a stability diagnostic by
@@ -685,7 +724,10 @@ pub(crate) enum Narrowing<'db> {
   literal or string template, which proves it non-null. When a branch
   has no guard, its failed conditions narrow the branches after it.
   Several conditions of one branch prove only that the subject is
-  non-null, when each of them does.
+  non-null, when each of them does. A subjectless `when` tests its
+  branch conditions in order, as successive `if`s do: a branch sees each
+  condition before it fail, and the code after a `when` whose branches
+  all leave sees every condition fail.
 - A comparison with null establishes `NotNull` on the unequal path, and
   in Kotlin `==` with a literal or a string template establishes it on
   the equal path. After a successful `x!!`, both the expression and
@@ -701,15 +743,22 @@ pub(crate) enum Narrowing<'db> {
   (`plusAssign`) writes nothing and keeps the facts. A `null` or unknown
   value, a property and a variable that a closure reassigns get no such
   smart cast, and an initializer casts no variable that declares its
-  type. The capture scan (`refinements/writes.rs`) marks each mutable
-  local that a closure reassigns, with where the first such closure is
-  entered. A closure is a lambda or local function the local's scope
-  strictly encloses, or a deferred member body of a class the body
-  declares, which `vlie_hir::inner_class_bodies` lists, where only a
-  stored `null` counts. A narrowed read is unstable after that point, or
-  inside a closure that the local's scope encloses and that its callee
-  doesn't run in place (`in_place_closures`, `walk/contracts.rs`)
-  (`K17005`, `K17006`; `SPC-1680`).
+  type. The capture scan (`refinements/writes.rs`) records each write of
+  a mutable local from a closure: the lambdas and local functions around
+  it that the local's scope strictly encloses, or a deferred member body
+  of a class the body declares, which `vlie_hir::inner_class_bodies`
+  lists, where only a stored `null` counts. A direct anonymous-object
+  `init` block or property initializer runs in place when constructed
+  and counts only through its enclosing lambdas; a deferred member body
+  enters at the outermost non-in-place enclosing lambda or else at the
+  class declaration. A write counts from where the outermost of its
+  lambdas that its callee doesn't run in place (`in_place_closures`,
+  `walk/contracts.rs`) is entered, and a write all of whose lambdas run
+  in place, as in `run { x = "a" }` or an inlined lambda, is a write of
+  the code around it. Receiverless in-place calls are preclassified
+  before the walk (`contracts::preclassify_in_place_closures`), and
+  `K17005`/`K17006` stability checks settle at `InferenceContext::fixup`
+  once `in_place_closures` covers every call in the body (`SPC-1680`).
 
 - `InferenceResult::smart_casts` lists the Kotlin reads whose type a
   narrowing changes: a local, a captured local, a property, the implicit
@@ -717,15 +766,23 @@ pub(crate) enum Narrowing<'db> {
   already satisfies is not listed, nor is one that is impossible (a
   local that a capturing write makes unstable at that read, or an
   unstable property).
-- A type test narrows a non-null property only when the property is
+- A type test narrows a non-null property directly when the property is
   stable (`SPC-1680`). A read of an unstable non-null property keeps its
-  declared type and reports nothing.
+  declared type so uses that only need it stay silent, and records an
+  `UnstableTypeTest` so a field access, call receiver (tried before
+  wrong-arity recovery on the declared type), call argument, or typed
+  initializer that fails on the declared type and succeeds on the
+  narrowed type reports the property's stability code instead.
 
 - A call of a value reads it as any other read does. A local, a captured
-  local, a stable member property named bare or through `this`, and the
-  implicit `it` of `it()` are called at their narrowed type, so
+  local, a stable member property named bare, through `this`, or through
+  a stable qualified receiver (`c.fixed()`), and the implicit `it` of
+  `it()` are called at their narrowed type, so
   `if (x is () -> Unit) x()` is a call. An unstable member-property
-  callee keeps its declared type and reports nothing.
+  callee keeps its declared type unless the invocation fails on the
+  declared type and applies on the narrowed type (`TypeKind::Function`
+  or `operator fun invoke`), in which case it commits its stability code
+  non-speculatively (`invoke::invoke_member_callee`, `SPC-1680`).
   `InferenceResult::value_callees` holds the local a call names.
 - A Kotlin callee is read before the arguments of its call.
   `InferenceContext::callee_facts` keeps the facts in force after the
@@ -759,6 +816,19 @@ pub(crate) enum Narrowing<'db> {
   join with their entry. Assertions and throw contracts in these regions
   cannot establish a fact on a skipped path, while a possible write
   still invalidates earlier facts.
+- The selector of a safe call `x?.f(a)`, its arguments and its lambdas
+  see the place `x` names as non-null (`drive::sched_safe_selector`,
+  `drive::assume_expr_non_null`), so `x?.let { x.length }` is clean, and
+  `(x as? T)?.let { ... }` narrows `x` to the non-null `T` inside the
+  selector; after the call, `x` is as it was.
+- An Elvis `x ?: y` whose fallback diverges (`return`, `throw`, `break`,
+  `continue`, or a call of a `Nothing` result such as `error(..)`)
+  restores the facts saved after `x` — discarding writes made only on
+  the dead fallback — and proves the place `x` names non-null for what
+  follows (`drive::assume_expr_non_null`), so `x ?: return; x.length`
+  reads a non-null `x`, and `x as? T ?: return` narrows `x` to the
+  non-null `T`. A fallback that completes joins with entry and proves
+  nothing.
 - A lambda or anonymous function joins its normal exits with its entry.
   Smart casts established by a guard, assertion, or throw contract
   inside the body stay local to it, even when `callsInPlace` guarantees
@@ -827,6 +897,28 @@ pub(crate) enum Narrowing<'db> {
 | `if (x is T) use(x) else ...`            | The else branch records the exclusion of `T`.                                               |
 | `if (x == null) null else 1`             | The null branch completes, so `x` remains nullable.                                         |
 | `checkNotNull(x)` or `requireNotNull(x)` | Normal completion establishes non-nullness for the local or receiver property (`REQ-2257`). |
+| `require(cond)` or `check(cond)`         | Normal completion applies the positive narrowings of `cond` (`REQ-2257`).                   |
+
+Every form of Kotlin smart cast the walk supports, each of which narrows
+a local, the implicit `it`, a stable member property named bare or
+through `this`, or a stable qualified path:
+
+| Form                            | Example                                                 | Where the smart cast holds                                  |
+| ------------------------------- | ------------------------------------------------------- | ----------------------------------------------------------- |
+| Type test                       | `if (p is Sub) p.only()`                                | The branch where the test holds; `!is` swaps the branches.  |
+| Null check                      | `if (x != null) x.length`                               | The branch where `x` isn't null.                            |
+| Literal comparison              | `if (x == "a") x.length`                                | The branch where they are equal.                            |
+| `&&`, `\|\|` and `!`            | `if (x == null \|\| x.isEmpty()) return`                | The right operand and the combined outcome.                 |
+| Divergent branch                | `if (x == null) return; x.length`                       | The code after the `if`.                                    |
+| `when` with a subject           | `when (x) { null -> 0; is String -> x.length }`         | Each branch, and the branches after a failed condition.     |
+| Subjectless `when`              | `when { x !is String -> 0; else -> x.length }`          | Each branch and the code after branches that all leave.     |
+| Assertion and throw contract    | `x!!; x.length`, `requireNotNull(x)`, `require(x is T)` | The code after the call.                                    |
+| Cast                            | `p as Sub; p.only()`                                    | The code after the cast; `as?` proves nothing.              |
+| Elvis with a divergent fallback | `x ?: return; x.length`                                 | The code after the Elvis.                                   |
+| Safe call                       | `x?.let { x.length }`                                   | The selector, its arguments and its lambdas.                |
+| Assignment                      | `x = "a"; x.length`                                     | The code after the write, for a local no closure reassigns. |
+| Qualified path                  | `if (o.inner.text != null) o.inner.text.length`         | Wherever a fact on the same stable chain holds.             |
+| Captured value in a class       | `if (x != null) object { val n = x.length }`            | The members of a class the body declares after the check.   |
 
 ## Failure paths
 

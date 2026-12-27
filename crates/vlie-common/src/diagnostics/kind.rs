@@ -544,11 +544,11 @@ diagnostics! {
     /// A smart cast is required but the target member property has a custom
     /// getter that may not return the checked value
     /// (`SMARTCAST_IMPOSSIBLE`, `PROPERTY_WITH_GETTER`).
-    KCustomGetterSmartcastImpossible = "K17002" => kotlinc["SMARTCAST_IMPOSSIBLE"], "Smart cast to '{0}' is impossible because '{1}' is a property with a custom getter. Copy it to a local 'val' first, then use that.";
+    KCustomGetterSmartcastImpossible = "K17002" => kotlinc["SMARTCAST_IMPOSSIBLE", "SMARTCAST_IMPOSSIBLE_ON_IMPLICIT_INVOKE_RECEIVER"], "Smart cast to '{0}' is impossible because '{1}' is a property with a custom getter. Copy it to a local 'val' first, then use that.";
     /// A smart cast is required but the target member property is delegated,
     /// so its value is computed by the delegate, not read from a stable
     /// backing field (`SMARTCAST_IMPOSSIBLE`, `DELEGATED_PROPERTY`).
-    KDelegatedPropertySmartcastImpossible = "K17003" => kotlinc["SMARTCAST_IMPOSSIBLE"], "Smart cast to '{0}' is impossible because '{1}' is a delegated property. Copy it to a local 'val' first, then use that.";
+    KDelegatedPropertySmartcastImpossible = "K17003" => kotlinc["SMARTCAST_IMPOSSIBLE", "SMARTCAST_IMPOSSIBLE_ON_IMPLICIT_INVOKE_RECEIVER"], "Smart cast to '{0}' is impossible because '{1}' is a delegated property. Copy it to a local 'val' first, then use that.";
     /// A smart cast is required but the target member property is `open` or
     /// `abstract`, so a subclass could override it with an unstable
     /// implementation (`SMARTCAST_IMPOSSIBLE`).

@@ -1663,12 +1663,12 @@ pub(super) fn method_is_abstract<'db>(
 /// Smart-cast stability of a member property: `Ok(())` when it can be narrowed,
 /// `Err(kind)` when it cannot (the specific `EK17xx` diagnostic to raise), or
 /// `None` when `(owner, member_index)` is not a property.
-fn member_property_stability<'db>(
+pub(super) fn member_property_stability<'db>(
     ctx: &InferenceContext<'db>,
     owner: TypeId<'db>,
     member_index: u32,
 ) -> Option<Result<(), vlie_common::DiagnosticKind>> {
-    use vlie_def::{MemberDeclKind, Modifiers};
+    use vlie_def::MemberDeclKind;
     let decl = ctx.type_decl(owner);
     if !matches!(owner.origin(ctx.db), DeclOrigin::Source(_)) {
         // A library val may be recompiled with a different getter.
@@ -1695,9 +1695,7 @@ fn member_property_stability<'db>(
         Some(vlie_common::DiagnosticKind::KCustomGetterSmartcastImpossible)
     } else if has_delegate {
         Some(vlie_common::DiagnosticKind::KDelegatedPropertySmartcastImpossible)
-    } else if member.modifiers.contains(Modifiers::OPEN)
-        || member.modifiers.contains(Modifiers::ABSTRACT)
-    {
+    } else if member_is_open(ctx, owner, member.modifiers) {
         Some(vlie_common::DiagnosticKind::KOpenPropertySmartcastImpossible)
     } else {
         None
@@ -1706,6 +1704,63 @@ fn member_property_stability<'db>(
         Some(k) => Err(k),
         None => Ok(()),
     })
+}
+
+/// Whether a subclass can override a source member of `owner` with
+/// `modifiers` (Kotlin specification, "Inheritance"): an `open` or
+/// `abstract` member, every member of an interface, and an `override` not
+/// marked `final` in a class that can itself be subclassed. An `override`
+/// in a final class, an object or an enum stays final
+/// (`OverridePropertyStability.kt`).
+fn member_is_open<'db>(
+    ctx: &InferenceContext<'db>,
+    owner: TypeId<'db>,
+    modifiers: vlie_def::Modifiers,
+) -> bool {
+    use vlie_def::{DeclKind, Modifiers};
+    if modifiers.contains(Modifiers::FINAL) {
+        return false;
+    }
+    if modifiers.contains(Modifiers::OPEN) || modifiers.contains(Modifiers::ABSTRACT) {
+        return true;
+    }
+    let decl = ctx.type_decl(owner);
+    let kind = decl.kind(ctx.db);
+    if kind.is_interface_like() {
+        return true;
+    }
+    let class = decl.modifiers(ctx.db);
+    modifiers.contains(Modifiers::OVERRIDE)
+        && matches!(kind, DeclKind::Class)
+        && (class.contains(Modifiers::OPEN)
+            || class.contains(Modifiers::ABSTRACT)
+            || class.contains(Modifiers::SEALED))
+}
+
+/// Resolve `field_name` against the narrowed type of an unstable non-null
+/// member property receiver when the declared receiver type lacked it.
+fn resolve_field_on_narrowed<'db>(
+    ctx: &mut InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    receiver_expr: ExprId<'db>,
+    narrowed: Type<'db>,
+    field_name: &str,
+) -> Option<InferTy<'db>> {
+    if !kotlin_property_hidden(ctx, narrowed, field_name)
+        && let Some(field) = select_field(ctx, narrowed, field_name)
+    {
+        ctx.in_progress
+            .field_resolutions
+            .insert(expr_id, Some((field.owner, field.member_index)));
+        check_member_visible(ctx, field.owner, field.member_index, expr_id);
+        return Some(InferTy::Resolved(field.ty));
+    }
+    if let Some(property) =
+        super::java_property::find(ctx, expr_id, narrowed, field_name, Getters::Any)
+    {
+        return Some(super::java_property::read(ctx, expr_id, property));
+    }
+    super::extension_property::infer_access(ctx, expr_id, receiver_expr, narrowed, field_name)
 }
 
 /// K17001–K17004: apply a smart cast to an unqualified member-property read, or
@@ -1722,6 +1777,32 @@ fn member_smartcast<'db>(
     member_index: u32,
     base: InferTy<'db>,
 ) -> InferTy<'db> {
+    apply_member_smartcast(ctx, expr_id, base, |ctx| {
+        match member_property_stability(ctx, owner, member_index) {
+            Some(Ok(())) => super::receivers::ChainStability::Stable {
+                is_kotlin_property: true,
+            },
+            Some(Err(kind)) => super::receivers::ChainStability::Unstable {
+                kind,
+                property_name: name.clone(),
+            },
+            None => super::receivers::ChainStability::Stable {
+                is_kotlin_property: false,
+            },
+        }
+    })
+}
+
+/// Apply smart-cast narrowing and stability reporting for a member or
+/// qualified property read, computing `stability` only after confirming the
+/// read is a Kotlin non-assignment with an active narrowing that changes `base`.
+fn apply_member_smartcast<'db>(
+    ctx: &mut InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    base: InferTy<'db>,
+    stability: impl FnOnce(&InferenceContext<'db>) -> super::receivers::ChainStability,
+) -> InferTy<'db> {
+    use super::receivers::ChainStability;
     // The target of an assignment is written, not read, so no narrowing
     // applies to it.
     if super::flow::is_java(ctx) || ctx.is_assignment_target(expr_id) {
@@ -1741,35 +1822,76 @@ fn member_smartcast<'db>(
     if narrowed == t {
         return base;
     }
-    let stability = member_property_stability(ctx, owner, member_index);
-    // A nullable or platform-typed property that can't be narrowed is
-    // reported below. A non-null one is narrowed only by a type test, and
-    // only when it is stable.
-    if t.nullability(ctx.db) == Nullability::NotNull && !matches!(stability, Some(Ok(()))) {
-        return base;
+    let stability = stability(ctx);
+    // A non-null property narrowed by a type test is smart-cast directly only
+    // when stable. When unstable, keep its declared type so reads that only
+    // need it stay silent (`MemberTypeTestWithoutASmartcast.kt`), and record
+    // the narrowed type + report for any consumer that needs it
+    // (`InterfacePropertySmartcastImpossible.kt`, `OverridePropertyStability.kt`).
+    if t.nullability(ctx.db) == Nullability::NotNull {
+        return match stability {
+            ChainStability::Stable {
+                is_kotlin_property: true,
+            } => {
+                note_smart_cast(ctx, expr_id, t, narrowed);
+                InferTy::Resolved(narrowed)
+            }
+            ChainStability::Unstable {
+                kind,
+                property_name,
+            } => {
+                let display = ctx.type_printer().display_type(narrowed);
+                let report = vlie_common::Diagnostic::with_args(
+                    kind,
+                    ctx.expr_diagnostic_range(expr_id),
+                    [smol_str::SmolStr::new(&display), property_name],
+                );
+                ctx.in_progress.unstable_type_tests.insert(
+                    expr_id,
+                    crate::context::UnstableTypeTest { narrowed, report },
+                );
+                base
+            }
+            ChainStability::Stable {
+                is_kotlin_property: false,
+            }
+            | ChainStability::Untrackable => base,
+        };
     }
-    if !matches!(stability, Some(Err(_))) {
-        note_smart_cast(ctx, expr_id, t, narrowed);
-    }
-    if let Some(Err(kind)) = stability {
-        let display = ctx.type_printer().display_type(narrowed);
-        let report = vlie_common::Diagnostic::with_args(
+    match stability {
+        ChainStability::Stable { .. } => {
+            note_smart_cast(ctx, expr_id, t, narrowed);
+        }
+        ChainStability::Unstable {
             kind,
-            ctx.expr_diagnostic_range(expr_id),
-            [smol_str::SmolStr::new(&display), name.clone()],
-        );
-        ctx.in_progress.unstable_smartcasts.insert(expr_id, report);
+            property_name,
+        } => {
+            let display = ctx.type_printer().display_type(narrowed);
+            let report = vlie_common::Diagnostic::with_args(
+                kind,
+                ctx.expr_diagnostic_range(expr_id),
+                [smol_str::SmolStr::new(&display), property_name],
+            );
+            ctx.in_progress.unstable_smartcasts.insert(
+                expr_id,
+                crate::context::UnstableSmartcast {
+                    declared: t,
+                    report,
+                },
+            );
+        }
+        ChainStability::Untrackable => return base,
     }
     InferTy::Resolved(narrowed)
 }
 
 /// K17001–K17004: apply the same member-property smart cast as
-/// [`member_smartcast`] to an explicit `this.x` field-access read. A narrowing
-/// guard accepts `this.x` as a valid subject
-/// ([`super::resolve_narrow_target`]), so guard and read must select the same
-/// receiver, including when `this` has a label. The target of an assignment
-/// is written, so it keeps its declared type.
-fn explicit_this_smartcast<'db>(
+/// [`member_smartcast`] to a field-access read: `this.x`, whose guard
+/// [`super::resolve_narrow_target`] keys by the same receiver, including when
+/// `this` has a label, and `a.x` or `a.b.x`, which it keys by a receiver
+/// chain. Any untrackable receiver leaves the read at its declared type, as
+/// does the target of an assignment, which is written.
+fn field_smartcast<'db>(
     ctx: &mut InferenceContext<'db>,
     expr_id: ExprId<'db>,
     receiver_expr: ExprId<'db>,
@@ -1778,53 +1900,111 @@ fn explicit_this_smartcast<'db>(
     member_index: u32,
     base: Type<'db>,
 ) -> Type<'db> {
-    if !matches!(ctx.bwsm.body.exprs[receiver_expr], Expr::This { .. })
-        || ctx.is_assignment_target(expr_id)
-    {
+    if super::flow::is_java(ctx) || ctx.is_assignment_target(expr_id) {
         return base;
     }
-    let name = smol_str::SmolStr::new(field_name);
-    match member_smartcast(
-        ctx,
-        expr_id,
-        &name,
-        owner,
-        member_index,
-        InferTy::Resolved(base),
-    ) {
+    match apply_member_smartcast(ctx, expr_id, InferTy::Resolved(base), |ctx| {
+        let name = smol_str::SmolStr::new(field_name);
+        super::receivers::receiver_chain_stability(ctx, receiver_expr, owner, member_index, &name)
+    }) {
         InferTy::Resolved(t) => t,
         _ => base,
     }
 }
 
-/// The type the call `call` reads the member property `member_index` of
-/// `owner` at, where the call names it with no receiver or through `this`: a
-/// stable property takes its smart cast. An unstable one keeps `declared`,
-/// as a member-property callee reports nothing (SPC-1680).
+/// Outcome of checking smart-cast stability for a member property invoked as a
+/// value (`f()`, `this.f()`, or `a.f()`). The report is held until the caller
+/// confirms the property invocation actually applies on `ty` and not on
+/// `declared`, avoiding speculative diagnostics when another overload or
+/// extension wins.
+pub(super) struct CalleeCast<'db> {
+    pub(super) declared: Type<'db>,
+    pub(super) ty: Type<'db>,
+    pub(super) unstable_report: Option<vlie_common::Diagnostic>,
+}
+
+/// Compute the smart-cast type and any deferred stability diagnostic for the
+/// member property `(owner, member_index)` invoked as a value at `call`
+/// (`f()`, `this.f()`, or `a.f()`).
 pub(super) fn member_callee_cast<'db>(
     ctx: &mut InferenceContext<'db>,
     call: ExprId<'db>,
     owner: TypeId<'db>,
     member_index: u32,
     declared: Type<'db>,
-) -> Type<'db> {
+) -> CalleeCast<'db> {
+    use super::receivers::ChainStability;
+    let unchanged = CalleeCast {
+        declared,
+        ty: declared,
+        unstable_report: None,
+    };
     if super::flow::is_java(ctx) {
-        return declared;
+        return unchanged;
     }
     let Some(target) = super::receivers::callee_narrow_target(ctx, call, owner) else {
-        return declared;
+        return unchanged;
     };
     let narrowed = ctx.callee_type(call, &target, declared);
-    if narrowed == declared
-        || !matches!(
-            member_property_stability(ctx, owner, member_index),
-            Some(Ok(()))
-        )
-    {
-        return declared;
+    if narrowed == declared {
+        return unchanged;
     }
-    note_smart_cast(ctx, call, declared, narrowed);
-    narrowed
+    let callee_name = match &ctx.bwsm.body.exprs[call] {
+        Expr::Call { method_name, .. } => method_name.clone(),
+        _ => SmolStr::default(),
+    };
+    let stability = match &ctx.bwsm.body.exprs[call] {
+        Expr::Call {
+            receiver: Some(recv),
+            ..
+        } => super::receivers::receiver_chain_stability(
+            ctx,
+            *recv,
+            owner,
+            member_index,
+            &callee_name,
+        ),
+        _ => match member_property_stability(ctx, owner, member_index) {
+            Some(Ok(())) => ChainStability::Stable {
+                is_kotlin_property: true,
+            },
+            Some(Err(kind)) => ChainStability::Unstable {
+                kind,
+                property_name: callee_name,
+            },
+            None => ChainStability::Untrackable,
+        },
+    };
+    match stability {
+        ChainStability::Stable {
+            is_kotlin_property: true,
+        } => {
+            note_smart_cast(ctx, call, declared, narrowed);
+            CalleeCast {
+                declared,
+                ty: narrowed,
+                unstable_report: None,
+            }
+        }
+        ChainStability::Unstable {
+            kind,
+            property_name,
+        } => {
+            let display = ctx.type_printer().display_type(narrowed);
+            let range = ctx.expr_diagnostic_range(call);
+            let report = vlie_common::Diagnostic::with_args(
+                kind,
+                range,
+                [SmolStr::new(&display), property_name],
+            );
+            CalleeCast {
+                declared,
+                ty: narrowed,
+                unstable_report: Some(report),
+            }
+        }
+        _ => unchanged,
+    }
 }
 
 /// Record whether the read of a name at `expr` has a type a smart cast
@@ -1846,33 +2026,24 @@ pub(super) fn note_smart_cast<'db>(
     }
 }
 
-/// Whether a smart cast to `narrowed` on the local `binding` is unstable at
-/// `expr`, as [`CapturedLocals::is_unstable`](crate::refinements::CapturedLocals::is_unstable)
-/// judges it.
-pub(super) fn is_unstable_local_read<'db>(
+/// Whether a closure that doesn't run in place reassigns the local
+/// `binding`. Receiverless in-place calls are preclassified before the walk;
+/// K17005/K17006 local reads are settled in `fixup` once every call's
+/// `in_place_closures` entry is known.
+pub(super) fn closure_reassigns<'db>(
     ctx: &InferenceContext<'db>,
     binding: vlie_hir::BindingId<'db>,
-    expr: ExprId<'db>,
-    narrowed: Type<'db>,
 ) -> bool {
-    let read = crate::refinements::LocalRead {
-        scope: ctx.bwsm.scopes.scope_of(expr),
-        at: ctx.expr_diagnostic_range(expr).start(),
-        narrowed_to_non_null: narrowed.nullability(ctx.db) != Nullability::Nullable,
-    };
     ctx.captured_mutable_locals
-        .is_unstable(binding, &ctx.bwsm.scopes, &read, |lambda| {
-            ctx.in_place_closures.contains(&lambda)
-        })
+        .reassigns(binding, |lambda| ctx.in_place_closures.contains(&lambda))
 }
 
-/// K17005: apply an active smart-cast narrowing to a local read, or report that
-/// it is impossible because the local is a captured-and-mutated `var`
-/// ([`InferenceContext::captured_mutable_locals`]). Shared by every ordinary
-/// local-read site (`Path` and `LocalRef` expressions); the implicit-invoke
-/// callee position has its own check (K17006, `check_unsafe_implicit_invoke`)
-/// since it does not evaluate the callee through either of those expression
-/// shapes. Returns `base` unchanged when there is no active narrowing.
+/// K17005: apply an active smart-cast narrowing to a local read, or defer
+/// stability reporting until `fixup` once `in_place_closures` covers the full
+/// body. Shared by every ordinary local-read site (`Path` and `LocalRef`
+/// expressions); the implicit-invoke callee position has its own check
+/// (K17006, `check_unsafe_implicit_invoke`). Returns `base` unchanged when
+/// there is no active narrowing.
 pub(super) fn local_smartcast<'db>(
     ctx: &mut InferenceContext<'db>,
     expr_id: ExprId<'db>,
@@ -1883,22 +2054,27 @@ pub(super) fn local_smartcast<'db>(
         ctx.smart_cast_reads.insert(expr_id);
     }
     let narrowed = ctx.refinements.narrowed_type(binding, base, ctx.db);
-    let stable = !is_unstable_local_read(ctx, binding, expr_id, narrowed);
-    note_smart_cast(ctx, expr_id, base, if stable { narrowed } else { base });
+    note_smart_cast(ctx, expr_id, base, narrowed);
     if narrowed == base {
         return base;
     }
-    if !stable {
-        let display = ctx.type_printer().display_type(narrowed);
-        let name = ctx.bwsm.body.bindings[binding].name.clone();
-        let at = ctx.expr_diagnostic_range(expr_id);
+    if !super::flow::is_java(ctx) && ctx.captured_mutable_locals.has_captures(binding) {
+        let read = crate::refinements::LocalRead {
+            scope: ctx.bwsm.scopes.scope_of(expr_id),
+            at: ctx.expr_diagnostic_range(expr_id).start(),
+            narrowed_to_non_null: narrowed.nullability(ctx.db) != Nullability::Nullable,
+        };
+        let recorded_smart_cast = ctx.smart_casts.contains(&expr_id);
         ctx.in_progress
-            .diagnostics
-            .push(vlie_common::Diagnostic::with_args(
-                vlie_common::DiagnosticKind::KCapturedVariableSmartcastImpossible,
-                at,
-                [smol_str::SmolStr::new(&display), name],
-            ));
+            .pending_local_smartcasts
+            .push(crate::context::PendingLocalSmartcast {
+                expr: expr_id,
+                binding,
+                read,
+                kind: vlie_common::DiagnosticKind::KCapturedVariableSmartcastImpossible,
+                narrowed,
+                recorded_smart_cast,
+            });
     }
     narrowed
 }
@@ -4233,7 +4409,7 @@ pub(super) fn infer_field_access<'db>(
             field.member_index,
             field_name,
         );
-        return InferTy::Resolved(explicit_this_smartcast(
+        return InferTy::Resolved(field_smartcast(
             ctx,
             expr_id,
             receiver_expr,
@@ -4422,6 +4598,24 @@ pub(super) fn infer_field_access<'db>(
         super::extension_property::infer_access(ctx, expr_id, receiver_expr, receiver_t, field_name)
     {
         return ty;
+    }
+
+    // Demand-driven smart-cast failure for an unstable non-null property:
+    // `field_name` is absent on the declared receiver type, so if the narrowed
+    // type from a type test provides it, report the stability diagnostic on
+    // the receiver and type the access against the narrowed type.
+    if !super::flow::is_java(ctx)
+        && let Some(test) = ctx.in_progress.unstable_type_tests.remove(&receiver_expr)
+    {
+        if let Some(ty) =
+            resolve_field_on_narrowed(ctx, expr_id, receiver_expr, test.narrowed, field_name)
+        {
+            ctx.in_progress.diagnostics.push(test.report);
+            return ty;
+        }
+        ctx.in_progress
+            .unstable_type_tests
+            .insert(receiver_expr, test);
     }
 
     // K06004 (property/field category): a Kotlin `recv.member` absent from the

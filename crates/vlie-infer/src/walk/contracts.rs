@@ -21,6 +21,58 @@ use vlie_types::{InferTy, Type, TypeKind};
 
 use crate::context::InferenceContext;
 
+/// Preclassify calls with lambda arguments whose callee can already be
+/// determined before the expression walk starts — receiverless calls (`run { }`,
+/// source `inline fun` helpers) and receiver calls on a parameter or `this`
+/// receiver (`xs.forEach { }`) — so flow checks that run ahead of a later call
+/// (`narrow_to_assigned`, `class_facts`) already know which lambdas run in place.
+pub(super) fn preclassify_in_place_closures<'db>(ctx: &mut InferenceContext<'db>) {
+    if super::flow::is_java(ctx) || ctx.captured_mutable_locals.is_empty() {
+        return;
+    }
+    let calls: Vec<(ExprId<'db>, Option<InferTy<'db>>)> = ctx
+        .bwsm
+        .body
+        .exprs
+        .iter()
+        .filter_map(|(id, expr)| match expr {
+            Expr::Call { receiver, args, .. }
+                if args
+                    .iter()
+                    .any(|&a| unwrap_annotated_lambda(&ctx.bwsm.body, a).is_some()) =>
+            {
+                match receiver {
+                    None => Some((id, None)),
+                    Some(recv) => preclassify_receiver_ty(ctx, *recv).map(|ty| (id, Some(ty))),
+                }
+            }
+            _ => None,
+        })
+        .collect();
+    for (call_id, recv_ty) in calls {
+        record_in_place_lambda_args(ctx, call_id, recv_ty.as_ref());
+    }
+}
+
+fn preclassify_receiver_ty<'db>(
+    ctx: &InferenceContext<'db>,
+    recv: ExprId<'db>,
+) -> Option<InferTy<'db>> {
+    match &ctx.bwsm.body.exprs[recv] {
+        Expr::LocalRef(binding) => ctx.binding_types.get(binding).cloned(),
+        Expr::Path(path) if path.segments.len() == 1 => {
+            let binding = ctx
+                .bwsm
+                .scopes
+                .local_named(recv, path.segments[0].as_str())?;
+            ctx.binding_types.get(&binding).cloned()
+        }
+        Expr::This { qualifier } => super::receivers::kotlin_this(ctx, recv, qualifier.as_deref())
+            .map(|(_, ty)| InferTy::Resolved(ty)),
+        _ => None,
+    }
+}
+
 /// Record any guaranteed Kotlin `callsInPlace` (`ExactlyOnce` / `AtLeastOnce`)
 /// contract for each lambda argument of `expr_id` before scheduling its body.
 pub(super) fn record_in_place_lambda_args<'db>(
