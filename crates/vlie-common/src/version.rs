@@ -430,6 +430,8 @@ impl KotlinVersion {
     pub const V1_7: KotlinVersion = KotlinVersion::new(1, 7);
     pub const V1_8: KotlinVersion = KotlinVersion::new(1, 8);
     pub const V1_9: KotlinVersion = KotlinVersion::new(1, 9);
+    pub const V2_0: KotlinVersion = KotlinVersion::new(2, 0);
+    pub const V2_1: KotlinVersion = KotlinVersion::new(2, 1);
     pub const V2_2: KotlinVersion = KotlinVersion::new(2, 2);
     pub const V2_3: KotlinVersion = KotlinVersion::new(2, 3);
     pub const V2_4: KotlinVersion = KotlinVersion::new(2, 4);

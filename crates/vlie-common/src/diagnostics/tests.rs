@@ -140,6 +140,47 @@ fn kotlin_warnings_keep_their_language_and_sequence() {
         DiagnosticKind::KNullableTypeMultiple.default_severity(),
         Severity::Warning
     );
+    for (kind, code, counterpart) in [
+        (
+            DiagnosticKind::KTypeMismatchBasedOnJavaAnnotations,
+            "K12013",
+            "TYPE_MISMATCH_BASED_ON_JAVA_ANNOTATIONS",
+        ),
+        (
+            DiagnosticKind::KReceiverNullabilityMismatchBasedOnJavaAnnotations,
+            "K12014",
+            "RECEIVER_NULLABILITY_MISMATCH_BASED_ON_JAVA_ANNOTATIONS",
+        ),
+        (
+            DiagnosticKind::KReceiverMutabilityMismatchBasedOnJavaAnnotations,
+            "K12015",
+            "RECEIVER_MUTABILITY_MISMATCH_BASED_ON_JAVA_ANNOTATIONS",
+        ),
+        (
+            DiagnosticKind::KNullabilityMismatchBasedOnExplicitTypeArgumentsForJava,
+            "K12016",
+            "NULLABILITY_MISMATCH_BASED_ON_EXPLICIT_TYPE_ARGUMENTS_FOR_JAVA",
+        ),
+        (
+            DiagnosticKind::KTypeMismatchWhenFlexibilityChanges,
+            "K12017",
+            "TYPE_MISMATCH_WHEN_FLEXIBILITY_CHANGES",
+        ),
+    ] {
+        assert_eq!(kind.code(), code);
+        assert_eq!(kind.default_severity(), Severity::Warning, "{code}");
+        assert_eq!(kind.category(), Category::Nullability, "{code}");
+        assert!(kind.configurable(), "{code}");
+        assert!(kind.enabled_by_default(), "{code}");
+        assert!(
+            kind.suppressed_by_kotlinc_or_code(counterpart, Severity::Warning),
+            "{code} should suppress by {counterpart}"
+        );
+        assert!(
+            kind.suppressed_by_kotlinc_or_code(code, Severity::Warning),
+            "{code} should suppress by code"
+        );
+    }
     assert_eq!(DiagnosticKind::KDuplicateLabel.code(), "K19008");
     assert_eq!(
         DiagnosticKind::KDuplicateLabel.default_severity(),

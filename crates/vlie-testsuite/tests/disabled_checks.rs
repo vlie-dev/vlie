@@ -19,7 +19,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use vlie_analysis::external::CAPTURED_KINDS;
 use vlie_common::counters::check_executions;
-use vlie_common::{DiagnosticKind, JavaVersion, Language, Severity, TargetVersions};
+use vlie_common::{DiagnosticKind, JavaVersion, KotlinVersion, Language, Severity, TargetVersions};
 use vlie_salsa::{DiagnosticsConfig, LanguageVersions, TestDb};
 
 /// The `java.util` types the declared-type advice reads, declared here so the
@@ -109,6 +109,111 @@ fn fixture(kind: DiagnosticKind) -> &'static [(&'static str, Language, &'static 
             Language::Kotlin,
             "package test\n\nclass A\n\nfun f(a: A??) {}\n",
         )],
+        DiagnosticKind::KTypeMismatchBasedOnJavaAnnotations => &[
+            (
+                "javax/annotation/ParametersAreNonnullByDefault.java",
+                Language::Java,
+                "package javax.annotation;\n\npublic @interface ParametersAreNonnullByDefault {}\n",
+            ),
+            (
+                "test/Item.java",
+                Language::Java,
+                "package test;\n\npublic class Item {}\n",
+            ),
+            (
+                "test/Api.java",
+                Language::Java,
+                "package test;\n\nimport javax.annotation.ParametersAreNonnullByDefault;\n\n@ParametersAreNonnullByDefault\npublic class Api {\n    public void accept(Item s) {}\n}\n",
+            ),
+            (
+                "test/usage.kt",
+                Language::Kotlin,
+                "package test\n\nfun f(api: Api, s: Item?) {\n    api.accept(s)\n}\n",
+            ),
+        ],
+        DiagnosticKind::KReceiverNullabilityMismatchBasedOnJavaAnnotations => &[
+            (
+                "androidx/annotation/RecentlyNullable.java",
+                Language::Java,
+                "package androidx.annotation;\n\npublic @interface RecentlyNullable {}\n",
+            ),
+            (
+                "test/Box.java",
+                Language::Java,
+                "package test;\n\npublic class Box {\n    public int len() { return 0; }\n}\n",
+            ),
+            (
+                "test/Api.java",
+                Language::Java,
+                "package test;\n\nimport androidx.annotation.RecentlyNullable;\n\npublic class Api {\n    @RecentlyNullable\n    public Box maybe() { return null; }\n}\n",
+            ),
+            (
+                "test/usage.kt",
+                Language::Kotlin,
+                "package test\n\nfun f(api: Api): Int = api.maybe().len()\n",
+            ),
+        ],
+        DiagnosticKind::KReceiverMutabilityMismatchBasedOnJavaAnnotations => &[
+            (
+                "kotlin/collections/List.kt",
+                Language::Kotlin,
+                "package kotlin.collections\n\ninterface List<out E>\n",
+            ),
+            (
+                "java/util/List.java",
+                Language::Java,
+                "package java.util;\n\npublic interface List<E> {\n    boolean add(E e);\n}\n",
+            ),
+            (
+                "org/jetbrains/annotations/Unmodifiable.java",
+                Language::Java,
+                "package org.jetbrains.annotations;\n\npublic @interface Unmodifiable {}\n",
+            ),
+            (
+                "test/Box.java",
+                Language::Java,
+                "package test;\n\npublic class Box {}\n",
+            ),
+            (
+                "test/Api.java",
+                Language::Java,
+                "package test;\n\nimport java.util.List;\nimport org.jetbrains.annotations.Unmodifiable;\n\npublic class Api {\n    @Unmodifiable\n    public List<Box> list() { return null; }\n}\n",
+            ),
+            (
+                "test/usage.kt",
+                Language::Kotlin,
+                "package test\n\nfun f(api: Api, b: Box) {\n    api.list().add(b)\n}\n",
+            ),
+        ],
+        DiagnosticKind::KNullabilityMismatchBasedOnExplicitTypeArgumentsForJava => &[
+            (
+                "test/Box.java",
+                Language::Java,
+                "package test;\n\npublic class Box {\n    public static <T> T id(T v) { return v; }\n}\n",
+            ),
+            (
+                "test/usage.kt",
+                Language::Kotlin,
+                "package test\n\nfun f(b: Box?) {\n    val x: Box = Box.id<Box?>(b)\n}\n",
+            ),
+        ],
+        DiagnosticKind::KTypeMismatchWhenFlexibilityChanges => &[
+            (
+                "java/util/function/Supplier.java",
+                Language::Java,
+                "package java.util.function;\n\npublic interface Supplier<T> {\n    T get();\n}\n",
+            ),
+            (
+                "test/Item.java",
+                Language::Java,
+                "package test;\n\npublic class Item {}\n",
+            ),
+            (
+                "test/usage.kt",
+                Language::Kotlin,
+                "package test\n\nimport java.util.function.Supplier\n\nfun maybe(): Item? = null\n\nfun f(): Supplier<Item> = Supplier { maybe() }\n",
+            ),
+        ],
         DiagnosticKind::KDuplicateLabel => &[(
             "test/labels.kt",
             Language::Kotlin,
@@ -913,6 +1018,18 @@ fn java_release(kind: DiagnosticKind) -> Option<JavaVersion> {
     }
 }
 
+/// The Kotlin language version `kind`'s fixture targets, for a warning gated
+/// off by a language feature enabled in the latest version.
+fn kotlin_version(kind: DiagnosticKind) -> Option<KotlinVersion> {
+    match kind {
+        DiagnosticKind::KNullabilityMismatchBasedOnExplicitTypeArgumentsForJava => {
+            Some(KotlinVersion::V2_3)
+        }
+        DiagnosticKind::KTypeMismatchWhenFlexibilityChanges => Some(KotlinVersion::V2_0),
+        _ => None,
+    }
+}
+
 /// Whether `kind`'s check runs once for a compilation's options or class
 /// files, whether or not the compilation holds a file where it reports.
 fn compilation_wide_check(kind: DiagnosticKind) -> bool {
@@ -1011,12 +1128,17 @@ fn run_placed(kind: DiagnosticKind, setting: Setting, placement: Placement) -> (
         kind,
         DiagnosticKind::PreviewFeatureUse | DiagnosticKind::PreviewClassFileUse
     );
-    if let Some(release) = java_release(kind).or(preview.then_some(JavaVersion::LATEST)) {
-        let versions = TargetVersions {
-            java: release,
-            java_preview: preview,
-            ..TargetVersions::default()
-        };
+    let release = java_release(kind).or(preview.then_some(JavaVersion::LATEST));
+    let kotlin = kotlin_version(kind);
+    if release.is_some() || kotlin.is_some() {
+        let mut versions = TargetVersions::default();
+        if let Some(release) = release {
+            versions.java = release;
+            versions.java_preview = preview;
+        }
+        if let Some(kotlin) = kotlin {
+            versions.kotlin = kotlin;
+        }
         let versions = LanguageVersions::new(db.db(), BTreeMap::new(), versions);
         db.db_mut().set_language_versions(versions);
     }

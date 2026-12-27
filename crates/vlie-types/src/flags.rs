@@ -39,6 +39,10 @@ impl TypeFlags {
     /// [`TypeKind::Array`](crate::TypeKind::Array), or a class of
     /// `java.lang`.
     pub const HAS_JAVA_TYPE: Self = Self(1 << 4);
+    /// The type or a descendant carries a [`crate::WarningEnhancement`] from
+    /// a warning-mode Java annotation or synthetic explicit-type-argument
+    /// flexibility.
+    pub const HAS_ENHANCED_FOR_WARNING: Self = Self(1 << 5);
     /// The flags no type stored in an `InferenceResult` may carry, because
     /// each names solver state of one call (REQ-2401).
     pub const SOLVER_STATE: Self = Self(Self::HAS_INFER_VAR.0 | Self::HAS_TRANSIENT_CAPTURE.0);

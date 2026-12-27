@@ -1,0 +1,51 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=ad1e6d4bde0dc4d4 INITIALIZER_TYPE_MISMATCH@42:19 UNSAFE_CALL@44:24
+//! options: -Xjspecify-annotations=strict
+//! tests: K12013 jspecify-strict-gate
+//! tests: K12014 jspecify-strict-gate
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+// ===== file: org/jspecify/annotations/NullMarked.java =====
+package org.jspecify.annotations;
+
+import java.lang.annotation.*;
+
+@Target(ElementType.TYPE)
+@Retention(RetentionPolicy.RUNTIME)
+public @interface NullMarked {}
+
+// ===== file: org/jspecify/annotations/Nullable.java =====
+package org.jspecify.annotations;
+
+import java.lang.annotation.*;
+
+@Target(ElementType.TYPE_USE)
+@Retention(RetentionPolicy.RUNTIME)
+public @interface Nullable {}
+
+// ===== file: a/Marked.java =====
+package a;
+
+import org.jspecify.annotations.*;
+
+@NullMarked
+public class Marked {
+    public void take(String s) {}
+    public @Nullable String maybe() { return null; }
+}
+
+// ===== file: usage.kt =====
+import a.Marked
+
+fun jspecifyStrict(m: Marked, nn: String): Int {
+    m.take(nn)
+    val x: String = m.maybe() //~ K12001
+    val y = m.maybe()
+    return x.length + y.length //~ K12004
+}
+
+## Diagnostics
+  (count: 2)
+K12001    KNullabilityMismatch                 Null cannot be a value of the non-null type 'String'. Declare the type as nullable ('String?'), or handle null with '?:' or '!!'.  42:21..42:30  "m.maybe()"
+K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'String?'. Use '?.', assert non-null with '!!', or guard with a null check.  44:23..44:24  "y"

@@ -1,23 +1,32 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Nullability annotation recognition.
+//! Nullability and mutability annotation recognition for JVM bytecode stubs.
 //!
-//! Recognizes nullability annotations from multiple schemes, as declaration
-//! annotations and as type-use annotations on a member's own type:
-//! - `org.jetbrains.annotations` (`NotNull`, `Nullable`)
-//! - JSR-305 (`javax.annotation.Nullable`, `Nonnull`, `CheckForNull`)
-//! - Jakarta (`jakarta.annotation.Nullable`)
+//! Recognizes nullability and mutability annotations from multiple schemes, as
+//! declaration annotations and as type-use annotations on a member's own type,
+//! preserving the annotation FQN so Kotlin compilations can apply per-family
+//! `strict`/`warn`/`ignore` report modes:
+//! - `org.jetbrains.annotations` (`NotNull`, `Nullable`, `Unmodifiable`, `UnmodifiableView`)
+//! - JSR-305 (`javax.annotation.Nullable`, `Nonnull`, `CheckForNull`,
+//!   `ParametersAreNonnullByDefault`, `ParametersAreNullableByDefault`)
+//! - Jakarta (`jakarta.annotation.Nullable`, `Nonnull`, `ParametersAreNonnullByDefault`)
 //! - JSpecify (`org.jspecify.annotations.Nullable`, `NonNull`, `NullMarked`)
-//! - Android (`android.annotation.NonNull`, `androidx.annotation.NonNull`)
-//! - `org.eclipse.jdt.annotation` (`NonNull`)
-//! - Checker Framework (`org.checkerframework.checker.nullness.qual.NonNull`)
-//! - FindBugs (`edu.umd.cs.findbugs.annotations.Nullable`)
-//! - Error Prone (`com.google.errorprone.annotations.Nullable`)
+//! - Android (`android.annotation.NonNull`/`RecentlyNonNull`, `androidx.annotation.*`)
+//! - `org.eclipse.jdt.annotation` (`NonNull`, `Nullable`)
+//! - Checker Framework (`org.checkerframework.checker.nullness.qual.*`, `compatqual.*`)
+//! - FindBugs/SpotBugs (`edu.umd.cs.findbugs.annotations.*`)
+//! - RxJava 3 (`io.reactivex.rxjava3.annotations.*`)
+//! - Spring (`org.springframework.lang.*`)
+//! - Error Prone (`com.google.errorprone.annotations.*`)
+//! - Lombok (`lombok.NonNull`)
 
-use cafebabe::attributes::{AttributeData, AttributeInfo, TypeAnnotationTarget};
+use cafebabe::attributes::{
+    Annotation, AnnotationElementValue, AttributeData, AttributeInfo, TypeAnnotationTarget,
+};
+use smol_str::SmolStr;
 
-use crate::class_stub::{MemberNullability, Nullability};
+use crate::class_stub::{JavaNullabilityAnnotation, MemberNullability, Nullability};
 
 pub fn is_nullable_annotation(type_str: &str) -> bool {
     matches!(
@@ -26,7 +35,10 @@ pub fn is_nullable_annotation(type_str: &str) -> bool {
             | "Ljavax/annotation/CheckForNull;"
             | "Ljakarta/annotation/Nullable;"
             | "Landroid/annotation/Nullable;"
+            | "Landroid/annotation/RecentlyNullable;"
             | "Landroidx/annotation/Nullable;"
+            | "Landroidx/annotation/RecentlyNullable;"
+            | "Landroid/support/annotation/Nullable;"
             | "Lorg/jetbrains/annotations/Nullable;"
             | "Lorg/jspecify/annotations/Nullable;"
             | "Lorg/jspecify/nullness/Nullable;"
@@ -34,7 +46,10 @@ pub fn is_nullable_annotation(type_str: &str) -> bool {
             | "Ledu/umd/cs/findbugs/annotations/CheckForNull;"
             | "Lorg/eclipse/jdt/annotation/Nullable;"
             | "Lorg/checkerframework/checker/nullness/qual/Nullable;"
+            | "Lorg/checkerframework/checker/nullness/compatqual/NullableDecl;"
             | "Lcom/google/errorprone/annotations/Nullable;"
+            | "Lio/reactivex/rxjava3/annotations/Nullable;"
+            | "Lorg/springframework/lang/Nullable;"
     )
 }
 
@@ -44,7 +59,10 @@ pub fn is_nonnull_annotation(type_str: &str) -> bool {
         "Ljavax/annotation/Nonnull;"
             | "Ljakarta/annotation/Nonnull;"
             | "Landroid/annotation/NonNull;"
+            | "Landroid/annotation/RecentlyNonNull;"
             | "Landroidx/annotation/NonNull;"
+            | "Landroidx/annotation/RecentlyNonNull;"
+            | "Landroid/support/annotation/NonNull;"
             | "Lorg/jetbrains/annotations/NotNull;"
             | "Lorg/jetbrains/annotations/NonNull;"
             | "Lorg/jspecify/annotations/NonNull;"
@@ -52,7 +70,10 @@ pub fn is_nonnull_annotation(type_str: &str) -> bool {
             | "Ledu/umd/cs/findbugs/annotations/NonNull;"
             | "Lorg/eclipse/jdt/annotation/NonNull;"
             | "Lorg/checkerframework/checker/nullness/qual/NonNull;"
+            | "Lorg/checkerframework/checker/nullness/compatqual/NonNullDecl;"
             | "Lcom/google/errorprone/annotations/NonNull;"
+            | "Lio/reactivex/rxjava3/annotations/NonNull;"
+            | "Lorg/springframework/lang/NonNull;"
             | "Llombok/NonNull;"
     )
 }
@@ -79,11 +100,42 @@ pub fn is_null_marked_annotation(type_str: &str) -> bool {
     )
 }
 
-/// The nullability one annotation descriptor states, if any.
-fn annotation_nullability(descriptor: &str) -> MemberNullability {
-    if is_nullable_annotation(descriptor) {
+fn is_mutability_annotation(type_str: &str) -> bool {
+    matches!(
+        type_str,
+        "Lorg/jetbrains/annotations/Unmodifiable;" | "Lorg/jetbrains/annotations/UnmodifiableView;"
+    )
+}
+
+fn descriptor_to_fqn(descriptor: &str) -> SmolStr {
+    let trimmed = descriptor
+        .strip_prefix('L')
+        .and_then(|s| s.strip_suffix(';'))
+        .unwrap_or(descriptor);
+    SmolStr::new(trimmed.replace('/', "."))
+}
+
+/// The nullability one bytecode annotation states, accounting for JSR-305
+/// `@Nonnull(when = When.MAYBE | When.NEVER | When.UNKNOWN)`.
+fn annotation_nullability(annotation: &Annotation<'_>) -> MemberNullability {
+    let descriptor = annotation.type_descriptor.to_string();
+    if descriptor == "Ljavax/annotation/Nonnull;" {
+        for elem in &annotation.elements {
+            if elem.name == "when"
+                && let AnnotationElementValue::EnumConstant { const_name, .. } = &elem.value
+            {
+                return match const_name.as_ref() {
+                    "MAYBE" | "NEVER" => MemberNullability::Nullable,
+                    "UNKNOWN" => MemberNullability::Unknown,
+                    _ => MemberNullability::NonNull,
+                };
+            }
+        }
+        return MemberNullability::NonNull;
+    }
+    if is_nullable_annotation(&descriptor) {
         MemberNullability::Nullable
-    } else if is_nonnull_annotation(descriptor) {
+    } else if is_nonnull_annotation(&descriptor) {
         MemberNullability::NonNull
     } else {
         MemberNullability::Unknown
@@ -92,6 +144,7 @@ fn annotation_nullability(descriptor: &str) -> MemberNullability {
 
 /// Combine two statements about one type: a nullable one wins, as Kotlin
 /// reads conflicting annotations.
+#[cfg(test)]
 fn combine(a: MemberNullability, b: MemberNullability) -> MemberNullability {
     match (a, b) {
         (MemberNullability::Nullable, _) | (_, MemberNullability::Nullable) => {
@@ -102,17 +155,57 @@ fn combine(a: MemberNullability, b: MemberNullability) -> MemberNullability {
     }
 }
 
-/// The nullability a field's or method's own annotations give its type:
-/// declaration annotations, and type-use annotations on the field type or
-/// return type with an empty type path.
-pub(crate) fn declared_nullability(attributes: &[AttributeInfo<'_>]) -> MemberNullability {
-    let mut out = MemberNullability::Unknown;
+fn merge_annotation(slot: &mut Option<JavaNullabilityAnnotation>, annotation: &Annotation<'_>) {
+    let descriptor = annotation.type_descriptor.to_string();
+    let nullability = annotation_nullability(annotation);
+    let mutability = is_mutability_annotation(&descriptor).then(|| descriptor_to_fqn(&descriptor));
+    if nullability == MemberNullability::Unknown && mutability.is_none() {
+        return;
+    }
+    let fqn = descriptor_to_fqn(&descriptor);
+    let is_jsr305_qualifier = vlie_common::is_known_jsr305_qualifier_fqn(&fqn);
+    match slot {
+        None => {
+            *slot = Some(JavaNullabilityAnnotation {
+                nullability,
+                fqn: if nullability != MemberNullability::Unknown {
+                    fqn
+                } else {
+                    SmolStr::default()
+                },
+                is_jsr305_qualifier,
+                mutability_fqn: mutability,
+            });
+        }
+        Some(existing) => {
+            if let Some(m) = mutability {
+                existing.mutability_fqn = Some(m);
+            }
+            if nullability == MemberNullability::Nullable
+                || (existing.nullability == MemberNullability::Unknown
+                    && nullability != MemberNullability::Unknown)
+            {
+                existing.nullability = nullability;
+                existing.fqn = fqn;
+                existing.is_jsr305_qualifier = is_jsr305_qualifier;
+            }
+        }
+    }
+}
+
+/// The nullability and annotation provenance a field's or method's own
+/// annotations give its type: declaration annotations, and type-use
+/// annotations on the field type or return type with an empty type path.
+pub(crate) fn declared_nullability_info(
+    attributes: &[AttributeInfo<'_>],
+) -> (MemberNullability, Option<JavaNullabilityAnnotation>) {
+    let mut info: Option<JavaNullabilityAnnotation> = None;
     for attr in attributes {
         match &attr.data {
             AttributeData::RuntimeVisibleAnnotations(annotations)
             | AttributeData::RuntimeInvisibleAnnotations(annotations) => {
                 for a in annotations {
-                    out = combine(out, annotation_nullability(&a.type_descriptor.to_string()));
+                    merge_annotation(&mut info, a);
                 }
             }
             AttributeData::RuntimeVisibleTypeAnnotations(annotations)
@@ -121,42 +214,41 @@ pub(crate) fn declared_nullability(attributes: &[AttributeInfo<'_>]) -> MemberNu
                     if matches!(a.target_type, TypeAnnotationTarget::Empty)
                         && a.target_path.is_empty()
                     {
-                        let d = a.annotation.type_descriptor.to_string();
-                        out = combine(out, annotation_nullability(&d));
+                        merge_annotation(&mut info, &a.annotation);
                     }
                 }
             }
             _ => {}
         }
     }
-    out
+    let nullability = info
+        .as_ref()
+        .map_or(MemberNullability::Unknown, |i| i.nullability);
+    (nullability, info)
 }
 
-/// Per parameter of a method with `arity` parameters, the nullability its
-/// annotations give it: declaration annotations placed by `slots`, the
-/// parameter annotation entry each member parameter's annotations are in,
-/// and type-use annotations on the parameter's own type. Empty when no
-/// parameter is annotated and `params_nonnull` doesn't default them.
-pub(crate) fn parameter_nullability(
+/// Per parameter of a method with `arity` parameters, the nullability and
+/// annotation provenance its annotations give it.
+pub(crate) fn parameter_nullability_info(
     attributes: &[AttributeInfo<'_>],
     arity: usize,
     slots: impl Fn(usize) -> Vec<Option<usize>>,
-    params_nonnull: bool,
-) -> Vec<MemberNullability> {
-    let mut out = vec![MemberNullability::Unknown; arity];
+    params_default: Option<&SmolStr>,
+) -> (
+    Vec<MemberNullability>,
+    Vec<Option<JavaNullabilityAnnotation>>,
+) {
+    let mut infos: Vec<Option<JavaNullabilityAnnotation>> = vec![None; arity];
     for attr in attributes {
         match &attr.data {
             AttributeData::RuntimeVisibleParameterAnnotations(params)
             | AttributeData::RuntimeInvisibleParameterAnnotations(params) => {
                 for (entry, target) in params.iter().zip(slots(params.len())) {
-                    let Some(slot) = target.and_then(|t| out.get_mut(t)) else {
+                    let Some(slot) = target.and_then(|t| infos.get_mut(t)) else {
                         continue;
                     };
                     for a in &entry.annotations {
-                        *slot = combine(
-                            *slot,
-                            annotation_nullability(&a.type_descriptor.to_string()),
-                        );
+                        merge_annotation(slot, a);
                     }
                 }
             }
@@ -165,35 +257,80 @@ pub(crate) fn parameter_nullability(
                 for a in annotations {
                     if let TypeAnnotationTarget::FormalParameter { index } = a.target_type
                         && a.target_path.is_empty()
-                        && let Some(slot) = out.get_mut(usize::from(index))
+                        && let Some(slot) = infos.get_mut(usize::from(index))
                     {
-                        let d = a.annotation.type_descriptor.to_string();
-                        *slot = combine(*slot, annotation_nullability(&d));
+                        merge_annotation(slot, &a.annotation);
                     }
                 }
             }
             _ => {}
         }
     }
-    if params_nonnull {
-        for slot in &mut out {
-            if *slot == MemberNullability::Unknown {
-                *slot = MemberNullability::NonNull;
+    if let Some(default_fqn) = params_default {
+        let is_jsr305_qualifier = vlie_common::is_known_jsr305_qualifier_fqn(default_fqn);
+        let default_null = if default_fqn == "javax.annotation.ParametersAreNullableByDefault" {
+            MemberNullability::Nullable
+        } else {
+            MemberNullability::NonNull
+        };
+        for slot in &mut infos {
+            match slot {
+                None => {
+                    *slot = Some(JavaNullabilityAnnotation {
+                        nullability: default_null,
+                        fqn: default_fqn.clone(),
+                        is_jsr305_qualifier,
+                        mutability_fqn: None,
+                    });
+                }
+                Some(existing) if existing.nullability == MemberNullability::Unknown => {
+                    existing.nullability = default_null;
+                    existing.fqn = default_fqn.clone();
+                    existing.is_jsr305_qualifier = is_jsr305_qualifier;
+                }
+                _ => {}
             }
         }
     }
-    if out.iter().all(|n| *n == MemberNullability::Unknown) {
-        return Vec::new();
+    if infos.iter().all(Option::is_none) {
+        return (Vec::new(), Vec::new());
     }
-    out
+    let flat: Vec<MemberNullability> = infos
+        .iter()
+        .map(|i| {
+            i.as_ref()
+                .map_or(MemberNullability::Unknown, |a| a.nullability)
+        })
+        .collect();
+    let flat = if flat.iter().all(|n| *n == MemberNullability::Unknown) {
+        Vec::new()
+    } else {
+        flat
+    };
+    (flat, infos)
+}
+
+/// Class-level nullability defaults extracted from a class file's attributes.
+pub(crate) struct ClassNullabilityDefaults {
+    /// Class-wide default nullability (`NonNull` under `@NullMarked`).
+    pub nullability_default: Nullability,
+    /// FQN of the annotation that set `nullability_default`, if any.
+    pub nullability_default_annotation: Option<SmolStr>,
+    /// FQN of a parameter-default annotation (`@ParametersAreNonnullByDefault`),
+    /// if present.
+    pub params_default_annotation: Option<SmolStr>,
 }
 
 /// What a class's own annotations default its members' types to: its
-/// `nullability_default` (`NonNull` under `@NullMarked`), and whether
-/// `@ParametersAreNonnullByDefault` makes unannotated parameters non-null.
-pub(crate) fn class_defaults(attributes: &[AttributeInfo<'_>]) -> (Nullability, bool) {
-    let mut default = Nullability::Unknown;
-    let mut params_nonnull = false;
+/// `nullability_default` (`NonNull` under `@NullMarked`), and any
+/// `@ParametersAreNonnullByDefault` annotation making unannotated parameters
+/// non-null, with the originating annotation FQNs preserved.
+pub(crate) fn class_defaults(attributes: &[AttributeInfo<'_>]) -> ClassNullabilityDefaults {
+    let mut out = ClassNullabilityDefaults {
+        nullability_default: Nullability::Unknown,
+        nullability_default_annotation: None,
+        params_default_annotation: None,
+    };
     for attr in attributes {
         if let AttributeData::RuntimeVisibleAnnotations(annotations)
         | AttributeData::RuntimeInvisibleAnnotations(annotations) = &attr.data
@@ -201,15 +338,18 @@ pub(crate) fn class_defaults(attributes: &[AttributeInfo<'_>]) -> (Nullability, 
             for a in annotations {
                 let d = a.type_descriptor.to_string();
                 if is_null_marked_annotation(&d) {
-                    default = Nullability::NonNull;
+                    out.nullability_default = Nullability::NonNull;
+                    out.nullability_default_annotation = Some(descriptor_to_fqn(&d));
                 }
-                if is_parameters_areNonnullByDefault(&d) {
-                    params_nonnull = true;
+                if is_parameters_areNonnullByDefault(&d)
+                    || d == "Ljavax/annotation/ParametersAreNullableByDefault;"
+                {
+                    out.params_default_annotation = Some(descriptor_to_fqn(&d));
                 }
             }
         }
     }
-    (default, params_nonnull)
+    out
 }
 
 #[cfg(test)]
@@ -223,13 +363,16 @@ mod tests {
             "Ljavax/annotation/CheckForNull;",
             "Ljakarta/annotation/Nullable;",
             "Landroid/annotation/Nullable;",
+            "Landroid/annotation/RecentlyNullable;",
             "Landroidx/annotation/Nullable;",
+            "Landroidx/annotation/RecentlyNullable;",
             "Lorg/jetbrains/annotations/Nullable;",
             "Lorg/jspecify/annotations/Nullable;",
             "Ledu/umd/cs/findbugs/annotations/Nullable;",
             "Lorg/eclipse/jdt/annotation/Nullable;",
             "Lorg/checkerframework/checker/nullness/qual/Nullable;",
             "Lcom/google/errorprone/annotations/Nullable;",
+            "Lio/reactivex/rxjava3/annotations/Nullable;",
         ] {
             assert!(is_nullable_annotation(d), "{d}");
         }
@@ -243,13 +386,16 @@ mod tests {
             "Ljavax/annotation/Nonnull;",
             "Ljakarta/annotation/Nonnull;",
             "Landroid/annotation/NonNull;",
+            "Landroid/annotation/RecentlyNonNull;",
             "Landroidx/annotation/NonNull;",
+            "Landroidx/annotation/RecentlyNonNull;",
             "Lorg/jetbrains/annotations/NotNull;",
             "Lorg/jspecify/annotations/NonNull;",
             "Ledu/umd/cs/findbugs/annotations/NonNull;",
             "Lorg/eclipse/jdt/annotation/NonNull;",
             "Lorg/checkerframework/checker/nullness/qual/NonNull;",
             "Lcom/google/errorprone/annotations/NonNull;",
+            "Lio/reactivex/rxjava3/annotations/NonNull;",
         ] {
             assert!(is_nonnull_annotation(d), "{d}");
         }

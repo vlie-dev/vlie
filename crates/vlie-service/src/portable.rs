@@ -164,6 +164,8 @@ impl Portable {
             nowarn,
             context_parameters,
             jsr305,
+            jspecify_annotations,
+            nullability_annotations,
             friend_paths,
             language_features,
             plugins,
@@ -183,6 +185,8 @@ impl Portable {
             nowarn: *nowarn,
             context_parameters: *context_parameters,
             jsr305: jsr305.clone(),
+            jspecify_annotations: jspecify_annotations.clone(),
+            nullability_annotations: nullability_annotations.clone(),
             friend_paths: friend_paths.iter().map(|path| self.path(path)).collect(),
             language_features: *language_features,
             plugins: plugins

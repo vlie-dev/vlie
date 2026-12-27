@@ -33,12 +33,12 @@ states:
 
 ## Status
 
-| Field                           | Value                                                                                                                                                                                                     |
-| ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| State                           | Implemented                                                                                                                                                                                               |
-| Owning crates                   | `vlie-types` (`kind`, `nullability`, `type_arg`, `primitive`, `infer_ty`, `mapping`, `constant`), `vlie-salsa` (`TypeId`, `DeclOrigin`)                                                                   |
-| Consuming cross-language layers | `vlie-def` (`jvm_projection`, `jvm_names`, `collector::types`, `source_nullability`), `vlie-infer` (`java_view`, `kotlin_view`, `subtype_checker`, `table`, `type_printer`), `vlie-stubs` (`nullability`) |
-| Child specifications            | `SPC-0510` (subtype checker and assignability), `SPC-0520` (type printer), `SPC-0530` (Kotlin core and JVM mapped types), `SPC-0570` (constraint inference engine)                                        |
+| Field                           | Value                                                                                                                                                                                                                                          |
+| ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| State                           | Implemented                                                                                                                                                                                                                                    |
+| Owning crates                   | `vlie-types` (`kind`, `nullability`, `type_arg`, `primitive`, `infer_ty`, `mapping`, `constant`), `vlie-salsa` (`TypeId`, `DeclOrigin`)                                                                                                        |
+| Consuming cross-language layers | `vlie-def` (`jvm_projection`, `jvm_names`, `collector::types`, `source_nullability`, `decl_provider`), `vlie-infer` (`java_view`, `kotlin_view`, `java_nullability`, `subtype_checker`, `table`, `type_printer`), `vlie-stubs` (`nullability`) |
+| Child specifications            | `SPC-0510` (subtype checker and assignability), `SPC-0520` (type printer), `SPC-0530` (Kotlin core and JVM mapped types), `SPC-0570` (constraint inference engine)                                                                             |
 
 Core interned types, three-state nullability, wildcards and projections,
 capture conversion, transient `InferTy`, Java constant folding, and
@@ -104,7 +104,7 @@ flowchart LR
 
 | Type            | Crate        | Purpose                                                                                                                                                                                                    |
 | --------------- | ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Type<'db>`     | `vlie-types` | Salsa-interned `(TypeKind<'db>, Nullability)` with cached `TypeFlags` and `O(1)` equality and hashing (REQ-2000, REQ-7461, REQ-7464).                                                                      |
+| `Type<'db>`     | `vlie-types` | Salsa-interned `(TypeKind<'db>, Nullability, Option<WarningEnhancement<'db>>)` with cached `TypeFlags` and `O(1)` equality and hashing (REQ-2000, REQ-7461, REQ-7464).                                     |
 | `TypeKind<'db>` | `vlie-types` | Structural type shape across 14 variants (nominal, integer literal, array, primitive, function, type parameter, intersection, flexible, alias, inference variable, captured variable, error, never, unit). |
 | `Nullability`   | `vlie-types` | Three-state enum: `NotNull`, `Nullable`, `Unknown` (platform type) (REQ-2001).                                                                                                                             |
 | `TypeArg<'db>`  | `vlie-types` | Use-site type argument: `Invariant(Type)`, `Covariant(Type)`, `Contravariant(Type)`, `Star`.                                                                                                               |
@@ -147,6 +147,8 @@ pub struct Type<'db> {
  pub nullability: Nullability,
  #[returns(copy)]
  pub flags: TypeFlags,
+ #[returns(copy)]
+ pub warning_enhancement: Option<WarningEnhancement<'db>>,
 }
 
 pub enum TypeKind<'db> {
@@ -262,6 +264,17 @@ Key structural invariants in `crates/vlie-types/src/kind.rs`:
   walkers handle `TypeKind::Flexible { lower, upper }`, and no
   production path constructs it; platform types use
   `Nullability::Unknown` on an ordinary `TypeKind`.
+- **Warning-mode enhancements**: `Type::warning_enhancement` carries an
+  optional `WarningEnhancement<'db>` (`ty: Type<'db>` plus
+  `origin: WarningEnhancementOrigin`, distinguishing `JavaAnnotation`
+  from `ExplicitTypeArgument`) alongside a flexible Java type. Inference
+  and constraint solving read `kind` and `nullability` unchanged, while
+  Kotlin warning checks (`K12013`–`K12016`, `SPC-1630`) test
+  `Type::enhanced_for_warning`, which recursively substitutes each
+  attached enhancement in `O(1)` time when
+  `TypeFlags::HAS_ENHANCED_FOR_WARNING` is unset.
+  `canonicalize_type_in_view` and `substitute_owner_type_params`
+  propagate and transform `warning_enhancement` alongside the base type.
 - **Inference variables in `Type`**:
   `TypeKind::InferVar { id: InferVarId, flavour: InferVarFlavour }`
   (`Invocation` or `BuilderReceiver`) allows unsolved inference
@@ -389,9 +402,12 @@ carried directly on every `Type` (REQ-2001, REQ-7461).
   JSR-305 annotations qualify the outer array, while leading JSpecify
   and `org.jetbrains.annotations` annotations qualify the base element,
   including for varargs. Kotlin source nullability follows its type
-  syntax. The bytecode nullability helper in
-  `vlie-stubs/src/nullability.rs` uses a separate annotation family list
-  for class-file descriptors (SPC-0730).
+  syntax. For class-file descriptors (`SPC-0730`),
+  `vlie-stubs/src/nullability.rs` extracts bytecode nullability and
+  mutability annotations with their originating annotation FQNs into
+  `ClassStub` and `MemberStub`, and
+  `vlie-def::DeclProvider::java_member_nullability_info` exposes that
+  provenance to `vlie-infer::java_nullability` (`SPC-0530`).
 
 ### Type arguments
 
@@ -421,11 +437,12 @@ type's arguments and enclosing type, an array's element, a function
 type's receiver, parameters and return, an intersection's parts, a
 flexible type's bounds, an alias's expansion and a capture's bounds.
 `HAS_JAVA_TYPE` marks a type that contains a Java-only kind or a
-`java.lang` class, which is what Kotlin reads as a class of its own. A
-class type whose class has `DeclOrigin::Error` counts as unresolved.
-Every type is interned through `Type::new`: Clippy rejects a call to
-Salsa's generated `new_raw`, which would store flags that disagree with
-the kind.
+`java.lang` class, which is what Kotlin reads as a class of its own.
+`HAS_ENHANCED_FOR_WARNING` marks a type that carries a
+`WarningEnhancement` directly or in any descendant. A class type whose
+class has `DeclOrigin::Error` counts as unresolved. Every type is
+interned through `Type::new`: Clippy rejects a call to Salsa's generated
+`new_raw`, which would store flags that disagree with the kind.
 
 ### Error absorption
 

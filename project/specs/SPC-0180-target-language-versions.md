@@ -95,7 +95,11 @@ Kotlin language-feature overrides):
   `-Xmulti-dollar-interpolation`, `-Xnon-local-break-continue`,
   `-Xexplicit-backing-fields`, `-Xlocal-type-aliases`,
   `-Xcollection-literals`), for the features listed in
-  `KOTLIN_FEATURES`: the bug fix `ForbidParenthesizedLhsInAssignments`
+  `KOTLIN_FEATURES`: the bug fixes
+  `ForbidParenthesizedLhsInAssignments`,
+  `ProhibitReturningIncorrectNullabilityValuesFromSamConstructorLambdaOfJdkInterfaces`
+  (default from 2.1), and
+  `DontMakeExplicitNullableJavaTypeArgumentsFlexible` (default from 2.4)
   and the language features `WhenGuards` (default from 2.2),
   `NestedTypeAliases` (2.3), `ContextParameters` (2.4),
   `ContextReceivers` (never on by default), `TrailingCommas` (1.4),

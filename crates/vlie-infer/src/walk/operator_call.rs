@@ -227,7 +227,15 @@ fn infer_with_types<'db>(
     // only its last selection.
     ctx.in_progress.call_resolutions.remove(expr_id);
     let receiver_ty = ctx.call_receiver_ty(expr_id, receiver);
-    if is_unknown(ctx.db, &receiver_ty) || is_built_in(ctx, convention, &receiver_ty, args) {
+    if is_unknown(ctx.db, &receiver_ty) {
+        return None;
+    }
+    if is_built_in(ctx, convention, &receiver_ty, args) {
+        crate::java_nullability::check_enhanced_builtin_operator_receiver(
+            ctx,
+            receiver,
+            &receiver_ty,
+        );
         return None;
     }
     let call = ReceiverCall {
@@ -238,7 +246,23 @@ fn infer_with_types<'db>(
         type_args: &[],
     };
     match operator_selection::select(ctx, &call, receiver, &receiver_ty) {
-        Selection::Unique(function) => Some(function.type_call(ctx, &call, &receiver_ty)),
+        Selection::Unique(function) => {
+            if let Some(resolved) = function.resolved_name() {
+                crate::java_nullability::check_enhanced_dispatch_receiver(
+                    ctx,
+                    expr_id,
+                    receiver,
+                    &receiver_ty,
+                    &crate::java_nullability::SelectedReceiverTarget {
+                        resolved,
+                        member_name: convention.as_str(),
+                        arity: args.len(),
+                        is_property: false,
+                    },
+                );
+            }
+            Some(function.type_call(ctx, &call, &receiver_ty))
+        }
         selection => {
             report_at_operator(ctx, &call, &receiver_ty, &selection);
             Some(ctx.error_ty())
@@ -260,7 +284,15 @@ pub(super) fn record_function<'db>(
 ) {
     ctx.operator_resolutions.remove(&expr_id);
     let receiver_ty = ctx.call_receiver_ty(expr_id, receiver);
-    if is_unknown(ctx.db, &receiver_ty) || is_built_in(ctx, convention, &receiver_ty, args) {
+    if is_unknown(ctx.db, &receiver_ty) {
+        return;
+    }
+    if is_built_in(ctx, convention, &receiver_ty, args) {
+        crate::java_nullability::check_enhanced_builtin_operator_receiver(
+            ctx,
+            receiver,
+            &receiver_ty,
+        );
         return;
     }
     let arg_tys = operator_selection::argument_types(ctx, args);
@@ -272,7 +304,23 @@ pub(super) fn record_function<'db>(
         type_args: &[],
     };
     match operator_selection::select(ctx, &call, receiver, &receiver_ty) {
-        Selection::Unique(function) => record(ctx, expr_id, &function),
+        Selection::Unique(function) => {
+            if let Some(resolved) = function.resolved_name() {
+                crate::java_nullability::check_enhanced_dispatch_receiver(
+                    ctx,
+                    expr_id,
+                    receiver,
+                    &receiver_ty,
+                    &crate::java_nullability::SelectedReceiverTarget {
+                        resolved,
+                        member_name: convention.as_str(),
+                        arity: args.len(),
+                        is_property: false,
+                    },
+                );
+            }
+            record(ctx, expr_id, &function);
+        }
         selection => report_at_operator(ctx, &call, &receiver_ty, &selection),
     }
 }
@@ -454,7 +502,23 @@ impl<'db> IndexedWrite<'db> {
         at: Reported,
     ) {
         match selection {
-            Selection::Unique(function) => record(ctx, self.target, function),
+            Selection::Unique(function) => {
+                if let Some(resolved) = function.resolved_name() {
+                    crate::java_nullability::check_enhanced_dispatch_receiver(
+                        ctx,
+                        self.target,
+                        self.base,
+                        &self.receiver,
+                        &crate::java_nullability::SelectedReceiverTarget {
+                            resolved,
+                            member_name: ConventionName::Set.as_str(),
+                            arity: self.args.len(),
+                            is_property: false,
+                        },
+                    );
+                }
+                record(ctx, self.target, function);
+            }
             selection => {
                 operator_selection::report(ctx, &self.call(), &self.receiver, selection, at);
             }

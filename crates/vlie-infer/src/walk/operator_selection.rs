@@ -567,6 +567,17 @@ struct Missed<'db> {
 }
 
 impl<'db> Selected<'db> {
+    /// The resolved declaration identity of the selected operator function,
+    /// `None` for a local variable.
+    pub(super) fn resolved_name(&self) -> Option<&ResolvedName<'db>> {
+        match self {
+            Selected::Member { candidate, .. } | Selected::Extension { candidate, .. } => {
+                Some(&candidate.name)
+            }
+            Selected::Local(_) => None,
+        }
+    }
+
     /// The class member that is the function, `None` for a local one.
     pub(super) fn member(&self, ctx: &InferenceContext<'db>) -> Option<(TypeId<'db>, u32)> {
         match self {

@@ -2389,7 +2389,7 @@ pub(super) fn explicit_type_args_at<'db>(
 /// The types of a call's explicit type arguments, `C.<String>m(...)` or
 /// `m<String>(...)`. They are written at the call, which stands at `at`, so
 /// they resolve in the body's scope there.
-pub(super) fn explicit_type_arg_types<'db>(
+pub(crate) fn explicit_type_arg_types<'db>(
     ctx: &InferenceContext<'db>,
     type_args: &[vlie_def::TypeRef],
     at: Option<rowan::TextSize>,
@@ -4716,6 +4716,7 @@ pub(super) fn maybe_emit_platform_coercion<'db>(
     }
     if let &InferTy::Resolved(t) = ty
         && t.nullability(ctx.db) == Nullability::Unknown
+        && t.warning_enhancement(ctx.db).is_none()
         && super::flow::platform_coercion_checked(ctx)
     {
         // A synthetic (compiler-desugared or error-recovery) expression
