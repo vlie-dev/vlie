@@ -128,8 +128,12 @@ class Source:
     def words(self, count):
         """Positions of up to `count` identifiers, spread through the file."""
         found = []
+        comment = False
         for row, line in enumerate(self.lines):
-            if line.lstrip().startswith(("*", "/", "import ", "package ")):
+            # A block comment need not start its lines with an asterisk.
+            inside = comment
+            comment = "*/" not in line if comment else line.lstrip().startswith("/*") and "*/" not in line
+            if inside or line.lstrip().startswith(("*", "/", "import ", "package ")):
                 continue
             match = re.search(r"\b[a-zA-Z_]\w{3,}\b(?=\s*[(.])", line)
             if match and match.group() not in ("return", "while", "switch", "catch", "super"):
@@ -328,10 +332,10 @@ class Trainer:
             self.command(env, "outline", source.path, *place)
             for position, word in source.words(1):
                 at = f"{source.path}:{position['line'] + 1}:{position['character'] + 1}"
-                # 2 is a target the command can't resolve, a valid answer.
+                # 2 and 3 are targets it can't resolve or find, valid answers.
                 for question in ("def", "refs", "hover"):
-                    self.command(env, question, at, *place, statuses=(0, 1, 2))
-                self.command(env, "symbols", word, *place, statuses=(0, 1, 2))
+                    self.command(env, question, at, *place, statuses=(0, 1, 2, 3))
+                self.command(env, "symbols", word, *place, statuses=(0, 1, 2, 3))
 
     def lsp(self, root, files, cache):
         """An editor session: open, read, type, look around, change."""
