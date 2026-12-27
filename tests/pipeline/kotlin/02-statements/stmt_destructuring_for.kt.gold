@@ -181,7 +181,7 @@ Scopes {
 }
 
 ## Inference: f
-  38..42      " map"                Path                Result<<error>>
+  38..42      " map"                Path                Result<T0>
   <no range>  <?>                   Call                <error>
   <no range>  <?>                   LocalRef            <error>
   <no range>  <?>                   Call                <error>
