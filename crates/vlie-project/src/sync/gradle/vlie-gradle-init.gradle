@@ -2109,7 +2109,7 @@ allprojects {
                         error: error,
                     ]
                 }
-                def reportExportedFailures = { String sourceSetName, attempt ->
+                def reportExportedFailures = { attempt ->
                     if (attempt.complete) {
                         return
                     }
@@ -2117,14 +2117,14 @@ allprojects {
                     if (attempt.error != null && attempt.resolved == null && attempt.view == null) {
                         vlieNoteResolutionError(
                             proj.path,
-                            sourceSetName,
+                            'exportedApi',
                             attempt.conf.name,
                             attempt.error
                         )
                     } else {
                         vlieNoteConfigurationFailures(
                             proj,
-                            sourceSetName,
+                            'exportedApi',
                             attempt.conf,
                             attempt.resolved,
                             attempt.view
@@ -2132,26 +2132,27 @@ allprojects {
                         if (attempt.error != null) {
                             vlieNoteUnlessReported(
                                 proj.path,
-                                sourceSetName,
+                                'exportedApi',
                                 attempt.conf.name,
                                 attempt.error
                             )
                         }
                     }
                     attempt.missingFiles.each { f ->
-                        vlieNoteMissingFile(proj, sourceSetName, f)
+                        vlieNoteMissingFile(proj, 'exportedApi', f)
                     }
                 }
 
-                // Nested consumers see Gradle's ordered API variant.
+                // Nested consumers see Gradle's ordered API variant, resolved
+                // through the owning project so its repositories apply.
                 if (useStandardSourceSets && !module.source_roots.isEmpty()) {
                     try {
-                        def apiConf = rootProject.configurations.detachedConfiguration(
-                            rootProject.dependencies.project(path: proj.path)
+                        def apiConf = proj.configurations.detachedConfiguration(
+                            proj.dependencies.project(path: proj.path)
                         )
                         apiConf.attributes.attribute(
                             org.gradle.api.attributes.Usage.USAGE_ATTRIBUTE,
-                            rootProject.objects.named(
+                            proj.objects.named(
                                 org.gradle.api.attributes.Usage,
                                 org.gradle.api.attributes.Usage.JAVA_API
                             )
@@ -2163,10 +2164,10 @@ allprojects {
                         }
                         exportedOrder.addAll(attempt.entries)
                         module.exported_classpath = exportedOrder.unique()
-                        reportExportedFailures('main', attempt)
+                        reportExportedFailures(attempt)
                     } catch (Throwable failure) {
                         module.exported_classpath_incomplete = true
-                        vlieNoteResolutionError(proj.path, 'main', 'apiElements', failure)
+                        vlieNoteResolutionError(proj.path, 'exportedApi', 'apiElements', failure)
                     }
                 }
 
@@ -2677,12 +2678,12 @@ allprojects {
                         def primary = null
                         def primarySetupError = null
                         try {
-                            def apiConf = rootProject.configurations.detachedConfiguration(
-                                rootProject.dependencies.project(path: proj.path)
+                            def apiConf = proj.configurations.detachedConfiguration(
+                                proj.dependencies.project(path: proj.path)
                             )
                             apiConf.attributes.attribute(
                                 org.gradle.api.attributes.Usage.USAGE_ATTRIBUTE,
-                                rootProject.objects.named(
+                                proj.objects.named(
                                     org.gradle.api.attributes.Usage,
                                     org.gradle.api.attributes.Usage.JAVA_API
                                 )
@@ -2690,7 +2691,7 @@ allprojects {
                             try {
                                 apiConf.attributes.attribute(
                                     org.gradle.api.attributes.java.TargetJvmEnvironment.TARGET_JVM_ENVIRONMENT_ATTRIBUTE,
-                                    rootProject.objects.named(
+                                    proj.objects.named(
                                         org.gradle.api.attributes.java.TargetJvmEnvironment,
                                         org.gradle.api.attributes.java.TargetJvmEnvironment.STANDARD_JVM
                                     )
@@ -2700,7 +2701,7 @@ allprojects {
                             try {
                                 apiConf.attributes.attribute(
                                     org.gradle.api.attributes.Category.CATEGORY_ATTRIBUTE,
-                                    rootProject.objects.named(
+                                    proj.objects.named(
                                         org.gradle.api.attributes.Category,
                                         org.gradle.api.attributes.Category.LIBRARY
                                     )
@@ -2717,8 +2718,8 @@ allprojects {
                         if ((primary == null || !primary.complete || primary.entries.isEmpty())
                                 && proj.configurations.findByName(apiElementsName)?.canBeConsumed) {
                             try {
-                                def fallbackConf = rootProject.configurations.detachedConfiguration(
-                                    rootProject.dependencies.project(
+                                def fallbackConf = proj.configurations.detachedConfiguration(
+                                    proj.dependencies.project(
                                         path: proj.path,
                                         configuration: apiElementsName
                                     )
@@ -2743,12 +2744,12 @@ allprojects {
                         def exportedOrder = [[module: proj.path, compilation: jvmMainComp.name]]
                         if (chosen != null) {
                             exportedOrder.addAll(chosen.entries)
-                            reportExportedFailures(jvmMainComp.name, chosen)
+                            reportExportedFailures(chosen)
                         } else if (primarySetupError != null) {
                             module.exported_classpath_incomplete = true
                             vlieNoteResolutionError(
                                 proj.path,
-                                jvmMainComp.name,
+                                'exportedApi',
                                 apiElementsName,
                                 primarySetupError
                             )

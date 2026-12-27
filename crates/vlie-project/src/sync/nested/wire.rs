@@ -899,11 +899,38 @@ mod tests {
         let tmp = tempfile::TempDir::new().unwrap();
         let nested_dir = tmp.path().join("libraries");
         write_pom(
+            &nested_dir.join("d"),
+            r#"<project>
+              <groupId>org.jetbrains.kotlin</groupId><artifactId>d</artifactId>
+              <dependencies>
+                <dependency><groupId>org.jetbrains.kotlin</groupId><artifactId>kotlin-stdlib</artifactId><version>2.5.255-SNAPSHOT</version></dependency>
+              </dependencies>
+            </project>"#,
+        );
+        write_pom(
             &nested_dir.join("c"),
             r#"<project>
               <groupId>org.jetbrains.kotlin</groupId><artifactId>c</artifactId>
               <dependencies>
-                <dependency><groupId>org.jetbrains.kotlin</groupId><artifactId>kotlin-stdlib</artifactId><version>2.5.255-SNAPSHOT</version></dependency>
+                <dependency><groupId>org.jetbrains.kotlin</groupId><artifactId>d</artifactId><version>1.0</version></dependency>
+              </dependencies>
+            </project>"#,
+        );
+        write_pom(
+            &nested_dir.join("f"),
+            r#"<project>
+              <groupId>org.jetbrains.kotlin</groupId><artifactId>f</artifactId>
+              <dependencies>
+                <dependency><groupId>org.jetbrains.kotlin</groupId><artifactId>kotlin-reflect</artifactId><version>2.5.255-SNAPSHOT</version></dependency>
+              </dependencies>
+            </project>"#,
+        );
+        write_pom(
+            &nested_dir.join("e"),
+            r#"<project>
+              <groupId>org.jetbrains.kotlin</groupId><artifactId>e</artifactId>
+              <dependencies>
+                <dependency><groupId>org.jetbrains.kotlin</groupId><artifactId>f</artifactId><version>1.0</version></dependency>
               </dependencies>
             </project>"#,
         );
@@ -913,6 +940,7 @@ mod tests {
               <groupId>org.jetbrains.kotlin</groupId><artifactId>b</artifactId>
               <dependencies>
                 <dependency><groupId>org.jetbrains.kotlin</groupId><artifactId>c</artifactId><version>1.0</version><optional>true</optional></dependency>
+                <dependency><groupId>org.jetbrains.kotlin</groupId><artifactId>e</artifactId><version>1.0</version><scope>provided</scope></dependency>
               </dependencies>
             </project>"#,
         );
@@ -927,32 +955,54 @@ mod tests {
         );
 
         let mut outer = config("gradle");
-        let mut c = module(":libraries:c", "libraries/c", "libraries/c/src");
-        c.coordinates = coords("org.jetbrains.kotlin", "c");
-        c.compilations = vec![compilation("main", &["libraries/c/src"])];
+        let mut reflect = module(
+            ":kotlin-reflect",
+            "libraries/reflect",
+            "libraries/reflect/src",
+        );
+        reflect.coordinates = coords("org.jetbrains.kotlin", "kotlin-reflect");
+        reflect.exported_classpath = vec![comp_item(":kotlin-reflect", "main")];
 
-        let mut b = module(":libraries:b", "libraries/b", "libraries/b/src");
-        b.coordinates = coords("org.jetbrains.kotlin", "b");
-        // Synced Maven model has `c` in `b.module_deps` because `b` itself compiles against `c`.
-        b.module_deps = vec![ModuleDepConfig {
-            id: ":libraries:c".into(),
+        let mk_nested = |name: &str| {
+            let mut m = module(
+                &format!(":libraries:{name}"),
+                &format!("libraries/{name}"),
+                &format!("libraries/{name}/src"),
+            );
+            m.coordinates = coords("org.jetbrains.kotlin", name);
+            m.compilations = vec![compilation("main", &[&format!("libraries/{name}/src")])];
+            m
+        };
+        let d = mk_nested("d");
+        let c = mk_nested("c");
+        let f = mk_nested("f");
+        let e = mk_nested("e");
+        let mut b = mk_nested("b");
+        // Synced Maven model writes flattened `module_deps` for `b` (including
+        // `d` reached through optional `c`, and `f` reached through provided `e`).
+        b.module_deps = [
+            ":libraries:c",
+            ":libraries:d",
+            ":libraries:e",
+            ":libraries:f",
+        ]
+        .into_iter()
+        .map(|id| ModuleDepConfig {
+            id: id.into(),
             scope: "compile".into(),
             exported: false,
             compilation: None,
-        }];
-        b.compilations = vec![compilation("main", &["libraries/b/src"])];
-
-        let mut a = module(":libraries:a", "libraries/a", "libraries/a/src");
-        a.coordinates = coords("org.jetbrains.kotlin", "a");
+        })
+        .collect();
+        let mut a = mk_nested("a");
         a.module_deps = vec![ModuleDepConfig {
             id: ":libraries:b".into(),
             scope: "compile".into(),
             exported: false,
             compilation: None,
         }];
-        a.compilations = vec![compilation("main", &["libraries/a/src"])];
 
-        outer.modules = vec![kmp_stdlib_module(None), c, b, a];
+        outer.modules = vec![kmp_stdlib_module(None), reflect, d, c, f, e, b, a];
         wire_nested_maven_to_outer_gradle(&mut outer, &nested_dir, "libraries");
 
         let mod_b = outer
@@ -966,12 +1016,26 @@ mod tests {
             .find(|m| m.id == ":libraries:a")
             .unwrap();
         assert!(
-            mod_b.module_deps.iter().any(|d| d.id == ":kotlin-stdlib"),
-            "b directly depends on optional c so b gets c's transitive outer snapshot"
+            mod_b
+                .module_deps
+                .iter()
+                .any(|dep| dep.id == ":kotlin-stdlib")
+                && mod_b
+                    .module_deps
+                    .iter()
+                    .any(|dep| dep.id == ":kotlin-reflect"),
+            "b directly depends on optional c and provided e so b gets their transitive outer snapshots"
         );
         assert!(
-            !mod_a.module_deps.iter().any(|d| d.id == ":kotlin-stdlib"),
-            "a must not inherit c's outer snapshot through b's optional edge"
+            !mod_a
+                .module_deps
+                .iter()
+                .any(|dep| dep.id == ":kotlin-stdlib")
+                && !mod_a
+                    .module_deps
+                    .iter()
+                    .any(|dep| dep.id == ":kotlin-reflect"),
+            "a must not inherit outer snapshots through flattened model edges behind optional or provided POM edges"
         );
     }
 
@@ -1130,6 +1194,237 @@ mod tests {
                 .iter()
                 .any(|w| w.contains(":libraries:partial-consumer") && w.contains("incomplete")),
             "expected incomplete API export warning: {warnings:?}"
+        );
+    }
+
+    #[test]
+    fn three_level_reactor_chain_wires_outer_snapshot_without_readding_unresolved() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let nested_dir = tmp.path().join("libraries");
+        write_pom(
+            &nested_dir.join("c"),
+            r#"<project>
+              <groupId>org.jetbrains.kotlin</groupId><artifactId>c</artifactId>
+              <dependencies>
+                <dependency><groupId>org.jetbrains.kotlin</groupId><artifactId>kotlin-stdlib</artifactId><version>2.5.255-SNAPSHOT</version></dependency>
+              </dependencies>
+            </project>"#,
+        );
+        write_pom(
+            &nested_dir.join("b"),
+            r#"<project>
+              <groupId>org.jetbrains.kotlin</groupId><artifactId>b</artifactId>
+              <dependencies>
+                <dependency><groupId>org.jetbrains.kotlin</groupId><artifactId>c</artifactId><version>1.0</version></dependency>
+              </dependencies>
+            </project>"#,
+        );
+        write_pom(
+            &nested_dir.join("a"),
+            r#"<project>
+              <groupId>org.jetbrains.kotlin</groupId><artifactId>a</artifactId>
+              <dependencies>
+                <dependency><groupId>org.jetbrains.kotlin</groupId><artifactId>b</artifactId><version>1.0</version></dependency>
+              </dependencies>
+            </project>"#,
+        );
+
+        let mut outer = config("gradle");
+        let mut c = module(":libraries:c", "libraries/c", "libraries/c/src");
+        c.coordinates = coords("org.jetbrains.kotlin", "c");
+        c.unresolved_dependencies =
+            vec!["org.jetbrains.kotlin:kotlin-stdlib:2.5.255-SNAPSHOT".into()];
+        c.compilations = vec![compilation("main", &["libraries/c/src"])];
+
+        let mut b = module(":libraries:b", "libraries/b", "libraries/b/src");
+        b.coordinates = coords("org.jetbrains.kotlin", "b");
+        b.unresolved_dependencies =
+            vec!["org.jetbrains.kotlin:kotlin-stdlib:2.5.255-SNAPSHOT".into()];
+        b.compilations = vec![compilation("main", &["libraries/b/src"])];
+
+        let mut a = module(":libraries:a", "libraries/a", "libraries/a/src");
+        a.coordinates = coords("org.jetbrains.kotlin", "a");
+        a.unresolved_dependencies =
+            vec!["org.jetbrains.kotlin:kotlin-stdlib:2.5.255-SNAPSHOT".into()];
+        a.compilations = vec![compilation("main", &["libraries/a/src"])];
+
+        outer.modules = vec![kmp_stdlib_module(None), c, b, a];
+        let warnings = wire_nested_maven_to_outer_gradle(&mut outer, &nested_dir, "libraries");
+
+        assert!(warnings.is_empty(), "unexpected warnings: {warnings:?}");
+        let mod_a = outer
+            .modules
+            .iter()
+            .find(|m| m.id == ":libraries:a")
+            .unwrap();
+        assert!(mod_a.module_deps.iter().any(|d| d.id == ":kotlin-stdlib"));
+        assert!(mod_a.unresolved_dependencies.is_empty());
+        assert!(!mod_a.compilations[0].classpath_incomplete);
+        assert!(outer.incomplete_compilations().is_empty());
+    }
+
+    #[test]
+    fn non_transitive_sibling_unresolved_coordinates_do_not_leak_to_consumer() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let nested_dir = tmp.path().join("libraries");
+        write_pom(
+            &nested_dir.join("c"),
+            r#"<project>
+              <groupId>org.example</groupId><artifactId>c</artifactId>
+              <dependencies>
+                <dependency><groupId>org.missing</groupId><artifactId>test-only</artifactId><version>1.0</version></dependency>
+              </dependencies>
+            </project>"#,
+        );
+        write_pom(
+            &nested_dir.join("d"),
+            r#"<project>
+              <groupId>org.example</groupId><artifactId>d</artifactId>
+              <dependencies>
+                <dependency><groupId>org.missing</groupId><artifactId>opt-only</artifactId><version>1.0</version></dependency>
+              </dependencies>
+            </project>"#,
+        );
+        write_pom(
+            &nested_dir.join("b"),
+            r#"<project>
+              <groupId>org.example</groupId><artifactId>b</artifactId>
+              <dependencies>
+                <dependency><groupId>org.example</groupId><artifactId>c</artifactId><version>1.0</version><scope>test</scope></dependency>
+                <dependency><groupId>org.example</groupId><artifactId>d</artifactId><version>1.0</version><optional>true</optional></dependency>
+              </dependencies>
+            </project>"#,
+        );
+        write_pom(
+            &nested_dir.join("a"),
+            r#"<project>
+              <groupId>org.example</groupId><artifactId>a</artifactId>
+              <dependencies>
+                <dependency><groupId>org.example</groupId><artifactId>b</artifactId><version>1.0</version></dependency>
+              </dependencies>
+            </project>"#,
+        );
+
+        let mut outer = config("gradle");
+        let mut c = module(":libraries:c", "libraries/c", "libraries/c/src");
+        c.coordinates = coords("org.example", "c");
+        c.unresolved_dependencies = vec!["org.missing:test-only:1.0".into()];
+        c.compilations = vec![compilation("main", &["libraries/c/src"])];
+
+        let mut d = module(":libraries:d", "libraries/d", "libraries/d/src");
+        d.coordinates = coords("org.example", "d");
+        d.unresolved_dependencies = vec!["org.missing:opt-only:1.0".into()];
+        d.compilations = vec![compilation("main", &["libraries/d/src"])];
+
+        let mut b = module(":libraries:b", "libraries/b", "libraries/b/src");
+        b.coordinates = coords("org.example", "b");
+        b.unresolved_dependencies = vec![
+            "org.missing:test-only:1.0".into(),
+            "org.missing:opt-only:1.0".into(),
+        ];
+        b.compilations = vec![compilation("main", &["libraries/b/src"])];
+
+        let mut a = module(":libraries:a", "libraries/a", "libraries/a/src");
+        a.coordinates = coords("org.example", "a");
+        a.compilations = vec![compilation("main", &["libraries/a/src"])];
+
+        outer.modules = vec![c, d, b, a];
+        let warnings = wire_nested_maven_to_outer_gradle(&mut outer, &nested_dir, "libraries");
+
+        let mod_a = outer
+            .modules
+            .iter()
+            .find(|m| m.id == ":libraries:a")
+            .unwrap();
+        assert!(
+            mod_a.unresolved_dependencies.is_empty(),
+            "test-scoped and optional sibling unresolved coordinates must not leak to consumer: {:?}",
+            mod_a.unresolved_dependencies
+        );
+        assert!(!mod_a.compilations[0].classpath_incomplete);
+        assert!(
+            !warnings.iter().any(|w| w.contains(":libraries:a")),
+            "consumer a must not receive warnings for non-transitive sibling deps: {warnings:?}"
+        );
+    }
+
+    #[test]
+    fn mixed_absent_archive_and_omitted_transitive_preserves_sibling_order() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let nested_dir = tmp.path().join("libraries");
+        write_pom(
+            &nested_dir.join("sib"),
+            r#"<project>
+              <groupId>org.jetbrains.kotlin</groupId><artifactId>sib</artifactId>
+              <dependencies>
+                <dependency><groupId>org.jetbrains.kotlin</groupId><artifactId>kotlin-stdlib</artifactId><version>2.5.255-SNAPSHOT</version></dependency>
+                <dependency><groupId>org.jetbrains.kotlin</groupId><artifactId>kotlin-reflect</artifactId><version>2.5.255-SNAPSHOT</version></dependency>
+              </dependencies>
+            </project>"#,
+        );
+        write_pom(
+            &nested_dir.join("consumer"),
+            r#"<project>
+              <groupId>org.jetbrains.kotlin</groupId><artifactId>consumer</artifactId>
+              <dependencies>
+                <dependency><groupId>org.jetbrains.kotlin</groupId><artifactId>sib</artifactId><version>1.0</version></dependency>
+              </dependencies>
+            </project>"#,
+        );
+
+        let absent_stdlib = tmp.path().join("kotlin-stdlib-2.5.255-SNAPSHOT.jar");
+        let after_jar = tmp.path().join("after.jar");
+        std::fs::write(&after_jar, b"jar").unwrap();
+        let mut absent_dep = jar(absent_stdlib.to_str().unwrap());
+        absent_dep.group = "org.jetbrains.kotlin".into();
+        absent_dep.artifact = "kotlin-stdlib".into();
+
+        let mut outer = config("gradle");
+        outer.jar_pool = vec![absent_dep, jar(after_jar.to_str().unwrap())];
+
+        let mut reflect = module(
+            ":kotlin-reflect",
+            "libraries/reflect",
+            "libraries/reflect/src",
+        );
+        reflect.coordinates = coords("org.jetbrains.kotlin", "kotlin-reflect");
+        reflect.exported_classpath = vec![comp_item(":kotlin-reflect", "main")];
+
+        let mut sib = module(":libraries:sib", "libraries/sib", "libraries/sib/src");
+        sib.coordinates = coords("org.jetbrains.kotlin", "sib");
+        sib.compilations = vec![compilation("main", &["libraries/sib/src"])];
+
+        let mut consumer = module(
+            ":libraries:consumer",
+            "libraries/consumer",
+            "libraries/consumer/src",
+        );
+        consumer.coordinates = coords("org.jetbrains.kotlin", "consumer");
+        let mut main = compilation("main", &["libraries/consumer/src"]);
+        main.classpath = vec![
+            comp_item(":libraries:sib", "main"),
+            ClasspathItem::Archive { index: 0 },
+            ClasspathItem::Archive { index: 1 },
+        ];
+        consumer.compilations = vec![main];
+
+        outer.modules = vec![kmp_stdlib_module(None), reflect, sib, consumer];
+        wire_nested_maven_to_outer_gradle(&mut outer, &nested_dir, "libraries");
+
+        let wired = outer
+            .modules
+            .iter()
+            .find(|m| m.id == ":libraries:consumer")
+            .unwrap();
+        assert_eq!(
+            wired.compilations[0].classpath,
+            vec![
+                comp_item(":libraries:sib", "main"),
+                comp_item(":kotlin-stdlib", "jvmMain"),
+                comp_item(":kotlin-reflect", "main"),
+                ClasspathItem::Archive { index: 1 },
+            ],
+            "replacing an absent archive in place must advance the sibling cursor so later transitives stay in order"
         );
     }
 }

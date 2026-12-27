@@ -117,9 +117,8 @@ fn build_consumer_visible_closure(
                 _ => {}
             }
         }
-        let incomplete = root_mod.exported_classpath_incomplete
-            || !root_mod.unresolved_dependencies.is_empty()
-            || closure_contains_incomplete_compilation(&items, by_id);
+        let incomplete =
+            root_mod.exported_classpath_incomplete || closure_has_incomplete_export(&items, by_id);
         return ConsumerClosure { items, incomplete };
     }
 
@@ -227,24 +226,18 @@ fn build_consumer_visible_closure(
     let incomplete = by_id
         .get(root_id)
         .is_some_and(|m| m.exported_classpath_incomplete || !m.unresolved_dependencies.is_empty())
-        || closure_contains_incomplete_compilation(&items, by_id);
+        || closure_has_incomplete_export(&items, by_id);
     ConsumerClosure { items, incomplete }
 }
 
-fn closure_contains_incomplete_compilation(
+fn closure_has_incomplete_export(
     items: &[ClasspathItem],
     by_id: &FxHashMap<&str, &ModuleConfig>,
 ) -> bool {
     items.iter().any(|item| match item {
-        ClasspathItem::Compilation {
-            module,
-            compilation,
-        } => by_id.get(module.as_str()).is_some_and(|m| {
-            m.exported_classpath_incomplete
-                || m.compilations
-                    .iter()
-                    .any(|c| c.name == *compilation && c.classpath_incomplete)
-        }),
+        ClasspathItem::Compilation { module, .. } => by_id
+            .get(module.as_str())
+            .is_some_and(|m| m.exported_classpath_incomplete),
         ClasspathItem::Archive { .. } => false,
     })
 }
@@ -297,6 +290,13 @@ pub(super) fn insert_in_maven_order(
                     *c = (*c as isize + delta).max(0) as usize;
                 }
             }
+        }
+        if let Some(sib_id) = m.via_sibling.as_deref() {
+            let end = pos + inserted;
+            sibling_cursors
+                .entry(sib_id.to_string())
+                .and_modify(|cur| *cur = (*cur).max(end))
+                .or_insert(end);
         }
         return removed;
     }

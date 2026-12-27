@@ -219,11 +219,10 @@ fn kmp_producer_with_failing_api_dependency_marks_exported_classpath_incomplete(
     );
     assert!(!model.is_complete());
     assert!(
-        model
-            .failed_builds
-            .iter()
-            .any(|f| f.error.contains("org.missing:broken-api:9.9.9")),
-        "failed API dependency must be reported in failed_builds: {:?}",
+        model.failed_builds.iter().any(|f| {
+            f.error.contains("org.missing:broken-api:9.9.9") && f.error.contains("exportedApi")
+        }),
+        "failed API dependency must be reported under exportedApi in failed_builds: {:?}",
         model.failed_builds
     );
     let jvm_main = producer
@@ -231,7 +230,10 @@ fn kmp_producer_with_failing_api_dependency_marks_exported_classpath_incomplete(
         .iter()
         .find(|c| c.name == "jvmMain")
         .unwrap();
-    assert!(jvm_main.classpath_incomplete);
+    assert!(
+        !jvm_main.classpath_incomplete,
+        "export resolution failure must not mark the producer's own jvmMain compilation incomplete"
+    );
     let exported_paths: Vec<&str> = producer
         .exported_classpath
         .iter()
@@ -243,5 +245,90 @@ fn kmp_producer_with_failing_api_dependency_marks_exported_classpath_incomplete(
     assert!(
         exported_paths.iter().any(|p| p.ends_with("api-lib.jar")),
         "resolved portion of jvmApiElements must still be exported: {exported_paths:?}"
+    );
+}
+
+/// When repositories are declared only in a subproject (not in the root
+/// project), exported API resolution runs on the owning project so external
+/// `api` dependencies resolve cleanly without marking the model incomplete.
+///
+/// Runs the real init script, so it needs `gradle` on `PATH`.
+#[test]
+fn subproject_only_repositories_resolve_exported_api_classpath() {
+    if lacks("gradle on PATH", which::which("gradle").is_ok()) {
+        return;
+    }
+    let tmp = tempfile::TempDir::new().unwrap();
+    let root = tmp.path().canonicalize().unwrap();
+    let repo_dir = root.join("local-repo/org/example/ext-api/1.0");
+    std::fs::create_dir_all(&repo_dir).unwrap();
+    std::fs::write(repo_dir.join("ext-api-1.0.jar"), b"jar").unwrap();
+    std::fs::write(
+        repo_dir.join("ext-api-1.0.pom"),
+        r#"<project xmlns="http://maven.apache.org/POM/4.0.0">
+          <modelVersion>4.0.0</modelVersion>
+          <groupId>org.example</groupId>
+          <artifactId>ext-api</artifactId>
+          <version>1.0</version>
+        </project>"#,
+    )
+    .unwrap();
+
+    std::fs::create_dir_all(root.join("producer/src/main/java/example")).unwrap();
+    std::fs::write(
+        root.join("producer/src/main/java/example/Api.java"),
+        "package example; public class Api {}\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("settings.gradle"),
+        "rootProject.name = 'subproject-repos'\ninclude ':producer'",
+    )
+    .unwrap();
+    // Root build declares NO repositories; only `:producer` declares them.
+    std::fs::write(
+        root.join("producer/build.gradle"),
+        format!(
+            r#"
+            plugins {{ id 'java-library' }}
+            repositories {{
+                maven {{ url = uri('{}') }}
+            }}
+            dependencies {{
+                api 'org.example:ext-api:1.0'
+            }}
+            "#,
+            root.join("local-repo").display(),
+        ),
+    )
+    .unwrap();
+
+    let mut options = SyncOptions::new(root.clone());
+    options.offline = true;
+    let model = sync_gradle(&root, &options).unwrap();
+    let producer = model.modules.iter().find(|m| m.id == ":producer").unwrap();
+    assert!(
+        !producer.exported_classpath_incomplete,
+        "subproject-only repository must resolve exported API cleanly: {:?}",
+        model.failed_builds
+    );
+    assert!(
+        model.is_complete(),
+        "failed_builds: {:?}",
+        model.failed_builds
+    );
+    let exported_paths: Vec<&str> = producer
+        .exported_classpath
+        .iter()
+        .filter_map(|item| match item {
+            ClasspathItem::Archive { index } => model.jar_pool.get(*index).map(|d| d.path.as_str()),
+            ClasspathItem::Compilation { .. } => None,
+        })
+        .collect();
+    assert!(
+        exported_paths
+            .iter()
+            .any(|p| p.ends_with("ext-api-1.0.jar")),
+        "exported_classpath must include external api jar: {exported_paths:?}"
     );
 }

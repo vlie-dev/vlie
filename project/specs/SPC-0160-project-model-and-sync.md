@@ -661,12 +661,12 @@ compilation. Omitted values default to JVM, inherited compiler
 arguments, empty edge lists, no variant record, and `false`, including
 in version 2 models; `false` boolean flags are not written.
 `ProjectConfig::is_complete` requires an empty `failed_builds`, empty
-`unresolved_dependencies` on every module, and both
-`classpath_incomplete` and `generated_sources_incomplete` `false` on
-every compilation, so partial models are never reported as synced or
-cached as complete templates (REQ-8698).
-`ProjectConfig::incomplete_compilations` computes the effective
-incomplete `(module, compilation)` set from explicit flags,
+`unresolved_dependencies` and `exported_classpath_incomplete` `false` on
+every module, and both `classpath_incomplete` and
+`generated_sources_incomplete` `false` on every compilation, so partial
+models are never reported as synced or cached as complete templates
+(REQ-8698). `ProjectConfig::incomplete_compilations` computes the
+effective incomplete `(module, compilation)` set from explicit flags,
 `unresolved_dependencies`, normalized failed nested build paths,
 transitive dependents of `generated_sources_incomplete` producers (along
 `depends_on`, `friend_compilations`, `kmp_depends_on`, `module_deps`,
@@ -1192,15 +1192,19 @@ drop):
   `Kotlin <target|source set|compilation|plugin options|variants> resolution`.
   The init script collects each module's `unresolvedModuleDependencies`,
   the failures of the lenient artifact view, classpath and
-  processor-path files and directories that do not exist, and the
-  exceptions caught while it reads a source set's configurations,
-  compile classpath, processor path and compile arguments; an exception
-  already explained by another entry for the source set adds none. A
-  missing file that a source set of this build writes, or one under the
-  build directory of a project of this build, is that project's unbuilt
-  output and is not reported; one under an included build's directory,
-  on a `build` path, is reported as that build's unbuilt output, because
-  no module edge leads to it. Entries are deduplicated per module by
+  processor-path files and directories that do not exist, exported API
+  variant (`apiElements` / `jvmApiElements`) resolution failures
+  (recorded under `exportedApi` and setting
+  `exported_classpath_incomplete: true` without marking the producer's
+  own `main` or `jvmMain` compilation incomplete), and the exceptions
+  caught while it reads a source set's configurations, compile
+  classpath, processor path and compile arguments; an exception already
+  explained by another entry for the source set adds none. A missing
+  file that a source set of this build writes, or one under the build
+  directory of a project of this build, is that project's unbuilt output
+  and is not reported; one under an included build's directory, on a
+  `build` path, is reported as that build's unbuilt output, because no
+  module edge leads to it. Entries are deduplicated per module by
   dependency across Gradle APIs and source sets, and a configuration
   that fails as a whole is one entry, `<configuration> resolution`. The
   script writes one line per module, in project-path order, naming each

@@ -245,6 +245,7 @@ pub(super) fn build_wiring_plans(
     let rel_dir = rel.trim_matches('/');
 
     let mut declared_by_nested: FxHashMap<String, Vec<DeclaredDependency>> = FxHashMap::default();
+    let mut has_parsed_pom: FxHashSet<String> = FxHashSet::default();
     let mut module_coords: FxHashMap<String, (Option<String>, String)> = FxHashMap::default();
     for m in &outer.modules {
         if let Some(coords) = &m.coordinates {
@@ -278,6 +279,7 @@ pub(super) fn build_wiring_plans(
             .filter_map(|xml| roxmltree::Document::parse(xml).ok())
             .collect();
         if let Some(own) = docs.first() {
+            has_parsed_pom.insert(m.id.clone());
             let group = pom_group(own);
             let artifact = child_text(own.root_element(), "artifactId");
             if let Some(artifact) = artifact {
@@ -322,11 +324,13 @@ pub(super) fn build_wiring_plans(
         };
 
     // Reconcile each nested module's outgoing reactor-sibling edges once
-    // before traversal so POM `optional`, `exclusions`, and `scope` metadata
-    // are never bypassed by model `module_deps` or `classpath` edges.
-    let mut sibling_edges_by_nested: FxHashMap<String, Vec<SiblingEdge>> = FxHashMap::default();
+    // before traversal. Keep POM edges separate from model-only fallback edges
+    // so flattened `module_deps` / `classpath` edges on a transitive sibling
+    // whose POM was parsed never bypass optional or provided POM edges.
+    let mut pom_edges_by_nested: FxHashMap<String, Vec<SiblingEdge>> = FxHashMap::default();
+    let mut model_edges_by_nested: FxHashMap<String, Vec<SiblingEdge>> = FxHashMap::default();
     for &m in &nested_modules {
-        let mut edges: Vec<SiblingEdge> = Vec::new();
+        let mut pom_edges: Vec<SiblingEdge> = Vec::new();
         let mut pom_declared_targets: FxHashSet<String> = FxHashSet::default();
         if let Some(declared) = declared_by_nested.get(&m.id) {
             for (pom_index, dep) in declared.iter().enumerate() {
@@ -334,7 +338,7 @@ pub(super) fn build_wiring_plans(
                     find_nested_sibling(&m.id, dep.group.as_deref(), &dep.artifact)
                 {
                     pom_declared_targets.insert(sib_id.clone());
-                    if let Some(existing) = edges.iter_mut().find(|e| e.target_id == sib_id) {
+                    if let Some(existing) = pom_edges.iter_mut().find(|e| e.target_id == sib_id) {
                         if maven_scope_rank(&dep.scope) > maven_scope_rank(&existing.scope) {
                             existing.scope.clone_from(&dep.scope);
                         }
@@ -345,7 +349,7 @@ pub(super) fn build_wiring_plans(
                             }
                         }
                     } else {
-                        edges.push(SiblingEdge {
+                        pom_edges.push(SiblingEdge {
                             target_id: sib_id,
                             scope: dep.scope.clone(),
                             pom_order: Some(pom_index),
@@ -356,6 +360,7 @@ pub(super) fn build_wiring_plans(
                 }
             }
         }
+        let mut model_edges: Vec<SiblingEdge> = Vec::new();
         let mut add_model_edge = |target_id: &str, scope: &str| {
             if target_id == m.id
                 || !is_nested(target_id)
@@ -363,12 +368,12 @@ pub(super) fn build_wiring_plans(
             {
                 return;
             }
-            if let Some(existing) = edges.iter_mut().find(|e| e.target_id == target_id) {
+            if let Some(existing) = model_edges.iter_mut().find(|e| e.target_id == target_id) {
                 if maven_scope_rank(scope) > maven_scope_rank(&existing.scope) {
                     existing.scope = scope.to_string();
                 }
             } else {
-                edges.push(SiblingEdge {
+                model_edges.push(SiblingEdge {
                     target_id: target_id.to_string(),
                     scope: scope.to_string(),
                     pom_order: None,
@@ -392,8 +397,61 @@ pub(super) fn build_wiring_plans(
                 }
             }
         }
-        sibling_edges_by_nested.insert(m.id.clone(), edges);
+        pom_edges_by_nested.insert(m.id.clone(), pom_edges);
+        model_edges_by_nested.insert(m.id.clone(), model_edges);
     }
+
+    // Whether `coord` is declared or recorded on any sibling reachable from
+    // `origin_id` (across all POM/model edges, including optional/test/provided).
+    // If a sibling owns `coord`, the main BFS either visits that sibling
+    // directly (for transitive edges) or intentionally skips it (for
+    // non-transitive edges), so `origin_id` must not blindly carry it forward.
+    let coord_explained_by_sibling =
+        |origin_id: &str, coord: &str, cg: Option<&str>, ca: &str| -> bool {
+            let mut seen: FxHashSet<&str> = FxHashSet::default();
+            let mut stack: Vec<&str> = Vec::new();
+            seen.insert(origin_id);
+            for edges in [
+                pom_edges_by_nested.get(origin_id),
+                model_edges_by_nested.get(origin_id),
+            ]
+            .into_iter()
+            .flatten()
+            {
+                for e in edges {
+                    if seen.insert(e.target_id.as_str()) {
+                        stack.push(e.target_id.as_str());
+                    }
+                }
+            }
+            while let Some(sib) = stack.pop() {
+                if declared_by_nested.get(sib).is_some_and(|deps| {
+                    deps.iter().any(|d| {
+                        d.artifact == ca && cg.is_none_or(|g| d.group.as_deref() == Some(g))
+                    })
+                }) {
+                    return true;
+                }
+                if nested_by_id.get(sib).is_some_and(|sm| {
+                    sm.unresolved_dependencies
+                        .iter()
+                        .any(|c| unresolved_coord_matches(c, cg, ca) || c == coord)
+                }) {
+                    return true;
+                }
+                for edges in [pom_edges_by_nested.get(sib), model_edges_by_nested.get(sib)]
+                    .into_iter()
+                    .flatten()
+                {
+                    for e in edges {
+                        if seen.insert(e.target_id.as_str()) {
+                            stack.push(e.target_id.as_str());
+                        }
+                    }
+                }
+            }
+            false
+        };
 
     let ctx = MatchContext {
         candidates: &candidates,
@@ -420,10 +478,17 @@ pub(super) fn build_wiring_plans(
 
         // Propagate outer snapshot wiring and unresolved coordinates across
         // reconciled Maven reactor-sibling edges (`REQ-9759`, `REQ-8661`).
+        let mut carried_candidates: Vec<UnwiredCoord> = Vec::new();
         let mut best_rank: FxHashMap<String, u8> = FxHashMap::default();
         let mut queue: VecDeque<SiblingTraversalItem> = VecDeque::new();
-        if let Some(direct_edges) = sibling_edges_by_nested.get(&m.id) {
-            for edge in direct_edges {
+        for edges in [
+            pom_edges_by_nested.get(&m.id),
+            model_edges_by_nested.get(&m.id),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            for edge in edges {
                 let rank = maven_scope_rank(&edge.scope);
                 if rank > best_rank.get(&edge.target_id).copied().unwrap_or(0) {
                     best_rank.insert(edge.target_id.clone(), rank);
@@ -446,7 +511,15 @@ pub(super) fn build_wiring_plans(
             exclusions,
         }) = queue.pop_front()
         {
-            if let Some(next_edges) = sibling_edges_by_nested.get(&cur_sib_id) {
+            // For a sibling whose POM was parsed, follow ONLY its POM edges
+            // so flattened model `module_deps` never bypass optional/provided
+            // POM edges at depth 2+. Use model edges only when no POM exists.
+            let next_edges = if has_parsed_pom.contains(&cur_sib_id) {
+                pom_edges_by_nested.get(&cur_sib_id)
+            } else {
+                model_edges_by_nested.get(&cur_sib_id)
+            };
+            if let Some(next_edges) = next_edges {
                 for edge in next_edges {
                     if edge.optional || edge.target_id == m.id {
                         continue;
@@ -508,7 +581,7 @@ pub(super) fn build_wiring_plans(
                         })
                     {
                         push_unwired(
-                            &mut plan.unwired,
+                            &mut carried_candidates,
                             unres.clone(),
                             dep.group.clone(),
                             dep.artifact.clone(),
@@ -518,9 +591,10 @@ pub(super) fn build_wiring_plans(
                 }
             }
 
-            // Carry forward any unresolved coordinate recorded on the reactor
-            // sibling that was not explicitly optional/test/provided in its POM
-            // and is not resolved on disk or matched to an outer module for `m`.
+            // Carry forward an undeclared unresolved coordinate on `cur_sib`
+            // only when no reactor sibling of `cur_sib` explains it (so
+            // coordinates from optional/test/provided sibling edges never leak)
+            // and `cur_sib` did not declare it optional/test/provided.
             if let Some(sib_mod) = sib_mod
                 && let Some(eff_scope) = combine_maven_scope(&parent_scope, "compile")
             {
@@ -541,21 +615,38 @@ pub(super) fn build_wiring_plans(
                     {
                         continue;
                     }
+                    if coord_explained_by_sibling(&cur_sib_id, coord, cg.as_deref(), &ca) {
+                        continue;
+                    }
                     if cg
                         .as_deref()
                         .is_some_and(|g| resolved_by(m, &outer.jar_pool, g, &ca))
                     {
                         continue;
                     }
-                    let already_handled = plan.matched.iter().any(|ms| {
-                        unresolved_coord_matches(coord, ms.group.as_deref(), &ms.artifact)
-                    }) || plan.ambiguous.iter().any(|amb| {
-                        unresolved_coord_matches(coord, amb.group.as_deref(), &amb.artifact)
-                    });
-                    if !already_handled {
-                        push_unwired(&mut plan.unwired, coord.clone(), cg, ca, eff_scope);
-                    }
+                    push_unwired(&mut carried_candidates, coord.clone(), cg, ca, eff_scope);
                 }
+            }
+        }
+
+        // Filter carried unresolved candidates AFTER the BFS finishes so a
+        // coordinate wired at a deeper sibling level is never re-added as
+        // unresolved (`REQ-9759`).
+        for cand in carried_candidates {
+            let handled =
+                plan.matched.iter().any(|ms| {
+                    unresolved_coord_matches(&cand.coord, ms.group.as_deref(), &ms.artifact)
+                }) || plan.ambiguous.iter().any(|amb| {
+                    unresolved_coord_matches(&cand.coord, amb.group.as_deref(), &amb.artifact)
+                });
+            if !handled {
+                push_unwired(
+                    &mut plan.unwired,
+                    cand.coord,
+                    cand.group,
+                    cand.artifact,
+                    &cand.scope,
+                );
             }
         }
 
