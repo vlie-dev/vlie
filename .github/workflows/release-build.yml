@@ -33,8 +33,9 @@ jobs:
   build:
     name: Binaries (${{ matrix.platform }})
     runs-on: ${{ matrix.runner }}
-    # The Intel Mac builds the engine twice in 85 minutes.
-    timeout-minutes: 150
+    # The Intel Mac builds the engine twice in about three hours: fat LTO needs
+    # more memory than the runner has, so it swaps.
+    timeout-minutes: 300
     strategy:
       fail-fast: false
       matrix:
@@ -104,6 +105,27 @@ jobs:
           rustup toolchain install
           rustup target add "$TARGET"
           rustc --version
+
+      # Fat LTO of the instrumented engine takes 22 GB, and these runners have
+      # 16 GB: without swap the build can starve the runner, which then drops
+      # out. macOS and Windows grow their swap by themselves. The file goes to
+      # the disk with more room, so it doesn't crowd out the build.
+      - name: Add swap (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          set -euo pipefail
+          free_kb() { df --output=avail -k "$1" | tail -1; }
+          file=/swapfile-release
+          if mountpoint -q /mnt && [ "$(free_kb /mnt)" -gt "$(free_kb /)" ]; then
+            file=/mnt/swapfile-release
+          fi
+          sudo fallocate -l 12G "$file"
+          sudo chmod 600 "$file"
+          sudo mkswap "$file"
+          sudo swapon "$file"
+          swapon --show
+          free -h
+          df -h
 
       - name: Install musl tools
         if: endsWith(matrix.target, '-musl')

@@ -264,6 +264,8 @@ applies fixes, renames and refactorings, and shows a diff first. A plain
   extensions, and checks there read the saved files.
 - The Alpine x64 and ARM64 VS Code packages have not been verified in
   Dev Containers.
+- On Windows, VS Code may not fill in a new Java or Kotlin file, or
+  update the class name and package when you rename or move one.
 - On Windows, the installer can't replace `vlied.exe` while the daemon
   runs. Close your editors and run `vlie daemon stop` before you
   upgrade.
