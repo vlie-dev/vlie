@@ -7,8 +7,7 @@ use vlie_common::Diagnostic;
 use vlie_types::{Type, TypeKind};
 
 use crate::{
-    BindingId, DefId, ExprId, FunctionLoc, ImplicitReceiverKind, InnerClass, ParameterlessLambda,
-    PatId, ScopeIdx,
+    BindingId, DefId, ExprId, FunctionLoc, InnerClass, ParameterlessLambda, PatId, ScopeIdx,
 };
 
 /// A copyable integer-backed key usable in [`SparseMap`] and [`SparseSet`].
@@ -387,9 +386,11 @@ pub struct InferenceExtras<'db> {
     /// the call completes.
     pub lambdas_called_in_place: SparseSet<ExprId<'db>>,
     /// The receiver of each Kotlin function literal that has one, by the
-    /// scope of the literal's body. A member of a class declared inside the
-    /// literal has it for a receiver too, and completion offers its members.
-    pub lambda_receivers: SparseMap<ScopeIdx<'db>, Type<'db>>,
+    /// scope of the literal's body, together with its effective label (explicit
+    /// `label@`, local function name, or enclosing call name). A member of a
+    /// class declared inside the literal has it for a receiver too, and
+    /// completion offers its members.
+    pub lambda_receivers: SparseMap<ScopeIdx<'db>, LambdaReceiverEntry<'db>>,
     /// The Kotlin lambdas that give no value: their function type, or the
     /// method of the interface they convert to, returns `Unit` or `void`.
     pub discarded_lambda_values: SparseSet<ExprId<'db>>,
@@ -432,6 +433,36 @@ pub enum Narrowing<'db> {
     Null,
 }
 
+/// The solved receiver type and effective label of one Kotlin function literal.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LambdaReceiverEntry<'db> {
+    /// The solved receiver type.
+    pub ty: Type<'db>,
+    /// The label `this@label` names this receiver by: an explicit `label@`, a
+    /// local function's name, or the enclosing call's name.
+    pub label: Option<smol_str::SmolStr>,
+}
+
+/// Which implicit receiver a narrowed property belongs to.
+///
+/// Two receivers of the same class — such as nested `with(a) { with(b) { ... } }`
+/// or an extension `fun P.ext(b: P) { with(b) { ... } }` — can refer to
+/// different objects, so facts about one never carry over to another.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+pub enum PropertyReceiver<'db> {
+    /// A class dispatch receiver (`this`, `this@Class`, or an enclosing class).
+    Dispatch(vlie_salsa::TypeId<'db>),
+    /// The extension receiver of a Kotlin function or property body.
+    Extension(FunctionLoc<'db>),
+    /// The implicit receiver of a Kotlin function literal (`scope` in `owner`).
+    Lambda {
+        /// The body declaring the function literal.
+        owner: FunctionLoc<'db>,
+        /// The `ScopeKind::Lambda` scope of that literal.
+        scope: ScopeIdx<'db>,
+    },
+}
+
 /// The non-qualified root place of a [`NarrowTarget::Qualified`] chain.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum NarrowRoot<'db> {
@@ -447,18 +478,14 @@ pub enum NarrowRoot<'db> {
     },
     /// The implicit parameter `it` of a Kotlin lambda.
     ImplicitIt(ParameterlessLambda<'db>),
-    /// A property on an implicit or explicit `this` receiver.
+    /// A property on a specific implicit or explicit `this` receiver.
     Property {
-        /// The class of the receiver.
-        receiver: vlie_salsa::TypeId<'db>,
-        /// Which receiver: a member extension can have two of the very same
-        /// class.
-        kind: ImplicitReceiverKind,
+        /// Which receiver holds the property.
+        receiver: PropertyReceiver<'db>,
         /// The property's name.
         name: smol_str::SmolStr,
     },
 }
-
 /// A place whose type a [`Narrowing`] refines.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum NarrowTarget<'db> {
@@ -474,13 +501,11 @@ pub enum NarrowTarget<'db> {
     },
     /// The implicit parameter `it` of a Kotlin lambda.
     ImplicitIt(ParameterlessLambda<'db>),
-    /// A property, whose name identifies one slot only within a receiver.
+    /// A property, whose name identifies one slot only within a specific
+    /// implicit receiver.
     Property {
-        /// The class of the receiver.
-        receiver: vlie_salsa::TypeId<'db>,
-        /// Which receiver: a member extension can have two of the very same
-        /// class.
-        kind: ImplicitReceiverKind,
+        /// Which receiver holds the property.
+        receiver: PropertyReceiver<'db>,
         /// The property's name.
         name: smol_str::SmolStr,
     },
@@ -523,15 +548,9 @@ impl<'db> NarrowTarget<'db> {
                         NarrowRoot::Captured { owner, binding }
                     }
                     NarrowTarget::ImplicitIt(it) => NarrowRoot::ImplicitIt(it),
-                    NarrowTarget::Property {
-                        receiver,
-                        kind,
-                        name,
-                    } => NarrowRoot::Property {
-                        receiver,
-                        kind,
-                        name,
-                    },
+                    NarrowTarget::Property { receiver, name } => {
+                        NarrowRoot::Property { receiver, name }
+                    }
                     NarrowTarget::Qualified { .. } => unreachable!(),
                 };
                 NarrowTarget::Qualified {
@@ -548,15 +567,7 @@ impl<'db> NarrowTarget<'db> {
             NarrowRoot::Local(b) => NarrowTarget::Local(b),
             NarrowRoot::Captured { owner, binding } => NarrowTarget::Captured { owner, binding },
             NarrowRoot::ImplicitIt(it) => NarrowTarget::ImplicitIt(it),
-            NarrowRoot::Property {
-                receiver,
-                kind,
-                name,
-            } => NarrowTarget::Property {
-                receiver,
-                kind,
-                name,
-            },
+            NarrowRoot::Property { receiver, name } => NarrowTarget::Property { receiver, name },
         }
     }
 
@@ -578,15 +589,13 @@ impl<'db> NarrowTarget<'db> {
             (
                 NarrowTarget::Property {
                     receiver: ar,
-                    kind: ak,
                     name: an,
                 },
                 NarrowTarget::Property {
                     receiver: br,
-                    kind: bk,
                     name: bn,
                 },
-            ) => ar == br && ak == bk && an == bn,
+            ) => ar == br && an == bn,
             (NarrowTarget::Qualified { root: a, .. }, NarrowTarget::Qualified { root: b, .. }) => {
                 a == b
             }
@@ -648,13 +657,8 @@ impl<'db> NarrowTarget<'db> {
                         binding: *binding,
                     },
                     NarrowTarget::ImplicitIt(it) => NarrowRoot::ImplicitIt(*it),
-                    NarrowTarget::Property {
-                        receiver,
-                        kind,
-                        name,
-                    } => NarrowRoot::Property {
+                    NarrowTarget::Property { receiver, name } => NarrowRoot::Property {
                         receiver: *receiver,
-                        kind: *kind,
                         name: name.clone(),
                     },
                     NarrowTarget::Qualified { .. } => unreachable!(),
@@ -682,15 +686,13 @@ fn root_equals_target<'db>(root: &NarrowRoot<'db>, target: &NarrowTarget<'db>) -
         (
             NarrowRoot::Property {
                 receiver: ar,
-                kind: ak,
                 name: an,
             },
             NarrowTarget::Property {
                 receiver: br,
-                kind: bk,
                 name: bn,
             },
-        ) => ar == br && ak == bk && an == bn,
+        ) => ar == br && an == bn,
         _ => false,
     }
 }
@@ -1107,7 +1109,22 @@ impl<'db> InferenceResult<'db> {
     pub fn lambda_receiver(&self, scope: ScopeIdx<'db>) -> Option<Type<'db>> {
         self.extras
             .as_deref()
-            .and_then(|extras| extras.lambda_receivers.get(scope).copied())
+            .and_then(|extras| extras.lambda_receivers.get(scope).map(|entry| entry.ty))
+    }
+
+    /// The receiver and effective label of the function literal whose body's
+    /// scope is `scope` (see [`InferenceExtras::lambda_receivers`]).
+    #[inline]
+    pub fn lambda_receiver_with_label(
+        &self,
+        scope: ScopeIdx<'db>,
+    ) -> Option<(Type<'db>, Option<&str>)> {
+        self.extras.as_deref().and_then(|extras| {
+            extras
+                .lambda_receivers
+                .get(scope)
+                .map(|entry| (entry.ty, entry.label.as_deref()))
+        })
     }
 }
 

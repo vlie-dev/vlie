@@ -764,9 +764,13 @@ Kotlin references to Java declarations.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-27
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [crates/vlie-testsuite/tests/layers.rs,
+  tests/diagnostics/kotlin/10-type-inference/InferScopeFunctions.kt,
+  tests/diagnostics/kotlin/10-type-inference/ScopeFunctionReceiverAndItChainIsClean.kt,
+  tests/diagnostics/kotlin/06-resolution/ScopeFunctionUnresolvedNameFires.kt,
+  tests/diagnostics/kotlin/17-smart-casts/LambdaReceiverSmartCastIsolation.kt]
 
 Kotlin name resolution MUST resolve `this` and unqualified member access
 through a priority tower of nested dispatch and extension receivers,
@@ -1309,9 +1313,13 @@ capability.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-27
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [crates/vlie-testsuite/tests/layers.rs,
+  tests/diagnostics/kotlin/10-type-inference/InferScopeFunctions.kt,
+  tests/diagnostics/kotlin/10-type-inference/ScopeFunctionReceiverAndItChainIsClean.kt,
+  tests/diagnostics/kotlin/06-resolution/ScopeFunctionUnresolvedNameFires.kt,
+  tests/diagnostics/kotlin/17-smart-casts/LambdaReceiverSmartCastIsolation.kt]
 
 Inside the lambda of `obj.let { }` or `obj.also { }`, `it` MUST have the
 type of `obj`, and inside `list.map { }` the element type of `list`, at

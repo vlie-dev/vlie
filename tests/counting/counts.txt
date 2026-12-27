@@ -11,7 +11,7 @@ item-tree imports 0
 item-tree bodies_lowered 20
 item-tree class_init_bodies_lowered 0
 item-tree exprs_lowered 135
-resolution scope_probes 210
+resolution scope_probes 208
 resolution scope_steps 0
 resolution nonlocal_lookups 17
 resolution import_maps 2

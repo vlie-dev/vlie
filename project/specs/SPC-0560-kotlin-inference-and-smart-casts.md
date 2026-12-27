@@ -77,16 +77,20 @@ engine (`TypeRefinementMap`) shared by Java and Kotlin. It is a child of
   is unknown until the enclosing call's signature is inferred. Instead,
   `vlie-infer` populates
   `InferenceContext::lambda_receiver_scopes: FxHashMap<ScopeIdx, LambdaReceiver>`,
-  keyed by the lambda's own scope, inside `walk::func::schedule_lambda`
-  (`crates/vlie-infer/src/walk/func.rs`) before walking the lambda body.
+  keyed by the lambda's own scope, and `InferenceContext::implicit_its`
+  once per lambda inside `walk::func::bind_lambda_implicit_scope`
+  (`crates/vlie-infer/src/walk/func.rs`), invoked by `schedule_lambda`
+  for inline lambdas (Cases A and B) and by `infer_lambda_deferred` for
+  Phase 2 deferred lambdas (Case C) before walking the lambda body.
 - Call signature resolution must run before lambda argument scheduling
   so the expected `T. -> R` receiver is on `expected_stack` when
   `schedule_lambda` runs. `InferenceContext::fixup` keeps the solved
-  receiver types of `lambda_receiver_scopes` as
-  `InferenceExtras::lambda_receivers`, which the members of a local or
-  anonymous class read, since they have those receivers too, and which
-  name completion reads (`SPC-0300`). A receiver that still holds an
-  inference variable is left out.
+  receiver types and effective labels of `lambda_receiver_scopes` as
+  `InferenceExtras::lambda_receivers` (`LambdaReceiverEntry`), which the
+  members of a local or anonymous class read in O(1) per enclosing
+  lambda scope, since they have those receivers and labels too, and
+  which name completion reads (`SPC-0300`). A receiver that still holds
+  an inference variable is left out.
 - The DSL-marker restriction covers every implicit receiver at a use,
   those of function literals included (`REQ-2525`). `check_dsl_scopes`
   (`walk/dsl_scope.rs`) runs after the walk over each bare name and
@@ -270,10 +274,18 @@ return the property's type with receiver arguments substituted.
   (`explicit_witnesses`, `REQ-6955`).
 - **Case C**: No expected function or SAM type is available; parameters
   get fresh inference variables and the body is deferred to Phase 2 (up
-  to two passes via `infer_lambda_deferred`, `REQ-2261`). After Phase 2,
-  Kotlin reports `K10006 KCannotInferParameterType` for wholly
-  unconstrained non-synthetic lambda parameters unless the enclosing
-  call itself failed to resolve or a call around it has an expected type
+  to two passes via `infer_lambda_deferred`, `REQ-2261`). When Phase 2
+  unifies a Kotlin deferred lambda with a concrete `TypeKind::Function`
+  or `FunctionN` target of matching arity (or a Java deferred lambda
+  with a SAM target), `infer_lambda_deferred` calls
+  `bind_lambda_implicit_scope` with the resolved (or written) receiver
+  and parameter types before walking the body and preserves `receiver`
+  and `suspend` on the recorded function type. Kotlin branch and elvis
+  unification against a SAM interface performs no SAM conversion, so its
+  unconstrained parameters report `K10006`. After Phase 2, Kotlin
+  reports `K10006 KCannotInferParameterType` for wholly unconstrained
+  non-synthetic lambda parameters unless the enclosing call itself
+  failed to resolve or a call around it has an expected type
   (`targeted_calls`).
 - **Implicit parameter `it` (`walk/implicit_it.rs`, `walk/func.rs`,
   `walk/resolve.rs`, `walk/call.rs`, `REQ-8482`)**: A lambda written
@@ -339,24 +351,36 @@ return the property's type with receiver arguments substituted.
   expression body and no written result has no such type. A call whose
   callee is a value of a function type (`f(1)` for a local, parameter or
   property `f`) has that type's result.
-- **Lambda implicit receivers**: `schedule_lambda` populates
-  `InferenceContext::lambda_receiver_scopes` for both Case A (including
-  zero-parameter builder lambdas) and Case B when the expected type
-  carries `Function { receiver: Some(T), .. }` or shared callback inputs
-  with a receiver, and with the receiver type an anonymous or local
-  function writes. `this`, bare calls (`walk/bare_call.rs`) and bare
-  property reads (`walk/extension_property.rs`) consult it, innermost
-  literal first, through the lambda scopes around the name
-  (`BodyScopes::lambda_scopes`, `SPC-0610`), so the lookup never costs
+- **Lambda implicit receivers (`REQ-8373`)**:
+  `walk::func::bind_lambda_implicit_scope` binds both `implicit_it` and
+  `InferenceContext::lambda_receiver_scopes` once per lambda, shared by
+  `schedule_lambda` (Cases A and B, including zero-parameter builder
+  lambdas) and `infer_lambda_deferred` (Case C once unified), when the
+  expected or unified type carries `Function { receiver: Some(T), .. }`
+  or shared callback inputs with a receiver, or with the receiver type
+  an anonymous or local function writes. `walk/receivers.rs` builds the
+  lexical tower (`lexical_receivers`) innermost first, interleaving each
+  local or anonymous class before the lambdas around its declaration and
+  before enclosing item-tree classes. `Expr::This` and `this@label`
+  (`kotlin_this`, reading outer lambda labels in O(1) from
+  `InferenceResult::lambda_receiver_with_label` via `capture_site`),
+  bare calls (`walk/bare_call.rs`), and bare property paths
+  (`infer_path` in `walk/resolve.rs` via `walk/extension_property.rs`,
+  applying `member_smartcast` and matching prepass write targets in
+  `resolve_narrow_target`) consult it through
+  `BodyScopes::lambda_scopes` (`SPC-0610`), so the lookup never costs
   the statements between them (`REQ-8530`). A local declaration that a
   bare call can invoke comes before every literal's receiver.
-- **Scope functions (`walk/func.rs`, `walk/call.rs`)**: Value-parameter
-  scope functions (`let`, `also`, and user-defined equivalents such as
-  `fun <T, R> T.myLet(block: (T) -> R): R`) solve `T` from the receiver,
-  which gives the lambda's written parameter (Case B) or its implicit
-  `it` (Case A) its type. Receiver-lambda scope functions (`myRun`,
-  `myApply` with `block: T. -> R`) populate `lambda_receiver_scopes`. In
-  a safe call, `x?.let { }`, the receiver's type holds no null
+- **Scope functions (`walk/func.rs`, `walk/call.rs`, `REQ-8484`)**:
+  Value-parameter scope functions (`let`, `also`, and user-defined
+  equivalents such as `fun <T, R> T.myLet(block: (T) -> R): R`) solve
+  `T` from the receiver, and collection transforms such as `map` solve
+  `T` from the element type, giving the lambda's written parameter (Case
+  B) or its implicit `it` (Case A) its type at every level of nesting.
+  Receiver-lambda scope functions (`with`, `run`, `apply`, `myRun`,
+  `myApply` with `block: T.() -> R`) populate `lambda_receiver_scopes`
+  through `bind_lambda_implicit_scope`. In a safe call, `x?.let { }`,
+  the receiver's type holds no null
   (`InferenceContext::call_receiver_ty`).
 - **Operator conventions (`walk/operator_call.rs`, `walk/invoke.rs`)**:
   `+`, `-`, `*`, `/`, `%`, unary `-`, `+` and `!`, `in`, `!in`, `a[i]`
@@ -634,6 +658,15 @@ pub(crate) struct TypeRefinementMap<'db> {
     view: vlie_def::ClassViewKey<'db>,
 }
 
+pub enum PropertyReceiver<'db> {
+    Dispatch(TypeId<'db>),
+    Extension(FunctionLoc<'db>),
+    Lambda {
+        owner: FunctionLoc<'db>,
+        scope: ScopeIdx<'db>,
+    },
+}
+
 pub enum NarrowRoot<'db> {
     Local(BindingId<'db>),
     Captured {
@@ -642,8 +675,7 @@ pub enum NarrowRoot<'db> {
     },
     ImplicitIt(ParameterlessLambda<'db>),
     Property {
-        receiver: TypeId<'db>,
-        kind: vlie_hir::ImplicitReceiverKind,
+        receiver: PropertyReceiver<'db>,
         name: smol_str::SmolStr,
     },
 }
@@ -656,8 +688,7 @@ pub enum NarrowTarget<'db> {
     },
     ImplicitIt(ParameterlessLambda<'db>),
     Property {
-        receiver: TypeId<'db>,
-        kind: vlie_hir::ImplicitReceiverKind,
+        receiver: PropertyReceiver<'db>,
         name: smol_str::SmolStr,
     },
     Qualified {
@@ -677,14 +708,20 @@ pub(crate) enum Narrowing<'db> {
 
 - `resolve_narrow_target` keys a local by its binding, a lambda's
   implicit parameter `it` by the lambda that takes it, so a fact holds
-  in the lambdas nested in it, and a property by its receiver (or
-  declaring owner for non-instance properties such as top-level
-  file-facade properties) and name. A bare `p`, `this.p` and a labeled
-  `this@label.p` share facts only when they select the same receiver. An
-  extension receiver and a class dispatch receiver remain distinct even
-  when their types coincide. Reads use the resolved path, and the write
-  prepass uses the same lookup before the path is typed. The member read
-  checks stability as described in `SPC-1680`.
+  in the lambdas nested in it, and a property by its specific implicit
+  receiver identity (`PropertyReceiver::Dispatch(TypeId)`,
+  `PropertyReceiver::Extension(FunctionLoc)`, or
+  `PropertyReceiver::Lambda { owner, scope }`, or declaring owner for
+  non-instance properties such as top-level file-facade properties) and
+  name. A bare `p`, `this.p` and a labeled `this@label.p` share facts
+  only when they select the same receiver, including when a local or
+  anonymous class reads an inherited property on an outer lambda
+  receiver. Two nested receivers of the same class — an extension
+  receiver beside a class dispatch receiver or two nested scope-function
+  lambdas of one class — carry distinct receiver identities and never
+  share facts. Reads use the resolved path, and the write prepass uses
+  the same lookup before the path is typed. The member read checks
+  stability as described in `SPC-1680`.
 - A field access `a.b`, and a longer chain such as `this.a.b.c`, is
   keyed as a flat `Qualified` place (`NarrowRoot` plus a non-empty
   segment slice, `receivers::qualified_target`) without waiting for

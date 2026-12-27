@@ -661,14 +661,17 @@ mod tests {
             DeclOrigin::Error,
             FqName::from_segments("", &["C"]),
         );
+        let other = vlie_salsa::TypeId::new(
+            db.db(),
+            DeclOrigin::Error,
+            FqName::from_segments("", &["D"]),
+        );
         let written = NarrowTarget::Property {
-            receiver: owner,
-            kind: vlie_hir::ImplicitReceiverKind::Dispatch,
+            receiver: vlie_hir::PropertyReceiver::Dispatch(owner),
             name: "p".into(),
         };
         let added = NarrowTarget::Property {
-            receiver: owner,
-            kind: vlie_hir::ImplicitReceiverKind::Extension,
+            receiver: vlie_hir::PropertyReceiver::Dispatch(other),
             name: "p".into(),
         };
         map.narrow_target(kept.clone(), Narrowing::NotNull);

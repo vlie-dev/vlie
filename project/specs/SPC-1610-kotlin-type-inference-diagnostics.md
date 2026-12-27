@@ -97,11 +97,14 @@ for source builders.
   predicate `builder_lambda_args_for` in `vlie_infer::walk::call`.
 - Receiver binding: `InferenceContext::lambda_receiver_scopes` maps a
   lambda body's scope to its extension-function-type receiver, populated
-  by `schedule_lambda` from the lambda's expected type (receivers are
-  not stored on `vlie_hir::Expr::Lambda` because the expected type is
-  known only during inference after HIR lowering); a bare call in that
-  body asks the receivers of the literals around it, innermost first
-  (`walk/bare_call.rs`), before the members of the enclosing classes.
+  once per lambda by `walk::func::bind_lambda_implicit_scope` (shared by
+  `schedule_lambda` and `infer_lambda_deferred`) from the lambda's
+  expected or unified type (receivers are not stored on
+  `vlie_hir::Expr::Lambda` because the expected type is known only
+  during inference after HIR lowering); `Expr::This`, `this@label`, bare
+  property paths (`infer_path`), and bare calls (`walk/bare_call.rs`) in
+  that body ask the receivers of the literals around them, innermost
+  first, before the members of the enclosing classes.
 - Ordering and resolution scope: `resolve_call_signature` detects a
   builder-shaped lambda parameter from the call's syntax before
   arguments are inferred and substitutes the `BuilderReceiver` variable
