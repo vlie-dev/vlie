@@ -16,7 +16,7 @@ states: [REQ-6551, REQ-6552, REQ-6593]
 | Implemented codes | `3` (`K20001`–`K20003`; severity: `2` errors, `1` warning)                                |
 | Reserved codes    | `0` pending-marker (`K20NNN`) cards                                                       |
 | Counterparts      | `3` mapped (`Counterpart::Kotlinc`) in `kind.rs`                                          |
-| Gold fixtures     | `15` (`K20001`: 3, `K20002`: 1, `K20003`: 3, clean: 8)                                    |
+| Gold fixtures     | `23` (`K20001`: 6, `K20002`: 1, `K20003`: 4, clean: 12)                                   |
 | Emitting crates   | `vlie-cfg` (`src/flow_diagnostics.rs`), `vlie-parser` (`analysis/kotlin/syntax_shape.rs`) |
 
 ## Scope
@@ -114,8 +114,8 @@ warning (`K20003`).
   loop's exit test (`SPC-0610`), except after a loop whose condition is
   the constant `true` and that no `break` leaves. An abrupt exit out of
   a `try` routes through a fresh copy of each enclosing `finally`; calls
-  to `Nothing`-returning functions (such as `error`) are modeled as
-  normal calls in the CFG and do not trigger `K20003`. (REQ-6593)
+  inferred to return non-null `Nothing` (such as `error`) end their
+  normal CFG path and can trigger `K20003`. (REQ-6593)
 - **Stage and range**: flow analysis
   (`crates/vlie-cfg/src/flow_diagnostics.rs`); anchored on the earliest
   unreachable expression; `Severity::Warning` with

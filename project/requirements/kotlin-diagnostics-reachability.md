@@ -50,7 +50,8 @@ ReturnInFunctionWithExpressionBody.
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/20-reachability-and-returns/CodeAfterReturnIsFlagged.kt,
-  tests/diagnostics/kotlin/20-reachability-and-returns/CodeAfterForLoopIsReachable.kt]
+  tests/diagnostics/kotlin/20-reachability-and-returns/CodeAfterForLoopIsReachable.kt,
+  tests/diagnostics/kotlin/20-reachability-and-returns/CodeAfterNothingCallIsFlagged.kt]
 
 When a Kotlin function's control-flow graph has expressions with no path
 from entry, the flow analysis MUST report the warning K20003

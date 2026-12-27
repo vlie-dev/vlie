@@ -21,7 +21,7 @@ use std::sync::Arc;
 
 use rustc_hash::FxHashSet;
 use vlie_hir::{
-    BodyScopes, BodyWithSourceMap, ExprId, FunctionLoc, InferenceResult, function_body,
+    BodyScopes, BodyWithSourceMap, Expr, ExprId, FunctionLoc, InferenceResult, function_body,
 };
 use vlie_resolve::FileImportMap;
 use vlie_resolve::constant::BodyConstants;
@@ -91,6 +91,7 @@ impl<'a, 'db> JavaInputs<'a, 'db> {
 pub(crate) fn kotlin_body_cfg<'db>(
     bwsm: &BodyWithSourceMap<'db>,
     infer: &InferenceResult<'db>,
+    nothing_calls: &FxHashSet<ExprId<'db>>,
 ) -> Cfg<'db> {
     crate::builder::kotlin_cfg(
         &bwsm.body,
@@ -101,7 +102,25 @@ pub(crate) fn kotlin_body_cfg<'db>(
             None => bwsm.body.bindings[b].is_mutable,
         },
         &|lambda| infer.is_called_in_place(lambda),
+        nothing_calls,
     )
+}
+
+/// Collect calls that cannot return normally from the inferred expression types.
+pub(crate) fn nothing_calls<'db>(
+    db: &'db dyn Db,
+    bwsm: &BodyWithSourceMap<'db>,
+    infer: &InferenceResult<'db>,
+) -> FxHashSet<ExprId<'db>> {
+    bwsm.body
+        .exprs
+        .iter()
+        .filter_map(|(id, expr)| {
+            (matches!(expr, Expr::Call { .. })
+                && infer.expr_types.get(id).is_some_and(|ty| ty.is_nothing(db)))
+            .then_some(id)
+        })
+        .collect()
 }
 
 /// One function body with the inputs its flow passes read.
@@ -110,6 +129,7 @@ pub struct FlowBody<'db> {
     infer: Arc<InferenceResult<'db>>,
     /// `None` for a Kotlin body.
     java: Option<JavaInputs<'db, 'db>>,
+    nothing_calls: FxHashSet<ExprId<'db>>,
 }
 
 impl<'db> FlowBody<'db> {
@@ -128,7 +148,17 @@ impl<'db> FlowBody<'db> {
             vlie_common::Language::Kotlin | vlie_common::Language::KotlinScript => None,
             _ => return None,
         };
-        Some(Self { bwsm, infer, java })
+        let nothing_calls = if java.is_none() {
+            nothing_calls(db, &bwsm, &infer)
+        } else {
+            FxHashSet::default()
+        };
+        Some(Self {
+            bwsm,
+            infer,
+            java,
+            nothing_calls,
+        })
     }
 
     fn is_kotlin(&self) -> bool {
@@ -139,7 +169,7 @@ impl<'db> FlowBody<'db> {
     pub fn graph(&self) -> Cfg<'db> {
         match &self.java {
             Some(java) => java.graph(&self.bwsm.body),
-            None => kotlin_body_cfg(&self.bwsm, &self.infer),
+            None => kotlin_body_cfg(&self.bwsm, &self.infer, &self.nothing_calls),
         }
     }
 

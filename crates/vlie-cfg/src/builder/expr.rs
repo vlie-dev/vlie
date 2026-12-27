@@ -68,6 +68,15 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
                 method_name,
                 ..
             } => {
+                // A call of non-null Nothing cannot complete normally (Kotlin
+                // specification, control-flow graph and kotlin.Nothing).
+                if self
+                    .kotlin
+                    .as_ref()
+                    .is_some_and(|flow| flow.nothing_calls.contains(&expr))
+                {
+                    self.tasks.push(Task::Jump(Jump::Throw));
+                }
                 self.tasks.push(Task::Emit(CfgOp::Expr(expr)));
                 self.schedule_exprs(args);
                 if let Some(receiver) = receiver {

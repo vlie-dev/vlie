@@ -15,7 +15,7 @@ states: [REQ-6601, REQ-6602, REQ-6603]
 | Theme             | `21` (`definite-assignment-and-finality`, compiler rule)                                                                                          |
 | Implemented codes | `3` (`K21001`–`K21003`; severity: `3` errors, `0` warnings)                                                                                       |
 | Counterparts      | `3` mapped (`Counterpart::Kotlinc`) in `kind.rs`                                                                                                  |
-| Gold fixtures     | `43` (`K21001`: 15, `K21002`: 16, both: 7, `K21003`: 7, clean: 12)                                                                                |
+| Gold fixtures     | `44` (`K21001`: 15, `K21002`: 16, both: 7, `K21003`: 7, `K20003` only: 1, clean: 12)                                                              |
 | Emitting crates   | `vlie-cfg` (`src/flow_diagnostics.rs`), `vlie-parser` (`analysis/kotlin/syntax_shape.rs`), `vlie-infer` (`walk/expr.rs`, `walk/setter_access.rs`) |
 
 ## Scope
@@ -34,20 +34,23 @@ expression. Three error codes (`K21001` through `K21003`) are defined.
   separate Kotlin-only dataflow passes because those passes consume only
   `CfgOp::Declare`, `CfgOp::Read`, and `CfgOp::Write` operations without
   depending on `clean_parse`. `builder::kotlin_cfg` stays free of
-  `InferenceResult`, taking two predicates computed from
+  `InferenceResult`, taking predicates and call IDs computed from
   `InferenceResult` as explicit side inputs: compound-assignment
   rebinding, so in-place `*Assign` mutations do not emit local writes,
-  and whether a lambda is run in place. Conditions that the shared CFG
-  cannot detect soundly without risking false positives (such as
-  uninitialized properties, uninitialized enum entries, and captured
-  `val` initialization inside closures) are omitted from this stage
-  rather than approximated with heuristics.
+  whether a lambda is run in place, and the set of calls inferred to
+  have non-null `Nothing`. Such calls end normal flow, so a branch
+  containing one imposes no assignment requirement on a live join.
+  Conditions that the shared CFG cannot detect soundly without risking
+  false positives (such as uninitialized properties, uninitialized enum
+  entries, and captured `val` initialization inside closures) are
+  omitted from this stage rather than approximated with heuristics.
 - Kotlin flow analysis diverges from the shared Java CFG only when a
   Kotlin HIR construct is mis-modeled by Java CFG semantics (for
   example, `when` break targets, elvis control flow, or inline
   scope-function lambdas) or when a Kotlin flow rule requires type-model
-  facts inside CFG construction; type and exhaustiveness facts are
-  consumed after `cfg` so CFG construction remains type-free.
+  facts inside CFG construction. Flow analysis supplies the necessary
+  type and exhaustiveness facts as explicit inputs to the type-free CFG
+  builder.
 - `K21002` for the property of a Java getter runs in type inference
   (`crates/vlie-infer/src/walk/setter_access.rs`), which resolves the
   setter a write calls.

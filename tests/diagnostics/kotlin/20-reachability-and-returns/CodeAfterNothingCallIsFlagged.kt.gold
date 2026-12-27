@@ -1,0 +1,12 @@
+## Source
+import kotlin.system.exitProcess
+
+fun stop() {
+    exitProcess(0)
+    println()
+ // ^ K20003
+}
+
+## Diagnostics
+  (count: 1)
+K20003    KUnreachableCode                     This code is unreachable: control flow can never reach it. Remove it, or fix the preceding control flow.  5:5..5:14     "println()"
