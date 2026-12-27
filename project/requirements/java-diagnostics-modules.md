@@ -876,13 +876,16 @@ location holds.
 
 - class: functional
 - status: approved
-- revised: 2026-12-01
+- revised: 2026-12-27
 - verification: behavioural
 - elaborates: [REQ-7200]
 - tests: [tests/diagnostics/java/25-modules/FileNotOnSourcePath.java,
   tests/diagnostics/java/25-modules/FileNotOnSourcePath_compiled_descriptor.java,
   tests/diagnostics/java/25-modules/FileNotOnSourcePath_descriptor_below_root_negative.java,
   tests/diagnostics/java/25-modules/FileNotOnSourcePath_mixed_scope_negative.java,
+  tests/diagnostics/java/25-modules/FileNotOnSourcePath_class_output_dir_negative.java,
+  tests/diagnostics/java/25-modules/FileNotOnSourcePath_root_output_dir_negative.java,
+  tests/diagnostics/java/25-modules/FileNotOnSourcePath_outside_class_output_dir.java,
   crates/vlie-analysis/src/module_graph.rs]
 
 When a compilation that no module source path places is given a source
@@ -890,9 +893,10 @@ path and compiles a named module, because it compiles a
 `module-info.java` or an entry of its source path holds one at its root,
 the module analysis MUST report J25047 FileNotOnSourcePath at the first
 token of each compiled file, the descriptor included, that lies under no
-entry of the source path and that no placement patches into a module.
-javac 25's `Modules.setCompilationUnitModules` calls
-`checkSourceLocation` for each compilation unit in that case and reports
+entry of the source path, that no placement patches into a module, and
+that lies outside the compilation's class output directory (`-d`). javac
+25's `Modules.setCompilationUnitModules` calls `checkSourceLocation` for
+each compilation unit in that case and reports
 `compiler.err.file.sb.on.source.or.patch.path.for.module` for one the
 source path, the patch location and the class output don't contain; an
 empty source path given as `-sourcepath ""` counts as given.

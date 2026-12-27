@@ -376,8 +376,10 @@ compiled root:
   cases where `javac` under default `-implicit:class` attributes them),
   are excluded from `J05001` and `J05003` duplicate checks, and
   contribute no descriptors to `module_graph`: a `module-info.java` at a
-  source-path root triggers `J25047`, while compiled files remain in the
-  unnamed module for access checks.
+  source-path root triggers `J25047` on compiled files outside the
+  source path, patch locations, and the compilation's class output
+  directory (`SPC-1460`), while compiled files remain in the unnamed
+  module for access checks.
 
 ### Classpath-incomplete and default-build gating
 
