@@ -37,9 +37,9 @@ states:
 
 - **Descriptors in `kind.rs`:** 17 (`K06001`–`K06017`), all `Error` with
   `Counterpart::Kotlinc`.
-- **16 emitted:** `K06001`–`K06004`, `K06006`–`K06017` (257 fixtures in
-  `tests/diagnostics/kotlin/06-resolution/`: 116 firing `K06*` across 14
-  codes, 130 clean negatives and 11 firing only codes of other themes;
+- **16 emitted:** `K06001`–`K06004`, `K06006`–`K06017` (261 fixtures in
+  `tests/diagnostics/kotlin/06-resolution/`: 118 firing `K06*` across 14
+  codes, 132 clean negatives and 11 firing only codes of other themes;
   `K06013` and `K06014` are verified by byte-level unit tests over
   temporary JARs).
 - **1 registered without an emission site:**
@@ -341,15 +341,25 @@ extension called on an incompatible receiver type (`K06011`) (REQ-8498).
   mutually specific signatures, non-generic declarations take precedence
   over generic declarations, followed by fixed arity over variable arity
   and fewer omitted defaults. Distinct source overloads whose argument
-  mapping yields the same formal types still compete. Mapped library
+  mapping yields the same formal types still compete. Extension
+  candidates on a type-parameter, intersection, captured, aliased, or
+  flexible receiver are filtered against all reachable upper-bound
+  classes (`walk/receiver_bounds.rs`, `SPC-0550`): declared extensions
+  check both receiver class membership and receiver type arguments
+  (`walk/call.rs::takes_receiver`), while extension-function values and
+  local extensions apply a class-only prefilter
+  (`walk/extension.rs::receiver_accepts`), so extensions whose receivers
+  do not match the bound (such as array overloads on a
+  collection-bounded receiver) do not compete while genuinely ambiguous
+  extensions that accept the bound report `K06008`. Mapped library
   extensions with the same formal types and specificity rank are grouped
   when each is at least as specific as the other (SPC-0550). Extension
   overloads that agree on a lambda's input types use those types to
   infer its result for applicability, including the numeric result
-  overloads of `sumOf` (SPC-0550). An unresolved argument, receiver, or
-  applicable signature's effective parameter or receiver cannot
-  establish ambiguity (REQ-5858). Nor can a candidate with a type
-  parameter bounded by another of its own
+  overloads of `sumOf` (SPC-0550). An unresolved argument, receiver,
+  reachable receiver upper bound, or applicable signature's effective
+  parameter or receiver cannot establish ambiguity (REQ-5858). Nor can a
+  candidate with a type parameter bounded by another of its own
   (`fun <T, S : T?> f(a: T, b: S)`), which kotlinc rejects when the two
   are given types with no common value. A common source set's function
   is one candidate in every source set that refines it, because

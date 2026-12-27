@@ -2011,8 +2011,12 @@ pub(super) fn hidden_extensions_in_scope<'db>(
 /// Whether a Kotlin call through a receiver of type `actual`, or a call
 /// without one, can invoke `candidate`: an extension takes a receiver of its
 /// own receiver type and nothing else takes any. An extension on its own type
-/// parameter takes what meets the parameter's bounds. A receiver of a generic
-/// type has no class until inference supplies it, and fits every extension.
+/// parameter takes what meets the parameter's bounds. Per the Kotlin Language
+/// Specification ("Type system -> Type parameters / Upper bounds" and
+/// "Overload resolution -> Call with an explicit receiver"), a type-parameter
+/// or intersection receiver is checked against its resolved upper-bound
+/// classes and receiver type arguments; an unknown, bottom, function, or
+/// unresolved-bound receiver fits every extension for recovery.
 ///
 /// A call without a receiver can invoke every source candidate, as an
 /// implicit receiver may supply an extension's.
@@ -2037,19 +2041,42 @@ pub(super) fn takes_receiver<'db>(
     let Some(actual) = actual.filter(|_| !formal.is_empty()) else {
         return true;
     };
-    let TypeKind::Applied { base, .. } = actual.kind(ctx.db) else {
+    let super::receiver_bounds::ReceiverBounds::Classes(classes) =
+        super::receiver_bounds::receiver_bound_classes(ctx, actual)
+    else {
         return true;
     };
     let platform = ctx.view.target_platform(ctx.db);
-    let supertypes = crate::supertypes::parameterized_supertypes(ctx.db, ctx.view, actual);
-    formal.iter().all(|&formal| {
+    let class_supertypes: smallvec::SmallVec<[(TypeId<'db>, Arc<[Type<'db>]>); 1]> = classes
+        .iter()
+        .filter_map(|&class| {
+            let TypeKind::Applied { base, .. } = class.kind(ctx.db) else {
+                return None;
+            };
+            Some((
+                *base,
+                crate::supertypes::parameterized_supertypes(ctx.db, ctx.view, class),
+            ))
+        })
+        .collect();
+    let class_matches = formal.iter().all(|&formal| {
         let same = |other| vlie_def::same_mapped_type(ctx.db, platform, formal, other);
         formal.is(ctx.db, vlie_salsa::WellKnownType::KotlinAny)
-            || same(*base)
-            || supertypes
-                .iter()
-                .any(|ty| matches!(ty.kind(ctx.db), TypeKind::Applied { base, .. } if same(*base)))
-    }) && takes_receiver_arguments(ctx, candidate, actual)
+            || formal.is(ctx.db, vlie_salsa::WellKnownType::JavaLangObject)
+            || class_supertypes.iter().any(|(base, supertypes)| {
+                same(*base)
+                    || supertypes.iter().any(|ty| {
+                        matches!(ty.kind(ctx.db), TypeKind::Applied { base, .. } if same(*base))
+                    })
+            })
+    });
+    if !class_matches {
+        return false;
+    }
+    classes.is_empty()
+        || classes
+            .iter()
+            .any(|&class| takes_receiver_arguments(ctx, candidate, class))
 }
 
 /// Whether the extension `candidate`, whose receiver has the class of the
