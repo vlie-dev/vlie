@@ -491,38 +491,43 @@ fn apply_narrowing<'db>(
 pub(crate) type NarrowingVec<'db> = Vec<(NarrowTarget<'db>, Narrowing<'db>)>;
 
 /// The facts that hold once `expr` gave a non-null value: the place it names
-/// isn't null, `x` is a `T` for a safe cast `x as? T`, and the selector of a
-/// safe call ran.
+/// isn't null, the selector of a safe call ran, and the operand of a safe cast
+/// `v as? T` gave a `T`, which proves the operand's own facts too.
 pub(crate) fn non_null_facts<'db>(
     ctx: &InferenceContext<'db>,
     expr: ExprId<'db>,
 ) -> NarrowingVec<'db> {
-    if let Some(target) = resolve_narrow_target(ctx, expr) {
-        return vec![(target, Narrowing::NotNull)];
-    }
-    match &ctx.bwsm.body.exprs[expr] {
-        Expr::SafeCall { .. } => ctx
-            .refinements
-            .safe_call_facts
-            .get(&expr)
-            .cloned()
-            .unwrap_or_default(),
-        Expr::Cast {
-            expr: operand,
-            safe: true,
-            ..
-        } => {
-            if let vlie_types::InferTy::Resolved(cast_ty) = ctx.expr_ty(expr)
-                && !cast_ty.has_error(ctx.db)
-                && let Some(target) = resolve_narrow_target(ctx, *operand)
-            {
-                let narrowed = crate::kotlin_view::non_null(ctx.db, ctx.view, cast_ty);
-                vec![(target, Narrowing::IsType(narrowed))]
-            } else {
-                Vec::new()
-            }
+    let body = &ctx.bwsm.body;
+    let mut facts = Vec::new();
+    let mut value = expr;
+    loop {
+        if let Some(target) = resolve_narrow_target(ctx, value) {
+            facts.push((target, Narrowing::NotNull));
+            return facts;
         }
-        _ => Vec::new(),
+        match &body.exprs[value] {
+            Expr::SafeCall { .. } => {
+                if let Some(proved) = ctx.refinements.safe_call_facts.get(&value) {
+                    facts.extend(proved.iter().cloned());
+                }
+                return facts;
+            }
+            Expr::Cast {
+                expr: operand,
+                safe: true,
+                ..
+            } => {
+                if let vlie_types::InferTy::Resolved(cast_ty) = ctx.expr_ty(value)
+                    && !cast_ty.has_error(ctx.db)
+                    && let Some(target) = resolve_narrow_target(ctx, place_read(body, *operand))
+                {
+                    let narrowed = crate::kotlin_view::non_null(ctx.db, ctx.view, cast_ty);
+                    facts.push((target, Narrowing::IsType(narrowed)));
+                }
+                value = *operand;
+            }
+            _ => return facts,
+        }
     }
 }
 
@@ -534,13 +539,17 @@ pub(crate) fn type_facts<'db>(
     expr: ExprId<'db>,
     ty: Type<'db>,
 ) -> NarrowingVec<'db> {
-    let mut facts = Vec::new();
-    if matches!(ctx.bwsm.body.exprs[expr], Expr::SafeCall { .. }) && excludes_null(ctx, ty) {
-        facts = non_null_facts(ctx, expr);
+    let is_type =
+        |place| resolve_narrow_target(ctx, place).map(|target| (target, Narrowing::IsType(ty)));
+    if let Some(fact) = is_type(expr) {
+        return vec![fact];
     }
-    if let Some(target) = resolve_narrow_target(ctx, place_read(&ctx.bwsm.body, expr)) {
-        facts.push((target, Narrowing::IsType(ty)));
-    }
+    let mut facts = if excludes_null(ctx, ty) {
+        non_null_facts(ctx, expr)
+    } else {
+        Vec::new()
+    };
+    facts.extend(is_type(place_read(&ctx.bwsm.body, expr)));
     facts
 }
 

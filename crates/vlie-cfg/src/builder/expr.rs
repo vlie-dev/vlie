@@ -2,14 +2,16 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use smallvec::SmallVec;
-use vlie_hir::{BinaryOp, BindingId, ClassRefTarget, Expr, ExprId, Pat, PatId, Stmt, StmtId};
+use vlie_hir::{
+    BinaryOp, BindingId, ClassRefTarget, Expr, ExprId, Pat, PatId, SafeSelector, Stmt, StmtId,
+};
 
 use super::{CfgBuilder, Jump, Task};
 use crate::{BasicBlockId, CfgOp};
 
 impl<'a, 'db> CfgBuilder<'a, 'db> {
     /// Record that `expr` is evaluated from `current`.
-    fn record_block(&mut self, expr: ExprId<'db>, current: BasicBlockId<'db>) {
+    pub(super) fn record_block(&mut self, expr: ExprId<'db>, current: BasicBlockId<'db>) {
         match self.expr_block_map.entry(expr) {
             std::collections::hash_map::Entry::Vacant(slot) => {
                 slot.insert(current);
@@ -35,13 +37,31 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
         self.schedule_exprs(args);
     }
 
-    /// Lower the selector of a safe call, a call or a property read on the
-    /// receiver that the null test has evaluated.
-    pub(super) fn lower_selector(&mut self, selector: ExprId<'db>, current: BasicBlockId<'db>) {
+    /// Lower the selector of a safe call on `receiver`, which the null test
+    /// has evaluated: everything the selector evaluates except `receiver`.
+    pub(super) fn lower_selector(
+        &mut self,
+        receiver: ExprId<'db>,
+        selector: ExprId<'db>,
+        current: BasicBlockId<'db>,
+    ) {
+        let Some(shape) = self.body.safe_selector(receiver, selector) else {
+            self.lower_expr(selector, current);
+            return;
+        };
         self.record_block(selector, current);
-        match &self.body.exprs[selector] {
-            Expr::Call { args, .. } => self.schedule_call(selector, args),
-            _ => self.emit(current, CfgOp::Expr(selector)),
+        match shape {
+            SafeSelector::Property => self.emit(current, CfgOp::Expr(selector)),
+            SafeSelector::Method { args } => self.schedule_call(selector, args),
+            SafeSelector::Invoke {
+                function,
+                receiver: passed,
+                args,
+            } => {
+                self.schedule_call(selector, args);
+                self.tasks.push(Task::Evaluated(passed));
+                self.tasks.push(Task::Expr(function));
+            }
         }
     }
 

@@ -341,7 +341,7 @@ fn validate_body_detects_safe_call_whose_selector_reads_another_receiver() {
     let violations = validate_body(&body);
     assert_eq!(violations.len(), 1, "{violations:?}");
     assert!(
-        violations[0].contains("must read its receiver"),
+        violations[0].contains("must be Call or FieldAccess on its receiver"),
         "{violations:?}"
     );
 }

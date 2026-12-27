@@ -499,8 +499,9 @@ resolves back to a `SyntaxNode` in `O(depth)` by descending via
 arbitrarily deep HIR trees (including pattern-embedded expressions)
 using an explicit worklist without risking stack overflow. `each_child`
 yields each expression from one parent: the receiver of a `SafeCall` is
-the child of its selector only, so a walk visits each link of a chain
-once.
+a child within its selector only, as the selector's own receiver or, for
+`x?.(f)()`, under the `NotNullAssert` that is its first argument, so a
+walk visits each link of a chain once.
 
 ### Lowering driver and language lowering
 
@@ -1055,10 +1056,13 @@ ordinary operand, to `Expr::Missing`.
 - A declaration whose CST node cannot be located yields
   `empty_body_with_source_map` (`body_expr: None`).
 - `validate_body` (`crates/vlie-hir/src/lib.rs`) checks arena index
-  bounds (`REQ-2601`) and that every `Expr::SafeCall`'s `call` is an
-  `Expr::Call` or `Expr::FieldAccess` on the same receiver (`REQ-2603`);
-  `lower_kt_safe_access_expr` always builds a `FieldAccess` on the
-  receiver, so `a?.` with no member name lowers to `SafeCall` over a
-  `FieldAccess` named `MISSING_NAME`; corpus checking
-  (`crates/vlie-corpus/src/corpus/check/hir.rs`) additionally verifies
-  that `Expr::Missing` maps to a CST `SyntaxKind::ERROR` node.
+  bounds (`REQ-2601`) and that `Body::safe_selector` recognizes every
+  `Expr::SafeCall`'s `call` (`REQ-2603`): an `Expr::Call` or
+  `Expr::FieldAccess` on the same receiver, or the `invoke` call that
+  `x?.(f)(a)` lowers to, whose receiver is the function `f` and whose
+  first argument is `NotNullAssert(x)`; `lower_kt_safe_access_expr`
+  always builds a `FieldAccess` on the receiver, so `a?.` with no member
+  name lowers to `SafeCall` over a `FieldAccess` named `MISSING_NAME`;
+  corpus checking (`crates/vlie-corpus/src/corpus/check/hir.rs`)
+  additionally verifies that `Expr::Missing` maps to a CST
+  `SyntaxKind::ERROR` node.

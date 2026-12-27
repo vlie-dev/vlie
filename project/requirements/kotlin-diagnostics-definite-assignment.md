@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: kotlin-diagnostics-definite-assignment
-revised: 2026-12-20
+revised: 2026-12-27
 ---
 
 # Kotlin Diagnostics Definite Assignment requirements
@@ -10,12 +10,13 @@ revised: 2026-12-20
 
 - class: functional
 - status: approved
-- revised: 2026-12-24
+- revised: 2026-12-27
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/21-definite-assignment-and-finality/ReadBeforeAssign.kt,
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/ReadOnOnePath.kt,
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/NothingBranchAssignsOnAllPathsIsClean.kt,
+  tests/diagnostics/kotlin/21-definite-assignment-and-finality/SafeValueInvocationReadsItsOperands.kt,
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/AssignmentAcrossReturn.kt,
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/UninitializedWhenCondition.kt,
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/WhenWithEveryArmJumping.kt,

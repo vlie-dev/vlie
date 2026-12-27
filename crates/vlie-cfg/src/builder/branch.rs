@@ -195,7 +195,11 @@ impl<'a, 'db> CfgBuilder<'a, 'db> {
         );
         self.tasks.push(Task::Join(Some(skip)));
         self.tasks.push(if run_when_non_null {
-            Task::SelectorAt(deferred, run)
+            Task::SelectorAt {
+                receiver: tested,
+                selector: deferred,
+                block: run,
+            }
         } else {
             Task::ExprAt(Some(deferred), run)
         });

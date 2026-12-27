@@ -1,4 +1,4 @@
-//! verdict: kotlinc 2.4.20 reject h=81ea1762fd1b5310 UNSAFE_CALL@9:10 UNSAFE_CALL@14:13 UNSAFE_CALL@19:10 UNSAFE_CALL@23:14 UNSAFE_CALL@28:19 SMARTCAST_IMPOSSIBLE@34:12 SMARTCAST_IMPOSSIBLE@39:9
+//! verdict: kotlinc 2.4.20 reject h=66538dd4001d0573 UNSAFE_CALL@9:10 UNSAFE_CALL@14:13 UNSAFE_CALL@19:13 UNSAFE_CALL@24:10 UNSAFE_CALL@28:14 UNSAFE_CALL@33:19 SMARTCAST_IMPOSSIBLE@39:12 SMARTCAST_IMPOSSIBLE@44:9
 // A null value of `x?.f()`, an Elvis whose fallback completes, and a test
 // that null passes prove nothing about `x`, and a property that can change
 // keeps no smart cast.
@@ -12,6 +12,11 @@ fun isNull(x: String?): Int =
 fun completes(x: String?): Int {
     x?.lowercase() ?: ""
     return x.length //~ K12004 elvis-completes
+}
+
+fun castCompletes(x: String?): Int {
+    (x?.lowercase() as? Comparable<*>) ?: ""
+    return x.length //~ K12004 safe-cast-completes
 }
 
 fun nullableTest(x: String?): Int =

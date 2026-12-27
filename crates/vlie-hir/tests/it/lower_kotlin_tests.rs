@@ -72,9 +72,30 @@ fn kotlin_dot_call_lowers_to_method_call_on_receiver() {
 /// took it from the safe call as well would double with each link.
 #[test]
 fn kotlin_safe_call_chain_is_walked_once() {
-    let src = format!("fun t(a: A?) {{ a{} }}", "?.f(1)?.p".repeat(6));
+    assert_walked_once("?.f(1)?.p");
+}
+
+/// `x?.(f)(1)` calls the value `f`, so its selector's receiver is `f`, and it
+/// passes `x` as the first argument.
+#[test]
+fn kotlin_safe_value_invocation_is_valid_and_walked_once() {
+    assert_walked_once("?.(f)(1)?.{ 2 }()");
+}
+
+/// Assert that the body of a chain of `links` on `a` is valid and that a walk
+/// visits each of its expressions once.
+fn assert_walked_once(links: &str) {
+    let src = format!("fun t(a: A?, f: A.(Int) -> A?) {{ a{} }}", links.repeat(6));
     let tc = LoweringTestCase::kotlin(&src, "t");
     let result = vlie_hir::function_body(&*tc.db, tc.func());
+    let safe_calls = result
+        .body
+        .exprs
+        .iter()
+        .filter(|(_, expr)| matches!(expr, vlie_hir::Expr::SafeCall { .. }));
+    assert_eq!(safe_calls.count(), 12);
+    let violations = vlie_hir::validate_body(&result.body);
+    assert!(violations.is_empty(), "{violations:?}");
     let mut visits = vec![0; result.body.exprs.len()];
     vlie_hir::walk_body(&result.body, |step| {
         if let vlie_hir::WalkStep::Enter(vlie_hir::HirNode::Expr(expr)) = step {

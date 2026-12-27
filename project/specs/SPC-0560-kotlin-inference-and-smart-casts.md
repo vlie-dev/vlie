@@ -876,7 +876,10 @@ pub(crate) enum Narrowing<'db> {
   string template, and an entry of a `when` with the call as its
   subject. A type test, a cast or an `is` entry proves it when its type
   has no null, and also gives the place `x.p` of `x?.p` that type. A
-  null value proves nothing about `x`.
+  safe cast `v as? T` that gave a value proves what a non-null `v` does,
+  and gives the place `v` reads the non-null `T`, so
+  `(x?.p as? T) ?: return` narrows `x` and `x.p`. A null value proves
+  nothing about `x`.
 - An Elvis `x ?: y` whose fallback diverges (`return`, `throw`, `break`,
   `continue`, or a call of a `Nothing` result such as `error(..)`)
   restores the facts saved after `x` — discarding writes made only on

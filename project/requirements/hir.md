@@ -49,8 +49,11 @@ the body source map's back-map.
   crates/vlie-hir/tests/it/lower_kotlin_tests.rs]
 
 The `call` of an `Expr::SafeCall` MUST be an `Expr::Call` or an
-`Expr::FieldAccess` that reads the same receiver as the
-`Expr::SafeCall`, and a walk of the body MUST visit that receiver once.
+`Expr::FieldAccess` that uses the value of the `Expr::SafeCall`'s
+receiver. It MUST either have that receiver as its own, or, for the
+value invocation `x?.(f)()`, be an `Expr::Call` on the invoked function
+whose first argument is an `Expr::NotNullAssert` of that receiver. A
+walk of the body MUST visit that receiver once.
 
 ## REQ-2604
 

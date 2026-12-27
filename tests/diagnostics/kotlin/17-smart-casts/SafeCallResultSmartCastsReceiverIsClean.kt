@@ -1,5 +1,5 @@
 //! expect: none
-//! verdict: kotlinc 2.4.20 accept h=e2cf8e8c91c9d33f UNNECESSARY_SAFE_CALL@55:35
+//! verdict: kotlinc 2.4.20 accept h=b715dae3aa7ed4b8 USELESS_CAST@49:15 USELESS_CAST@54:48 UNNECESSARY_SAFE_CALL@72:35
 // A non-null value of `x?.f()` proves that `x` isn't null, whichever way the
 // code learns that the value isn't null, and one of `x?.y` that `x.y` isn't.
 open class Base
@@ -37,6 +37,23 @@ fun cast(n: Node?): Int {
     n?.base as Sub
     return n.base.only()
 }
+
+fun safeCast(n: Node?): Int {
+    (n?.base as? Sub) ?: return 0
+    return n.base.only()
+}
+
+fun safeCastCall(x: String?): Int? = (x?.lowercase() as? Comparable<*>)?.let { x.length }
+
+fun nestedCast(n: Node?): Base? {
+    ((n?.base as? Base) as? Sub) ?: return null
+    val base: Base = n.base
+    return base
+}
+
+fun testedCast(n: Node?): Node? = if ((n?.base as? Base) is Sub) n.next else null
+
+fun invoked(x: String?, f: String.(Int) -> String?): Int? = x?.(f)(x.length)?.let { x.length }
 
 fun entries(n: Node?): Int = when (n?.name) {
     null -> 0
