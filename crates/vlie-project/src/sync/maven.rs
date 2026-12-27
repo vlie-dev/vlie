@@ -310,6 +310,7 @@ pub(super) fn extract(root: &Path, options: &SyncOptions) -> Result<Extracted, S
             dependencies: Vec::new(),
             module_deps,
             exported_classpath: Vec::new(),
+            exported_classpath_incomplete: false,
             unresolved_dependencies,
             compiler,
             compilations: Vec::new(),

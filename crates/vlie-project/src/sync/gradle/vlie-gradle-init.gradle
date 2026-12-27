@@ -1701,6 +1701,7 @@ allprojects {
                         .relativize(proj.projectDir.toPath()).toString(),
                     coordinates: coordinatesOf(proj),
                     exported_classpath: [],
+                    exported_classpath_incomplete: false,
                     source_roots: [],
                     dependencies: [],
                     dependency_refs: [],
@@ -2041,6 +2042,107 @@ allprojects {
                 }
                 module.dependency_refs = module.dependency_refs.unique { "${it.ref}|${it.scope}" }
 
+                def resolveExportedVariant = { conf ->
+                    def resolved = null
+                    def view = null
+                    def files = [] as LinkedHashSet
+                    def failed = false
+                    def error = null
+                    try {
+                        resolved = conf.resolvedConfiguration.lenientConfiguration
+                        if (resolved?.unresolvedModuleDependencies
+                                && !resolved.unresolvedModuleDependencies.isEmpty()) {
+                            failed = true
+                        }
+                    } catch (Throwable failure) {
+                        failed = true
+                        error = failure
+                    }
+                    try {
+                        view = conf.incoming.artifactView { it.lenient = true }
+                        if (view?.artifacts?.failures && !view.artifacts.failures.isEmpty()) {
+                            failed = true
+                        }
+                        files.addAll(view.files.files)
+                    } catch (Throwable failure) {
+                        failed = true
+                        if (error == null) {
+                            error = failure
+                        }
+                    }
+                    def entries = []
+                    def missingFiles = []
+                    files.each { f ->
+                        def owner = ownerOf(f)
+                        if (owner != null) {
+                            entries << [module: owner[0], compilation: owner[1]]
+                            return
+                        }
+                        if (!f.isFile() && !f.isDirectory()) {
+                            def p = f.toPath()
+                            def ownBuild = proj.rootProject.allprojects.any {
+                                p.startsWith(it.buildDir.toPath())
+                            }
+                            if (!ownBuild) {
+                                failed = true
+                                missingFiles << f
+                            }
+                            return
+                        }
+                        entries << [ref: internJar([
+                            id: f.absolutePath,
+                            group: '',
+                            artifact: f.name,
+                            version: '',
+                            path: f.absolutePath,
+                            scope: 'compile',
+                            direct: true,
+                        ])]
+                    }
+                    [
+                        conf: conf,
+                        resolved: resolved,
+                        view: view,
+                        entries: entries,
+                        missingFiles: missingFiles,
+                        complete: !failed,
+                        error: error,
+                    ]
+                }
+                def reportExportedFailures = { String sourceSetName, attempt ->
+                    if (attempt.complete) {
+                        return
+                    }
+                    module.exported_classpath_incomplete = true
+                    if (attempt.error != null && attempt.resolved == null && attempt.view == null) {
+                        vlieNoteResolutionError(
+                            proj.path,
+                            sourceSetName,
+                            attempt.conf.name,
+                            attempt.error
+                        )
+                    } else {
+                        vlieNoteConfigurationFailures(
+                            proj,
+                            sourceSetName,
+                            attempt.conf,
+                            attempt.resolved,
+                            attempt.view
+                        )
+                        if (attempt.error != null) {
+                            vlieNoteUnlessReported(
+                                proj.path,
+                                sourceSetName,
+                                attempt.conf.name,
+                                attempt.error
+                            )
+                        }
+                    }
+                    attempt.missingFiles.each { f ->
+                        vlieNoteMissingFile(proj, sourceSetName, f)
+                    }
+                }
+
                 // Nested consumers see Gradle's ordered API variant.
                 if (useStandardSourceSets && !module.source_roots.isEmpty()) {
                     try {
@@ -2054,31 +2156,17 @@ allprojects {
                                 org.gradle.api.attributes.Usage.JAVA_API
                             )
                         )
+                        def attempt = resolveExportedVariant(apiConf)
                         def exportedOrder = []
                         if (!compilationRoots['main'].isEmpty()) {
                             exportedOrder << [module: proj.path, compilation: 'main']
                         }
-                        apiConf.incoming.artifactView { it.lenient = true }.files.each { f ->
-                            def owner = ownerOf(f)
-                            if (owner != null) {
-                                exportedOrder << [module: owner[0], compilation: owner[1]]
-                                return
-                            }
-                            if (!f.isFile() && !f.isDirectory()) {
-                                return
-                            }
-                            exportedOrder << [ref: internJar([
-                                id: f.absolutePath,
-                                group: '',
-                                artifact: f.name,
-                                version: '',
-                                path: f.absolutePath,
-                                scope: 'compile',
-                                direct: true,
-                            ])]
-                        }
+                        exportedOrder.addAll(attempt.entries)
                         module.exported_classpath = exportedOrder.unique()
-                    } catch (Throwable ignored) {
+                        reportExportedFailures('main', attempt)
+                    } catch (Throwable failure) {
+                        module.exported_classpath_incomplete = true
+                        vlieNoteResolutionError(proj.path, 'main', 'apiElements', failure)
                     }
                 }
 
@@ -2586,31 +2674,8 @@ allprojects {
                         it.target_platform == 'jvm' && !(it.name =~ /(Test|TestFixtures)$/)
                     }
                     if (jvmMainComp != null) {
-                        def exportedOrder = [[module: proj.path, compilation: jvmMainComp.name]]
-                        def collectExported = { conf ->
-                            def files = conf.incoming.artifactView { it.lenient = true }.files.files
-                            files.each { f ->
-                                def owner = ownerOf(f)
-                                if (owner != null) {
-                                    exportedOrder << [module: owner[0], compilation: owner[1]]
-                                    return
-                                }
-                                if (!f.isFile() && !f.isDirectory()) {
-                                    return
-                                }
-                                exportedOrder << [ref: internJar([
-                                    id: f.absolutePath,
-                                    group: '',
-                                    artifact: f.name,
-                                    version: '',
-                                    path: f.absolutePath,
-                                    scope: 'compile',
-                                    direct: true,
-                                ])]
-                            }
-                            !files.isEmpty()
-                        }
-                        def resolvedExported = false
+                        def primary = null
+                        def primarySetupError = null
                         try {
                             def apiConf = rootProject.configurations.detachedConfiguration(
                                 rootProject.dependencies.project(path: proj.path)
@@ -2642,24 +2707,51 @@ allprojects {
                                 )
                             } catch (Throwable ignored) {
                             }
-                            resolvedExported = collectExported(apiConf)
-                        } catch (Throwable ignored) {
+                            primary = resolveExportedVariant(apiConf)
+                        } catch (Throwable failure) {
+                            primarySetupError = failure
                         }
-                        if (!resolvedExported) {
-                            def apiElementsName = kotlinTargets[proj.path]?.get(jvmMainComp.name)?.apiElements
-                                ?: 'jvmApiElements'
-                            if (proj.configurations.findByName(apiElementsName)?.canBeConsumed) {
-                                try {
-                                    def fallbackConf = rootProject.configurations.detachedConfiguration(
-                                        rootProject.dependencies.project(
-                                            path: proj.path,
-                                            configuration: apiElementsName
-                                        )
+                        def fallback = null
+                        def apiElementsName = kotlinTargets[proj.path]?.get(jvmMainComp.name)?.apiElements
+                            ?: 'jvmApiElements'
+                        if ((primary == null || !primary.complete || primary.entries.isEmpty())
+                                && proj.configurations.findByName(apiElementsName)?.canBeConsumed) {
+                            try {
+                                def fallbackConf = rootProject.configurations.detachedConfiguration(
+                                    rootProject.dependencies.project(
+                                        path: proj.path,
+                                        configuration: apiElementsName
                                     )
-                                    collectExported(fallbackConf)
-                                } catch (Throwable ignored) {
-                                }
+                                )
+                                fallback = resolveExportedVariant(fallbackConf)
+                            } catch (Throwable ignored) {
                             }
+                        }
+                        def chosen = null
+                        if (fallback != null && fallback.complete && !fallback.entries.isEmpty()) {
+                            chosen = fallback
+                        } else if (fallback != null && fallback.complete
+                                && (primary == null || !primary.complete)) {
+                            chosen = fallback
+                        } else if (primary != null && !primary.entries.isEmpty()) {
+                            chosen = primary
+                        } else if (fallback != null) {
+                            chosen = fallback
+                        } else {
+                            chosen = primary
+                        }
+                        def exportedOrder = [[module: proj.path, compilation: jvmMainComp.name]]
+                        if (chosen != null) {
+                            exportedOrder.addAll(chosen.entries)
+                            reportExportedFailures(jvmMainComp.name, chosen)
+                        } else if (primarySetupError != null) {
+                            module.exported_classpath_incomplete = true
+                            vlieNoteResolutionError(
+                                proj.path,
+                                jvmMainComp.name,
+                                apiElementsName,
+                                primarySetupError
+                            )
                         }
                         module.exported_classpath = exportedOrder.unique()
                     }

@@ -1927,10 +1927,11 @@ although the build compiles it.
 
 - class: functional
 - status: approved
-- revised: 2026-12-01
+- revised: 2026-12-27
 - verification: behavioural
 - tests: [crates/vlie-project/src/sync/config.rs,
   crates/vlie-project/src/sync/gradle.rs,
+  crates/vlie-project/src/sync/gradle/kmp_export_tests.rs,
   crates/vlie-project/src/sync/maven/lifecycle_tests.rs,
   crates/vlie-project/src/sync/maven/recovery_tests.rs,
   crates/vlie-project/src/sync/nested/wire.rs]

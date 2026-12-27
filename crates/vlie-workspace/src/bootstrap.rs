@@ -3682,6 +3682,7 @@ mod tests {
                 declared_java_module: None,
                 coordinates: None,
                 exported_classpath: Vec::new(),
+                exported_classpath_incomplete: false,
                 unresolved_dependencies: Vec::new(),
             }],
         };
@@ -4155,6 +4156,7 @@ mod tests {
                 declared_java_module: None,
                 coordinates: None,
                 exported_classpath: Vec::new(),
+                exported_classpath_incomplete: false,
                 unresolved_dependencies: Vec::new(),
             }],
         };
@@ -4235,6 +4237,7 @@ mod tests {
                 declared_java_module: None,
                 coordinates: None,
                 exported_classpath: Vec::new(),
+                exported_classpath_incomplete: false,
                 unresolved_dependencies: Vec::new(),
             }],
         };
@@ -4337,6 +4340,7 @@ mod tests {
                     declared_java_module: None,
                     coordinates: None,
                     exported_classpath: Vec::new(),
+                    exported_classpath_incomplete: false,
                     unresolved_dependencies: Vec::new(),
                 }],
             };
@@ -4464,6 +4468,7 @@ mod tests {
                     declared_java_module: None,
                     coordinates: None,
                     exported_classpath: Vec::new(),
+                    exported_classpath_incomplete: false,
                     unresolved_dependencies: Vec::new(),
                 }],
             };
@@ -4587,6 +4592,7 @@ mod tests {
             declared_java_module: None,
             coordinates: None,
             exported_classpath: Vec::new(),
+            exported_classpath_incomplete: false,
             unresolved_dependencies: Vec::new(),
         };
         let config = vlie_project::ProjectConfig {
@@ -4680,6 +4686,7 @@ mod tests {
             declared_java_module: None,
             coordinates: None,
             exported_classpath: Vec::new(),
+            exported_classpath_incomplete: false,
             unresolved_dependencies: Vec::new(),
         }]);
         vlie_project::write_project_config(tmp.path(), &config).unwrap();
@@ -4738,6 +4745,7 @@ mod tests {
             declared_java_module: None,
             coordinates: None,
             exported_classpath: Vec::new(),
+            exported_classpath_incomplete: false,
             unresolved_dependencies: Vec::new(),
         }]);
         vlie_project::write_project_config(tmp.path(), &config).unwrap();
@@ -4805,6 +4813,7 @@ mod tests {
             declared_java_module: None,
             coordinates: None,
             exported_classpath: Vec::new(),
+            exported_classpath_incomplete: false,
             unresolved_dependencies: Vec::new(),
         };
         let mut db = VlieDatabase::new();
@@ -4892,6 +4901,7 @@ mod tests {
             declared_java_module: None,
             coordinates: None,
             exported_classpath: Vec::new(),
+            exported_classpath_incomplete: false,
             unresolved_dependencies: Vec::new(),
         };
         vlie_project::write_project_config(tmp.path(), &project(vec![module])).unwrap();
@@ -5028,6 +5038,7 @@ mod tests {
             declared_java_module: None,
             coordinates: None,
             exported_classpath: Vec::new(),
+            exported_classpath_incomplete: false,
             unresolved_dependencies: Vec::new(),
         };
         vlie_project::write_project_config(tmp.path(), &project(vec![module])).unwrap();
@@ -5151,6 +5162,7 @@ mod tests {
             declared_java_module: None,
             coordinates: None,
             exported_classpath: Vec::new(),
+            exported_classpath_incomplete: false,
             unresolved_dependencies: Vec::new(),
         };
         let mut config = project(vec![module]);
@@ -5221,6 +5233,7 @@ mod tests {
             declared_java_module: None,
             coordinates: None,
             exported_classpath: Vec::new(),
+            exported_classpath_incomplete: false,
             unresolved_dependencies: Vec::new(),
         };
         vlie_project::write_project_config(
@@ -5290,6 +5303,7 @@ mod tests {
             declared_java_module: None,
             coordinates: None,
             exported_classpath: Vec::new(),
+            exported_classpath_incomplete: false,
             unresolved_dependencies: Vec::new(),
         };
         let mut config = project(vec![
@@ -5361,6 +5375,7 @@ mod tests {
                     declared_java_module: None,
                     coordinates: None,
                     exported_classpath: Vec::new(),
+                    exported_classpath_incomplete: false,
                     unresolved_dependencies: Vec::new(),
                 }],
             };
@@ -5449,6 +5464,7 @@ mod tests {
                 declared_java_module: None,
                 coordinates: None,
                 exported_classpath: Vec::new(),
+                exported_classpath_incomplete: false,
                 unresolved_dependencies: Vec::new(),
             }],
         };
@@ -5534,6 +5550,7 @@ mod tests {
                 declared_java_module: None,
                 coordinates: None,
                 exported_classpath: Vec::new(),
+                exported_classpath_incomplete: false,
                 unresolved_dependencies: Vec::new(),
             }],
         };
@@ -5933,6 +5950,7 @@ mod tests {
             declared_java_module: None,
             coordinates: None,
             exported_classpath: Vec::new(),
+            exported_classpath_incomplete: false,
             unresolved_dependencies: Vec::new(),
         }
     }
@@ -6170,6 +6188,7 @@ mod tests {
             declared_java_module: None,
             coordinates: None,
             exported_classpath: Vec::new(),
+            exported_classpath_incomplete: false,
             unresolved_dependencies: Vec::new(),
         };
 
@@ -6297,6 +6316,7 @@ mod tests {
             declared_java_module: None,
             coordinates: None,
             exported_classpath: Vec::new(),
+            exported_classpath_incomplete: false,
             unresolved_dependencies: Vec::new(),
         };
         let j6 = vlie_project::ModuleConfig {
@@ -6322,6 +6342,7 @@ mod tests {
             declared_java_module: None,
             coordinates: None,
             exported_classpath: Vec::new(),
+            exported_classpath_incomplete: false,
             unresolved_dependencies: Vec::new(),
         };
         let engine = vlie_project::ModuleConfig {
@@ -6343,6 +6364,7 @@ mod tests {
             declared_java_module: None,
             coordinates: None,
             exported_classpath: Vec::new(),
+            exported_classpath_incomplete: false,
             unresolved_dependencies: Vec::new(),
         };
 
@@ -6470,6 +6492,7 @@ mod tests {
         let mod_with_deps = |id: &str, deps: Vec<vlie_project::sync::DependencyConfig>| {
             vlie_project::ModuleConfig {
                 exported_classpath: Vec::new(),
+                exported_classpath_incomplete: false,
                 unresolved_dependencies: Vec::new(),
                 dependency_refs: Vec::new(),
                 id: id.to_string(),
@@ -6555,6 +6578,7 @@ mod tests {
             declared_java_module: None,
             coordinates: None,
             exported_classpath: Vec::new(),
+            exported_classpath_incomplete: false,
             unresolved_dependencies: Vec::new(),
         }
     }

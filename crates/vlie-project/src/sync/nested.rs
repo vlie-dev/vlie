@@ -358,6 +358,7 @@ mod tests {
             dependency_refs: Vec::new(),
             module_deps: Vec::new(),
             exported_classpath: Vec::new(),
+            exported_classpath_incomplete: false,
             unresolved_dependencies: Vec::new(),
             compiler: None,
             compilations: Vec::new(),
