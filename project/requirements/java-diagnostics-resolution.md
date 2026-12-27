@@ -335,6 +335,7 @@ attributes the value.
   [tests/diagnostics/java/02-modifiers-and-declaration/VarWithArrayNotation_beside_later_stage_errors.java,
   tests/diagnostics/java/02-modifiers-and-declaration/VarWithMultipleDeclarators_beside_later_stage_errors.java,
   tests/diagnostics/java/04-visibility-and-access/InaccessibleType_003.java,
+  tests/diagnostics/java/06-resolution/SourceFileWithoutClass_mixed_scope.java,
   crates/vlie-analysis/src/lib.rs]
 
 When a type name in a compiled Java file resolves to no type, and javac

@@ -865,7 +865,9 @@ location holds.
 - elaborates: [REQ-7200]
 - tests: [tests/diagnostics/java/25-modules/FileNotOnSourcePath.java,
   tests/diagnostics/java/25-modules/FileNotOnSourcePath_compiled_descriptor.java,
-  tests/diagnostics/java/25-modules/FileNotOnSourcePath_descriptor_below_root_negative.java]
+  tests/diagnostics/java/25-modules/FileNotOnSourcePath_descriptor_below_root_negative.java,
+  tests/diagnostics/java/25-modules/FileNotOnSourcePath_mixed_scope_negative.java,
+  crates/vlie-analysis/src/module_graph.rs]
 
 When a compilation that no module source path places is given a source
 path and compiles a named module, because it compiles a

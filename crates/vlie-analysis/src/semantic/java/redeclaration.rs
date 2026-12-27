@@ -1146,10 +1146,11 @@ impl SemanticVisitor for CrossUnitDuplicateVisitor {
         // a test utility between them is ordinary: byte-buddy carries the same
         // `net.bytebuddy.test.utility.IntegrationRule` in `byte-buddy-dep` and
         // in `byte-buddy-gradle-plugin`, and javac compiles each module
-        // without complaint. Only same-module copies are reported; a file
-        // whose module is unknown (no synced project model — every gold
-        // fixture) keeps the workspace-wide comparison, which is the best
-        // available answer there.
+        // without complaint. Only files sharing the same `CompilationScope`
+        // (recorded compilation, else build module, else workspace) are
+        // compared, so a file in a recorded compilation or known build module
+        // never matches an unassigned file, while an unsynced workspace with
+        // neither keeps workspace-wide comparison.
         let files = filter_same_compilation(cx, &files);
         // javac's `Enter.visitClassDef` reports `duplicate.class` at each
         // copy after the first it enters, in the order of its command line,

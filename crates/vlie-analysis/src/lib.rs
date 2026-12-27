@@ -797,6 +797,129 @@ mod tests {
     }
 
     #[test]
+    fn source_path_miss_is_per_compilation_scope() {
+        use std::collections::BTreeMap;
+        use vlie_common::DiagnosticKind::SourceFileWithoutClass;
+        use vlie_common::Language;
+        use vlie_salsa::{Compilation, CompilationId, FileCompilations, ModuleAssignments};
+
+        let main = CompilationId {
+            module: ":app".into(),
+            name: "main".into(),
+        };
+        let count_j06010 = |db: &TestDb, file: SourceFile| {
+            all_diagnostics(db.db(), file)
+                .iter()
+                .filter(|d| d.kind == SourceFileWithoutClass)
+                .count()
+        };
+
+        for with_same_module in [false, true] {
+            let mut db = TestDb::new();
+            // Recorded first, unrecorded second: both refer to p.A.
+            let (rec_first, rec_first_id) =
+                db.add_file_at("a/First.java", "class First { p.A a; }", Language::Java);
+            let (unrec_second, unrec_second_id) =
+                db.add_file_at("b/Second.java", "class Second { p.A a; }", Language::Java);
+            // Unrecorded first, recorded second: both refer to p.B.
+            let (unrec_first, unrec_first_id) =
+                db.add_file_at("c/Third.java", "class Third { p.B b; }", Language::Java);
+            let (rec_second, rec_second_id) =
+                db.add_file_at("d/Fourth.java", "class Fourth { p.B b; }", Language::Java);
+            // Positive control: both in the same recorded compilation refer to p.C.
+            let (same_first, same_first_id) =
+                db.add_file_at("e/Fifth.java", "class Fifth { p.C c; }", Language::Java);
+            let (same_second, same_second_id) =
+                db.add_file_at("f/Sixth.java", "class Sixth { p.C c; }", Language::Java);
+
+            let (_, sp_a) = db.add_file_at(
+                "sourcepath/p/A.java",
+                "package q; class A {}",
+                Language::Java,
+            );
+            let (_, sp_b) = db.add_file_at(
+                "sourcepath/p/B.java",
+                "package q; class B {}",
+                Language::Java,
+            );
+            let (_, sp_c) = db.add_file_at(
+                "sourcepath/p/C.java",
+                "package q; class C {}",
+                Language::Java,
+            );
+            db.seal_workspace();
+
+            let entries = vec![SmolStr::new("sourcepath")];
+            let paths = vlie_salsa::SourcePaths::new(
+                db.db(),
+                BTreeMap::from([(SmolStr::new(":app"), entries.clone())]),
+                Some(entries),
+                [sp_a, sp_b, sp_c].into_iter().collect(),
+            );
+            db.db_mut().set_source_paths(paths);
+
+            let compilations = FileCompilations::new(
+                db.db(),
+                BTreeMap::from([
+                    (rec_first_id, main.clone()),
+                    (rec_second_id, main.clone()),
+                    (same_first_id, main.clone()),
+                    (same_second_id, main.clone()),
+                ]),
+                BTreeMap::from([(main.clone(), Compilation::default())]),
+            );
+            db.db_mut().set_file_compilations(compilations);
+
+            if with_same_module {
+                let modules = ModuleAssignments::new(
+                    db.db(),
+                    BTreeMap::from([
+                        (rec_first_id, ":app".into()),
+                        (unrec_second_id, ":app".into()),
+                        (unrec_first_id, ":app".into()),
+                        (rec_second_id, ":app".into()),
+                        (same_first_id, ":app".into()),
+                        (same_second_id, ":app".into()),
+                    ]),
+                    BTreeMap::new(),
+                );
+                db.db_mut().set_module_assignments(modules);
+            }
+
+            assert_eq!(
+                count_j06010(&db, rec_first),
+                1,
+                "with_same_module={with_same_module}"
+            );
+            assert_eq!(
+                count_j06010(&db, unrec_second),
+                1,
+                "with_same_module={with_same_module}"
+            );
+            assert_eq!(
+                count_j06010(&db, unrec_first),
+                1,
+                "with_same_module={with_same_module}"
+            );
+            assert_eq!(
+                count_j06010(&db, rec_second),
+                1,
+                "with_same_module={with_same_module}"
+            );
+            assert_eq!(
+                count_j06010(&db, same_first),
+                1,
+                "with_same_module={with_same_module}"
+            );
+            assert_eq!(
+                count_j06010(&db, same_second),
+                0,
+                "with_same_module={with_same_module}"
+            );
+        }
+    }
+
+    #[test]
     fn saturated_parse_caps_diagnostics() {
         use vlie_salsa::AvailabilityLevel::*;
         let logs = Arc::new(parking_lot::Mutex::new(None));
