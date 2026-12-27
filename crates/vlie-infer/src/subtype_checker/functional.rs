@@ -221,7 +221,7 @@ struct AbstractMethod<'db> {
 
 /// Whether methods are an overriding declaration and its ancestor or two
 /// methods inherited together.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Copy, Clone, PartialEq, Eq)]
 enum MethodComparison {
     Override,
     Inherited,

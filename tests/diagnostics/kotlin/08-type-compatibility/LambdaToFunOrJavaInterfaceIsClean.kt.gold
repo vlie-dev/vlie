@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 accept h=76b32cfffff04e24
+//! verdict: kotlinc 2.4.20 accept h=040ef575e1b7c64e
 //! expect: none
 // ===== file: j/Shape.java =====
 package j;
@@ -118,6 +118,28 @@ fun interface RedeclaredGenS : Gen<String> {
     override fun take(x: String)
 }
 
+interface NullableGen<T> {
+    fun take(x: T?): Int
+}
+fun interface NullableSub : NullableGen<Int> {
+    override fun take(x: Int?): Int
+}
+
+interface DnnGen<T> {
+    fun take(x: T & Any): Int
+}
+fun interface DnnSub : DnnGen<Int?> {
+    override fun take(x: Int): Int
+}
+
+typealias MaybeInt = Int?
+interface AliasBase {
+    fun take(x: MaybeInt): Int
+}
+fun interface AliasSub : AliasBase {
+    override fun take(x: Int?): Int
+}
+
 fun takeOp(op: SourceIntOp) = op.apply(1)
 
 fun f() {
@@ -136,6 +158,9 @@ fun f() {
     val defaultOp: DefaultOp = { x -> x + 1 }
     val generic: GenS = { s -> s.length }
     val redeclared: RedeclaredGenS = { s -> s.length }
+    val nullable: NullableSub = { x -> x ?: 0 }
+    val dnn: DnnSub = { x -> x + 1 }
+    val aliased: AliasSub = { x -> x ?: 0 }
     takeOp { x -> x + 1 }
     val r: Runnable = { }
     val c: Comparator<String> = { a: String, b: String -> a.length - b.length }

@@ -1267,6 +1267,61 @@ fn sam_shape_counts_mixed_language_primitive_overrides() {
 }
 
 #[test]
+fn sam_shape_preserves_nullable_and_definitely_non_null_parameter_erasures() {
+    let mut db = TestDb::new();
+    db.add_kotlin("package kotlin\nopen class Any\nclass Int");
+    db.add_java("package java.lang; public class Integer {}");
+    let (_, file) = db.add_kotlin(
+        "interface NullableGen<T> { fun take(x: T?) }\n\
+         fun interface NullableSub : NullableGen<Int> { override fun take(x: Int?) }\n\
+         interface DnnGen<T> { fun take(x: T & Any) }\n\
+         fun interface DnnSub : DnnGen<Int?> { override fun take(x: Int) }\n\
+         interface PlainGen<T> { fun take(x: T) }\n\
+         fun interface PlainSub : PlainGen<Int?> { override fun take(x: Int?) }\n\
+         typealias MaybeInt = Int?\n\
+         interface AliasBase { fun take(x: MaybeInt) }\n\
+         fun interface AliasSub : AliasBase { override fun take(x: Int?) }\n\
+         interface MethodBounds { fun <T : Int> nullable(x: T?); fun <T : Int?> dnn(x: T & Any) }",
+    );
+    db.seal_workspace();
+    let id = |name| {
+        TypeId::new(
+            db.db(),
+            DeclOrigin::Source(file),
+            FqName::from_segments("", &[name]),
+        )
+    };
+    for (sub, base, expected) in [
+        ("NullableSub", "NullableGen", "java.lang.Integer"),
+        ("DnnSub", "DnnGen", "Int"),
+        ("PlainSub", "PlainGen", "java.lang.Integer"),
+        ("AliasSub", "AliasBase", "java.lang.Integer"),
+    ] {
+        let sub = id(sub);
+        let base = id(base);
+        for owner in [sub, base] {
+            assert_eq!(
+                crate::erased_parameter_names(db.db(), ClassViewKey::POOL, sub, owner, 0),
+                Some(Box::from([expected.to_owned()])),
+                "erasure of {:?}",
+                owner.fqn(db.db())
+            );
+        }
+        assert!(matches!(
+            functional_shape(db.db(), ClassViewKey::POOL, sub, SamRule::Kotlin),
+            Some(FunctionalShape::Functional { .. })
+        ));
+    }
+    let bounds = id("MethodBounds");
+    for (index, expected) in [(0, "java.lang.Integer"), (1, "Int")] {
+        assert_eq!(
+            crate::erased_parameter_names(db.db(), ClassViewKey::POOL, bounds, bounds, index),
+            Some(Box::from([expected.to_owned()]))
+        );
+    }
+}
+
+#[test]
 fn sam_classification_propagates_unknown_for_unreadable_override_erasure() {
     let mut db = TestDb::new();
     db.add_java("package java.lang; public class String {}");

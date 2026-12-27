@@ -821,7 +821,7 @@ pub fn erased_parameter_names_given<'db>(
     signature
         .params
         .iter()
-        .map(|r| eraser.erase_ref(r, 0))
+        .map(|r| eraser.erase_ref(r, 0, None))
         .collect()
 }
 
@@ -854,13 +854,24 @@ struct Eraser<'a, 'db> {
 impl<'db> Eraser<'_, 'db> {
     /// The erasure of `r` by name. A method type variable erases to its
     /// leftmost bound, `depth` stopping a bound cycle only broken code has.
-    fn erase_ref(&self, r: &TypeRef, depth: u8) -> Option<String> {
+    /// `nullability` carries a use site's explicit `?` or `& Any` through
+    /// aliases and type-variable bounds until their erasure is named.
+    fn erase_ref(
+        &self,
+        r: &TypeRef,
+        depth: u8,
+        nullability: Option<Nullability>,
+    ) -> Option<String> {
         match r.unannotated() {
             TypeRef::Primitive(p) => Some(format!("{p:?}")),
             TypeRef::Array { element, .. } => {
-                Some(format!("{}[]", self.erase_ref(element, depth)?))
+                Some(format!("{}[]", self.erase_ref(element, depth, None)?))
             }
-            TypeRef::TypeVariable { name, .. } => self.erase_variable(name.as_str(), depth)?,
+            TypeRef::TypeVariable { name, nullable } => self.erase_variable(
+                name.as_str(),
+                depth,
+                nullability.or_else(|| (*nullable == Nullability::Nullable).then_some(*nullable)),
+            )?,
             TypeRef::Named {
                 qualifier,
                 name,
@@ -870,12 +881,23 @@ impl<'db> Eraser<'_, 'db> {
             } => {
                 if qualifier.is_empty()
                     && type_args.is_empty()
-                    && let Some(erased) = self.erase_variable(name.as_str(), depth)
+                    && let Some(erased) = self.erase_variable(
+                        name.as_str(),
+                        depth,
+                        nullability
+                            .or_else(|| (*nullable == Nullability::Nullable).then_some(*nullable)),
+                    )
                 {
                     return erased;
                 }
                 match self.owner.origin(self.db) {
                     DeclOrigin::Source(_) => {
+                        if let Some(expanded) = self.expand_alias(self.owner, r) {
+                            if depth > 8 {
+                                return None;
+                            }
+                            return self.erase_ref(&expanded, depth + 1, nullability);
+                        }
                         let tid = vlie_resolve::resolve_type_ref_in_class_in(
                             self.db, self.view, self.owner, r,
                         )?;
@@ -883,7 +905,7 @@ impl<'db> Eraser<'_, 'db> {
                             self.db,
                             self.view.target_platform(self.db),
                             tid,
-                            *nullable,
+                            nullability.unwrap_or(*nullable),
                         ))
                     }
                     // A local or anonymous class's simple names resolve to a
@@ -908,10 +930,16 @@ impl<'db> Eraser<'_, 'db> {
                                     self.db,
                                     self.view.target_platform(self.db),
                                     member,
-                                    *nullable,
+                                    nullability.unwrap_or(*nullable),
                                 ));
                             }
                             named = crate::supertypes::lexically_enclosing_class(self.db, named)?;
+                        }
+                        if let Some(expanded) = self.expand_alias(named, r) {
+                            if depth > 8 {
+                                return None;
+                            }
+                            return self.erase_ref(&expanded, depth + 1, nullability);
                         }
                         let tid = vlie_resolve::resolve_type_ref_in_class_in(
                             self.db, self.view, named, r,
@@ -920,7 +948,7 @@ impl<'db> Eraser<'_, 'db> {
                             self.db,
                             self.view.target_platform(self.db),
                             tid,
-                            *nullable,
+                            nullability.unwrap_or(*nullable),
                         ))
                     }
                     _ => {
@@ -929,7 +957,7 @@ impl<'db> Eraser<'_, 'db> {
                         Some(canonical_erased_name(
                             &dotted.join("."),
                             self.view.target_platform(self.db),
-                            *nullable,
+                            nullability.unwrap_or(*nullable),
                         ))
                     }
                 }
@@ -947,19 +975,42 @@ impl<'db> Eraser<'_, 'db> {
                     + usize::from(*suspend);
                 Some(format!("kotlin.jvm.functions.Function{arity}"))
             }
-            TypeRef::Annotated { inner, .. } | TypeRef::DefinitelyNonNull(inner) => {
-                self.erase_ref(inner, depth)
+            TypeRef::Annotated { inner, .. } => self.erase_ref(inner, depth, nullability),
+            TypeRef::DefinitelyNonNull(inner) => {
+                self.erase_ref(inner, depth, nullability.or(Some(Nullability::NotNull)))
             }
-            TypeRef::Intersection(parts) => self.erase_ref(parts.first()?, depth),
+            TypeRef::Intersection(parts) => self.erase_ref(parts.first()?, depth, nullability),
             _ => None,
         }
+    }
+
+    /// Expand a Kotlin alias in the declaring source scope before resolving
+    /// its nominal class, preserving the nullability of the expanded type.
+    fn expand_alias(&self, owner: TypeId<'db>, r: &TypeRef) -> Option<TypeRef> {
+        let DeclOrigin::Source(file) = owner.origin(self.db) else {
+            return None;
+        };
+        if !self.db.lookup_file(file)?.language(self.db).is_kotlin() {
+            return None;
+        }
+        let enclosing = vlie_def::class_and_enclosing(self.db, owner);
+        // A member class can shadow a file alias, so resolve the alias in
+        // both scopes before choosing the expansion entry point.
+        vlie_def::type_alias_in_scope(self.db, file, &enclosing, r)?;
+        vlie_def::expand_enclosing_type_alias(self.db, file, &enclosing, r)
+            .or_else(|| vlie_def::expand_type_alias(self.db, file, r))
     }
 
     /// The erasure of the type variable `name`, a method's own shadowing the
     /// class's (JLS 6.4.1): a method type variable's leftmost bound, a class
     /// type variable's argument or, reached raw, its bound. `None` when
     /// neither declares `name`.
-    fn erase_variable(&self, name: &str, depth: u8) -> Option<Option<String>> {
+    fn erase_variable(
+        &self,
+        name: &str,
+        depth: u8,
+        nullability: Option<Nullability>,
+    ) -> Option<Option<String>> {
         if let Some((_, bounds)) = self.method_params.iter().find(|(n, _)| n == name) {
             if depth > 8 {
                 return Some(None);
@@ -967,8 +1018,8 @@ impl<'db> Eraser<'_, 'db> {
             return Some(match bounds.first() {
                 Some(TypeRef::Intersection(parts)) => parts
                     .first()
-                    .and_then(|first| self.erase_ref(first, depth + 1)),
-                Some(bound) => self.erase_ref(bound, depth + 1),
+                    .and_then(|first| self.erase_ref(first, depth + 1, nullability)),
+                Some(bound) => self.erase_ref(bound, depth + 1, nullability),
                 None => Some("java.lang.Object".to_owned()),
             });
         }
@@ -990,6 +1041,9 @@ impl<'db> Eraser<'_, 'db> {
                 Nullability::NotNull,
             ),
         };
+        let ty = nullability.map_or(ty, |nullability| {
+            ty.with_top_nullability(self.db, nullability)
+        });
         Some(parameter_erasure_name(self.db, self.view, ty))
     }
 }
