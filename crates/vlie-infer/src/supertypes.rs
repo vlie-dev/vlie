@@ -1244,7 +1244,10 @@ fn members_scope_name<'db>(
         }
         current = next;
     }
-    std::iter::successors(current, |c| vlie_def::enclosing_class_type_id(db, *c)).find_map(|c| {
+    std::iter::successors(current, |c| {
+        vlie_def::enclosing_class_type_id_in(db, view, *c)
+    })
+    .find_map(|c| {
         let own = vlie_hir::class_type_params(db, view, c);
         if let Some(index) = type_param_index(own.iter().map(|tp| tp.name.as_str()), name) {
             return Some(SignatureTypeName::TypeVariable { owner: c, index });

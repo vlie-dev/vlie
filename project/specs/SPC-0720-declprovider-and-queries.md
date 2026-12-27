@@ -390,12 +390,15 @@ names back to Kotlin property names (`kotlin_property_of_java_getter`,
 
 When a call or property read follows a bare Kotlin class name (such as
 `Result.success(x)`), lookup hops to the companion first via
-`vlie_def::companion_type_id`, which reads
-`DeclProvider::companion_object_name` (from the `ItemTree`'s nested
-`CompanionObject` for source or `@Metadata`'s
-`ProtoBuf.Class.companion_object_name` field 4 for bytecode) and
-resolves the ordinary nested type under that name via
-`declared_nested_type_id` (`REQ-3009`).
+`vlie_def::companion_type_id_in` using the reader's `ClassViewKey` (with
+`vlie_def::companion_type_id` delegating to `ClassViewKey::POOL`), which
+reads `DeclProvider::companion_object_name` (from the `ItemTree`'s
+nested `CompanionObject` for source or `@Metadata`'s
+`ProtoBuf.Class.companion_object_name` field 4 for bytecode) from the
+view's copy and resolves the ordinary nested type under that name via
+`declared_nested_type_id_in` (`REQ-3009`). When a bytecode owner has no
+visible copy in the reader's view, `companion_type_id_in` returns `None`
+instead of falling back to the pool.
 
 - **Uniform name-based lookup rationale:** Resolving a companion by
   simple name works uniformly across source and bytecode, whereas an

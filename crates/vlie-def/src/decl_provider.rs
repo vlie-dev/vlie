@@ -1560,7 +1560,7 @@ fn resolve_supertype_type_arg<'db>(
     } = arg
         && qualifier.is_empty()
         && type_args.is_empty()
-        && let Some(found) = enclosing_type_param(db, enclosing, name.as_str())
+        && let Some(found) = enclosing_type_param(db, owner.view(db), enclosing, name.as_str())
     {
         return found;
     }
@@ -1598,11 +1598,12 @@ fn resolve_supertype_type_arg<'db>(
 /// can't mean a package type of that name, which the parameter shadows.
 fn enclosing_type_param<'db>(
     db: &'db dyn Db,
+    view: crate::ClassViewKey<'db>,
     enclosing: &[TypeId<'db>],
     name: &str,
 ) -> Option<SupertypeTypeArg<'db>> {
     enclosing.iter().find_map(|owner| {
-        let index = crate::type_decl(db, *owner)
+        let index = crate::type_decl_in(db, view, *owner)
             .type_params(db)
             .iter()
             .position(|tp| tp.name.as_str() == name)?;
@@ -3007,13 +3008,15 @@ impl BytecodeTypeDecl {
                 .map_or(crate::ClassViewKey::POOL, |comp| {
                     crate::ClassViewKey::of_compilation(db, comp.clone())
                 });
-            let this = TypeId::new(db, self.origin.clone(), self.fqn(db));
+            let this = self
+                .resolve_type_ref(db, &vlie_stubs::TypeRef::Single(self.stub.fqn.clone()))
+                .unwrap_or_else(|| TypeId::new(db, self.origin.clone(), self.fqn(db)));
             let enclosing: Vec<TypeId<'db>> =
                 std::iter::successors(crate::enclosing_class_type_id_in(db, view, this), |c| {
                     crate::enclosing_class_type_id_in(db, view, *c)
                 })
                 .collect();
-            if let Some(found) = enclosing_type_param(db, &enclosing, name.as_str()) {
+            if let Some(found) = enclosing_type_param(db, view, &enclosing, name.as_str()) {
                 return found;
             }
         }

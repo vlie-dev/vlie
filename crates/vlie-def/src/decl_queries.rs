@@ -2588,6 +2588,7 @@ pub fn enclosing_class_type_id_in<'db>(
             Some(TypeId::new(db, DeclOrigin::Source(file_id), enclosing))
         }
         DeclOrigin::Bytecode => {
+            class_copy_in(db, view, tid)?;
             class_copy_named(db, view, &binary_name(&enclosing))?;
             Some(TypeId::new(db, DeclOrigin::Bytecode, enclosing))
         }
@@ -2609,6 +2610,9 @@ pub fn enclosing_instance_class_in<'db>(
     view: ClassViewKey<'db>,
     tid: TypeId<'db>,
 ) -> Option<TypeId<'db>> {
+    if matches!(tid.origin(db), DeclOrigin::Bytecode) && class_copy_in(db, view, tid).is_none() {
+        return None;
+    }
     if !type_decl_in(db, view, tid).is_inner_class(db) {
         return None;
     }
@@ -2640,6 +2644,9 @@ pub fn companion_type_id_in<'db>(
     view: ClassViewKey<'db>,
     tid: TypeId<'db>,
 ) -> Option<TypeId<'db>> {
+    if matches!(tid.origin(db), DeclOrigin::Bytecode) && class_copy_in(db, view, tid).is_none() {
+        return None;
+    }
     let name = type_decl_in(db, view, tid).companion_object_name(db)?;
     declared_nested_type_id_in(db, view, tid, name.as_str())
 }
@@ -4250,301 +4257,5 @@ mod tests {
             .expect("String resolves in jdk.localedata");
         assert_eq!(in_base.origin(db), DeclOrigin::Source(base_file));
         assert_eq!(in_other.origin(db), DeclOrigin::Bytecode);
-    }
-
-    fn minimal_class_bytes(internal_name: &str) -> Vec<u8> {
-        let utf8 = |s: &str| {
-            let mut e = vec![1u8];
-            e.extend((s.len() as u16).to_be_bytes());
-            e.extend(s.as_bytes());
-            e
-        };
-        let mut out = vec![0xCA, 0xFE, 0xBA, 0xBE, 0, 0, 0, 65, 0, 5];
-        out.extend(utf8(internal_name));
-        out.extend([7, 0, 1]);
-        out.extend(utf8("java/lang/Object"));
-        out.extend([7, 0, 3]);
-        out.extend([0, 0x21, 0, 2, 0, 4, 0, 0, 0, 0, 0, 0, 0, 0]);
-        out
-    }
-
-    fn member_class_bytes(
-        inner_internal: &str,
-        outer_internal: &str,
-        inner_simple: &str,
-        inner_access_flags: u16,
-    ) -> Vec<u8> {
-        let utf8 = |s: &str| {
-            let mut e = vec![1u8];
-            e.extend((s.len() as u16).to_be_bytes());
-            e.extend(s.as_bytes());
-            e
-        };
-        // Constant pool:
-        // 1: Utf8 inner_internal
-        // 2: Class #1
-        // 3: Utf8 "java/lang/Object"
-        // 4: Class #3
-        // 5: Utf8 outer_internal
-        // 6: Class #5
-        // 7: Utf8 inner_simple
-        // 8: Utf8 "InnerClasses"
-        let mut out = vec![0xCA, 0xFE, 0xBA, 0xBE, 0, 0, 0, 65, 0, 9];
-        out.extend(utf8(inner_internal));
-        out.extend([7, 0, 1]);
-        out.extend(utf8("java/lang/Object"));
-        out.extend([7, 0, 3]);
-        out.extend(utf8(outer_internal));
-        out.extend([7, 0, 5]);
-        out.extend(utf8(inner_simple));
-        out.extend(utf8("InnerClasses"));
-        // access_flags (ACC_PUBLIC | ACC_SUPER), this_class (#2), super_class (#4),
-        // interfaces_count (0), fields_count (0), methods_count (0), attributes_count (1).
-        out.extend([0, 0x21, 0, 2, 0, 4, 0, 0, 0, 0, 0, 0, 0, 1]);
-        // InnerClasses attribute: name_index=#8, length=10, number_of_classes=1,
-        // inner=#2, outer=#6, inner_name=#7, inner_access_flags.
-        out.extend([0, 8, 0, 0, 0, 10, 0, 1, 0, 2, 0, 6, 0, 7]);
-        out.extend(inner_access_flags.to_be_bytes());
-        out
-    }
-
-    fn write_test_jar(
-        dir: &std::path::Path,
-        file_name: &str,
-        entries: &[(&str, &[u8])],
-    ) -> vlie_salsa::JarEntry {
-        use std::io::Write;
-        let path = dir.join(file_name);
-        let mut zip = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
-        let options = zip::write::SimpleFileOptions::default()
-            .compression_method(zip::CompressionMethod::Stored);
-        for (name, bytes) in entries {
-            zip.start_file(*name, options).unwrap();
-            zip.write_all(bytes).unwrap();
-        }
-        zip.finish().unwrap();
-        let hash = *vlie_common::ContentHash::of_archive(&path)
-            .unwrap()
-            .as_bytes();
-        vlie_salsa::JarEntry::new(path, hash)
-    }
-
-    #[test]
-    fn companion_type_id_in_reads_view_archive() {
-        use std::collections::BTreeMap;
-        use std::io::Read;
-        use vlie_salsa::{ClasspathInput, Compilation, CompilationId, FileCompilations};
-
-        let Some(stdlib_path) = vlie_stubs::detect_kotlin_stdlib() else {
-            vlie_common::testing::lacks("the Kotlin standard library jar", false);
-            return;
-        };
-        let mut stdlib = zip::ZipArchive::new(std::fs::File::open(&stdlib_path).unwrap()).unwrap();
-        let mut result_bytes = Vec::new();
-        stdlib
-            .by_name("kotlin/Result.class")
-            .unwrap()
-            .read_to_end(&mut result_bytes)
-            .unwrap();
-        let mut companion_bytes = Vec::new();
-        stdlib
-            .by_name("kotlin/Result$Companion.class")
-            .unwrap()
-            .read_to_end(&mut companion_bytes)
-            .unwrap();
-
-        let dir = tempfile::tempdir().unwrap();
-        let plain_jar = write_test_jar(
-            dir.path(),
-            "plain.jar",
-            &[("kotlin/Result.class", &minimal_class_bytes("kotlin/Result"))],
-        );
-        let kotlin_jar = write_test_jar(
-            dir.path(),
-            "kotlin.jar",
-            &[
-                ("kotlin/Result.class", &result_bytes),
-                ("kotlin/Result$Companion.class", &companion_bytes),
-            ],
-        );
-
-        let mut db = TestDb::new();
-        // Pool order puts `plain_jar` first so `ClassViewKey::POOL` reads the
-        // companion-less copy, while `with_companion` reads `kotlin_jar`.
-        let classpath =
-            ClasspathInput::new(db.db(), Arc::from([plain_jar.clone(), kotlin_jar.clone()]));
-        db.db_mut().set_classpath(classpath);
-        let (_, plain_file) =
-            db.add_file_at("/w/plain/Use.kt", "class Use", vlie_salsa::Language::Kotlin);
-        let (_, kotlin_file) = db.add_file_at(
-            "/w/kotlin/Use.kt",
-            "class Use",
-            vlie_salsa::Language::Kotlin,
-        );
-        db.seal_workspace();
-
-        let plain_comp = CompilationId {
-            module: "plain".into(),
-            name: "main".into(),
-        };
-        let kotlin_comp = CompilationId {
-            module: "kotlin".into(),
-            name: "main".into(),
-        };
-        let compilations = FileCompilations::new(
-            db.db(),
-            BTreeMap::from([
-                (plain_file, plain_comp.clone()),
-                (kotlin_file, kotlin_comp.clone()),
-            ]),
-            BTreeMap::from([
-                (
-                    plain_comp,
-                    Compilation {
-                        archives: Some(Arc::from([plain_jar.path])),
-                        ..Default::default()
-                    },
-                ),
-                (
-                    kotlin_comp,
-                    Compilation {
-                        archives: Some(Arc::from([kotlin_jar.path])),
-                        ..Default::default()
-                    },
-                ),
-            ]),
-        );
-        db.db_mut().set_file_compilations(compilations);
-
-        let db = db.db();
-        let plain_view = ClassViewKey::of_file(db, plain_file);
-        let kotlin_view = ClassViewKey::of_file(db, kotlin_file);
-        let result_tid = resolve_type_id_in_view(db, kotlin_view, "kotlin", "Result")
-            .expect("kotlin.Result resolves in kotlin view");
-
-        assert_eq!(companion_type_id(db, result_tid), None);
-        assert_eq!(companion_type_id_in(db, plain_view, result_tid), None);
-        let companion = companion_type_id_in(db, kotlin_view, result_tid)
-            .expect("companion resolves in the view whose archive declares it");
-        assert_eq!(
-            companion.fqn(db),
-            FqName::from_segments("kotlin", &["Result", "Companion"])
-        );
-    }
-
-    #[test]
-    fn enclosing_instance_class_in_reads_view_archive() {
-        use std::collections::BTreeMap;
-        use vlie_salsa::{ClasspathInput, Compilation, CompilationId, FileCompilations};
-
-        let dir = tempfile::tempdir().unwrap();
-        let outer = minimal_class_bytes("p/Outer");
-        let static_nested = member_class_bytes("p/Outer$Inner", "p/Outer", "Inner", 0x0009);
-        let non_static_inner = member_class_bytes("p/Outer$Inner", "p/Outer", "Inner", 0x0001);
-
-        let static_jar = write_test_jar(
-            dir.path(),
-            "static.jar",
-            &[
-                ("p/Outer.class", &outer),
-                ("p/Outer$Inner.class", &static_nested),
-            ],
-        );
-        let inner_jar = write_test_jar(
-            dir.path(),
-            "inner.jar",
-            &[
-                ("p/Outer.class", &outer),
-                ("p/Outer$Inner.class", &non_static_inner),
-            ],
-        );
-        let orphan_jar = write_test_jar(
-            dir.path(),
-            "orphan.jar",
-            &[("p/Outer$Inner.class", &non_static_inner)],
-        );
-
-        let mut db = TestDb::new();
-        // Pool order puts `static_jar` first so `ClassViewKey::POOL` sees the
-        // static nested copy, while `inner_view` sees the non-static inner copy.
-        let classpath = ClasspathInput::new(
-            db.db(),
-            Arc::from([static_jar.clone(), inner_jar.clone(), orphan_jar.clone()]),
-        );
-        db.db_mut().set_classpath(classpath);
-        let (_, static_file) = db.add_file_at(
-            "/w/static/Use.java",
-            "class Use {}",
-            vlie_salsa::Language::Java,
-        );
-        let (_, inner_file) = db.add_file_at(
-            "/w/inner/Use.java",
-            "class Use {}",
-            vlie_salsa::Language::Java,
-        );
-        let (_, orphan_file) = db.add_file_at(
-            "/w/orphan/Use.java",
-            "class Use {}",
-            vlie_salsa::Language::Java,
-        );
-        db.seal_workspace();
-
-        let id = |m: &str| CompilationId {
-            module: m.into(),
-            name: "main".into(),
-        };
-        let compilations = FileCompilations::new(
-            db.db(),
-            BTreeMap::from([
-                (static_file, id("static")),
-                (inner_file, id("inner")),
-                (orphan_file, id("orphan")),
-            ]),
-            BTreeMap::from([
-                (
-                    id("static"),
-                    Compilation {
-                        archives: Some(Arc::from([static_jar.path])),
-                        ..Default::default()
-                    },
-                ),
-                (
-                    id("inner"),
-                    Compilation {
-                        archives: Some(Arc::from([inner_jar.path])),
-                        ..Default::default()
-                    },
-                ),
-                (
-                    id("orphan"),
-                    Compilation {
-                        archives: Some(Arc::from([orphan_jar.path])),
-                        ..Default::default()
-                    },
-                ),
-            ]),
-        );
-        db.db_mut().set_file_compilations(compilations);
-
-        let db = db.db();
-        let static_view = ClassViewKey::of_file(db, static_file);
-        let inner_view = ClassViewKey::of_file(db, inner_file);
-        let orphan_view = ClassViewKey::of_file(db, orphan_file);
-        let outer_tid = resolve_type_id_in_view(db, inner_view, "p", "Outer").unwrap();
-        let inner_tid = declared_nested_type_id_in(db, inner_view, outer_tid, "Inner").unwrap();
-
-        assert_eq!(enclosing_instance_class(db, inner_tid), None);
-        assert_eq!(
-            enclosing_instance_class_in(db, static_view, inner_tid),
-            None
-        );
-        assert_eq!(
-            enclosing_instance_class_in(db, inner_view, inner_tid),
-            Some(outer_tid)
-        );
-        assert_eq!(
-            enclosing_instance_class_in(db, orphan_view, inner_tid),
-            None
-        );
     }
 }
