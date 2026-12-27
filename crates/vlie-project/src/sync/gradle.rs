@@ -1332,6 +1332,8 @@ fn wrapper_in(dir: &Path) -> Result<Option<PathBuf>, SyncError> {
 mod failure_tests;
 
 #[cfg(test)]
+mod output_tests;
+#[cfg(test)]
 mod resolution_tests;
 
 #[cfg(test)]

@@ -2694,6 +2694,11 @@ fn synced_modules(
                             name: smol_str::SmolStr::new(name),
                         })
                         .collect();
+                    let class_output_dir = options
+                        .as_ref()
+                        .and_then(|o| o.output_dir.as_deref())
+                        .or_else(|| c.java_output.as_deref().map(Path::new))
+                        .map(|dir| module_dir.join(dir));
                     (
                         smol_str::SmolStr::new(&c.name),
                         vlie_salsa::Compilation {
@@ -2707,6 +2712,7 @@ fn synced_modules(
                             depends_on,
                             platform,
                             patches,
+                            class_output_dir,
                         },
                     )
                 })

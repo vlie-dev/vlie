@@ -552,6 +552,10 @@ pub struct Compilation {
     /// so a class they hold replaces the platform's and a package only they
     /// hold is the patched module's (ADR-0645).
     pub patches: Arc<[PatchArchive]>,
+    /// The class output directory (`-d`) the build passes to javac for this
+    /// compilation, resolved to an absolute path. `None` when the build passes
+    /// no `-d` or when the project model did not record one.
+    pub class_output_dir: Option<std::path::PathBuf>,
 }
 
 /// One archive a compilation's `--patch-module <module>=<path>` puts into a

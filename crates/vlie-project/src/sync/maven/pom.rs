@@ -267,7 +267,10 @@ fn reactor_project(project: roxmltree::Node) -> Option<ReactorProject> {
         || build_plugins
             .iter()
             .any(|(_, artifact)| artifact == "maven-shade-plugin");
-    let main_output = output("outputDirectory", "classes");
+    let main_output = compiler_plugin_output_dir(build, &dir, false)
+        .unwrap_or_else(|| output("outputDirectory", "classes"));
+    let test_output = compiler_plugin_output_dir(build, &dir, true)
+        .unwrap_or_else(|| output("testOutputDirectory", "test-classes"));
     let unpacked_archives = parse_unpacked_archives(project, build, &build_dir, &main_output);
     Some(ReactorProject {
         coordinates: (
@@ -276,7 +279,7 @@ fn reactor_project(project: roxmltree::Node) -> Option<ReactorProject> {
             xml_child_text(project, "version").unwrap_or_default(),
         ),
         source_copies: source_copies(project, build, &build_dir, &main_output),
-        outputs: [main_output, output("testOutputDirectory", "test-classes")],
+        outputs: [main_output, test_output],
         toolchains: toolchain_requirements(build),
         classpath_report_filtered: classpath_report_filtered(build),
         kotlin,
@@ -299,6 +302,56 @@ fn reactor_project(project: roxmltree::Node) -> Option<ReactorProject> {
         dependencies,
         managed_dependencies,
     })
+}
+
+fn compiler_plugin_output_dir(
+    build: roxmltree::Node,
+    module_root: &Path,
+    is_test: bool,
+) -> Option<PathBuf> {
+    let resolve = |raw: &str| {
+        let p = Path::new(raw);
+        let joined = if p.is_absolute() {
+            p.to_path_buf()
+        } else {
+            module_root.join(p)
+        };
+        super::compiler::normalize_pom_path(&joined.to_string_lossy())
+    };
+    let plugin = build
+        .children()
+        .filter(|n| n.has_tag_name("plugins"))
+        .flat_map(|p| p.children())
+        .filter(|n| n.has_tag_name("plugin"))
+        .find(|p| xml_child_text(*p, "artifactId").as_deref() == Some("maven-compiler-plugin"))?;
+    let target_id = if is_test {
+        "default-testCompile"
+    } else {
+        "default-compile"
+    };
+    let target_goal = if is_test { "testCompile" } else { "compile" };
+    let exec_out = plugin
+        .children()
+        .filter(|n| n.has_tag_name("executions"))
+        .flat_map(|e| e.children())
+        .filter(|n| n.has_tag_name("execution"))
+        .find(|e| {
+            let id = xml_child_text(*e, "id");
+            id.as_deref() == Some(target_id)
+                || (id.is_none()
+                    && e.children()
+                        .filter(|n| n.has_tag_name("goals"))
+                        .flat_map(|g| g.children())
+                        .filter(|n| n.has_tag_name("goal"))
+                        .any(|g| g.text().map(str::trim) == Some(target_goal)))
+        })
+        .and_then(|e| e.children().find(|n| n.has_tag_name("configuration")))
+        .and_then(|cfg| xml_child_text(cfg, "outputDirectory"));
+    let plugin_out = plugin
+        .children()
+        .find(|n| n.has_tag_name("configuration"))
+        .and_then(|cfg| xml_child_text(cfg, "outputDirectory"));
+    exec_out.or(plugin_out).map(|raw| resolve(&raw))
 }
 
 fn module_declares_source_processor(build: roxmltree::Node, module_dir: &Path) -> bool {
