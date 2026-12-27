@@ -2,7 +2,7 @@
 id: SPC-0290
 artifact: spec
 status: live
-revised: 2026-12-26
+revised: 2026-12-27
 states:
   [
     REQ-1334,
@@ -16,6 +16,7 @@ states:
     REQ-7431,
     REQ-7433,
     REQ-8604,
+    REQ-9204,
     REQ-9905,
     REQ-9929,
   ]
@@ -27,7 +28,7 @@ states:
 
 | Aspect                | State                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Owning crates         | `crates/vlie-service/src/{references,usages,spelling,symbol}.rs`, `crates/vlie-resolve/src/word_filter.rs`, `crates/vlie-service/src/{references,usages}/`, `crates/vlie-lsp/src/{navigation,usages,registration}.rs`                                                                                                                                                                                                                                                                        |
+| Owning crates         | `crates/vlie-analysis/src/{references,spelling,symbol,navigation,argument_labels,documentation}.rs`, `crates/vlie-service/src/{references,usages,symbol}.rs`, `crates/vlie-resolve/src/word_filter.rs`, `crates/vlie-service/src/{references,usages}/`, `crates/vlie-lsp/src/{navigation,usages,registration}.rs`                                                                                                                                                                            |
 | Provided capabilities | Visibility-scoped workspace search (`Local`, `Private`, `PackagePrivate`, `Public`/`Protected`, `Internal`), LMDB-persisted Bloom word filter (`Table::WordIndex`), stamp-validated persisted usage index (`Table::Usage`), semantic confirmation via `file_references`, method and property override families, cross-language Kotlin JVM spellings (`REQ-9905`, `REQ-9929`), Java annotation element value references (`REQ-1334`), library-document lookups, and `textDocument/references` |
 
 ## Scope
@@ -37,21 +38,25 @@ semantically confirmed usage of a Java or Kotlin symbol across workspace
 files while respecting visibility, cross-language JVM projections, and
 member override families.
 
-`vlie-service` implements the search pipeline, per-file Bloom word
-filter, persisted usage index, and unified spelling model; `vlie-lsp`
-exposes `textDocument/references`. The terminal command `vlie refs`
-exposes the reference search without declaration locations (SPC-0750). A
-use of an implicit constructor retains its location and uses the queried
-class target when the selected constructor has no canonical declaration
-target. Each workspace actor runs background usage collection,
-coordinating with other processes through canonical root file locks
-(`REQ-0773`). Rename (`SPC-0360`), document highlights (`SPC-0260`),
-incoming call hierarchy (`SPC-0280`), code lenses (`SPC-0268`), and
-usage-weighted completion (`SPC-0300`) build directly on these queries.
+`vlie-service` implements the search pipeline and persisted usage index,
+`vlie-resolve` supplies the per-file Bloom word filter, and
+`vlie-analysis` owns the shared semantic reference query and the unified
+spelling model. `vlie-lsp` exposes `textDocument/references`. The
+terminal command `vlie refs` exposes the reference search without
+declaration locations (SPC-0750). A use of an implicit constructor
+retains its location and uses the queried class target when the selected
+constructor has no canonical declaration target. Each workspace actor
+runs background usage collection, coordinating with other processes
+through canonical root file locks (`REQ-0773`). Rename (`SPC-0360`),
+document highlights (`SPC-0260`), incoming call hierarchy (`SPC-0280`),
+code lenses (`SPC-0268`), and usage-weighted completion (`SPC-0300`)
+build directly on these queries.
 
 ## Boundary
 
-`vlie-service` exposes the core reference and index queries:
+`vlie-analysis` owns semantic reference extraction and its memo.
+`vlie-service` re-exports the shared query and supplies the workspace
+search and persisted usage projection.
 
 ```rust
 pub fn symbols_at<'db>(db: &'db dyn Db, file: SourceFile, offset: TextSize) -> Vec<DefKind<'db>>;
@@ -215,10 +220,24 @@ current archive or a fresh semantic query.
 
 ### Per-file semantic indexing (`file_references` and `file_usages`)
 
-- **`file_references`** (`crates/vlie-service/src/references/index.rs`)
-  indexes one file revision by `DefKind`. Kotlin type references and
-  imports that name type aliases use `DefKind::TypeAlias` and the alias
-  usage key.
+- **`file_references`** (`crates/vlie-analysis/src/references.rs`)
+  indexes one file revision by owned declared-view `DefKind` keys. The
+  query retains ranges and symbol identities, with no syntax nodes or
+  tokens, and uses the inference and declaration dependencies of that
+  file. Both editor features and diagnostic-stage queries read this
+  index. A workspace check can read each file of interest through
+  `SemanticContext::reference_index`, which requests reference
+  extraction and its resolution dependencies without requesting the
+  file's diagnostic stages. Kotlin type references and imports that name
+  type aliases use `DefKind::TypeAlias` and the alias usage key.
+- **Documentation references**: The same index records resolved Kotlin
+  KDoc links by their declared-view symbol and link range. Resolution
+  uses the scope of the documented declaration, the same resolver used
+  by document-link navigation (`SPC-0282`). The index exposes code uses
+  through `of` and `iter`, documentation uses through `documentation_of`
+  and `documentation`, and both kinds of symbol through `mentions` and
+  `symbols`. Editor reference search and the persisted usage projection
+  use the code references.
 - **Body references**: Walks every body in
   `navigation::file_bodies(db, file)` (including Java annotation
   element-value bodies per `REQ-1334`), reading `spelling::resolutions`
@@ -336,9 +355,10 @@ current archive or a fresh semantic query.
   inference. On a missing or stale archive, reference searches read the
   in-process confirmed keys, while usage collection reads `file_usages`.
 - When absent or stale, `file_usages` recomputes through
-  `references::file_references_with_contexts`, which also gives each use
-  a `UsageContext { receiver, expected }` for completion ranking. Only
-  this path computes contexts: `file_references` and its memo hold none.
+  `vlie_analysis::references::file_references_with_contexts`, which also
+  gives each use a `UsageContext { receiver, expected }` for completion
+  ranking. Only this path computes contexts: `file_references` and its
+  memo hold none.
 - A declaration edit makes stale the stored lists of the edited file and
   of the files that reach its declarations through the names they spell,
   which include every transitive subtype, before or after the edit. An
@@ -363,7 +383,7 @@ current archive or a fresh semantic query.
 
 ### Cross-language spellings and declared-view identity
 
-`vlie_service::spelling` and `vlie_service::symbol::declared_symbol`
+`vlie_analysis::spelling` and `vlie_analysis::symbol::declared_symbol`
 unify Java and Kotlin references so definition, find references,
 document highlights, and rename agree (`REQ-1336`, `REQ-9905`,
 `REQ-9929`):

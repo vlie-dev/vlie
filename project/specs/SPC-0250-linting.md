@@ -2,7 +2,7 @@
 id: SPC-0250
 artifact: spec
 status: live
-revised: 2026-12-24
+revised: 2026-12-27
 states:
   [
     REQ-1280,
@@ -200,6 +200,12 @@ pass only if built-in lints emerge that require combining facts owned by
 no single existing stage, or if profiling shows disabled checks inside
 shared stage walks cannot be skipped cheaply enough via
 `vlie_salsa::check_enabled`.
+
+The semantic stage exposes the same memoized per-file reference index
+that editor reference search uses (`SPC-0290`). A cross-file lint reads
+the index through `SemanticContext::reference_index`, including resolved
+Kotlin documentation links and JVM-projected uses, without requesting
+diagnostics for the referenced file (`REQ-9204`).
 
 The analysis crate has a JDK method table (`JdkMethod`) and a lookup
 (`find_resolved`) that match a call by the method it resolved to, not by

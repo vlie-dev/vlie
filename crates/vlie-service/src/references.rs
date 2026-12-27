@@ -22,18 +22,21 @@ use vlie_salsa::{Db, DeclOrigin, SourceFile, TypeId};
 use crate::navigation::def_target;
 use crate::spelling::Spellings;
 
+#[cfg(test)]
 mod index;
 mod timing;
 mod visibility;
 
 pub(crate) use timing::SearchWork;
 
-pub(crate) use index::ArchivedReferenceKind;
-#[cfg(test)]
-pub(crate) use index::CONTEXT_BODIES;
-pub use index::{FileReferences, ReferenceKind, UsageContext, ValueNullness, file_references};
-pub(crate) use index::{file_references_with_contexts, set_memo_capacity};
 use visibility::candidate_files;
+pub(crate) use vlie_analysis::references::ArchivedReferenceKind;
+#[cfg(test)]
+pub(crate) use vlie_analysis::references::CONTEXT_BODIES;
+pub(crate) use vlie_analysis::references::file_references_with_contexts;
+pub use vlie_analysis::references::{
+    FileReferences, ReferenceKind, UsageContext, ValueNullness, file_references,
+};
 
 /// One place that names a symbol.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]

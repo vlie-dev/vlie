@@ -4,9 +4,9 @@
 //! Go to type definition and go to implementation (SPC-0280), and the
 //! override relation that implementation and find references share.
 
-use rowan::TextSize;
 use std::collections::VecDeque;
 
+use rowan::TextSize;
 use rustc_hash::FxHashSet;
 use vlie_common::Language;
 use vlie_def::expect_actual::{ExpectActualKind, workspace_expect_actual_index};
@@ -15,6 +15,8 @@ use vlie_hir::{DefKind, MemberId};
 use vlie_parser::SyntaxNode;
 use vlie_salsa::{Db, DeclOrigin, SourceFile, TypeId};
 use vlie_types::{Type, TypeKind};
+
+pub(crate) use vlie_analysis::reference_types::{all_supertypes, class_of};
 
 use crate::expression_types::{expression_type, inferred_property_type};
 use crate::hierarchy::subtypes;
@@ -61,16 +63,6 @@ pub fn type_definition(db: &dyn Db, file: SourceFile, offset: TextSize) -> Vec<D
     tid.and_then(|t| destination(db, Some(file.file_id(db)), &DefKind::Type(t)))
         .into_iter()
         .collect()
-}
-
-/// The class a type names, looking through arrays.
-pub(crate) fn class_of<'db>(db: &'db dyn Db, ty: Type<'db>) -> Option<TypeId<'db>> {
-    // A capture has its upper bound's class (JLS 4.9).
-    match ty.capture_upper_bound(db).kind(db) {
-        TypeKind::Applied { base, .. } => Some(*base),
-        TypeKind::Array(element) => class_of(db, *element),
-        _ => None,
-    }
 }
 
 /// The class a field's, property's or method's declared type names, in
@@ -262,26 +254,6 @@ pub fn is_implemented<'db>(
         }
         _ => false,
     }
-}
-
-/// Every supertype of `tid`, at any depth, as `view` reads a library class.
-pub(crate) fn all_supertypes<'db>(
-    db: &'db dyn Db,
-    view: vlie_def::ClassViewKey<'db>,
-    tid: TypeId<'db>,
-) -> Vec<TypeId<'db>> {
-    let mut seen: FxHashSet<TypeId<'db>> = FxHashSet::default();
-    let mut queue = vec![tid];
-    let mut out = Vec::new();
-    while let Some(next) = queue.pop() {
-        for sup in vlie_infer::direct_supertypes(db, view, next) {
-            if seen.insert(sup) {
-                out.push(sup);
-                queue.push(sup);
-            }
-        }
-    }
-    out
 }
 
 /// Whether a workspace subtype of `method`'s class inherits `method` as the

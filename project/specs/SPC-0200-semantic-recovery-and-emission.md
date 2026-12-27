@@ -2,7 +2,7 @@
 id: SPC-0200
 artifact: spec
 status: live
-revised: 2026-12-24
+revised: 2026-12-27
 states:
   [
     REQ-1200,
@@ -174,6 +174,8 @@ rules apply to the stages that remain available.
   (`crates/vlie-analysis/src/semantic.rs`) exposes memoized
   `import_map`, `type_decl`, `functions`, and `db` queries so semantic
   checks read cached results instead of recomputing them (`REQ-7800`).
+  `reference_index` reads the shared per-file semantic reference query
+  (`SPC-0290`) for any file without requesting that file’s diagnostics.
 - **Filed where detected**: Purely structural rules run in the CST
   validator (`vlie-parser`) even when `javac` or `kotlinc` reports them
   in a later compiler phase (`REQ-1208`), keeping each rule next to the

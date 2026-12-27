@@ -11,6 +11,8 @@
 //! position is its declaration's node in that tree, so a rendered stub's
 //! positions are those of the text a client shows.
 
+pub(crate) use vlie_analysis::symbol::class_stub;
+
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -326,18 +328,6 @@ fn source_document(
             named.find_map(|source| Some(document(source)).filter(|d| declares(d)))
         })
         .map(Arc::new)
-}
-
-/// The stub of the class file at `class_path` in the `jar_index`-th archive.
-pub(crate) fn class_stub(
-    db: &dyn Db,
-    jar_index: u32,
-    class_path: &SmolStr,
-) -> Option<Arc<ClassStub>> {
-    let classpath = db.classpath()?;
-    let jar_id = classpath.jars(db).get(jar_index as usize)?.jar_id(db);
-    let interned = vlie_salsa::InternedPath::new(db, class_path.clone());
-    vlie_stubs::lookup_class_stub(db, jar_id, interned)
 }
 
 /// The stubs of the member classes nested directly in the class

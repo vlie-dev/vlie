@@ -6,7 +6,8 @@
 use std::fmt::Write;
 
 use smol_str::{SmolStr, format_smolstr};
-use vlie_stubs::kotlin_model::{JvmMemberSignature, KotlinMemberInfo, KotlinPropertyRole};
+use vlie_analysis::symbol::{PropertyAccessor, property_accessors, property_of};
+use vlie_stubs::kotlin_model::{JvmMemberSignature, KotlinMemberInfo};
 use vlie_stubs::{ClassStub, MemberKind, MemberNullability, MemberStub, TypeArg, TypeRef};
 
 /// The exact member key in its archive and the optional shared usage key.
@@ -116,42 +117,6 @@ fn metadata_signature(member: &MemberStub) -> Option<&JvmMemberSignature> {
     }
 }
 
-struct PropertyAccessor<'a> {
-    signature: Option<&'a JvmMemberSignature>,
-    linked: Option<&'a str>,
-    role: KotlinPropertyRole,
-}
-
-fn property_accessors(member: &MemberStub) -> Option<[PropertyAccessor<'_>; 3]> {
-    let property = member.kotlin_info.as_ref()?.property()?;
-    let MemberKind::Property {
-        getter,
-        setter,
-        backing_field,
-        ..
-    } = &member.kind
-    else {
-        return None;
-    };
-    Some([
-        PropertyAccessor {
-            signature: property.jvm.getter.as_ref(),
-            linked: getter.as_deref(),
-            role: KotlinPropertyRole::Getter,
-        },
-        PropertyAccessor {
-            signature: property.jvm.field.as_ref(),
-            linked: backing_field.as_deref(),
-            role: KotlinPropertyRole::BackingField,
-        },
-        PropertyAccessor {
-            signature: property.jvm.setter.as_ref(),
-            linked: setter.as_deref(),
-            role: KotlinPropertyRole::Setter,
-        },
-    ])
-}
-
 fn property_signature(stub: &ClassStub, property: &MemberStub) -> Option<JvmMemberSignature> {
     for PropertyAccessor {
         signature,
@@ -183,27 +148,6 @@ fn property_signature(stub: &ClassStub, property: &MemberStub) -> Option<JvmMemb
         }
     }
     None
-}
-
-/// The declared property of a JVM accessor or backing field, when unique.
-pub(super) fn property_of<'a>(stub: &'a ClassStub, member: &MemberStub) -> Option<&'a MemberStub> {
-    let Some(KotlinMemberInfo::PropertyPart { property, role }) = &member.kotlin_info else {
-        return None;
-    };
-    let mut candidates = stub.members.iter().filter(|candidate| {
-        &candidate.name == property
-            && property_accessors(candidate).is_some_and(|accessors| {
-                accessors.iter().any(|accessor| {
-                    &accessor.role == role
-                        && (accessor.signature.is_some_and(|sig| {
-                            sig.name == member.name && sig.desc == member.jvm_descriptor
-                        }) || (accessor.signature.is_none()
-                            && accessor.linked == Some(member.name.as_str())))
-                })
-            })
-    });
-    let found = candidates.next()?;
-    candidates.next().is_none().then_some(found)
 }
 
 /// A JVM-shaped erasure of a metadata-only signature. The class-file

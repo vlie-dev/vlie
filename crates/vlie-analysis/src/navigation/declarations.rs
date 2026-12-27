@@ -1,0 +1,410 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! Shared semantic declarations for source references.
+
+use std::sync::Arc;
+
+use rowan::TextRange;
+use vlie_common::{FileId, SyntaxKind};
+use vlie_def::declaration_nodes;
+use vlie_hir::{DefKind, FunctionLoc};
+use vlie_parser::{SyntaxNode, SyntaxToken};
+use vlie_salsa::{Db, SourceFile, TypeId};
+
+use super::targets::header_parameters;
+
+/// Where a definition is.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct NavTarget {
+    /// The file that declares it.
+    pub file: FileId,
+    /// The whole declaration.
+    pub full_range: TextRange,
+    /// The declared name, where the editor puts the cursor.
+    pub focus_range: TextRange,
+}
+
+/// Whether the identifier `token` spells `name`, in backticks or not.
+pub fn names(token: &SyntaxToken, name: &str) -> bool {
+    vlie_parser::identifier_name(token.text()) == name
+}
+
+/// Whether two identifiers spell one name.
+pub fn same_name(a: &SyntaxToken, b: &SyntaxToken) -> bool {
+    names(a, vlie_parser::identifier_name(b.text()))
+}
+
+/// Every inferable body of `file`, which every request that reads what a
+/// name resolves to searches: its functions, constructors, property values,
+/// accessors and class initializations at any depth, those of the anonymous
+/// and local classes a body declares, its Java field initializers and its
+/// annotations' element values (ADR-0766).
+pub fn file_bodies<'db>(db: &'db dyn Db, file: SourceFile) -> Vec<FunctionLoc<'db>> {
+    let mut out = vlie_hir::file_functions(db, file);
+    if file.language(db) == vlie_common::Language::KotlinScript {
+        out.push(FunctionLoc::script(db, file.file_id(db)));
+    }
+    out.extend(vlie_hir::file_field_initializers(db, file));
+    out.extend(vlie_hir::file_annotation_bodies(db, file));
+    out
+}
+
+/// Where each declaration node of `file`'s expanded tree lies, in collector
+/// order, so the span of `FileAstId` `n` is at index `n`. It holds ranges
+/// and kinds and no syntax node, because a node can't cross a query
+/// boundary, and [`declaration_node_at`] finds the node again. A lookup by
+/// id or by position then walks the file once per revision, where walking
+/// it for each lookup made a request over every declaration quadratic
+/// (BUG-0906).
+#[salsa::tracked(returns(clone))]
+pub fn declaration_spans(db: &dyn Db, file: SourceFile) -> Arc<[(TextRange, SyntaxKind)]> {
+    let parse = vlie_parser::queries::expanded_cst(db, file);
+    let root = SyntaxNode::new_root(parse.green().clone());
+    declaration_nodes(&root, file.language(db))
+        .iter()
+        .map(|node| (node.text_range(), node.kind()))
+        .collect()
+}
+
+/// The declaration node `span`, one of [`declaration_spans`], names in
+/// `root`, the expanded tree of the file the span came from.
+pub fn declaration_node_at(
+    root: &SyntaxNode,
+    (range, kind): (TextRange, SyntaxKind),
+) -> Option<SyntaxNode> {
+    let start = match root.covering_element(range) {
+        rowan::NodeOrToken::Node(node) => node,
+        rowan::NodeOrToken::Token(token) => token.parent()?,
+    };
+    start
+        .ancestors()
+        .find(|node| node.kind() == kind && node.text_range() == range)
+}
+
+/// The declaration whose own name `token` is, with its location, which names
+/// the file that declares `file`'s contents as every declaration's does.
+pub fn declaration_named(
+    db: &dyn Db,
+    file: SourceFile,
+    token: &SyntaxToken,
+) -> Option<(vlie_def::SourceLocation, SyntaxNode)> {
+    let spans = declaration_spans(db, file);
+    let (index, &span) = spans
+        .iter()
+        .enumerate()
+        .filter(|(_, (range, _))| range.contains_range(token.text_range()))
+        .min_by_key(|(_, (range, _))| range.len())?;
+    let parse = vlie_parser::queries::expanded_cst(db, file);
+    let root = SyntaxNode::new_root(parse.green().clone());
+    let declaration = declaration_node_at(&root, span)?;
+    // The declarators of a Java field share its declaration node, and each
+    // takes the next id.
+    let names_it = |node: &SyntaxNode| {
+        header_name(node).is_some_and(|name| name.text_range() == token.text_range())
+    };
+    let nth = if declaration.kind() == SyntaxKind::FIELD_DECL {
+        declaration
+            .children()
+            .filter(|c| c.kind() == SyntaxKind::DECLARATOR)
+            .position(|declarator| names_it(&declarator))?
+    } else if names_it(&declaration) {
+        0
+    } else {
+        return None;
+    };
+    let location = vlie_def::SourceLocation {
+        file: vlie_salsa::declaring_file(db, file.file_id(db)),
+        ast_id: vlie_def::FileAstId(u32::try_from(index + nth).ok()?),
+    };
+    Some((location, declaration))
+}
+
+/// A member of an anonymous expression is absent from the file's item tree.
+pub(super) fn anonymous_member_declared_here<'db>(
+    db: &'db dyn Db,
+    file: SourceFile,
+    token: &SyntaxToken,
+) -> Option<DefKind<'db>> {
+    let declaration = token.parent_ancestors().find(|n| {
+        matches!(
+            n.kind(),
+            SyntaxKind::METHOD_DECL | SyntaxKind::KT_FUN_DECL | SyntaxKind::KT_PROPERTY_DECL
+        )
+    })?;
+    let body = declaration.parent()?;
+    if !matches!(
+        body.kind(),
+        SyntaxKind::CLASS_BODY | SyntaxKind::KT_CLASS_BODY
+    ) || !body.parent().is_some_and(|parent| {
+        matches!(
+            parent.kind(),
+            SyntaxKind::NEW_EXPR | SyntaxKind::KT_OBJECT_LITERAL
+        )
+    }) || header_name(&declaration)?.text_range() != token.text_range()
+    {
+        return None;
+    }
+    let owner = crate::body_classes::anonymous_at(db, file, token.text_range().start())?;
+    let (_, members) = crate::body_classes::body_class_members(db, owner)?;
+    let (index, _) = members
+        .into_iter()
+        .find(|(_, node)| node.text_range() == declaration.text_range())?;
+    let member = vlie_hir::MemberId::new(owner, index);
+    Some(if declaration.kind() == SyntaxKind::KT_PROPERTY_DECL {
+        DefKind::Property(member)
+    } else {
+        DefKind::Function(member)
+    })
+}
+
+/// The type or member declaration whose own name `token` is. A Kotlin
+/// top-level function or property is a member of its file's facade class
+/// (SPC-0600).
+pub fn declared_here<'db>(
+    db: &'db dyn Db,
+    file: SourceFile,
+    token: &SyntaxToken,
+) -> Option<DefKind<'db>> {
+    if let Some(member) = header_parameter_declared_here(db, file, token) {
+        return Some(member);
+    }
+    let (location, declaration) = declaration_named(db, file, token)?;
+    declared_at(db, file, &location, &declaration)
+}
+
+/// The type or member the node `declaration`, whose location is `location`,
+/// declares.
+pub fn declared_at<'db>(
+    db: &'db dyn Db,
+    file: SourceFile,
+    location: &vlie_def::SourceLocation,
+    declaration: &SyntaxNode,
+) -> Option<DefKind<'db>> {
+    let declares = |found: Option<vlie_def::SourceLocation>| found.as_ref() == Some(location);
+    let view = symbol_view(db, file);
+    if is_type_declaration(declaration.kind()) {
+        let tid = source_type(db, file, declaration)?;
+        return declares(type_decl(db, view, tid).source_location(db))
+            .then_some(DefKind::Type(tid));
+    }
+    if declaration.kind() == SyntaxKind::KT_TYPEALIAS_DECL {
+        let owner = declaration
+            .ancestors()
+            .skip(1)
+            .find(|node| is_type_declaration(node.kind()));
+        let owner = match owner {
+            Some(class) => Some(source_type(db, file, &class)?),
+            None => None,
+        };
+        return vlie_def::source_alias_at(db, location.file, owner, location.ast_id)
+            .map(DefKind::TypeAlias);
+    }
+    let class = declaration
+        .ancestors()
+        .skip(1)
+        .find(|n| is_type_declaration(n.kind()));
+    let owner = match class {
+        Some(class) => source_type(db, file, &class)?,
+        None => vlie_def::source_facade(db, file)?,
+    };
+    let members = type_decl(db, view, owner).members(db);
+    let member = members
+        .iter()
+        .find(|m| declares(m.source_location.clone()))?;
+    Some(crate::symbol::member_symbol(owner, member))
+}
+
+/// The member a header parameter declares, when `token` is its name: a
+/// record component's field, which stands for the component as its accessor
+/// and canonical parameter do (JLS 8.10.3), or the property of a Kotlin
+/// primary constructor's `val` or `var` parameter. Neither has a declaration
+/// node of its own.
+pub(super) fn header_parameter_declared_here<'db>(
+    db: &'db dyn Db,
+    file: SourceFile,
+    token: &SyntaxToken,
+) -> Option<DefKind<'db>> {
+    let parameter = token.parent_ancestors().find(|n| {
+        matches!(
+            n.kind(),
+            SyntaxKind::RECORD_COMPONENT | SyntaxKind::KT_CLASS_PARAM
+        )
+    })?;
+    if header_name(&parameter)?.text_range() != token.text_range() {
+        return None;
+    }
+    let class = parameter
+        .ancestors()
+        .find(|n| is_type_declaration(n.kind()))?;
+    if !header_parameters(&class).any(|p| p == parameter) {
+        return None;
+    }
+    let owner = source_type(db, file, &class)?;
+    let members = type_decl(db, symbol_view(db, file), owner).members(db);
+    let member = members.iter().find(|m| {
+        names(token, m.name.as_str())
+            && matches!(
+                m.kind,
+                vlie_def::MemberDeclKind::Field { .. } | vlie_def::MemberDeclKind::Property { .. }
+            )
+    })?;
+    let id = vlie_hir::MemberId {
+        owner,
+        index: member.member_index,
+    };
+    Some(match member.kind {
+        vlie_def::MemberDeclKind::Property { .. } => DefKind::Property(id),
+        _ => DefKind::Field(id),
+    })
+}
+
+pub fn is_type_declaration(kind: SyntaxKind) -> bool {
+    matches!(
+        kind,
+        SyntaxKind::CLASS_DECL
+            | SyntaxKind::INTERFACE_DECL
+            | SyntaxKind::ENUM_DECL
+            | SyntaxKind::RECORD_DECL
+            | SyntaxKind::ANNOTATION_DECL
+            | SyntaxKind::KT_CLASS_DECL
+            | SyntaxKind::KT_OBJECT_DECL
+    )
+}
+
+/// The type a class declaration of `file` declares, named by the file's
+/// package and the names of the classes around it.
+pub fn source_type<'db>(
+    db: &'db dyn Db,
+    file: SourceFile,
+    declaration: &SyntaxNode,
+) -> Option<TypeId<'db>> {
+    let mut class_path: Vec<smol_str::SmolStr> = declaration
+        .ancestors()
+        .filter(|n| is_type_declaration(n.kind()))
+        .map(|n| type_name(&n))
+        .collect::<Option<_>>()?;
+    class_path.reverse();
+    let fqn = vlie_salsa::FqName::new(file_package(db, file), class_path.into_boxed_slice());
+    Some(TypeId::new(
+        db,
+        vlie_salsa::DeclOrigin::Source(file.file_id(db)),
+        fqn,
+    ))
+}
+
+/// The name a type declaration declares: its own, or `Companion` for a
+/// Kotlin companion object declared without one, the name Kotlin and the
+/// item tree give it.
+pub(super) fn type_name(declaration: &SyntaxNode) -> Option<smol_str::SmolStr> {
+    if let Some(name) = header_name(declaration) {
+        return Some(name.text().into());
+    }
+    let companion = declaration.kind() == SyntaxKind::KT_OBJECT_DECL
+        && declaration
+            .children()
+            .filter(|c| c.kind() == SyntaxKind::KT_MODIFIER_LIST)
+            .flat_map(|list| list.descendants_with_tokens())
+            .any(|t| t.as_token().is_some_and(|t| t.text() == "companion"));
+    companion.then(|| "Companion".into())
+}
+
+/// The package `file` declares, dotted.
+pub fn file_package(db: &dyn Db, file: SourceFile) -> smol_str::SmolStr {
+    let tree = vlie_def::queries::item_tree(db, file);
+    match &tree.package {
+        Some(package) => package
+            .segments()
+            .iter()
+            .map(|name| name.as_str())
+            .collect::<Vec<_>>()
+            .join(".")
+            .into(),
+        None => smol_str::SmolStr::default(),
+    }
+}
+
+/// The declaration of `tid` as `view` reads it: a request about a document
+/// reads a library class as that document's compilation does, whose copy
+/// its member indices count (ADR-0620), and a request no document makes
+/// reads [`vlie_def::ClassViewKey::POOL`].
+pub fn type_decl<'db>(
+    db: &'db dyn Db,
+    view: vlie_def::ClassViewKey<'db>,
+    tid: TypeId<'db>,
+) -> std::sync::Arc<vlie_def::TypeDecl> {
+    vlie_def::type_decl_in(db, view, tid)
+}
+
+/// The view `file`'s own analysis reads in (ADR-0620, ADR-0679): its
+/// compilation's library copies, and Kotlin source through its JVM
+/// projection when `file` is Java. What inference resolved in `file`, and
+/// the members a completion in it lists, have member indices of this view.
+pub fn view_of(db: &dyn Db, file: SourceFile) -> vlie_def::ClassViewKey<'_> {
+    vlie_def::ClassViewKey::of_file(db, file.file_id(db))
+}
+
+/// The view a request about `file` reads a symbol in: its compilation's
+/// library copies, with each source file as its language declares it.
+/// Editor features use this view for symbols normalized to their declared
+/// form, including Kotlin members resolved through their JVM projections.
+pub fn symbol_view(db: &dyn Db, file: SourceFile) -> vlie_def::ClassViewKey<'_> {
+    view_of(db, file).declared()
+}
+
+/// The name a declaration declares: the token of its own `NAME` node, or
+/// else its first identifier outside its type references, annotations and
+/// body. The `NAME` node comes first because the parser keeps a contextual
+/// keyword such as `record` as an identifier ahead of the name.
+pub fn header_name(node: &SyntaxNode) -> Option<SyntaxToken> {
+    if let Some(name) = node.children().find(|c| c.kind() == SyntaxKind::NAME) {
+        return name
+            .children_with_tokens()
+            .filter_map(rowan::NodeOrToken::into_token)
+            .find(|t| !t.kind().is_trivia());
+    }
+    let mut walk = node.preorder_with_tokens();
+    while let Some(event) = walk.next() {
+        let rowan::WalkEvent::Enter(element) = event else {
+            continue;
+        };
+        match element {
+            rowan::NodeOrToken::Node(child) if child != *node => {
+                if matches!(
+                    child.kind(),
+                    SyntaxKind::BLOCK
+                        | SyntaxKind::BLOCK_STUB
+                        | SyntaxKind::KT_BLOCK
+                        | SyntaxKind::CLASS_BODY
+                        | SyntaxKind::ENUM_BODY
+                        | SyntaxKind::KT_CLASS_BODY
+                        | SyntaxKind::CLASS_TYPE
+                        | SyntaxKind::PRIMITIVE_TYPE
+                        | SyntaxKind::ARRAY_TYPE
+                        | SyntaxKind::KT_USER_TYPE
+                        | SyntaxKind::KT_MODIFIER_LIST
+                        | SyntaxKind::MODIFIER_LIST
+                        | SyntaxKind::KT_ANNOTATION
+                        | SyntaxKind::ANNOTATION
+                        // `<T> void take()` and `fun <T> put()` declare
+                        // their type parameters before the name.
+                        | SyntaxKind::TYPE_PARAM_LIST
+                        | SyntaxKind::KT_TYPE_PARAM_LIST
+                        // A parameter is named after its declaration, and a
+                        // constructor that has no name of its own would
+                        // otherwise take its first parameter's.
+                        | SyntaxKind::PARAM_LIST
+                        | SyntaxKind::KT_PARAM_LIST
+                        | SyntaxKind::KT_CLASS_PARAM_LIST
+                ) {
+                    walk.skip_subtree();
+                }
+            }
+            rowan::NodeOrToken::Token(token) if token.kind() == SyntaxKind::IDENT => {
+                return Some(token);
+            }
+            _ => {}
+        }
+    }
+    None
+}

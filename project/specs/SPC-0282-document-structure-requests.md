@@ -2,7 +2,7 @@
 id: SPC-0282
 artifact: spec
 status: live
-revised: 2026-12-23
+revised: 2026-12-27
 states: [REQ-9842, REQ-9843, REQ-9846, REQ-9851]
 ---
 
@@ -10,10 +10,10 @@ states: [REQ-9842, REQ-9843, REQ-9846, REQ-9851]
 
 ## Status
 
-| Aspect            | State                                                                                                                                                                                                                                                                                                                                      |
-| ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Owning crates     | `crates/vlie-service/src/structure.rs`, `crates/vlie-service/src/structure/selection.rs`, `crates/vlie-service/src/structure/labels.rs`, `crates/vlie-service/src/structure/links.rs`, `crates/vlie-service/src/document.rs`, `crates/vlie-lsp/src/structure.rs`, `crates/vlie-lsp/src/registration.rs`, `crates/vlie-lsp/src/document.rs` |
-| Provided requests | `textDocument/selectionRange` (`REQ-9846`), `textDocument/linkedEditingRange` (`REQ-9851`), `textDocument/documentLink` (`REQ-9842`, `REQ-9843`), `documentLink/resolve` (`REQ-9843`)                                                                                                                                                      |
+| Aspect            | State                                                                                                                                                                                                                                                                                                                                                                                   |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Owning crates     | `crates/vlie-service/src/structure.rs`, `crates/vlie-service/src/structure/selection.rs`, `crates/vlie-service/src/structure/labels.rs`, `crates/vlie-service/src/structure/links.rs`, `crates/vlie-analysis/src/documentation.rs`, `crates/vlie-service/src/document.rs`, `crates/vlie-lsp/src/structure.rs`, `crates/vlie-lsp/src/registration.rs`, `crates/vlie-lsp/src/document.rs` |
+| Provided requests | `textDocument/selectionRange` (`REQ-9846`), `textDocument/linkedEditingRange` (`REQ-9851`), `textDocument/documentLink` (`REQ-9842`, `REQ-9843`), `documentLink/resolve` (`REQ-9843`)                                                                                                                                                                                                   |
 
 ## Scope
 
@@ -135,11 +135,12 @@ In workspace documentation, Javadoc `{@link}`, `{@linkplain}` and `@see`
 references and KDoc bracket references produce a range with versioned
 `ResolveData` containing the source URI and content hash (`REQ-9843`).
 Resolve checks the hash and verifies that the range still denotes a
-documentation reference. It resolves the reference in the scope of the
-declaration the comment documents: a type through the file's imports and
-enclosing classes; a member, or a constructor named by its class, of the
-named type, of each enclosing type from the innermost out, and of their
-supertypes; a Kotlin top-level function or property of the file's
+documentation reference. It uses the shared documentation resolver in
+`vlie-analysis` (`SPC-0290`) to resolve the reference in the scope of
+the declaration the comment documents: a type through the file's imports
+and enclosing classes; a member, or a constructor named by its class, of
+the named type, of each enclosing type from the innermost out, and of
+their supertypes; a Kotlin top-level function or property of the file's
 package, its imports, or a named package, only those the file's
 compilation sees where it sees any; and, for a bare KDoc name, a
 parameter of the documented declaration first. It then converts the

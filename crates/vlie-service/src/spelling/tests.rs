@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: Apache-2.0
 
 use rowan::{TextRange, TextSize};
+use vlie_hir::DefKind;
 use vlie_salsa::TestDb;
 
 use super::*;

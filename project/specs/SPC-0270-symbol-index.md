@@ -2,7 +2,7 @@
 id: SPC-0270
 artifact: spec
 status: live
-revised: 2026-12-26
+revised: 2026-12-27
 states:
   [
     REQ-0734,
@@ -128,7 +128,7 @@ pub fn source_extensions_on<'db>(
  name: Option<&str>,
 ) -> Vec<(&'db str, SourceTopLevel<'db>)>;
 
-// crates/vlie-service/src/callables.rs
+// crates/vlie-analysis/src/callables.rs
 pub enum CallableLookup<'a, 'db> {
  Name(&'a str),
  Receiver(Type<'db>),
