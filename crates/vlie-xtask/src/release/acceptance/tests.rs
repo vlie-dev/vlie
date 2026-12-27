@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 
 use super::{Milestone, check_milestone};
 #[cfg(unix)]
-use super::{check_mcp, check_project};
+use super::{check_mcp, check_project, run_scenario_with};
 
 #[test]
 fn only_the_matching_completed_milestone_is_accepted() {
@@ -185,4 +185,84 @@ fn mcp_failure_and_wrong_callers_fail_the_scenario() {
         .join("\n");
     fs::write(&binary, format!("#!/bin/sh\n{body}\n")).unwrap();
     assert!(check_mcp(&binary, project, &empty_env).is_err());
+}
+
+#[cfg(unix)]
+#[test]
+fn editor_jobs_run_the_prebuilt_xtask_in_repo_root_with_isolated_home() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = fs::canonicalize(dir.path()).unwrap().join("repo");
+    fs::create_dir_all(root.join("tools/acceptance/maven")).unwrap();
+    fs::create_dir_all(root.join("tools/acceptance/gradle")).unwrap();
+    fs::create_dir_all(root.join("editors/vscode")).unwrap();
+
+    let assets = dir.path().join("assets");
+    fs::create_dir(&assets).unwrap();
+    fs::write(
+        assets.join("install.sh"),
+        r#"#!/bin/sh
+set -eu
+mkdir -p "$HOME/.local/bin"
+printf '#!/bin/sh\necho "vlie 1.2.3"\n' > "$HOME/.local/bin/vlie"
+chmod +x "$HOME/.local/bin/vlie"
+"#,
+    )
+    .unwrap();
+
+    let log = dir.path().join("xtask.log");
+    let stub_xtask = dir.path().join("xtask");
+    fs::write(
+        &stub_xtask,
+        format!(
+            "#!/bin/sh\nprintf '%s|%s|%s\\n' \"$PWD\" \"$HOME\" \"$*\" >> \"{}\"\n",
+            log.display()
+        ),
+    )
+    .unwrap();
+    fs::set_permissions(&stub_xtask, fs::Permissions::from_mode(0o755)).unwrap();
+
+    let bin = dir.path().join("bin");
+    fs::create_dir(&bin).unwrap();
+    let xvfb = bin.join("xvfb-run");
+    fs::write(&xvfb, "#!/bin/sh\nexit 0\n").unwrap();
+    fs::set_permissions(&xvfb, fs::Permissions::from_mode(0o755)).unwrap();
+    let orig_path = std::env::join_paths([
+        bin,
+        std::path::PathBuf::from("/bin"),
+        std::path::PathBuf::from("/usr/bin"),
+    ])
+    .unwrap();
+
+    let original_home = std::env::var("HOME").unwrap_or_default();
+    run_scenario_with(
+        &assets,
+        "1.2.3",
+        &root,
+        &stub_xtask,
+        &orig_path,
+        |_, _, _| Ok(()),
+        |_, _, _| Ok(()),
+    )
+    .unwrap();
+
+    let lines: Vec<String> = fs::read_to_string(&log)
+        .unwrap()
+        .lines()
+        .map(ToOwned::to_owned)
+        .collect();
+    assert_eq!(lines.len(), 2, "{lines:?}");
+
+    let expected_args = [
+        format!(
+            "editor-test prepare-e2e --model-project {}",
+            root.join("tools/acceptance/maven").display()
+        ),
+        "editor-test neovim-e2e".to_owned(),
+    ];
+    for (line, expected_arg) in lines.iter().zip(expected_args.iter()) {
+        let parts: Vec<&str> = line.splitn(3, '|').collect();
+        assert_eq!(parts[0], root.to_string_lossy(), "{line}");
+        assert_ne!(parts[1], original_home, "{line}");
+        assert_eq!(parts[2], expected_arg, "{line}");
+    }
 }

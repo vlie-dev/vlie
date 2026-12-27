@@ -325,6 +325,32 @@ pub(crate) fn check_mcp(
 
 fn run_scenario(assets: &Path, version: &str) -> Result<()> {
     let root = workspace_root()?;
+    let self_exe = env::current_exe().context("locating current xtask executable")?;
+    let orig_path = env::var_os("PATH").unwrap_or_default();
+    run_scenario_with(
+        assets,
+        version,
+        &root,
+        &self_exe,
+        &orig_path,
+        check_project,
+        check_mcp,
+    )
+}
+
+pub(crate) fn run_scenario_with<FP, FM>(
+    assets: &Path,
+    version: &str,
+    root: &Path,
+    xtask_bin: &Path,
+    orig_path: &std::ffi::OsStr,
+    mut check_proj: FP,
+    mut check_mcp_fn: FM,
+) -> Result<()>
+where
+    FP: FnMut(&Path, &Path, &BTreeMap<String, OsString>) -> Result<()>,
+    FM: FnMut(&Path, &Path, &BTreeMap<String, OsString>) -> Result<()>,
+{
     let here = root.join("tools/acceptance");
     let scratch = tempfile::Builder::new()
         .prefix("vlie-acceptance-")
@@ -333,10 +359,9 @@ fn run_scenario(assets: &Path, version: &str) -> Result<()> {
     let home = scratch.path().join("home");
     fs::create_dir(&home)?;
 
-    let orig_path = env::var_os("PATH").unwrap_or_default();
     let bin_dir = home.join(".local/bin");
     let mut path_entries = vec![bin_dir.clone()];
-    path_entries.extend(env::split_paths(&orig_path));
+    path_entries.extend(env::split_paths(orig_path));
     let isolated_path = env::join_paths(path_entries)?;
 
     let mut env_vars = BTreeMap::new();
@@ -396,11 +421,10 @@ fn run_scenario(assets: &Path, version: &str) -> Result<()> {
         "Installed version does not match the candidate"
     );
 
-    let self_exe = env::current_exe().context("locating current xtask executable")?;
-    let prepare_status = Command::new(&self_exe)
+    let prepare_status = Command::new(xtask_bin)
         .args(["editor-test", "prepare-e2e", "--model-project"])
         .arg(here.join("maven"))
-        .current_dir(&root)
+        .current_dir(root)
         .envs(&env_vars)
         .status()
         .context("running Maven model cache warm-up")?;
@@ -414,14 +438,14 @@ fn run_scenario(assets: &Path, version: &str) -> Result<()> {
     for name in PROJECTS {
         let project = scratch.path().join(name);
         copy_dir_all(&here.join(name), &project)?;
-        check_project(&binary, &project, &env_vars)?;
-        check_mcp(&binary, &project, &env_vars)?;
+        check_proj(&binary, &project, &env_vars)?;
+        check_mcp_fn(&binary, &project, &env_vars)?;
     }
 
     let mut editor_env = env_vars.clone();
-    editor_env.insert("PATH".to_owned(), orig_path.clone());
+    editor_env.insert("PATH".to_owned(), orig_path.to_owned());
     ensure!(
-        which::which_in("vlie", Some(&orig_path), &root).is_err(),
+        which::which_in("vlie", Some(orig_path), root).is_err(),
         "VS Code acceptance requires an isolated PATH without a fallback Vlie"
     );
 
@@ -439,9 +463,9 @@ fn run_scenario(assets: &Path, version: &str) -> Result<()> {
         .context("running VS Code acceptance scenario")?;
     ensure!(vscode_status.success(), "VS Code acceptance failed");
 
-    let neovim_status = Command::new(&self_exe)
+    let neovim_status = Command::new(xtask_bin)
         .args(["editor-test", "neovim-e2e"])
-        .current_dir(&root)
+        .current_dir(root)
         .envs(&env_vars)
         .status()
         .context("running Neovim acceptance scenario")?;

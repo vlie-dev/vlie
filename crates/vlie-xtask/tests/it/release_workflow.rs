@@ -37,6 +37,83 @@ fn release_acceptance_assembled_artifacts_and_acceptance_gate_publication() -> R
     Ok(())
 }
 
+#[test]
+fn release_acceptance_maven_model_cache_retries_using_the_mirror() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path();
+    let project = root.join("maven");
+    fs::create_dir(&project)?;
+    let bin = root.join("bin");
+    fs::create_dir(&bin)?;
+    let log = root.join("mvn.log");
+    let count = root.join("mvn.count");
+    let captured = root.join("captured-settings.xml");
+
+    let mvn = bin.join("mvn");
+    fs::write(
+        &mvn,
+        format!(
+            r#"#!/bin/sh
+set -eu
+n=0
+if [ -f "{count}" ]; then n=$(cat "{count}"); fi
+n=$((n + 1))
+echo "$n" > "{count}"
+printf '%s\n' "$*" >> "{log}"
+prev=""
+for arg in "$@"; do
+    if [ "$prev" = "-s" ]; then
+        cp "$arg" "{captured}"
+    fi
+    prev="$arg"
+done
+if [ "$n" -eq 1 ]; then
+    exit 1
+fi
+exit 0
+"#,
+            count = count.display(),
+            log = log.display(),
+            captured = captured.display(),
+        ),
+    )?;
+    fs::set_permissions(&mvn, fs::Permissions::from_mode(0o755))?;
+
+    let out = Command::new(crate::xtask())
+        .args(["editor-test", "prepare-e2e", "--model-project"])
+        .arg(&project)
+        .env("PATH", prepend_path(&bin)?)
+        .output()?;
+    assert!(
+        out.status.success(),
+        "stdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+
+    let settings = fs::read_to_string(&captured)?;
+    assert!(
+        settings.contains("maven-central.storage-download.googleapis.com"),
+        "{settings}"
+    );
+    let calls: Vec<String> = fs::read_to_string(&log)?
+        .lines()
+        .map(ToOwned::to_owned)
+        .collect();
+    let goals = "help:effective-pom process-test-sources -Dmaven.main.skip=true dependency:tree dependency:list";
+    assert_eq!(calls.len(), 3, "{calls:?}");
+    assert_eq!(calls[0], format!("-B {goals}"));
+    assert!(
+        calls[1].starts_with("-B -s ")
+            && calls[1].contains("mirror-settings.xml -U ")
+            && calls[1].ends_with(goals),
+        "{}",
+        calls[1]
+    );
+    assert_eq!(calls[2], format!("-B -o {goals}"));
+    Ok(())
+}
+
 // --- ServerPairVerification ---
 
 #[test]
