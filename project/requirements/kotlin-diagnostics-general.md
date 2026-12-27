@@ -28,7 +28,8 @@ with deterministic, validated workspace edits.
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/diagnostics.rs,
   tests/diagnostics/kotlin/06-resolution/LocalClassConstructorsClean.kt,
-  tests/diagnostics/kotlin/18-operators-and-conventions/IncrementResultSmartCast.kt]
+  tests/diagnostics/kotlin/18-operators-and-conventions/IncrementResultSmartCast.kt,
+  tests/diagnostics/kotlin/18-operators-and-conventions/IncrementResultSmartCastIsFlagged.kt]
 
 When Vlie reports a Kotlin compiler-level error or warning, the report
 MUST agree with the Kotlin specification on whether the code is in

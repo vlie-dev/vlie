@@ -3444,30 +3444,32 @@ pub(super) fn clear_narrowings_for_target<'db>(
 /// when it is narrower than the declared one, or else to a non-null value
 /// when the value is one. A variable that a closure reassigns keeps its
 /// declared type, and so does one written `null` or a value whose type isn't
-/// known.
+/// known. Returns the local's effective type after the write when its
+/// declared type is resolved, and `None` for other targets.
 pub(super) fn narrow_to_assigned<'db>(
     ctx: &mut InferenceContext<'db>,
     target: ExprId<'db>,
     stored: Option<InferTy<'db>>,
-) {
-    let Some(key) = super::resolve_narrow_target(ctx, target) else {
-        return;
-    };
+) -> Option<Type<'db>> {
+    let key = super::resolve_narrow_target(ctx, target)?;
     ctx.refinements.clear_target(&key);
-    let (NarrowTarget::Local(local), Some(stored)) = (&key, stored) else {
-        return;
+    let NarrowTarget::Local(local) = key else {
+        return None;
     };
-    let Some(&InferTy::Resolved(declared)) = ctx.binding_types.get(local) else {
-        return;
+    let Some(&InferTy::Resolved(declared)) = ctx.binding_types.get(&local) else {
+        return None;
+    };
+    let Some(stored) = stored else {
+        return Some(declared);
     };
     let stored = super::overload::arg_type(ctx, &stored);
-    if ctx.captured_mutable_locals.contains(*local)
+    if ctx.captured_mutable_locals.contains(local)
         || stored == declared
         || crate::kotlin_view::non_null(ctx.db, ctx.view, stored).is_nothing(ctx.db)
         || matches!(stored.kind(ctx.db), TypeKind::Error)
         || declared.has_error(ctx.db)
     {
-        return;
+        return Some(declared);
     }
     let narrowing = if !stored.has_error(ctx.db)
         && !super::kotlin_call::mentions_function_type(ctx.db, stored)
@@ -3477,7 +3479,9 @@ pub(super) fn narrow_to_assigned<'db>(
     } else if stored.nullability(ctx.db) == Nullability::NotNull {
         Narrowing::NotNull
     } else {
-        return;
+        return Some(declared);
     };
-    ctx.refinements.narrow_target(key, narrowing);
+    ctx.refinements
+        .narrow_target(NarrowTarget::Local(local), narrowing);
+    Some(ctx.refinements.narrowed_type(local, declared, ctx.db))
 }
