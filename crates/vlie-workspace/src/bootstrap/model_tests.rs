@@ -140,3 +140,101 @@ fn an_incomplete_model_is_warned_of_by_the_load() {
          module :app: org.missing:lib:1.0"
     );
 }
+
+#[test]
+fn bootstrap_threads_class_output_dir_into_salsa_compilation() {
+    let tmp = project();
+    let root = tmp.path().canonicalize().unwrap();
+    let main_out = root.join("target/classes");
+    std::fs::write(
+        root.join(".vlie/project.json"),
+        serde_json::json!({
+            "version": vlie_project::sync::PROJECT_CONFIG_VERSION,
+            "build_system": "maven",
+            "modules": [{
+                "id": ":app",
+                "path": ".",
+                "source_roots": [{"path": "src/main/java", "kind": "source", "language": "java"}],
+                "compilations": [
+                    {
+                        "name": "main",
+                        "source_roots": ["src/main/java"],
+                        "scopes": ["compile"],
+                        "java_output": main_out.to_string_lossy()
+                    },
+                    {
+                        "name": "forked_no_d",
+                        "source_roots": [],
+                        "scopes": ["compile"],
+                        "java_compiler_args": ["-Xlint:all"],
+                        "java_compiler_command_line": true
+                    },
+                    {
+                        "name": "forked_with_d",
+                        "source_roots": [],
+                        "scopes": ["compile"],
+                        "java_compiler_args": ["-d", "custom/out"],
+                        "java_compiler_command_line": true
+                    },
+                    {
+                        "name": "override_d",
+                        "source_roots": [],
+                        "scopes": ["compile"],
+                        "java_output": main_out.to_string_lossy(),
+                        "java_compiler_args": ["-d", "override/out"]
+                    }
+                ]
+            }]
+        })
+        .to_string(),
+    )
+    .unwrap();
+
+    let mut db = VlieDatabase::default();
+    let mut vfs = Vfs::new();
+    bootstrap_workspace(&mut db, &mut vfs, &root);
+    let compilations = db
+        .file_compilations()
+        .expect("file_compilations populated")
+        .compilations(&db);
+    let output_of = |name: &str| {
+        compilations
+            .get(&vlie_salsa::CompilationId {
+                module: smol_str::SmolStr::new(":app"),
+                name: smol_str::SmolStr::new(name),
+            })
+            .expect("compilation present")
+            .class_output_dir
+            .clone()
+    };
+
+    assert_eq!(output_of("main"), Some(main_out));
+    assert_eq!(output_of("forked_no_d"), None);
+    assert_eq!(output_of("forked_with_d"), Some(root.join("custom/out")));
+    assert_eq!(output_of("override_d"), Some(root.join("override/out")));
+
+    // An older version-3 model without `java_output` threads `None` (unknown).
+    std::fs::write(
+        root.join(".vlie/project.json"),
+        r#"{"version": 3, "build_system": "maven", "modules": [
+            {"id": ":app", "path": ".",
+             "source_roots": [{"path": "src/main/java", "kind": "source", "language": "java"}],
+             "compilations": [{"name": "main", "source_roots": ["src/main/java"], "scopes": ["compile"]}]}]}"#,
+    )
+    .unwrap();
+    let mut db_old = VlieDatabase::default();
+    let mut vfs_old = Vfs::new();
+    bootstrap_workspace(&mut db_old, &mut vfs_old, &root);
+    let old_main = db_old
+        .file_compilations()
+        .expect("file_compilations populated")
+        .compilations(&db_old)
+        .get(&vlie_salsa::CompilationId {
+            module: smol_str::SmolStr::new(":app"),
+            name: smol_str::SmolStr::new("main"),
+        })
+        .expect("main compilation present")
+        .class_output_dir
+        .clone();
+    assert_eq!(old_main, None);
+}

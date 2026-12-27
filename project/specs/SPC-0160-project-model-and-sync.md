@@ -602,13 +602,16 @@ is absent.
 
 The schema mirrors `ProjectConfig` in
 `crates/vlie-project/src/sync/config.rs`. Optional fields are omitted
-when absent, and `version` (`PROJECT_CONFIG_VERSION = 3`) versions the
+when absent, and `version` (`PROJECT_CONFIG_VERSION = 4`) versions the
 schema (REQ-1127). Version 2 separates `--release` (`java_release`) from
 `-source` (`java_source`); when loading a version-1 file,
 `load_project_config` loads `java_release` as `java_source` unless the
 module's `java_compiler_args` explicitly pass `--release` with that
 level, so a version-1 file reads the JDK runtime image instead of
-`ct.sym` until resynced (REQ-9775).
+`ct.sym` until resynced (REQ-9775). Version 3 adds Kotlin Multiplatform
+compilation metadata. Version 4 records each compilation's class output
+directory (`-d`) in `CompilationConfig::java_output`; older models
+without `java_output` read it as `None` (unknown).
 
 `load_project_config` returns `Ok(None)` when no `.vlie/project.json`
 exists, the model when it parses, and `ProjectConfigError::Unreadable`,
@@ -637,15 +640,15 @@ names the rule and the module (and compilation) and which writes nothing
 and leaves the model on disk as it was.
 `ProjectConfigError::InvalidModel` carries the same `ModelViolation`.
 
-| Type                | Fields                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `ProjectConfig`     | `version`, `synced_at`, `build_system` (`"gradle"` or `"maven"`), `modules`, `jar_pool` (deduplicated shared `DependencyConfig` pool, REQ-8701), `working_set` (module IDs or `*` globs, preserved by `write_project_config`), `module_edges_complete`, `failed_builds` (failed builds, unresolved Maven modules and builds with unresolved Gradle dependencies, giving `.` for the project root; `unresolved_only` marks a build that succeeded, REQ-7067, REQ-8661, REQ-8698), transient `included_builds` (deserialized only during sync, not written to `project.json`).                                                                 |
-| `ModuleConfig`      | `id`, `display_name`, `path`, `source_roots`, `dependencies` (inline list, supported alongside `jar_pool`), `dependency_refs` (`{ ref, scope }` indices into `jar_pool`), `module_deps`, `compiler`, `compilations`, `java_module` (`SourcePath` or `Patch`, REQ-6782), `declared_java_module` (plugin-declared JPMS name when no `module-info.java` exists, REQ-6964).                                                                                                                                                                                                                                                                      |
-| `SourceRootConfig`  | `path` (root-relative), `kind` (`source`, `test`, `resource`, `test-resource`), `language` (`java` or `kotlin`, omitted for resources), `generated` (default `false`), `package_prefix`, `excludes` (Ant-style patterns, REQ-9903).                                                                                                                                                                                                                                                                                                                                                                                                          |
-| `DependencyConfig`  | `id` (GAV or absolute path for coordinate-less file dependencies), `group`, `artifact`, `version`, `classifier`, `path` (absolute JAR or class directory), `source_path`, `scope` (default `"compile"`), `direct` (default `true`).                                                                                                                                                                                                                                                                                                                                                                                                          |
-| `ModuleDepConfig`   | `id`, `scope` (default `"compile"`), `exported` (default `false`), `compilation` (optional target compilation such as `testFixtures`; defaults to `main`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| `CompilerConfig`    | `java_release`, `java_source`, `java_target`, `kotlin_version`, `kotlin_api_version`, `kotlin_language_version`, `annotation_processors`, `java_compiler_args`, `java_compiler_command_line` (true for forked `forkOptions.executable` Gradle compiles so class-name operands are kept, REQ-6948), `kotlin_compiler_args`, `kotlin_plugin_ids`.                                                                                                                                                                                                                                                                                              |
-| `CompilationConfig` | `name`, `source_roots`, `scopes`, `depends_on`, `friend_compilations`, `kmp_depends_on`, `kmp_variants`, `kmp_default_source_set`, `target_platform`, `kotlin_compiler_args`, `java_release`, `java_source`, `java_compiler_args`, `java_compiler_command_line`, `java_home` (REQ-9985), `java_output`, `other_outputs` (`{ compiler, path }`, REQ-9991), `source_filter` (`{ includes, excludes }`, Ant-style patterns relative to each root the compilation compiles; it replaces the roots' `excludes` for that compilation alone, REQ-9903), `classpath` (ordered `Archive { ref }` or `Compilation { module, compilation }`, REQ-9995). |
+| Type                | Fields                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| ------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `ProjectConfig`     | `version`, `synced_at`, `build_system` (`"gradle"` or `"maven"`), `modules`, `jar_pool` (deduplicated shared `DependencyConfig` pool, REQ-8701), `working_set` (module IDs or `*` globs, preserved by `write_project_config`), `module_edges_complete`, `failed_builds` (failed builds, unresolved Maven modules and builds with unresolved Gradle dependencies, giving `.` for the project root; `unresolved_only` marks a build that succeeded, REQ-7067, REQ-8661, REQ-8698), transient `included_builds` (deserialized only during sync, not written to `project.json`).                                                                                                                                                                             |
+| `ModuleConfig`      | `id`, `display_name`, `path`, `source_roots`, `dependencies` (inline list, supported alongside `jar_pool`), `dependency_refs` (`{ ref, scope }` indices into `jar_pool`), `module_deps`, `compiler`, `compilations`, `java_module` (`SourcePath` or `Patch`, REQ-6782), `declared_java_module` (plugin-declared JPMS name when no `module-info.java` exists, REQ-6964).                                                                                                                                                                                                                                                                                                                                                                                  |
+| `SourceRootConfig`  | `path` (root-relative), `kind` (`source`, `test`, `resource`, `test-resource`), `language` (`java` or `kotlin`, omitted for resources), `generated` (default `false`), `package_prefix`, `excludes` (Ant-style patterns, REQ-9903).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `DependencyConfig`  | `id` (GAV or absolute path for coordinate-less file dependencies), `group`, `artifact`, `version`, `classifier`, `path` (absolute JAR or class directory), `source_path`, `scope` (default `"compile"`), `direct` (default `true`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
+| `ModuleDepConfig`   | `id`, `scope` (default `"compile"`), `exported` (default `false`), `compilation` (optional target compilation such as `testFixtures`; defaults to `main`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `CompilerConfig`    | `java_release`, `java_source`, `java_target`, `kotlin_version`, `kotlin_api_version`, `kotlin_language_version`, `annotation_processors`, `java_compiler_args`, `java_compiler_command_line` (true for forked `forkOptions.executable` Gradle compiles so class-name operands are kept, REQ-6948), `kotlin_compiler_args`, `kotlin_plugin_ids`.                                                                                                                                                                                                                                                                                                                                                                                                          |
+| `CompilationConfig` | `name`, `source_roots`, `scopes`, `depends_on`, `friend_compilations`, `kmp_depends_on`, `kmp_variants`, `kmp_default_source_set`, `target_platform`, `kotlin_compiler_args`, `java_release`, `java_source`, `java_compiler_args`, `java_compiler_command_line`, `java_home` (REQ-9985), `java_output` (class output directory `-d` as reported by Maven or Gradle, absent when none is passed or in older models), `other_outputs` (`{ compiler, path }`, REQ-9991), `source_filter` (`{ includes, excludes }`, Ant-style patterns relative to each root the compilation compiles; it replaces the roots' `excludes` for that compilation alone, REQ-9903), `classpath` (ordered `Archive { ref }` or `Compilation { module, compilation }`, REQ-9995). |
 
 ## Behaviour
 
@@ -1186,19 +1189,26 @@ drop):
   platform above 8 lacks the Java EE packages JDK 11 removed, such as
   `javax.annotation`, which such a build compiles against; a compilation
   with a `--release`, a toolchain or a forked javac keeps its own home.
-  The model also records `java_output`, `other_outputs`, ordered
-  `classpath` (REQ-9995; when resolving the compile task's classpath
-  fails, for example on an unresolvable module or on an artifact
-  transform that reads the project's unbuilt jar, the classpath is read
-  part by part in order, with each configuration in it resolved
-  leniently and every other part, such as a sibling source set's output,
-  kept; a part that can be neither read nor taken apart leaves the
-  compilation without an ordered classpath), `depends_on` (a compilation
-  edge to a sibling whose output is on the compile classpath, the
-  `--module-path` or the `--patch-module` of its compile task, plus an
-  edge for each compilation of its own project that the compilation's
-  compile classpath configuration declares a dependency on, whether or
-  not the resolved classpath could be read: `main` for a plain
+  The model also records `java_output` (each compilation's class output
+  directory `-d` from `compileJava.destinationDirectory` or an explicit
+  `-d` in `compilerArgs`, omitted when unset and no `-d` is passed;
+  Maven records `<outputDirectory>`, `<testOutputDirectory>`, or an
+  extra execution's `<outputDirectory>`, and workspace bootstrap threads
+  it into `vlie_salsa::Compilation::class_output_dir`, letting an
+  explicit `-d` in `java_compiler_args` take precedence and leaving it
+  `None` when absent), `other_outputs`, ordered `classpath` (REQ-9995;
+  when resolving the compile task's classpath fails, for example on an
+  unresolvable module or on an artifact transform that reads the
+  project's unbuilt jar, the classpath is read part by part in order,
+  with each configuration in it resolved leniently and every other part,
+  such as a sibling source set's output, kept; a part that can be
+  neither read nor taken apart leaves the compilation without an ordered
+  classpath), `depends_on` (a compilation edge to a sibling whose output
+  is on the compile classpath, the `--module-path` or the
+  `--patch-module` of its compile task, plus an edge for each
+  compilation of its own project that the compilation's compile
+  classpath configuration declares a dependency on, whether or not the
+  resolved classpath could be read: `main` for a plain
   `project(project.path)` or one selecting `apiElements` or
   `runtimeElements`, `testFixtures` for `testFixtures(project())` or one
   selecting `testFixturesApiElements` or `testFixturesRuntimeElements`,
@@ -1625,7 +1635,7 @@ REQ-8723; REQ-9762). The nested builds are chosen and merged as follows:
   `modulesourcepath` tests, passes `--patch-module` and
   `--module-source-path` in `java_compiler_args` across generated
   modules instead of setting explicit `Patch` placement, and writes
-  `PROJECT_CONFIG_VERSION` (v3) because v1 downgrades `java_release` to
+  `PROJECT_CONFIG_VERSION` (v4) because v1 downgrades `java_release` to
   `-source` and leaves `ct.sym` unread.
 - **Default build and working set**: With a synced model, files not
   claimed by any synced module enter `DefaultBuild`'s unbuilt set so

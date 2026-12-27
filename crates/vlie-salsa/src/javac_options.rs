@@ -53,6 +53,9 @@ pub struct JavacOptions {
     pub add_exports: Vec<AddExports>,
     /// Whether `--enable-preview` is given.
     pub enable_preview: bool,
+    /// The value of the last `-d`, the class output directory where javac
+    /// writes compiled class files; `None` when `-d` is not passed.
+    pub output_dir: Option<PathBuf>,
     /// The encoding of the last `-encoding`, as written; `None` reads source
     /// files as UTF-8, the platform default javac 25 takes (ADR-0545).
     pub encoding: Option<SmolStr>,
@@ -664,6 +667,11 @@ impl JavacOptions {
                 "--module-path" | "-p" => {
                     options.module_path = path_list(&value);
                 }
+                "-d" => {
+                    if !value.is_empty() {
+                        options.output_dir = Some(PathBuf::from(&value));
+                    }
+                }
                 "-encoding" => options.encoding = Some(SmolStr::new(&value)),
                 "--system" => options.system = Some(SmolStr::new(&value)),
                 "-bootclasspath" | "--boot-class-path" => {
@@ -1231,5 +1239,16 @@ mod tests {
         assert!(at(&[], "options", 8, false));
         assert!(!at(&["-Xlint:-options"], "options", 8, false));
         assert!(!at(&["-Xlint:none", "-Xlint:options"], "options", 8, false));
+    }
+
+    #[test]
+    fn output_dir_reads_last_dash_d_and_is_none_without_it() {
+        assert_eq!(parse(&["-Xlint:all"]).output_dir, None);
+        assert_eq!(parse(&["-d", "out"]).output_dir, Some(PathBuf::from("out")));
+        assert_eq!(
+            parse(&["-d", "first", "-d", "second"]).output_dir,
+            Some(PathBuf::from("second"))
+        );
+        assert_eq!(parse(&["-d", ""]).output_dir, None);
     }
 }

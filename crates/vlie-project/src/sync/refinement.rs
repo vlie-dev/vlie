@@ -122,6 +122,9 @@ pub(super) fn validate(model: &ProjectConfig) -> Result<(), ModelViolation> {
                 ));
             }
             if c.source_roots.iter().any(|path| !source_path(path))
+                || c.java_output
+                    .as_deref()
+                    .is_some_and(|path| !valid_path(path))
                 || c.classpath.iter().any(|item| {
                     matches!(item,
                     ClasspathItem::Archive { index } if *index >= model.jar_pool.len())

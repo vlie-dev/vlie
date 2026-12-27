@@ -723,3 +723,42 @@ fn the_kotlin_properties_give_the_language_and_api_version() {
 
     assert_eq!(module("", "").language, None);
 }
+
+#[test]
+fn parse_reactor_records_default_and_custom_class_output_directories() {
+    let default_xml = r#"<project xmlns="http://maven.apache.org/POM/4.0.0">
+        <groupId>com.example</groupId>
+        <artifactId>app</artifactId>
+        <version>1.0</version>
+        <build>
+          <directory>/r/app/target</directory>
+        </build>
+      </project>"#;
+    let default_proj = parse_reactor(default_xml).remove(0);
+    assert_eq!(
+        default_proj.outputs,
+        [
+            PathBuf::from("/r/app/target/classes"),
+            PathBuf::from("/r/app/target/test-classes"),
+        ]
+    );
+
+    let custom_xml = r#"<project xmlns="http://maven.apache.org/POM/4.0.0">
+        <groupId>com.example</groupId>
+        <artifactId>app</artifactId>
+        <version>1.0</version>
+        <build>
+          <directory>/r/app/target</directory>
+          <outputDirectory>/r/app/out/main-classes</outputDirectory>
+          <testOutputDirectory>/r/app/out/test-classes</testOutputDirectory>
+        </build>
+      </project>"#;
+    let custom_proj = parse_reactor(custom_xml).remove(0);
+    assert_eq!(
+        custom_proj.outputs,
+        [
+            PathBuf::from("/r/app/out/main-classes"),
+            PathBuf::from("/r/app/out/test-classes"),
+        ]
+    );
+}

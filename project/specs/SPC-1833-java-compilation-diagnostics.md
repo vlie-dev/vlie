@@ -872,9 +872,9 @@ Information. Not configurable. Message:
 - **Unsupported decoder in Vlie:** A module naming an encoding javac
   recognizes that Vlie cannot decode reads source files as UTF-8.
 - **`-d` with `-m`:** javac checks `-d` before `--module-source-path`
-  (`output.dir.must.be.specified.with.dash.m.option`); the project model
-  records no class output directory, so every build is treated as
-  passing `-d` (as Maven and Gradle always do).
+  (`output.dir.must.be.specified.with.dash.m.option`); the compilation
+  check treats every build as passing `-d` (as Maven and Gradle normally
+  do).
 - **Module-path filesystem checks:** A `--module-path` entry that does
   not exist or is neither a directory, `.jar`, nor `.jmod` is rejected
   by javac's filesystem checks outside Salsa; Vlie reports nothing for

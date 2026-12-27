@@ -1067,3 +1067,40 @@ fn a_filtered_extra_execution_on_its_own_root_stays_out_of_main_and_test() {
         })
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn maven_sync_records_class_output_directories_for_default_and_extra_executions() {
+    let module = sync_with_compiler_executions(
+        "<execution><id>java9</id><goals><goal>compile</goal></goals>\
+         <configuration><release>9</release>\
+         <outputDirectory>${basedir}/target/classes-java9</outputDirectory>\
+         <compileSourceRoots><compileSourceRoot>${basedir}/src9</compileSourceRoot>\
+         </compileSourceRoots></configuration></execution>",
+    );
+    let compilation = |name: &str| module.compilations.iter().find(|c| c.name == name).unwrap();
+    assert!(
+        compilation("main")
+            .java_output
+            .as_deref()
+            .is_some_and(|p| p.ends_with("/target/classes")),
+        "{:?}",
+        compilation("main").java_output
+    );
+    assert!(
+        compilation("test")
+            .java_output
+            .as_deref()
+            .is_some_and(|p| p.ends_with("/target/test-classes")),
+        "{:?}",
+        compilation("test").java_output
+    );
+    assert!(
+        compilation("java9")
+            .java_output
+            .as_deref()
+            .is_some_and(|p| p.ends_with("/target/classes-java9")),
+        "{:?}",
+        compilation("java9").java_output
+    );
+}

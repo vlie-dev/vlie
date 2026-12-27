@@ -270,8 +270,10 @@ Salsa inputs from the resolved roots:
 - **`FileCompilations`**: Maps each `SourceFile` (`FileId`) to at most
   one `CompilationId` (`(module, compilation)`) and records each
   compilation's archive list, intra-module `depends_on` edges, platform
-  archive, and `--patch-module` archives
-  (`PatchArchive { module, path }`).
+  archive, `--patch-module` archives (`PatchArchive { module, path }`),
+  and resolved class output directory (`class_output_dir`, `None` when
+  neither `-d` in `java_compiler_args` nor
+  `CompilationConfig::java_output` specifies one).
 - **Secondary compilation views**: When multiple compilations share a
   physical source root (for example, a Kotlin Multiplatform common
   source set or a root compiled under two tasks or multi-release

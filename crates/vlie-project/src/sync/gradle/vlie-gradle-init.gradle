@@ -305,6 +305,24 @@ def vlieJavacCommandLine = { task ->
     }
 }
 
+// Last `-d <dir>` value in javac arguments, resolved against `proj`, or null.
+def vlieJavacOutputDir = { proj, args ->
+    def dir = null
+    if (!args) {
+        return null
+    }
+    for (int i = 0; i < args.size(); i++) {
+        def arg = args[i].toString()
+        if (arg == '-d' && i + 1 < args.size()) {
+            def val = args[++i].toString().trim()
+            if (val) {
+                dir = proj.file(val)
+            }
+        }
+    }
+    dir
+}
+
 // Compare dotted version strings numerically against a major/minor/patch bound.
 def vlieVersionLessThan = { String version, List<Integer> bound ->
     if (!version) {
@@ -1147,6 +1165,7 @@ def vlieAndroidModel = { proj, module, ownerOf, internJar ->
                 variantFiles['testFixtures'] = allTf
             }
         } else {
+            def variantOutputs = [:]
             [
                 [name: 'main', task: 'compileDebugJavaWithJavac',
                         cfg: 'debugCompileClasspath'],
@@ -1162,6 +1181,13 @@ def vlieAndroidModel = { proj, module, ownerOf, internJar ->
                 try {
                     def compileTask = proj.tasks.findByName(spec.task)
                     if (compileTask != null) {
+                        try {
+                            def outDir = compileTask.destinationDirectory?.asFile?.getOrNull()
+                            if (outDir != null) {
+                                variantOutputs[spec.name] = outDir.absolutePath
+                            }
+                        } catch (Exception ignored) {
+                        }
                         def taskFiles = compileTask.classpath.files
                         if (!taskFiles.isEmpty()) {
                             files.addAll(taskFiles)
@@ -1211,6 +1237,9 @@ def vlieAndroidModel = { proj, module, ownerOf, internJar ->
             ]
             if (androidSource != null) {
                 comp.java_source = androidSource
+            }
+            if (variantOutputs[name] != null) {
+                comp.java_output = variantOutputs[name]
             }
             module.compilations << comp
         }
@@ -2031,8 +2060,10 @@ allprojects {
                         }
                         try {
                             def javaDir = task?.destinationDirectory?.asFile?.getOrNull()
-                            if (javaDir != null) {
-                                compilation.java_output = javaDir.absolutePath
+                            def explicitDir = vlieJavacOutputDir(proj, assembledArgs)
+                            def effectiveJavaDir = explicitDir ?: javaDir
+                            if (effectiveJavaDir != null) {
+                                compilation.java_output = effectiveJavaDir.absolutePath
                             }
                             def compilers = [
                                 kotlin: 'kotlinc',
