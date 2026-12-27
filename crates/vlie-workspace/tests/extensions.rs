@@ -380,8 +380,10 @@ fn always_plugin(body: &str) -> Arc<[ExtensionSource]> {
 #[test]
 fn a_plugin_can_restate_a_nullable_array_field_type() {
     let mut db = TestDb::new();
+    db.add_java("package javax.annotation; public @interface Nullable {}");
     let (file, _) =
         db.add_java("@q.Gen class C { @javax.annotation.Nullable String[] values = {}; }");
+    db.seal_workspace();
     let body =
         "    return [modify(slot = cls.fields[0].slot, type = cls.fields[0].type, final = True)]";
     set(&mut db, &always_plugin(body), &[], &[]);
