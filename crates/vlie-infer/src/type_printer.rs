@@ -1,6 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
+use std::cell::RefCell;
+use std::fmt::Write;
+
 use vlie_salsa::Db;
 use vlie_types::{Nullability, PrimitiveType, Type, TypeArg, TypeKind};
 
@@ -43,9 +46,36 @@ impl<'db> Parts<'db> {
         });
     }
 
+    fn capture_ref(&mut self, id: usize) {
+        self.text("capture#");
+        if let Some(last) = self.parts.last_mut() {
+            let _ = write!(last.text, "{id}");
+        }
+    }
+
+    fn capture_prefix(&mut self, id: usize, suffix: &str) {
+        self.capture_ref(id);
+        self.text(suffix);
+    }
+
     fn joined(self) -> String {
         self.parts.into_iter().map(|part| part.text).collect()
     }
+}
+
+/// Capture numbering state shared across all `display_*` calls on one
+/// [`TypePrinter`], so distinct captures within a single rendering or
+/// diagnostic message receive distinct 1-based numbers (`capture#1`,
+/// `capture#2`, ...) and self-referential capture placeholders resolve to
+/// their enclosing capture.
+#[derive(Default)]
+struct CaptureState<'db> {
+    /// Canonicalized capture types (top nullability normalized to `NotNull`)
+    /// in order of first appearance; the 1-based number is `index + 1`.
+    assigned: Vec<Type<'db>>,
+    /// Stack of captures currently being rendered, outermost to innermost:
+    /// `(owner, raw_param_index, capture_number)`.
+    active: Vec<(vlie_salsa::TypeId<'db>, u16, usize)>,
 }
 
 /// Converts interned [`Type`] values to human-readable strings.
@@ -57,6 +87,7 @@ pub struct TypePrinter<'db> {
     max_depth: usize,
     use_kotlin_style: bool,
     use_short_names: bool,
+    captures: RefCell<CaptureState<'db>>,
 }
 
 impl<'db> TypePrinter<'db> {
@@ -66,6 +97,7 @@ impl<'db> TypePrinter<'db> {
             max_depth: 3,
             use_kotlin_style: true,
             use_short_names: true,
+            captures: RefCell::new(CaptureState::default()),
         }
     }
 
@@ -136,15 +168,15 @@ impl<'db> TypePrinter<'db> {
         if parenthesized {
             out.text("(");
         }
-        self.write_kind(out, kind, depth);
+        self.write_kind(out, ty, depth);
         if parenthesized {
             out.text(")");
         }
         out.text(suffix);
     }
 
-    fn write_kind(&self, out: &mut Parts<'db>, kind: &TypeKind<'db>, depth: usize) {
-        match kind {
+    fn write_kind(&self, out: &mut Parts<'db>, ty: Type<'db>, depth: usize) {
+        match ty.kind(self.db) {
             TypeKind::Error => out.text("<error>"),
             // An untyped integer constant reads as its default type.
             TypeKind::IntegerLiteral(c) => out.text(if c.unsigned { "UInt" } else { "Int" }),
@@ -207,7 +239,15 @@ impl<'db> TypePrinter<'db> {
                 suspend,
             } => self.write_function(out, receiver.as_ref(), params, *ret, *suspend, depth),
             TypeKind::TypeParam { owner, index } => {
-                out.text(&self.display_type_param(*owner, *index));
+                if let Some(raw_index) = Type::decode_capture_placeholder(*index) {
+                    if let Some(id) = self.active_capture_for_placeholder(*owner, raw_index) {
+                        out.capture_ref(id);
+                    } else {
+                        out.text(&self.display_type_param(*owner, raw_index));
+                    }
+                } else {
+                    out.text(&self.display_type_param(*owner, *index));
+                }
             }
             TypeKind::Intersection(parts) => {
                 for (n, part) in parts.iter().enumerate() {
@@ -223,7 +263,7 @@ impl<'db> TypePrinter<'db> {
                 if depth + 1 >= self.max_depth {
                     out.text("...");
                 } else {
-                    self.write_kind(out, lower.kind(self.db), depth + 1);
+                    self.write_kind(out, *lower, depth + 1);
                 }
             }
             TypeKind::Alias {
@@ -231,20 +271,68 @@ impl<'db> TypePrinter<'db> {
                 expansion: _,
             } => out.named(self.display_type_id(*alias_id), *alias_id),
             TypeKind::InferVar { .. } => out.text("<postponed>"),
-            TypeKind::Captured { upper, lower, .. } => match lower {
-                Some(lower) => {
-                    out.text("capture of ? super ");
-                    self.write_type(out, *lower, depth + 1);
+            TypeKind::Captured {
+                owner,
+                index,
+                upper,
+                lower,
+                ..
+            } => {
+                let id = self.capture_number(ty);
+                if self.active_capture_by_id(id) {
+                    out.capture_ref(id);
+                    return;
                 }
-                None if upper.is_bare(self.db, vlie_salsa::WellKnownType::JavaLangObject) => {
-                    out.text("capture of ?");
+                self.captures.borrow_mut().active.push((*owner, *index, id));
+                match lower {
+                    Some(lower) => {
+                        out.capture_prefix(id, " of ? super ");
+                        self.write_type(out, *lower, depth + 1);
+                    }
+                    None if upper.is_bare(self.db, vlie_salsa::WellKnownType::JavaLangObject) => {
+                        out.capture_prefix(id, " of ?");
+                    }
+                    None => {
+                        out.capture_prefix(id, " of ? extends ");
+                        self.write_type(out, *upper, depth + 1);
+                    }
                 }
-                None => {
-                    out.text("capture of ? extends ");
-                    self.write_type(out, *upper, depth + 1);
-                }
-            },
+                self.captures.borrow_mut().active.pop();
+            }
         }
+    }
+
+    fn capture_number(&self, ty: Type<'db>) -> usize {
+        let key = ty.with_top_nullability(self.db, Nullability::NotNull);
+        let mut state = self.captures.borrow_mut();
+        if let Some(pos) = state.assigned.iter().position(|&t| t == key) {
+            pos + 1
+        } else {
+            state.assigned.push(key);
+            state.assigned.len()
+        }
+    }
+
+    fn active_capture_by_id(&self, id: usize) -> bool {
+        self.captures
+            .borrow()
+            .active
+            .iter()
+            .any(|&(_, _, active_id)| active_id == id)
+    }
+
+    fn active_capture_for_placeholder(
+        &self,
+        owner: vlie_salsa::TypeId<'db>,
+        raw_index: u16,
+    ) -> Option<usize> {
+        self.captures
+            .borrow()
+            .active
+            .iter()
+            .rev()
+            .find(|&&(o, idx, _)| o == owner && idx == raw_index)
+            .map(|&(_, _, id)| id)
     }
 
     fn display_primitive(&self, p: PrimitiveType) -> String {

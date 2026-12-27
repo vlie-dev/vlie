@@ -17,4 +17,4 @@ class Probe {
 
 ## Diagnostics
   (count: 1)
-J08001    TypeMismatch                         Incompatible types: 'Class<capture of ? extends EventListener>' cannot be converted to 'Class<? extends String>'. Convert the value, or change the declared type.  10:45..10:57  "t.getClass()"
+J08001    TypeMismatch                         Incompatible types: 'Class<capture#1 of ? extends EventListener>' cannot be converted to 'Class<? extends String>'. Convert the value, or change the declared type.  10:45..10:57  "t.getClass()"

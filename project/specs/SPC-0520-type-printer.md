@@ -2,7 +2,7 @@
 id: SPC-0520
 artifact: spec
 status: live
-revised: 2026-12-23
+revised: 2026-12-27
 states:
   [
     REQ-2100,
@@ -28,10 +28,11 @@ states:
 | Parent specification    | `SPC-0500` (type representation)                                                                               |
 | Related specifications  | `SPC-0530` (Kotlin core and JVM mapped types), `SPC-0310` (hover and signature help), `SPC-0860` (inlay hints) |
 
-`TypePrinter` and structured `TypePart` rendering cover all 13
+`TypePrinter` and structured `TypePart` rendering cover all 14
 `TypeKind` variants, Kotlin and Java styles, nullability suffixes,
 parenthesization, short and qualified `FqName` formatting, mapped-type
-spelling in the requesting file's language, and depth truncation.
+spelling in the requesting file's language, capture numbering and
+self-placeholder decoding, and depth truncation.
 
 ## Scope
 
@@ -74,6 +75,7 @@ pub struct TypePrinter<'db> {
  max_depth: usize, // default: 3
  use_kotlin_style: bool, // default: true
  use_short_names: bool, // default: true
+ captures: RefCell<CaptureState<'db>>,
 }
 
 impl<'db> TypePrinter<'db> {
@@ -104,39 +106,47 @@ impl<'db> TypePrinter<'db> {
 
 All 14 `TypeKind` variants render as follows (REQ-2101):
 
-| `TypeKind`                               | Kotlin style (`use_kotlin_style = true`)                               | Java style (`use_kotlin_style = false`)                                |
-| ---------------------------------------- | ---------------------------------------------------------------------- | ---------------------------------------------------------------------- |
-| `Error`                                  | `<error>`                                                              | `<error>`                                                              |
-| `Never`                                  | `Nothing`                                                              | `<never>`                                                              |
-| `Unit`                                   | `Unit`                                                                 | `void`                                                                 |
-| `Primitive(Int)`                         | `Int`, or `kotlin.Int` when `use_short_names` is `false`               | `int`                                                                  |
-| `IntegerLiteral(_)`                      | `Int`, or `UInt` for an unsigned constant                              | `Int`, or `UInt` for an unsigned constant                              |
-| `Applied { base, args, outer: None }`    | `List<String>`                                                         | `List<String>`                                                         |
-| `Applied { base, args, outer: Some(o) }` | `<outer>.Inner<Args>` (inner uses simple name)                         | `<outer>.Inner<Args>` (inner uses simple name)                         |
-| `Array(T)`                               | `Array<T>` (`IntArray`, `kotlin.IntArray` for a primitive `T`)         | `T[]`                                                                  |
-| `Function`                               | `Recv.(P1, P2) -> R` (optional `suspend ` prefix and `Recv.` receiver) | `Recv.(P1, P2) -> R` (optional `suspend ` prefix and `Recv.` receiver) |
-| `TypeParam { owner, index }`             | Declared parameter name, else `T<index>`                               | Declared parameter name, else `T<index>`                               |
-| `Intersection([A, B])`                   | `A & B`                                                                | `A & B`                                                                |
-| `Flexible { lower, .. }`                 | Renders `lower`'s kind (suffix comes from outer `Nullability`)         | Renders `lower`'s kind                                                 |
-| `Alias { alias_id, .. }`                 | Alias name, not expansion (REQ-2107)                                   | Alias name, not expansion (REQ-2107)                                   |
-| `InferVar { .. }`                        | `<postponed>` (fixup turns leaked vars into `Error` -> `<error>`)      | `<postponed>`                                                          |
-| `Captured { upper, lower, .. }`          | `capture of ?`, `capture of ? extends U`, or `capture of ? super L`    | `capture of ?`, `capture of ? extends U`, or `capture of ? super L`    |
+| `TypeKind`                               | Kotlin style (`use_kotlin_style = true`)                                                                          | Java style (`use_kotlin_style = false`)                                                                           |
+| ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| `Error`                                  | `<error>`                                                                                                         | `<error>`                                                                                                         |
+| `Never`                                  | `Nothing`                                                                                                         | `<never>`                                                                                                         |
+| `Unit`                                   | `Unit`                                                                                                            | `void`                                                                                                            |
+| `Primitive(Int)`                         | `Int`, or `kotlin.Int` when `use_short_names` is `false`                                                          | `int`                                                                                                             |
+| `IntegerLiteral(_)`                      | `Int`, or `UInt` for an unsigned constant                                                                         | `Int`, or `UInt` for an unsigned constant                                                                         |
+| `Applied { base, args, outer: None }`    | `List<String>`                                                                                                    | `List<String>`                                                                                                    |
+| `Applied { base, args, outer: Some(o) }` | `<outer>.Inner<Args>` (inner uses simple name)                                                                    | `<outer>.Inner<Args>` (inner uses simple name)                                                                    |
+| `Array(T)`                               | `Array<T>` (`IntArray`, `kotlin.IntArray` for a primitive `T`)                                                    | `T[]`                                                                                                             |
+| `Function`                               | `Recv.(P1, P2) -> R` (optional `suspend ` prefix and `Recv.` receiver)                                            | `Recv.(P1, P2) -> R` (optional `suspend ` prefix and `Recv.` receiver)                                            |
+| `TypeParam { owner, index }`             | Declared parameter name, else `T<index>`                                                                          | Declared parameter name, else `T<index>`                                                                          |
+| `Intersection([A, B])`                   | `A & B`                                                                                                           | `A & B`                                                                                                           |
+| `Flexible { lower, .. }`                 | Renders `lower`'s kind (suffix comes from outer `Nullability`)                                                    | Renders `lower`'s kind                                                                                            |
+| `Alias { alias_id, .. }`                 | Alias name, not expansion (REQ-2107)                                                                              | Alias name, not expansion (REQ-2107)                                                                              |
+| `InferVar { .. }`                        | `<postponed>` (fixup turns leaked vars into `Error` -> `<error>`)                                                 | `<postponed>`                                                                                                     |
+| `Captured { upper, lower, .. }`          | `capture#<n> of ?`, `capture#<n> of ? extends U`, or `capture#<n> of ? super L` (`capture#<n>` on self-reference) | `capture#<n> of ?`, `capture#<n> of ? extends U`, or `capture#<n> of ? super L` (`capture#<n>` on self-reference) |
 
-`Captured` renders from its bounds alone: `capture of ? super L` when
-`lower` is `Some(L)`, `capture of ?` when `lower` is `None` and `upper`
-is `java.lang.Object`, and `capture of ? extends U` otherwise.
-`TypePrinter` prints captures by their wildcard without `CAP#n`
-numbering or a `where` clause, so two distinct captures of the same
-wildcard display identically. Because `write_kind` prints
-`Captured.upper` directly, F-bounded capture self-placeholders
-(`index | 0x8000`) miss `class_type_params` and fall back to `T<index>`
-(such as `T32768`). In Kotlin style, `Array(Primitive(Int))` renders as
-`IntArray` (`kotlin.IntArray` when `use_short_names` is `false`),
-`Array(Primitive)` stands only for a JVM `int[]`; a Kotlin array of
-`Int` elements, a literal `[1, 2, 3]` or `T[]` with `T` solved to `Int`,
-is `Array(kotlin.Int)` and renders as `Array<Int>`. The other primitive
-arrays render likewise as `BooleanArray`, `ByteArray`, `ShortArray`,
-`LongArray`, `FloatArray`, `DoubleArray`, and `CharArray`.
+`Captured` assigns each distinct capture (keyed with its top-level
+nullability normalized to `NotNull`) a 1-based number (`capture#1`,
+`capture#2`, ...) in order of first appearance across all `display_*`
+calls on the same `TypePrinter` instance, so distinct captures within a
+single diagnostic message stay distinguishable while repeated
+occurrences of the same capture keep the same number. Outside its own
+bound, a capture renders from its bounds as `capture#<n> of ? super L`
+when `lower` is `Some(L)`, `capture#<n> of ?` when `lower` is `None` and
+`upper` is `java.lang.Object`, and `capture#<n> of ? extends U`
+otherwise. While rendering a capture's bound, `TypePrinter` pushes
+`(owner, index, n)` onto an active-capture stack; any recursive
+reference to an active capture — either directly or through a capture
+self-placeholder decoded with `Type::decode_capture_placeholder` —
+renders as `capture#<n>` (for example,
+`capture#1 of ? extends Enum<capture#1>`). A decoded placeholder with no
+matching enclosing capture falls back to `display_type_param` for its
+underlying parameter index. In Kotlin style, `Array(Primitive(Int))`
+renders as `IntArray` (`kotlin.IntArray` when `use_short_names` is
+`false`), `Array(Primitive)` stands only for a JVM `int[]`; a Kotlin
+array of `Int` elements, a literal `[1, 2, 3]` or `T[]` with `T` solved
+to `Int`, is `Array(kotlin.Int)` and renders as `Array<Int>`. The other
+primitive arrays render likewise as `BooleanArray`, `ByteArray`,
+`ShortArray`, `LongArray`, `FloatArray`, `DoubleArray`, and `CharArray`.
 
 ### Nullability suffix and parenthesization
 
