@@ -1,0 +1,22 @@
+## Source
+//! workspace-classpath: no-stdlib
+//! compilation: J33062
+// ===== file: Values.java =====
+public class Values {
+    public static int count() { return 1; }
+    public static boolean ready() { return true; }
+}
+// ===== file: Read.kt =====
+fun read() {
+    val count: Int = Values.count()
+    val ready: Boolean = Values.ready()
+    val number: Number = Values.count()
+    val wrong: Boolean = Values.count() //~ K08001
+}
+
+## Diagnostics
+  (count: 1)
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Boolean', actual 'Int'. Convert the value, or change the declared type.  13:26..13:40  "Values.count()"
+
+## Compilation diagnostics
+J33062 Workspace 'default' has compilations missing Kotlin stdlib. Configure the platform library to enable complete analysis.

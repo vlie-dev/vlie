@@ -662,7 +662,9 @@ the types' structure.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-def/src/decl_provider/kotlin_builtins.rs]
+- tests: [crates/vlie-def/src/decl_provider/kotlin_builtins.rs,
+  crates/vlie-infer/src/kotlin_view.rs,
+  tests/diagnostics/kotlin/08-type-compatibility/JavaPrimitiveWithoutStdlib.kt]
 
 When no kotlin-stdlib JAR is on the classpath, Kotlin core types such as
 `Int`, `String`, and `Any` MUST still resolve with their supertype

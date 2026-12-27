@@ -410,7 +410,11 @@ ancestors. Other type forms return an empty slice.
 `SubtypeChecker::is_assignable` (`check_assignable`, REQ-2054) checks
 subtyping first, then applies conversion rules in order. Steps 2 to 4
 convert Java's primitives. A Kotlin number is a class type that none of
-them applies to, so `Int` isn't assignable to `Long`:
+them applies to, so `Int` isn't assignable to `Long`. When a Kotlin
+reader uses a Java primitive in a member signature, the type is
+converted to the Kotlin class selected by the reader's class view,
+including the modeled builtin when the view lacks the standard library
+(`SPC-0530`).
 
 | Step        | Conversion                                                                                                                                                                                                                                                                                                                                                                                                                       | Diagnostic behavior                                                                                                                                               |
 | ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |

@@ -88,11 +88,12 @@ from Java names.
   `.kotlin_builtins` rather than hand-written in `KotlinBuiltinDecl`,
   because `kotlin.collections` alone declares hundreds of generic
   members that would drift across stdlib releases.
-- The classpath-first lookup lives inside `kotlin_builtin_type_id`
-  rather than only at name-resolution call sites, because literal typing
-  mints string and numeric literal types directly through
-  `kotlin_builtin_type_id`; bypassing it leaves member accesses on
-  literals (such as `"abc".length`) unresolved.
+- `kotlin_builtin_type_id`, `kotlin_builtin_type_id_from` and
+  `kotlin_builtin_type_id_in_view` share the declared-first,
+  modeled-otherwise lookup order. Kotlin string and numeric literal
+  typing uses `kotlin_builtin_type_id_in_view` with the body's
+  `ClassViewKey`, so literals and Java primitive conversions use the
+  same builtin class identity as the reader's declarations.
 - When no library declares the builtin, the lookup mints a stable
   `TypeId` with `DeclOrigin::Error` and the builtin's own name,
   `kotlin.collections.List` for `List`, backed by `KotlinBuiltinDecl`
@@ -116,7 +117,14 @@ Kotlin numeric value types are nominal classes. Each of `Byte`, `Short`,
 `Int`, `Long`, `Float`, and `Double` has `Comparable` of itself as a
 supertype, including in the classpath-less fallback.
 `vlie-infer::kotlin_view::value_type` constructs these Kotlin class
-types in the Kotlin view and JVM primitives in the Java view.
+types in the Kotlin view and JVM primitives in the Java view. When
+Kotlin reads a Java primitive, the conversion uses the reader's
+`ClassViewKey` through `kotlin_builtin_type_id_in_view`, selecting the
+visible declaration of the corresponding Kotlin class. If the view has
+no declaration, the conversion uses the modeled builtin identity, so the
+primitive has the same type as references to that builtin in the Kotlin
+file. The reverse primitive classification uses the class's qualified
+Kotlin name, including for the modeled builtin.
 
 ### Decoding `.kotlin_builtins`
 
