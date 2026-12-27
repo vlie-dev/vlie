@@ -57,6 +57,13 @@
 //!   `options:`'s grammar, so a fixture whose files each name a build module
 //!   holds one compilation per module, each with its own options; the
 //!   verdict compiles each module apart, with its options.
+//! - `test-modules:` names the build modules, as `// MODULE:` lines name
+//!   them and separated by commas or spaces, whose compilation compiles
+//!   tests, as a project model marks a `test` source set: the harness gives
+//!   each build module of the fixture a compilation of its own and marks
+//!   these. The verdict compiles them as it does any other build module, so
+//!   every file states its build module and its dependencies, and neither
+//!   `module-source-path: none` nor a `patcharchive/` file joins the header.
 //! - `processors:` names the bundled processor plugins whose processor the
 //!   fixture's compilation runs, such as `lombok`: the harness enables each,
 //!   and the verdict's javac runs the processor from the archive
@@ -167,6 +174,9 @@ pub struct FixtureHeader {
     /// compilation besides `options:`, each with the module's `// MODULE:`
     /// id, so a fixture holds several compilations with options of their own.
     pub module_options: Vec<(String, Vec<String>)>,
+    /// The build modules `test-modules:` marks as test compilations, each by
+    /// its `// MODULE:` id.
+    pub test_modules: Vec<String>,
     /// The bundled processor plugins `processors:` names, whose processor
     /// the fixture's compilation runs: the harness enables them, and the
     /// verdict's javac puts the processor on its processor path (ADR-0686).
@@ -363,6 +373,17 @@ impl FixtureHeader {
                     let rest = words.collect::<Vec<_>>().join(" ");
                     let words = parse_options("module-options", &rest, None).map_err(error)?;
                     header.module_options.push((module.to_string(), words));
+                }
+                "test-modules" => {
+                    for module in value.split([',', ' ']).filter(|m| !m.is_empty()) {
+                        if !module.starts_with(':') {
+                            return Err(error(format!(
+                                "`test-modules:` names build modules, as a `// MODULE:` line \
+                                 names them, such as `:test`, found {module:?}"
+                            )));
+                        }
+                        header.test_modules.push(module.to_string());
+                    }
                 }
                 other => return Err(error(format!("unknown header key {other:?}"))),
             }
@@ -561,6 +582,14 @@ mod tests {
         for invalid in ["+Unknown", "ForbidParenthesizedLhsInAssignments", "-"] {
             assert!(FixtureHeader::parse(&format!("//! options: -XXLanguage:{invalid}")).is_err());
         }
+    }
+
+    #[test]
+    fn test_modules_names_build_modules() {
+        let header = FixtureHeader::parse("//! test-modules: :a-test, :b-test\n").unwrap();
+        assert_eq!(header.test_modules, [":a-test", ":b-test"]);
+        let error = FixtureHeader::parse("//! test-modules: test\n").unwrap_err();
+        assert!(error.message.contains("names build modules"), "{error}");
     }
 
     #[test]

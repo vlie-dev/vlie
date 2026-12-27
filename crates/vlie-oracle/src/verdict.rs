@@ -23,8 +23,9 @@ use anyhow::{Context, Result, bail};
 use clap::Args;
 use rayon::prelude::*;
 use vlie_common::{
-    FixtureFile, JavaVersion, Language, Verdict, VerdictDiagnostic, carries_javac_verdict,
-    fixture_header_line, fixture_source_hash, split_multi_file_fixture,
+    FixtureFile, JavaVersion, Language, Verdict, VerdictDiagnostic, build_modules,
+    carries_javac_verdict, declared_module, fixture_header_line, fixture_source_hash,
+    split_multi_file_fixture,
 };
 use walkdir::WalkDir;
 
@@ -893,47 +894,6 @@ impl Javac<'_> {
         }
         Ok(String::from_utf8_lossy(&output.stdout).into_owned())
     }
-}
-
-/// The fixture's build modules in dependency order, each with the modules it
-/// depends on, when every file names a module and states its dependencies.
-/// `None` when the fixture declares no graph, or only part of one, because a
-/// module whose edges are unstated sees every other module and so compiles
-/// with them in one pass.
-fn build_modules(files: &[FixtureFile]) -> Option<Vec<(&str, Vec<&str>)>> {
-    let mut modules: Vec<(&str, Vec<&str>)> = Vec::new();
-    for file in files {
-        let id = file.module_id.as_deref()?;
-        let deps = file.module_deps.as_ref()?;
-        if !modules.iter().any(|(m, _)| *m == id) {
-            modules.push((id, deps.iter().map(String::as_str).collect()));
-        }
-    }
-    let mut order: Vec<(&str, Vec<&str>)> = Vec::new();
-    while !modules.is_empty() {
-        let ready = modules
-            .iter()
-            .position(|(_, deps)| deps.iter().all(|d| order.iter().any(|(m, _)| m == d)))?;
-        order.push(modules.remove(ready));
-    }
-    Some(order)
-}
-
-/// The name of the module that build module `id`'s `module-info.java`
-/// declares, the dotted name after its `module` keyword.
-fn declared_module<'a>(files: &'a [FixtureFile], id: &str) -> Option<&'a str> {
-    let descriptor = files.iter().find(|f| {
-        f.module_id.as_deref() == Some(id)
-            && f.name
-                .as_deref()
-                .is_some_and(|n| n.ends_with("module-info.java"))
-    })?;
-    let mut words = descriptor
-        .content
-        .split(|c: char| c.is_whitespace() || c == '{')
-        .filter(|w| !w.is_empty());
-    words.find(|w| *w == "module")?;
-    words.next()
 }
 
 /// A directory name for build module `id`, which may hold `:` and `/`.

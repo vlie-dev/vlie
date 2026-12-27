@@ -399,13 +399,20 @@ pub struct FileImportMap<'db> {
   `module-info.class` and automatic-module JARs), and JDK module
   descriptors, walking `requires transitive` edges breadth-first with
   cycle protection and honoring qualified `exports ... to` clauses and
-  `--add-exports` options. Compact compilation units (containing a class
-  with `Modifiers::IMPLICIT`) automatically append `java.base`'s
-  exported packages to `module_on_demand` (JLS 7.3, `REQ-9750`).
-  `module_on_demand` is searched strictly after `on_demand` (JLS 6.4.1),
-  filters Java candidates through `is_importable_from_in`, skips
-  ambiguous on-demand names, and contributes completion candidates in
-  `visible_names_at` after `on_demand`.
+  `--add-exports` options. Another module is read through its main
+  descriptors, never those of a compilation `FileCompilations::tests`
+  marks unless only tests declare the module, and the importing file's
+  own module through the descriptor the file is compiled against
+  (`REQ-2856`): its compilation's, of the module its `ModulePlacements`
+  entry names when it has one. A placed file whose compilation holds no
+  descriptor of that module reads it as another module does. Compact
+  compilation units (containing a class with `Modifiers::IMPLICIT`)
+  automatically append `java.base`'s exported packages to
+  `module_on_demand` (JLS 7.3, `REQ-9750`). `module_on_demand` is
+  searched strictly after `on_demand` (JLS 6.4.1), filters Java
+  candidates through `is_importable_from_in`, skips ambiguous on-demand
+  names, and contributes completion candidates in `visible_names_at`
+  after `on_demand`.
 - **Kotlin named imports (`resolve_kotlin_named_import`)**: Resolves in
   order: (1) top-level type in `ScopedTypeIndex` or classpath (emitting
   `K03007` once per ambiguous named import on duplicate source types and

@@ -23,14 +23,17 @@ the semantic analysis MUST report J25001 ModuleNotFound.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-27
 - verification: behavioural
 - tests: [tests/diagnostics/java/25-modules/CyclicRequires.java,
   tests/diagnostics/java/25-modules/CyclicRequires_002.java,
-  tests/diagnostics/java/25-modules/CyclicRequires_003.java]
+  tests/diagnostics/java/25-modules/CyclicRequires_003.java,
+  tests/diagnostics/java/25-modules/CyclicRequires_test_compilation_descriptor_negative.java,
+  crates/vlie-analysis/src/module_graph/descriptor_tests.rs]
 
 When a `requires` directive names a module whose own `requires`,
-followed through every module's merged node, lead back to the requiring
+followed through every module's main descriptors, or its test
+descriptors when only tests declare it, lead back to the requiring
 module, the semantic analysis MUST report J25002 CyclicRequires at that
 directive's module name, once per such directive, because javac 25
 reports `compiler.err.cyclic.requires` there and not at a `requires` of
@@ -688,37 +691,50 @@ there (JLS 7.7.4).
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-27
 - verification: behavioural
+- tests:
+  [tests/diagnostics/java/25-modules/RequiresDeprecatedModule.java,
+  tests/diagnostics/java/25-modules/RequiresDeprecatedModule_module_path_jar.java,
+  tests/diagnostics/java/25-modules/RequiresDeprecatedModule_negative.java,
+  tests/diagnostics/java/25-modules/RequiresDeprecatedModule_test_descriptor_negative.java]
 - elaborates: [REQ-7200]
 
-When a `requires` names a source module, a JDK module, or an explicit
-module of a class-path or module-path archive whose module declaration
-or `module-info` class is annotated `@Deprecated` without
-`forRemoval = true`, the module-graph stage MUST report the warning
-J25040 RequiresDeprecatedModule at the required name, in javac's lint
-category `deprecation`, off by default, because javac 25 reports
-`compiler.warn.has.been.deprecated.module` under `-Xlint:deprecation`
-for both source declarations and compiled `module-info` classes (via
-`ClassReader.attachAnnotations` and `Check.checkDeprecated`).
+When a `requires` names a source module, by its main descriptors
+(`REQ-2856`), a JDK module, or an explicit module of a class-path or
+module-path archive whose module declaration or `module-info` class is
+annotated `@Deprecated` without `forRemoval = true`, the module-graph
+stage MUST report the warning J25040 RequiresDeprecatedModule at the
+required name, in javac's lint category `deprecation`, off by default,
+because javac 25 reports `compiler.warn.has.been.deprecated.module`
+under `-Xlint:deprecation` for both source declarations and compiled
+`module-info` classes (via `ClassReader.attachAnnotations` and
+`Check.checkDeprecated`).
 
 ## REQ-6778
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-27
 - verification: behavioural
+- tests:
+  [tests/diagnostics/java/25-modules/RequiresModuleDeprecatedForRemoval.java,
+  tests/diagnostics/java/25-modules/RequiresDeprecatedModule_module_path_jar.java,
+  tests/diagnostics/java/25-modules/RequiresModuleDeprecatedForRemoval_jdk_module.java,
+  tests/diagnostics/java/25-modules/RequiresModuleDeprecatedForRemoval_suppressed_negative.java,
+  tests/diagnostics/java/25-modules/RequiresModuleDeprecatedForRemoval_test_descriptor_negative.java]
 - elaborates: [REQ-7200]
 
-When a `requires` directive names a module—whether a source module, a
-JDK module, or an explicit module of a class-path or module-path
-archive—whose `module-info` declaration or class file is annotated
-`@Deprecated(forRemoval = true)`, the module-graph stage MUST report the
-warning J25041 RequiresModuleDeprecatedForRemoval at the required name,
-in javac's lint category `removal`, on by default, because javac 25
-marks such module symbols as deprecated for removal (including JDK
-modules such as `jdk.jsobject` and `jdk.jstatd` at release 25) and
-reports `compiler.warn.has.been.deprecated.for.removal.module` there.
+When a `requires` directive names a module—whether a source module, by
+its main descriptors (`REQ-2856`), a JDK module, or an explicit module
+of a class-path or module-path archive—whose `module-info` declaration
+or class file is annotated `@Deprecated(forRemoval = true)`, the
+module-graph stage MUST report the warning J25041
+RequiresModuleDeprecatedForRemoval at the required name, in javac's lint
+category `removal`, on by default, because javac 25 marks such module
+symbols as deprecated for removal (including JDK modules such as
+`jdk.jsobject` and `jdk.jstatd` at release 25) and reports
+`compiler.warn.has.been.deprecated.for.removal.module` there.
 
 ## REQ-6779
 

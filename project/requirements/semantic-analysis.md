@@ -1592,7 +1592,8 @@ large generated parser file does not dominate a project's analysis time.
 - verification: static
 - tests: [crates/vlie-salsa/tests/it/availability_levels.rs,
   crates/vlie-salsa/tests/it/partial_eq_guard.rs,
-  crates/vlie-analysis/src/incremental_property/single_file.rs]
+  crates/vlie-analysis/src/incremental_property/single_file.rs,
+  crates/vlie-analysis/src/module_graph/descriptor_tests.rs]
 
 A change that adds or widens a memo MUST come with a test that mutates a
 Salsa input, re-queries, and compares the result with a fresh database.

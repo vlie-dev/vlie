@@ -46,6 +46,47 @@ pub fn carries_javac_verdict(files: &[FixtureFile]) -> bool {
     files.iter().all(|f| f.language == Language::Java)
 }
 
+/// The fixture's build modules in dependency order, each with the modules it
+/// depends on, when every file names a module and states its dependencies.
+/// `None` when the fixture declares no graph, or only part of one, because a
+/// module whose edges are unstated sees every other module and so compiles
+/// with them in one pass.
+pub fn build_modules(files: &[FixtureFile]) -> Option<Vec<(&str, Vec<&str>)>> {
+    let mut modules: Vec<(&str, Vec<&str>)> = Vec::new();
+    for file in files {
+        let id = file.module_id.as_deref()?;
+        let deps = file.module_deps.as_ref()?;
+        if !modules.iter().any(|(m, _)| *m == id) {
+            modules.push((id, deps.iter().map(String::as_str).collect()));
+        }
+    }
+    let mut order: Vec<(&str, Vec<&str>)> = Vec::new();
+    while !modules.is_empty() {
+        let ready = modules
+            .iter()
+            .position(|(_, deps)| deps.iter().all(|d| order.iter().any(|(m, _)| m == d)))?;
+        order.push(modules.remove(ready));
+    }
+    Some(order)
+}
+
+/// The name of the module that build module `id`'s `module-info.java`
+/// declares, the dotted name after its `module` keyword.
+pub fn declared_module<'a>(files: &'a [FixtureFile], id: &str) -> Option<&'a str> {
+    let descriptor = files.iter().find(|f| {
+        f.module_id.as_deref() == Some(id)
+            && f.name
+                .as_deref()
+                .is_some_and(|n| n.ends_with("module-info.java"))
+    })?;
+    let mut words = descriptor
+        .content
+        .split(|c: char| c.is_whitespace() || c == '{')
+        .filter(|w| !w.is_empty());
+    words.find(|w| *w == "module")?;
+    words.next()
+}
+
 /// The directory whose files a fixture compiles onto the module path.
 pub const MODULE_PATH_DIR: &str = "modulepath/";
 
@@ -538,5 +579,43 @@ mod tests {
         let src = "// ===== file: data.txt =====\nhello\n";
         let files = split_multi_file_fixture(src, Language::Kotlin);
         assert_eq!(files[0].language, Language::Kotlin);
+    }
+
+    /// A fixture compiles one build module at a time only when every file
+    /// names its module and its dependencies and an order exists.
+    #[test]
+    fn build_modules_come_in_dependency_order_or_not_at_all() {
+        let order = |source: &str| {
+            let files = split_multi_file_fixture(source, Language::Java);
+            build_modules(&files).map(|order| {
+                order
+                    .into_iter()
+                    .map(|(module, _)| module.to_string())
+                    .collect::<Vec<_>>()
+            })
+        };
+        let b = "// ===== file: B.java =====\n// MODULE: :b -> :a\nclass B {}\n";
+        let a = "// ===== file: A.java =====\n// MODULE: :a ->\nclass A {}\n";
+        assert_eq!(
+            order(&format!("{b}{a}")),
+            Some(vec![":a".to_string(), ":b".to_string()])
+        );
+        for (case, other) in [
+            ("a dependency no file is of", ""),
+            (
+                "a file of no module",
+                "// ===== file: A.java =====\nclass A {}\n",
+            ),
+            (
+                "unstated dependencies",
+                "// ===== file: A.java =====\n// MODULE: :a\nclass A {}\n",
+            ),
+            (
+                "a cycle",
+                "// ===== file: A.java =====\n// MODULE: :a -> :b\nclass A {}\n",
+            ),
+        ] {
+            assert_eq!(order(&format!("{b}{other}")), None, "{case}");
+        }
     }
 }

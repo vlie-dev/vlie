@@ -9,6 +9,7 @@
 //! [`vlie_stubs::jdk_module_descriptors_for_file`] — all below `vlie-resolve` and
 //! without symbol resolution (`REQ-1000`, `REQ-2800`).
 
+use std::cmp::Reverse;
 use std::collections::{BTreeSet, VecDeque};
 use std::sync::Arc;
 
@@ -27,6 +28,8 @@ struct WorkspaceModuleDescriptor {
     name: SmolStr,
     root_dir: SmolStr,
     compilation: Option<vlie_salsa::CompilationId>,
+    /// Whether that compilation compiles tests, as the project model marks it.
+    test: bool,
     requires: Box<[ModuleRequires]>,
     exports: Box<[ModuleExports]>,
 }
@@ -60,6 +63,11 @@ fn workspace_module_descriptors(db: &dyn Db) -> Arc<[WorkspaceModuleDescriptor]>
         let tree = item_tree(db, sf);
         let root_dir = module_root_dir(path);
         let compilation = compilations.and_then(|c| c.compilation_of(db, file_id));
+        let test = compilations.is_some_and(|c| {
+            compilation
+                .as_ref()
+                .is_some_and(|id| c.compiles_tests(db, id))
+        });
         for item in tree.items.iter() {
             let Item::Module(module) = item else {
                 continue;
@@ -88,6 +96,7 @@ fn workspace_module_descriptors(db: &dyn Db) -> Arc<[WorkspaceModuleDescriptor]>
                 name: SmolStr::new(module.name.as_str()),
                 root_dir: root_dir.clone(),
                 compilation: compilation.clone(),
+                test,
                 requires,
                 exports,
             });
@@ -96,44 +105,84 @@ fn workspace_module_descriptors(db: &dyn Db) -> Arc<[WorkspaceModuleDescriptor]>
     Arc::from(out)
 }
 
-/// The named JPMS module owning `from`, or `None` when `from` belongs to the
-/// unnamed module.
+/// The named JPMS module a file is compiled into.
+struct OwningModule {
+    name: SmolStr,
+    /// The position among [`workspace_module_descriptors`] of the descriptor
+    /// the file is compiled against; `None` for a file its placement puts
+    /// into the module, whose compilation holds no descriptor of it.
+    descriptor: Option<usize>,
+}
+
+/// The named JPMS module owning `from` among `descriptors`, or `None` when
+/// `from` belongs to the unnamed module.
 ///
-/// Checks explicit [`vlie_salsa::ModulePlacements`] first, then compilation
-/// membership against [`workspace_module_descriptors`], and finally longest
-/// whole-segment directory prefix over `module-info.java` roots.
-fn owning_module_name(db: &dyn Db, from: FileId) -> Option<SmolStr> {
-    if let Some(placement) = db
+/// An explicit [`vlie_salsa::ModulePlacements`] entry names the module. The
+/// descriptor is the one the file's compilation holds, of that module when a
+/// placement names it, and otherwise the one whose root directory is the
+/// longest whole-segment prefix of the file's path, which for a placed file
+/// counts only when its compilation is unknown (REQ-2856).
+fn owning_module(
+    db: &dyn Db,
+    from: FileId,
+    descriptors: &[WorkspaceModuleDescriptor],
+) -> Option<OwningModule> {
+    let compilation = db
+        .file_compilations()
+        .and_then(|compilations| compilations.compilation_of(db, from));
+    let placed = db
         .module_placements()
         .and_then(|placements| placements.placement_of(db, from))
-    {
-        return Some(match placement {
+        .map(|placement| match placement {
             vlie_salsa::ModulePlacement::Patch { name }
             | vlie_salsa::ModulePlacement::SourcePath { name, .. } => name,
         });
-    }
-    let descriptors = workspace_module_descriptors(db);
-    if descriptors.is_empty() {
-        return None;
-    }
-    if let Some(compilation) = db
-        .file_compilations()
-        .and_then(|compilations| compilations.compilation_of(db, from))
-        && let Some(found) = descriptors
+    let candidates = || {
+        descriptors
             .iter()
-            .find(|d| d.compilation.as_ref() == Some(&compilation))
+            .enumerate()
+            .filter(|(_, d)| placed.as_ref().is_none_or(|name| d.name == *name))
+    };
+    let compiled = compilation.as_ref().and_then(|compilation| {
+        candidates().find(|(_, d)| d.compilation.as_ref() == Some(compilation))
+    });
+    let by_path = || {
+        let file = db.lookup_file(from)?;
+        let path = file.path(db);
+        candidates()
+            .filter(|(_, d)| !d.root_dir.is_empty() && path_under(path, &d.root_dir))
+            .min_by_key(|(_, d)| (Reverse(d.root_dir.len()), d.test))
+    };
+    let descriptor = match compiled {
+        None if placed.is_none() || compilation.is_none() => by_path(),
+        compiled => compiled,
+    }
+    .map(|(index, _)| index);
+    let name = placed.or_else(|| descriptor.map(|index| descriptors[index].name.clone()))?;
+    Some(OwningModule { name, descriptor })
+}
+
+/// The descriptors a file of module `importing` reads module `name` through:
+/// for its own module the one it is compiled against, and for another module
+/// its main descriptors, because javac compiles a test root's descriptor as a
+/// separate compilation no dependent one reads (REQ-2856). A module only
+/// tests declare is read through their descriptors.
+fn descriptors_read<'a>(
+    descriptors: &'a [WorkspaceModuleDescriptor],
+    importing: Option<&OwningModule>,
+    name: &str,
+) -> Vec<&'a WorkspaceModuleDescriptor> {
+    if let Some(own) = importing
+        .filter(|own| own.name == name)
+        .and_then(|own| own.descriptor)
     {
-        return Some(found.name.clone());
+        return vec![&descriptors[own]];
     }
-    let path = db.lookup_file(from).map(|sf| sf.path(db).clone())?;
-    if path.is_empty() {
-        return None;
-    }
-    descriptors
+    let (tests, mains): (Vec<_>, Vec<_>) = descriptors
         .iter()
-        .filter(|d| !d.root_dir.is_empty() && path_under(&path, &d.root_dir))
-        .max_by_key(|d| d.root_dir.len())
-        .map(|d| d.name.clone())
+        .filter(|d| d.name == name)
+        .partition(|d| d.test);
+    if mains.is_empty() { tests } else { mains }
 }
 
 /// The archive module named `name` visible to `from`'s compilation, selecting
@@ -152,7 +201,8 @@ pub fn archive_module_named(
 /// Resolves `module` across workspace `module-info.java` descriptors,
 /// compilation-visible classpath archives (explicit `module-info.class` and
 /// automatic-module JARs), and JDK module descriptors, following
-/// `requires transitive` edges in deterministic breadth-first order and
+/// `requires transitive` edges in deterministic breadth-first order, reading
+/// another module's main descriptors and never a test compilation's, and
 /// honoring qualified `exports ... to` clauses and `--add-exports` options.
 /// Returns `None` when no workspace, archive, or JDK module matches `module`.
 pub fn module_import_packages(db: &dyn Db, from: FileId, module: &str) -> Option<Arc<[SmolStr]>> {
@@ -168,9 +218,10 @@ fn imported_packages<'db>(
     name: vlie_salsa::Name<'db>,
 ) -> Option<Arc<[SmolStr]>> {
     let from = file.file_id(db);
-    let importing = owning_module_name(db, from);
-    let options = vlie_salsa::javac_options_of(db, from);
     let workspace = workspace_module_descriptors(db);
+    let owner = owning_module(db, from, &workspace);
+    let importing = owner.as_ref().map(|own| own.name.as_str());
+    let options = vlie_salsa::javac_options_of(db, from);
     let root = name.text(db);
     let mut queue = VecDeque::from([root.clone()]);
     let mut seen = FxHashSet::default();
@@ -181,8 +232,7 @@ fn imported_packages<'db>(
             continue;
         }
 
-        // Patched source roots of the same module contribute their union.
-        let mut sources = workspace.iter().filter(|d| d.name == current).peekable();
+        let sources = descriptors_read(&workspace, owner.as_ref(), &current);
         let mut include = |requires: &[ModuleRequires], exports: &[ModuleExports]| {
             queue.extend(
                 requires
@@ -193,11 +243,11 @@ fn imported_packages<'db>(
             packages.extend(
                 exports
                     .iter()
-                    .filter(|e| export_visible_to(&e.targets, importing.as_deref()))
+                    .filter(|e| export_visible_to(&e.targets, importing))
                     .map(|e| e.package.clone()),
             );
         };
-        if sources.peek().is_some() {
+        if !sources.is_empty() {
             for source in sources {
                 include(&source.requires, &source.exports);
             }
@@ -218,7 +268,7 @@ fn imported_packages<'db>(
             continue;
         }
 
-        let target = importing.as_deref().unwrap_or("ALL-UNNAMED");
+        let target = importing.unwrap_or("ALL-UNNAMED");
         for added in &options.add_exports {
             if added.module == current && added.targets.iter().any(|t| t == target) {
                 packages.push(added.package.clone());
@@ -300,6 +350,8 @@ fn join_package(pkg: &PackageName) -> SmolStr {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
+
     use super::*;
     use vlie_salsa::TestDb;
 
@@ -429,5 +481,113 @@ mod tests {
             module_import_packages(db.db(), code_file, "my.lib").as_deref(),
             Some(&[SmolStr::new("com.lib.a"), SmolStr::new("com.lib.b")][..])
         );
+    }
+
+    /// REQ-2856: `import module` of another module brings in what its main
+    /// descriptor exports, and in a test source of the module itself what
+    /// the test descriptor it is compiled against exports.
+    #[test]
+    fn a_test_descriptors_exports_reach_only_its_own_compilation() {
+        let mut db = TestDb::new();
+        let (_, main) = db.add_file_at(
+            "/w/a/main/module-info.java",
+            "module a { exports a.api; }",
+            Language::Java,
+        );
+        let (_, test) = db.add_file_at(
+            "/w/a/test/module-info.java",
+            "module a { requires transitive kit; exports a.testkit; }",
+            Language::Java,
+        );
+        let (_, test_use) = db.add_file_at("/w/a/test/T.java", "import module a;", Language::Java);
+        db.add_file_at(
+            "/w/kit/module-info.java",
+            "module kit { exports kit; }",
+            Language::Java,
+        );
+        db.add_file_at(
+            "/w/b/module-info.java",
+            "module b { requires a; }",
+            Language::Java,
+        );
+        let (_, dependent) = db.add_file_at("/w/b/B.java", "import module a;", Language::Java);
+        db.seal_workspace();
+        let id = |name: &str| vlie_salsa::CompilationId {
+            module: SmolStr::new(":a"),
+            name: SmolStr::new(name),
+        };
+        let by_file = BTreeMap::from([
+            (main, id("main")),
+            (test, id("test")),
+            (test_use, id("test")),
+        ]);
+        let compilations = BTreeMap::from([
+            (id("main"), vlie_salsa::Compilation::default()),
+            (id("test"), vlie_salsa::Compilation::default()),
+        ]);
+        let table = vlie_salsa::FileCompilations::builder(by_file, compilations)
+            .tests(BTreeSet::from([id("test")]))
+            .new(db.db());
+        db.db_mut().set_file_compilations(table);
+
+        let packages = |from| {
+            module_import_packages(db.db(), from, "a")
+                .expect("module a resolves")
+                .to_vec()
+        };
+        assert_eq!(packages(dependent), ["a.api"]);
+        assert_eq!(packages(test_use), ["a.testkit", "kit"]);
+    }
+
+    /// REQ-2856: a source its placement puts into a module reads the module
+    /// through its own compilation's descriptor of it, and one whose
+    /// compilation holds none through the main descriptors.
+    #[test]
+    fn a_placed_source_imports_through_its_own_compilations_descriptor() {
+        let mut db = TestDb::new();
+        let mut by_file = BTreeMap::new();
+        let mut add = |path: &str, text: &str, compilation: &str| {
+            let (_, file) = db.add_file_at(path, text, Language::Java);
+            let id = vlie_salsa::CompilationId {
+                module: SmolStr::new(":a"),
+                name: SmolStr::new(compilation),
+            };
+            by_file.insert(file, id);
+            file
+        };
+        const MAIN: &str = "module a { exports a.api; }";
+        const TEST: &str = "module a { exports a.testkit; }";
+        const USE: &str = "import module a;";
+        add("/w/a/main/module-info.java", MAIN, "main");
+        add("/w/a/test/module-info.java", TEST, "test");
+        let own = add("/w/a/test/T.java", USE, "test");
+        let elsewhere = add("/w/a/generated/G.java", USE, "test");
+        let bare = add("/w/a/it/I.java", USE, "integrationTest");
+        db.seal_workspace();
+        let ids: BTreeSet<_> = by_file.values().cloned().collect();
+        let tests = ids.iter().filter(|id| id.name == "test").cloned().collect();
+        let compilations = ids
+            .into_iter()
+            .map(|id| (id, vlie_salsa::Compilation::default()))
+            .collect();
+        let table = vlie_salsa::FileCompilations::builder(by_file, compilations)
+            .tests(tests)
+            .new(db.db());
+        db.db_mut().set_file_compilations(table);
+        let patch = vlie_salsa::ModulePlacement::Patch {
+            name: SmolStr::new("a"),
+        };
+        let placed = [own, elsewhere, bare].map(|file| (file, patch.clone()));
+        let placements = vlie_salsa::ModulePlacements::new(db.db(), BTreeMap::from(placed));
+        vlie_salsa::Db::set_module_placements(db.db_mut(), placements);
+
+        let packages = |from| {
+            module_import_packages(db.db(), from, "a")
+                .expect("module a resolves")
+                .to_vec()
+        };
+        assert_eq!(packages(own), ["a.testkit"]);
+        assert_eq!(packages(elsewhere), ["a.testkit"]);
+        assert_eq!(packages(bare), ["a.api"]);
     }
 }
