@@ -287,13 +287,7 @@ fn fits_receiver<'db>(
     name: &ResolvedName<'db>,
     receiver: Type<'db>,
 ) -> bool {
-    let mut classes = super::receivers::member_classes(ctx, receiver);
-    if classes.is_empty() {
-        classes.push(crate::supertypes::object_type(ctx.db, ctx.view));
-    }
-    classes
-        .into_iter()
-        .any(|class| super::call::takes_receiver(ctx, name, Some(class)))
+    super::call::takes_receiver(ctx, name, Some(receiver))
 }
 
 /// Keeps of one layer's declarations what the call reads: a function without

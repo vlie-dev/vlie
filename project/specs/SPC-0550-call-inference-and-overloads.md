@@ -259,12 +259,28 @@ before comparing applicability:
    inferred return type (REQ-2351).
 
 The callback and mapped-member paths use the same Kotlin argument
-mapping as selection and inference. For library extensions, the
-ambiguity check can group mapped declarations with equal parameter
-lists, vararg status, and default counts when each is at least as
-specific as the other. Receiver specificity compares the declared
-extension receiver types, using the receiver classifier when its
-declared type is unresolved.
+mapping as selection and inference. Extension receiver bound resolution
+(`walk/receiver_bounds.rs::receiver_bound_classes`) exhaustively
+traverses all reachable upper-bound classes of type-parameter,
+intersection, captured, aliased, flexible, and Java-projected
+array/primitive/unit receivers using visited-type and visited-variable
+cycle guards without a depth cutoff, returning `ReceiverBounds::Open`
+for `Nothing`, function types, inference variables, integer literals, or
+unmapped primitives/arrays, and `ReceiverBounds::Unresolved` when the
+receiver or any reachable bound is `Error`. Declared extension
+applicability (`walk/call.rs::takes_receiver`, also used by
+`walk/bare_call.rs::fits_receiver`) checks both receiver class
+membership and receiver type arguments against the resolved upper-bound
+classes, leaving `Open` and `Unresolved` receivers unrestricted for
+recovery. Extension-function values and local extension functions
+(`walk/extension.rs::receiver_accepts`) reuse `receiver_bound_classes`
+as a class-only prefilter against the receiver's erased nullable
+classifier, leaving `Open` and `Unresolved` receivers unrestricted. For
+library extensions, the ambiguity check can group mapped declarations
+with equal parameter lists, vararg status, and default counts when each
+is at least as specific as the other. Receiver specificity compares the
+declared extension receiver types, using the receiver classifier when
+its declared type is unresolved.
 
 Kotlin specificity compares parameter types by subtyping. Between
 unrelated number types an `Int` parameter beats any other integer and a

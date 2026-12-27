@@ -165,11 +165,16 @@ type inference MUST report K06007 FunctionExpected.
   tests/diagnostics/kotlin/06-resolution/LibraryExtensionReceiverOverloadsAreClean.kt,
   tests/diagnostics/kotlin/06-resolution/FunctionTypedOverloadIsMoreSpecificIsClean.kt,
   tests/diagnostics/kotlin/06-resolution/LibraryExtensionArrayBoundReceiverIsClean.kt,
+  tests/diagnostics/kotlin/06-resolution/CollectionBoundReceiverIntersectIsClean.kt,
+  tests/diagnostics/kotlin/06-resolution/CollectionBoundReceiverAmbiguityIsFlagged.kt,
+  tests/diagnostics/kotlin/06-resolution/BoundedReceiverJavaInteropIsClean.kt,
+  tests/diagnostics/kotlin/06-resolution/BoundedReceiverRecoveryAndMismatch.kt,
   tests/diagnostics/kotlin/06-resolution/CallTowerReviewClean.kt,
   tests/diagnostics/kotlin/06-resolution/CallTowerReviewAmbiguity.kt,
   tests/diagnostics/kotlin/06-resolution/CallTowerReviewCascade.kt,
   tests/diagnostics/kotlin/11-call-application/SumOfCallbackInputsClean.kt,
-  tests/layers/types/kotlin/CallTowerLibrarySpecificity.kt]
+  tests/layers/types/kotlin/CallTowerLibrarySpecificity.kt,
+  tests/layers/types/kotlin/CollectionBoundReceiverIntersect.kt]
 
 When two or more Kotlin overload candidates are applicable to a call's
 inferred argument types and Kotlin's specificity rules yield no unique

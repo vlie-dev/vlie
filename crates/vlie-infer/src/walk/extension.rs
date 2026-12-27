@@ -104,8 +104,16 @@ pub(super) fn receiver_accepts<'db>(
     receiver: Type<'db>,
     value: Type<'db>,
 ) -> bool {
-    let (TypeKind::Applied { .. }, TypeKind::Applied { base, .. }) =
-        (value.kind(ctx.db), receiver.kind(ctx.db))
+    let TypeKind::Applied { base, .. } = receiver.kind(ctx.db) else {
+        return true;
+    };
+    if base.is(ctx.db, vlie_salsa::WellKnownType::KotlinAny)
+        || base.is(ctx.db, vlie_salsa::WellKnownType::JavaLangObject)
+    {
+        return true;
+    }
+    let super::receiver_bounds::ReceiverBounds::Classes(classes) =
+        super::receiver_bounds::receiver_bound_classes(ctx, value)
     else {
         return true;
     };
@@ -118,7 +126,10 @@ pub(super) fn receiver_accepts<'db>(
         },
         Nullability::Nullable,
     );
-    SubtypeChecker::new(ctx.db, ctx.view).is_subtype(value, class)
+    let mut checker = SubtypeChecker::new(ctx.db, ctx.view);
+    classes
+        .into_iter()
+        .any(|bound| checker.is_subtype(bound, class))
 }
 
 /// Whether the extension function `name`, found for the class of `receiver`,

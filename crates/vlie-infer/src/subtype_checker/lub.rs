@@ -721,7 +721,14 @@ impl<'db> super::SubtypeChecker<'db> {
                     )
                     .unwrap_or_default();
                     match bounds.len() {
-                        0 => return self.get_or_create_object_type(current.nullability(db)),
+                        0 => {
+                            let nullability = if crate::kotlin_view::is_kotlin(self.view) {
+                                Nullability::Nullable
+                            } else {
+                                current.nullability(db)
+                            };
+                            return self.get_or_create_object_type(nullability);
+                        }
                         1 => bounds.pop().expect("one bound"),
                         _ => Type::new(
                             db,
