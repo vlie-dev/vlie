@@ -316,7 +316,7 @@ agrees with Vlie by construction.
 - verification: behavioural
 - tests: [crates/vlie-oracle/src/oracle/kotlin_testdata.rs,
   crates/vlie-oracle/src/oracle/test_dependencies.rs,
-  tests/it/oracle_kotlin_testdata.rs]
+  crates/vlie-oracle/tests/kotlin_testdata.rs]
 
 The false-negative measure MUST draw its inputs from compiler test
 sources marked as rejected, read from the local cache and never
@@ -524,7 +524,7 @@ reports with the warnings Vlie reports.
 - verification: behavioural
 - tests: [crates/vlie-oracle/src/jdk.rs,
   crates/vlie-oracle/src/oracle/kotlin_testdata/annotation_tests.rs,
-  tests/it/oracle_kotlin_testdata.rs]
+  crates/vlie-oracle/tests/kotlin_testdata.rs]
 
 The conformance oracle MUST analyze each Kotlin input in Vlie against
 the same Kotlin standard library that kotlinc compiles it against, and

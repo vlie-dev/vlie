@@ -6,7 +6,7 @@
 //! a Kotlin line that depends on an annotated Java signature is a verdict
 //! about analysis, not about the setup.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 /// A Java generic method whose parameter `@NotNull` marks non-null, and the
@@ -36,29 +36,72 @@ fn kotlinc_install_on_path() -> bool {
         .is_some_and(|home| home.join("lib/kotlin-stdlib.jar").is_file())
 }
 
-/// Builds the oracle beside the `vlie` the tests run and returns its path.
-fn oracle_bin(vlie: &Path) -> std::path::PathBuf {
-    let profile_dir = vlie.parent().expect("vlie profile directory");
-    let profile = profile_dir.file_name().unwrap().to_str().unwrap();
+/// The `vlie-oracle` binary under test.
+///
+/// A nextest archive runs its tests on another machine, where the path
+/// Cargo compiled into `CARGO_BIN_EXE_vlie-oracle` doesn't exist, so the
+/// path nextest names at run time comes first.
+fn oracle_bin() -> PathBuf {
+    std::env::var_os("NEXTEST_BIN_EXE_vlie-oracle")
+        .or_else(|| std::env::var_os("CARGO_BIN_EXE_vlie-oracle"))
+        .map_or_else(|| env!("CARGO_BIN_EXE_vlie-oracle").into(), PathBuf::from)
+}
+
+/// Returns the `vlie` binary beside `oracle` (and its sibling `vlied`),
+/// building both locally only when they are missing from a non-archive run.
+///
+/// A nextest archive extracts `vlie`, `vlied`, and `vlie-oracle` into the
+/// same profile directory on a runner without a Cargo cache, so archive
+/// runs must never invoke `cargo`.
+fn vlie_bin_beside(oracle: &Path) -> PathBuf {
+    let exe = std::env::consts::EXE_SUFFIX;
+    let vlie = oracle.with_file_name(format!("vlie{exe}"));
+    let vlied = oracle.with_file_name(format!("vlied{exe}"));
+    if vlie.is_file() && vlied.is_file() {
+        return vlie;
+    }
+    assert_eq!(
+        oracle,
+        Path::new(env!("CARGO_BIN_EXE_vlie-oracle")),
+        "archived vlie-oracle is missing sibling {} or {}",
+        vlie.display(),
+        vlied.display(),
+    );
+    let profile_dir = oracle.parent().expect("oracle profile directory");
+    let profile = profile_dir
+        .file_name()
+        .and_then(|name| name.to_str())
+        .expect("oracle profile directory name");
     let profile = if profile == "debug" { "dev" } else { profile };
+    let workspace = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .parent()
+        .and_then(Path::parent)
+        .expect("workspace root");
     let cargo = std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into());
     let status = Command::new(cargo)
         .args([
             "build",
             "--offline",
             "-p",
-            "vlie-oracle",
+            "vlie",
+            "-p",
+            "vlied",
             "--profile",
             profile,
         ])
         .arg("--target-dir")
         .arg(profile_dir.parent().expect("target directory"))
-        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .current_dir(workspace)
         .env_remove("VLIE_BUILD_COMMIT")
         .status()
-        .expect("build the oracle");
-    assert!(status.success(), "building the oracle failed: {status}");
-    profile_dir.join(format!("vlie-oracle{}", std::env::consts::EXE_SUFFIX))
+        .expect("build vlie and vlied");
+    assert!(status.success(), "building vlie and vlied failed: {status}");
+    assert!(
+        vlie.is_file() && vlied.is_file(),
+        "built binaries missing beside {}",
+        oracle.display()
+    );
+    vlie
 }
 
 /// Runs the whole oracle on the fixture. `kotlinc` reports the nullability
@@ -74,20 +117,22 @@ fn both_tools_report_the_compiler_verdict_on_an_annotated_java_generic() {
         eprintln!("skipped: kotlinc is not on PATH, so there is no compiler verdict to compare");
         return;
     }
-    let vlie = std::path::PathBuf::from(crate::vlie_bin());
-    let oracle = oracle_bin(&vlie);
+    let oracle = oracle_bin();
+    let vlie = vlie_bin_beside(&oracle);
     let dir = tempfile::tempdir().unwrap();
     let fixture = dir.path().join("annotated_generic.kt");
     std::fs::write(&fixture, ANNOTATED_GENERIC).unwrap();
     let out = dir.path().join("report.json");
 
-    let output = Command::new(oracle)
+    let output = Command::new(&oracle)
         .args(["oracle", "--kotlin-testdata", "--vlie"])
         .arg(&vlie)
         .arg("--out")
         .arg(&out)
         .arg(&fixture)
-        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .current_dir(dir.path())
+        .env("VLIE_NO_DAEMON", "1")
+        .env("XDG_CACHE_HOME", dir.path().join("cache"))
         .output()
         .expect("run the oracle");
     let stdout = String::from_utf8_lossy(&output.stdout);
