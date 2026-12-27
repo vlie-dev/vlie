@@ -1,5 +1,6 @@
 //! tests: K90002 long-left-associative-chain
 //! expect: none
+//! verdict: kotlinc 2.4.20 accept h=3352e2c33103d39f
 // The initializer is a left-associative chain of 2,001 operands, one more
 // than the deepest nesting Vlie lowers, that kotlinc accepts. The chain
 // nests no deeper than one expression.

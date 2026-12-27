@@ -240,7 +240,9 @@ mod left_spine_tests {
     use vlie_common::DiagnosticKind;
     use vlie_common::depth;
 
-    use crate::lower::test_support::{left_chain, right_chain, with_ctx};
+    use crate::lower::test_support::{
+        left_chain, outer_binary_with_operator_less_lhs, right_chain, with_ctx,
+    };
     use crate::{BinaryOp, Expr, ExprId, Literal, LiteralKind};
 
     type Lower = for<'a> fn(&mut LoweringCtx<'a>, &SyntaxNode) -> ExprId<'a>;
@@ -364,5 +366,62 @@ mod left_spine_tests {
                 syntax = link.first_child();
             }
         });
+    }
+
+    /// An interior spine link without a recognized operator ends the spine and
+    /// lowers as an ordinary operand to `Expr::Missing`, without leaking its
+    /// own operands into the arena, while the enclosing binary expression keeps
+    /// its operator, right operand, and source pointers.
+    #[test]
+    fn interior_operator_less_spine_node_lowers_to_missing_operand() {
+        let cases: [(SyntaxKind, SyntaxKind, Lower); 2] = [
+            (
+                SyntaxKind::BINARY_EXPR,
+                SyntaxKind::LITERAL_EXPR,
+                crate::lower::lower_java::expr::lower_expr,
+            ),
+            (
+                SyntaxKind::KT_BINARY_EXPR,
+                SyntaxKind::KT_LITERAL_EXPR,
+                crate::lower::lower_kotlin::expr::lower_expr,
+            ),
+        ];
+        for (binary, literal, lower) in cases {
+            let outer = outer_binary_with_operator_less_lhs(binary, literal);
+            let inner = outer.first_child().expect("inner operator-less binary");
+            with_ctx(|ctx| {
+                let root = lower(ctx, &outer);
+                assert!(ctx.source_map.diagnostics.is_empty(), "{binary:?}");
+                assert_eq!(
+                    ctx.exprs.len(),
+                    3,
+                    "{binary:?} should allocate only inner Missing, outer rhs, and outer BinaryOp"
+                );
+                let Expr::BinaryOp { lhs, rhs, op } = ctx.exprs[root] else {
+                    panic!("{binary:?} outer did not lower to BinaryOp");
+                };
+                assert_eq!(op, BinaryOp::Add);
+                assert!(matches!(ctx.exprs[lhs], Expr::Missing), "{binary:?}");
+                assert!(
+                    matches!(
+                        ctx.exprs[rhs],
+                        Expr::Literal(Literal {
+                            kind: LiteralKind::Int(3)
+                        })
+                    ),
+                    "{binary:?}"
+                );
+                let inner_ptr = ctx.source_map.expr_map_back[lhs]
+                    .as_ref()
+                    .expect("inner Missing carries a CstPtr");
+                assert_eq!(inner_ptr.range, inner.text_range());
+                assert_eq!(ctx.source_map.expr_map.get(inner_ptr), Some(&lhs));
+                let outer_ptr = ctx.source_map.expr_map_back[root]
+                    .as_ref()
+                    .expect("outer BinaryOp carries a CstPtr");
+                assert_eq!(outer_ptr.range, outer.text_range());
+                assert_eq!(ctx.source_map.expr_map.get(outer_ptr), Some(&root));
+            });
+        }
     }
 }

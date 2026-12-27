@@ -99,3 +99,27 @@ pub(crate) fn right_chain(binary: SyntaxKind, literal: SyntaxKind, operands: usi
     }
     SyntaxNode::new_root(builder.finish())
 }
+
+/// An outer `binary` node with a recognized `+` operator whose left child is
+/// an operator-less `binary` node carrying two literal children and whose
+/// right child is one literal.
+pub(crate) fn outer_binary_with_operator_less_lhs(
+    binary: SyntaxKind,
+    literal: SyntaxKind,
+) -> SyntaxNode {
+    let mut builder = GreenNodeBuilder::new();
+    let emit_lit = |builder: &mut GreenNodeBuilder<'_>, text: &str| {
+        builder.start_node(raw(literal));
+        builder.token(raw(SyntaxKind::INT_LITERAL), text);
+        builder.finish_node();
+    };
+    builder.start_node(raw(binary));
+    builder.start_node(raw(binary));
+    emit_lit(&mut builder, "1");
+    emit_lit(&mut builder, "2");
+    builder.finish_node();
+    builder.token(raw(SyntaxKind::PLUS), "+");
+    emit_lit(&mut builder, "3");
+    builder.finish_node();
+    SyntaxNode::new_root(builder.finish())
+}
