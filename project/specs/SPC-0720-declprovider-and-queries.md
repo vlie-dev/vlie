@@ -82,6 +82,16 @@ Notes on specific methods:
   tracked queries calling into `inherited_nested_types`) because
   nested-type inheritance carries a thread-local cycle guard outside
   Salsa.
+- `vlie-resolve` exposes the tracked hierarchy queries
+  `resolved_superclass`, `resolved_interfaces`, and
+  `resolved_nested_type` (SPC-0600). They read source class items, HIR
+  records of local and anonymous classes, and bytecode stubs. Ordinary
+  body name resolution and parameterized supertype inference read the
+  declaration provider's hierarchy methods for item-tree and bytecode
+  classes. Kotlin typealias expansion in the tracked queries also reads
+  the provider's hierarchy through inherited classifier lookup and
+  source-alias qualification in `type_aliases.rs`, which use
+  `InheritedLookup::enter_alias`.
 - Class-file-only attributes (`member_throws`, `permitted_subtypes`,
   `record_component_type_refs`, `member_constant`, `read_notes`,
   `rejected_at`, `class_file_targets`, `profile`, `is_value_based`,

@@ -733,6 +733,16 @@ fn walk_nested_type_path<'db>(
     from: vlie_salsa::FileId,
     import: bool,
 ) -> Option<(TypeId<'db>, bool)> {
+    walk_nested_type_path_with(db, path, from, import, vlie_def::resolve_nested_type_in)
+}
+
+pub(crate) fn walk_nested_type_path_with<'db>(
+    db: &'db dyn Db,
+    path: &[Name],
+    from: vlie_salsa::FileId,
+    import: bool,
+    nested: crate::receivers::NestedLookupFn<'db>,
+) -> Option<(TypeId<'db>, bool)> {
     let view = vlie_def::ClassViewKey::of_file(db, from);
     let importing = import.then_some(from);
     for split in 0..path.len().saturating_sub(1) {
@@ -745,7 +755,7 @@ fn walk_nested_type_path<'db>(
         let mut noncanonical = false;
         let mut resolved = true;
         for seg in &path[split + 1..] {
-            match vlie_def::resolve_nested_type_in(db, view, current, seg.as_str()) {
+            match nested(db, view, current, seg.as_str()) {
                 vlie_def::NestedLookup::Declared(child) => current = child,
                 vlie_def::NestedLookup::Inherited { .. }
                     if importing.is_some_and(|file| {
@@ -2765,6 +2775,38 @@ mod tests {
         buf.extend_from_slice(&0u16.to_be_bytes()); // methods_count
         buf.extend_from_slice(&0u16.to_be_bytes()); // attributes_count
         buf
+    }
+
+    #[test]
+    fn hierarchy_queries_read_bytecode_superclass_and_member_types() {
+        let (_tmp, jar) = jar_with_classes(&[
+            (
+                "hierarchy/Base.class",
+                minimal_class_bytes("hierarchy/Base", "java/lang/Object"),
+            ),
+            (
+                "hierarchy/Base$Member.class",
+                minimal_class_bytes("hierarchy/Base$Member", "java/lang/Object"),
+            ),
+            (
+                "hierarchy/Sub.class",
+                minimal_class_bytes("hierarchy/Sub", "hierarchy/Base"),
+            ),
+        ]);
+        let mut db = TestDb::new();
+        set_classpath(&mut db, &jar);
+        db.add_java("import hierarchy.Sub; class Use extends Sub {}");
+        db.seal_workspace();
+        let db = db.db();
+        let base = vlie_def::resolve_type_id(db, "hierarchy", "Base").unwrap();
+        let sub = vlie_def::resolve_type_id(db, "hierarchy", "Sub").unwrap();
+        let owner = vlie_def::resolve_type_id(db, "", "Use").unwrap();
+        assert_eq!(crate::resolved_superclass(db, owner), Some(sub));
+        assert_eq!(crate::resolved_superclass(db, sub), Some(base));
+        assert!(crate::resolved_interfaces(db, sub).is_empty());
+        let name = vlie_salsa::Name::new(db, SmolStr::new_static("Member"));
+        let member = crate::resolved_nested_type(db, base, name).unwrap();
+        assert_eq!(crate::resolved_nested_type(db, owner, name), Some(member));
     }
 
     #[test]
