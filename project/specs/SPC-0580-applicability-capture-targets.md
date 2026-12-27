@@ -622,10 +622,10 @@ and `switch` leaves) propagates its `NestedCall` context via
 - **Array nullability**: Declared Java arrays default to
   `Nullability::Unknown` (platform nullability). For a source
   declaration, `context.rs` reads the outer array nullability from the
-  collected `TypeRef`; dimensioned array creation expressions
-  (`new T[n]`) get `Nullability::NotNull` (`REQ-2461`), while
-  initialized array creation expressions (`new T[]{...}`) receive
-  `Nullability::Unknown` in `Expr::ArrayNew`
+  source declaration view's `TypeRef` (SPC-0500); dimensioned array
+  creation expressions (`new T[n]`) get `Nullability::NotNull`
+  (`REQ-2461`), while initialized array creation expressions
+  (`new T[]{...}`) receive `Nullability::Unknown` in `Expr::ArrayNew`
   (`crates/vlie-infer/src/walk/expr.rs`) because `dimensions` is empty
   after lowering.
 

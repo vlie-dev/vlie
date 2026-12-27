@@ -731,6 +731,8 @@ loops, `catch` clauses, try resources, `when` branches, and blocks.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-def/src/source_nullability/tests.rs,
+  tests/diagnostics/kotlin/12-nullability/JavaAnnotationFamilyNullability.kt]
 
 The type system MUST normalize `org.jetbrains.annotations`, JSR-305,
 Lombok, and Spring nullability annotations to the same nullability
@@ -1105,15 +1107,25 @@ check narrows regardless of unrelated assignments in the loop.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-def/src/collector/mod.rs,
+- tests: [crates/vlie-def/src/source_nullability/tests.rs,
+  crates/vlie-def/src/collector/mod.rs, crates/vlie-def/src/queries.rs,
+  tests/pipeline/java/01-expressions/expr_annotated_cast.java,
+  tests/pipeline/java/02-statements/stmt_qualified_annotated_local.java,
+  crates/vlie-infer/src/declared_bounds.rs,
+  crates/vlie-infer/src/walk/entry/tests.rs,
+  tests/diagnostics/kotlin/12-nullability/JavaNullableBounds.kt,
+  tests/diagnostics/kotlin/12-nullability/JavaAnnotationFamilyNullability.kt,
   tests/diagnostics/kotlin/12-nullability/JavaRecordAccessorNullability.kt,
   tests/layers/items/java/AnnotatedRecord.java,
   tests/diagnostics/kotlin/12-nullability/JSpecifyArrayElementNullability.kt,
   tests/diagnostics/kotlin/12-nullability/JetBrainsArrayElementNullability.kt]
 
-A Java type annotated `@NonNull` MUST resolve to not-null and one
-annotated `@Nullable` to nullable, while a Kotlin type without `?`
-resolves to not-null.
+A Java type with a recognized not-null annotation MUST resolve to
+not-null, and one with a recognized nullable annotation MUST resolve to
+nullable. Recognition MUST use the resolved fully qualified annotation
+name (REQ-2004). An unresolved or unrelated annotation MUST leave a Java
+reference type's nullability unknown in the absence of a recognized
+nullability annotation. A Kotlin type without `?` resolves to not-null.
 
 ## REQ-8465
 

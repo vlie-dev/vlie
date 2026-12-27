@@ -1,0 +1,35 @@
+## Source
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+// ===== file: androidx/annotation/Nullable.java =====
+package androidx.annotation;
+public @interface Nullable {}
+
+// ===== file: com/example/Nullable.java =====
+package com.example;
+public @interface Nullable {}
+
+// ===== file: Api.java =====
+import androidx.annotation.*;
+
+public class Api {
+    @Nullable public String maybe() { return null; }
+    @com.example.Nullable public String platform() { return ""; }
+}
+
+// ===== file: Usage.kt =====
+fun length(api: Api): Int {
+    val maybe = api.maybe()
+    return maybe.length //~ K12004
+}
+
+fun platformLength(api: Api): Int {
+    val platform = api.platform()
+    return platform.length //~ K46001
+}
+
+## Diagnostics
+  (count: 2)
+K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'String?'. Use '?.', assert non-null with '!!', or guard with a null check.  23:12..23:17  "maybe"
+K46001    KPlatformTypeCoercion                Java platform type 'String!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  28:12..28:27  "platform.length"

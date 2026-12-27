@@ -60,6 +60,8 @@ the type inference MUST report K12003 UnexpectedSafeCall.
   [tests/diagnostics/kotlin/12-nullability/UnsafeCallOnNullableParamIsFlagged.kt,
   tests/diagnostics/kotlin/12-nullability/UnsafeMethodCallOnNullableIsFlagged.kt,
   tests/diagnostics/kotlin/12-nullability/NonNullReceiverExtensionCallIsFlagged.kt,
+  tests/diagnostics/kotlin/12-nullability/JavaAnnotationFamilyNullability.kt,
+  tests/diagnostics/kotlin/12-nullability/JavaNullableBounds.kt,
   tests/diagnostics/kotlin/12-nullability/NullableReceiverExtensionCallIsClean.kt]
 
 When a Kotlin member call or property access without a safe call or
@@ -186,7 +188,8 @@ marker.
 - revised: 2026-12-23
 - verification: behavioural
 - tests:
-  [tests/diagnostics/kotlin/46-nullness/PlatformFieldAfterLibraryExtension.kt,
+  [tests/diagnostics/kotlin/12-nullability/JavaAnnotationFamilyNullability.kt,
+  tests/diagnostics/kotlin/46-nullness/PlatformFieldAfterLibraryExtension.kt,
   tests/diagnostics/kotlin/46-nullness/PlatformTypeCoercionOnValDeclarationIsFlagged.kt,
   tests/diagnostics/kotlin/46-nullness/PlatformTypeCoercionOnReassignmentIsFlagged.kt,
   tests/diagnostics/kotlin/46-nullness/PlatformTypeCoercionOnReturnIsFlagged.kt,

@@ -26,10 +26,10 @@ states:
 
 ## Status
 
-| Aspect                    | State                                                                                                                                                                                                     |
-| ------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation status     | **Implemented**                                                                                                                                                                                           |
-| Owning crates and modules | `vlie-def` (`decl_provider.rs`, `decl_queries.rs`, `jvm_projection.rs`, `jvm_names.rs`, `kotlin_args.rs`, `extensions.rs`), `vlie-hir` (`local_anon_lookup.rs`, `lib.rs`), `vlie-infer` (`supertypes.rs`) |
+| Aspect                    | State                                                                                                                                                                                                                                                    |
+| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation status     | **Implemented**                                                                                                                                                                                                                                          |
+| Owning crates and modules | `vlie-def` (`decl_provider.rs`, `decl_queries.rs`, `jvm_projection.rs`, `jvm_names.rs`, `kotlin_args.rs`, `extensions.rs`, `source_nullability.rs`), `vlie-hir` (`local_anon_lookup.rs`, `lib.rs`), `vlie-infer` (`supertypes.rs`, `declared_bounds.rs`) |
 
 ## Scope
 
@@ -134,6 +134,18 @@ Notes on specific methods:
   (`REQ-7927`).
 
 ## Behaviour
+
+The Java source declaration view classifies written declaration and
+type-use nullability annotations against the declaring file's imports
+and visible types (`SPC-0500`). `normalized_java_declarations` reads the
+raw ItemTree, source type index and classpath before plugin
+augmentation; `SourceTypeDecl` and direct member readers share the
+resulting types, including class and method type-parameter bounds. The
+view scans each raw class for candidate annotations before copying it,
+and normalizes enum constant bodies in their own member scope. The
+normalized component type supplies a record's implicit field, accessor
+and canonical constructor parameter. The raw ItemTree remains
+independent of the annotation declarations it names.
 
 `TypeRef::Annotated` preserves type-use annotations through JVM
 projection. `@JvmWildcard` forces a wildcard in supported variant
@@ -569,7 +581,10 @@ participate in the same single-pass `CallSelection`:
 `receiver_call_candidates` (`walk/call.rs`) gathers methods from
 `vlie_hir::local_or_anon_methods` followed by non-overridden supertype
 methods and selects via `select_through_receiver`. Kotlin calls use
-`kotlin_call::receiver_members` and `type_selected_member`.
+`kotlin_call::receiver_members` and `type_selected_member`. Java member
+signatures re-extracted from local and anonymous class bodies receive
+the same declaring-file annotation normalization as item-tree
+declarations (SPC-0500).
 
 ## Failure paths
 

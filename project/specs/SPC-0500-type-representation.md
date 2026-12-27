@@ -33,12 +33,12 @@ states:
 
 ## Status
 
-| Field                           | Value                                                                                                                                                                                        |
-| ------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| State                           | Implemented                                                                                                                                                                                  |
-| Owning crates                   | `vlie-types` (`kind`, `nullability`, `type_arg`, `primitive`, `infer_ty`, `mapping`, `constant`), `vlie-salsa` (`TypeId`, `DeclOrigin`)                                                      |
-| Consuming cross-language layers | `vlie-def` (`jvm_projection`, `jvm_names`, `collector::types`), `vlie-infer` (`java_view`, `kotlin_view`, `subtype_checker`, `table`, `type_printer`), `vlie-stubs` (`nullability`, unwired) |
-| Child specifications            | `SPC-0510` (subtype checker and assignability), `SPC-0520` (type printer), `SPC-0530` (Kotlin core and JVM mapped types), `SPC-0570` (constraint inference engine)                           |
+| Field                           | Value                                                                                                                                                                                                     |
+| ------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| State                           | Implemented                                                                                                                                                                                               |
+| Owning crates                   | `vlie-types` (`kind`, `nullability`, `type_arg`, `primitive`, `infer_ty`, `mapping`, `constant`), `vlie-salsa` (`TypeId`, `DeclOrigin`)                                                                   |
+| Consuming cross-language layers | `vlie-def` (`jvm_projection`, `jvm_names`, `collector::types`, `source_nullability`), `vlie-infer` (`java_view`, `kotlin_view`, `subtype_checker`, `table`, `type_printer`), `vlie-stubs` (`nullability`) |
+| Child specifications            | `SPC-0510` (subtype checker and assignability), `SPC-0520` (type printer), `SPC-0530` (Kotlin core and JVM mapped types), `SPC-0570` (constraint inference engine)                                        |
 
 Core interned types, three-state nullability, wildcards and projections,
 capture conversion, transient `InferTy`, Java constant folding, and
@@ -65,7 +65,7 @@ Prerequisites are declarations (`SPC-0700`–`SPC-0720`) and HIR lowering
 ```mermaid
 flowchart LR
  Salsa["vlie-salsa (TypeId, DeclOrigin)"] --> Types["vlie-types (Type, TypeKind, Nullability, TypeArg, InferTy, mapping, constant)"]
- Types --> Def["vlie-def (jvm_projection, jvm_names, collector::types)"]
+ Types --> Def["vlie-def (jvm_projection, jvm_names, collector::types, source_nullability)"]
  Types --> Infer["vlie-infer (java_view, kotlin_view, table, subtype_checker, type_printer)"]
  Def --> Infer
 ```
@@ -85,9 +85,10 @@ flowchart LR
 - **`vlie-def`**: Depends on `vlie-types` and re-exports
   `vlie_types::Nullability`. Owns `jvm_projection` (projecting Kotlin
   source declarations to JVM signatures for Java callers), `jvm_names`
-  (`jvm_mapped_name` and builtin mappings), and `collector::types`
-  (extracting `TypeRef` nullability during single-file ItemTree
-  collection).
+  (`jvm_mapped_name` and builtin mappings), `collector::types`
+  (extracting written annotations and Kotlin nullability), and
+  `source_nullability` (normalizing Java source types in the declaration
+  view).
 - **`vlie-infer`**: Owns `java_view::kotlin_type_for_java` (mapping
   Kotlin-inferred types for Java callers), `kotlin_view` (each
   language's value types, and a Java type as Kotlin reads it),
@@ -358,16 +359,24 @@ carried directly on every `Type` (REQ-2001, REQ-7461).
   (`org.checkerframework.checker.nullness.qual`), SpotBugs
   (`edu.umd.cs.findbugs.annotations`), Lombok (`lombok.NonNull`), Spring
   (`org.springframework.lang`), and JSpecify
-  (`org.jspecify.annotations`). The Java source collector recognizes
-  annotations on named types by simple name and preserves explicit
-  type-use nullability. On arrays, including varargs, it identifies
-  leading annotations by their qualified spelling or explicit
-  single-type import. JSR-305 `javax.annotation.Nullable` and `Nonnull`
-  qualify the outer array. Leading JSpecify and JetBrains nullability
-  annotations qualify the base element. An unresolved annotation leaves
-  the array and element as collected. The bytecode nullability helper in
-  `vlie-stubs/src/nullability.rs` uses a separate annotation family list
-  and is unwired.
+  (`org.jspecify.annotations`). JSR-305 and SpotBugs include
+  `CheckForNull`. The Java ItemTree preserves written annotations and
+  leaves written Java reference types at `Unknown`. The source
+  declaration view resolves annotation names against qualified names,
+  explicit imports, the declaring package, and on-demand imports in the
+  file's visible workspace and classpath. Unresolved or ambiguous names
+  and annotations outside the recognized families leave nullability
+  unknown. Annotations written on a type take precedence over
+  declaration annotations and classify each annotated type argument,
+  bound, and array dimension. Source class and method bounds resolve
+  from the normalized declaration view, including bounds read during
+  Kotlin inference. Single-static-imports name class members and cannot
+  name the top-level annotation classes the families recognize. Leading
+  JSR-305 annotations qualify the outer array, while leading JSpecify
+  and JetBrains annotations qualify the base element, including for
+  varargs. Kotlin source nullability follows its type syntax. The
+  bytecode nullability helper in `vlie-stubs/src/nullability.rs` uses a
+  separate annotation family list for class-file descriptors (SPC-0730).
 
 ### Type arguments
 

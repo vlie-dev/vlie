@@ -1142,14 +1142,14 @@ Key invariants and validation rules on plugin outputs:
 
 - **Data, not callbacks**: Plugin facts (`modify`, `sneaky_throws`,
   `extension_methods`, `delegate`, `report`, `local_types`) are pure
-  data computed from one file with unresolved written types, never
-  Starlark callbacks invoked during inference. `vlie-def` performs no
-  name or type resolution on facts; `plugin_outputs` and
-  `java_declarations` are Salsa memos unaffected by body-only edits, and
-  each downstream Java-only stage resolves written types in the class's
-  scope. The fact constructors are a fixed set, and body effects are
-  limited to `helpers`, `local_types`, and `report_uses`; no Starlark
-  hook runs per body.
+  data computed from one file with written types and classified Java
+  nullability annotations, never Starlark callbacks invoked during
+  inference. `vlie-def` performs no name or type resolution on facts;
+  `plugin_outputs` and `java_declarations` are Salsa memos unaffected by
+  body-only edits, and each downstream Java-only stage resolves written
+  types in the class's scope. The fact constructors are a fixed set, and
+  body effects are limited to `helpers`, `local_types`, and
+  `report_uses`; no Starlark hook runs per body.
 - **`cause` attribution and plugin annotations**: `cause` names a field
   of the class (or `None` for the class itself) and sets the synthetic
   member's `FileAstId` to that declaration so go-to-definition lands on
@@ -1247,8 +1247,9 @@ feed every downstream Java stage:
   are unchanged. Cancellation propagates through the host boundary via
   the cancellation probe, with Salsa unwinding after the evaluator
   returns.
-- `java_declarations(db, file)`: clones the file's `ItemTree` (persisted
-  at `ItemTreeIndex::FORMAT_VERSION = 23`), applies `modify` facts in
+- `java_declarations(db, file)`: reads the file's normalized declaration
+  view from its `ItemTree` (persisted at
+  `ItemTreeIndex::FORMAT_VERSION = 24`), applies `modify` facts in
   place, appends synthetic members after source members (preserving
   source slot indices), and records `SyntheticMember` (including
   `PluginConstructorInit` and `Constant` at arbitrary nesting depth),

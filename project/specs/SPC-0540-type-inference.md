@@ -241,11 +241,14 @@ fail silently).
   diagnostics when HIR desugaring shares a child expression (for example
   `for`-loop iterators or destructuring receivers).
 - Expected types flow top-down from assignment targets, call parameter
-  positions, field initializers, `return`, and `yield` (REQ-2203). In
-  Java, non-poly contexts (`Expr::Block` statements, casts other than
-  lambda/method-ref operands, conditions, switch scrutinees, operators,
-  `instanceof` operands) isolate their children with
-  `PushExpected(None)` (`SPC-0580`).
+  positions, field initializers, `return`, and `yield` (REQ-2203). A
+  Java field initializer takes its target type from the source
+  declaration view with classified nullability, before processor plugins
+  augment the declaration (SPC-0500, SPC-0720). In Java, non-poly
+  contexts (`Expr::Block` statements, casts other than lambda/method-ref
+  operands, conditions, switch scrutinees, operators, `instanceof`
+  operands) isolate their children with `PushExpected(None)`
+  (`SPC-0580`).
 - For a Kotlin function, `walk_body` resolves the declared return type
   in the body's scope. A resolved type other than `Unit` supplies the
   expected type of the expression body and of values returned to the

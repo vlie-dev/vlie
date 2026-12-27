@@ -43,6 +43,7 @@ mod override_visibility;
 pub mod persist;
 pub mod queries;
 mod source_callables;
+mod source_nullability;
 mod type_aliases;
 
 pub use api_declarations::{alias_declaration, class_declaration, declared_member_declaration};
@@ -106,6 +107,10 @@ pub use source_callables::{
     SourceCallable, SourceTopLevel, SourceTypeAlias, class_source_name, receiver_key,
     source_callables_in, source_callables_named, source_callables_without_receiver,
     source_extensions_on, source_package_members,
+};
+pub use source_nullability::{
+    normalize_java_class_declaration, normalize_java_member_declarations,
+    normalized_java_declarations,
 };
 pub use type_aliases::{
     TypeAliasDecl, TypeAliasLoc, aliased_type, class_and_enclosing, declared_type_alias,

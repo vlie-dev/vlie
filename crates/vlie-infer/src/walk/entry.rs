@@ -207,7 +207,7 @@ fn java_field_type<'db>(ctx: &InferenceContext<'db>) -> Option<Type<'db>> {
     // writes, which a processor plugin may have replaced for every other
     // reader: `@Getter(lazy = true)`'s field holds a holder, while its
     // initializer computes the declared value (ADR-0688).
-    let tree = vlie_def::queries::item_tree(ctx.db, sf);
+    let tree = vlie_def::normalized_java_declarations(ctx.db, sf);
     let MemberItem::Field(field) = ctx.func.class_member(ctx.db, tree)? else {
         return None;
     };
@@ -930,3 +930,6 @@ fn argument_calls<'db>(
     }
     calls
 }
+
+#[cfg(test)]
+mod tests;
