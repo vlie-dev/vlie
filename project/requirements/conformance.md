@@ -227,7 +227,8 @@ hides which one moved.
 - status: approved
 - revised: 2026-11-02
 - verification: behavioural
-- tests: [crates/vlie-oracle/src/jdk.rs]
+- tests: [crates/vlie-oracle/src/jdk.rs,
+  crates/vlie-oracle/src/oracle/kotlin_testdata.rs]
 
 For each Java or Kotlin source file it is given, the conformance oracle
 MUST report whether `javac` or `kotlinc` accepts the file and whether
@@ -280,7 +281,8 @@ can't be compared with a later one.
 - status: approved
 - revised: 2026-11-02
 - verification: behavioural
-- tests: [crates/vlie-oracle/src/oracle/report.rs]
+- tests: [crates/vlie-oracle/src/oracle/report.rs,
+  crates/vlie-oracle/src/oracle/kotlin_testdata.rs]
 
 A conformance figure computed only from code that compiles MUST be
 reported as a false-positive measure.
