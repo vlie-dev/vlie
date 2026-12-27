@@ -1708,7 +1708,10 @@ KInternalError. For Java files it reports J90001 JInternalError.
   crates/vlie-analysis/src/module_graph/sites.rs,
   crates/vlie-cfg/tests/flow_jumps.rs, crates/vlie-cfg/tests/cfg.rs,
   crates/vlie-infer/src/walk/tests.rs,
-  crates/vlie-cfg/tests/flow_depth.rs]
+  crates/vlie-cfg/tests/flow_depth.rs,
+  crates/vlie-hir/src/lower/util.rs,
+  tests/diagnostics/java/33-compilation/InternalLimit_long_left_associative_chain_negative.java,
+  tests/diagnostics/kotlin/18-operators-and-conventions/InternalLimit_long_left_associative_chain_negative.kt]
 
 Analysis MUST NOT overflow the stack on any input, on a thread with the
 default stack size of the platform's Rust runtime.

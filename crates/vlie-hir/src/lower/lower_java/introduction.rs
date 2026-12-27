@@ -35,36 +35,40 @@ fn collect<'db>(
     when: bool,
     out: &mut SmallVec<[BindingId<'db>; 4]>,
 ) {
-    match &ctx.exprs[expr] {
-        Expr::TypeCheck {
-            binding, pattern, ..
-        } if when => {
-            out.extend(*binding);
-            if let Some(pattern) = pattern {
-                pattern_bindings(ctx, *pattern, out);
+    let mut stack: SmallVec<[(ExprId<'db>, bool); 8]> = SmallVec::new();
+    stack.push((expr, when));
+    while let Some((expr, when)) = stack.pop() {
+        match &ctx.exprs[expr] {
+            Expr::TypeCheck {
+                binding, pattern, ..
+            } if when => {
+                out.extend(*binding);
+                if let Some(pattern) = pattern {
+                    pattern_bindings(ctx, *pattern, out);
+                }
             }
+            Expr::UnaryOp {
+                expr,
+                op: UnaryOp::Not,
+            } => stack.push((*expr, !when)),
+            Expr::BinaryOp {
+                lhs,
+                rhs,
+                op: BinaryOp::And,
+            } if when => {
+                stack.push((*rhs, true));
+                stack.push((*lhs, true));
+            }
+            Expr::BinaryOp {
+                lhs,
+                rhs,
+                op: BinaryOp::Or,
+            } if !when => {
+                stack.push((*rhs, false));
+                stack.push((*lhs, false));
+            }
+            _ => {}
         }
-        Expr::UnaryOp {
-            expr,
-            op: UnaryOp::Not,
-        } => collect(ctx, *expr, !when, out),
-        Expr::BinaryOp {
-            lhs,
-            rhs,
-            op: BinaryOp::And,
-        } if when => {
-            collect(ctx, *lhs, true, out);
-            collect(ctx, *rhs, true, out);
-        }
-        Expr::BinaryOp {
-            lhs,
-            rhs,
-            op: BinaryOp::Or,
-        } if !when => {
-            collect(ctx, *lhs, false, out);
-            collect(ctx, *rhs, false, out);
-        }
-        _ => {}
     }
 }
 

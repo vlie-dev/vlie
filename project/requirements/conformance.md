@@ -377,7 +377,8 @@ it against the other sources needs one.
 - tests: [crates/vlie-testsuite/tests/diagnostics.rs,
   tests/diagnostics/java/04-visibility-and-access/PackageNotExportedToUnnamed_below_java_9_negative.java,
   tests/diagnostics/java/11-call-application/TypeMismatch_reference_search_reads_a_type_variable_input_negative.java,
-  tests/diagnostics/java/11-call-application/ArgumentTypeMismatch_reference_through_an_unread_local_class_bound_negative.java]
+  tests/diagnostics/java/11-call-application/ArgumentTypeMismatch_reference_through_an_unread_local_class_bound_negative.java,
+  tests/diagnostics/java/33-compilation/InternalLimit_long_left_associative_chain_negative.java]
 
 Vlie MUST report no error-level diagnostic on a Java source file that
 javac 25 compiles without an error at the project's language level.

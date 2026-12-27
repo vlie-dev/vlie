@@ -955,6 +955,27 @@ for lowering diagnostics would hide real lowering bugs behind unrelated
 diagnostics, so any cleanly parsed construct without an HIR form is
 either rejected by syntax or semantic checks or fixed as a lowering bug.
 
+Lowering walks the left spine of a left-associative operator chain
+iteratively. The parser builds `a + b + c` as `((a + b) + c)`, so a
+chain of `n` operands nests `n - 1` binary nodes down their first
+children. `left_spine` (`crates/vlie-hir/src/lower/util.rs`) collects
+that spine, outermost first, for Java `BINARY_EXPR` (`lower_binary_expr`
+in `crates/vlie-hir/src/lower/lower_java/expr.rs`) and Kotlin
+`KT_BINARY_EXPR` (`lower_kt_binary_expr` in
+`crates/vlie-hir/src/lower/lower_kotlin/expr/mod.rs`). The chain takes
+one level of the recursion budget, its innermost left operand and each
+right operand one more, so a chain of any length that javac or kotlinc
+accepts lowers in full (`REQ-9714`, `REQ-9889`). Genuinely nested
+operands, such as a parenthesized or right-hand chain, still count one
+level each against the limit. The lowered form matches a recursive
+lowering exactly: the same left-leaning `Expr::BinaryOp` nodes, each
+mapped to its own syntax node, allocated left to right (the innermost
+left operand, then each right operand before the node that joins it),
+and the right operand of a Java `&&` or `||` sees the pattern variables
+its left operand introduces when true or false (JLS 6.3.1.1, 6.3.1.2). A
+spine node without a recognized operator ends the spine and lowers as an
+ordinary operand, to `Expr::Missing`.
+
 ### `BodyOwner`, `body_sites`, and split inference dispatch
 
 - **`FunctionLoc` and `BodyOwner`:** `FunctionLoc` stores

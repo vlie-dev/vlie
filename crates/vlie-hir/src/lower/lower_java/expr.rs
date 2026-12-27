@@ -32,6 +32,7 @@ use super::node_ident_range;
 use super::node_ident_text;
 use super::ptr_of;
 use super::record_conflicts;
+use crate::lower::left_spine;
 use crate::lower::parse_java_int_literal;
 use crate::lower::util::pattern_is_final;
 use crate::scopes::ScopeKind;
@@ -236,25 +237,48 @@ fn lower_class_type_as_name<'db>(
     Some(expr)
 }
 
+/// The operator of a `BINARY_EXPR`, or `None` when error recovery left none.
+fn binary_operator(node: &SyntaxNode) -> Option<(BinaryOp, rowan::TextRange)> {
+    node.children_with_tokens()
+        .find_map(|it| match it {
+            rowan::NodeOrToken::Token(t) if is_binary_op(t.kind()) => Some(t),
+            _ => None,
+        })
+        .and_then(|t| binary_op_from_kind(t.kind()).map(|op| (op, t.text_range())))
+}
+
+/// Lowers a binary expression. The left spine of a left-associative chain is
+/// walked iteratively (`left_spine`), so a chain of any length consumes one
+/// depth unit, not one native frame per operand. Allocation order matches
+/// the recursive form: the innermost left operand, then each right operand
+/// and node outward.
 fn lower_binary_expr<'db>(ctx: &mut LoweringCtx<'db>, node: &SyntaxNode) -> ExprId<'db> {
-    let op_token = node.children_with_tokens().find_map(|it| match it {
-        rowan::NodeOrToken::Token(t) if is_binary_op(t.kind()) => Some(t),
-        _ => None,
-    });
+    let spine = left_spine(node, binary_operator);
     // If no recognized operator token is present (e.g. CST error recovery), produce Missing
     // before lowering an operand, so no operand is left unreachable in the arena.
-    let Some((op, op_range)) =
-        op_token.and_then(|t| binary_op_from_kind(t.kind()).map(|op| (op, t.text_range())))
-    else {
+    let Some((innermost, _)) = spine.last() else {
         return ctx.alloc_expr_with_ptr(Expr::Missing, node);
     };
-    let mut children = node.children();
-    let lhs = children
+    let mut lhs = innermost
+        .children()
         .next()
         .map(|c| lower_expr(ctx, &c))
-        .unwrap_or_else(|| ctx.absent_expr(node));
-    // JLS 6.3.1.1, 6.3.1.2: the right operand of `&&` sees what the left
-    // introduces when true, and that of `||` what it introduces when false.
+        .unwrap_or_else(|| ctx.absent_expr(innermost));
+    for (n, (op, op_range)) in spine.iter().rev() {
+        lhs = lower_binary_rhs(ctx, n, *op, *op_range, lhs);
+    }
+    lhs
+}
+
+fn lower_binary_rhs<'db>(
+    ctx: &mut LoweringCtx<'db>,
+    node: &SyntaxNode,
+    op: BinaryOp,
+    op_range: rowan::TextRange,
+    lhs: ExprId<'db>,
+) -> ExprId<'db> {
+    let mut children = node.children();
+    children.next();
     let seen = match op {
         BinaryOp::And => introduced_when(ctx, lhs, true),
         BinaryOp::Or => introduced_when(ctx, lhs, false),
