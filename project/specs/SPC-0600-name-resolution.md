@@ -158,6 +158,7 @@ inherited through refinement and transitive source-set refinement.
 | `resolve/shared.rs`        | Visibility predicate `is_visible`, namespace filtering (`filter_ns`), Java method/variable namespace separation (`filter_callable`, `filter_variables`), and package helpers.                                                                                                                                                                  |
 | `resolve/visible_names.rs` | `visible_names_at` and its Salsa-memoized backing query `visible_names_in_scope`.                                                                                                                                                                                                                                                              |
 | `receivers.rs`             | Kotlin implicit receivers in force (`compute_static_receivers`, `receivers_in_force`), `@DslMarker` discovery (`dsl_markers_of`), and `TypeRef` resolution (`resolve_type_ref_to_id`, `resolve_type_ref_to_id_in_class_scope`, `resolve_type_ref_in_class`, `resolve_supertype_ref`, `on_demand_types`, `enclosing_member_type_is_ambiguous`). |
+| `hierarchy.rs`             | Tracked direct superclass, interface and member-type queries for source and bytecode declarations, with Salsa cycle recovery.                                                                                                                                                                                                                  |
 | `completion.rs`            | JLS 14.22 normal completion and reachability (`completion`, `can_complete_normally`, `introduction_in_force`, `scopes_in_force`, `body_reachability`, `body_walks`, `statement_roots`) for JLS 6.3.2 pattern-variable scoping.                                                                                                                 |
 | `constant.rs`              | Shared constant evaluation entry points and field-constant queries.                                                                                                                                                                                                                                                                            |
 | `constant/java.rs`         | Java evaluation (JLS 15.29) for body-wide and on-demand queries.                                                                                                                                                                                                                                                                               |
@@ -165,6 +166,39 @@ inherited through refinement and transitive source-set refinement.
 | `sealed.rs`                | Sealed-class and `permits` hierarchy resolution helpers.                                                                                                                                                                                                                                                                                       |
 | `source_path.rs`           | Source-path class lookup (`file_without_class`, `simple_name_without_class`) and `source_path_files_by_path` query for javac `bad.source.file.header` diagnostics.                                                                                                                                                                             |
 | `counters.rs`              | Per-phase diagnostic and resolution telemetry counters (`IMPORT_MAPS`, `NAMES_RESOLVED`, `NONLOCAL_LOOKUPS`, `PATHS_RESOLVED`, `SCOPES_ENUMERATED`).                                                                                                                                                                                           |
+
+### Tracked declaration hierarchy
+
+`resolved_superclass(db, owner)`, `resolved_interfaces(db, owner)`, and
+`resolved_nested_type(db, owner, name)` query the hierarchy by `TypeId`.
+The nested lookup takes an interned `Name`. The superclass is optional,
+the interfaces are ordered by their written clauses, and member-type
+lookup answers with the unique declaration's canonical identity. These
+entry points read source declarations in the declaring file's
+`FileImportMap`, including Java module imports and Kotlin default
+imports. They share the file-level type lookup and qualified-name walk
+with the ordinary resolution entry points.
+
+A named class reads its written clauses from the source item tree, and a
+body-local or anonymous class reads the HIR body of its declaring
+function. An enclosing class contributes its declared and inherited
+member types to a header's scope (JLS 6.3, 8.1.4). Kotlin's written
+supertype list is classified by resolved class and interface kind. The
+queries supply the language-specific implicit roots and read binary
+edges through the selected class declaration's stub. A qualified Java
+anonymous creation needs the inferred type of its enclosing instance and
+contributes no written edge here.
+
+Member-type lookup stops a branch at a declaration of the name, even
+when that member is inaccessible (JLS 8.5). It deduplicates common
+ancestors and member identities, leaves ambiguous inherited names
+unresolved, and uses an iterative worklist for graph cycles. The tracked
+edge and member-candidate queries recover a recursive name lookup with
+empty results through Salsa. They hold no thread-local recursion state.
+
+The hierarchy queries form a callable declaration-level API. Ordinary
+body name resolution and parameterized supertype inference still read
+their existing hierarchy paths; see SPC-0720.
 
 ### Two-layer architecture and invalidation
 

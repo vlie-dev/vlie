@@ -2,7 +2,7 @@
 id: SPC-1140
 artifact: spec
 status: live
-revised: 2026-12-24
+revised: 2026-12-27
 states:
   [
     REQ-5826,
@@ -65,7 +65,7 @@ including negative cases.
 | `J06004` | `UnresolvedName`                   | Error | 53       | `vlie-infer`, `vlie-analysis`                 |
 | `J06005` | `UnresolvedMethod`                 | Error | 84       | `vlie-infer` (aggregated in `vlie-analysis`)  |
 | `J06006` | `UnresolvedField`                  | Error | 8        | `vlie-infer`, `vlie-analysis`                 |
-| `J06007` | `UnresolvedTypeRef`                | Error | 69       | `vlie-infer`, `vlie-analysis`                 |
+| `J06007` | `UnresolvedTypeRef`                | Error | 70       | `vlie-infer`, `vlie-analysis`                 |
 | `J06008` | `IllegalReferenceToRestrictedType` | Error | 1        | `vlie-analysis`                               |
 | `J06009` | `ClassFileUnreadable`              | Error | 8        | `vlie-resolve`, `vlie-analysis`, `vlie-infer` |
 | `J06010` | `SourceFileWithoutClass`           | Error | 8        | `vlie-analysis`, `vlie-infer`                 |
@@ -573,6 +573,7 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J06004` | `enum-label-of-anonymous-class-member-enum`                     | near miss: `case START ->` on a field of an anonymous class typed by the enum the anonymous class declares, whose name the field's type resolves in the anonymous class's body (JLS 6.3, 14.11.1)                                                                                                                                                                 |
 | `J06004` | `untyped-lambda-parameter-use-in-the-body`                      | the `y` of that lambda's body, which no parameter declares                                                                                                                                                                                                                                                                                                        |
 | `J06003` | `member-type-in-own-supertype-clause`                           | near miss: a member class's `extends` names its enclosing interface's `AbstractBase`, which hides the `AbstractBase` that interface inherits; the class's own inherited member types are not in scope there (JLS 6.3, 8.1.4)                                                                                                                                      |
+| `J06007` | `module-import-in-supertype`                                    | near miss: a Java 25 superclass clause names a class from `import module java.base;`                                                                                                                                                                                                                                                                              |
 | `J06007` | `type-from-module-import`                                       | near miss: a cast names a type `import module java.base;` brings in                                                                                                                                                                                                                                                                                               |
 | `J06007` | `module-import-of-package-only-a-test-descriptor-exports`       | under `import module a;` in module `b`, a field names a type of a package only the descriptor of `a`'s test compilation exports (REQ-2856)                                                                                                                                                                                                                        |
 | `J06007` | `module-import-of-own-test-descriptor-export`                   | near miss: a test source of `a` with `import module a;` names a type of the package its own test descriptor exports (REQ-2856)                                                                                                                                                                                                                                    |

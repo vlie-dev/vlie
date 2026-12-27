@@ -2,7 +2,7 @@
 id: SPC-0700
 artifact: spec
 status: live
-revised: 2026-12-26
+revised: 2026-12-27
 states:
   [
     REQ-3005,
@@ -108,6 +108,13 @@ rather than inspecting raw source trees or `.class` files directly
   `BytecodeTypeDecl` chains. The selected `ClassViewKey` governs both
   the tracked `supertypes_in_view` query and the untracked walk for
   types containing invocation-local captures (`SPC-0510`).
+
+- **Declaration-level hierarchy queries** in `vlie-resolve` expose the
+  resolved direct superclass, interfaces, and unique declared or
+  inherited member type by `TypeId` (SPC-0600). Source hierarchy
+  resolution reads the declaring file's imports and written type
+  references. Bytecode hierarchy resolution reads the declaration's
+  stub.
 
 ### Boundary failure paths
 

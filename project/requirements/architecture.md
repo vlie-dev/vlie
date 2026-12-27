@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: architecture
-revised: 2026-12-25
+revised: 2026-12-27
 ---
 
 # Architecture requirements
@@ -332,8 +332,11 @@ persistent stub caches by toolchain identity with bounded eviction.
 
 - class: maintainability
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-27
 - verification: static
+- tests: [crates/vlie-testsuite/tests/it/crate_graph.rs,
+  crates/vlie-resolve/tests/hierarchy.rs,
+  crates/vlie-resolve/src/import_map.rs]
 
 Declaration, stub, HIR, and resolution crates MUST maintain strict
 acyclic crate boundaries with cross-language Kotlin-to-Java projection

@@ -908,6 +908,24 @@ pub fn resolve_type_ref_to_id<'db>(
     file_import_map: &FileImportMap<'db>,
     type_ref: &TypeRef,
 ) -> Option<TypeId<'db>> {
+    resolve_type_ref_to_id_with(
+        db,
+        file_import_map,
+        type_ref,
+        vlie_def::resolve_nested_type_in,
+    )
+}
+
+/// The nested-member lookup used by the file import tiers.
+pub(crate) type NestedLookupFn<'db> =
+    fn(&'db dyn Db, vlie_def::ClassViewKey<'db>, TypeId<'db>, &str) -> vlie_def::NestedLookup<'db>;
+
+pub(crate) fn resolve_type_ref_to_id_with<'db>(
+    db: &'db dyn Db,
+    file_import_map: &FileImportMap<'db>,
+    type_ref: &TypeRef,
+    nested: NestedLookupFn<'db>,
+) -> Option<TypeId<'db>> {
     if let Some(TypeRef::Named { name, .. }) = type_ref.function_class() {
         return vlie_def::kotlin_builtin_type_id_from(db, file_import_map.file, name.as_str());
     }
@@ -925,7 +943,7 @@ pub fn resolve_type_ref_to_id<'db>(
     }
 
     if let Some(aliased) = vlie_def::expand_type_alias(db, file_import_map.file, type_ref) {
-        return resolve_type_ref_to_id(db, file_import_map, &aliased);
+        return resolve_type_ref_to_id_with(db, file_import_map, &aliased, nested);
     }
 
     // Qualified path: `qualifier.Name` — try as package + class name directly
@@ -950,11 +968,13 @@ pub fn resolve_type_ref_to_id<'db>(
         // chain — the qualifier-is-a-package guess above can never see this
         // shape at all.
         let qualifier_head = TypeRef::named([], qualifier[0].clone());
-        if let Some(mut current) = resolve_type_ref_to_id(db, file_import_map, &qualifier_head) {
+        if let Some(mut current) =
+            resolve_type_ref_to_id_with(db, file_import_map, &qualifier_head, nested)
+        {
             let view = vlie_def::ClassViewKey::of_file(db, file_import_map.file);
             let mut resolved = true;
             for seg in qualifier[1..].iter().chain([name]) {
-                match vlie_def::resolve_nested_type_in(db, view, current, seg.as_str()) {
+                match nested(db, view, current, seg.as_str()) {
                     vlie_def::NestedLookup::Declared(child) => current = child,
                     vlie_def::NestedLookup::Inherited { type_id, .. } => current = type_id,
                     vlie_def::NestedLookup::Absent => {
@@ -973,9 +993,13 @@ pub fn resolve_type_ref_to_id<'db>(
         // own split-walk), for a qualifier this file never imports as a
         // standalone type.
         let full_path: Vec<Name> = qualifier.iter().cloned().chain([name.clone()]).collect();
-        if let Some((tid, _)) =
-            crate::import_map::resolve_nested_type_path(db, &full_path, file_import_map.file)
-        {
+        if let Some((tid, _)) = crate::import_map::walk_nested_type_path_with(
+            db,
+            &full_path,
+            file_import_map.file,
+            false,
+            nested,
+        ) {
             return Some(tid);
         }
         return None;
@@ -1025,7 +1049,7 @@ pub fn resolve_type_ref_to_id<'db>(
     // JLS 6.4.1: no on-demand import shadows another, so the tier answers only
     // when every type it makes visible under the name is the same one; two
     // different ones leave the name unresolved, and the use reports `J06003`.
-    match on_demand_types(db, file_import_map, name_str).as_slice() {
+    match on_demand_types_with(db, file_import_map, name_str, nested).as_slice() {
         [only] => Some(*only),
         _ => None,
     }
@@ -1043,6 +1067,20 @@ pub fn on_demand_types<'db>(
     db: &'db dyn Db,
     file_import_map: &FileImportMap<'db>,
     name_str: &str,
+) -> SmallVec<[TypeId<'db>; 1]> {
+    on_demand_types_with(
+        db,
+        file_import_map,
+        name_str,
+        vlie_def::resolve_nested_type_in,
+    )
+}
+
+fn on_demand_types_with<'db>(
+    db: &'db dyn Db,
+    file_import_map: &FileImportMap<'db>,
+    name_str: &str,
+    nested: NestedLookupFn<'db>,
 ) -> SmallVec<[TypeId<'db>; 1]> {
     let view = vlie_def::ClassViewKey::of_file(db, file_import_map.file);
     let from_pkg_str = file_import_map
@@ -1120,7 +1158,7 @@ pub fn on_demand_types<'db>(
             // 7.5.4). Either import brings in only the accessible ones.
             StarImportSource::Type(owner) | StarImportSource::Static(owner) => {
                 let member = if matches!(star.source, StarImportSource::Static(_)) {
-                    match vlie_def::resolve_nested_type_in(db, view, *owner, name_str) {
+                    match nested(db, view, *owner, name_str) {
                         vlie_def::NestedLookup::Declared(id)
                         | vlie_def::NestedLookup::Inherited { type_id: id, .. } => Some(id),
                         vlie_def::NestedLookup::Absent => None,
