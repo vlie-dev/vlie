@@ -6,8 +6,8 @@
 //! Structural rules within a single `module-info` compilation unit: duplicate
 //! directives, a stray `package` declaration, and multiple module declarations.
 //! The cross-module diagnostics of this theme (module resolution, `requires`
-//! cycles, read-edge checks) need a module graph across compilation units, which
-//! the single-file gold harness does not model; those remain reserved.
+//! cycles, read-edge checks) read the module graph across compilation units, so
+//! `crate::module_graph` reports them.
 
 use smol_str::SmolStr;
 use std::collections::BTreeSet;

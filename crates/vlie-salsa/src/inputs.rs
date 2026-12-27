@@ -610,6 +610,12 @@ impl FileCompilations {
     pub fn compilation_of(self, db: &dyn crate::Db, file: FileId) -> Option<CompilationId> {
         self.by_file(db).get(&file).cloned()
     }
+
+    /// Whether `compilation` compiles a module's tests, as the project model
+    /// marks it.
+    pub fn compiles_tests(self, db: &dyn crate::Db, compilation: &CompilationId) -> bool {
+        self.tests(db).contains(compilation)
+    }
 }
 
 /// How often the workspace's code uses each symbol, by typed context, for

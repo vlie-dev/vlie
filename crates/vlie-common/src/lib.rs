@@ -64,8 +64,9 @@ pub use diagnostics::{
 };
 pub use file_id::{ContentHash, FileId, FileStamp};
 pub use fixture::{
-    FixtureFile, JAR_MANIFEST, SOURCE_PATH_DIR, carries_javac_verdict, class_path_jars,
-    module_path_jars, patch_archives, patch_module_args, split_multi_file_fixture,
+    FixtureFile, JAR_MANIFEST, SOURCE_PATH_DIR, build_modules, carries_javac_verdict,
+    class_path_jars, declared_module, module_path_jars, patch_archives, patch_module_args,
+    split_multi_file_fixture,
 };
 pub use generated::{GENERATED_SOURCE_DIRS, is_generated_source_path, may_hold_generated_source};
 pub use import_order::{AliasImports, StaticImports};

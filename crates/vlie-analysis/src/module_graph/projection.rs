@@ -4,7 +4,8 @@
 //! The module graph as one file's module checks read it (REQ-9422).
 //!
 //! The checks read a module's directives only along the `requires` edges
-//! from a few start modules: the file's own module, the modules its
+//! from a few start modules: the file's own module, the modules the
+//! descriptor it is compiled against requires, the modules its
 //! `--add-reads`, `--add-modules` and `--limit-modules` name, the module
 //! path's modules and what their descriptors require, and the modules a
 //! `module-info.java` declares and requires. Every module a check reads the
@@ -57,8 +58,24 @@ fn file_graph_seeds(db: &dyn Db, file: SourceFile) -> Arc<[SmolStr]> {
     let file_id = file.file_id(db);
     let options = vlie_salsa::javac_options_of(db, file_id);
     let mut seeds: BTreeSet<SmolStr> = BTreeSet::new();
-    seeds.extend(patched_module(db, file_id, &graph));
-    seeds.extend(graph.owning_module(db, file).map(|m| m.name.clone()));
+    // A test descriptor's own `requires` are no edge of its module's node, so
+    // the walk starts from them too (REQ-2856).
+    let patched = patched_module(db, file_id, &graph).map(|name| {
+        let descriptor = graph.descriptor_in(db, file, &name);
+        (name, descriptor)
+    });
+    let owning = graph
+        .owning_descriptor(db, file)
+        .map(|(module, descriptor)| (module.name.clone(), Some(descriptor)));
+    for (module, descriptor) in patched.into_iter().chain(owning) {
+        seeds.insert(module);
+        seeds.extend(
+            descriptor
+                .into_iter()
+                .flat_map(|d| &d.requires)
+                .map(|r| r.name.clone()),
+        );
+    }
     for (module, targets) in &options.add_reads {
         seeds.insert(module.clone());
         seeds.extend(targets.iter().cloned());
@@ -139,6 +156,7 @@ fn projected_graph<'db>(db: &'db dyn Db, view: GraphView<'db>) -> Arc<ModuleGrap
                         file: d.file,
                         root_dir: d.root_dir.clone(),
                         compilation: d.compilation.clone(),
+                        test: d.test,
                         requires: Vec::new(),
                         exports: Vec::new(),
                     })

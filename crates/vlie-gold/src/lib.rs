@@ -46,6 +46,7 @@ pub mod layer;
 pub mod lex_parse;
 pub mod module_path;
 pub mod resolve;
+mod test_modules;
 mod worker;
 
 use std::collections::BTreeMap;
@@ -285,22 +286,7 @@ fn module_source_path_placements(
         return placements;
     }
     let descriptor_dirs = descriptor_dirs(files);
-    // The module a build module's descriptor declares, the dotted name after
-    // its `module` keyword.
-    let declared = |id: &str| -> Option<&str> {
-        let descriptor = files.iter().find(|f| {
-            f.module_id.as_deref() == Some(id)
-                && f.name
-                    .as_deref()
-                    .is_some_and(|n| n.ends_with("module-info.java"))
-        })?;
-        let mut words = descriptor
-            .content
-            .split(|c: char| c.is_whitespace() || c == '{')
-            .filter(|w| !w.is_empty());
-        words.find(|w| *w == "module")?;
-        words.next()
-    };
+    let declared = |id: &str| vlie_common::declared_module(files, id);
     let patched = |file: &FixtureFile| {
         let (Some(id), Some(deps)) = (file.module_id.as_deref(), file.module_deps.as_ref()) else {
             return false;
@@ -616,6 +602,8 @@ impl GoldWriter {
                 std::sync::Arc::new(options_of(&args)),
             );
         }
+        test_modules::check(&header, &files, !patch_archives.is_empty())
+            .map_err(|message| HeaderError { line: 1, message })?;
         let mut placements = module_source_path_placements(&files, &file_ids, &header);
         for (file, &id) in files.iter().zip(&file_ids) {
             let Some(name) = file.name.as_deref() else {
@@ -674,10 +662,11 @@ impl GoldWriter {
             let compilations = BTreeMap::from([(id, compilation)]);
             let compilations = vlie_salsa::FileCompilations::new(db.db(), by_file, compilations);
             vlie_salsa::Db::set_file_compilations(db.db_mut(), compilations);
-        } else if (!module_assignments.is_empty() || kotlinc.is_some())
-            && files
-                .iter()
-                .any(|file| matches!(file.language, Language::Kotlin | Language::KotlinScript))
+        } else if !header.test_modules.is_empty()
+            || (!module_assignments.is_empty() || kotlinc.is_some())
+                && files
+                    .iter()
+                    .any(|file| matches!(file.language, Language::Kotlin | Language::KotlinScript))
         {
             let id = |module: &str| vlie_salsa::CompilationId {
                 module: module.into(),
@@ -727,7 +716,10 @@ impl GoldWriter {
                     compilation.depends_on.push(id(dep));
                 }
             }
-            let table = vlie_salsa::FileCompilations::new(db.db(), by_file, compilations);
+            let tests = header.test_modules.iter().map(|m| id(m)).collect();
+            let table = vlie_salsa::FileCompilations::builder(by_file, compilations)
+                .tests(tests)
+                .new(db.db());
             vlie_salsa::Db::set_file_compilations(db.db_mut(), table);
         }
         if !placements.is_empty() {

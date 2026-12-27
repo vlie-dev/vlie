@@ -115,11 +115,17 @@ fn membership(
 ) -> Membership {
     let file_id = file.file_id(db);
     if let Some(name) = patched_module(db, file_id, graph) {
-        let requires = graph.requires_of(&name).or_else(|| {
-            path.named(&name)
-                .filter(|m| !m.is_automatic())
-                .map(|m| m.requires.as_slice())
-        });
+        // The patching compilation's own descriptor of the module, as a test
+        // root's, is the one javac compiles against (REQ-2856).
+        let requires = graph
+            .descriptor_in(db, file, &name)
+            .map(|d| d.requires.as_slice())
+            .or_else(|| graph.requires_of(&name))
+            .or_else(|| {
+                path.named(&name)
+                    .filter(|m| !m.is_automatic())
+                    .map(|m| m.requires.as_slice())
+            });
         return match requires {
             Some(requires) => Membership::Named(NamedOwner {
                 name,
