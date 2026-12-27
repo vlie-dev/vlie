@@ -7,6 +7,7 @@
 mod build_inputs;
 pub mod capture;
 mod capture_policy;
+mod completeness;
 mod config;
 mod fingerprint;
 mod first;
@@ -31,7 +32,6 @@ mod run;
 mod template;
 mod tool;
 
-use std::fs;
 use std::path::{Path, PathBuf};
 
 pub use build_inputs::BuildInputs;
@@ -99,7 +99,7 @@ fn sync_alone(
     }
     let model = model_file::write_synced(root, model)?;
     if let Some(raw) = extracted.raw_output {
-        let _ = fs::remove_file(raw);
+        gradle::remove_raw_files(&raw);
     }
     Ok(model)
 }
@@ -673,7 +673,7 @@ fn build_model(
     // The raw model goes before the record names this run's build files, so
     // no record ever vouches for a file another run wrote.
     if !recover && let Some(raw_output) = &raw_output {
-        let _ = fs::remove_file(raw_output);
+        gradle::remove_raw_files(raw_output);
     }
     let record = RunRecord::starting(request, inputs.hashes.clone());
     run::write_run(root, &record).map_err(SyncError::RunUnrecorded)?;
@@ -690,8 +690,13 @@ fn build_model(
         model: None,
     });
 
+    let scope = if is_nested {
+        refinement::ExtractionScope::Nested
+    } else {
+        refinement::ExtractionScope::Root
+    };
     let extracted = match build_system {
-        BuildSystem::Gradle => gradle::extract(root, options)?,
+        BuildSystem::Gradle => gradle::extract(root, options, scope)?,
         BuildSystem::Maven => maven::extract(root, options)?,
         BuildSystem::Unknown => return Err(SyncError::NoBuild),
     };

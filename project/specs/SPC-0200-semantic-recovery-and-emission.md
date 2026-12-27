@@ -250,12 +250,15 @@ rules apply to the stages that remain available.
    misses across earlier files of the compilation eligible for full
    semantic analysis (`SPC-0240`).
 4. For Kotlin: applies the `has_syntax_errors` filter.
-5. When `ClasspathCompleteness` marks a file incomplete, suppresses
-   unresolved-symbol and missing-import-target diagnostics. This applies
-   to catch-all files and convention-detected Maven or Gradle sources in
-   workspaces with no loadable synced model. Compilation-level
-   configuration advisories explain classpath incompleteness and absent
-   platform libraries (SPC-1833, REQ-7514).
+5. When `ClasspathCompleteness` marks a file or compilation view
+   incomplete, suppresses unresolved-symbol and missing-import-target
+   diagnostics on that view while keeping complete sibling compilation
+   views of the same file active. This applies to catch-all files,
+   convention-detected Maven or Gradle sources in workspaces with no
+   loadable synced model, and synced compilation views whose model is
+   incomplete (`SPC-0150`). Compilation-level configuration advisories
+   explain classpath incompleteness and absent platform libraries
+   (SPC-1833, REQ-7514).
 6. When `DefaultBuild` marks a file outside the default build, retains
    warnings and drops `Error` diagnostics (`REQ-9760`).
 7. In `finish`: filters by `vlie_salsa::check_enabled`, applies

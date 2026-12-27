@@ -162,6 +162,66 @@ const KMP: &str = "configurations { jvmMainCompileClasspath }\n\
              extensions.add('kotlin',\n\
                new Expando(kotlinPluginVersion: '1.9.25', sourceSets: [main]))\n";
 
+/// A Kotlin Multiplatform module exercising a non-archive Kotlin/Native
+/// binary task, a throwing lazy provider inside `compileTask.libraries`,
+/// a throwing `compileTask.libraries` provider getter, a fallback
+/// `commonTestDependenciesMetadata` configuration, generated KSP roots,
+/// and an unresolvable `commonMain` source set.
+const KMP_NATIVE_AND_LAZY: &str = "configurations {\n\
+               jvmMainCompileClasspath\n\
+               iosArm64MainCompileClasspath\n\
+               jsMainCompileClasspath\n\
+               commonTestResolvableDependenciesMetadata { canBeResolved = false }\n\
+               commonTestDependenciesMetadata\n\
+             }\n\
+             dependencies {\n\
+               iosArm64MainCompileClasspath files('build/classes/jvm')\n\
+               commonTestDependenciesMetadata files('libs/meta.jar')\n\
+             }\n\
+             def iosBin = tasks.register('iosArm64Binaries') { }\n\
+             def lazyLibs = objects.fileCollection().from('libs/ok.jar', ({ throw new org.gradle.api.InvalidUserCodeException('commonizeNativeDistribution not run') } as java.util.concurrent.Callable))\n\
+             def jvmTask = tasks.register('compileKotlinJvm') {\n\
+               ext.libraries = lazyLibs\n\
+             }\n\
+             def jsTask = tasks.register('compileKotlinJs') {\n\
+               ext.libraries = providers.provider { throw new org.gradle.api.InvalidUserCodeException('js libraries getter failed') }\n\
+             }\n\
+             def commonMain = new Expando(name: 'commonMain', dependsOn: [],\n\
+               kotlin: new Expando(srcDirs: [file('src/commonMain/kotlin')]))\n\
+             def commonTest = new Expando(name: 'commonTest', dependsOn: [commonMain],\n\
+               kotlin: new Expando(srcDirs: [file('src/commonTest/kotlin')]))\n\
+             def jvmMain = new Expando(name: 'jvmMain', dependsOn: [commonMain],\n\
+               kotlin: new Expando(srcDirs: [file('src/jvmMain/kotlin')]))\n\
+             def iosMain = new Expando(name: 'iosArm64Main', dependsOn: [commonMain],\n\
+               kotlin: new Expando(srcDirs: [file('src/iosArm64Main/kotlin')]))\n\
+             def jsMain = new Expando(name: 'jsMain', dependsOn: [commonMain],\n\
+               kotlin: new Expando(srcDirs: [file('src/jsMain/kotlin')]))\n\
+             def jvmComp = new Expando(name: 'main', defaultSourceSet: jvmMain,\n\
+               compileDependencyConfigurationName: 'jvmMainCompileClasspath',\n\
+               allKotlinSourceSets: [jvmMain, commonMain],\n\
+               compileTaskProvider: jvmTask,\n\
+               output: new Expando(classesDirs: files('build/classes/jvm')))\n\
+             def iosComp = new Expando(name: 'main', defaultSourceSet: iosMain,\n\
+               compileDependencyConfigurationName: 'iosArm64MainCompileClasspath',\n\
+               allKotlinSourceSets: [iosMain, commonMain],\n\
+               compileTaskProvider: null,\n\
+               output: new Expando(classesDirs: files()))\n\
+             def jsComp = new Expando(name: 'main', defaultSourceSet: jsMain,\n\
+               compileDependencyConfigurationName: 'jsMainCompileClasspath',\n\
+               allKotlinSourceSets: [jsMain, commonMain],\n\
+               compileTaskProvider: jsTask,\n\
+               output: new Expando(classesDirs: files()))\n\
+             def jvmTarget = new Expando(platformType: 'jvm', artifactsTaskName: null,\n\
+               compilations: [jvmComp])\n\
+             def iosTarget = new Expando(platformType: 'native', artifactsTaskName: iosBin.name,\n\
+               compilations: [iosComp])\n\
+             def jsTarget = new Expando(platformType: 'js', artifactsTaskName: null,\n\
+               compilations: [jsComp])\n\
+             extensions.add('kotlin', new Expando(\n\
+               kotlinPluginVersion: '2.1.0',\n\
+               targets: [jvmTarget, iosTarget, jsTarget],\n\
+               sourceSets: [commonMain, commonTest, jvmMain, iosMain, jsMain]))\n";
+
 /// An Android module missing files of a compile task and of the fallback.
 const ANDROID: &str = "def set = { n -> new Expando(name: n,\n\
                java: new Expando(srcDirs: [file(\"src/$n/java\")])) }\n\
@@ -386,6 +446,23 @@ fn java_modules_report_what_they_lack() {
         "{:?}",
         config.jar_pool
     );
+
+    let comp_incomplete = |id: &str, name: &str| {
+        config
+            .modules
+            .iter()
+            .find(|m| m.id == id)
+            .unwrap()
+            .compilations
+            .iter()
+            .find(|c| c.name == name)
+            .unwrap()
+            .classpath_incomplete
+    };
+    assert!(!comp_incomplete(":healthy", "main"));
+    assert!(comp_incomplete(":missing", "main"));
+    assert!(comp_incomplete(":processors", "main"));
+    assert!(comp_incomplete(":processors", "test"));
 }
 
 fn assert_missing_and_failed(config: &ProjectConfig, root: &Path, report: &str) {
@@ -497,6 +574,23 @@ fn kotlin_and_android_modules_report_what_they_lack() {
     let kotlin = ("src/jvmMain/kotlin/A.kt", "class A\n");
     let Some((_tmp, root, config)) = sync_modules(&[
         module("kmp", KMP, &[("libs/a.jar", ""), kotlin]),
+        module(
+            "kmp-native-and-lazy",
+            KMP_NATIVE_AND_LAZY,
+            &[
+                ("libs/ok.jar", ""),
+                ("libs/meta.jar", ""),
+                ("src/commonMain/kotlin/C.kt", "class C\n"),
+                ("src/commonTest/kotlin/CTest.kt", "class CTest\n"),
+                ("src/jvmMain/kotlin/J.kt", "class J\n"),
+                ("src/iosArm64Main/kotlin/N.kt", "class N\n"),
+                ("src/jsMain/kotlin/W.kt", "class W\n"),
+                (
+                    "build/generated/ksp/jvm/jvmMain/kotlin/Gen.kt",
+                    "class Gen\n",
+                ),
+            ],
+        ),
         module("android", ANDROID, &[main, test]),
         module("flavored", FLAVORED, &[main, test]),
         module("plugin", KOTLIN_FAILURES, &[kotlin]),
@@ -509,6 +603,80 @@ fn kotlin_and_android_modules_report_what_they_lack() {
     assert!(kmp.contains("org.missing:lib:1.0 (jvmMain"), "{kmp}");
     assert!(kmp.contains("gone.jar (jvmMain)"), "{kmp}");
     assert!(has_jar(&config, &root.join("kmp/libs/a.jar")), "{kmp}");
+    let kmp_mod = config.modules.iter().find(|m| m.id == ":kmp").unwrap();
+    assert!(kmp_mod.compilations[0].classpath_incomplete);
+
+    let native_line = line(report, ":kmp-native-and-lazy");
+    assert!(
+        !native_line.contains("Kotlin target resolution"),
+        "non-archive native binaries task must not record a target failure: {native_line}"
+    );
+    assert!(
+        native_line.contains("unreadable classpath part ") && native_line.contains("(jvmMain"),
+        "{native_line}"
+    );
+    assert!(
+        native_line.contains("jsMain libraries resolution (jsMain"),
+        "throwing libraries provider getter must be recorded in resolution failures: {native_line}"
+    );
+    assert!(
+        native_line.contains("metadata classpath unavailable (commonMain)"),
+        "unresolvable common source set must be recorded in resolution failures: {native_line}"
+    );
+    let native_mod = config
+        .modules
+        .iter()
+        .find(|m| m.id == ":kmp-native-and-lazy")
+        .unwrap();
+    let comp = |name: &str| {
+        native_mod
+            .compilations
+            .iter()
+            .find(|c| c.name == name)
+            .unwrap()
+    };
+    let jvm = comp("jvmMain");
+    assert!(jvm.kmp_default_source_set);
+    assert!(jvm.kmp_variants.is_some());
+    assert!(jvm.classpath_incomplete);
+    let jvm_archives = native_mod.compilation_archives(&config, jvm);
+    assert!(
+        jvm_archives.contains(&root.join("kmp-native-and-lazy/libs/ok.jar")),
+        "resolved part of lazy libraries must reach jvmMain's compilation classpath: {jvm_archives:?}"
+    );
+    assert!(
+        jvm.source_roots
+            .iter()
+            .any(|r| r.ends_with("build/generated/ksp/jvm/jvmMain/kotlin")),
+        "generated KSP roots must survive throwing libraries resolution: {:?}",
+        jvm.source_roots
+    );
+    let js = comp("jsMain");
+    assert!(js.kmp_default_source_set);
+    assert!(js.kmp_variants.is_some());
+    assert!(
+        js.classpath_incomplete,
+        "throwing libraries provider getter must mark jsMain classpath_incomplete"
+    );
+    let ios = comp("iosArm64Main");
+    assert!(ios.kmp_default_source_set);
+    assert!(
+        !ios.classpath_incomplete,
+        "healthy sibling compilation must not inherit another compilation's library failure"
+    );
+    assert!(
+        ios.depends_on.iter().any(|dep| dep == "jvmMain"),
+        "intra-module compilation output should record a local depends_on edge: {:?}",
+        ios.depends_on
+    );
+    let common_test = comp("commonTest");
+    assert!(!common_test.classpath_incomplete);
+    let common_test_archives = native_mod.compilation_archives(&config, common_test);
+    assert!(
+        common_test_archives.contains(&root.join("kmp-native-and-lazy/libs/meta.jar")),
+        "fallback metadata jar must reach commonTest's compilation classpath: {common_test_archives:?}"
+    );
+    assert!(comp("commonMain").classpath_incomplete);
 
     let android = line(report, ":android");
     assert!(android.contains("task-gone.jar (main)"), "{android}");

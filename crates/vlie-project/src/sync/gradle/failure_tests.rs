@@ -474,3 +474,371 @@ fn a_failed_run_and_unresolved_dependencies_share_the_root_entry() {
         "{error}"
     );
 }
+
+/// REQ-1127, REQ-8721: a nested Gradle build whose source root traverses up
+/// via `..` into the enclosing repository is accepted during nested extraction,
+/// rebased onto the enclosing root, and merged without failing the sync.
+#[cfg(unix)]
+#[test]
+fn nested_gradle_build_with_parent_source_root_merges_and_rebases_cleanly() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let outer_model = r#"{
+        "version": 2,
+        "build_system": "gradle",
+        "included_builds": ["repo/gradle-build-conventions"],
+        "modules": [{
+            "id": ":app",
+            "path": "app",
+            "source_roots": [{"path": "app/src/main/kotlin", "kind": "source", "language": "kotlin"}],
+            "compilations": [{"name": "main", "source_roots": ["app/src/main/kotlin"], "scopes": ["compile"]}]
+        }]
+    }"#;
+    let nested_model = r#"{
+        "version": 2,
+        "build_system": "gradle",
+        "modules": [{
+            "id": ":conv",
+            "path": ".",
+            "source_roots": [{"path": "../../libraries/src", "kind": "source", "language": "kotlin"}],
+            "compilations": [{"name": "main", "source_roots": ["../../libraries/src"], "scopes": ["compile"]}]
+        }]
+    }"#;
+    let (_tmp, root) = build(&writes(outer_model));
+    std::fs::write(root.join("settings.gradle"), "rootProject.name = 'outer'\n").unwrap();
+    std::fs::create_dir_all(root.join("app/src/main/kotlin")).unwrap();
+    std::fs::write(root.join("app/src/main/kotlin/App.kt"), "class App\n").unwrap();
+    std::fs::create_dir_all(root.join("libraries/src")).unwrap();
+    std::fs::write(root.join("libraries/src/Shared.kt"), "class Shared\n").unwrap();
+
+    let nested = root.join("repo/gradle-build-conventions");
+    std::fs::create_dir_all(&nested).unwrap();
+    std::fs::write(
+        nested.join("settings.gradle"),
+        "rootProject.name = 'conv'\n",
+    )
+    .unwrap();
+    let nested_wrapper = nested.join("gradlew");
+    std::fs::write(
+        &nested_wrapper,
+        format!(
+            "#!/bin/sh\ncase \"$*\" in *vlieProjectModel*) ;; *) exit 0;; esac\n{}\n",
+            writes(nested_model)
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&nested_wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    let options =
+        SyncOptions::new(root.clone()).with_trust_policy(crate::TrustPolicy::ClientTrusted);
+    let synced = super::super::sync(&root, &options).unwrap();
+    assert!(synced.is_complete(), "{:?}", synced.failed_builds);
+    let conv = synced
+        .modules
+        .iter()
+        .find(|m| m.id.ends_with(":conv"))
+        .expect("nested module merged");
+    assert_eq!(
+        conv.source_roots
+            .iter()
+            .map(|r| r.path.as_str())
+            .collect::<Vec<_>>(),
+        ["libraries/src"]
+    );
+    assert_eq!(conv.compilations[0].source_roots, ["libraries/src"]);
+}
+
+/// REQ-1113, REQ-8661, REQ-8698: a failed or unresolvable source generator
+/// during `vlieGenerate` marks only its owning compilation(s)
+/// `generated_sources_incomplete` (leaving complete siblings untouched,
+/// including a complete `main` beside a failed test-only generator), makes
+/// `ProjectConfig::is_complete()` false, and prevents `template::store` from
+/// caching the partial model as a complete template.
+#[cfg(unix)]
+#[test]
+fn failed_source_generator_marks_affected_compilation_classpath_incomplete() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let raw_model = r#"{
+        "version": 2,
+        "build_system": "gradle",
+        "modules": [
+            {
+                "id": ":app",
+                "path": "app",
+                "source_roots": [
+                    {"path": "app/src/main/kotlin", "kind": "source", "language": "kotlin"},
+                    {"path": "app/src/test/kotlin", "kind": "test", "language": "kotlin"}
+                ],
+                "compilations": [
+                    {"name": "main", "source_roots": ["app/src/main/kotlin"], "scopes": ["compile"]},
+                    {"name": "test", "source_roots": ["app/src/test/kotlin"], "scopes": ["test"]}
+                ]
+            },
+            {
+                "id": ":scoped",
+                "path": "scoped",
+                "source_roots": [
+                    {"path": "scoped/src/main/kotlin", "kind": "source", "language": "kotlin"},
+                    {"path": "scoped/src/test/kotlin", "kind": "test", "language": "kotlin"}
+                ],
+                "compilations": [
+                    {"name": "main", "source_roots": ["scoped/src/main/kotlin"], "scopes": ["compile"]},
+                    {"name": "test", "source_roots": ["scoped/src/test/kotlin"], "scopes": ["test"], "depends_on": ["main"]}
+                ]
+            },
+            {
+                "id": ":clean",
+                "path": "clean",
+                "source_roots": [{"path": "clean/src/main/kotlin", "kind": "source", "language": "kotlin"}],
+                "compilations": [{"name": "main", "source_roots": ["clean/src/main/kotlin"], "scopes": ["compile"]}]
+            }
+        ]
+    }"#;
+    let tmp = tempfile::TempDir::new().unwrap();
+    let root = tmp.path().canonicalize().unwrap();
+    std::fs::write(root.join("settings.gradle"), "rootProject.name = 'demo'\n").unwrap();
+    let wrapper = root.join("gradlew");
+    std::fs::write(
+        &wrapper,
+        format!(
+            "#!/bin/sh\n\
+             case \"$*\" in\n\
+               *vlieGenerate*)\n\
+                 echo 'vlie-generator-owner: :scoped:generateTestFixtures :scoped test' >&2\n\
+                 echo 'vlie-generator-warning: source generator of the main source set in :app cannot be resolved: boom' >&2\n\
+                 echo '> Task :scoped:generateTestFixtures FAILED'\n\
+                 exit 1\n\
+                 ;;\n\
+               *vlieProjectModel*)\n\
+                 {}\n\
+                 exit 0\n\
+                 ;;\n\
+             esac\n",
+            writes(raw_model)
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    let options = SyncOptions::new(root.clone());
+    let synced = sync_gradle_on(&root, &options, &no_jvms()).unwrap();
+    assert!(
+        !synced.is_complete(),
+        "generator-only failure must make ProjectConfig::is_complete() false"
+    );
+    assert!(synced.incomplete_report().is_some());
+
+    let is_gen_incomplete = |module: &str, comp: &str| {
+        synced
+            .modules
+            .iter()
+            .find(|m| m.id == module)
+            .unwrap()
+            .compilations
+            .iter()
+            .find(|c| c.name == comp)
+            .unwrap()
+            .generated_sources_incomplete
+    };
+    assert!(is_gen_incomplete(":app", "main"));
+    assert!(!is_gen_incomplete(":app", "test"));
+    assert!(
+        !is_gen_incomplete(":scoped", "main"),
+        "a failed test-only generator must not mark the complete main compilation incomplete"
+    );
+    assert!(is_gen_incomplete(":scoped", "test"));
+    assert!(!is_gen_incomplete(":clean", "main"));
+
+    // REQ-8698: template::store must not store an incomplete generator model.
+    let cache = tempfile::TempDir::new().unwrap();
+    let cache_options = options.with_cache_root(cache.path().to_path_buf());
+    if let Some(inputs) =
+        crate::sync::template::inputs(&root, crate::wrapper::BuildSystem::Gradle, &cache_options)
+    {
+        crate::sync::template::store(&root, &cache_options, &inputs, &synced);
+        let lock = crate::sync::run::acquire_sync_lock(&root).unwrap();
+        assert!(
+            crate::sync::template::reuse(
+                &lock,
+                &root,
+                &cache_options,
+                crate::wrapper::BuildSystem::Gradle,
+            )
+            .unwrap()
+            .is_none(),
+            "partial model with failed source generators must never be cached as a complete template"
+        );
+    }
+}
+
+/// REQ-1113, REQ-8698: skipping a missing native protoc plugin via
+/// `-PvlieSkipNativeCodegen=true` preserves the affected compilation's
+/// `generated_sources_incomplete` status even when the retry succeeds and
+/// across a subsequent model retry.
+#[cfg(unix)]
+#[test]
+fn skipped_native_protoc_plugin_preserves_incomplete_mark_across_retries() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let raw_model = r#"{
+        "version": 2,
+        "build_system": "gradle",
+        "modules": [
+            {
+                "id": ":proto",
+                "path": "proto",
+                "source_roots": [
+                    {"path": "proto/src/main/java", "kind": "source", "language": "java"},
+                    {"path": "proto/src/test/java", "kind": "test", "language": "java"}
+                ],
+                "compilations": [
+                    {"name": "main", "source_roots": ["proto/src/main/java"], "scopes": ["compile"]},
+                    {"name": "test", "source_roots": ["proto/src/test/java"], "scopes": ["test"], "depends_on": ["main"]}
+                ]
+            },
+            {
+                "id": ":clean",
+                "path": "clean",
+                "source_roots": [{"path": "clean/src/main/java", "kind": "source", "language": "java"}],
+                "compilations": [{"name": "main", "source_roots": ["clean/src/main/java"], "scopes": ["compile"]}]
+            }
+        ]
+    }"#;
+    let tmp = tempfile::TempDir::new().unwrap();
+    let root = tmp.path().canonicalize().unwrap();
+    let wrapper = root.join("gradlew");
+    std::fs::write(
+        &wrapper,
+        format!(
+            "#!/bin/sh\n\
+             case \"$*\" in\n\
+               *vlieGenerate*)\n\
+                 case \"$*\" in\n\
+                   *vlieSkipNativeCodegen*)\n\
+                     echo 'vlie-generator-skipped: :proto:generateProto main' >&2\n\
+                     exit 0\n\
+                     ;;\n\
+                   *)\n\
+                     echo 'vlie-generator-owner: :proto:generateProto :proto main' >&2\n\
+                     echo 'vlie-native-codegen: :proto:generateProto grpc' >&2\n\
+                     exit 1\n\
+                     ;;\n\
+                 esac\n\
+                 ;;\n\
+               *vlieProjectModel*)\n\
+                 case \"$*\" in\n\
+                   *vlieSubstituteDeadJcenterPlugins*)\n\
+                     {}\n\
+                     exit 0\n\
+                     ;;\n\
+                   *)\n\
+                     echo \"Could not resolve all files for configuration ':classpath'.\" >&2\n\
+                     echo 'Could not find org.jfrog.buildinfo:build-info-extractor:2.24.2.' >&2\n\
+                     exit 1\n\
+                     ;;\n\
+                 esac\n\
+                 ;;\n\
+             esac\n",
+            writes(raw_model)
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+    let synced = sync_gradle_on(&root, &SyncOptions::new(root.clone()), &no_jvms()).unwrap();
+    assert!(!synced.is_complete());
+    let incomplete = synced.incomplete_compilations();
+    assert!(incomplete.contains(&(":proto".into(), "main".into())));
+    assert!(
+        incomplete.contains(&(":proto".into(), "test".into())),
+        "test compilation depending on proto:main must inherit missing generated sources"
+    );
+    assert!(!incomplete.contains(&(":clean".into(), "main".into())));
+}
+
+/// REQ-1113, REQ-8698: a global `:vlieGenerate` planning failure marks all
+/// compilations incomplete, and interrupted raw-model recovery restores the
+/// persisted generation-failure attribution from `sync-generation.json`.
+#[cfg(unix)]
+#[test]
+fn global_generation_failure_and_interrupted_recovery_preserve_incomplete_marks() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let raw_model = r#"{
+        "version": 2,
+        "build_system": "gradle",
+        "modules": [
+            {
+                "id": ":app",
+                "path": "app",
+                "source_roots": [
+                    {"path": "app/src/main/kotlin", "kind": "source", "language": "kotlin"},
+                    {"path": "app/src/test/kotlin", "kind": "test", "language": "kotlin"}
+                ],
+                "compilations": [
+                    {"name": "main", "source_roots": ["app/src/main/kotlin"], "scopes": ["compile"]},
+                    {"name": "test", "source_roots": ["app/src/test/kotlin"], "scopes": ["test"]}
+                ]
+            }
+        ]
+    }"#;
+
+    // Case 1: `:vlieGenerate` itself cannot be planned, while `vlieProjectModel` succeeds.
+    {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let root = tmp.path().canonicalize().unwrap();
+        let wrapper = root.join("gradlew");
+        std::fs::write(
+            &wrapper,
+            format!(
+                "#!/bin/sh\n\
+                 case \"$*\" in\n\
+                   *vlieGenerate*)\n\
+                     echo \"Could not determine the dependencies of task ':vlieGenerate'.\" >&2\n\
+                     echo '> configuration broke' >&2\n\
+                     exit 1\n\
+                     ;;\n\
+                   *vlieProjectModel*)\n\
+                     {}\n\
+                     exit 0\n\
+                     ;;\n\
+                 esac\n",
+                writes(raw_model)
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
+
+        let synced = sync_gradle_on(&root, &SyncOptions::new(root.clone()), &no_jvms()).unwrap();
+        assert!(!synced.is_complete());
+        assert!(synced.modules[0].compilations[0].generated_sources_incomplete);
+        assert!(synced.modules[0].compilations[1].generated_sources_incomplete);
+    }
+
+    // Case 2: interrupted sync left raw `sync-output.json` + `sync-generation.json`.
+    {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let root = tmp.path().canonicalize().unwrap();
+        let wrapper = root.join("gradlew");
+        std::fs::write(&wrapper, "#!/bin/sh\nexit 99\n").unwrap();
+        std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let vlie_dir = root.join(".vlie");
+        std::fs::create_dir_all(&vlie_dir).unwrap();
+        std::fs::write(vlie_dir.join("sync-output.json"), raw_model).unwrap();
+        std::fs::write(
+            vlie_dir.join("sync-generation.json"),
+            r#"{"all_failed":false,"failed_modules":[],"failed_compilations":[[":app","test"]],"reasons":["source generator task :app:generateTestSources failed"]}"#,
+        )
+        .unwrap();
+
+        let synced = sync_gradle_on(&root, &SyncOptions::new(root.clone()), &no_jvms()).unwrap();
+        assert!(!synced.is_complete());
+        assert!(!synced.modules[0].compilations[0].generated_sources_incomplete);
+        assert!(synced.modules[0].compilations[1].generated_sources_incomplete);
+        assert!(
+            !vlie_dir.join("sync-generation.json").exists(),
+            "sidecar generation state must be removed once the recovered model is published"
+        );
+    }
+}

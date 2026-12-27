@@ -71,6 +71,8 @@ fn compilation(name: &str, roots: &[&str]) -> CompilationConfig {
         other_outputs: Vec::new(),
         classpath: Vec::new(),
         source_filter: None,
+        classpath_incomplete: false,
+        generated_sources_incomplete: false,
     }
 }
 
@@ -323,4 +325,52 @@ fn an_outer_compilation_that_selects_files_owns_no_whole_nested_root() {
     let merged = outer.modules.iter().find(|m| m.id == ":sub").unwrap();
     assert_eq!(merged.compilations.len(), 1);
     assert_eq!(merged.compilations[0].source_roots, ["core/src"]);
+}
+
+/// REQ-9906, REQ-1113: borrowed source roots with matching resolved archives
+/// and options must NOT collapse when one view is incomplete and the other is
+/// complete, in either direction (outer incomplete / nested complete, or outer
+/// complete / nested incomplete).
+#[test]
+fn borrowed_root_views_with_different_completeness_are_preserved_in_both_directions() {
+    // Direction 1: outer incomplete (classpath_incomplete), nested complete.
+    {
+        let mut outer = config("gradle");
+        let mut core = module(":core", "core", "core/src");
+        let mut outer_main = compilation("main", &["core/src"]);
+        outer_main.classpath_incomplete = true;
+        core.compilations = vec![outer_main];
+        outer.modules = vec![core];
+
+        let mut nested = config("gradle");
+        let mut sub = module(":", "", "../core/src");
+        sub.compilations = vec![compilation("main", &["../core/src"])];
+        nested.modules = vec![sub];
+
+        merge_build(Path::new("/r"), &mut outer, nested, "sub");
+        let merged = outer.modules.iter().find(|m| m.id == ":sub").unwrap();
+        assert_eq!(merged.compilations.len(), 1);
+        assert_eq!(merged.compilations[0].source_roots, ["core/src"]);
+        assert!(!merged.compilations[0].classpath_incomplete);
+    }
+
+    // Direction 2: outer complete, nested incomplete (unresolved_dependencies).
+    {
+        let mut outer = config("gradle");
+        let mut core = module(":core", "core", "core/src");
+        core.compilations = vec![compilation("main", &["core/src"])];
+        outer.modules = vec![core];
+
+        let mut nested = config("maven");
+        let mut sub = module(":", "", "../core/src");
+        sub.unresolved_dependencies = vec!["org.missing:dep:1.0".into()];
+        sub.compilations = vec![compilation("main", &["../core/src"])];
+        nested.modules = vec![sub];
+
+        merge_build(Path::new("/r"), &mut outer, nested, "sub");
+        let merged = outer.modules.iter().find(|m| m.id == ":sub").unwrap();
+        assert_eq!(merged.compilations.len(), 1);
+        assert_eq!(merged.compilations[0].source_roots, ["core/src"]);
+        assert!(!merged.unresolved_dependencies.is_empty());
+    }
 }

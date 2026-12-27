@@ -557,25 +557,6 @@ gradle.projectsEvaluated {
             if (missing.isEmpty()) {
                 return
             }
-            if (!rootProject.hasProperty('vlieSkipNativeCodegen')) {
-                System.err.println("vlie-native-codegen: ${t.path} ${missing.keySet().join(',')}")
-                return
-            }
-            try {
-                t.plugins.removeAll { missing.containsKey(it.name) }
-            } catch (Exception ignored) {
-            }
-            try {
-                def paths = missing.values() as Set
-                t.setDependsOn(t.dependsOn.findAll { dep ->
-                    def depTask = vlieDependencyTask(p, dep)
-                    if (depTask != null) {
-                        return !vlieBuildsAny(depTask, paths)
-                    }
-                    !vlieUnresolvedDepBuildsAny(rootProject, p, dep, paths)
-                })
-            } catch (Exception ignored) {
-            }
             def ssName = null
             try {
                 if (t.hasProperty('sourceSet') && t.sourceSet != null) {
@@ -597,6 +578,29 @@ gradle.projectsEvaluated {
                     def raw = m.group(1)
                     ssName = raw ? (raw[0].toLowerCase() + raw.substring(1)) : 'main'
                 }
+            }
+            if (!rootProject.hasProperty('vlieSkipNativeCodegen')) {
+                if (ssName) {
+                    System.err.println("vlie-generator-owner: ${t.path} ${p.path} ${ssName}")
+                }
+                System.err.println("vlie-native-codegen: ${t.path} ${missing.keySet().join(',')}")
+                return
+            }
+            System.err.println("vlie-generator-skipped: ${t.path} ${ssName ?: '*'}")
+            try {
+                t.plugins.removeAll { missing.containsKey(it.name) }
+            } catch (Exception ignored) {
+            }
+            try {
+                def paths = missing.values() as Set
+                t.setDependsOn(t.dependsOn.findAll { dep ->
+                    def depTask = vlieDependencyTask(p, dep)
+                    if (depTask != null) {
+                        return !vlieBuildsAny(depTask, paths)
+                    }
+                    !vlieUnresolvedDepBuildsAny(rootProject, p, dep, paths)
+                })
+            } catch (Exception ignored) {
             }
             if (ssName) {
                 missing.keySet().each { pluginName ->
@@ -650,7 +654,30 @@ allprojects {
             if (!project.plugins.hasPlugin('java') && androidExt == null && project.extensions.findByName('kotlin') == null) {
                 return []
             }
-            def wanted = ['kspKotlin','kspTestKotlin','kaptKotlin','kaptTestKotlin'] as Set
+            def wantedOwners = [
+                kspKotlin: (['main'] as LinkedHashSet),
+                kaptKotlin: (['main'] as LinkedHashSet),
+                kspTestKotlin: (['test'] as LinkedHashSet),
+                kaptTestKotlin: (['test'] as LinkedHashSet),
+                kspCommonMainKotlinMetadata: (['commonMain'] as LinkedHashSet),
+            ].withDefault { [] as LinkedHashSet }
+            def noteWanted = { String taskName, String ownerSet ->
+                wantedOwners[taskName] << ownerSet
+            }
+            def emittedOwners = [] as Set
+            def noteGeneratorOwner = { taskOrPath, String ownerSet ->
+                if (taskOrPath == null || !ownerSet) return
+                def path = taskOrPath instanceof org.gradle.api.Task
+                    ? taskOrPath.path
+                    : taskOrPath.toString()
+                if (!path.startsWith(':')) {
+                    path = "${project.path == ':' ? '' : project.path}:${path}".toString()
+                }
+                def key = "${path}|${project.path}|${ownerSet}".toString()
+                if (emittedOwners.add(key)) {
+                    System.err.println("vlie-generator-owner: ${path} ${project.path} ${ownerSet}")
+                }
+            }
             def variantName = 'debug'
             try {
                 def kotlin = project.extensions.findByName('kotlin')
@@ -660,9 +687,9 @@ allprojects {
                         def name = comp.defaultSourceSet.name
                         def suffix = name.replaceFirst(/(Main|Test)$/, '').capitalize()
                         def test = name.endsWith('Test') ? 'Test' : ''
-                        wanted.add("ksp${test}Kotlin${suffix}".toString())
-                        wanted.add("ksp${suffix}${test}Kotlin".toString())
-                        wanted.add("kapt${suffix}${test}Kotlin".toString())
+                        noteWanted("ksp${test}Kotlin${suffix}".toString(), name)
+                        noteWanted("ksp${suffix}${test}Kotlin".toString(), name)
+                        noteWanted("kapt${suffix}${test}Kotlin".toString(), name)
                     }
                 }
             } catch (MissingPropertyException ignored) {
@@ -670,7 +697,6 @@ allprojects {
             } catch (Throwable failure) {
                 logger.warn("Cannot read Kotlin generation targets for ${project.path}: $failure")
             }
-            wanted.add('kspCommonMainKotlinMetadata')
             def tasks = []
             if (androidExt != null) {
                 try {
@@ -682,13 +708,14 @@ allprojects {
                     }
                     def chosen = variants.find { it.name == 'debug' } ?:
                         (variants.isEmpty() ? null : variants[0])
-                    def addCompileTaskPreDeps = { compileTask ->
+                    def addCompileTaskPreDeps = { compileTask, String ownerSet ->
                         if (compileTask == null) {
                             return
                         }
                         try {
                             compileTask.taskDependencies.getDependencies(null).each { dep ->
                                 if (!(dep instanceof AbstractCompile)) {
+                                    noteGeneratorOwner(dep, ownerSet)
                                     tasks << dep
                                 }
                             }
@@ -697,31 +724,37 @@ allprojects {
                     }
                     variantName = chosen?.name ?: variantName
                     def base = variantName.capitalize()
-                    [base, base+'UnitTest', base+'AndroidTest', base+'TestFixtures'].each { variant ->
-                        wanted.addAll(['ksp'+variant+'Kotlin', 'kapt'+variant+'Kotlin'])
+                    [
+                        [variant: base, owner: 'main'],
+                        [variant: base + 'UnitTest', owner: 'test'],
+                        [variant: base + 'AndroidTest', owner: 'androidTest'],
+                        [variant: base + 'TestFixtures', owner: 'testFixtures'],
+                    ].each { spec ->
+                        noteWanted('ksp' + spec.variant + 'Kotlin', spec.owner)
+                        noteWanted('kapt' + spec.variant + 'Kotlin', spec.owner)
                     }
                     if (chosen != null) {
                         try {
-                            addCompileTaskPreDeps(chosen.javaCompileProvider.get())
+                            addCompileTaskPreDeps(chosen.javaCompileProvider.get(), 'main')
                         } catch (Exception ignored) {
                         }
                         try {
                             def testCompile = chosen.unitTestVariant?.javaCompileProvider
-                            addCompileTaskPreDeps(testCompile?.get())
+                            addCompileTaskPreDeps(testCompile?.get(), 'test')
                         } catch (Exception ignored) {
                         }
                         try {
-                            addCompileTaskPreDeps(chosen.testVariant?.javaCompileProvider?.get())
+                            addCompileTaskPreDeps(chosen.testVariant?.javaCompileProvider?.get(), 'androidTest')
                         } catch (Exception ignored) {
                         }
                     } else {
                         [
-                            'compileDebugJavaWithJavac',
-                            'compileDebugUnitTestJavaWithJavac',
-                            'compileDebugAndroidTestJavaWithJavac',
-                        ].each { taskName ->
+                            [task: 'compileDebugJavaWithJavac', owner: 'main'],
+                            [task: 'compileDebugUnitTestJavaWithJavac', owner: 'test'],
+                            [task: 'compileDebugAndroidTestJavaWithJavac', owner: 'androidTest'],
+                        ].each { spec ->
                             try {
-                                addCompileTaskPreDeps(project.tasks.findByName(taskName))
+                                addCompileTaskPreDeps(project.tasks.findByName(spec.task), spec.owner)
                             } catch (Exception ignored) {
                             }
                         }
@@ -733,11 +766,13 @@ allprojects {
             // registered task, and one that throws on creation would fail the
             // whole `vlieGenerate`. Each generator is realized on its own so a
             // failing one is reported by name and the others still run.
-            project.tasks.names.findAll { wanted.contains(it) }.each { taskName ->
+            project.tasks.names.findAll { wantedOwners.containsKey(it) }.each { taskName ->
+                def taskPath = "${project.path == ':' ? '' : project.path}:${taskName}".toString()
+                wantedOwners[taskName].each { ownerSet -> noteGeneratorOwner(taskPath, ownerSet) }
                 try {
                     tasks << project.tasks.named(taskName).get()
                 } catch (Throwable failure) {
-                    System.err.println("vlie-generator-warning: source generator ${project.path == ':' ? '' : project.path}:${taskName} cannot be created: $failure".toString().readLines().first())
+                    System.err.println("vlie-generator-warning: source generator ${taskPath} cannot be created: $failure".toString().readLines().first())
                 }
             }
             if (!project.plugins.hasPlugin('java')) {
@@ -768,7 +803,10 @@ allprojects {
                     def set = entry instanceof SourceDirectorySet
                     try {
                         def files = set ? entry.sourceDirectories : project.files(entry)
-                        tasks.addAll(files.buildDependencies.getDependencies(null))
+                        files.buildDependencies.getDependencies(null).each { dep ->
+                            noteGeneratorOwner(dep, ss.name)
+                            tasks << dep
+                        }
                     } catch (Throwable failure) {
                         def entries = set ? sourceEntries(entry) : null
                         if (entries == null) {
@@ -787,11 +825,13 @@ allprojects {
                     ss.annotationProcessorConfigurationName
                 )
                 if (processors && !processors.allDependencies.isEmpty()) {
+                    noteGeneratorOwner(ss.compileJavaTaskName, ss.name)
                     tasks << ss.compileJavaTaskName
                 }
                 try {
                     ss.output.classesDirs.buildDependencies.getDependencies(null).each { task ->
                         if (task.name != ss.compileJavaTaskName) {
+                            noteGeneratorOwner(task, ss.name)
                             tasks << task
                         }
                     }
@@ -829,10 +869,12 @@ allprojects {
                 def prerequisite = { task ->
                     if (task.project != project) {
                         if (task instanceof AbstractArchiveTask) {
+                            noteGeneratorOwner(task, ss.name)
                             tasks << task
                         }
                     } else if (writesIntoSourceSet(task) ||
                         compilesNothing(task, [] as Set)) {
+                        noteGeneratorOwner(task, ss.name)
                         tasks << task
                     }
                 }
@@ -1579,8 +1621,11 @@ allprojects {
                                     }
                                 }
                             }
-                            def jar = target.artifactsTaskName ?
-                                p.tasks.findByName(target.artifactsTaskName)?.archiveFile?.orNull : null
+                            def artTask = target.artifactsTaskName ?
+                                p.tasks.findByName(target.artifactsTaskName) : null
+                            def jar = (artTask instanceof AbstractArchiveTask
+                                || artTask?.hasProperty('archiveFile'))
+                                ? artTask.archiveFile?.orNull : null
                             if (jar && !mains.isEmpty()) {
                                 // The metadata target packs every shared source set into one jar. Its
                                 // root source set owns it: commonMain, else a source set with no
@@ -2378,6 +2423,8 @@ allprojects {
                                     if (c.classpath == null) c.classpath = []
                                     def item = [module:owner[0],compilation:owner[1]]
                                     if (!c.classpath.contains(item)) c.classpath << item
+                                } else if (owner[1] != name && bySet.containsKey(owner[1])) {
+                                    if (!c.depends_on.contains(owner[1])) c.depends_on << owner[1]
                                 }
                                 return
                             }
@@ -2394,16 +2441,17 @@ allprojects {
                         // A source set of one platform compiles against that platform's variant of
                         // each producer; only a shared source set reads the metadata variant.
                         def platformSet = sets[name] != null && sets[name].platform != 'common'
-                        def conf
-                        if (platformSet) {
-                            def platformConf = sets[name].classpath ?: variant+'CompileClasspath'
-                            conf = proj.configurations.findByName(platformConf) ?:
-                                proj.configurations.findByName(variant+'CompileClasspath')
-                        } else {
-                            conf = proj.configurations.findByName(variant+'CompileClasspath') ?:
-                                proj.configurations.findByName(name+'ResolvableDependenciesMetadata')
-                        }
-                        def dropped = false
+                        def confNames = platformSet
+                            ? [sets[name].classpath ?: variant+'CompileClasspath', variant+'CompileClasspath'].unique()
+                            : [
+                                variant+'CompileClasspath',
+                                name+'ResolvableDependenciesMetadata',
+                                name+'DependenciesMetadata',
+                                name+'ImplementationDependenciesMetadata',
+                            ]
+                        def conf = confNames
+                            .collect { proj.configurations.findByName(it) }
+                            .find { it?.canBeResolved }
                         if (conf?.canBeResolved && !useStandardSourceSets) {
                             def resolved = null
                             def view = null
@@ -2427,14 +2475,34 @@ allprojects {
                             }
                             vlieNoteConfigurationFailures(proj, name, conf, resolved, view)
                         }
-                        // A missing artifact must not discard the resolved portion of a source set.
-                        def libraries = read(task,'libraries')
-                        if (libraries != null && !useStandardSourceSets) {
+                        // A missing artifact, a throwing libraries provider, or an unexecuted
+                        // native/metadata task must not discard the resolved portion of a source
+                        // set or skip its variant metadata and generated source roots.
+                        def libraries = null
+                        def librariesFailed = false
+                        if (task != null && !useStandardSourceSets) {
                             try {
-                                libraries.files.each { addArchive(it,null,null) }
-                            } catch (org.gradle.api.artifacts.ResolveException failure) {
-                                vlieNoteUnlessReported(proj.path, name, conf?.name ?: name, failure)
+                                def rawLibraries = task.libraries
+                                libraries = rawLibraries instanceof org.gradle.api.provider.Provider
+                                    ? rawLibraries.orNull : rawLibraries
+                            } catch (MissingPropertyException ignored) {
+                            } catch (Throwable failure) {
+                                librariesFailed = true
+                                vlieNoteResolutionError(proj.path, name, "${name} libraries".toString(), failure)
                             }
+                        }
+                        if (libraries != null && !useStandardSourceSets) {
+                            def libFiles = [] as LinkedHashSet
+                            vlieResolvableFiles(proj, name, libraries, libFiles)
+                            libFiles.each {
+                                vlieNoteMissingFile(proj, name, it)
+                                addArchive(it,null,null)
+                            }
+                        }
+                        if (c.target_platform == 'common' && !useStandardSourceSets && !c.source_roots.isEmpty()
+                            && !(conf?.canBeResolved) && libraries == null && !librariesFailed) {
+                            vlieNoteResolutionFailure(proj.path, name, 'metadata classpath unavailable', '')
+                            c.classpath_incomplete = true
                         }
                         // The variant each Kotlin Multiplatform library resolves to for
                         // a platform compilation, which picks the source sets of the
@@ -2544,6 +2612,23 @@ allprojects {
                     rootProject.projectDir.toPath().relativize(it.projectDir.toPath()).toString()
                 }
             } catch (Exception ignored) {
+            }
+
+            model.modules.each { mod ->
+                def moduleFailures = vlieResolutionFailures[mod.id]
+                if (moduleFailures != null && !moduleFailures.isEmpty()) {
+                    def failedSets = [] as Set
+                    moduleFailures.values().each { entry -> failedSets.addAll(entry.sets) }
+                    def moduleWide = failedSets.contains('kotlin') || failedSets.contains('android')
+                    mod.compilations.each { comp ->
+                        if (moduleWide
+                            || failedSets.contains(comp.name)
+                            || (comp.name == 'main' && failedSets.contains('annotationProcessor'))
+                            || failedSets.contains("${comp.name}AnnotationProcessor".toString())) {
+                            comp.classpath_incomplete = true
+                        }
+                    }
+                }
             }
 
             def resolutionReport = vlieResolutionFailureReport()

@@ -524,6 +524,8 @@ pub(super) fn extract(root: &Path, options: &SyncOptions) -> Result<Extracted, S
                 } else {
                     main_classpath.clone().unwrap_or_default()
                 },
+                classpath_incomplete: false,
+                generated_sources_incomplete: false,
             });
         }
         module.compilations = compilations;
