@@ -50,7 +50,11 @@ pub fn completion<'db>(
     bwsm: &BodyWithSourceMap<'db>,
     stmt: ExprId<'db>,
 ) -> Completion {
-    let mut walker = Walker::new(db, fim, func, bwsm);
+    completion_with(Walker::new(db, fim, func, bwsm), stmt)
+}
+
+/// [`completion`] of `stmt` by `walker`, which carries what the walk reads.
+fn completion_with<'db>(mut walker: Walker<'_, 'db>, stmt: ExprId<'db>) -> Completion {
     let can_complete_normally = walker.expr(stmt);
     Completion {
         can_complete_normally,
@@ -75,26 +79,34 @@ pub fn can_complete_normally<'db>(
 /// whose abrupt branch can't complete normally and whose other branch can, a
 /// loop no reachable `break` leaves, and neither left by a reachable `break`
 /// to a label wrapping it.
+///
+/// `exhaustive` is the set [`body_walks`] reads. A caller above inference
+/// passes it; name resolution, which sits below, passes `None` and reads the
+/// labels alone.
 pub fn introduction_in_force<'db>(
     db: &'db dyn Db,
     fim: &FileImportMap<'db>,
     func: FunctionLoc<'db>,
     bwsm: &BodyWithSourceMap<'db>,
     introduction: &PatternIntroduction<'db>,
+    exhaustive: Option<&FxHashSet<ExprId<'db>>>,
 ) -> bool {
+    let completion = |stmt| {
+        let mut walker = Walker::new(db, fim, func, bwsm);
+        walker.exhaustive = exhaustive;
+        completion_with(walker, stmt)
+    };
     let rule = match introduction.rule {
         IntroductionRule::If { abrupt, normal } => {
-            !can_complete_normally(db, fim, func, bwsm, abrupt)
-                && normal.is_none_or(|n| can_complete_normally(db, fim, func, bwsm, n))
+            !completion(abrupt).can_complete_normally
+                && normal.is_none_or(|n| completion(n).can_complete_normally)
         }
-        IntroductionRule::Loop(loop_expr) => {
-            !completion(db, fim, func, bwsm, loop_expr).breaks_to_itself
-        }
+        IntroductionRule::Loop(loop_expr) => !completion(loop_expr).breaks_to_itself,
     };
     rule && introduction
         .labeled
         .iter()
-        .all(|&labeled| !completion(db, fim, func, bwsm, labeled).breaks_to_itself)
+        .all(|&labeled| !completion(labeled).breaks_to_itself)
 }
 
 /// The scope tree of `bwsm` as name resolution reads it: each `Pattern`
@@ -114,7 +126,7 @@ pub fn scopes_in_force<'a, 'db>(
         .filter(|(_, data)| {
             data.introduced_by
                 .as_ref()
-                .is_some_and(|i| !introduction_in_force(db, fim, func, bwsm, i))
+                .is_some_and(|i| !introduction_in_force(db, fim, func, bwsm, i, None))
         })
         .map(|(idx, _)| idx)
         .collect();
