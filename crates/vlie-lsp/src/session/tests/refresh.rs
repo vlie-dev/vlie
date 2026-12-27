@@ -57,7 +57,7 @@ async fn command_refresh_recovers_from_unreadable_sources_in_all_folders() {
             }
             let permissions = locked.metadata().unwrap().permissions();
             let is_dir = locked.is_dir();
-            std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0)).unwrap();
+            std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o0)).unwrap();
             let denied = if is_dir {
                 std::fs::read_dir(&locked).is_err()
             } else {

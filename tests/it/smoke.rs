@@ -2037,7 +2037,7 @@ fn check_watch_reports_unreadable_sources_and_recovers() {
         std::fs::write(locked.join("A.kt"), "class A").unwrap();
         let watch = during_watch.then(|| Watch::start(&root, &["--all", "--no-sync"]));
         let permissions = locked.metadata().unwrap().permissions();
-        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0)).unwrap();
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o0)).unwrap();
         if std::fs::read_dir(&locked).is_ok() {
             std::fs::set_permissions(&locked, permissions).unwrap();
             continue;

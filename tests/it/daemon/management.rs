@@ -162,7 +162,7 @@ fn daemon_check_reports_unreadable_sources() {
         let path = if directory_unreadable { &dir } else { &file };
         let permissions = path.metadata().unwrap().permissions();
         for _ in 0..2 {
-            std::fs::set_permissions(path, std::fs::Permissions::from_mode(0)).unwrap();
+            std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o0)).unwrap();
             let denied = if directory_unreadable {
                 std::fs::read_dir(path).is_err()
             } else {
@@ -210,7 +210,7 @@ fn daemon_check_reports_unreadable_new_directory() {
     std::fs::create_dir(&dir).unwrap();
     std::fs::write(dir.join("A.kt"), "class A").unwrap();
     let permissions = dir.metadata().unwrap().permissions();
-    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0)).unwrap();
+    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o0)).unwrap();
     let denied = std::fs::read_dir(&dir).is_err();
     // There are no known files for the scanner to report. Only the source
     // name walk can notice the unreadable directory.

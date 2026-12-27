@@ -455,7 +455,7 @@ mod tests {
         let id = loaded(&mut vfs, &path);
         std::fs::write(&path, "class A { int n; }").unwrap();
         let permissions = path.metadata().unwrap().permissions();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0)).unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o0)).unwrap();
         let denied = std::fs::read(&path).is_err();
         let events = [event(&path, ChangeKind::Modified)];
         let result = vfs.validate_disk_events(&events, |_| FileDurability::Medium);

@@ -456,7 +456,7 @@ mod tests {
         std::fs::remove_dir(&parent).unwrap();
         std::fs::write(&parent, "replacement").unwrap();
         let permissions = locked.metadata().unwrap().permissions();
-        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0)).unwrap();
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o0)).unwrap();
         let denied = std::fs::read(&locked).is_err();
         let KnownFileScan { events, unread } = scan_known_files_with_errors(&snapshot);
         std::fs::set_permissions(&locked, permissions).unwrap();
