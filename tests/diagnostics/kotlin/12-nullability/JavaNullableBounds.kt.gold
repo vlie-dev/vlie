@@ -1,0 +1,41 @@
+## Source
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+// ===== file: org/jetbrains/annotations/Nullable.java =====
+package org.jetbrains.annotations;
+import java.lang.annotation.ElementType;
+import java.lang.annotation.Target;
+@Target(ElementType.TYPE_USE)
+public @interface Nullable {}
+
+// ===== file: p/Api.java =====
+package p;
+import org.jetbrains.annotations.Nullable;
+
+public class Api<T extends @Nullable CharSequence> {
+    public T echo(T value) { return value; }
+    public static <U extends @Nullable CharSequence> U pass(U value) { return value; }
+}
+
+// ===== file: q/Use.kt =====
+package q
+import p.Api
+
+fun classBound(api: Api<String?>, value: String?): Int {
+    val result = api.echo(value)
+    return result.length //~ K12004
+}
+
+fun methodBound(value: String?): Int {
+    val result = Api.pass(value)
+    return result.length //~ K12004
+}
+
+fun guarded(api: Api<String?>, value: String?): Int =
+    (api.echo(value)?.length ?: 0) + (Api.pass(value)?.length ?: 0)
+
+## Diagnostics
+  (count: 2)
+K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'String?'. Use '?.', assert non-null with '!!', or guard with a null check.  26:12..26:18  "result"
+K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'String?'. Use '?.', assert non-null with '!!', or guard with a null check.  31:12..31:18  "result"

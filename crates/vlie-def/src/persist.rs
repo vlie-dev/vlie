@@ -312,7 +312,8 @@ impl PerFileIndex for ItemTreeIndex {
     /// 22: the class of a compact compilation unit has no name, since every
     /// file with one text shares the tree.
     /// 23: a Java receiver parameter is no parameter.
-    const FORMAT_VERSION: u32 = 23;
+    /// 24: Java type annotations are classified after ItemTree extraction.
+    const FORMAT_VERSION: u32 = 24;
     type Value = ItemTree;
 
     fn current(db: &dyn Db, file: SourceFile) -> Arc<ItemTree> {

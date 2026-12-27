@@ -8,11 +8,8 @@ use vlie_common::SyntaxKind;
 use vlie_parser::ast::{java, kotlin};
 use vlie_parser::{AstNode, SyntaxNode, SyntaxToken};
 use vlie_types::Nullability;
-use vlie_types::mapping::{
-    NullabilityAnnotationFamily, classify_nullability_annotation, nullability_annotation_family,
-};
 
-use super::{Annotation, ImportItem, Name, PrimitiveType, TypeRef, Variance, WildcardBound};
+use super::{Annotation, Name, PrimitiveType, TypeRef, Variance, WildcardBound};
 
 // ── Java type extraction ─────────────────────────────────────────────────────
 
@@ -225,20 +222,10 @@ fn java_class_type(node: &SyntaxNode) -> TypeRef {
     // `@A Outer.@B Inner`, and before the one still to come.
     let mut segment_annotations: Vec<Vec<Annotation>> = Vec::new();
     let mut pending: Vec<Annotation> = Vec::new();
-    // JSR-308 type-use annotations (`@Nullable String`) are parsed as
-    // ANNOTATION nodes directly inside CLASS_TYPE. Classify them by simple
-    // name (full FQN resolution via imports is a semantic-layer concern —
-    // ItemTree extraction is single-file and parse-only) to decide the
-    // unannotated-vs-explicitly-annotated three-state nullability.
-    let mut nullable = Nullability::Unknown;
-
     for child in node.children_with_tokens() {
         match child {
             NodeOrToken::Node(n) => match n.kind() {
                 SyntaxKind::ANNOTATION => {
-                    if let Some(n) = classify_type_annotation(&n) {
-                        nullable = n;
-                    }
                     pending.extend(super::java::attr::java_annotation(&n));
                 }
                 SyntaxKind::NAME_REF => {
@@ -321,7 +308,7 @@ fn java_class_type(node: &SyntaxNode) -> TypeRef {
         name,
         type_args,
         qualifier_args,
-        nullable,
+        nullable: Nullability::Unknown,
     };
     segment_annotations
         .into_iter()
@@ -330,125 +317,6 @@ fn java_class_type(node: &SyntaxNode) -> TypeRef {
         .fold(named, |ty, (annotations, outward)| {
             annotated(ty, annotations, outward)
         })
-}
-
-/// Classify a JSR-308 type-use `ANNOTATION` node's simple name as asserting
-/// `NotNull`/`Nullable`. Returns `None` for unrecognized annotation names
-/// (e.g. `@NonNls`), leaving the type's nullability as `Unknown`.
-fn classify_type_annotation(node: &SyntaxNode) -> Option<Nullability> {
-    // ANNOTATION: AT (NameRef (DOT NameRef)*) ARG_LIST?
-    // Take the last name segment (NAME_REF, or bare IDENT) as the simple name.
-    let simple_name = node
-        .children_with_tokens()
-        .filter_map(|c| match c {
-            NodeOrToken::Node(n) if n.kind() == SyntaxKind::NAME_REF => n
-                .children_with_tokens()
-                .filter_map(|c| c.into_token())
-                .find(|t| t.kind() == SyntaxKind::IDENT)
-                .map(|t| t.text().to_owned()),
-            NodeOrToken::Token(t) if t.kind() == SyntaxKind::IDENT => Some(t.text().to_owned()),
-            _ => None,
-        })
-        .last()?;
-    classify_annotation_name(&simple_name)
-}
-
-/// Apply Java annotations written before the type, once the declaration's
-/// array dimensions (including varargs) are known.
-pub(super) fn apply_declaration_nullability(
-    mut type_ref: TypeRef,
-    annotations: &[Annotation],
-    declaration: &SyntaxNode,
-) -> TypeRef {
-    match type_ref.unannotated_mut() {
-        TypeRef::Named { nullable, .. } if *nullable == Nullability::Unknown => {
-            if let Some(annotation) = annotations
-                .iter()
-                .find_map(|annotation| classify_annotation_name(annotation.name.as_str()))
-            {
-                *nullable = annotation;
-            }
-        }
-        TypeRef::Array { element, nullable } => {
-            for annotation in annotations {
-                if classify_annotation_name(annotation.name.as_str()).is_none() {
-                    continue;
-                }
-                let Some(name) = array_annotation_name(annotation, declaration) else {
-                    continue;
-                };
-                let Some(nullability) = classify_nullability_annotation(&name) else {
-                    continue;
-                };
-                use NullabilityAnnotationFamily::{JSpecify, Jsr305, OrgAnnotations};
-                match nullability_annotation_family(&name) {
-                    Some(Jsr305) if *nullable == Nullability::Unknown => {
-                        *nullable = nullability;
-                    }
-                    Some(JSpecify | OrgAnnotations) => {
-                        // A leading TYPE_USE annotation qualifies the base
-                        // element. Dimension annotations appear beside the
-                        // dimension (JLS 9.7.4 and 10.1).
-                        let mut base = element.as_mut();
-                        let base = loop {
-                            match base.unannotated_mut() {
-                                TypeRef::Array { element, .. } => base = element,
-                                base => break base,
-                            }
-                        };
-                        if let TypeRef::Named { nullable, .. } = base
-                            && *nullable == Nullability::Unknown
-                        {
-                            *nullable = nullability;
-                        }
-                    }
-                    _ => {}
-                }
-            }
-        }
-        _ => {}
-    }
-    type_ref
-}
-
-/// The written or explicitly imported name of an array annotation. On-demand
-/// imports require classpath resolution to determine which type they name.
-fn array_annotation_name(annotation: &Annotation, declaration: &SyntaxNode) -> Option<String> {
-    let name = annotation.name.as_str();
-    if let Some(qualifier) = &annotation.qualifier {
-        return Some(
-            qualifier
-                .iter()
-                .map(Name::as_str)
-                .chain([name])
-                .collect::<Vec<_>>()
-                .join("."),
-        );
-    }
-
-    let root = declaration.ancestors().last()?;
-    let mut matching_imports = root.children().filter_map(|node| {
-        let (ImportItem::Named { path, .. }, _) = super::java::import_decl(&node)? else {
-            return None;
-        };
-        (path.last()?.as_str() == name).then_some(path)
-    });
-    let path = matching_imports.next()?;
-    if matching_imports.any(|other| other != path) {
-        return None;
-    }
-    Some(path.iter().map(Name::as_str).collect::<Vec<_>>().join("."))
-}
-
-/// Classify an annotation's simple name as asserting `NotNull`/`Nullable`.
-/// Shared by both the JSR-308 type-use path ([`classify_type_annotation`])
-/// and the declaration-annotation path ([`apply_declaration_nullability`]).
-fn classify_annotation_name(simple_name: &str) -> Option<Nullability> {
-    match simple_name {
-        "NonNull" | "Nonnull" | "NotNull" => Some(Nullability::NotNull),
-        "Nullable" => Some(Nullability::Nullable),
-        _ => None,
-    }
 }
 
 /// Extract type arguments from `TYPE_ARG_LIST`.

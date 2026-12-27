@@ -120,6 +120,11 @@ by `crates/vlie-testsuite/tests/layers.rs`.
 | `lower/`                          | `entry.rs` (`lower_function_body`), `ctx.rs` (`LoweringCtx`), `inner.rs` (members of anonymous and local classes), `class_init.rs` (`class_init_parts`), `util.rs`, `lower_java/` (`mod`, `expr`, `field_init`, `introduction`, `kind`, `stmt/`, `switch`), and `lower_kotlin/` (`mod`, `expr/`, `kind`, `members`, `stmt`). |
 | `counters.rs`                     | Lowering telemetry counters (`BODIES_LOWERED`, `CLASS_INIT_BODIES_LOWERED`, `EXPRS_LOWERED`).                                                                                                                                                                                                                                |
 
+Java local and anonymous class signatures read from the body CST use
+`vlie-def`'s source nullability normalization after extraction, so their
+declaration and type-use annotations resolve in the owning file
+(SPC-0500).
+
 ### Salsa queries and `FunctionLoc` addressing
 
 `vlie-hir` exposes three Salsa tracked queries

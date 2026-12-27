@@ -144,9 +144,11 @@ Additional Java and Kotlin rules applied during extraction:
   sealed enum (an enum with a constant body) that omits a `permits`
   clause, `fill_implicit_permits` populates `ClassItem::permits` from
   direct subtypes in the same compilation unit.
-- **Type-use annotations:** `collector/types.rs` inspects JSR-308
-  type-use annotations inside `CLASS_TYPE` by simple name to compute
-  three-state `Nullability` on `TypeRef`.
+- **Type-use annotations:** `collector/types.rs` preserves JSR-308
+  annotations on `TypeRef::Annotated` with their written names and
+  positions. Written Java reference types have `Unknown` nullability in
+  the ItemTree; their source declaration view classifies annotations by
+  resolved qualified name (SPC-0500, SPC-0720).
 - **Kotlin `where` constraints and unnamed companions:**
   `where T : Bound` clauses on classes and functions merge into the
   inline `TypeParam` bounds. An unnamed `companion object` is recorded
@@ -280,10 +282,9 @@ Compiler-generated members without a CST node borrow an existing ID so
 later declarations keep their IDs (`REQ-9103`).
 
 - The synthesized field, accessor, and implicit canonical constructor
-  parameter reuse the record component type. On a variadic component,
-  recognized JSR-305 declaration annotations qualify the array and
-  recognized leading type-use nullability annotations qualify the base
-  element (SPC-0500).
+  parameter reuse the record component type. The declaration view
+  normalizes the annotated component type and supplies it to the
+  synthesized members, including variadic components (SPC-0500).
 - A Java record declares a canonical constructor with the component
   types in header order (JLS 8.10.4). A compact constructor takes its
   implicit parameters from the header, including the array type and
@@ -339,6 +340,6 @@ Additional invariants and boundaries for synthesized members:
   `TypeRef::Error`.
 - `LazyImportSpans::get` panics on an index `ItemTree::imports` doesn't
   hold, which only a tree and spans extracted by different collectors
-  could produce; a change to `ItemTree`'s serialized layout bumps
-  `ItemTreeIndex::FORMAT_VERSION` (`SPC-0175`), so a stored tree is
-  always one the running collector extracts.
+  could produce; a change to `ItemTree`'s serialized layout or extracted
+  values bumps `ItemTreeIndex::FORMAT_VERSION` (`SPC-0175`), so a stored
+  tree is always one the running collector extracts.

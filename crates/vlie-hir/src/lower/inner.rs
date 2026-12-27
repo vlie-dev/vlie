@@ -67,7 +67,7 @@ pub fn inner_member_item<'db>(
     let language = source_file.language(db);
     let cst_root = full_cst(db, source_file).cst();
     let node = find_cst_node_by_ptr(&cst_root, &method_info.cst_ptr)?;
-    match node.kind() {
+    let mut member = match node.kind() {
         SyntaxKind::CONSTRUCTOR_DECL => vlie_def::java_constructor_item_from_node(file_id, &node)
             .map(vlie_def::MemberItem::Constructor),
         SyntaxKind::KT_SECONDARY_CONSTRUCTOR => {
@@ -76,7 +76,13 @@ pub fn inner_member_item<'db>(
         }
         _ => vlie_def::method_item_from_node(file_id, &node, language)
             .map(vlie_def::MemberItem::Method),
-    }
+    }?;
+    vlie_def::normalize_java_member_declarations(
+        db,
+        source_file,
+        std::slice::from_mut(&mut member),
+    );
+    Some(member)
 }
 
 /// The Kotlin property of an anonymous or local class whose value or
@@ -151,9 +157,19 @@ pub fn inner_field_item(
     let source_file = db.lookup_file(func.file(db))?;
     let cst_root = full_cst(db, source_file).cst();
     let node = find_cst_node_by_ptr(&cst_root, &field.cst_ptr)?;
-    vlie_def::java_field_items_from_node(func.file(db), &node)
+    let field = vlie_def::java_field_items_from_node(func.file(db), &node)
         .into_iter()
-        .find(|item| item.name.as_str() == field.name.as_str())
+        .find(|item| item.name.as_str() == field.name.as_str())?;
+    let mut member = vlie_def::MemberItem::Field(field);
+    vlie_def::normalize_java_member_declarations(
+        db,
+        source_file,
+        std::slice::from_mut(&mut member),
+    );
+    match member {
+        vlie_def::MemberItem::Field(field) => Some(field),
+        _ => None,
+    }
 }
 
 /// Whether `func` is the creation of a constant of a Java enum declared in a

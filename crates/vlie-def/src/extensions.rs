@@ -129,7 +129,7 @@ fn plugin_outputs<'db>(
     let Some(extension) = loaded_extension(db, id) else {
         return PluginOutputs::default();
     };
-    let base = item_tree(db, file);
+    let base = crate::source_nullability::normalized_java_declarations(db, file);
     let context = file_context(db, file, base);
     let config = context.config_for(extension);
     let mut outputs = PluginOutputs::default();
@@ -374,7 +374,7 @@ pub fn has_default_constructor(db: &dyn Db, file: SourceFile, loc: &ItemLoc) -> 
 /// each class after its own (ADR-0686).
 #[salsa::tracked(returns(ref))]
 pub fn java_declarations(db: &dyn Db, file: SourceFile) -> JavaDeclarations {
-    let base = item_tree(db, file);
+    let base = crate::source_nullability::normalized_java_declarations(db, file);
     let enabled = enabled_extensions(db, file);
     let unchanged = || JavaDeclarations {
         tree: base.clone(),

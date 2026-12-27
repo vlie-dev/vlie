@@ -102,13 +102,18 @@ whether or not it changes the body's length:
   `function_body`, can re-execute when requested. Their source maps
   reflect the current positions even when declaration queries backdate.
 
-Java declaration augmentation reads the `item_tree` result through
-`plugin_outputs(db, file, id)` and `java_declarations(db, file)`. Each
-plugin output memo tracks its own extension descriptor and backdates
-when its outputs remain equal. Body-only edits leave these declaration
-memos cached; extension content writes re-execute only the changed
-extension's output queries and the augmented declarations whose outputs
-change (`SPC-0330`).
+Java declaration augmentation reads `normalized_java_declarations`,
+which classifies nullability in the raw `item_tree` using the declaring
+file's import scope and visible types. A read-only scan skips copying
+classes with no candidate annotation, and the raw tree remains shared
+when no type changes. Changes to those types can invalidate
+normalization without changing the raw ItemTree.
+`plugin_outputs(db, file, id)` and `java_declarations(db, file)` read
+this normalized declaration view. Each plugin output memo tracks its own
+extension descriptor and backdates when its outputs remain equal.
+Body-only edits leave these declaration memos cached; extension content
+writes re-execute only the changed extension's output queries and the
+augmented declarations whose outputs change (`SPC-0330`).
 
 ```text
 SourceFile input updated (body-only edit)

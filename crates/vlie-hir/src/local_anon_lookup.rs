@@ -318,7 +318,9 @@ fn anonymous_class_members<'db>(
             let body = creation
                 .children()
                 .find(|n| n.kind() == vlie_common::SyntaxKind::CLASS_BODY)?;
-            Some(vlie_def::java_anonymous_class_members(file, &body))
+            let mut members = vlie_def::java_anonymous_class_members(file, &body);
+            vlie_def::normalize_java_member_declarations(db, sf, &mut members);
+            Some(members)
         }
         vlie_common::Language::Kotlin | vlie_common::Language::KotlinScript => {
             let body = creation
@@ -410,7 +412,17 @@ pub fn local_or_anon_method_item<'db>(
         return Some(found);
     }
     let (file, node, language) = method_node(db, tid, method_name)?;
-    vlie_def::method_item_from_node(file, &node, language)
+    let mut member =
+        vlie_def::MemberItem::Method(vlie_def::method_item_from_node(file, &node, language)?);
+    vlie_def::normalize_java_member_declarations(
+        db,
+        db.lookup_file(file)?,
+        std::slice::from_mut(&mut member),
+    );
+    match member {
+        vlie_def::MemberItem::Method(method) => Some(method),
+        _ => None,
+    }
 }
 
 /// The whole `ClassItem` for a `DeclOrigin::Local` type, re-extracted from
@@ -430,7 +442,9 @@ pub fn local_class_item<'db>(db: &'db dyn Db, tid: TypeId<'db>) -> Option<vlie_d
     let parsed = vlie_parser::queries::full_cst(db, sf);
     let root = parsed.cst();
     let node = info.declaration_site.to_node(&root)?;
-    vlie_def::class_item_from_node(file, &node, language)
+    let mut class = vlie_def::class_item_from_node(file, &node, language)?;
+    vlie_def::normalize_java_class_declaration(db, sf, &mut class);
+    Some(class)
 }
 
 /// The canonical `TypeId` for the local class at `local_index` in `body`,

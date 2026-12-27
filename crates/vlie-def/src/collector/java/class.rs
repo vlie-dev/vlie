@@ -179,7 +179,6 @@ pub(super) fn java_record_component(node: &SyntaxNode) -> ParamItem {
     // modifier list around them, so `@Delegate List<String> names` is
     // annotated as the field and accessor it declares are (JLS 8.10.3).
     let annotations = java_annotations(node);
-    let type_ref = types::apply_declaration_nullability(type_ref, &annotations, node);
     ParamItem {
         name,
         type_ref,
@@ -601,8 +600,7 @@ pub(crate) fn collect_method(
         .type_()
         .filter(|_| !m.returns_void())
         .map(|t| types::java_type_ref(t.syntax()))
-        .map(|t| types::java_trailing_dimensions(t, node))
-        .map(|t| types::apply_declaration_nullability(t, &annotations, node));
+        .map(|t| types::java_trailing_dimensions(t, node));
     // The method body is a BLOCK; a diet parse's skipped body is a BLOCK_STUB.
     let has_body =
         m.body().is_some() || node.children().any(|c| c.kind() == SyntaxKind::BLOCK_STUB);
@@ -740,14 +738,10 @@ pub(crate) fn collect_fields(
             name,
             visibility,
             modifiers,
-            type_ref: types::apply_declaration_nullability(
-                match &declarator {
-                    Some(node) => types::java_trailing_dimensions(type_ref.clone(), node),
-                    None => type_ref.clone(),
-                },
-                &annotations,
-                node,
-            ),
+            type_ref: match &declarator {
+                Some(node) => types::java_trailing_dimensions(type_ref.clone(), node),
+                None => type_ref.clone(),
+            },
             annotations: annotations.clone(),
             has_initializer,
         })
@@ -844,7 +838,6 @@ pub(super) fn java_param(node: &SyntaxNode) -> ParamItem {
         modifiers |= Modifiers::VARARG;
         type_ref = array;
     }
-    let type_ref = types::apply_declaration_nullability(type_ref, &annotations, node);
     let name = java_name_or_error(node);
     ParamItem {
         name,

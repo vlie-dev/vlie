@@ -56,6 +56,8 @@ null pointer exception.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
+- tests: [crates/vlie-def/src/source_nullability/tests.rs,
+  tests/diagnostics/kotlin/12-nullability/JavaAnnotationFamilyNullability.kt]
 
 The analyzer MUST recognize nullability annotations from the
 `org.jetbrains.annotations`, JSR-305, AndroidX,

@@ -67,6 +67,11 @@ const ANNOTATION_RULES: &[AnnotationRule] = &[
         nullability: Nullability::Nullable,
     },
     AnnotationRule {
+        fqn: "javax.annotation.CheckForNull",
+        family: Jsr305,
+        nullability: Nullability::Nullable,
+    },
+    AnnotationRule {
         fqn: "androidx.annotation.NonNull",
         family: AndroidX,
         nullability: Nullability::NotNull,
@@ -117,6 +122,11 @@ const ANNOTATION_RULES: &[AnnotationRule] = &[
         nullability: Nullability::Nullable,
     },
     AnnotationRule {
+        fqn: "edu.umd.cs.findbugs.annotations.CheckForNull",
+        family: SpotBugs,
+        nullability: Nullability::Nullable,
+    },
+    AnnotationRule {
         fqn: "lombok.NonNull",
         family: Lombok,
         nullability: Nullability::NotNull,
@@ -142,6 +152,16 @@ const ANNOTATION_RULES: &[AnnotationRule] = &[
         nullability: Nullability::Nullable,
     },
 ];
+
+/// Whether any recognized annotation has this simple name. This is only a
+/// lookup prefilter; the name must still be resolved before classification.
+pub fn is_nullability_annotation_name(name: &str) -> bool {
+    ANNOTATION_RULES.iter().any(|rule| {
+        rule.fqn
+            .rsplit_once('.')
+            .is_some_and(|(_, simple)| simple == name)
+    })
+}
 
 /// Classifies a fully-qualified annotation class name as asserting
 /// `NotNull`/`Nullable`, if it belongs to a recognized family. Returns
