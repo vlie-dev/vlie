@@ -774,9 +774,9 @@ pub(super) fn post_expr<'db>(
                 super::flow::report_operator_not_applicable(ctx, range, symbol, &[&ty]);
             }
             super::setter_access::check(ctx, target, Write::Update);
-            // The variable keeps its type, which `inc` and `dec` return.
-            if super::flow::is_java(ctx) {
+            let ty = if super::flow::is_java(ctx) {
                 clear_narrowings_for_target(ctx, target);
+                ty
             } else {
                 let convention = if symbol == "++" {
                     vlie_resolve::ConventionName::Inc
@@ -785,8 +785,16 @@ pub(super) fn post_expr<'db>(
                 };
                 let stored =
                     super::operator_call::record_increment(ctx, expr_id, target, convention);
+                // Kotlin's prefix increment/decrement yields the new value;
+                // the postfix form yields the operand before the write.
+                let result = if prefix {
+                    stored.clone().unwrap_or(ty)
+                } else {
+                    ty
+                };
                 super::flow::narrow_to_assigned(ctx, target, stored);
-            }
+                result
+            };
             ctx.in_progress.record_expr(expr_id, ty);
         }
 

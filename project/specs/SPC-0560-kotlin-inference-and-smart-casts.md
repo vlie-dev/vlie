@@ -419,11 +419,13 @@ return the property's type with receiver arguments substituted.
 - **Operators typed apart from their function
   (`operator_call::record_function`)**: `<`, `>`, `<=` and `>=` are
   `Boolean` whatever `compareTo` returns, `++` and `--` call `inc` and
-  `dec`, and an indexed assignment calls `set` with the indices and the
-  value, which goes to the last parameter of `set` whatever defaults or
-  `vararg` come before it. The function is recorded in
-  `operator_resolutions` (`SPC-0540`), at the operator expression and,
-  for `set`, at the indexed target.
+  `dec`. A prefix increment or decrement has the type of the operator
+  result when resolved, and a postfix increment or decrement has the
+  type of the operand before the write. An indexed assignment calls
+  `set` with the indices and the value, which goes to the last parameter
+  of `set` whatever defaults or `vararg` come before it. The function is
+  recorded in `operator_resolutions` (`SPC-0540`), at the operator
+  expression and, for `set`, at the indexed target.
 - **Compound assignment (`walk/assign_operator.rs`)**: `a += b` calls
   `plusAssign` or writes back `a + b`. The value operator applies when
   its result, with the receiver's type arguments substituted, is
