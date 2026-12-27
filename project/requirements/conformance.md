@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: conformance
-revised: 2026-12-24
+revised: 2026-12-27
 ---
 
 # Conformance requirements
@@ -410,12 +410,16 @@ compiler-internal diagnostics are out of scope.
 
 - class: functional
 - status: approved
-- revised: 2026-12-24
+- revised: 2026-12-27
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/diagnostics.rs,
   tests/diagnostics/kotlin/06-resolution/CallTowerPriority.kt,
   tests/diagnostics/kotlin/06-resolution/CallTowerReviewClean.kt,
   tests/diagnostics/kotlin/06-resolution/LocalClassConstructorsClean.kt,
+  tests/diagnostics/kotlin/06-resolution/FunctionOverSamClean.kt,
+  tests/diagnostics/kotlin/06-resolution/SamPriorityReviewClean.kt,
+  tests/diagnostics/kotlin/06-resolution/SamPriorityGenericOverrideClean.kt,
+  tests/diagnostics/kotlin/11-call-application/SumOfCallbackInputsClean.kt,
   tests/diagnostics/kotlin/08-type-compatibility/ReceiverFunctionTypeInterchange.kt,
   tests/diagnostics/kotlin/10-type-inference/PropertyReceiverTakesNoExpectedType.kt,
   tests/diagnostics/kotlin/18-operators-and-conventions/IncrementResultSmartCast.kt]

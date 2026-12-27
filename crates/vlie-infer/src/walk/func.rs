@@ -8,7 +8,7 @@ use vlie_salsa::{DeclOrigin, TypeId};
 use vlie_types::{InferTy, InferVarFlavour, InferVarId, Nullability, Type, TypeArg, TypeKind};
 
 use crate::context::{
-    Expected, InferenceContext, LambdaFrame, LambdaReturnFrame, LambdaReturnKind,
+    CallbackInputs, Expected, InferenceContext, LambdaFrame, LambdaReturnFrame, LambdaReturnKind,
     resolve_type_ref_impl, resolve_type_ref_with_type_params,
 };
 
@@ -3303,9 +3303,18 @@ pub(super) fn schedule_lambda<'db>(
     // exact shape a zero-parameter builder lambda (`buildList { add(x) }`)
     // takes. Bind it into `lambda_receiver_scopes` so a bare call in the
     // body can resolve against it (see that field's doc comment).
-    let expected_fn = ctx
-        .current_expected()
-        .and_then(|e| extract_function_type(e, ctx));
+    let expected_fn = match ctx.expected() {
+        Expected::CallbackInputs(inputs) => Some((
+            inputs.receiver,
+            inputs.params.to_vec(),
+            None,
+            inputs.suspend,
+        )),
+        _ => ctx
+            .current_expected()
+            .and_then(|e| extract_function_type(e, ctx))
+            .map(|(receiver, params, ret, suspend)| (receiver, params, Some(ret), suspend)),
+    };
     let expected_recv = expected_fn.as_ref().and_then(|(recv, _, _, _)| *recv);
     let expected_recv = written_recv.or(expected_recv);
     // A lambda is a suspending one where one is expected. An anonymous `fun`
@@ -3316,14 +3325,17 @@ pub(super) fn schedule_lambda<'db>(
         && expected_fn
             .as_ref()
             .is_some_and(|(_, _, _, suspend)| *suspend);
-    let taken = match (expected_fn, ctx.current_expected()) {
-        (Some((_, taken, _, _)), _) => Some(taken),
+    let sam_taken = match (expected_fn.as_ref(), ctx.current_expected()) {
         (None, Some(&InferTy::Resolved(target))) if literal => {
             extract_sam_signature(target, ctx).map(|(taken, _)| taken)
         }
         _ => None,
     };
-    let implicit_param = super::implicit_it::enter(ctx, expr_id, taken.as_deref());
+    let taken = expected_fn
+        .as_ref()
+        .map(|(_, params, _, _)| params.as_slice())
+        .or(sam_taken.as_deref());
+    let implicit_param = super::implicit_it::enter(ctx, expr_id, taken);
     // What the lambda gives its body is keyed by its own scope, which the
     // scope index finds from anywhere in the body.
     let lambda_scope = ctx
@@ -3349,15 +3361,12 @@ pub(super) fn schedule_lambda<'db>(
     // no-op whenever that expected return doesn't itself carry a
     // `Postponed` marker anywhere in its structure — recorded regardless of
     // which case ends up handling this lambda.
-    let expected_ret_for_postponed: Option<Type<'db>> =
-        ctx.current_expected().cloned().and_then(|e| {
-            if let Some((_, _, ret, _)) = extract_function_type(&e, ctx) {
-                Some(ret)
-            } else if let InferTy::Resolved(t) = e {
-                extract_sam_signature(t, ctx).map(|(_, ret)| ret)
-            } else {
-                None
-            }
+    let expected_ret_for_postponed = expected_fn
+        .as_ref()
+        .and_then(|(_, _, ret, _)| *ret)
+        .or_else(|| match ctx.current_expected() {
+            Some(InferTy::Resolved(t)) => extract_sam_signature(*t, ctx).map(|(_, ret)| ret),
+            _ => None,
         });
 
     // Case A: all param types explicit — bind params and schedule the body.
@@ -3412,7 +3421,11 @@ pub(super) fn schedule_lambda<'db>(
         let in_place = ctx.in_place_lambdas.get(&expr_id).copied();
         let target = match ret_expected.or(expected_ret_for_postponed.map(InferTy::Resolved)) {
             Some(target) => Expected::Type(target),
-            None if super::implicit_it::gives_no_target(ctx) => Expected::Nothing,
+            None if matches!(ctx.expected(), Expected::CallbackInputs(_))
+                || super::implicit_it::gives_no_target(ctx) =>
+            {
+                Expected::Nothing
+            }
             None => Expected::Unknown,
         };
         begin_lambda_body(ctx, expr_id, body, in_place, target.clone());
@@ -3426,61 +3439,71 @@ pub(super) fn schedule_lambda<'db>(
     }
 
     // Case B: param types from the expected context.
-    if let Some(expected) = ctx.current_expected().cloned() {
-        if let Some((recv, expected_params, expected_ret, suspend)) =
-            extract_function_type(&expected, ctx)
-            && expected_params.len() == params.len()
-        {
-            for (pat_id, pty) in params.iter().zip(expected_params.iter()) {
-                infer_pat(ctx, *pat_id, InferTy::Resolved(*pty));
-            }
-            ctx.lambda_targets.insert(expr_id, expected_ret);
-            ctx.lambda_depth += 1;
-            ctx.lambda_frames.push((
-                expr_id,
+    if let Some((recv, expected_params, expected_ret, suspend)) = expected_fn
+        && expected_params.len() == params.len()
+    {
+        for (pat_id, pty) in params.iter().zip(expected_params.iter()) {
+            infer_pat(ctx, *pat_id, InferTy::Resolved(*pty));
+        }
+        let (frame, target) = if let Some(ret) = expected_ret {
+            ctx.lambda_targets.insert(expr_id, ret);
+            (
                 LambdaFrame::FunctionType {
                     receiver: recv,
-                    params: expected_params.to_vec(),
-                    ret: expected_ret,
+                    params: expected_params,
+                    ret,
                     suspend,
                 },
-            ));
-            let in_place = ctx.in_place_lambdas.get(&expr_id).copied();
-            let target = Expected::Type(InferTy::Resolved(expected_ret));
-            begin_lambda_body(ctx, expr_id, body, in_place, target.clone());
-            push_post(stack, PostStep::Expr(expr_id));
-            super::drive::sched_body(stack, body, target);
-            return;
-        } else if let InferTy::Resolved(expected_ty) = expected
-            && let Some((sam_params, sam_ret)) = extract_sam_signature(expected_ty, ctx)
-            && sam_params.len() == params.len()
-        {
-            for (pat_id, pty) in params.iter().zip(sam_params.iter()) {
-                infer_pat(ctx, *pat_id, InferTy::Resolved(*pty));
-            }
-            ctx.lambda_targets.insert(expr_id, sam_ret);
-            ctx.lambda_depth += 1;
-            let frame = if is_function_n(ctx, expected_ty) {
-                LambdaFrame::FunctionType {
-                    receiver: None,
-                    params: sam_params,
-                    ret: sam_ret,
-                    suspend: false,
-                }
-            } else {
-                LambdaFrame::Sam {
-                    target: expected_ty,
-                    ret: sam_ret,
-                }
-            };
-            ctx.lambda_frames.push((expr_id, frame));
-            let in_place = ctx.in_place_lambdas.get(&expr_id).copied();
-            let target = Expected::Type(InferTy::Resolved(sam_ret));
-            begin_lambda_body(ctx, expr_id, body, in_place, target.clone());
-            push_post(stack, PostStep::Expr(expr_id));
-            super::drive::sched_body(stack, body, target);
-            return;
+                Expected::Type(InferTy::Resolved(ret)),
+            )
+        } else {
+            (
+                LambdaFrame::Explicit {
+                    receiver: recv,
+                    params: expected_params,
+                    declared_ret: None,
+                    postponed_target: None,
+                    suspend,
+                },
+                Expected::Nothing,
+            )
+        };
+        ctx.lambda_depth += 1;
+        ctx.lambda_frames.push((expr_id, frame));
+        let in_place = ctx.in_place_lambdas.get(&expr_id).copied();
+        begin_lambda_body(ctx, expr_id, body, in_place, target.clone());
+        push_post(stack, PostStep::Expr(expr_id));
+        super::drive::sched_body(stack, body, target);
+        return;
+    } else if let Some(&InferTy::Resolved(expected_ty)) = ctx.current_expected()
+        && let Some((sam_params, sam_ret)) = extract_sam_signature(expected_ty, ctx)
+        && sam_params.len() == params.len()
+    {
+        for (pat_id, pty) in params.iter().zip(sam_params.iter()) {
+            infer_pat(ctx, *pat_id, InferTy::Resolved(*pty));
         }
+        ctx.lambda_targets.insert(expr_id, sam_ret);
+        ctx.lambda_depth += 1;
+        let frame = if is_function_n(ctx, expected_ty) {
+            LambdaFrame::FunctionType {
+                receiver: None,
+                params: sam_params,
+                ret: sam_ret,
+                suspend: false,
+            }
+        } else {
+            LambdaFrame::Sam {
+                target: expected_ty,
+                ret: sam_ret,
+            }
+        };
+        ctx.lambda_frames.push((expr_id, frame));
+        let in_place = ctx.in_place_lambdas.get(&expr_id).copied();
+        let target = Expected::Type(InferTy::Resolved(sam_ret));
+        begin_lambda_body(ctx, expr_id, body, in_place, target.clone());
+        push_post(stack, PostStep::Expr(expr_id));
+        super::drive::sched_body(stack, body, target);
+        return;
     }
 
     // Case C: defer — fresh Var params, push to the deferred list, record a
@@ -4157,20 +4180,7 @@ pub(super) fn resolve_call_signature<'db>(
                 )
             })
         {
-            let names = super::call::extensions_in_scope(ctx, expr_id, method_name, recv);
-            let site = Site::Receiver(Receiver::written(recv));
-            let candidates: Vec<_> = names
-                .iter()
-                .filter_map(|name| {
-                    let mut candidate = Candidate {
-                        called_on: Some(recv),
-                        ..Candidate::of(ctx, name, site)?
-                    };
-                    super::kotlin_call::apply_argument_mapping(ctx, &mut candidate, expr_id, args);
-                    Some(candidate)
-                })
-                .filter(|c| c.takes_arity(args.len()) && potentially_applicable(ctx, c, args))
-                .collect();
+            let candidates = extension_callback_candidates(ctx, expr_id, recv, method_name, args);
             if candidates.is_empty()
                 && let Some(java) = super::mapped_members::java_receiver(ctx, recv, method_name)
             {
@@ -4183,7 +4193,13 @@ pub(super) fn resolve_call_signature<'db>(
                     known_arg_tys,
                 );
             }
-            return expected_from_overloads(ctx, expr_id, args, known_arg_tys, &candidates);
+            return extension_expected_from_overloads(
+                ctx,
+                expr_id,
+                args,
+                known_arg_tys,
+                &candidates,
+            );
         }
         return None;
     }
@@ -4216,6 +4232,100 @@ pub(super) fn resolve_call_signature<'db>(
         return receiver_call_signature(ctx, expr_id, java, method_name, args, known_arg_tys);
     }
     expected_from_overloads(ctx, expr_id, args, known_arg_tys, &candidates)
+}
+
+/// The extension candidates used to schedule a receiver call's callbacks,
+/// with the same argument mapping for expected types and disagreements.
+fn extension_callback_candidates<'db>(
+    ctx: &InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    receiver: Type<'db>,
+    method_name: &str,
+    args: &[ExprId<'db>],
+) -> Vec<Candidate<'db>> {
+    let site = Site::Receiver(Receiver::written(receiver));
+    super::call::extensions_in_scope(ctx, expr_id, method_name, receiver)
+        .iter()
+        .filter_map(|name| {
+            let mut candidate = Candidate {
+                called_on: Some(receiver),
+                ..Candidate::of(ctx, name, site)?
+            };
+            super::kotlin_call::apply_argument_mapping(ctx, &mut candidate, expr_id, args);
+            Some(candidate)
+        })
+        .filter(|c| c.takes_arity(args.len()) && potentially_applicable(ctx, c, args))
+        .collect()
+}
+
+/// A disagreement between extension overloads can concern only the lambda's
+/// result, as for the standard library's `sumOf` overloads. Bind their common
+/// input types after receiver and plain-argument inference, then let the body
+/// decide its own result for selection.
+fn extension_expected_from_overloads<'db>(
+    ctx: &InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    args: &[ExprId<'db>],
+    known_arg_tys: &[Option<Type<'db>>],
+    candidates: &[Candidate<'db>],
+) -> Option<Vec<Expected<'db>>> {
+    let mut expected = expected_from_overloads(ctx, expr_id, args, known_arg_tys, candidates)?;
+    let lists: Vec<_> = candidates.iter().map(|c| c.params.as_slice()).collect();
+    let disagreements = parameter_disagreements(&lists, args.len());
+    let positions: Vec<_> = args
+        .iter()
+        .enumerate()
+        .filter_map(|(i, &arg)| {
+            (disagreements[i] && matches!(ctx.bwsm.body.exprs[arg], Expr::Lambda { .. }))
+                .then_some(i)
+        })
+        .collect();
+    if positions.is_empty() {
+        return Some(expected);
+    }
+    let targets: Vec<_> = candidates
+        .iter()
+        .map(|c| candidate_expected_types(ctx, expr_id, c, args, known_arg_tys))
+        .collect();
+    for i in positions {
+        let inputs = |target: &[Expected<'db>]| {
+            let Some(Expected::Type(InferTy::Resolved(ty))) = target.get(i) else {
+                return None;
+            };
+            let (receiver, params, suspend) = match ty.kind(ctx.db) {
+                TypeKind::Function {
+                    receiver,
+                    params,
+                    suspend,
+                    ..
+                } => (*receiver, params.to_vec(), *suspend),
+                _ => {
+                    let (params, _) = extract_sam_signature(*ty, ctx)?;
+                    (None, params, false)
+                }
+            };
+            (!receiver
+                .into_iter()
+                .chain(params.iter().copied())
+                .any(|t| t.has_error(ctx.db)))
+            .then_some((receiver, params, suspend))
+        };
+        if let Some((first, rest)) = targets.split_first()
+            && let Some(common) = inputs(first)
+            && rest
+                .iter()
+                .all(|target| inputs(target).as_ref() == Some(&common))
+            && let Some(target) = expected.get_mut(i)
+        {
+            let (receiver, params, suspend) = common;
+            *target = Expected::CallbackInputs(std::sync::Arc::new(CallbackInputs {
+                receiver,
+                params: params.into_boxed_slice(),
+                suspend,
+            }));
+        }
+    }
+    Some(expected)
 }
 
 /// The expected type at each argument a Kotlin object expression gives the
@@ -4730,18 +4840,43 @@ pub(super) fn positions_candidates_disagree_on<'db>(
         })
         .map(|(_, ps)| ps.clone())
         .collect();
+    if potential.is_empty()
+        && !super::flow::is_java(ctx)
+        && args
+            .iter()
+            .any(|&arg| super::call::is_callback_argument(ctx, arg))
+        && let Some(receiver) = receiver_ty.map(|ty| super::overload::arg_type(ctx, ty))
+        && matches!(receiver.kind(ctx.db), TypeKind::Applied { .. })
+    {
+        let extensions = extension_callback_candidates(ctx, expr_id, receiver, method_name, args);
+        if !extensions.is_empty() {
+            let lists: Vec<_> = extensions
+                .into_iter()
+                .map(|candidate| candidate.params)
+                .collect();
+            return parameter_disagreements(&lists, arg_count);
+        }
+    }
     let lists = if potential.is_empty() {
         candidates.into_iter().map(|(_, ps)| ps).collect()
     } else {
         potential
     };
+    parameter_disagreements(&lists, arg_count)
+}
+
+fn parameter_disagreements<T: PartialEq>(lists: &[impl AsRef<[T]>], arg_count: usize) -> Vec<bool> {
     (0..arg_count)
-        .map(|i| {
-            let at = |ps: &[vlie_def::TypeRef]| ps.get(i.min(ps.len().saturating_sub(1))).cloned();
-            match lists.split_first() {
-                Some((first, rest)) => rest.iter().any(|ps| at(ps) != at(first)),
-                None => false,
+        .map(|i| match lists.split_first() {
+            Some((first, rest)) => {
+                let first = first.as_ref();
+                let first = first.get(i.min(first.len().saturating_sub(1)));
+                rest.iter().any(|ps| {
+                    let ps = ps.as_ref();
+                    ps.get(i.min(ps.len().saturating_sub(1))) != first
+                })
             }
+            None => false,
         })
         .collect()
 }

@@ -1,0 +1,122 @@
+## Source
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+// ===== file: Actions.java =====
+import java.util.function.Supplier;
+import kotlin.jvm.functions.Function0;
+public interface Actions {
+    int submit(int n, Supplier<String> action);
+    int extension(Supplier<String> action);
+    static int choose(Supplier<String> action) { return 1; }
+    static <T> T choose(Function0<T> action) { return action.invoke(); }
+}
+// ===== file: Specialized.java =====
+import java.util.function.Supplier;
+public interface Specialized extends Supplier<String> {}
+// ===== file: Use.kt =====
+import java.util.function.Supplier
+class Impl : Actions {
+    override fun submit(n: Int, action: Supplier<String>): Int = n
+    fun <T> submit(n: Int, action: () -> T): T = action()
+    override fun extension(action: Supplier<String>): Int = 1
+    fun String.extension(action: Supplier<String>): Int = length
+    fun <T> String.extension(action: () -> T): T = action()
+    fun checkExtension() = "x".extension { "value" }
+}
+fun interface KotlinAction { fun get(): String }
+fun chooseKotlin(action: KotlinAction): Int = 1
+fun <T> chooseKotlin(action: () -> T): T = action()
+fun chooseReverse(action: Runnable): Int = 1
+fun <T> chooseReverse(action: () -> T): T = action()
+fun chooseMultiple(action: Supplier<String>): String = action.get()
+fun chooseMultiple(action: Specialized): Int = 1
+fun javaCall() = Actions.choose { "value" }
+fun overrideCall(value: Impl) = value.submit(1) { "value" }
+fun kotlinCall() = chooseKotlin { "value" }
+fun reverseCall() = chooseReverse { "value" }
+fun multipleCall() = chooseMultiple { "value" }
+
+## Inference: Impl.submit
+  122..124    " n"                  Path                Int
+
+## Inference: Impl.submit
+  173..182    " action()"           Call                T0
+
+## Inference: Impl.extension
+  242..244    " 1"                  Literal             Int
+
+## Inference: Impl.extension
+  302..309    " length"             Path                Int
+
+## Inference: Impl.extension
+  360..369    " action()"           Call                T0
+
+## Inference: Impl.checkExtension
+  <no range>  <?>                   Literal             String
+  396..400    " \"x\""              StringConcat        String
+  <no range>  <?>                   Literal             String
+  412..420    " \"value\""          StringConcat        String
+  412..420    " \"value\""          Block               String
+  410..422    " { \"value\" }"      Lambda              () -> String
+  396..422    " \"x\".extension { \"value\" }"  Call                String
+
+## Inference: KotlinAction.get
+  (no expressions)
+
+## Inference: chooseKotlin
+  519..521    " 1"                  Literal             Int
+
+## Inference: chooseKotlin
+  564..573    " action()"           Call                T0
+
+## Inference: chooseReverse
+  616..618    " 1"                  Literal             Int
+
+## Inference: chooseReverse
+  662..671    " action()"           Call                T0
+
+## Inference: chooseMultiple
+  726..733    " action"             Path                Supplier<String>
+  726..739    " action.get()"       Call                String
+
+## Inference: chooseMultiple
+  786..788    " 1"                  Literal             Int
+
+## Inference: javaCall
+  805..813    " Actions"            Path                Actions
+  <no range>  <?>                   Literal             String
+  822..830    " \"value\""          StringConcat        String
+  822..830    " \"value\""          Block               String
+  820..832    " { \"value\" }"      Lambda              () -> String
+  805..832    " Actions.choose { \"value\" }"  Call                Int
+
+## Inference: overrideCall
+  864..870    " value"              Path                Impl
+  878..879    "1"                   Literal             Int
+  <no range>  <?>                   Literal             String
+  882..890    " \"value\""          StringConcat        String
+  882..890    " \"value\""          Block               String
+  880..892    " { \"value\" }"      Lambda              () -> String
+  864..892    " value.submit(1) { \"value\" }"  Call                Int
+
+## Inference: kotlinCall
+  <no range>  <?>                   Literal             String
+  926..934    " \"value\""          StringConcat        String
+  926..934    " \"value\""          Block               String
+  924..936    " { \"value\" }"      Lambda              () -> String
+  911..936    " chooseKotlin { \"value\" }"  Call                Int
+
+## Inference: reverseCall
+  <no range>  <?>                   Literal             String
+  972..980    " \"value\""          StringConcat        String
+  972..980    " \"value\""          Block               String
+  970..982    " { \"value\" }"      Lambda              () -> String
+  956..982    " chooseReverse { \"value\" }"  Call                String
+
+## Inference: multipleCall
+  <no range>  <?>                   Literal             String
+  1020..1028  " \"value\""          StringConcat        String
+  1020..1028  " \"value\""          Block               String
+  1018..1030  " { \"value\" }"      Lambda              () -> String
+  1003..1030  " chooseMultiple { \"value\" }"  Call                Int

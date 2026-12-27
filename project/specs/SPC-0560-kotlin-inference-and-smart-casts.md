@@ -260,7 +260,10 @@ return the property's type with receiver arguments substituted.
   `val s: suspend () -> Int = { 1 }` is clean; an anonymous `fun` never
   is.
 - **Case B**: Parameter types come from an expected `TypeKind::Function`
-  or SAM interface (`REQ-2260`). Type arguments written at the call
+  or SAM interface (`REQ-2260`), including the common input types of
+  competing extension overloads (`SPC-0550`). A shared callback input
+  target binds the parameters and infers the body without an expected
+  result type, in both Cases A and B. Type arguments written at the call
   (`transform<Int> { x -> .. }`) take the place of the callee's type
   parameters in that type before the lambda is typed, with no inference
   (`explicit_witnesses`, `REQ-6955`).
@@ -338,11 +341,11 @@ return the property's type with receiver arguments substituted.
 - **Lambda implicit receivers**: `schedule_lambda` populates
   `InferenceContext::lambda_receiver_scopes` for both Case A (including
   zero-parameter builder lambdas) and Case B when the expected type
-  carries `Function { receiver: Some(T), .. }`, and with the receiver
-  type an anonymous or local function writes. `this`, bare calls
-  (`walk/bare_call.rs`) and bare property reads
-  (`walk/extension_property.rs`) consult it, innermost literal first,
-  through the lambda scopes around the name
+  carries `Function { receiver: Some(T), .. }` or shared callback inputs
+  with a receiver, and with the receiver type an anonymous or local
+  function writes. `this`, bare calls (`walk/bare_call.rs`) and bare
+  property reads (`walk/extension_property.rs`) consult it, innermost
+  literal first, through the lambda scopes around the name
   (`BodyScopes::lambda_scopes`, `SPC-0610`), so the lookup never costs
   the statements between them (`REQ-8530`). A local declaration that a
   bare call can invoke comes before every literal's receiver.

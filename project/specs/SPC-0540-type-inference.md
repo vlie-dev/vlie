@@ -2,7 +2,7 @@
 id: SPC-0540
 artifact: spec
 status: live
-revised: 2026-12-24
+revised: 2026-12-27
 states:
   [
     REQ-2200,
@@ -183,7 +183,8 @@ consumed by `fixup`:
   `lambda_depth`, and three context stacks: `expected_stack`,
   `return_targets`, and `yield_targets`. A frame of `expected_stack` is
   an `Expected`: a type, nothing, the variable of a Kotlin result with
-  no written type, or a type inference couldn't tell (`SPC-0560`).
+  no written type, the shared callback inputs of extension overloads, or
+  a type inference couldn't tell (`SPC-0560`).
 - Deferred and post-pass tracking: `deferred_lambdas`, `lambda_targets`,
   `lambda_inference_sites`, `functional_targets`,
   `serializable_functions`, `final_bindings`, `hidden_members`,

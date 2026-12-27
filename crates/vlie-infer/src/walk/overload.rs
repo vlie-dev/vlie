@@ -612,11 +612,18 @@ fn shape_matches<'db>(
     param_ty: Type<'db>,
     own_owner: Option<TypeId<'db>>,
 ) -> bool {
-    if let (false, FunctionArity::Exactly(count), Some(literal)) =
-        (super::flow::is_java(ctx), shape.arity, shape.literal)
-        && super::func::literal_meets_function_type(ctx, literal, count, param_ty) == Some(false)
-    {
-        return false;
+    if !super::flow::is_java(ctx) {
+        // Kotlin lambda blocks return their last expression and can coerce
+        // that result to Unit. Java's explicit-return body shapes do not
+        // decide their applicability; check the literal's parameter list.
+        return !is_never_functional(ctx, param_ty, own_owner)
+            && match (shape.arity, shape.literal) {
+                (FunctionArity::Exactly(count), Some(literal)) => {
+                    super::func::literal_meets_function_type(ctx, literal, count, param_ty)
+                        .unwrap_or(true)
+                }
+                _ => true,
+            };
     }
     let Some((sam_params, sam_ret)) = super::func::extract_sam_signature(param_ty, ctx) else {
         // A class, an enum or a primitive is never a functional
@@ -624,7 +631,7 @@ fn shape_matches<'db>(
         // read, from a classpath gap, is left alone.
         return !is_never_functional(ctx, param_ty, own_owner);
     };
-    if super::flow::is_java(ctx) && !shape.arity.admits(ctx, sam_params.len()) {
+    if !shape.arity.admits(ctx, sam_params.len()) {
         return false;
     }
     if let Some(exact) = &shape.exact

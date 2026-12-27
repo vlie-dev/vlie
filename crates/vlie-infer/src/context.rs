@@ -229,6 +229,9 @@ pub(crate) enum Expected<'db> {
     Inferred(InferTy<'db>),
     /// This type, or a variable another expression decides.
     Type(InferTy<'db>),
+    /// The common inputs of an overloaded Kotlin call's lambda parameter.
+    /// Its result is inferred without a target from any one overload.
+    CallbackInputs(Arc<CallbackInputs<'db>>),
     /// A type that inference couldn't tell, such as the parameter of a call
     /// that resolves to no function.
     Unknown,
@@ -241,13 +244,25 @@ impl<'db> Expected<'db> {
         ty.map_or(Self::Unknown, Self::Type)
     }
 
-    /// The type expected, if any is known.
+    /// The complete type expected, if one is known.
     pub(crate) fn ty(&self) -> Option<&InferTy<'db>> {
         match self {
             Self::Inferred(ty) | Self::Type(ty) => Some(ty),
-            Self::Nothing | Self::Unknown => None,
+            Self::Nothing | Self::Unknown | Self::CallbackInputs(_) => None,
         }
     }
+}
+
+/// Input types on which potentially applicable extension overloads agree, without a
+/// result target. Shared by the call scheduler and the lambda's walk step.
+#[derive(Clone, Debug)]
+pub(crate) struct CallbackInputs<'db> {
+    /// The common receiver.
+    pub(crate) receiver: Option<Type<'db>>,
+    /// The common value parameters.
+    pub(crate) params: Box<[Type<'db>]>,
+    /// Whether the shared input shape belongs to a suspending function.
+    pub(crate) suspend: bool,
 }
 
 impl<'db> From<Option<InferTy<'db>>> for Expected<'db> {
@@ -260,11 +275,11 @@ impl<'db> From<Option<InferTy<'db>>> for Expected<'db> {
 /// What a lambda whose body the walk is typing inline knows of its function
 /// type before the body ran, which its step reads once the body is typed.
 pub(crate) enum LambdaFrame<'db> {
-    /// Every parameter type is written.
+    /// The parameter types are known independently of a result target.
     Explicit {
         /// The receiver the expected function type gives.
         receiver: Option<Type<'db>>,
-        /// The written parameter types, in order.
+        /// The known parameter types, in order.
         params: Vec<Type<'db>>,
         /// The written return type.
         declared_ret: Option<InferTy<'db>>,

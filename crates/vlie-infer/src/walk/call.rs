@@ -370,10 +370,12 @@ pub(super) fn post_call_receiver<'db>(
 
 /// What a call expects of its argument `i`: what `expected` says, unless
 /// `disagree` says that the functions the call can mean expect different
-/// types there. That they expect nothing is what all of them say.
+/// types there. A shared callback input target already accounts for the
+/// disagreement, as does a target on which they all expect nothing.
 fn agreed_expected<'db>(expected: &[Expected<'db>], disagree: &[bool], i: usize) -> Expected<'db> {
     match expected.get(i) {
         Some(Expected::Nothing) => Expected::Nothing,
+        Some(inputs @ Expected::CallbackInputs(_)) => inputs.clone(),
         Some(expected) if !disagree[i] => expected.clone(),
         _ => Expected::Unknown,
     }

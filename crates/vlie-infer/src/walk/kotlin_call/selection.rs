@@ -15,7 +15,8 @@ use crate::walk::overload::{arg_type, callback_shapes_fit, candidate_generics, l
 use crate::walk::solve::{self, Problem};
 
 use super::{
-    apply_argument_mapping, classpath_parameters, kt_candidate_params, with_explicit_type_args,
+    ConvertedParameters, apply_argument_mapping, classpath_parameters, kt_candidate_params,
+    with_explicit_type_args,
 };
 
 /// The declaration and its call-site view in a Kotlin overload set. The
@@ -31,6 +32,7 @@ struct KotlinCandidate<'db> {
     parameters: Option<Vec<KotlinValueParam>>,
     vararg_index: Option<usize>,
     effective_params: Option<Vec<Type<'db>>>,
+    converted_params: Option<ConvertedParameters<'db>>,
 }
 
 impl<'db> KotlinCandidate<'db> {
@@ -129,6 +131,7 @@ impl<'db> KotlinCandidate<'db> {
             parameters,
             vararg_index,
             effective_params,
+            converted_params: None,
         }
     }
 
@@ -210,6 +213,42 @@ impl<'db> KotlinCandidate<'db> {
         }
     }
 
+    fn uses_sam_conversion(&self) -> bool {
+        self.converted_params
+            .as_ref()
+            .is_some_and(|params| params.sam)
+    }
+
+    /// K2's `shouldHaveLowPriorityDueToSAM` rule: Kotlin declarations
+    /// requiring a Java SAM conversion have lower priority. Java declarations
+    /// and actual Java overrides compete normally.
+    fn has_low_priority_sam_conversion(&self, ctx: &InferenceContext<'db>) -> bool {
+        if !self
+            .converted_params
+            .as_ref()
+            .is_some_and(|params| params.java_sam)
+        {
+            return false;
+        }
+        let Some((owner, _)) = crate::walk::call::called_member(ctx, &self.signature.name) else {
+            return true;
+        };
+        if crate::walk::call::owner_is_java(ctx, owner) {
+            return false;
+        }
+        self.dispatch_receiver.is_none()
+            || self.extension_receiver.is_some()
+            || self.signature.method_name == vlie_def::CONSTRUCTOR_NAME
+            || !super::overrides_java_method(ctx, owner, &self.signature.name)
+    }
+
+    fn specificity_params(&self, compare_converted: bool) -> Option<&[Type<'db>]> {
+        if compare_converted && let Some(converted) = &self.converted_params {
+            return Some(&converted.types);
+        }
+        self.effective_params.as_deref()
+    }
+
     /// Compare the effective signature and bounds after renaming one declaration's
     /// own type parameters. In particular, two independently owned `T : Comparable<T>`
     /// parameters are equivalent even though solving across their recursive bounds
@@ -248,21 +287,34 @@ impl<'db> KotlinCandidate<'db> {
             && a.bounds.iter().zip(&b.bounds).all(|(a, b)| equal(a, b))
     }
 
-    fn at_least_as_specific(&self, ctx: &InferenceContext<'db>, other: &Self) -> bool {
+    fn at_least_as_specific(
+        &self,
+        ctx: &InferenceContext<'db>,
+        other: &Self,
+        compare_converted: bool,
+    ) -> bool {
         let db = ctx.db;
         let mut rigid =
             rustc_hash::FxHashSet::clone(crate::walk::resolve::rigid_type_param_owners(ctx));
         if let Some(own) = &self.signature.type_params {
             rigid.insert(own.owner);
         }
-        let mut checker = SubtypeChecker::with_rigid(db, ctx.view, rigid);
+        let checker = SubtypeChecker::with_rigid(db, ctx.view, rigid);
+        let mut checker = if compare_converted {
+            checker.with_flexible_platform()
+        } else {
+            checker
+        };
         if let (Some(a), Some(b)) = (self.dispatch_receiver, other.dispatch_receiver)
             && self.effective_params == other.effective_params
             && !checker.is_subtype(a, b)
         {
             return false;
         }
-        let (Some(a), Some(b)) = (&self.effective_params, &other.effective_params) else {
+        let (Some(a), Some(b)) = (
+            self.specificity_params(compare_converted),
+            other.specificity_params(compare_converted),
+        ) else {
             return false;
         };
         if self.equivalent_generic_parameters(ctx, other, a, b) {
@@ -449,6 +501,7 @@ pub(in crate::walk) struct KotlinSelection<'db> {
     candidates: Vec<KotlinCandidate<'db>>,
     applicable: Vec<usize>,
     best: Option<usize>,
+    compare_converted: bool,
 }
 
 impl<'db> KotlinSelection<'db> {
@@ -491,7 +544,7 @@ impl<'db> KotlinSelection<'db> {
         witnesses: &[Type<'db>],
     ) -> Self {
         debug_assert!(!crate::walk::flow::is_java(ctx));
-        let candidates: Vec<_> = candidates
+        let mut candidates: Vec<_> = candidates
             .into_iter()
             .map(|c| KotlinCandidate::new(ctx, c, call, args, types.len(), witnesses))
             .collect();
@@ -518,21 +571,76 @@ impl<'db> KotlinSelection<'db> {
         {
             applicable.retain(|&i| candidates[i].signature.accessible);
         }
-        let best = applicable.iter().copied().find(|&i| {
-            applicable.iter().all(|&j| {
+        if applicable.len() > 1 {
+            for &i in &applicable {
+                candidates[i].converted_params = candidates[i]
+                    .effective_params
+                    .as_deref()
+                    .and_then(|params| ConvertedParameters::for_call(ctx, params, types, args));
+            }
+            let preferred: Vec<_> = applicable
+                .iter()
+                .copied()
+                .filter(|&i| !candidates[i].has_low_priority_sam_conversion(ctx))
+                .collect();
+            if !preferred.is_empty() {
+                applicable = preferred;
+            }
+        }
+        let compare_converted = applicable
+            .iter()
+            .any(|&i| candidates[i].uses_sam_conversion());
+        let mut selection = Self {
+            candidates,
+            applicable,
+            best: None,
+            compare_converted,
+        };
+        selection.best = selection.find_best(ctx);
+        if selection.compare_converted && !selection.is_unique(ctx) {
+            // K2 tries non-generic declarations when comparing converted
+            // signatures produces no unique most-specific candidate.
+            let non_generic: Vec<_> = selection
+                .applicable
+                .iter()
+                .copied()
+                .filter(|&i| selection.candidates[i].signature.type_params.is_none())
+                .collect();
+            if !non_generic.is_empty() && non_generic.len() < selection.applicable.len() {
+                let all = std::mem::replace(&mut selection.applicable, non_generic);
+                selection.best = selection.find_best(ctx);
+                if selection.is_unique(ctx) {
+                    return selection;
+                }
+                selection.applicable = all;
+            }
+            let direct: Vec<_> = selection
+                .applicable
+                .iter()
+                .copied()
+                .filter(|&i| !selection.candidates[i].uses_sam_conversion())
+                .collect();
+            if !direct.is_empty() {
+                selection.applicable = direct;
+            }
+            selection.compare_converted = false;
+            selection.best = selection.find_best(ctx);
+        }
+        selection
+    }
+
+    fn find_best(&self, ctx: &InferenceContext<'db>) -> Option<usize> {
+        self.applicable.iter().copied().find(|&i| {
+            self.applicable.iter().all(|&j| {
                 if i == j {
                     return true;
                 }
-                let (a, b) = (&candidates[i], &candidates[j]);
-                a.at_least_as_specific(ctx, b)
-                    && (!b.at_least_as_specific(ctx, a) || a.rank() <= b.rank())
+                let (a, b) = (&self.candidates[i], &self.candidates[j]);
+                a.at_least_as_specific(ctx, b, self.compare_converted)
+                    && (!b.at_least_as_specific(ctx, a, self.compare_converted)
+                        || a.rank() <= b.rank())
             })
-        });
-        Self {
-            candidates,
-            applicable,
-            best,
-        }
+        })
     }
 
     /// Every candidate of the level, including those used for recovery.
@@ -614,7 +722,7 @@ impl<'db> KotlinSelection<'db> {
             let other = &self.candidates[i];
             i == best
                 || winner.signature.name == other.signature.name
-                || !other.at_least_as_specific(ctx, winner)
+                || !other.at_least_as_specific(ctx, winner, self.compare_converted)
                 || winner.rank() < other.rank()
                 || (winner.effective_params == other.effective_params
                     && winner.rank() == other.rank()

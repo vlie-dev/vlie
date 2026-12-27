@@ -87,7 +87,10 @@ variadic parameters, and primitive arrays.
 Kotlin analysis honors Java source nullability annotations on record
 accessors, including accessors that return a varargs component's array.
 Kotlin overload resolution follows applicable receiver and import
-scopes, including functions with default and vararg parameters.
+scopes, including functions with default and vararg parameters. A Kotlin
+function-type overload takes precedence over a Kotlin declaration
+requiring conversion to a Java functional interface when both apply at
+the same scope level, except for overrides of Java methods.
 
 Find references and rename follow Kotlin property overrides, including
 related Java getter and setter declarations. Java field renames also
