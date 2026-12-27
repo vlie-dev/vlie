@@ -101,7 +101,7 @@ pub(crate) fn inherited_visibility(
 }
 
 /// The Kotlin visibility of `declaration`, an override that writes none, in
-/// the source class `owner`: that of [`widest_overridden`], and `public` when
+/// the source class `owner`: that of `widest_overridden`, and `public` when
 /// the class doesn't declare such a member.
 pub fn overridden_visibility(
     db: &dyn Db,
