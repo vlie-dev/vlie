@@ -2,7 +2,7 @@
 id: SPC-1120
 artifact: spec
 status: live
-revised: 2026-12-19
+revised: 2026-12-27
 states:
   [
     REQ-6865,
@@ -93,13 +93,19 @@ or more Java source files in the same compilation fire (REQ-4350),
 reported at each copy after the first in workspace file order (which
 stands in for javac's command line, because `Enter.visitClassDef`
 reports `duplicate.class` at the copy it enters second, REQ-4350).
-Compilation membership comes from `FileCompilations` where both files
-have a compilation, so a module's `main` and `test` compilations never
-collide and two views of one shared file count as one declaration.
-Otherwise the check compares `ModuleAssignments` for both files,
-including convention-detected modules in unsynced builds. When either
-file has no known module, the check includes both files in the
-comparison. javac ref: `compiler.err.duplicate.class`. Message:
+Compilation membership uses `same_compilation` over `CompilationScope`
+(`crates/vlie-analysis/src/compilation_scope.rs`): a file's recorded
+`CompilationId` from `FileCompilations`, else its build module from
+`ModuleAssignments` (including convention-detected modules in unsynced
+builds), else the workspace. Two files match only when their
+`CompilationScope` values are equal, excluding source-path files. Thus a
+module's `main` and `test` compilations never collide, two views of one
+shared file count as one declaration, and a file in a recorded
+compilation never matches a file without one (whether they share a build
+module assignment or have none). In an unsynced workspace with neither
+compilations nor module assignments, every file shares the workspace
+scope and is compared workspace-wide. javac ref:
+`compiler.err.duplicate.class`. Message:
 `"Duplicate class. A public type must be the only top-level type with that name; rename the type or move it to its own file."`
 
 ### J05002 TypeAlreadyDefinedInUnit
@@ -265,13 +271,15 @@ explicitly declares the accessor, or uses the name of an argument-less
 ### J05015 DuplicatePackageInfo
 
 A `package-info.java` whose package is declared by an earlier
-`package-info.java` in the same compilation and module (in workspace
-file order) fires at its package name (REQ-5548). Workspace walk order
-stands in for javac's command-line order, because javac warns at the
-second file it enters. A package in another named module is distinct, so
+`package-info.java` in the same compilation scope (`same_compilation`,
+excluding source-path files) and named module (in workspace file order)
+fires at its package name (REQ-5548). Workspace walk order stands in for
+javac's command-line order, because javac warns at the second file it
+enters. A package in another named module is distinct, so
 `package-info.java` files of the same package name in different modules
-do not collide. javac ref: `compiler.warn.pkg-info.already.seen`
-(`Enter.visitTopLevel`). Message:
+do not collide, and a `package-info.java` in a recorded compilation
+never collides with one outside it. javac ref:
+`compiler.warn.pkg-info.already.seen` (`Enter.visitTopLevel`). Message:
 `"Package '{0}' already has a 'package-info.java' in this compilation, so this one is ignored. Keep one of them."`
 
 ### J05016 SyntheticNameConflict

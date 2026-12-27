@@ -45,6 +45,7 @@
 
 pub mod class_files;
 pub mod compilation;
+mod compilation_scope;
 mod configuration;
 pub mod counters;
 pub mod driver;
@@ -59,6 +60,7 @@ pub mod views;
 
 pub use class_files::{CompletedClassFiles, class_file_diagnostics, class_files_completed};
 pub use compilation::{CompilationDiagnostic, compilation_diagnostics, werror_diagnostic};
+pub(crate) use compilation_scope::{CompilationScope, same_compilation};
 pub use configuration::configuration_diagnostics;
 pub use driver::{
     BatchResult, CostKey, CostLedger, DriverError, DriverEvent, ForcingTotals, Jobs, JobsSource,
@@ -564,20 +566,13 @@ fn earlier_files_of_compilation(db: &dyn Db, file: SourceFile) -> Vec<SourceFile
         return Vec::new();
     };
     let own = file.file_id(db);
-    let compilations = db.file_compilations();
-    let assignments = db.module_assignments();
-    let own_compilation = compilations.and_then(|c| c.compilation_of(db, own));
-    let own_module = assignments.and_then(|a| a.module_of(db, own));
     workspace
         .files(db)
         .iter()
         .copied()
         .take_while(|&f| f != own)
         .filter(|&f| !vlie_salsa::is_source_path_file(db, f))
-        .filter(|&f| match &own_compilation {
-            Some(own) => compilations.and_then(|c| c.compilation_of(db, f)).as_ref() == Some(own),
-            None => assignments.and_then(|a| a.module_of(db, f)) == own_module,
-        })
+        .filter(|&f| same_compilation(db, own, f))
         .filter_map(|f| db.lookup_file(f))
         .filter(|sf| sf.language(db) == vlie_common::Language::Java)
         .collect()

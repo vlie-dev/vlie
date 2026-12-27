@@ -2,7 +2,7 @@
 id: SPC-0630
 artifact: spec
 status: live
-revised: 2026-12-24
+revised: 2026-12-27
 states:
   [
     REQ-2800,
@@ -287,19 +287,23 @@ package access at compile time.
    module. `patched_module` gives a file's own
    `ModulePlacement::Patch { name }`, or, for a file that no placement,
    descriptor, or `--module-source-path` places, the module
-   `compilation_patches` records for its compilation — the recorded
-   `CompilationId`, else its build module, else the whole workspace —
-   because javac's single-module mode compiles every source of one run
-   into the module one of them is patched into; a compilation whose
-   files are patched into two modules records none. Likewise,
-   `Compilation::patches` records each `--patch-module <module>=<jar>`
-   archive as a `PatchArchive { module, path }`, and `ownership.rs`
-   attributes classes and packages loaded from a patch archive to its
-   patched module even when that module's own descriptor does not list
-   them. For package attribution, each non-`module-info`,
-   non-source-path Java file's `file_package` is attributed to its
-   owning module via `owning_module_index`, which, like
-   `owning_descriptor` and `owning_module`, reads `owner_in_modules`:
+   `compilation_patches` records for its compilation —
+   `CompilationScope` (`crates/vlie-analysis/src/compilation_scope.rs`),
+   which assigns each file its recorded `CompilationId`, else its build
+   module, else the whole workspace, and backs `same_compilation` across
+   `module_graph`, `member_access`, redeclaration checks, and
+   source-path miss deduplication — because javac's single-module mode
+   compiles every source of one run into the module one of them is
+   patched into; a compilation whose files are patched into two modules
+   records none. Likewise, `Compilation::patches` records each
+   `--patch-module <module>=<jar>` archive as a
+   `PatchArchive { module, path }`, and `ownership.rs` attributes
+   classes and packages loaded from a patch archive to its patched
+   module even when that module's own descriptor does not list them. For
+   package attribution, each non-`module-info`, non-source-path Java
+   file's `file_package` is attributed to its owning module via
+   `owning_module_index`, which, like `owning_descriptor` and
+   `owning_module`, reads `owner_in_modules`:
 
 - First, if the file's `CompilationId` matches a
   `Descriptor::compilation`, that descriptor owns the file — capturing

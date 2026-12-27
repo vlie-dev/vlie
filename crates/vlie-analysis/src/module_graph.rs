@@ -2197,24 +2197,12 @@ fn file_not_on_source_path(db: &dyn Db, file: SourceFile, graph: &ModuleGraph) -
     {
         return false;
     }
-    let compilations = db.file_compilations();
-    let assignments = db.module_assignments();
-    let same_compilation =
-        |other: FileId| match compilations.and_then(|c| c.compilation_of(db, own)) {
-            Some(compilation) => {
-                compilations.and_then(|c| c.compilation_of(db, other)) == Some(compilation)
-            }
-            None => {
-                assignments.and_then(|a| a.module_of(db, other))
-                    == assignments.and_then(|a| a.module_of(db, own))
-            }
-        };
     let compiles_descriptor = graph
         .modules
         .iter()
         .flat_map(|m| m.descriptors.iter())
         .any(|d| {
-            same_compilation(d.file)
+            crate::same_compilation(db, own, d.file)
                 && db
                     .lookup_file(d.file)
                     .is_some_and(|descriptor| placement(db, descriptor).is_none())
