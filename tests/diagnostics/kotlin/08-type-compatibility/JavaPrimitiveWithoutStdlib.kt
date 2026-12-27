@@ -6,5 +6,9 @@ public class Values {
     public static boolean ready() { return true; }
 }
 // ===== file: Read.kt =====
-fun count(): Int = Values.count()
-fun ready(): Boolean = Values.ready()
+fun read() {
+    val count: Int = Values.count()
+    val ready: Boolean = Values.ready()
+    val number: Number = Values.count()
+    val wrong: Boolean = Values.count() //~ K08001
+}

@@ -506,6 +506,13 @@ mod tests {
             assert!(matches!(read.kind(db), TypeKind::Applied { base, args, .. }
                 if *base == expected && args.is_empty()));
             assert_eq!(primitive_of_kotlin_class(db, read), Some(primitive));
+            if primitive == PrimitiveType::Int {
+                let number = builtin(db, view, "Number");
+                let any = builtin(db, view, "Any");
+                let mut checker = crate::subtype_checker::SubtypeChecker::new(db, view);
+                assert!(checker.is_subtype(read, number));
+                assert!(checker.is_subtype(number, any));
+            }
         }
     }
 

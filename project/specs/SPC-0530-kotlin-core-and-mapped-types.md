@@ -88,11 +88,12 @@ from Java names.
   `.kotlin_builtins` rather than hand-written in `KotlinBuiltinDecl`,
   because `kotlin.collections` alone declares hundreds of generic
   members that would drift across stdlib releases.
-- The classpath-first lookup lives inside `kotlin_builtin_type_id`
-  rather than only at name-resolution call sites, because literal typing
-  mints string and numeric literal types directly through
-  `kotlin_builtin_type_id`; bypassing it leaves member accesses on
-  literals (such as `"abc".length`) unresolved.
+- `kotlin_builtin_type_id`, `kotlin_builtin_type_id_from` and
+  `kotlin_builtin_type_id_in_view` share the declared-first,
+  modeled-otherwise lookup order. Kotlin string and numeric literal
+  typing uses `kotlin_builtin_type_id_in_view` with the body's
+  `ClassViewKey`, so literals and Java primitive conversions use the
+  same builtin class identity as the reader's declarations.
 - When no library declares the builtin, the lookup mints a stable
   `TypeId` with `DeclOrigin::Error` and the builtin's own name,
   `kotlin.collections.List` for `List`, backed by `KotlinBuiltinDecl`
