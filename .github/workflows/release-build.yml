@@ -107,17 +107,25 @@ jobs:
           rustc --version
 
       # Fat LTO of the instrumented engine takes 22 GB, and these runners have
-      # 16 GB: without swap the build starves the runner, which then drops out.
-      - name: Add swap (Linux ARM64)
-        if: runner.os == 'Linux' && runner.arch == 'ARM64'
+      # 16 GB: without swap the build can starve the runner, which then drops
+      # out. macOS and Windows grow their swap by themselves. The file goes to
+      # the disk with more room, so it doesn't crowd out the build.
+      - name: Add swap (Linux)
+        if: runner.os == 'Linux'
         run: |
           set -euo pipefail
-          sudo fallocate -l 12G /swapfile-release
-          sudo chmod 600 /swapfile-release
-          sudo mkswap /swapfile-release
-          sudo swapon /swapfile-release
+          free_kb() { df --output=avail -k "$1" | tail -1; }
+          file=/swapfile-release
+          if mountpoint -q /mnt && [ "$(free_kb /mnt)" -gt "$(free_kb /)" ]; then
+            file=/mnt/swapfile-release
+          fi
+          sudo fallocate -l 12G "$file"
+          sudo chmod 600 "$file"
+          sudo mkswap "$file"
+          sudo swapon "$file"
+          swapon --show
           free -h
-          df -h /
+          df -h
 
       - name: Install musl tools
         if: endsWith(matrix.target, '-musl')
