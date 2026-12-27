@@ -1632,6 +1632,19 @@ REQ-8723; REQ-9762). The nested builds are chosen and merged as follows:
   compilations only. The merge drops edges to removed siblings and
   preserves edges to surviving siblings, including source sets declared
   without roots.
+- When an outer Gradle build encloses a nested Maven build,
+  `wire_nested_maven_to_outer_gradle`
+  (`crates/vlie-project/src/sync/nested/wire.rs`) wires direct and
+  Maven-reactor-sibling-transitive unresolved snapshot dependencies
+  whose coordinates match a single outer Gradle module to that module's
+  consumer-visible JVM API variant (`exported_classpath` populated by
+  Gradle sync from `Usage.JAVA_API` for standard JVM modules and from
+  `jvmMain` / `jvmApiElements` with `TargetJvmEnvironment.STANDARD_JVM`
+  for Kotlin Multiplatform producers), inserting entries in Maven's
+  classpath order (`REQ-9759`, `REQ-9995`). Unwired coordinates,
+  including artifact names shared by multiple outer Gradle modules,
+  remain in `unresolved_dependencies`, emit sync warnings, and keep
+  their compilations marked `classpath_incomplete: true` (`REQ-8661`).
 
 ### Compilations, classpath scoping, and module placement
 

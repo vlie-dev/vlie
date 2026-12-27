@@ -180,7 +180,9 @@ pub(super) fn merge_nested_builds(
                     options.report_warn(&warning);
                 }
                 if outer_is_gradle && is_nested_maven {
-                    wire_nested_maven_to_outer_gradle(outer, &dir, &rel);
+                    for warning in wire_nested_maven_to_outer_gradle(outer, &dir, &rel) {
+                        options.report_warn(&warning);
+                    }
                 }
             }
             Err(e) if e.ends_sync() => return Err(e),

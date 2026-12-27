@@ -1595,12 +1595,28 @@ allprojects {
                     (targets ?: []).each { target ->
                         kotlinModel(p, 'kotlin', 'target') {
                             def platform = target.platformType.toString().toLowerCase()
+                            def apiElements = null
+                            if (platform == 'jvm') {
+                                try {
+                                    apiElements = target.apiElementsConfigurationName
+                                } catch (MissingPropertyException ignored) {
+                                } catch (Throwable ignored) {
+                                }
+                                if (!apiElements) {
+                                    apiElements = 'jvmApiElements'
+                                }
+                            }
                             def mains = []
                             target.compilations.each { comp ->
                                 kotlinModel(p, kotlinNameOf { comp.defaultSourceSet.name }, 'compilation') {
                                     def name = comp.defaultSourceSet.name
                                     def config = comp.compileDependencyConfigurationName
-                                    sets[name] = [platform:platform, compilation:comp, classpath:config]
+                                    sets[name] = [
+                                        platform: platform,
+                                        compilation: comp,
+                                        classpath: config,
+                                        apiElements: apiElements,
+                                    ]
                                     (comp.allKotlinSourceSets ?: []).each { ss ->
                                         if (ss.name.startsWith('android') && platform.contains('android'))
                                             sets.putIfAbsent(ss.name, [platform:platform, classpath:config])
@@ -2558,6 +2574,95 @@ allprojects {
                       }
                     }
                 }
+                }
+                // Nested consumers also see the JVM API variant of Kotlin
+                // Multiplatform producers (`jvmMain` / `jvmApiElements`).
+                if (module.exported_classpath.isEmpty()) {
+                    def jvmMainComp = module.compilations.find {
+                        it.name == 'main' && it.target_platform == 'jvm'
+                    } ?: module.compilations.find {
+                        it.name == 'jvmMain' && it.target_platform == 'jvm'
+                    } ?: module.compilations.find {
+                        it.target_platform == 'jvm' && !(it.name =~ /(Test|TestFixtures)$/)
+                    }
+                    if (jvmMainComp != null) {
+                        def exportedOrder = [[module: proj.path, compilation: jvmMainComp.name]]
+                        def collectExported = { conf ->
+                            def files = conf.incoming.artifactView { it.lenient = true }.files.files
+                            files.each { f ->
+                                def owner = ownerOf(f)
+                                if (owner != null) {
+                                    exportedOrder << [module: owner[0], compilation: owner[1]]
+                                    return
+                                }
+                                if (!f.isFile() && !f.isDirectory()) {
+                                    return
+                                }
+                                exportedOrder << [ref: internJar([
+                                    id: f.absolutePath,
+                                    group: '',
+                                    artifact: f.name,
+                                    version: '',
+                                    path: f.absolutePath,
+                                    scope: 'compile',
+                                    direct: true,
+                                ])]
+                            }
+                            !files.isEmpty()
+                        }
+                        def resolvedExported = false
+                        try {
+                            def apiConf = rootProject.configurations.detachedConfiguration(
+                                rootProject.dependencies.project(path: proj.path)
+                            )
+                            apiConf.attributes.attribute(
+                                org.gradle.api.attributes.Usage.USAGE_ATTRIBUTE,
+                                rootProject.objects.named(
+                                    org.gradle.api.attributes.Usage,
+                                    org.gradle.api.attributes.Usage.JAVA_API
+                                )
+                            )
+                            try {
+                                apiConf.attributes.attribute(
+                                    org.gradle.api.attributes.java.TargetJvmEnvironment.TARGET_JVM_ENVIRONMENT_ATTRIBUTE,
+                                    rootProject.objects.named(
+                                        org.gradle.api.attributes.java.TargetJvmEnvironment,
+                                        org.gradle.api.attributes.java.TargetJvmEnvironment.STANDARD_JVM
+                                    )
+                                )
+                            } catch (Throwable ignored) {
+                            }
+                            try {
+                                apiConf.attributes.attribute(
+                                    org.gradle.api.attributes.Category.CATEGORY_ATTRIBUTE,
+                                    rootProject.objects.named(
+                                        org.gradle.api.attributes.Category,
+                                        org.gradle.api.attributes.Category.LIBRARY
+                                    )
+                                )
+                            } catch (Throwable ignored) {
+                            }
+                            resolvedExported = collectExported(apiConf)
+                        } catch (Throwable ignored) {
+                        }
+                        if (!resolvedExported) {
+                            def apiElementsName = kotlinTargets[proj.path]?.get(jvmMainComp.name)?.apiElements
+                                ?: 'jvmApiElements'
+                            if (proj.configurations.findByName(apiElementsName)?.canBeConsumed) {
+                                try {
+                                    def fallbackConf = rootProject.configurations.detachedConfiguration(
+                                        rootProject.dependencies.project(
+                                            path: proj.path,
+                                            configuration: apiElementsName
+                                        )
+                                    )
+                                    collectExported(fallbackConf)
+                                } catch (Throwable ignored) {
+                                }
+                            }
+                        }
+                        module.exported_classpath = exportedOrder.unique()
+                    }
                 }
                 def compileJava = proj.tasks.findByName('compileJava')
                 if (compileJava) {
