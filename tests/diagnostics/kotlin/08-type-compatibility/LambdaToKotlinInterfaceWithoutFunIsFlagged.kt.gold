@@ -1,9 +1,12 @@
 ## Source
+//! verdict: kotlinc 2.4.20 reject h=de9bf3e0605a19d2 INITIALIZER_TYPE_MISMATCH@15:18 INITIALIZER_TYPE_MISMATCH@17:35 INITIALIZER_TYPE_MISMATCH@19:18
 // A Kotlin lambda or callable reference converts to no Kotlin interface
 // declared without `fun`.
 interface Plain {
     fun run()
 }
+
+interface InheritedPlain : Plain
 
 class Task {
     fun act() {}
@@ -12,11 +15,14 @@ class Task {
 fun f(task: Task) {
     val p: Plain = { }
                 // ^^^ K08001 lambda-to-interface-without-fun
+    val inherited: InheritedPlain = { }
+                                 // ^^^ K08001 inherited-interface-without-fun
     val r: Plain = task::act
                 // ^^^^^^^^^ K08001 callable-reference-to-interface-without-fun
 }
 
 ## Diagnostics
-  (count: 2)
-K08001    KTypeMismatch                        Initializer type mismatch: expected 'Plain', actual '() -> Unit'. Convert the value, or change the declared type.  12:20..12:23  "{ }"
-K08001    KTypeMismatch                        Initializer type mismatch: expected 'Plain', actual 'KFunction0<Unit>'. Convert the value, or change the declared type.  14:20..14:29  "task::act"
+  (count: 3)
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Plain', actual '() -> Unit'. Convert the value, or change the declared type.  15:20..15:23  "{ }"
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'InheritedPlain', actual '() -> Unit'. Convert the value, or change the declared type.  17:37..17:40  "{ }"
+K08001    KTypeMismatch                        Initializer type mismatch: expected 'Plain', actual 'KFunction0<Unit>'. Convert the value, or change the declared type.  19:20..19:29  "task::act"

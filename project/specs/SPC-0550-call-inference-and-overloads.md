@@ -652,6 +652,21 @@ compatibility (JLS §15.12.2.1):
   lambda blocks return their last expression and may coerce it to
   `Unit`, so Java's explicit-return body classification does not exclude
   a Kotlin candidate.
+- **SAM target applicability** (`walk/functional.rs`,
+  `subtype_checker/functional.rs`): Java lambdas use the structural
+  `descriptor` rule (JLS §9.8–9.9). Kotlin lambdas use
+  `kotlin_descriptor`, which chooses the eligibility rule according to
+  the target's declaring language. Kotlin functional interface
+  conversion requires a `fun interface` declaration. Java SAM conversion
+  in Kotlin accepts a Java interface with one effective abstract method
+  without a `fun` modifier. The target's declaration determines
+  eligibility even when its abstract method is inherited from an
+  interface in another language. Both rules share abstract-method
+  classification with assignability and overload checks and use the same
+  signature substitution to extract the function type (REQ-2058). Kotlin
+  function-type classes retain their function-type treatment and
+  interfaces of unknown origin remain eligible for structural
+  inspection.
 - **Unreadable-SAM tolerance and non-emptying fallback**: In
   `shape_matches`, when `extract_sam_signature` returns `None`, only
   types known to be non-functional (`is_never_functional`: in Java,

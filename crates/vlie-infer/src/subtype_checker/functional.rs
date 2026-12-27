@@ -44,23 +44,38 @@ impl SamRule {
     ) -> bool {
         match self {
             Self::Java => true,
-            Self::Kotlin => {
-                if vlie_def::type_decl_in(db, view, base).kind(db)
-                    == vlie_def::DeclKind::FunInterface
-                {
-                    return true;
+            Self::Kotlin => match vlie_def::declaring_language(db, view, base) {
+                Some(vlie_salsa::Language::Kotlin | vlie_salsa::Language::KotlinScript) => {
+                    admits_kotlin_fun_interface(db, view, base)
+                        || is_kotlin_function_class(db, base)
                 }
-                // An interface of unknown origin is not taken for a Kotlin
-                // one, so this rule rejects only what it knows.
-                match vlie_def::declaring_language(db, view, base) {
-                    Some(vlie_salsa::Language::Kotlin | vlie_salsa::Language::KotlinScript) => {
-                        is_kotlin_function_class(db, base)
-                    }
-                    _ => true,
-                }
-            }
+                _ => admits_java_sam(db, view, base),
+            },
         }
     }
+}
+
+/// Kotlin functional interface conversion requires the `fun` modifier on
+/// the target declaration, even when its sole method is inherited from Java.
+fn admits_kotlin_fun_interface<'db>(
+    db: &'db dyn vlie_salsa::Db,
+    view: vlie_def::ClassViewKey<'db>,
+    base: TypeId<'db>,
+) -> bool {
+    vlie_def::type_decl_in(db, view, base).kind(db) == vlie_def::DeclKind::FunInterface
+}
+
+/// Kotlin's Java SAM conversion accepts a Java interface without a `fun`
+/// modifier. An unknown origin remains eligible for structural inspection.
+fn admits_java_sam<'db>(
+    db: &'db dyn vlie_salsa::Db,
+    view: vlie_def::ClassViewKey<'db>,
+    base: TypeId<'db>,
+) -> bool {
+    matches!(
+        vlie_def::type_decl_in(db, view, base).kind(db),
+        vlie_def::DeclKind::Interface | vlie_def::DeclKind::FunInterface
+    )
 }
 
 /// Whether `base` is one of Kotlin's function-type classes, `kotlin.FunctionN`
@@ -287,8 +302,27 @@ fn abstract_signatures<'db>(
         }
     }
     let mut inherited: Vec<AbstractMethod<'db>> = Vec::new();
-    for iface in decl.interfaces(db).iter() {
-        abstract_signatures(db, view, root, *iface, depth + 1, &mut inherited)?;
+    // Kotlin's item tree stores the first written supertype in the superclass
+    // slot. Count it when it resolves to a superinterface, including when a
+    // Java lambda targets the Kotlin declaration (JLS 9.8). Object is excluded.
+    let first_interface = if matches!(
+        vlie_def::declaring_language(db, view, base),
+        Some(vlie_salsa::Language::Kotlin | vlie_salsa::Language::KotlinScript)
+    ) {
+        decl.superclass(db).filter(|&parent| {
+            vlie_def::type_decl_in(db, view, parent)
+                .kind(db)
+                .is_interface_like()
+        })
+    } else {
+        None
+    };
+    let interfaces = decl.interfaces(db);
+    for iface in first_interface
+        .into_iter()
+        .chain(interfaces.iter().copied())
+    {
+        abstract_signatures(db, view, root, iface, depth + 1, &mut inherited)?;
     }
     // A method `base` declares overrides the inherited ones of its
     // signature, which are then no members of it; methods inherited from two

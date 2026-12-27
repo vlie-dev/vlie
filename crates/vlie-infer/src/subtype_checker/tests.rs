@@ -1128,8 +1128,14 @@ fn sam_rule_decides_which_interfaces_a_function_value_converts_to() {
     // 9.8); Kotlin only to a `fun interface` or a Java interface, as kotlinc
     // rejects `val p: Plain = { }` for a Kotlin `interface Plain`.
     let mut db = TestDb::new();
-    let (_sf, kotlin) =
-        db.add_kotlin("interface Plain { fun run() }\nfun interface Task { fun run() }");
+    let (_sf, kotlin) = db.add_kotlin(
+        "interface Plain { fun run() }\n\
+         fun interface Task { fun run() }\n\
+         interface InheritedPlain : Plain\n\
+         fun interface InheritedTask : Plain\n\
+         interface PlainJavaBacked : Job\n\
+         fun interface JavaBackedTask : Job",
+    );
     let (_sf, java) = db.add_java("interface Job { void run(); }");
     db.seal_workspace();
     let target = |file, name| {
@@ -1155,15 +1161,30 @@ fn sam_rule_decides_which_interfaces_a_function_value_converts_to() {
         (kotlin, "Plain", SamRule::Kotlin, false),
         (kotlin, "Task", SamRule::Java, true),
         (kotlin, "Task", SamRule::Kotlin, true),
+        (kotlin, "InheritedPlain", SamRule::Java, true),
+        (kotlin, "InheritedPlain", SamRule::Kotlin, false),
+        (kotlin, "InheritedTask", SamRule::Kotlin, true),
+        (kotlin, "PlainJavaBacked", SamRule::Java, true),
+        (kotlin, "PlainJavaBacked", SamRule::Kotlin, false),
+        (kotlin, "JavaBackedTask", SamRule::Kotlin, true),
         (java, "Job", SamRule::Java, true),
         (java, "Job", SamRule::Kotlin, true),
     ];
     for (file, name, rule, converts) in cases {
         let mut chk = SubtypeChecker::new(db.db(), ClassViewKey::POOL).with_sam_rule(rule);
+        let ty = target(file, name);
+        let TypeKind::Applied { base, .. } = ty.kind(db.db()) else {
+            panic!("expected applied target");
+        };
+        let decl = vlie_def::type_decl_in(db.db(), ClassViewKey::POOL, *base);
         assert_eq!(
-            chk.is_assignable(lambda, target(file, name)),
+            chk.is_assignable(lambda, ty),
             converts,
-            "target: {name}, rule: {rule:?}"
+            "target: {name}, rule: {rule:?}, kind: {:?}, interfaces: {:?}, superclass: {:?}, shape: {:?}",
+            decl.kind(db.db()),
+            decl.interfaces(db.db()),
+            decl.superclass(db.db()),
+            functional_shape(db.db(), ClassViewKey::POOL, *base, rule),
         );
     }
 }

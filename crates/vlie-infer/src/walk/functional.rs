@@ -5,10 +5,8 @@
 //! of a Java lambda or method reference against the target it converts to
 //! (JLS 15.13.2, 15.27.3).
 //!
-//! [`descriptor`] is the one place that decides whether a type is a
-//! functional interface and, when it is, what its function type is: the
-//! inference reads the function type from it, and the checks here report each
-//! reason a target is none.
+//! Java descriptor extraction and Kotlin SAM conversion share signature
+//! extraction after applying the target language's eligibility rule.
 
 use vlie_def::TypeRef;
 use vlie_hir::{Expr, ExprId};
@@ -17,7 +15,7 @@ use vlie_salsa::{DeclOrigin, TypeId};
 use vlie_types::{InferTy, Type, TypeArg, TypeKind};
 
 use crate::context::InferenceContext;
-use crate::subtype_checker::{FunctionalShape, SubtypeChecker, functional_shape};
+use crate::subtype_checker::{FunctionalShape, SamRule, SubtypeChecker, functional_shape};
 
 use super::call::substitute_type_params;
 use super::candidate::{Candidate, Site};
@@ -109,7 +107,7 @@ pub(crate) fn function_type<'db>(
     ty: Type<'db>,
     ctx: &InferenceContext<'db>,
 ) -> Option<FunctionType<'db>> {
-    match descriptor(ty, ctx) {
+    match target_descriptor(ty, ctx) {
         Descriptor::Function(f) => Some(f),
         Descriptor::NotFunctional(_) | Descriptor::Unknown => None,
     }
@@ -123,62 +121,78 @@ pub(crate) fn function_type<'db>(
 /// return type substitutable for every other's. An intersection is one when
 /// every component is an interface and together they induce one such method.
 pub(crate) fn descriptor<'db>(ty: Type<'db>, ctx: &InferenceContext<'db>) -> Descriptor<'db> {
+    descriptor_for_rule(ty, ctx, SamRule::Java)
+}
+
+/// Kotlin SAM conversion uses the target declaration's language to choose
+/// between a Kotlin fun interface and a Java SAM interface.
+fn kotlin_descriptor<'db>(ty: Type<'db>, ctx: &InferenceContext<'db>) -> Descriptor<'db> {
+    // A JVM CPS-transformed suspend function moves its return type to
+    // Continuation<? super R> and returns Object. Recover R so the body
+    // constrains it (SPC-0560, "Suspend lambdas across the classpath
+    // boundary"). Java reads Continuation as an ordinary parameter.
+    if let TypeKind::Applied { base, args, .. } = ty.kind(ctx.db)
+        && let Some((params, ret)) = super::func::suspend_sam_signature(ctx.db, *base, args)
+    {
+        return Descriptor::Function(FunctionType {
+            params,
+            ret,
+            thrown: Vec::new(),
+            generic: false,
+        });
+    }
+    descriptor_for_rule(ty, ctx, SamRule::Kotlin)
+}
+
+/// Selects the descriptor rule of the body being inferred.
+pub(super) fn target_descriptor<'db>(
+    ty: Type<'db>,
+    ctx: &InferenceContext<'db>,
+) -> Descriptor<'db> {
+    match ctx.sam_rule() {
+        SamRule::Java => descriptor(ty, ctx),
+        SamRule::Kotlin => kotlin_descriptor(ty, ctx),
+    }
+}
+
+fn descriptor_for_rule<'db>(
+    ty: Type<'db>,
+    ctx: &InferenceContext<'db>,
+    rule: SamRule,
+) -> Descriptor<'db> {
     match ty.kind(ctx.db) {
-        TypeKind::Applied { base, args, .. } => {
-            // A Kotlin `suspend` function type reaches the JVM CPS-transformed:
-            // the lambda's own return type moves into a trailing
-            // `Continuation<? super R>` parameter and the SAM's return becomes
-            // the erased `Object`. Reading the SAM literally therefore
-            // constrains the lambda body against `Object` and leaves `R`
-            // entirely unconstrained. See
-            // `project/specs/SPC-0560-kotlin-inference-and-smart-casts.md`
-            // § "Suspend lambdas across the classpath boundary".
-            // A Java target is the class file's `FunctionN` itself, its
-            // `Continuation` an ordinary last parameter: junit's
-            // `runBlocking(ctx, (scope, continuation) -> ..)` declares both.
-            if !super::flow::is_java(ctx)
-                && let Some((params, ret)) = super::func::suspend_sam_signature(ctx.db, *base, args)
-            {
-                return Descriptor::Function(FunctionType {
-                    params,
-                    ret,
-                    thrown: Vec::new(),
-                    generic: false,
-                });
+        TypeKind::Applied { base, .. } => match functional_shape(ctx.db, ctx.view, *base, rule) {
+            None => Descriptor::Unknown,
+            Some(FunctionalShape::NotInterface) => {
+                Descriptor::NotFunctional(NotFunctional::NotInterface)
             }
-            match functional_shape(ctx.db, ctx.view, *base, ctx.sam_rule()) {
-                None => Descriptor::Unknown,
-                Some(FunctionalShape::NotInterface) => {
-                    Descriptor::NotFunctional(NotFunctional::NotInterface)
-                }
-                Some(FunctionalShape::NotFunInterface) => {
-                    Descriptor::NotFunctional(NotFunctional::NotFunInterface)
-                }
-                Some(FunctionalShape::NoAbstracts) => {
-                    Descriptor::NotFunctional(NotFunctional::NoAbstracts)
-                }
-                Some(FunctionalShape::SeveralAbstracts) => {
-                    Descriptor::NotFunctional(NotFunctional::SeveralAbstracts)
-                }
-                Some(FunctionalShape::Functional { method, merged }) => {
-                    let Some(first) = member_function_type(ctx, ty, *base, method) else {
-                        return Descriptor::Unknown;
-                    };
-                    if merged.is_empty() {
-                        return Descriptor::Function(first);
-                    }
-                    let Some(others) = merged
-                        .iter()
-                        .map(|&m| member_function_type(ctx, ty, *base, m))
-                        .collect::<Option<Vec<_>>>()
-                    else {
-                        return Descriptor::Unknown;
-                    };
-                    merge_descriptors(ctx, std::iter::once(first).chain(others).collect())
-                }
+            Some(FunctionalShape::NotFunInterface) => {
+                Descriptor::NotFunctional(NotFunctional::NotFunInterface)
             }
-        }
-        TypeKind::Intersection(parts) => intersection_descriptor(ctx, parts),
+            Some(FunctionalShape::NoAbstracts) => {
+                Descriptor::NotFunctional(NotFunctional::NoAbstracts)
+            }
+            Some(FunctionalShape::SeveralAbstracts) => {
+                Descriptor::NotFunctional(NotFunctional::SeveralAbstracts)
+            }
+            Some(FunctionalShape::Functional { method, merged }) => {
+                let Some(first) = member_function_type(ctx, ty, *base, method) else {
+                    return Descriptor::Unknown;
+                };
+                if merged.is_empty() {
+                    return Descriptor::Function(first);
+                }
+                let Some(others) = merged
+                    .iter()
+                    .map(|&m| member_function_type(ctx, ty, *base, m))
+                    .collect::<Option<Vec<_>>>()
+                else {
+                    return Descriptor::Unknown;
+                };
+                merge_descriptors(ctx, std::iter::once(first).chain(others).collect())
+            }
+        },
+        TypeKind::Intersection(parts) => intersection_descriptor(ctx, parts, rule),
         _ => Descriptor::Unknown,
     }
 }
@@ -191,6 +205,7 @@ pub(crate) fn descriptor<'db>(ty: Type<'db>, ctx: &InferenceContext<'db>) -> Des
 fn intersection_descriptor<'db>(
     ctx: &InferenceContext<'db>,
     parts: &[Type<'db>],
+    rule: SamRule,
 ) -> Descriptor<'db> {
     type Signature = (smol_str::SmolStr, Box<[String]>);
     let mut groups: Vec<(Signature, Vec<FunctionType<'db>>)> = Vec::new();
@@ -202,11 +217,15 @@ fn intersection_descriptor<'db>(
         if part.is_bare(ctx.db, vlie_salsa::WellKnownType::JavaLangObject) {
             continue;
         }
-        let shape = functional_shape(ctx.db, ctx.view, *base, ctx.sam_rule());
+        let shape = functional_shape(ctx.db, ctx.view, *base, rule);
         if shape == Some(FunctionalShape::NotInterface) {
             return Descriptor::NotFunctional(NotFunctional::IntersectionComponent(part));
         }
-        match descriptor(part, ctx) {
+        let part_descriptor = match rule {
+            SamRule::Java => descriptor(part, ctx),
+            SamRule::Kotlin => kotlin_descriptor(part, ctx),
+        };
+        match part_descriptor {
             Descriptor::Function(f) => {
                 let Some(FunctionalShape::Functional {
                     method: (owner, index),
@@ -688,7 +707,7 @@ fn explicit_parameterization<'db>(
         },
         target.nullability(ctx.db),
     );
-    let Descriptor::Function(function) = descriptor(generic, ctx) else {
+    let Descriptor::Function(function) = target_descriptor(generic, ctx) else {
         return None;
     };
     let mut instantiation: Vec<Option<Type<'db>>> = vec![None; args.len()];
