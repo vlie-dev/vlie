@@ -73,9 +73,11 @@ in `SPC-0560`, and generic constraint solving in `SPC-0570`–`SPC-0590`.
   in `vlie-infer`, which depends on `vlie-hir` and `vlie-resolve` with
   no cycle.
 - Inputs per function body are `BodyWithSourceMap` (HIR `Body`,
-  `BodyScopes`, `BodySourceMap`) and `FileImportMap`. Implicit
+  `BodyScopes`, `BodySourceMap`) and `FileImportMap`. Declared implicit
   receivers, DSL markers, and coroutine receivers are resolved in
-  `vlie-resolve` before inference reads them.
+  `vlie-resolve` before inference reads them. Inference supplies the
+  implicit receiver types of enclosing lambdas to extension property
+  resolution.
 - `vlie-cfg` (definite assignment, liveness, reachability, SSA, flow
   diagnostics) sits above `vlie-infer` and does not feed back into
   inference.
@@ -313,9 +315,17 @@ fail silently).
   called through its function type or an `invoke` operator, a member's
   or an extension's. Only a function type with a receiver is called as
   `x.f(...)`, and also as `f(x, ...)`. For an explicit receiver its own
-  members come first, then its extension properties, then a value in
-  scope, then a member property of an implicit receiver. A local whose
-  value can't be called hides no function of its name.
+  members come first, followed by applicable local extension functions
+  and extension-function values, including captured bindings. Member
+  extension properties compete at their implicit dispatch-receiver
+  levels when the value has its own applicable `invoke` or function
+  type. A top-level extension property precedes a same-level top-level
+  extension-function value on its receiver. A value that needs an
+  extension `invoke` follows applicable functions. Both explicit and
+  implicit extension receivers can supply the property value. Class
+  arguments from the dispatch receiver, including inherited arguments,
+  substitute the property's extension receiver and result types. A local
+  whose value can't be called hides no function of its name.
 - **Kotlin constructor calls** (`walk/call.rs`): A class's constructors
   are candidates beside the functions of its name, so `f(x)` creates the
   class `f` when no function `f` takes `x`. `Outer.Nested(x)` creates a

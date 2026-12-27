@@ -9,7 +9,10 @@ Protocol (LSP). Code actions respect the source language level of the
 file's compilation. Syntax highlighting starts when an open Java or
 Kotlin file is parsed and gains semantic detail as the workspace and
 classpath load. Go to definition offers the overload candidates when a
-Java or Kotlin call is ambiguous or has no applicable overload.
+Java or Kotlin call is ambiguous or has no applicable overload. Kotlin
+call resolution includes member extension properties supplied by
+implicit dispatch receivers, with generic receiver arguments and
+applicability checked before calls of their values through `invoke`.
 
 Kotlin `when` branch analysis resolves bare singleton object names
 through sealed hierarchies in source files and classpath libraries.

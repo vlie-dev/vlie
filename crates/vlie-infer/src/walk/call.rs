@@ -2934,12 +2934,14 @@ fn infer_call<'db>(
     } else if java_explicit_receiver {
         Default::default()
     } else if kotlin_caller && let Some(InferTy::Resolved(actual)) = &receiver_ty {
-        super::extension::call_names(
+        let (names, applicable) = super::extension::call_names_with_applicability(
             ctx,
             &call,
             *actual,
             super::kotlin_call::ArityFallback::Allowed,
-        )
+        );
+        takes_call = applicable;
+        names
     } else if kotlin_caller && receiver.is_none() {
         let callees = super::bare_call::callees(ctx, &call);
         if let Some(result) = super::invoke::bare_java_property_call(ctx, &call, &callees) {
@@ -2962,6 +2964,21 @@ fn infer_call<'db>(
             &crate::InferredSupertypes,
         )
     };
+    if kotlin_caller
+        && package_functions.is_empty()
+        && let Some(result) = super::invoke::extension_property_call(
+            ctx,
+            &call,
+            match receiver_ty {
+                Some(InferTy::Resolved(ty)) => Some(ty),
+                _ => None,
+            },
+            if takes_call { &candidates } else { &[] },
+            true,
+        )
+    {
+        return result;
+    }
     // The function literals around the class this body belongs to give their
     // receivers' members where no nearer declaration has the name.
     if receiver.is_none() && kotlin_caller && candidates.is_empty() {
@@ -3078,26 +3095,6 @@ fn infer_call<'db>(
         }
         _ => false,
     });
-    // An extension property of an explicit receiver is nearer to it than a
-    // value the receiver would be passed to.
-    let only_values = candidates.is_empty()
-        || (receiver.is_some()
-            && candidates
-                .iter()
-                .all(|candidate| value_callee_type(ctx, expr_id, candidate).is_some()));
-    if kotlin_caller
-        && only_values
-        && let Some(result) = super::invoke::extension_property_call(
-            ctx,
-            &call,
-            match receiver_ty {
-                Some(InferTy::Resolved(ty)) => Some(ty),
-                _ => None,
-            },
-        )
-    {
-        return result;
-    }
     if kotlin_caller
         && candidates.is_empty()
         && let Some(InferTy::Resolved(actual)) = receiver_ty
@@ -3663,7 +3660,8 @@ fn infer_call<'db>(
 
     // Local functions overload each other, and a call that none of several
     // takes means no one of them.
-    if !takes_call
+    if receiver.is_none()
+        && !takes_call
         && matches!(best, ResolvedName::Local(_))
         && ctx.scopes().bindings_named(scope, method_name).count() > 1
     {

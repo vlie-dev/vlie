@@ -17,39 +17,74 @@ use crate::context::InferenceContext;
 use super::candidate::Candidate;
 use super::java_property::{Getters, JavaProperty};
 
-/// The extension property `name` the access `expr` reads on a receiver of
-/// type `receiver`, with its type there: one of the nearest scope that has a
-/// property the receiver fits.
+/// A selected extension property and its type through both receivers.
+pub(super) struct Property<'db> {
+    /// The selected declaration.
+    pub(super) name: ResolvedName<'db>,
+    /// Its type with both receivers' type arguments substituted.
+    pub(super) ty: Type<'db>,
+    /// The implicit dispatch receiver, when the property has one.
+    pub(super) dispatch: Option<Type<'db>>,
+}
+
+impl<'db> Property<'db> {
+    /// A nullable implicit dispatch receiver is used only for recovery.
+    pub(super) fn check_dispatch(&self, ctx: &mut InferenceContext<'db>, expr: ExprId<'db>) {
+        if let Some(dispatch) = self.dispatch {
+            super::flow::check_unsafe_dispatch(ctx, expr, dispatch);
+        }
+    }
+}
+
+/// The nearest applicable extension property on a receiver.
 pub(super) fn on_receiver<'db>(
     ctx: &InferenceContext<'db>,
     expr: ExprId<'db>,
     name: &str,
     receiver: Type<'db>,
-) -> Option<(ResolvedName<'db>, Type<'db>)> {
+) -> Option<Property<'db>> {
+    on_receiver_matching(ctx, expr, name, receiver, &|_| true)
+}
+
+/// Search the property tower with the invocation's applicability predicate.
+pub(super) fn on_receiver_matching<'db>(
+    ctx: &InferenceContext<'db>,
+    expr: ExprId<'db>,
+    name: &str,
+    receiver: Type<'db>,
+    accepts: &dyn Fn(&Property<'db>) -> bool,
+) -> Option<Property<'db>> {
     if receiver.has_error(ctx.db) {
         return None;
     }
-    // The access itself reports a receiver that can be null.
+    // The access itself reports an extension receiver that can be null.
     let receiver = match receiver.nullability(ctx.db) {
         Nullability::Nullable => {
             Type::new(ctx.db, receiver.kind(ctx.db).clone(), Nullability::NotNull)
         }
         _ => receiver,
     };
-    let read = |name: &ResolvedName<'db>| {
-        let property = Candidate::extension_property(ctx, name)?;
-        super::delegate::extension_result(ctx, &property, receiver)
+    let read = |name: &ResolvedName<'db>, dispatch| {
+        let property = Candidate::extension_property(ctx, name, dispatch)?;
+        let ty = super::delegate::extension_result(ctx, &property, receiver)?;
+        Some(Property {
+            name: name.clone(),
+            ty,
+            dispatch,
+        })
     };
-    let found = in_scope(ctx, expr, name, &|candidate| read(candidate).is_some());
-    let selected = found.into_iter().next()?;
-    let ty = read(&selected)?;
-    Some((selected, ty))
+    let (selected, dispatch) = in_scope(ctx, expr, name, &|candidate, dispatch| {
+        ctx.reads_if(|| read(candidate, dispatch).is_some_and(|property| accepts(&property)))
+    })?;
+    read(&selected, dispatch)
 }
 
 /// A property a bare name reads through an implicit receiver.
 pub(super) enum ImplicitProperty<'db> {
     /// One a class or an extension declares, with its type.
     Declared(ResolvedName<'db>, Type<'db>),
+    /// An extension property reached through both receivers.
+    Extension(Property<'db>),
     /// One a Java getter gives the receiver.
     Java(Box<JavaProperty<'db>>),
 }
@@ -67,7 +102,7 @@ pub(super) fn before<'db>(
     name: &str,
     found: &[ResolvedName<'db>],
 ) -> Option<ImplicitProperty<'db>> {
-    let extends = !in_scope(ctx, expr, name, &|_| true).is_empty();
+    let extends = in_scope(ctx, expr, name, &|_, _| true).is_some();
     let member = |receiver: Type<'db>| {
         super::receivers::member_property(ctx, receiver, name)
             .map(|(property, ty)| ImplicitProperty::Declared(property, ty))
@@ -80,7 +115,7 @@ pub(super) fn before<'db>(
                 extends
                     .then(|| on_receiver(ctx, expr, name, receiver))
                     .flatten()
-                    .map(|(property, ty)| ImplicitProperty::Declared(property, ty))
+                    .map(ImplicitProperty::Extension)
             })
     };
     let hidden = |receiver: Type<'db>| super::resolve::kotlin_property_hidden(ctx, receiver, name);
@@ -129,9 +164,9 @@ pub(super) fn before<'db>(
             },
         ) = found.first()
         && super::resolve::kotlin_member_denied(ctx, *owner, *member_index)
-        && let Some((property, ty)) = on_implicit_receiver(ctx, expr, name)
+        && let Some(property) = on_implicit_receiver(ctx, expr, name)
     {
-        return Some(ImplicitProperty::Declared(property, ty));
+        return Some(ImplicitProperty::Extension(property));
     }
     None
 }
@@ -142,10 +177,8 @@ pub(super) fn on_implicit_receiver<'db>(
     ctx: &InferenceContext<'db>,
     expr: ExprId<'db>,
     name: &str,
-) -> Option<(ResolvedName<'db>, Type<'db>)> {
-    if in_scope(ctx, expr, name, &|_| true).is_empty() {
-        return None;
-    }
+) -> Option<Property<'db>> {
+    in_scope(ctx, expr, name, &|_, _| true)?;
     super::receivers::implicit_receivers(ctx, expr)
         .into_iter()
         .find_map(|receiver| on_receiver(ctx, expr, name, receiver))
@@ -159,7 +192,16 @@ pub(super) fn implicit_receiver_of<'db>(
     expr: ExprId<'db>,
     name: &ResolvedName<'db>,
 ) -> Option<Type<'db>> {
-    let property = Candidate::extension_property(ctx, name)?;
+    let dispatch = match *name {
+        ResolvedName::Member { owner, .. }
+        | ResolvedName::Extension {
+            receiver: owner, ..
+        } => super::receivers::implicit_receivers(ctx, expr)
+            .into_iter()
+            .find(|ty| super::receivers::class_with_members_of(ctx, *ty, owner).is_some()),
+        _ => None,
+    };
+    let property = Candidate::extension_property(ctx, name, dispatch)?;
     super::receivers::implicit_receivers(ctx, expr)
         .into_iter()
         .find(|receiver| super::delegate::extension_result(ctx, &property, *receiver).is_some())
@@ -196,7 +238,8 @@ pub(super) fn infer_access<'db>(
         }
         _ => receiver,
     };
-    let (property, ty) = on_receiver(ctx, expr, name, receiver)?;
+    let property = on_receiver(ctx, expr, name, receiver)?;
+    property.check_dispatch(ctx, expr);
     if let ResolvedName::Member {
         owner,
         member_index,
@@ -204,24 +247,73 @@ pub(super) fn infer_access<'db>(
     | ResolvedName::Extension {
         receiver: owner,
         member_index,
-    } = property
+    } = property.name
     {
         ctx.in_progress
             .field_resolutions
             .insert(expr, Some((owner, member_index)));
     }
-    Some(InferTy::Resolved(ty))
+    Some(InferTy::Resolved(property.ty))
 }
 
-/// The extension properties `name` of the nearest scope around `expr` with
-/// one `accepts` takes.
+/// The first accepted property and the dispatch receiver that supplies it.
+/// The lexical resolver still handles imported and top-level declarations.
 fn in_scope<'db>(
     ctx: &InferenceContext<'db>,
     expr: ExprId<'db>,
     name: &str,
-    accepts: &dyn Fn(&ResolvedName<'db>) -> bool,
-) -> smallvec::SmallVec<[ResolvedName<'db>; 1]> {
-    vlie_resolve::resolve_extension_property_in_body(
+    accepts: &dyn Fn(&ResolvedName<'db>, Option<Type<'db>>) -> bool,
+) -> Option<(ResolvedName<'db>, Option<Type<'db>>)> {
+    let dispatches = super::receivers::implicit_receivers(ctx, expr);
+    let visible = |candidate: &ResolvedName<'db>| match *candidate {
+        ResolvedName::Member {
+            owner,
+            member_index,
+        }
+        | ResolvedName::Extension {
+            receiver: owner,
+            member_index,
+        } => !super::resolve::kotlin_member_denied(ctx, owner, member_index),
+        _ => false,
+    };
+    let through = |dispatch: Type<'db>| {
+        super::receivers::member_classes(ctx, dispatch)
+            .into_iter()
+            .find_map(|class| {
+                let TypeKind::Applied { base, .. } = *class.kind(ctx.db) else {
+                    return None;
+                };
+                let supers = if vlie_hir::is_local_or_anonymous(ctx.db, base) {
+                    crate::supertypes::parameterized_supertypes(ctx.db, ctx.view, class).to_vec()
+                } else {
+                    Vec::new()
+                };
+                std::iter::once(class)
+                    .chain(supers)
+                    .filter_map(|ty| match *ty.kind(ctx.db) {
+                        TypeKind::Applied { base, .. } => Some(base),
+                        _ => None,
+                    })
+                    .flat_map(|owner| {
+                        vlie_resolve::extension_properties_of_dispatch(
+                            ctx.db, ctx.file, owner, name,
+                        )
+                    })
+                    .find(|candidate| visible(candidate) && accepts(candidate, Some(dispatch)))
+                    .map(|candidate| (candidate, Some(dispatch)))
+            })
+    };
+    // A nullable dispatch receiver answers only when no safe receiver or
+    // lexical declaration can be used.
+    if let Some(found) = dispatches
+        .iter()
+        .copied()
+        .filter(|ty| ty.nullability(ctx.db) != Nullability::Nullable)
+        .find_map(through)
+    {
+        return Some(found);
+    }
+    let lexical = vlie_resolve::resolve_extension_property_in_body(
         ctx.db,
         &vlie_resolve::UseSite {
             imports: ctx.fim(),
@@ -231,8 +323,29 @@ fn in_scope<'db>(
         },
         name,
         &crate::InferredSupertypes,
-        accepts,
+        &|candidate| {
+            let (ResolvedName::Member { owner, .. }
+            | ResolvedName::Extension {
+                receiver: owner, ..
+            }) = *candidate
+            else {
+                return false;
+            };
+            !dispatches
+                .iter()
+                .any(|ty| super::receivers::class_with_members_of(ctx, *ty, owner).is_some())
+                && visible(candidate)
+                && accepts(candidate, None)
+        },
     )
+    .into_iter()
+    .next();
+    lexical.map(|candidate| (candidate, None)).or_else(|| {
+        dispatches
+            .into_iter()
+            .filter(|ty| ty.nullability(ctx.db) == Nullability::Nullable)
+            .find_map(through)
+    })
 }
 
 /// The source declaration of a property that is member `index` of `owner`,

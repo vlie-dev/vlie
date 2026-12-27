@@ -32,6 +32,8 @@ with deterministic, validated workspace edits.
   tests/diagnostics/kotlin/06-resolution/SamPriorityReviewClean.kt,
   tests/diagnostics/kotlin/06-resolution/SamPriorityGenericOverrideClean.kt,
   tests/diagnostics/kotlin/11-call-application/SumOfCallbackInputsClean.kt,
+  tests/diagnostics/kotlin/06-resolution/ImplicitDispatchExtensionPropertyCall.kt,
+  tests/diagnostics/kotlin/06-resolution/ExtensionPropertyDispatchTowerClean.kt,
   tests/diagnostics/kotlin/18-operators-and-conventions/IncrementResultSmartCast.kt,
   tests/diagnostics/kotlin/18-operators-and-conventions/IncrementResultSmartCastIsFlagged.kt]
 

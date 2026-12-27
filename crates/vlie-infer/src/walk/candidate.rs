@@ -275,6 +275,7 @@ impl<'db> Candidate<'db> {
     pub(super) fn extension_property(
         ctx: &InferenceContext<'db>,
         name: &ResolvedName<'db>,
+        dispatch: Option<Type<'db>>,
     ) -> Option<Self> {
         let (ResolvedName::Member {
             owner,
@@ -288,7 +289,17 @@ impl<'db> Candidate<'db> {
             return None;
         };
         let declared = Declared::extension_property(ctx, owner, member_index)?;
-        Some(Self::from_declared(ctx, name, Site::Declared, declared))
+        let site = dispatch
+            .and_then(|whole| {
+                let ty = super::receivers::class_with_members_of(ctx, whole, owner)?;
+                Some(Site::Receiver(Receiver {
+                    ty,
+                    whole,
+                    written: Some(whole),
+                }))
+            })
+            .unwrap_or(Site::Declared);
+        Some(Self::from_declared(ctx, name, site, declared))
     }
 
     /// A Kotlin operator function is a member of the type it applies to or
@@ -992,8 +1003,17 @@ impl<'db> Declared<'db> {
     ) -> Option<Self> {
         let decl = ctx.type_decl(owner);
         let source = super::extension_property::source_property(ctx, owner, member_index);
-        let (receiver, ty, type_params) = match &source {
-            Some((.., property)) => (
+        let body_members = vlie_hir::local_or_anon_members(ctx.db, owner);
+        let local =
+            body_members
+                .as_ref()
+                .and_then(|members| match members.get(member_index as usize)? {
+                    vlie_def::MemberItem::Property(property) => Some(property),
+                    _ => None,
+                });
+        let property = source.as_ref().map(|(.., property)| *property).or(local);
+        let (receiver, ty, type_params) = match property {
+            Some(property) => (
                 property.receiver_type.clone()?,
                 property.type_ref.clone(),
                 property
@@ -1012,7 +1032,10 @@ impl<'db> Declared<'db> {
             ),
         };
         let signature = DeclaredSignature {
-            name: decl.member(ctx.db, member_index)?.name.to_string(),
+            name: match property {
+                Some(p) => p.name.to_string(),
+                None => decl.member(ctx.db, member_index)?.name.to_string(),
+            },
             params: vec![receiver],
             type_params,
             varargs: false,
@@ -1058,16 +1081,30 @@ impl<'db> Declared<'db> {
             .map(|(i, p)| (p.name.as_str(), i as u16))
             .collect();
         let resolve = |r: &TypeRef| {
-            let ty = match own_owner {
-                Some(own) => resolve_type_ref_with_type_params(
+            let ty = if local.is_some() {
+                let scope =
+                    |name: &str| super::resolve::body_class_signature_type_name(ctx, owner, name);
+                crate::context::resolve_type_ref_with_type_params_scoped(
                     ctx.db,
-                    imports,
+                    ctx.fim(),
                     r,
                     &names,
-                    own,
-                    class.map(|class| (class_names.as_slice(), class)),
-                ),
-                None => resolve_type_ref_with_owner(ctx.db, imports, r, class),
+                    own_owner.unwrap_or(owner),
+                    None,
+                    Some(&scope),
+                )
+            } else {
+                match own_owner {
+                    Some(own) => resolve_type_ref_with_type_params(
+                        ctx.db,
+                        imports,
+                        r,
+                        &names,
+                        own,
+                        class.map(|class| (class_names.as_slice(), class)),
+                    ),
+                    None => resolve_type_ref_with_owner(ctx.db, imports, r, class),
+                }
             };
             crate::context::canonicalize_type_in_view(ctx.db, ctx.view, ty)
         };
@@ -1077,7 +1114,9 @@ impl<'db> Declared<'db> {
                 super::property::inferred_property_type(ctx, *file, loc, *index, property)
                     .unwrap_or_else(|| Type::new_error(ctx.db))
             }
-            (None, None) => Type::new_error(ctx.db),
+            (None, None) => local
+                .and_then(|p| super::property::body_class_property_type(ctx, owner, p))
+                .unwrap_or_else(|| Type::new_error(ctx.db)),
         };
         Some(Self::finish(
             ctx,

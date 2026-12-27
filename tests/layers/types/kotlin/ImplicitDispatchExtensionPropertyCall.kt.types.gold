@@ -1,0 +1,90 @@
+## Source
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+class Action
+operator fun Action.invoke(): String = ""
+interface Subject
+interface Dispatcher {
+    val Subject.action: Action
+}
+interface NearDispatcher {
+    val Subject.action: () -> Int
+}
+
+fun use(dispatcher: Dispatcher, nearer: NearDispatcher, subject: Subject) = with(dispatcher) {
+    subject.action()
+    with(subject) { action() }
+    with(nearer) {
+        subject.action()
+        with(subject) { action() }
+    }
+}
+
+fun local(dispatcher: Dispatcher, subject: Subject) = with(dispatcher) {
+    fun Subject.action(): Int = 1
+    subject.action()
+}
+
+interface IncompatibleDispatcher {
+    val String.action: () -> Int
+}
+
+fun fallback(dispatcher: Dispatcher, incompatible: IncompatibleDispatcher, subject: Subject) = with(dispatcher) {
+    with(incompatible) {
+        with(subject) { action() }
+    }
+}
+
+## Inference: invoke
+  <no range>  <?>                   Literal             String
+  145..148    " \"\""               StringConcat        String
+
+## Inference: use
+  368..378    "dispatcher"          Path                Dispatcher
+  381..393    ""                    Path                Subject
+  381..402    ""                    Call                String
+  412..419    "subject"             Path                Subject
+  422..431    " action()"           Call                String
+  422..431    " action()"           Block               String
+  420..433    " { action() }"       Lambda              () -> String
+  402..433    ""                    Call                String
+  443..449    "nearer"              Path                NearDispatcher
+  452..468    ""                    Path                Subject
+  452..477    ""                    Call                Int
+  491..498    "subject"             Path                Subject
+  501..510    " action()"           Call                Int
+  501..510    " action()"           Block               Int
+  499..512    " { action() }"       Lambda              () -> Int
+  477..512    ""                    Call                Int
+  452..512    ""                    Block               Int
+  450..518    " {"                  Lambda              () -> Int
+  433..518    ""                    Call                Int
+  381..518    ""                    Block               Int
+  379..520    " {"                  Lambda              () -> Int
+  362..520    " with(dispatcher) {"  Call                Int
+
+## Inference: local
+  581..591    "dispatcher"          Path                Dispatcher
+  626..628    " 1"                  Literal             Int
+  594..628    ""                    Lambda              () -> Int
+  628..640    ""                    Path                Subject
+  628..649    ""                    Call                Int
+  594..649    ""                    Block               Int
+  592..651    " {"                  Lambda              () -> Int
+  575..651    " with(dispatcher) {"  Call                Int
+
+## Inference: fallback
+  824..834    "dispatcher"          Path                Dispatcher
+  847..859    "incompatible"        Path                IncompatibleDispatcher
+  876..883    "subject"             Path                Subject
+  886..895    " action()"           Call                String
+  886..895    " action()"           Block               String
+  884..897    " { action() }"       Lambda              () -> String
+  862..897    ""                    Call                String
+  862..897    ""                    Block               String
+  860..903    " {"                  Lambda              () -> String
+  837..903    ""                    Call                String
+  837..903    ""                    Block               String
+  835..905    " {"                  Lambda              () -> String
+  818..905    " with(dispatcher) {"  Call                String

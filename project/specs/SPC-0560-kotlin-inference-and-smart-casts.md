@@ -364,13 +364,16 @@ return the property's type with receiver arguments substituted.
   before enclosing item-tree classes. `Expr::This` and `this@label`
   (`kotlin_this`, reading outer lambda labels in O(1) from
   `InferenceResult::lambda_receiver_with_label` via `capture_site`),
-  bare calls (`walk/bare_call.rs`), and bare property paths
-  (`infer_path` in `walk/resolve.rs` via `walk/extension_property.rs`,
-  applying `member_smartcast` and matching prepass write targets in
-  `resolve_narrow_target`) consult it through
-  `BodyScopes::lambda_scopes` (`SPC-0610`), so the lookup never costs
-  the statements between them (`REQ-8530`). A local declaration that a
-  bare call can invoke comes before every literal's receiver.
+  bare calls (`walk/bare_call.rs`), and property lookup (bare property
+  paths via `infer_path` in `walk/resolve.rs` and extension property
+  lookup via `walk/extension_property.rs`, applying `member_smartcast`
+  and matching prepass write targets in `resolve_narrow_target`) consult
+  it through `BodyScopes::lambda_scopes` (`SPC-0610`), so the lookup
+  never costs the statements between them (`REQ-8530`). A receiver
+  lambda can supply the dispatch receiver of an extension property with
+  either an explicit or an implicit extension receiver. A local
+  declaration that a bare call can invoke comes before every literal's
+  receiver.
 - **Scope functions (`walk/func.rs`, `walk/call.rs`, `REQ-8484`)**:
   Value-parameter scope functions (`let`, `also`, and user-defined
   equivalents such as `fun <T, R> T.myLet(block: (T) -> R): R`) solve

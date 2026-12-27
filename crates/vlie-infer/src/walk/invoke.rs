@@ -133,8 +133,38 @@ fn invokes_itself<'db>(
     call: &ReceiverCall<'_, 'db>,
     value: Type<'db>,
 ) -> bool {
-    if matches!(value.kind(ctx.db), TypeKind::Function { .. }) {
-        return true;
+    if let TypeKind::Function {
+        receiver, params, ..
+    } = value.kind(ctx.db)
+    {
+        let count = call.arg_tys.len();
+        let mut checker = crate::subtype_checker::SubtypeChecker::new(ctx.db, ctx.view);
+        let receiver_written = receiver.is_some() && count == params.len() + 1;
+        if count != params.len() + usize::from(receiver_written) {
+            return false;
+        }
+        if let Some(formal) = receiver {
+            let fits = if receiver_written {
+                call.arg_tys.first().is_some_and(|arg| {
+                    checker.is_assignable(super::overload::arg_type(ctx, arg), *formal)
+                })
+            } else {
+                super::receivers::implicit_receivers(ctx, call.expr_id)
+                    .into_iter()
+                    .any(|actual| checker.is_assignable(actual, *formal))
+            };
+            if !fits {
+                return false;
+            }
+        }
+        return call
+            .arg_tys
+            .iter()
+            .skip(usize::from(receiver_written))
+            .zip(params.iter())
+            .all(|(arg, formal)| {
+                checker.is_assignable(super::overload::arg_type(ctx, arg), *formal)
+            });
     }
     super::receivers::member_classes(ctx, value)
         .into_iter()
@@ -152,23 +182,85 @@ fn invokes_itself<'db>(
         .any(|invoke| super::bare_call::takes_arguments(ctx, call, invoke.candidate))
 }
 
-/// The type of `call` as a call of an extension property of `receiver`, or
-/// without one, of the innermost implicit receiver that has it.
+/// Type an applicable extension-property call. A function or member invoke
+/// competes at the property's dispatch level; an extension invoke comes
+/// after applicable functions. During the literal-receiver walk only the
+/// first kind competes, leaving extension invokes to the final call search.
 pub(super) fn extension_property_call<'db>(
     ctx: &mut InferenceContext<'db>,
     call: &ReceiverCall<'_, 'db>,
     receiver: Option<Type<'db>>,
+    competing: &[ResolvedName<'db>],
+    allow_extension_invoke: bool,
 ) -> Option<InferTy<'db>> {
-    let (property, ty) = match receiver {
-        Some(receiver) => {
-            super::extension_property::on_receiver(ctx, call.expr_id, call.method_name, receiver)
+    if matches!(
+        competing.first(),
+        Some(ResolvedName::Local(_) | ResolvedName::Captured { .. })
+    ) {
+        return None;
+    }
+    let written_receiver = matches!(
+        &ctx.bwsm.body.exprs[call.expr_id],
+        vlie_hir::Expr::Call {
+            receiver: Some(_),
+            ..
         }
-        None => {
-            super::extension_property::on_implicit_receiver(ctx, call.expr_id, call.method_name)
+    );
+    if written_receiver && receiver.is_none() {
+        return None;
+    }
+    let explicit_value = written_receiver
+        && competing.iter().all(|candidate| {
+            super::call::value_callee_type(ctx, call.expr_id, candidate).is_some()
+        });
+    let unrestricted = competing.is_empty() || explicit_value;
+    let nearer = super::bare_call::receivers_before(ctx, call.expr_id, competing);
+    let accepts = |property: &super::extension_property::Property<'db>| {
+        if (!competing.is_empty() || !allow_extension_invoke)
+            && property
+                .dispatch
+                .is_some_and(|ty| ty.nullability(ctx.db) == Nullability::Nullable)
+        {
+            return false;
         }
-    }?;
-    let result = value_call(ctx, call, ty)?;
-    record_property(ctx, call, &property);
+        if !unrestricted
+            && !property
+                .dispatch
+                .is_some_and(|dispatch| nearer.contains(&dispatch))
+        {
+            return false;
+        }
+        if invokes_itself(ctx, call, property.ty) {
+            return true;
+        }
+        if !allow_extension_invoke
+            || !unrestricted
+            || matches!(property.ty.kind(ctx.db), TypeKind::Function { .. })
+        {
+            return false;
+        }
+        let invoke = ReceiverCall {
+            method_name: ConventionName::Invoke.as_str(),
+            ..*call
+        };
+        !super::extension::call_names(ctx, &invoke, property.ty, ArityFallback::Refused).is_empty()
+    };
+    let receivers = receiver.map_or_else(
+        || super::receivers::implicit_receivers(ctx, call.expr_id),
+        |receiver| vec![receiver],
+    );
+    let property = receivers.into_iter().find_map(|receiver| {
+        super::extension_property::on_receiver_matching(
+            ctx,
+            call.expr_id,
+            call.method_name,
+            receiver,
+            &accepts,
+        )
+    })?;
+    let result = value_call(ctx, call, property.ty)?;
+    property.check_dispatch(ctx, call.expr_id);
+    record_property(ctx, call, &property.name);
     Some(result)
 }
 

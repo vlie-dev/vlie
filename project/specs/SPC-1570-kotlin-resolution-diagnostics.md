@@ -37,9 +37,9 @@ states:
 
 - **Descriptors in `kind.rs`:** 17 (`K06001`–`K06017`), all `Error` with
   `Counterpart::Kotlinc`.
-- **16 emitted:** `K06001`–`K06004`, `K06006`–`K06017` (261 fixtures in
+- **16 emitted:** `K06001`–`K06004`, `K06006`–`K06017` (263 fixtures in
   `tests/diagnostics/kotlin/06-resolution/`: 118 firing `K06*` across 14
-  codes, 132 clean negatives and 11 firing only codes of other themes;
+  codes, 134 clean negatives and 11 firing only codes of other themes;
   `K06013` and `K06014` are verified by byte-level unit tests over
   temporary JARs).
 - **1 registered without an emission site:**
@@ -260,6 +260,15 @@ extension called on an incompatible receiver type (`K06011`) (REQ-8498).
   `p`. Another value is asked after the extensions: it reports `K06007`
   when it can't be invoked, and otherwise leaves the call's type
   unknown. (REQ-5854, REQ-5857)
+- A member extension property declared on an implicit dispatch receiver
+  can supply the callable value, including when a receiver lambda
+  supplies the dispatch receiver. The extension receiver can be explicit
+  or implicit, and an in-scope extension `invoke` can call the
+  property's value without `K06004`. Generic dispatch receivers supply
+  their own and inherited type arguments, and local and anonymous
+  classes supply member extensions through their declaring bodies.
+  Inapplicable property values leave later tower levels open
+  (`SPC-0550`, REQ-9716).
 - A call on a receiver of unknown type takes only an extension as its
   candidate. A function or class member that declares no receiver
   doesn't answer it, so the call reports nothing and its type is
