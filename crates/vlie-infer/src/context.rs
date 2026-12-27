@@ -815,24 +815,6 @@ impl<'db> InferenceContext<'db> {
         vlie_def::declarations_in(self.db, self.view, file)
     }
 
-    /// The return type the body of the expression-bodied function at
-    /// `member_index` of the class at `loc` in `file`, as
-    /// [`Self::declarations`] lists it, gives it, recorded as read by this
-    /// body (see [`Self::record_implicit_return`]). A Java body reads a
-    /// Kotlin function's inferred type as the JVM type kotlinc writes for
-    /// it, because the projection can write no type the source leaves out
-    /// (ADR-0679).
-    pub(crate) fn inferred_return_type(
-        &self,
-        file: vlie_salsa::SourceFile,
-        loc: &vlie_def::ItemLoc,
-        member_index: u32,
-    ) -> Option<vlie_types::Type<'db>> {
-        let callee = self.declared_member_function(file, loc, member_index);
-        self.record_implicit_return(callee);
-        self.viewed_implicit_return_type(file, callee)
-    }
-
     /// The function the member at `member_index` of the class at `loc` in
     /// `file`, as [`Self::declarations`] lists it, is declared as.
     pub(crate) fn declared_member_function(

@@ -2,7 +2,7 @@
 id: SPC-0580
 artifact: spec
 status: live
-revised: 2026-12-23
+revised: 2026-12-27
 states:
   [
     REQ-2430,
@@ -303,6 +303,16 @@ fixed.
   not index local and anonymous classes directly.
 - Callee placeholders are substituted only in callee parameter, return,
   and bound types—never in argument types (`REQ-2442`).
+- Raw-receiver invocation erasure
+  (`walk/call.rs::erased_invocation_type` via
+  `walk/overload.rs::erased_member_return`) and member return lookup
+  (`walk/resolve.rs::member_type_from_index`, consolidated onto
+  `walk/candidate.rs::declared_method_return` across source, bytecode,
+  and local/anonymous owners) resolve a generic method's own type
+  parameters under its method type-parameter owner ahead of the
+  declaring class's type parameters, so a shadowing method type
+  parameter erases to its own leftmost bound rather than the class's
+  (JLS §4.8, §6.4.1).
 - **One overload implementation**: Call selection
   (`select_best_candidate`), ambiguity checks (`J11006`, `K06008`),
   receiver member lookup, and method-reference compile-time declaration
