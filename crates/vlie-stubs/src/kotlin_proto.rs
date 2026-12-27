@@ -883,6 +883,14 @@ pub(crate) fn modality(flags: u32) -> KotlinModality {
     }
 }
 
+/// kotlinc writes a named context parameter's type a second time as a legacy
+/// context receiver, so the receivers count only where no parameter does.
+fn drop_legacy_receivers(receivers: &mut Vec<KotlinType>, parameters: &[KotlinValueParameter]) {
+    if !parameters.is_empty() {
+        receivers.clear();
+    }
+}
+
 /// `Flags.MEMBER_KIND`, bits 6-7 of a callable's flags.
 fn member_kind(flags: u32) -> KotlinMemberKind {
     match (flags >> 6) & 0x3 {
@@ -1005,6 +1013,7 @@ impl<'n, 'a> Ctx<'n, 'a> {
         for p in params {
             value_parameters.push(ctx.decode_value_param(p)?);
         }
+        drop_legacy_receivers(&mut context_receivers, &context_parameters);
         let return_type = ctx
             .either_type(ret, ret_id, 0)?
             .ok_or(ProtoError::Missing("return type"))?;
@@ -1107,6 +1116,7 @@ impl<'n, 'a> Ctx<'n, 'a> {
         for p in ctx_params {
             context_parameters.push(ctx.decode_value_param(p)?);
         }
+        drop_legacy_receivers(&mut context_receivers, &context_parameters);
         let return_type = ctx
             .either_type(ret, ret_id, 0)?
             .ok_or(ProtoError::Missing("property type"))?;
@@ -1823,7 +1833,7 @@ mod tests {
             assert!(fun.modifiers.contains(flag));
         }
         assert!(fun.type_parameters[0].reified);
-        assert_eq!(fun.context_receivers[0], fun.context_parameters[0].ty);
+        assert!(fun.context_receivers.is_empty());
         assert!(fun.value_parameters[0].crossinline && fun.value_parameters[0].declares_default);
         assert!(
             fun.value_parameters[1].noinline
@@ -1836,7 +1846,7 @@ mod tests {
             KotlinClassifier::TypeAlias(_)
         ));
         let alias = ctx.decode_type_alias(&[16, 1, 50, 2, 48, 0]).unwrap();
-        assert_eq!(alias.expanded_type.unwrap(), fun.context_receivers[0]);
+        assert_eq!(alias.expanded_type.unwrap(), fun.context_parameters[0].ty);
         let mut class = vec![24, 0];
         field_varint(16, 1, &mut class);
         assert_eq!(

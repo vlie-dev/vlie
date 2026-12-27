@@ -2,7 +2,7 @@
 id: SPC-0730
 artifact: spec
 status: live
-revised: 2026-12-24
+revised: 2026-12-27
 states:
   [
     REQ-3100,
@@ -334,10 +334,12 @@ structural parsing: `class_parser.rs::extract_kotlin_metadata` reads
   parameters, value parameters (name, type, `vararg` element type,
   `declaresDefault`, `crossinline`, `noinline`), return type, contract
   and `JvmMethodSignature`; a property its accessors, setter parameter
-  and `JvmPropertySignature`. A JVM signature without a descriptor takes
-  the descriptor kotlinc's `ClassMapperLite` computes from the Kotlin
-  types. A member that fails to decode is dropped; the rest of the class
-  stays.
+  and `JvmPropertySignature`. kotlinc writes each context parameter's
+  type a second time as a context receiver, so a function or property
+  with context parameters keeps no context receivers. A JVM signature
+  without a descriptor takes the descriptor kotlinc's `ClassMapperLite`
+  computes from the Kotlin types. A member that fails to decode is
+  dropped; the rest of the class stays.
 - **Member reconciliation (`REQ-3102`):** a function claims the
   structural method whose name and JVM descriptor its
   `JvmMethodSignature` gives, otherwise the one method of its name with

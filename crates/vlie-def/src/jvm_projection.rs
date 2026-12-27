@@ -28,7 +28,7 @@ use crate::item_tree::{
     TypeRef, Visibility, WildcardBound,
 };
 use crate::jvm_names::{self, Container, JvmNameKind};
-use crate::override_visibility::OverrideKind;
+use crate::override_visibility::{OverrideKind, Overriding};
 use crate::{ImportItem, ItemLoc};
 
 /// The Kotlin declaration a projected member comes from: the member at
@@ -92,8 +92,8 @@ pub fn jvm_projection(db: &dyn Db, file: SourceFile) -> JvmProjection {
     }
     let facade = crate::decl_queries::source_facade_name(db, file);
     let file_id = file.file_id(db);
-    let inherited = |class: &ItemLoc, name: &str, kind: OverrideKind| {
-        crate::override_visibility::inherited_visibility(db, file_id, tree, class, name, kind)
+    let inherited = |class: &ItemLoc, overriding: &Overriding<'_>| {
+        crate::override_visibility::inherited_visibility(db, file_id, tree, class, overriding)
     };
     let options = vlie_salsa::kotlinc_options_of(db, file_id);
     let module = options
@@ -109,9 +109,9 @@ pub fn jvm_projection(db: &dyn Db, file: SourceFile) -> JvmProjection {
     )
 }
 
-/// The visibility of the member named so, of the kind given, that the class
-/// at the location given overrides without writing one (ADR-0696).
-type InheritedVisibility<'a> = &'a dyn Fn(&ItemLoc, &str, OverrideKind) -> Visibility;
+/// The visibility of the override given, a member of the class at the location
+/// given that writes none (ADR-0696).
+type InheritedVisibility<'a> = &'a dyn Fn(&ItemLoc, &Overriding<'_>) -> Visibility;
 
 /// The projection of `tree`, a Kotlin file's item tree, whose facade class
 /// is named `facade` when it has one, reading an override that writes no
@@ -525,8 +525,18 @@ impl Projector<'_> {
             projected.visibility = Visibility::Public;
         }
         if f.modifiers.contains(Modifiers::INHERITED_VISIBILITY) {
-            projected.visibility =
-                (self.inherited)(&kotlin.loc, f.name.as_str(), OverrideKind::Function);
+            projected.visibility = (self.inherited)(
+                &kotlin.loc,
+                &Overriding {
+                    name: f.name.as_str(),
+                    kind: OverrideKind::Function,
+                    receiver: f.receiver_type.as_ref(),
+                    context_params: &f.context_params,
+                    params: &f.params,
+                    type_params: &f.type_params,
+                    is_suspend: f.modifiers.contains(Modifiers::SUSPEND),
+                },
+            );
         }
         if in_interface && !f.has_body {
             projected.modifiers |= Modifiers::ABSTRACT;
@@ -644,7 +654,18 @@ impl Projector<'_> {
         let inherited;
         let p = if p.modifiers.contains(Modifiers::INHERITED_VISIBILITY) {
             inherited = PropertyItem {
-                visibility: (self.inherited)(&kotlin.loc, p.name.as_str(), OverrideKind::Property),
+                visibility: (self.inherited)(
+                    &kotlin.loc,
+                    &Overriding {
+                        name: p.name.as_str(),
+                        kind: OverrideKind::Property,
+                        receiver: p.receiver_type.as_ref(),
+                        context_params: &p.context_params,
+                        params: &[],
+                        type_params: &p.type_params,
+                        is_suspend: false,
+                    },
+                ),
                 ..p.clone()
             };
             &inherited
@@ -1285,7 +1306,7 @@ fn split_jvm_name(mapped: &str) -> (Vec<&str>, String) {
 }
 
 /// The Kotlin type a simple name names through Kotlin's default imports.
-fn default_import(name: &str) -> Option<&'static str> {
+pub(crate) fn default_import(name: &str) -> Option<&'static str> {
     Some(match name {
         "Any" => "kotlin.Any",
         "String" => "kotlin.String",
@@ -1340,7 +1361,7 @@ fn is_kotlin_name(dotted: &str) -> bool {
         || dotted == "kotlin.collections.MutableMap.MutableEntry"
 }
 
-fn kotlin_primitive(name: &str) -> Option<PrimitiveType> {
+pub(crate) fn kotlin_primitive(name: &str) -> Option<PrimitiveType> {
     Some(match name {
         "kotlin.Boolean" => PrimitiveType::Boolean,
         "kotlin.Byte" => PrimitiveType::Byte,
@@ -1354,7 +1375,7 @@ fn kotlin_primitive(name: &str) -> Option<PrimitiveType> {
     })
 }
 
-fn primitive_array(name: &str) -> Option<PrimitiveType> {
+pub(crate) fn primitive_array(name: &str) -> Option<PrimitiveType> {
     Some(match name {
         "kotlin.BooleanArray" => PrimitiveType::Boolean,
         "kotlin.ByteArray" => PrimitiveType::Byte,
@@ -1368,7 +1389,7 @@ fn primitive_array(name: &str) -> Option<PrimitiveType> {
     })
 }
 
-fn primitive_wrapper(primitive: PrimitiveType) -> &'static str {
+pub(crate) fn primitive_wrapper(primitive: PrimitiveType) -> &'static str {
     match primitive {
         PrimitiveType::Boolean => "Boolean",
         PrimitiveType::Byte => "Byte",
@@ -1394,7 +1415,7 @@ mod tests {
         project(
             crate::queries::item_tree(db.db(), file),
             facade,
-            &|_, _, _| Visibility::Public,
+            &|_, _| Visibility::Public,
             "main",
             value_classes::ValueClasses::new(db.db(), file),
         )
