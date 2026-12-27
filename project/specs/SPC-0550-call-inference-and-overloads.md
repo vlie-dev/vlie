@@ -227,36 +227,48 @@ before comparing applicability:
 
 1. Evaluate the receiver standalone, with no expected type.
 2. Pre-resolve per-argument expected types via `resolve_call_signature`
-   / `class_call_signature` (walking supertypes when inherited,
-   REQ-2301, REQ-5776), filtering candidates by `potentially_applicable`
-   and `usable_for_lambdas` and suppressing positions where potentially
-   applicable candidates disagree (`positions_candidates_disagree_on`,
-   filtering out non-functional primitive/array parameters per REQ-5770,
-   and in Kotlin a parameter that is a Kotlin interface declared without
-   `fun`, so `value { v -> v.length }` beside `value(handler: Handler)`
-   takes `value(handler: (String) -> Int)`). For calls passing a lambda
-   or method reference, `usable_for_lambdas` skips any candidate whose
-   callback function or SAM parameter types contain `Error` (the SAM
-   return position is exempt because callee type parameters there solve
-   from the callback body); if no candidate is usable, `None` is
-   returned so no broken target is pushed into a callback. Receiver
-   calls falling through to extensions use the same mapped, potentially
-   applicable extension candidates for expected types and disagreements.
-   When those candidates disagree on a lambda parameter type, selection
-   retains their common function receiver, parameter types, and
-   suspension status after receiver and plain-argument inference if
-   every candidate gives the same known inputs. The lambda infers its
-   body without a candidate-specific return target, so the resulting
-   function type informs applicability, as in the result-type overloads
-   of `sumOf`.
+   and compute candidate disagreements via
+   `positions_candidates_disagree_on`, both drawing from the same
+   argument-mapped candidate collector (`call_candidates` /
+   `receiver_member_candidates` / `extension_callback_candidates`,
+   walking supertypes with override deduplication for inherited members
+   across source and bytecode metadata, REQ-2301, REQ-5776). Candidates
+   are filtered by `potentially_applicable` (excluding non-functional
+   primitive, array, and non-`Any`/`Object` class parameters per
+   REQ-5770, and in Kotlin a parameter that is a Kotlin interface
+   declared without `fun`, so `value { v -> v.length }` beside
+   `value(handler: Handler)` takes `value(handler: (String) -> Int)`)
+   and `usable_for_lambdas`. Disagreement detection compares projected
+   argument-order parameter types at each supplied argument (including
+   in its recovery fallback when `potentially_applicable` leaves no
+   candidate), matching each candidate's own type parameters by index
+   and treating two function types whose receiver and parameter types
+   agree as agreeing when both return a bare own type parameter. For
+   calls passing a lambda or method reference, `usable_for_lambdas`
+   skips any candidate whose callback function or SAM parameter types
+   contain `Error` (the SAM return position is exempt because callee
+   type parameters there solve from the callback body); if no candidate
+   is usable, `None` is returned so no broken target is pushed into a
+   callback. Receiver calls falling through to extensions use the same
+   mapped, potentially applicable extension candidates for expected
+   types and disagreements (`extension_callback_candidates`). When those
+   candidates disagree on a lambda parameter type, selection retains
+   their common function receiver, parameter types, and suspension
+   status after receiver and plain-argument inference
+   (`extension_expected_from_overloads`) if every candidate gives the
+   same known inputs. The lambda infers its body without a
+   candidate-specific return target, so the resulting function type
+   informs applicability, as in the result-type overloads of `sumOf`.
 3. Split arguments syntactically into plain arguments and callbacks
    (`Expr::Lambda` / `Expr::MethodRef`): if both exist, evaluate plain
-   arguments first in original order, re-resolve the signature with
-   their concrete types, and push refined expected types to callbacks in
-   original order (REQ-2350). Calls without callbacks evaluate all
-   arguments in lexical order (REQ-2352). Type parameters appearing only
-   in a callback's return position solve from the callback body's
-   inferred return type (REQ-2351).
+   arguments first in original order, re-resolve both the signature and
+   candidate disagreements with their concrete types (narrowing
+   potentially applicable candidates against concrete plain-argument
+   types when at least one fits), and push refined expected types to
+   callbacks in original order (REQ-2350). Calls without callbacks
+   evaluate all arguments in lexical order (REQ-2352). Type parameters
+   appearing only in a callback's return position solve from the
+   callback body's inferred return type (REQ-2351).
 
 The callback and mapped-member paths use the same Kotlin argument
 mapping as selection and inference. For library extensions, the

@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: type-inference
-revised: 2026-12-24
+revised: 2026-12-27
 ---
 
 # Type Inference requirements
@@ -715,10 +715,12 @@ no `CharSequence`.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-27
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs,
-  crates/vlie-testsuite/tests/it/projects.rs]
+  crates/vlie-testsuite/tests/it/projects.rs,
+  tests/diagnostics/kotlin/10-type-inference/TrailingLambdaAfterArgumentsInfersReturnTypeIsClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/MappedOverloadedTrailingLambdaIsClean.kt]
 
 A type parameter solvable from a plain argument MUST inform the expected
 type of a later lambda or method-reference argument of the same call,
@@ -728,10 +730,12 @@ whatever their lexical order.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-27
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/layers.rs,
-  crates/vlie-testsuite/tests/it/projects.rs]
+  crates/vlie-testsuite/tests/it/projects.rs,
+  tests/diagnostics/kotlin/10-type-inference/TrailingLambdaAfterArgumentsInfersReturnTypeIsClean.kt,
+  tests/diagnostics/kotlin/10-type-inference/MappedOverloadedTrailingLambdaIsClean.kt]
 
 A type parameter that appears only in a callback argument's return
 position MUST be solved from that callback body's inferred return type,

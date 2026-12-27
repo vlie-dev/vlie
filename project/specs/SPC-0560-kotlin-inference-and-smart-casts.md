@@ -593,13 +593,31 @@ kotlin.jvm.functions.Function2<
   by name covers user-written classpath suspend builders uniformly. Java
   callers see the raw JVM `FunctionN` signature with `Continuation` as
   an ordinary parameter.
-- **Trailing-lambda alignment (`walk/func.rs`)**: For Kotlin calls with
-  fewer arguments than declared parameters whose last argument is a
-  lambda, `align_expected_to_args` aligns the trailing lambda to the
-  **last** parameter so omitted leading parameters with defaults (as in
-  `runBlocking { 42 }`) do not misalign the lambda against parameter 0
-  (`REQ-2265`). Source `ParamItem` declarations also record explicit
-  defaults.
+- **Trailing-lambda alignment and Phase 1 argument mapping
+  (`walk/func.rs`, `walk/bare_call.rs`)**: Both `resolve_call_signature`
+  and `positions_candidates_disagree_on` share the same mapped candidate
+  collector (`call_candidates` / `receiver_member_candidates`),
+  projecting Kotlin bare, member, inherited-member, extension, and
+  constructor candidates (across both source declarations and bytecode
+  metadata) into call-argument order through
+  `kotlin_call::apply_argument_mapping` before arity/applicability
+  filtering, disagreement comparison, and Phase 1 solving
+  (`generic_param_types`). Named and reordered arguments, omitted
+  defaulted parameters, non-trailing `vararg` spans, and trailing
+  lambdas therefore align with their formal types across signature
+  resolution and overload disagreement detection (including the recovery
+  fallback), and concrete plain-argument types narrow potentially
+  applicable candidates before callbacks are scheduled (`SPC-0550`).
+  Spread arguments (`*arr`) unwrap to their array element type when
+  paired against an element-typed `vararg` placeholder in Phase 1. For
+  Kotlin calls whose callee exposes no parameter metadata and supplies
+  fewer arguments than declared parameters with a trailing lambda,
+  `align_expected_to_args` aligns the trailing lambda to the **last**
+  parameter before Phase 1 solving, disagreement comparison, and
+  postponed-variable detection so omitted leading parameters with
+  defaults (as in `runBlocking { 42 }`) do not misalign the lambda
+  against parameter 0 (`REQ-2265`). Source `ParamItem` declarations also
+  record explicit defaults.
 
 ### Smart casts (`TypeRefinementMap`)
 

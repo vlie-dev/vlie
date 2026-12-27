@@ -90,6 +90,19 @@ pub(crate) fn takes_no_lambda<'db>(ty: Type<'db>, ctx: &InferenceContext<'db>) -
     )
 }
 
+/// Whether `ty` is a class, value class, enum, record, or annotation other
+/// than `java.lang.Object` or `kotlin.Any`, so no lambda or callable
+/// reference can convert to it.
+pub(crate) fn is_non_object_class<'db>(ty: Type<'db>, ctx: &InferenceContext<'db>) -> bool {
+    let TypeKind::Applied { base, .. } = ty.kind(ctx.db) else {
+        return false;
+    };
+    !ty.is_bare(ctx.db, vlie_salsa::WellKnownType::JavaLangObject)
+        && !ty.is_bare(ctx.db, vlie_salsa::WellKnownType::KotlinAny)
+        && functional_shape(ctx.db, ctx.view, *base, ctx.sam_rule())
+            == Some(FunctionalShape::NotInterface)
+}
+
 /// The function type of `ty` when it is a functional interface (JLS 9.8,
 /// 9.9), `None` otherwise.
 pub(crate) fn function_type<'db>(
