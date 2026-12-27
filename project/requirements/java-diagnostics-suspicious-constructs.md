@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: java-diagnostics-suspicious-constructs
-revised: 2026-12-19
+revised: 2026-12-27
 ---
 
 # Java Diagnostics Suspicious Constructs requirements
@@ -10,7 +10,7 @@ revised: 2026-12-19
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-27
 - verification: behavioural
 - elaborates: [REQ-9720]
 
@@ -43,16 +43,23 @@ DivisionByConstantZero at the divisor, in javac's lint category
 
 - class: functional
 - status: approved
-- revised: 2026-11-14
+- revised: 2026-12-27
 - verification: behavioural
 - elaborates: [REQ-9720]
+- tests:
+  [tests/diagnostics/java/32-suspicious-construct-warnings/ExplicitCloseOfTryResource.java,
+  tests/diagnostics/java/32-suspicious-construct-warnings/ExplicitCloseOfTryResource_after_failed_parse.java,
+  tests/diagnostics/java/32-suspicious-construct-warnings/ExplicitCloseOfTryResource_negative.java,
+  tests/diagnostics/java/32-suspicious-construct-warnings/ExplicitCloseOfTryResource_nested.java,
+  tests/diagnostics/java/32-suspicious-construct-warnings/ExplicitCloseOfTryResource_shadowed_negative.java]
 
-When the block of a try-with-resources calls `close()` with no arguments
-on a resource the statement declares, the CST validator MUST report the
-warning J32003 ExplicitCloseOfTryResource at `close`, in javac's lint
-category `try`, off by default, because javac 25 reports
-`compiler.warn.try.explicit.close.call` there under `-Xlint:try` (JLS
-14.20.3).
+When a zero-argument `close()` call has a receiver that resolves to a
+resource declared by an enclosing try-with-resources statement, flow
+analysis MUST report the warning J32003 ExplicitCloseOfTryResource at
+`.close`, in javac's lint category `try`, off by default, because javac
+25 reports `compiler.warn.try.explicit.close.call` there under
+`-Xlint:try` (JLS 14.20.3); calls on shadowed locals or fields, aliases,
+and existing-variable resources (`try (outer)`) are not reported.
 
 ## REQ-5305
 
@@ -163,7 +170,7 @@ classes reach.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-27
 - verification: behavioural
 - elaborates: [REQ-9720]
 - tests:

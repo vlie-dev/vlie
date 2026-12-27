@@ -269,7 +269,7 @@ local's bit index is its arena index (`Cfg::local_idx`), and
 body's graph and the graphs of its lambdas share one `locals` list and
 one `declared_with_value` set, so building a nested graph copies neither
 (`REQ-8530`). The builder, the capture collector and flow diagnostics,
-the unreferenced `try` resource check (`J32004`) included, resolve a
+the `try` resource checks (`J32003`, `J32004`) included, resolve a
 local's name through the body's scope index (`BodyScopes::local_named`,
 `SPC-0610`).
 

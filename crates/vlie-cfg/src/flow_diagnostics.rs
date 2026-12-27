@@ -217,6 +217,7 @@ pub fn flow_diagnostics<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Arc<[Di
             collect_effectively_final_captures(&bwsm, scopes, &cfg, &reassigned.in_body, &mut out);
             collect_inner_class_captures(&bwsm, &cfg, uses, &reassigned.anywhere, &mut out);
             collect_resource_variables(&bwsm, &infer, &reassigned.in_body, &mut out);
+            collect_explicit_close_of_try_resources(db, func, &bwsm, scopes, &infer, &mut out);
             collect_unreferenced_resources(db, func, &bwsm, scopes, &infer, &mut out);
 
             // J19007, J22009 and J20008 read whether a switch group or a
@@ -1192,6 +1193,90 @@ pub(crate) fn collect_effectively_final_captures<'db>(
         out,
     };
     collector.walk(root);
+}
+
+/// J32003, javac's `try` lint, off by default: a zero-argument `close()`
+/// call whose receiver resolves to a resource declared by an enclosing
+/// try-with-resources statement, as javac's `Attr.visitSelect` finds it
+/// (`TryExplicitCloseCall`). Synthetic closes added by try-with-resources
+/// lowering (`resource_closes`) are skipped, as are calls on shadowed
+/// locals or fields, aliases, and expression resources (`try (outer)`).
+fn collect_explicit_close_of_try_resources<'db>(
+    db: &'db dyn Db,
+    func: FunctionLoc<'db>,
+    bwsm: &BodyWithSourceMap<'db>,
+    scopes: &vlie_hir::BodyScopes<'db>,
+    infer: &InferenceResult<'db>,
+    out: &mut Vec<Diagnostic>,
+) {
+    use vlie_hir::DefKind;
+    let kind = DiagnosticKind::ExplicitCloseOfTryResource;
+    if !vlie_salsa::check_enabled(db, func.file(db), kind) {
+        return;
+    }
+    vlie_common::counters::record_check(kind);
+    let mut sites: Vec<rowan::TextRange> = Vec::new();
+    for (call_id, expr) in bwsm.body.exprs.iter() {
+        let Expr::Call {
+            receiver: Some(receiver),
+            method_name,
+            args,
+            ..
+        } = expr
+        else {
+            continue;
+        };
+        if method_name.as_str() != "close"
+            || !args.is_empty()
+            || bwsm.source_map.resource_closes.contains_key(&call_id)
+        {
+            continue;
+        }
+        let Some(&dot) = bwsm.source_map.method_selection_sites.get(&call_id) else {
+            continue;
+        };
+        let is_resource = match &bwsm.body.exprs[*receiver] {
+            Expr::LocalRef(binding) => scopes.is_try_resource(*binding),
+            _ => match infer.path_resolutions.get(*receiver) {
+                Some(vlie_hir::DefId {
+                    kind:
+                        DefKind::Local {
+                            body_owner,
+                            binding,
+                        },
+                }) => {
+                    if *body_owner == func {
+                        scopes.is_try_resource(*binding)
+                    } else {
+                        function_body(db, *body_owner)
+                            .scopes
+                            .is_try_resource(*binding)
+                    }
+                }
+                Some(_) => false,
+                None => match &bwsm.body.exprs[*receiver] {
+                    Expr::Path(path) if path.segments.len() == 1 => scopes
+                        .local_named(*receiver, &path.segments[0])
+                        .is_some_and(|b| scopes.is_try_resource(b)),
+                    _ => false,
+                },
+            },
+        };
+        if !is_resource {
+            continue;
+        }
+        let range = bwsm
+            .source_map
+            .member_names
+            .get(&call_id)
+            .filter(|name| name.end() >= dot.start())
+            .map_or(dot, |name| rowan::TextRange::new(dot.start(), name.end()));
+        sites.push(range);
+    }
+    sites.sort_by_key(|r| r.start());
+    for at in sites {
+        out.push(Diagnostic::new(kind, at));
+    }
 }
 
 /// J32004, javac's `try` lint, off by default: a resource a
