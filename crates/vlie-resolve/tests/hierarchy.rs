@@ -238,3 +238,211 @@ fn editing_imports_revalidates_resolved_superclass() {
         Some(ty(db, "q", "Base"))
     );
 }
+
+#[test]
+fn kotlin_nested_class_resolves_inherited_classifier() {
+    let mut db = TestDb::new();
+    db.add_kotlin(
+        "interface Marker\nopen class Root { open class Member }\n\
+         class Outer : Root() { class Inner : Member(), Marker }",
+    );
+    db.seal_workspace();
+    let db = db.db();
+    let root = ty(db, "", "Root");
+    let outer = ty(db, "", "Outer");
+    let member = nested(db, root, "Member").unwrap();
+    let inner = nested(db, outer, "Inner").unwrap();
+    assert_eq!(nested(db, outer, "Member"), Some(member));
+    assert_eq!(resolved_superclass(db, inner), Some(member));
+    assert_eq!(
+        resolved_interfaces(db, inner).as_ref(),
+        [ty(db, "", "Marker")]
+    );
+}
+
+#[test]
+fn kotlin_nested_class_expands_enclosing_typealias() {
+    let mut db = TestDb::new();
+    db.add_kotlin(
+        "open class Base\ninterface Marker\nopen class Outer {\n\
+         typealias B = Base\n typealias M = Marker\n class Inner : B(), M\n}\n\
+         class Derived : Outer() { class Inner : B(), M }",
+    );
+    db.seal_workspace();
+    let db = db.db();
+    for owner in ["Outer", "Derived"] {
+        let inner = nested(db, ty(db, "", owner), "Inner").unwrap();
+        assert_eq!(resolved_superclass(db, inner), Some(ty(db, "", "Base")));
+        assert_eq!(
+            resolved_interfaces(db, inner).as_ref(),
+            [ty(db, "", "Marker")]
+        );
+    }
+}
+
+#[test]
+fn java_implicit_roots_follow_declaration_kind() {
+    let mut db = TestDb::new();
+    db.add_java("package java.lang; public class Object {}");
+    db.add_java("package java.lang; public class Enum<E> {}");
+    db.add_java("package java.lang; public class Record {}");
+    db.add_java("package java.lang.annotation; public interface Annotation {}");
+    db.add_java("class Plain {} enum Choice { FIRST } record Pair(int value) {} interface Bare {} interface Extended extends Bare {} @interface Tag {}");
+    db.seal_workspace();
+    let db = db.db();
+    let object = ty(db, "java.lang", "Object");
+    let enum_root = ty(db, "java.lang", "Enum");
+    let record = ty(db, "java.lang", "Record");
+    let annotation = ty(db, "java.lang.annotation", "Annotation");
+    let bare = ty(db, "", "Bare");
+    for (owner, superclass, interfaces) in [
+        (object, None, vec![]),
+        (ty(db, "", "Plain"), Some(object), vec![]),
+        (ty(db, "", "Choice"), Some(enum_root), vec![]),
+        (ty(db, "", "Pair"), Some(record), vec![]),
+        (bare, Some(object), vec![]),
+        (ty(db, "", "Extended"), None, vec![bare]),
+        (ty(db, "", "Tag"), None, vec![annotation]),
+    ] {
+        assert_eq!(
+            resolved_superclass(db, owner),
+            superclass,
+            "{:?}",
+            owner.fqn(db)
+        );
+        assert_eq!(
+            resolved_interfaces(db, owner).as_ref(),
+            interfaces,
+            "{:?}",
+            owner.fqn(db)
+        );
+    }
+}
+
+#[test]
+fn kotlin_implicit_roots_follow_declaration_kind() {
+    let mut db = TestDb::new();
+    db.add_kotlin("package kotlin\nopen class Any\nopen class Enum<E>\ninterface Annotation");
+    db.add_kotlin(
+        "class Plain\nobject Singleton\nenum class Choice { FIRST }\n\
+         annotation class Tag\ninterface Marker\nclass Implementer : Marker",
+    );
+    db.seal_workspace();
+    let db = db.db();
+    let any = ty(db, "kotlin", "Any");
+    let enum_root = ty(db, "kotlin", "Enum");
+    let annotation = ty(db, "kotlin", "Annotation");
+    let marker = ty(db, "", "Marker");
+    for (owner, superclass, interfaces) in [
+        (any, None, vec![]),
+        (ty(db, "", "Plain"), Some(any), vec![]),
+        (ty(db, "", "Singleton"), Some(any), vec![]),
+        (ty(db, "", "Choice"), Some(enum_root), vec![]),
+        (marker, None, vec![]),
+        (ty(db, "", "Implementer"), Some(any), vec![marker]),
+        (ty(db, "", "Tag"), None, vec![annotation]),
+    ] {
+        assert_eq!(
+            resolved_superclass(db, owner),
+            superclass,
+            "{:?}",
+            owner.fqn(db)
+        );
+        assert_eq!(
+            resolved_interfaces(db, owner).as_ref(),
+            interfaces,
+            "{:?}",
+            owner.fqn(db)
+        );
+    }
+}
+
+#[test]
+fn kotlin_unresolved_written_supertype_does_not_imply_any() {
+    let mut db = TestDb::new();
+    db.add_kotlin(
+        "interface Marker\nopen class Base\nclass Unknown : Missing()\n\
+         class Partial : Marker, Missing()\nclass Known : Base(), Missing",
+    );
+    db.seal_workspace();
+    let db = db.db();
+    let unknown = ty(db, "", "Unknown");
+    let partial = ty(db, "", "Partial");
+    let known = ty(db, "", "Known");
+    assert_eq!(resolved_superclass(db, unknown), None);
+    assert!(resolved_interfaces(db, unknown).is_empty());
+    assert_eq!(resolved_superclass(db, partial), None);
+    assert_eq!(
+        resolved_interfaces(db, partial).as_ref(),
+        [ty(db, "", "Marker")]
+    );
+    assert_eq!(resolved_superclass(db, known), Some(ty(db, "", "Base")));
+    assert!(resolved_interfaces(db, known).is_empty());
+}
+
+#[test]
+fn java_anonymous_edges_respect_creation_kind() {
+    let mut db = TestDb::new();
+    db.add_java("package java.lang; public class Object {}");
+    let (qualified_file, _) = db.add_java(
+        "class Outer { class Inner {} } class Inner {} class Host { void f(Outer outer) { Object value = outer.new Inner() {}; } }",
+    );
+    let (interface_file, _) =
+        db.add_java("interface Face {} class Factory { void f() { Face value = new Face() {}; } }");
+    let (enum_file, _) = db.add_java("enum Choice { FIRST { void f() {} } }");
+    db.seal_workspace();
+    let db = db.db();
+
+    let anon = |file, predicate: fn(&vlie_hir::AnonymousClassInfo) -> bool| {
+        let (func, index) = vlie_hir::file_functions(db, file)
+            .into_iter()
+            .chain(vlie_hir::file_field_initializers(db, file))
+            .find_map(|func| {
+                let body = &vlie_hir::function_body(db, func).body;
+                let index = body.anonymous_classes.iter().position(predicate)?;
+                Some((func, index))
+            })
+            .unwrap_or_else(|| panic!("missing anonymous declaration in {}", file.path(db)));
+        vlie_hir::anonymous_class_type_id(db, func, index as u32)
+    };
+
+    let qualified = anon(qualified_file, |info| info.qualified);
+    assert_eq!(resolved_superclass(db, qualified), None);
+    assert!(resolved_interfaces(db, qualified).is_empty());
+
+    let interface = anon(interface_file, |info| {
+        !info.qualified && !info.is_enum_constant_body()
+    });
+    assert_eq!(
+        resolved_superclass(db, interface),
+        Some(ty(db, "java.lang", "Object"))
+    );
+    assert_eq!(
+        resolved_interfaces(db, interface).as_ref(),
+        [ty(db, "", "Face")]
+    );
+
+    let constant = anon(
+        enum_file,
+        vlie_hir::AnonymousClassInfo::is_enum_constant_body,
+    );
+    assert_eq!(
+        resolved_superclass(db, constant),
+        Some(ty(db, "", "Choice"))
+    );
+    assert!(resolved_interfaces(db, constant).is_empty());
+}
+
+#[test]
+fn inherited_nested_lookup_terminates_on_plain_supertype_cycle() {
+    let mut db = TestDb::new();
+    db.add_java("class A extends B {} class B extends A {}");
+    db.seal_workspace();
+    let db = db.db();
+    let a = ty(db, "", "A");
+    let b = ty(db, "", "B");
+    assert_eq!(resolved_superclass(db, a), Some(b));
+    assert_eq!(resolved_superclass(db, b), Some(a));
+    assert_eq!(nested(db, a, "Missing"), None);
+    assert_eq!(nested(db, b, "Missing"), None);
+}

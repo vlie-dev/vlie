@@ -183,22 +183,30 @@ A named class reads its written clauses from the source item tree, and a
 body-local or anonymous class reads the HIR body of its declaring
 function. An enclosing class contributes its declared and inherited
 member types to a header's scope (JLS 6.3, 8.1.4). Kotlin's written
-supertype list is classified by resolved class and interface kind. The
-queries supply the language-specific implicit roots and read binary
-edges through the selected class declaration's stub. A qualified Java
-anonymous creation needs the inferred type of its enclosing instance and
-contributes no written edge here.
+supertype list is classified by resolved class and interface kind. If a
+written Kotlin supertype is unresolved and no class supertype resolves,
+the superclass is unknown. A class with only resolved interface clauses
+receives its implicit root. The queries supply the language-specific
+implicit roots and read binary edges through the selected class
+declaration's stub. A qualified Java anonymous creation needs the
+inferred type of its enclosing instance and contributes no written edge
+here.
 
 Member-type lookup stops a branch at a declaration of the name, even
 when that member is inaccessible (JLS 8.5). It deduplicates common
 ancestors and member identities, leaves ambiguous inherited names
 unresolved, and uses an iterative worklist for graph cycles. The tracked
 edge and member-candidate queries recover a recursive name lookup with
-empty results through Salsa. They hold no thread-local recursion state.
+empty results through Salsa. Kotlin typealias expansion calls
+`vlie-def`'s `expand_enclosing_type_alias` and `expand_type_alias`.
+Their inherited classifier lookup and source-alias qualification read
+the `DeclProvider` hierarchy and use the thread-local
+`InheritedLookup::enter_alias` guard.
 
-The hierarchy queries form a callable declaration-level API. Ordinary
-body name resolution and parameterized supertype inference still read
-their existing hierarchy paths; see SPC-0720.
+The hierarchy queries form a callable declaration-level API. For
+item-tree and bytecode classes, ordinary body name resolution and
+parameterized supertype inference read the `DeclProvider` hierarchy
+(SPC-0720).
 
 ### Two-layer architecture and invalidation
 

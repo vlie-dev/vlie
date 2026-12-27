@@ -160,6 +160,13 @@ fn written_edges<'db>(
     let kotlin = map.language.is_kotlin();
     let mut class = superclass.and_then(&resolve);
     let mut implemented: Vec<_> = interfaces.iter().filter_map(&resolve).collect();
+    // In Kotlin any written entry can name the superclass. An unresolved
+    // entry leaves that edge unknown unless another entry resolves to a class.
+    let can_supply_implicit = if kotlin {
+        (superclass.is_none() || class.is_some()) && implemented.len() == interfaces.len()
+    } else {
+        superclass.is_none()
+    };
     if kotlin {
         let view = ClassViewKey::of_file(db, map.file);
         let mut written: Vec<_> = class.into_iter().chain(implemented).collect();
@@ -170,7 +177,7 @@ fn written_edges<'db>(
         implemented = written;
     }
 
-    if class.is_none() && (superclass.is_none() || kotlin) {
+    if class.is_none() && can_supply_implicit {
         class = implicit_superclass(
             db,
             map,
