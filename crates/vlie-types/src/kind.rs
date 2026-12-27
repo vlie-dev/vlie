@@ -780,7 +780,24 @@ impl<'db> Type<'db> {
             TypeKind::Intersection(parts) => {
                 TypeKind::Intersection(parts.iter().map(|p| deep(*p)).collect())
             }
-            other => other.clone(),
+            TypeKind::Flexible { lower, upper } => TypeKind::Flexible {
+                lower: deep(*lower),
+                upper: deep(*upper),
+            },
+            TypeKind::Alias {
+                alias_id,
+                expansion,
+            } => TypeKind::Alias {
+                alias_id: *alias_id,
+                expansion: deep(*expansion),
+            },
+            kind @ (TypeKind::Error
+            | TypeKind::Never
+            | TypeKind::Unit
+            | TypeKind::Primitive(_)
+            | TypeKind::IntegerLiteral(_)
+            | TypeKind::TypeParam { .. }
+            | TypeKind::InferVar { .. }) => kind.clone(),
         };
         // A kind with one canonical nullability, such as `Error` or a
         // primitive, passes through untouched, because rebuilding it with
@@ -798,8 +815,8 @@ impl<'db> Type<'db> {
     }
 
     /// Whether this type carries a platform (`Unknown`) nullability anywhere —
-    /// at the top or inside a type argument, array element, or function
-    /// signature position. Only Java produces `Unknown`, so this is also the
+    /// at the top or within any compound kind. Only Java produces
+    /// `Unknown`, so this is also the
     /// test for "a Java unannotated reference is involved".
     pub fn contains_platform_nullability(self, db: &'db dyn vlie_salsa::Db) -> bool {
         if self.nullability(db) == Nullability::Unknown {
@@ -825,7 +842,24 @@ impl<'db> Type<'db> {
                     || params.iter().any(|p| p.contains_platform_nullability(db))
                     || ret.contains_platform_nullability(db)
             }
-            _ => false,
+            TypeKind::Intersection(parts) => {
+                parts.iter().any(|p| p.contains_platform_nullability(db))
+            }
+            TypeKind::Captured { upper, lower, .. } => {
+                upper.contains_platform_nullability(db)
+                    || lower.is_some_and(|l| l.contains_platform_nullability(db))
+            }
+            TypeKind::Flexible { lower, upper } => {
+                lower.contains_platform_nullability(db) || upper.contains_platform_nullability(db)
+            }
+            TypeKind::Alias { expansion, .. } => expansion.contains_platform_nullability(db),
+            TypeKind::Error
+            | TypeKind::Never
+            | TypeKind::Unit
+            | TypeKind::Primitive(_)
+            | TypeKind::IntegerLiteral(_)
+            | TypeKind::TypeParam { .. }
+            | TypeKind::InferVar { .. } => false,
         }
     }
 
@@ -902,7 +936,21 @@ fn replace_type_param<'db>(
             lower: recur(*lower),
             upper: recur(*upper),
         },
-        _ => return ty,
+        TypeKind::Alias {
+            alias_id,
+            expansion,
+        } => TypeKind::Alias {
+            alias_id: *alias_id,
+            expansion: recur(*expansion),
+        },
+        TypeKind::Captured { .. }
+        | TypeKind::Error
+        | TypeKind::Never
+        | TypeKind::Unit
+        | TypeKind::Primitive(_)
+        | TypeKind::IntegerLiteral(_)
+        | TypeKind::TypeParam { .. }
+        | TypeKind::InferVar { .. } => return ty,
     };
     Type::new(db, kind, ty.nullability(db))
 }
@@ -924,6 +972,110 @@ fn is_kotlin_value_class(db: &dyn vlie_salsa::Db, class: TypeId<'_>) -> bool {
 mod tests {
     use super::*;
     use vlie_salsa::TestDb;
+
+    fn compound_bounds<'db>(db: &'db dyn vlie_salsa::Db, leaf: Type<'db>) -> Vec<TypeKind<'db>> {
+        let owner = TypeId::new(db, DeclOrigin::Bytecode, vlie_salsa::FqName::empty());
+        let other = Type::new_unit(db);
+        vec![
+            TypeKind::Intersection(Box::new([other, leaf])),
+            TypeKind::Captured {
+                owner,
+                index: 0,
+                upper: leaf,
+                lower: None,
+                site: CaptureSite::Receiver,
+            },
+            TypeKind::Captured {
+                owner,
+                index: 0,
+                upper: other,
+                lower: Some(leaf),
+                site: CaptureSite::Receiver,
+            },
+            TypeKind::Alias {
+                alias_id: owner,
+                expansion: leaf,
+            },
+            TypeKind::Flexible {
+                lower: leaf,
+                upper: other,
+            },
+            TypeKind::Flexible {
+                lower: other,
+                upper: leaf,
+            },
+        ]
+    }
+
+    #[test]
+    fn compound_platform_nullability_checks_each_bound() {
+        let db = TestDb::default();
+        let db = db.db();
+        let plain = class(db, vec![]);
+        let platform = plain.with_top_nullability(db, Nullability::Unknown);
+        for kind in compound_bounds(db, plain) {
+            let ty = Type::new(db, kind, Nullability::NotNull);
+            assert!(!ty.contains_platform_nullability(db), "{:?}", ty.kind(db));
+        }
+        for kind in compound_bounds(db, platform) {
+            let ty = Type::new(db, kind, Nullability::NotNull);
+            assert!(ty.contains_platform_nullability(db), "{:?}", ty.kind(db));
+        }
+    }
+
+    #[test]
+    fn compound_platform_nullability_rewrites_each_bound() {
+        let db = TestDb::default();
+        let db = db.db();
+        let plain = class(db, vec![]);
+        let platform = plain.with_top_nullability(db, Nullability::Unknown);
+        for (kind, expected) in compound_bounds(db, plain)
+            .into_iter()
+            .zip(compound_bounds(db, platform))
+        {
+            let ty = Type::new(db, kind, Nullability::NotNull);
+            assert_eq!(
+                ty.with_platform_nullability(db),
+                Type::new(db, expected, Nullability::Unknown),
+                "{:?}",
+                ty.kind(db)
+            );
+        }
+    }
+
+    #[test]
+    fn compound_type_param_replacement_walks_alias_but_preserves_capture() {
+        let db = TestDb::default();
+        let db = db.db();
+        let owner = TypeId::new(db, DeclOrigin::Bytecode, vlie_salsa::FqName::empty());
+        let param = Type::capture_self_placeholder(db, owner, 0);
+        let alias = |expansion| {
+            Type::new(
+                db,
+                TypeKind::Alias {
+                    alias_id: owner,
+                    expansion,
+                },
+                Nullability::NotNull,
+            )
+        };
+        let capture = Type::new(
+            db,
+            TypeKind::Captured {
+                owner,
+                index: 0,
+                upper: alias(param),
+                lower: None,
+                site: CaptureSite::Receiver,
+            },
+            Nullability::NotNull,
+        );
+        assert_eq!(capture.captured_upper(db), Some(alias(capture)));
+        assert_eq!(
+            replace_type_param(db, capture, owner, CAPTURE_SELF, Type::new_unit(db)),
+            capture
+        );
+    }
 
     #[test]
     fn primitive_is_canonically_not_null() {

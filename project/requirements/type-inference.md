@@ -58,9 +58,10 @@ position, or a return expression, and pass inferred types up.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-27
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [crates/vlie-testsuite/tests/layers.rs,
+  crates/vlie-infer/src/walk/tests.rs]
 
 An inference variable still unsolved at fixup, with no lower bounds,
 MUST become `Error`.
@@ -769,9 +770,10 @@ arguments in their original lexical order.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-27
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [crates/vlie-testsuite/tests/layers.rs,
+  crates/vlie-infer/src/walk/tests.rs]
 
 An inference variable MUST NOT escape a call's own resolution into
 `InferenceResult`, a Salsa-stored value, or a diagnostic message.

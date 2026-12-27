@@ -5675,18 +5675,10 @@ pub(super) fn check_postponed_anonymous_type<'db>(
     }
 }
 
-/// Re-walk `ty` substituting every `TypeKind::InferVar { id, flavour: InferVarFlavour::BuilderReceiver }` found in it
-/// (through `Applied`/`Array`/`Function` nesting) with `solved[id]`, when
-/// present — an id absent from `solved` (still genuinely never recorded any
-/// binding, by the time every deferred lambda has finished) falls to
-/// `TypeKind::Error`, the same "no real information" recovery every other
-/// missing-fact case in this file uses. A bare `Postponed` marker must never
-/// reach a final, diagnostic-visible `Type` — nothing downstream (a
-/// diagnostic message's own type-printer call, an assignability check
-/// against a real declared type) expects to see it, unlike `Error`, which
-/// every such consumer already treats as absorbing/uninformative. Mirrors
-/// `substitute_type_params`'s exact recursion shape, keyed on
-/// `InferVarId` instead of `(TypeId, index)`.
+/// Replace inference variables throughout `ty` with their solved bindings.
+/// An id absent from `solved` becomes `TypeKind::Error`, so no inference
+/// variable reaches a final, diagnostic-visible type (REQ-2401). Traverse
+/// the stored bounds of captures to keep their self-placeholders acyclic.
 ///
 /// Needed by the fixup phase (`InferenceContext::fixup`) for the
 /// return-position postponed-variable design: a deferred lambda's own body
@@ -5706,71 +5698,78 @@ pub(crate) fn substitute_solved_infer_vars<'db>(
     if !ty.has_infer_var(db) {
         return ty;
     }
-    match ty.kind(db) {
+    let recur = |t| substitute_solved_infer_vars(db, t, solved);
+    let kind = match ty.kind(db) {
         // Any flavour, not just `BuilderReceiver`: invariant 2 of
         // `SPC-0570` ("Invariants") is that no inference variable escapes a
         // call's own resolution, so an unsolved one becomes `Error` here
         // rather than reaching `InferenceResult` or a diagnostic message.
-        TypeKind::InferVar { id, .. } => solved
-            .get(id)
-            .copied()
-            .unwrap_or_else(|| Type::new_error(db)),
-        TypeKind::Applied { base, args, outer } => {
-            let outer = outer.map(|o| substitute_solved_infer_vars(db, o, solved));
-            let new_args: Box<[TypeArg<'db>]> = args
+        TypeKind::InferVar { id, .. } => {
+            return solved
+                .get(id)
+                .copied()
+                .unwrap_or_else(|| Type::new_error(db));
+        }
+        TypeKind::Applied { base, args, outer } => TypeKind::Applied {
+            base: *base,
+            args: args
                 .iter()
                 .map(|a| match a {
-                    TypeArg::Invariant(t) => {
-                        TypeArg::Invariant(substitute_solved_infer_vars(db, *t, solved))
-                    }
-                    TypeArg::Covariant(t) => {
-                        TypeArg::Covariant(substitute_solved_infer_vars(db, *t, solved))
-                    }
-                    TypeArg::Contravariant(t) => {
-                        TypeArg::Contravariant(substitute_solved_infer_vars(db, *t, solved))
-                    }
+                    TypeArg::Invariant(t) => TypeArg::Invariant(recur(*t)),
+                    TypeArg::Covariant(t) => TypeArg::Covariant(recur(*t)),
+                    TypeArg::Contravariant(t) => TypeArg::Contravariant(recur(*t)),
                     TypeArg::Star => TypeArg::Star,
                 })
-                .collect();
-            Type::new(
-                db,
-                TypeKind::Applied {
-                    base: *base,
-                    args: new_args,
-                    outer,
-                },
-                ty.nullability(db),
-            )
-        }
-        TypeKind::Array(elem) => {
-            let new_elem = substitute_solved_infer_vars(db, *elem, solved);
-            Type::new(db, TypeKind::Array(new_elem), ty.nullability(db))
-        }
+                .collect(),
+            outer: outer.map(recur),
+        },
+        TypeKind::Array(elem) => TypeKind::Array(recur(*elem)),
         TypeKind::Function {
             receiver,
             params,
             ret,
             suspend,
-        } => {
-            let new_recv = receiver.map(|r| substitute_solved_infer_vars(db, r, solved));
-            let new_params: Box<[Type<'db>]> = params
-                .iter()
-                .map(|p| substitute_solved_infer_vars(db, *p, solved))
-                .collect();
-            let new_ret = substitute_solved_infer_vars(db, *ret, solved);
-            Type::new(
-                db,
-                TypeKind::Function {
-                    receiver: new_recv,
-                    params: new_params,
-                    ret: new_ret,
-                    suspend: *suspend,
-                },
-                ty.nullability(db),
-            )
+        } => TypeKind::Function {
+            receiver: receiver.map(recur),
+            params: params.iter().map(|p| recur(*p)).collect(),
+            ret: recur(*ret),
+            suspend: *suspend,
+        },
+        TypeKind::Intersection(parts) => {
+            TypeKind::Intersection(parts.iter().map(|p| recur(*p)).collect())
         }
-        _ => ty,
-    }
+        TypeKind::Captured {
+            owner,
+            index,
+            upper,
+            lower,
+            site,
+        } => TypeKind::Captured {
+            owner: *owner,
+            index: *index,
+            upper: recur(*upper),
+            lower: lower.map(recur),
+            site: *site,
+        },
+        TypeKind::Flexible { lower, upper } => TypeKind::Flexible {
+            lower: recur(*lower),
+            upper: recur(*upper),
+        },
+        TypeKind::Alias {
+            alias_id,
+            expansion,
+        } => TypeKind::Alias {
+            alias_id: *alias_id,
+            expansion: recur(*expansion),
+        },
+        TypeKind::Error
+        | TypeKind::Never
+        | TypeKind::Unit
+        | TypeKind::Primitive(_)
+        | TypeKind::IntegerLiteral(_)
+        | TypeKind::TypeParam { .. } => return ty,
+    };
+    Type::new(db, kind, ty.nullability(db))
 }
 
 pub(super) fn type_arg_inner<'db>(arg: &TypeArg<'db>) -> Option<Type<'db>> {

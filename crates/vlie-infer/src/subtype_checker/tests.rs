@@ -85,6 +85,46 @@ fn object_ty<'db>(db: &'db dyn Db) -> Type<'db> {
     applied_ty(db, object_id(db), &[])
 }
 
+#[test]
+fn bounded_argument_retries_nullability_inside_intersection_and_capture() {
+    let mut db = new_db();
+    let (_, file) = db.add_java("interface First {} interface Second {} class Source<T extends First & Second> {} class Box<T> {}");
+    db.seal_workspace();
+    let db = db.db();
+    let type_id = |name| {
+        TypeId::new(
+            db,
+            DeclOrigin::Source(file),
+            FqName::from_segments("", &[name]),
+        )
+    };
+    let first = applied_ty(db, type_id("First"), &[]);
+    let second = applied_ty(db, type_id("Second"), &[]);
+    let intersection = Type::new(
+        db,
+        TypeKind::Intersection(Box::new([unknown_ty(first, db), second])),
+        Nullability::NotNull,
+    );
+    let capture = Type::new(
+        db,
+        TypeKind::Captured {
+            owner: type_id("Source"),
+            index: 0,
+            upper: intersection,
+            lower: None,
+            site: vlie_types::CaptureSite::Expression(0),
+        },
+        Nullability::NotNull,
+    );
+    for bound in [intersection, capture] {
+        let mut checker = SubtypeChecker::new(db, ClassViewKey::POOL);
+        assert!(!checker.is_subtype(bound, first), "{:?}", bound.kind(db));
+        let source = applied_ty(db, type_id("Box"), &[TypeArg::Invariant(bound)]);
+        let target = applied_ty(db, type_id("Box"), &[TypeArg::Covariant(first)]);
+        assert!(checker.is_subtype(source, target), "{:?}", bound.kind(db));
+    }
+}
+
 // ── Rule 1: Identity ──────────────────────────────────────────────────
 
 #[test]

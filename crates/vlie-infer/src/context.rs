@@ -27,7 +27,8 @@ use crate::walk::{ImplicitIt, substitute_solved_infer_vars};
 /// `on_missing` decides what an index with no entry in `solved` becomes:
 /// `Some(t)` substitutes `t`; `None` leaves the placeholder untouched, which
 /// is what a partially-applied (or entirely raw) owner needs — an unsupplied
-/// parameter there is a real state, not an error. A nullable occurrence,
+/// parameter there is a real state, not an error. Capture self-placeholders
+/// keep their identity (JLS 5.1.10). A nullable occurrence,
 /// Kotlin's `T?`, is the nullable form of what replaces `T`.
 ///
 /// One walk, three policies. This existed twice before — once returning
@@ -48,16 +49,19 @@ pub(crate) fn substitute_owner_type_params<'db>(
         return ty;
     }
     let recur = |t: Type<'db>| substitute_owner_type_params(db, owner, t, solved, on_missing);
-    match ty.kind(db) {
-        TypeKind::TypeParam { owner: o, index } if *o == owner => {
-            match solved.get(*index as usize).copied().or(on_missing) {
+    let kind = match ty.kind(db) {
+        TypeKind::TypeParam { owner: o, index }
+            if *o == owner && !ty.is_capture_placeholder_of(db, owner) =>
+        {
+            return match solved.get(*index as usize).copied().or(on_missing) {
                 Some(t) if ty.nullability(db) == Nullability::Nullable => nullable_type(db, t),
                 Some(t) => t,
                 None => ty,
-            }
+            };
         }
-        TypeKind::Applied { base, args, outer } => {
-            let new_args: Box<[TypeArg<'db>]> = args
+        TypeKind::Applied { base, args, outer } => TypeKind::Applied {
+            base: *base,
+            args: args
                 .iter()
                 .map(|a| match a {
                     TypeArg::Invariant(t) => TypeArg::Invariant(recur(*t)),
@@ -65,40 +69,57 @@ pub(crate) fn substitute_owner_type_params<'db>(
                     TypeArg::Contravariant(t) => TypeArg::Contravariant(recur(*t)),
                     TypeArg::Star => TypeArg::Star,
                 })
-                .collect();
-            Type::new(
-                db,
-                TypeKind::Applied {
-                    base: *base,
-                    args: new_args,
-                    outer: outer.map(recur),
-                },
-                ty.nullability(db),
-            )
-        }
-        TypeKind::Array(elem) => Type::new(db, TypeKind::Array(recur(*elem)), ty.nullability(db)),
+                .collect(),
+            outer: outer.map(recur),
+        },
+        TypeKind::Array(elem) => TypeKind::Array(recur(*elem)),
         TypeKind::Function {
             receiver,
             params,
             ret,
             suspend,
-        } => Type::new(
-            db,
-            TypeKind::Function {
-                receiver: receiver.map(recur),
-                params: params.iter().map(|p| recur(*p)).collect(),
-                ret: recur(*ret),
-                suspend: *suspend,
-            },
-            ty.nullability(db),
-        ),
-        TypeKind::Intersection(parts) => Type::new(
-            db,
-            TypeKind::Intersection(parts.iter().map(|p| recur(*p)).collect()),
-            ty.nullability(db),
-        ),
-        _ => ty,
-    }
+        } => TypeKind::Function {
+            receiver: receiver.map(recur),
+            params: params.iter().map(|p| recur(*p)).collect(),
+            ret: recur(*ret),
+            suspend: *suspend,
+        },
+        TypeKind::Intersection(parts) => {
+            TypeKind::Intersection(parts.iter().map(|p| recur(*p)).collect())
+        }
+        TypeKind::Captured {
+            owner,
+            index,
+            upper,
+            lower,
+            site,
+        } => TypeKind::Captured {
+            owner: *owner,
+            index: *index,
+            upper: recur(*upper),
+            lower: lower.map(recur),
+            site: *site,
+        },
+        TypeKind::Flexible { lower, upper } => TypeKind::Flexible {
+            lower: recur(*lower),
+            upper: recur(*upper),
+        },
+        TypeKind::Alias {
+            alias_id,
+            expansion,
+        } => TypeKind::Alias {
+            alias_id: *alias_id,
+            expansion: recur(*expansion),
+        },
+        TypeKind::Error
+        | TypeKind::Never
+        | TypeKind::Unit
+        | TypeKind::Primitive(_)
+        | TypeKind::IntegerLiteral(_)
+        | TypeKind::TypeParam { .. }
+        | TypeKind::InferVar { .. } => return ty,
+    };
+    Type::new(db, kind, ty.nullability(db))
 }
 
 /// Kotlin's `T?` for the type `T`, as a safe call, a safe cast and a type

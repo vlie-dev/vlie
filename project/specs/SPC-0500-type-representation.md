@@ -104,7 +104,7 @@ flowchart LR
 
 | Type            | Crate        | Purpose                                                                                                                                                                                                    |
 | --------------- | ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `Type<'db>`     | `vlie-types` | Salsa-interned `(TypeKind<'db>, Nullability)` with `O(1)` equality and hashing (REQ-2000, REQ-7461, REQ-7464).                                                                                             |
+| `Type<'db>`     | `vlie-types` | Salsa-interned `(TypeKind<'db>, Nullability)` with cached `TypeFlags` and `O(1)` equality and hashing (REQ-2000, REQ-7461, REQ-7464).                                                                      |
 | `TypeKind<'db>` | `vlie-types` | Structural type shape across 14 variants (nominal, integer literal, array, primitive, function, type parameter, intersection, flexible, alias, inference variable, captured variable, error, never, unit). |
 | `Nullability`   | `vlie-types` | Three-state enum: `NotNull`, `Nullable`, `Unknown` (platform type) (REQ-2001).                                                                                                                             |
 | `TypeArg<'db>`  | `vlie-types` | Use-site type argument: `Invariant(Type)`, `Covariant(Type)`, `Contravariant(Type)`, `Star`.                                                                                                               |
@@ -115,8 +115,9 @@ flowchart LR
 Every resolved `Type<'db>` is Salsa-interned
 (`#[salsa::interned(debug, constructor = new_raw)]`) over a flat
 `enum TypeKind<'db>`, with `#[returns(ref)] pub kind: TypeKind<'db>` and
-`#[returns(clone)] pub nullability: Nullability`. Returning `kind` by
-reference avoids cloning boxed slices on hot paths.
+`#[returns(clone)] pub nullability: Nullability`. Its cached `TypeFlags`
+is returned by copy. Returning `kind` by reference avoids cloning boxed
+slices on hot paths.
 
 **Interned flat-enum rationale, trade-offs, and revisit conditions**:
 Vlie uses a Chalk-style Salsa-interned handle over a flat `TypeKind`
@@ -144,6 +145,8 @@ pub struct Type<'db> {
  pub kind: TypeKind<'db>,
  #[returns(clone)]
  pub nullability: Nullability,
+ #[returns(copy)]
+ pub flags: TypeFlags,
 }
 
 pub enum TypeKind<'db> {
@@ -255,9 +258,9 @@ Key structural invariants in `crates/vlie-types/src/kind.rs`:
   components for `T <: A & B`. Member lookup searches components in
   order. `parameterized_supertypes` includes each applied component and
   its parameterized ancestors in first-visit order (SPC-0510).
-- **Flexible types**: `SubtypeChecker`, `TypePrinter`, and
-  `contains_infer_var` handle `TypeKind::Flexible { lower, upper }`, and
-  no production path constructs it; platform types use
+- **Flexible types**: `SubtypeChecker`, `TypePrinter`, and structural
+  walkers handle `TypeKind::Flexible { lower, upper }`, and no
+  production path constructs it; platform types use
   `Nullability::Unknown` on an ordinary `TypeKind`.
 - **Inference variables in `Type`**:
   `TypeKind::InferVar { id: InferVarId, flavour: InferVarFlavour }`
@@ -271,26 +274,37 @@ Key structural invariants in `crates/vlie-types/src/kind.rs`:
   `InferenceResult`) from invocation-local captures (`Receiver`,
   `Argument(u16)`, `Resolution(InferVarId)`). For F-bounded type
   parameters (`<T, S extends Self<T, S>>`), `upper` stores a
-  self-placeholder (`TypeParam` with `CAPTURE_SELF = 0x8000` flag or
-  matching owner/index) so the interned value stays acyclic; callers
-  read the effective bound through `Type::captured_upper`. Code outside
-  inference expecting a class type (semantic checks, switch selectors,
-  `instanceof` operands, version gates, and LSP `class_of` and member
-  completion) reads top-level captures through
-  `Type::capture_upper_bound` (JLS §4.9).
+  self-placeholder (`TypeParam` with the matching owner and
+  `CAPTURE_SELF = 0x8000` flag on the index) so the interned value stays
+  acyclic; callers read the effective bound through
+  `Type::captured_upper`. Code outside inference expecting a class type
+  (semantic checks, switch selectors, `instanceof` operands, version
+  gates, and LSP `class_of` and member completion) reads top-level
+  captures through `Type::capture_upper_bound` (JLS §4.9).
+- **Structural traversal**: Session and final fixup inference-variable
+  substitution, owner type parameter substitution, occurrence checks,
+  and deep nullability operations visit every compound kind, including
+  enclosing applied types, function receivers, parameters and results,
+  intersection components, both flexible and captured bounds, and alias
+  expansions. These operations inspect the stored capture bounds so
+  self-references remain acyclic. Owner substitution preserves capture
+  self-placeholders. The self-placeholder replacement used by
+  `Type::captured_upper` traverses alias expansions and leaves nested
+  captures intact, since their bounds name their own parameters.
+- **Type flags**: `Type::new` computes `TypeFlags` by combining a kind's
+  own flags with the flags of every direct child. `Type::has_infer_var`
+  and `Type::has_error` answer structural presence without walking the
+  type again.
 - **Reifiability and nullability helpers**: `Type` provides
   `is_reifiable`, `with_nullability_stripped`,
   `with_platform_nullability`, `with_nullability_everywhere`, and
-  `contains_platform_nullability`. `Type::with_nullability_everywhere`
-  (`crates/vlie-types/src/kind.rs:419-423`) preserves
-  `TypeKind::Never`'s nullability when stripping to
-  `Nullability::Unknown` so `null` continues to fail against primitives
-  and Kotlin `Nothing?` is not widened to Java `null`. Currently
-  `Type::with_nullability_everywhere` does not recurse into `Flexible`
-  or `Alias`, `Type::contains_platform_nullability` does not recurse
-  into `Intersection`, `Captured`, `Flexible`, or `Alias`, and
-  `vlie_infer::contains_infer_var` does not recurse into `Applied.outer`
-  or `Captured.{upper, lower}`.
+  `contains_platform_nullability`. The latter detects
+  `Nullability::Unknown` at any level. Deep nullability changes preserve
+  types whose nullability is canonical and preserve `TypeKind::Never`'s
+  nullability when stripping to `Nullability::Unknown` so `null`
+  continues to fail against primitives and Kotlin `Nothing?` keeps
+  Kotlin null semantics. Deep platform rewrites also preserve an
+  inference variable's occurrence nullability.
 
 ### Nullability
 
@@ -433,7 +447,7 @@ into dependent expressions (REQ-2012, REQ-2013, REQ-2014):
   `unify`, `is_subtype`, and `is_assignable` return `bool` and never
   panic. Every type operation in `vlie-types` and `vlie-infer` handles
   `TypeKind::Error` explicitly, and every mismatch check inspects both
-  sides (including nested `Error` via `type_contains_error`) before
+  sides (including nested `Error` via `Type::has_error`) before
   reporting a mismatch—omitting the guard causes diagnostic cascades,
   while over-eager nested-`Error` checks can mask an unrelated real
   mismatch.

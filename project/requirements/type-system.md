@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: type-system
-revised: 2026-12-20
+revised: 2026-12-27
 ---
 
 # Type System requirements
@@ -21,9 +21,10 @@ for equality in constant time.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-27
 - verification: static
-- tests: [crates/vlie-types/tests/cross_language_mapping.rs]
+- tests: [crates/vlie-types/tests/cross_language_mapping.rs,
+  crates/vlie-types/src/kind.rs]
 
 The type representation MUST keep `Nullability::Unknown` as a third
 state for platform types, distinct from `NotNull` and `Nullable`.

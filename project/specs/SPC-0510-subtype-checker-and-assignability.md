@@ -287,8 +287,9 @@ and `unify` return `bool` and never panic (REQ-2013).
   containment; `bounded_arg_subtype` strips nullability deeply to
   `Nullability::Unknown` via `with_nullability_stripped` only when at
   least one side carries platform nullability
-  (`contains_platform_nullability`), leaving pure-Kotlin comparisons
-  unaffected.
+  (`contains_platform_nullability`), including platform nullability
+  within intersection components, captured or flexible bounds, and alias
+  expansions. Pure-Kotlin comparisons retain their nullability.
 - **Strict mode**: Under `strict`, rejects raw-to-parameterized
   unchecked conversion (`raw_subtype`) and enforces JLS §4.5.1/§5.1.10
   capture-first containment (`strictly_contained`), so

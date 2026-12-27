@@ -428,9 +428,11 @@ semantics.
 
 During fixup:
 
-- `substitute_solved_infer_vars` resolves any remaining
-  `TypeKind::InferVar` to its solved binding or `Error`, guarded by
-  `debug_assert!(!contains_infer_var(db, ty))` (REQ-2205).
+- `substitute_solved_infer_vars` traverses every compound type position
+  and resolves each remaining `TypeKind::InferVar` to its solved binding
+  or `Error` (REQ-2204, SPC-0500). The `ground` boundary check uses
+  `Type::has_solver_state` to ensure no solver state reaches an
+  `InferenceResult` (REQ-2401).
 - Expression-level Java capture (`captured_value`) applies to recorded
   expression types.
 - `J01107` (`JIllegalParenthesizedExpression`) is emitted for
