@@ -163,11 +163,23 @@ overridden member's visibility:
   each Kotlin class's raw `ItemTree` plus Java and bytecode
   declarations) and never another file's JVM projection, preventing
   Salsa query cycles when two files' classes mutually inherit.
-- The walk matches a function by name and a property by name or
-  Java/bytecode getter (`is<Upper>...` / `get<Name>`), skips
-  intermediate overrides carrying `INHERITED_VISIBILITY`, maps
-  `internal` to `public` (matching `kotlinc`), and defaults to `public`
-  when no supertype declares a matching member.
+- A candidate is a supertype function of the same name, or for a
+  property a property of the same name or its Java or class-file getter
+  (`is<Upper>...` / `get<Name>`), that is neither `private` nor `static`
+  and takes the same erased parameters, the extension receiver and
+  context parameters included. Type arguments of the supertype clauses
+  are substituted first, and a Kotlin type compares as the JVM type it
+  maps to, `Int` as either `int` or `Integer`.
+- Parameter types are read as the declaring file writes them, through
+  its imports, Kotlin's default imports and typealiases, without a class
+  lookup, which could read another file's JVM projection. Two types
+  compare by qualified name when both state one, and by simple name
+  otherwise. An unresolved supertype argument matches any type.
+- The walk goes past intermediate overrides carrying
+  `INHERITED_VISIBILITY`, takes the widest visibility of the members
+  found on the supertype paths, maps `internal` to `public` (matching
+  `kotlinc`), and defaults to `public` when no supertype declares a
+  matching member.
 - Only Java's JVM projection applies this inherited visibility
   (preventing false `J13005` diagnostics on `protected` Java overrides);
   the Kotlin view still reads unmarked overrides as `public` in the item
