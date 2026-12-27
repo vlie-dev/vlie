@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: cli
-revised: 2026-12-26
+revised: 2026-12-27
 ---
 
 # CLI requirements
@@ -373,13 +373,16 @@ formats.
 
 - class: functional
 - status: approved
-- revised: 2026-12-23
+- revised: 2026-12-27
 - verification: behavioural
-- tests: [tests/it/exit_codes.rs, src/usage.rs, src/cli.rs]
+- tests: [tests/it/exit_codes.rs, src/usage.rs, src/cli.rs,
+  crates/vlied/tests/it/main.rs]
 
 Every CLI command MUST report a usage error by printing
 `vlie: <what was wrong>` and the command's one-line usage to standard
-error with no diagnostic code and exiting with code `2`.
+error with no diagnostic code and exiting with code `2`. The shared
+argument parser and usage-error renderer MUST support calls from a 1 MiB
+stack on every supported platform, including debug builds.
 
 Reporting usage errors uniformly across all commands (including
 `vlie check`, `vlie sync`, and all other subcommands) lets callers
@@ -1067,7 +1070,8 @@ JSON object per diagnostic carrying `partial_ast`, `enclosing_scope`,
   crates/vlie-mcp/tests/it/conformance.rs,
   crates/vlied/src/script/transaction.rs,
   crates/vlied/src/workspace_session/script/tests.rs,
-  crates/vlied/tests/it/script.rs,
+  crates/vlied/tests/it/script.rs, crates/vlied/src/transaction.rs,
+  crates/vlie-common/src/path.rs,
   crates/vlie-workspace/src/write/tests.rs,
   crates/vlie-workspace/tests/write.rs, tests/it/daemon/mcp.rs,
   tests/it/daemon/address/mcp.rs,

@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: service-layer
-revised: 2026-12-23
+revised: 2026-12-27
 ---
 
 # Service Layer requirements
@@ -167,10 +167,10 @@ top-level class.
 
 - class: functional
 - status: approved
-- revised: 2026-12-26
+- revised: 2026-12-27
 - verification: behavioural
 - tests: [crates/vlie-service/tests/sweep.rs,
-  crates/vlied/src/transaction.rs]
+  crates/vlied/src/transaction.rs, crates/vlied/src/refactor.rs]
 
 A refactoring MUST be able to return its edits as a preview without
 applying them.

@@ -3,7 +3,7 @@
 
 //! Temporary source revisions of an exclusively owned database.
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use salsa::{Durability, Setter};
@@ -160,16 +160,16 @@ impl Trial<'_> {
                 self.workspace.set_files(db).to(files);
             }
             TemporarySource::Create { path, text, file } => {
-                let path = Path::new(path.as_str());
-                let language = FileLanguage::from_path(path);
-                let file = self.vfs.intern_file_with_id(path, language, *file);
+                let path = vlie_common::path_from_logical(path.as_str());
+                let language = FileLanguage::from_path(&path);
+                let file = self.vfs.intern_file_with_id(&path, language, *file);
                 if self
                     .vfs
                     .ids_of(file)
                     .iter()
                     .any(|&id| db.lookup_file(id).is_some())
                 {
-                    return Err(TemporarySourceError::OccupiedTarget(path.to_owned()));
+                    return Err(TemporarySourceError::OccupiedTarget(path));
                 }
                 self.created.push(file);
                 self.vfs.set_overlay(file, text.clone());

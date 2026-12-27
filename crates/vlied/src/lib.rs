@@ -28,6 +28,12 @@
 //! | Stopping recording and finishing a request preserve each lifecycle span exactly once. | concurrency or cancellation | REQ-0775 | `daemon::trace::tests::stopping_and_finishing_a_request_share_one_recording_boundary` |
 //! | Range specs parse cursor and explicit positions across hyphens, drive letters, and Unicode columns, rejecting malformed or inverted bounds. | configuration, project-model or command-line parsing | REQ-6221 | `refactor::tests::parses_cursor_and_explicit_ranges_with_hyphens_and_drive_letters` |
 //! | A disk change after snapshot preparation refuses the entire transaction. | concurrency or cancellation | REQ-6221 | `script::transaction::tests::transaction_conflict_after_snapshot_leaves_all_files_untouched` |
+//! | Command-line parsing and usage errors work on a 1 MiB caller stack. | configuration, project-model or command-line parsing | REQ-0731 | `tests/it/main.rs::argument_parser_runs_on_a_one_mib_stack` |
+//! | A write batch uses native paths for canonical filesystem targets. | a pure data structure or algorithm | REQ-6221 | `transaction::tests::conversion_restores_native_paths_from_logical_paths` |
+//! | A staged rename, create, and delete resolve to their native paths without writing to disk in dry-run mode. | a pure data structure or algorithm | REQ-6221 | `tests/it/script.rs::staging_resource_operations_resolve_native_paths` |
+//! | Handles on created and renamed sources resolve in later staged read turns. | incremental recomputation | REQ-6221 | `tests/it/script.rs::staged_resource_handles_resolve_in_later_turns` |
+//! | A range-refactoring preview reports relative logical labels for file moves. | a pure data structure or algorithm | REQ-8755 | `refactor::tests::preview_renders_moves_alongside_edits` |
+//! | The shared worktree store returns the same Java and Kotlin usage indexes as a cold start. | incremental recomputation | REQ-6223, REQ-8304 | `tests/it/worktrees.rs::synced_worktrees_open_one_store_and_read_what_a_cold_start_computes` |
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;

@@ -2,7 +2,7 @@
 id: SPC-0350
 artifact: spec
 status: live
-revised: 2026-12-26
+revised: 2026-12-27
 states:
   [
     REQ-1435,
@@ -179,7 +179,9 @@ the diagnostics of a result and showing each returned declaration
 (SPC-0330). The staged edits stay until the result is rendered and
 completed. The file table gives an id out once, so each turn of a run
 gives a created or renamed file the id its first turn gave it, and the
-run's handles on that file resolve in later turns.
+run's handles on that file resolve in later turns. The turn records and
+looks up those ids by native filesystem paths, converting the logical
+paths of temporary sources before looking them up in the VFS.
 
 Staging evaluations use the selected `verify` option described in
 SPC-0330; under `verify = "no_new_errors"`, `SemanticGate::check_delta`
@@ -698,7 +700,12 @@ a validated `RefactoringTransaction` into a `WriteBatch` for Java and
 Kotlin edits, verifying each edited file's `ContentHash` against `db`
 (`ConvertError::MissingFile`, `ConvertError::StaleContent`), stamping
 expected hashes on every replacement, move, and delete, and propagating
-per-file `SourceEncoding` from `DiskReader`.
+per-file `SourceEncoding` from `DiskReader`. The conversion restores
+native paths from logical transaction paths using
+`vlie_common::path_from_logical`, including the backslash separators
+required by Windows verbatim paths. The preview and the
+range-refactoring preview use the same native path conversion to compute
+relative labels and render slash-separated logical paths.
 
 `vlied::transaction::render_unified_diff(db, tx, base_dir)` renders a
 unified-diff preview without writing to disk (`REQ-8755`), reusing

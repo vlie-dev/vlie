@@ -175,9 +175,15 @@ fn status_checks_each_entries_own_addressed_daemon_and_error_paths() {
     let token_str = token_file.display().to_string();
     fixture.write(
         "home/.claude.json",
-        &format!(
-            "{{\"mcpServers\":{{\"vlie\":{{\"command\":\"vlie\",\"args\":[\"mcp\",\"--daemon-addr\",\"{live_addr}\",\"--token-file={token_str}\"],\"env\":{{\"VLIE_DAEMON_ADDR\":\"{dead_addr}\"}}}}}}}}\n"
-        ),
+        &serde_json::json!({
+            "mcpServers": {
+                "vlie": {
+                    "command": "vlie",
+                    "args": ["mcp", "--daemon-addr", live_addr, format!("--token-file={token_str}")],
+                    "env": {"VLIE_DAEMON_ADDR": dead_addr},
+                }
+            }
+        }).to_string(),
     );
     let from_args = fixture.ok_agent(&["status", "--agent", "claude-code"]);
     assert!(
@@ -233,14 +239,13 @@ fn status_handles_disabled_and_local_entries_isolated_from_caller_daemon_dir() {
     }
 
     // Local entry with its own VLIE_DAEMON_DIR: unserved -> healthy not running;
-    // live listener -> reachable (local); mismatched build listener -> unreachable (local).
+    // live listener -> reachable (local); invalid directory -> unreachable (local).
     let live_dir = tempfile::tempdir().unwrap();
     let empty_dir = tempfile::tempdir().unwrap();
-    let mismatch_dir = tempfile::tempdir().unwrap();
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt as _;
-        for dir in [&live_dir, &empty_dir, &mismatch_dir] {
+        for dir in [&live_dir, &empty_dir] {
             std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(0o700)).unwrap();
         }
     }
@@ -253,9 +258,6 @@ fn status_handles_disabled_and_local_entries_isolated_from_caller_daemon_dir() {
     live_endpoint.create_run_dir().unwrap();
     let live_listener = runtime.block_on(async { live_endpoint.bind() }).unwrap();
 
-    // Bind a listener at the socket path expected for vlie::BUILD_ID, but serving
-    // a different build_id? Instead, bind a mismatched endpoint? Better: use a
-    // relative VLIE_DAEMON_DIR to trigger a local endpoint resolution error.
     let (stop_tx, mut stop_rx) = tokio::sync::oneshot::channel::<()>();
     let server = std::thread::spawn(move || {
         runtime.block_on(async move {
@@ -276,10 +278,16 @@ fn status_handles_disabled_and_local_entries_isolated_from_caller_daemon_dir() {
     // Live local entry reports reachable (local).
     fixture.write(
         "home/.cursor/mcp.json",
-        &format!(
-            "{{\"mcpServers\":{{\"vlie\":{{\"command\":\"vlie\",\"args\":[\"mcp\"],\"env\":{{\"VLIE_DAEMON_DIR\":\"{}\"}}}}}}}}\n",
-            live_dir.path().display()
-        ),
+        &serde_json::json!({
+            "mcpServers": {
+                "vlie": {
+                    "command": "vlie",
+                    "args": ["mcp"],
+                    "env": {"VLIE_DAEMON_DIR": live_dir.path()},
+                }
+            }
+        })
+        .to_string(),
     );
     let live_out = fixture.ok_agent(&["status", "--agent", "cursor"]);
     assert!(live_out.contains("daemon: reachable (local)"), "{live_out}");
@@ -287,10 +295,16 @@ fn status_handles_disabled_and_local_entries_isolated_from_caller_daemon_dir() {
     // Unserved local entry reports not running (starts on demand) with exit 0.
     fixture.write(
         "home/.cursor/mcp.json",
-        &format!(
-            "{{\"mcpServers\":{{\"vlie\":{{\"command\":\"vlie\",\"args\":[\"mcp\"],\"env\":{{\"VLIE_DAEMON_DIR\":\"{}\"}}}}}}}}\n",
-            empty_dir.path().display()
-        ),
+        &serde_json::json!({
+            "mcpServers": {
+                "vlie": {
+                    "command": "vlie",
+                    "args": ["mcp"],
+                    "env": {"VLIE_DAEMON_DIR": empty_dir.path()},
+                }
+            }
+        })
+        .to_string(),
     );
     let unserved_out = fixture.ok_agent(&["status", "--agent", "cursor"]);
     assert!(

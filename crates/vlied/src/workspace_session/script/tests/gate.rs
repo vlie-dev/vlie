@@ -329,17 +329,28 @@ fn settle(endpoint: &SessionEndpoint, root: &Path) {
 }
 
 /// Whether a call reads a snapshot of the editor's database, or `None` while
-/// the editor has yet to index its folder.
+/// indexing or the first usage collection has yet to publish its inputs.
 fn is_read(endpoint: &SessionEndpoint, root: &Path) -> Option<bool> {
-    let wave = endpoint
+    endpoint
         .call(root.to_path_buf(), &Arc::default(), |state| {
-            let revision = state
-                .command_snapshot(TextSource::Overlay, None, Isolation::Shared)?
-                .revision;
-            state.command_wave(revision).map(|_| ())
+            let snapshot = state.command_snapshot(TextSource::Overlay, None, Isolation::Shared)?;
+            // A background usage collection can be between snapshots before
+            // publishing completion statistics and changing the revision.
+            if snapshot.db.availability() != vlie_salsa::AvailabilityLevel::FullSemantic
+                || snapshot.db.completion_stats().is_none()
+            {
+                return Ok(None);
+            }
+            let revision = snapshot.revision;
+            drop(snapshot);
+            match state.command_wave(revision) {
+                Ok(_) => Ok(Some(false)),
+                Err(SessionError::Busy) => Ok(Some(true)),
+                Err(error) => Err(error),
+            }
         })
-        .ok()?;
-    Some(matches!(wave, Err(SessionError::Busy)))
+        .ok()?
+        .ok()?
 }
 
 /// A `check` a gate cancels starts again, once for the one gate, and reports

@@ -39,8 +39,10 @@ fn run(args: &[OsString]) -> i32 {
         Err(code) => return code,
     };
     let stdin_terminal = std::io::stdin().is_terminal();
-    if let Some(error) = vlie::cli::terminal_input_error(args, &cli, stdin_terminal) {
-        return error.report();
+    match vlie::cli::terminal_input_error(args, &cli, stdin_terminal) {
+        Ok(Some(error)) => return error.report(),
+        Ok(None) => {}
+        Err(code) => return code,
     }
     let command_line = args.get(1..).unwrap_or_default();
     let forwarding = Forwarding::of(&cli);
@@ -51,8 +53,10 @@ fn run(args: &[OsString]) -> i32 {
         })
     );
     if forwarding.is_none() && !agent_passthrough && !cli.path_map.is_empty() {
-        return vlie::cli::usage_error(args, "--path-map requires a daemon-forwarded command")
-            .report();
+        return vlie::cli::report_usage_error(
+            args,
+            "--path-map requires a daemon-forwarded command",
+        );
     }
     if let Some(forwarding) = forwarding {
         let env_path_map;
@@ -61,7 +65,7 @@ fn run(args: &[OsString]) -> i32 {
                 Ok(value) if !value.is_empty() => value.split(';').map(str::to_owned).collect(),
                 Ok(_) | Err(std::env::VarError::NotPresent) => Vec::new(),
                 Err(std::env::VarError::NotUnicode(_)) => {
-                    return vlie::cli::usage_error(args, "VLIE_PATH_MAP must be Unicode").report();
+                    return vlie::cli::report_usage_error(args, "VLIE_PATH_MAP must be Unicode");
                 }
             };
             &env_path_map
@@ -90,8 +94,10 @@ fn run(args: &[OsString]) -> i32 {
             return code;
         }
         if !path_map.is_empty() {
-            return vlie::cli::usage_error(args, "a mapped command requires a reachable daemon")
-                .report();
+            return vlie::cli::report_usage_error(
+                args,
+                "a mapped command requires a reachable daemon",
+            );
         }
     }
     if matches!(cli.command, None | Some(Commands::Version { .. })) {

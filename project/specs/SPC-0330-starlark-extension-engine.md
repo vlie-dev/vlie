@@ -651,15 +651,17 @@ lands whole or not at all (`REQ-1416`, `REQ-1417`).
 
 Every path resolves within the canonical workspace root, including
 symbolic links and existing ancestors of create targets. The host
-retains only owned transaction data. Quick fixes offered through several
-compilation views of a shared source are compared and staged on the
-declaring file. The host merges primitive edits on the original
-snapshot, then organizes imports and formats selected files on their
-staged text. Both postprocessing calls select existing source files from
-the snapshot. Files created in the same transaction require a later
-evaluation after creation. The merge checks ranges, overlap, staleness
-and targets, and by default checks for additional syntax errors
-(`parse_ok`). `verify = none` omits this final syntax check.
+converts slash-separated logical paths back to native paths for
+filesystem resolution, staging, and writing, including Windows verbatim
+paths. The host retains only owned transaction data. Quick fixes offered
+through several compilation views of a shared source are compared and
+staged on the declaring file. The host merges primitive edits on the
+original snapshot, then organizes imports and formats selected files on
+their staged text. Both postprocessing calls select existing source
+files from the snapshot. Files created in the same transaction require a
+later evaluation after creation. The merge checks ranges, overlap,
+staleness and targets, and by default checks for additional syntax
+errors (`parse_ok`). `verify = none` omits this final syntax check.
 `verify = no_new_errors` also runs the semantic gate (`SPC-0350`) on the
 merged staged set before `dry_run` returns or `commit` writes, returning
 `diagnostics_delta: {fixed, introduced}` with each introduced error in

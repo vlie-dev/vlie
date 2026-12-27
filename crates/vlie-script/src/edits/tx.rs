@@ -304,12 +304,12 @@ pub(crate) fn tx_methods(builder: &mut MethodsBuilder) {
         this.run.enter("tx.rename_file", eval)?;
         this.stage(format!("rename_file({path})"), |db| {
             let file = this.file(db, path)?;
-            let old = Path::new(file.path(db).as_str());
+            let old = vlie_common::path_from_logical(file.path(db).as_str());
             let entered = Path::new(new_name);
             let target = if entered.file_name().and_then(|name| name.to_str()) == Some(new_name) {
                 old.with_file_name(new_name)
             } else {
-                this.path(new_name)?.into()
+                vlie_common::path_from_logical(&this.path(new_name)?)
             };
             if target.parent() != old.parent() || target.extension() != old.extension() {
                 return Err("rename_file needs a new filename in the same directory with the same extension".to_owned());

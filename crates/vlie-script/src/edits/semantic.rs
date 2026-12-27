@@ -275,8 +275,10 @@ impl SemanticGate<'_> {
             placeholder.file = self.vfs.file_of(placeholder.file);
         }
         for (path, _) in &mut tx.creates {
-            *path = vlie_common::logical_path(&Vfs::canonical_path(&self.root.join(&*path)))
-                .to_string();
+            *path = vlie_common::logical_path(&Vfs::canonical_path(
+                &self.root.join(vlie_common::path_from_logical(path)),
+            ))
+            .to_string();
         }
         let tx = tx.validate(db).map_err(raised)?;
         vlie_service::transaction::admit(db, &tx).map_err(raised)?;
@@ -325,7 +327,9 @@ impl SemanticGate<'_> {
                 .iter()
                 .find(|(id, _)| self.vfs.file_of(*id) == file)
                 .map(|(_, name)| {
-                    vlie_common::logical_path(&Path::new(path.as_str()).with_file_name(name))
+                    vlie_common::logical_path(
+                        &vlie_common::path_from_logical(path.as_str()).with_file_name(name),
+                    )
                 });
             let after_path = if let Some(target) = target {
                 changed.push(ChangedFile {

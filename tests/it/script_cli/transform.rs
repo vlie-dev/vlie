@@ -223,6 +223,15 @@ fn transform_daemon_uses_the_callers_diff_path_and_apply_flags() {
         fs::read_to_string(root.path().join("A.java")).unwrap(),
         "class A {}\n"
     );
+    let destination = root.path().join("B.java");
+    let collision = run(&["--diff", destination.to_str().unwrap()]);
+    assert_eq!(collision.status.code(), Some(2), "{}", stderr(&collision));
+    assert!(
+        stderr(&collision).contains("is a source file"),
+        "{}",
+        stderr(&collision)
+    );
+    assert!(!destination.exists());
     let applied = run(&["--apply", "--allow-dirty"]);
     assert!(applied.status.success(), "{}", stderr(&applied));
     assert_eq!(

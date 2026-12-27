@@ -77,14 +77,14 @@ pub(crate) fn run(args: &[OsString], cli: FixCliArgs) -> i32 {
         };
     }
     let Some(raw_target) = cli.target else {
-        return vlie::cli::usage_error(args, "a target is required").report();
+        return vlie::cli::report_usage_error(args, "a target is required");
     };
     let Some(fix_id) = cli.fix else {
-        return vlie::cli::usage_error(args, "--fix <ID> is required").report();
+        return vlie::cli::report_usage_error(args, "--fix <ID> is required");
     };
     let parsed_target = match vlied::fix::parse_target(&raw_target) {
         Ok(parsed) => parsed,
-        Err(err) => return vlie::cli::usage_error(args, err.to_string()).report(),
+        Err(err) => return vlie::cli::report_usage_error(args, err.to_string()),
     };
     if !project_dir.is_dir() {
         return project_cli::report_failure(format_args!(

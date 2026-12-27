@@ -287,9 +287,15 @@ rotated log file, and it and its workers record session panics there
 ### Subcommands
 
 `clap` parses subcommands through the `Commands` enum in `src/cli.rs`,
-keeping `vlie --help` at or under 1,200 characters (`REQ-0721`).
-Invoking `vlie` with no subcommand prints the same version line as
-`vlie version` (`REQ-9962`).
+keeping `vlie --help` at or under 1,200 characters (`REQ-0721`). Both
+binaries build and parse the command on a dedicated thread with a 4 MiB
+stack, independently of the caller's stack and the configured analysis
+stack. Usage rendering, including errors from checks after parsing, uses
+the same stack reservation. This supports argument parsing and
+usage-error reporting from a 1 MiB caller stack in debug and release
+builds (`REQ-0731`). A parser thread that cannot start reports the
+failure on stderr and exits `2`. Invoking `vlie` with no subcommand
+prints the same version line as `vlie version` (`REQ-9962`).
 
 | Subcommand         | Summary                                                                                                                                                                       |
 | ------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -942,22 +948,23 @@ possible (`REQ-0644`, `REQ-0667`). The transform runner admits
 `ctx.edits` calls; `tx` calls require an explicit staging mode. It
 writes no source files by default. A diff exceeding 60,000 characters is
 refused with guidance to use `--diff <FILE>`, which publishes the
-complete diff atomically. The specified output path must not be a
-workspace source file. Before preview or apply, the semantic gate
-refuses a returned transform edit set with any newly introduced
-error-level diagnostics in touched, created, and dependent files
-(SPC-0350). The gate also checks returned edit sets from `eval`. With
-`--apply`, the host admits only written source and converts the
-validated physical transaction to the shared atomic writer's input. A
-successful apply leaves stdout empty. The writer refuses stale disk
-content and unsaved editor buffers, and refuses dirty files unless the
-dirty-file guard is explicitly waived. It applies the whole transaction
-or restores the original files. Confined daemon attachments check the
-diff destination and all written paths against the workspace root.
-Transform flags requiring an edit set fail if the script returns an
-ordinary result, and they cannot be combined with a staging `--mode`.
-`run` refuses a request for another pass. `eval` returns JSON `null` for
-an edit set without writing it.
+complete diff atomically. The specified output path must not be an
+existing workspace source file or a source path the transaction creates
+or moves to. The host compares canonical native filesystem paths. Before
+preview or apply, the semantic gate refuses a returned transform edit
+set with any newly introduced error-level diagnostics in touched,
+created, and dependent files (SPC-0350). The gate also checks returned
+edit sets from `eval`. With `--apply`, the host admits only written
+source and converts the validated physical transaction to the shared
+atomic writer's input. A successful apply leaves stdout empty. The
+writer refuses stale disk content and unsaved editor buffers, and
+refuses dirty files unless the dirty-file guard is explicitly waived. It
+applies the whole transaction or restores the original files. Confined
+daemon attachments check the diff destination and all written paths
+against the workspace root. Transform flags requiring an edit set fail
+if the script returns an ordinary result, and they cannot be combined
+with a staging `--mode`. `run` refuses a request for another pass.
+`eval` returns JSON `null` for an edit set without writing it.
 
 ### `vlie rename [OPTIONS] <TARGET> <NEW-NAME>`
 

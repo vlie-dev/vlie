@@ -246,6 +246,20 @@ pub fn logical_path(path: &Path) -> SmolStr {
     SmolStr::new(out)
 }
 
+/// Convert a slash-separated logical path back to a native filesystem path.
+/// Windows verbatim paths require backslashes even when their logical form
+/// uses slashes between components.
+pub fn path_from_logical(path: &str) -> PathBuf {
+    path_from_logical_for(Platform::current(), path)
+}
+
+fn path_from_logical_for(platform: Platform, path: &str) -> PathBuf {
+    if platform == Platform::Windows && path.starts_with(r"\\?\") {
+        return PathBuf::from(path.replace('/', "\\"));
+    }
+    PathBuf::from(path)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -384,6 +398,41 @@ mod tests {
     #[test]
     fn user_cache_dir_is_absolute() {
         assert!(user_cache_dir().is_absolute());
+    }
+
+    #[test]
+    fn windows_verbatim_logical_paths_restore_native_separators() {
+        for (logical, native) in [
+            (r"\\?\C:/work/src/A.java", r"\\?\C:\work\src\A.java"),
+            (
+                r"\\?\UNC\server\share/src/B.kt",
+                r"\\?\UNC\server\share\src\B.kt",
+            ),
+            ("C:/work/src/A.java", "C:/work/src/A.java"),
+        ] {
+            assert_eq!(
+                path_from_logical_for(Platform::Windows, logical).as_os_str(),
+                native
+            );
+            assert_eq!(
+                path_from_logical_for(Platform::Unix, logical).as_os_str(),
+                logical
+            );
+        }
+    }
+
+    #[test]
+    fn logical_path_round_trips_to_a_canonical_filesystem_target() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().canonicalize().unwrap();
+        let file = root.join("A.java");
+        std::fs::write(&file, "class A {}").unwrap();
+        for path in [file, root.join("missing").join("New.kt")] {
+            let logical = logical_path(&path);
+            let native = path_from_logical(&logical);
+            assert_eq!(native, path);
+            assert_eq!(crate::filesystem::canonical_target(&native).unwrap(), path);
+        }
     }
 
     #[test]
