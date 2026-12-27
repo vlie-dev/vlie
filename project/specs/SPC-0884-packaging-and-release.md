@@ -34,10 +34,10 @@ states:
 
 ## Status
 
-| Field                | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state | **Partially implemented** (Linux packaging of server release archives from natively built binaries, multi-platform VSIX packaging script, tagged GitHub release packaging, local unpublished VSIX packaging, and package content check are implemented; extension registry publishing is not)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| Owning paths         | `tools/release_version.py`, `tools/release-notes.py`, `tools/release-sbom.py`, `crates/vlie-xtask/src/server_notices.rs`, `tools/server-notices.hbs`, `tools/third-party/server-notices/`, `about.toml`, `tools/package-server-archive.sh`, `tools/release-smoke.sh`, `tools/release-smoke.ps1`, `tools/release-smoke.py`, `tools/verify-release.sh`, `tools/verify-server-pair.sh`, `editors/vscode/scripts/archive-platforms.ts`, `editors/vscode/scripts/package.ts`, `editors/vscode/scripts/package-local.ts`, `editors/vscode/scripts/release-assets.ts`, `editors/vscode/scripts/check-package.ts`, `editors/vscode/.vscodeignore`, `.github/workflows/release.yml`, `.github/workflows/release-build.yml`, `.github/workflows/release-verify.yml`, `.github/workflows/release-publish.yml` |
+| Field                | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state | **Partially implemented** (Linux packaging of server release archives from natively built binaries, multi-platform VSIX packaging script, tagged GitHub release packaging, local unpublished VSIX packaging, and package content check are implemented; extension registry publishing is not)                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| Owning paths         | `crates/vlie-xtask/src/release/`, `crates/vlie-xtask/src/server_notices.rs`, `tools/server-notices.hbs`, `tools/third-party/server-notices/`, `about.toml`, `tools/package-server-archive.sh`, `tools/release-smoke.sh`, `tools/release-smoke.ps1`, `tools/release-smoke.py`, `tools/verify-release.sh`, `tools/verify-server-pair.sh`, `editors/vscode/scripts/archive-platforms.ts`, `editors/vscode/scripts/package.ts`, `editors/vscode/scripts/package-local.ts`, `editors/vscode/scripts/release-assets.ts`, `editors/vscode/scripts/check-package.ts`, `editors/vscode/.vscodeignore`, `.github/workflows/release.yml`, `.github/workflows/release-build.yml`, `.github/workflows/release-verify.yml`, `.github/workflows/release-publish.yml` |
 
 ## Scope
 
@@ -70,7 +70,7 @@ by `crates/vlie-testsuite/tests/layers.rs`.
 
 ### Server release inputs
 
-- **Version convention:** `tools/release_version.py` validates the
+- **Version convention:** `cargo xtask release-version` validates the
   release version, derives its numeric part and stage, and classifies
   suffixed versions as pre-releases. The release workflow checks that
   the tag and workspace version match and that other version tags use
@@ -79,6 +79,10 @@ by `crates/vlie-testsuite/tests/layers.rs`.
   description, output log, and **Vlie: Show Version** command show the
   full version. VSIX packaging passes `--pre-release` for suffixed
   builds and uses the full version in archive lookups and asset names.
+  The command accepts a version followed by `numeric`, `prerelease`,
+  `stage`, `npm_tag`, or `check-tags`. The latter reads version tags
+  from standard input and permits an exact tag rerun while rejecting
+  another tag with the same numeric version.
 
 - **Archive matrix:** The release workflow compiles a `vlie` and `vlied`
   pair on each of eight native hosts and produces eight server archives
@@ -154,8 +158,8 @@ acceptance run (`REQ-9960`, `REQ-0961`).
 
 ### Release preparation
 
-`python3 tools/release-notes.py prepare` orders version tags by SemVer
-and requires the highest tag to be an ancestor of `HEAD`. With a tag the
+`cargo xtask release-notes prepare` orders version tags by SemVer and
+requires the highest tag to be an ancestor of `HEAD`. With a tag the
 draft incorporates qualifying first-parent commits since that tag.
 Without a tag it uses the Unreleased section and starts version
 selection at `0.0.0`.
@@ -175,6 +179,11 @@ entry below Unreleased, and updates the versions in workspace, editor,
 and grammar manifests, the Neovim plugin's `lua/vlie/version.lua`,
 `vlie-skill-version` in every `skills/*/SKILL.md`, and their release
 lockfiles.
+
+`cargo xtask release-notes notes <version>` prints the body of that
+version's changelog section and fails if the section is absent or empty.
+All three release command families run in `vlie-xtask`, which links no
+analysis crate.
 
 ### Release job hosts
 
@@ -238,10 +247,12 @@ on the exact bytes the native jobs checked. A `.tar.gz` holds `vlie` and
 `vlied` with mode `0755`, restored after artifact download. A Windows
 `.zip` holds `vlie.exe` and `vlied.exe`. All archives also hold
 `LICENSE` and `THIRD-PARTY-NOTICES.txt` at the root. The script writes
-`<platform>.signing`, and `checksums` hashes the archives. The SBOM
-lists both workspace packages and the normal dependency closure of the
-engine, which includes the client library. The native verification jobs
-check the extracted macOS and Windows pairs before publication.
+`<platform>.signing` and the server SBOM beside the archive using
+`cargo xtask release-sbom server`. The `checksums` job hashes the
+archives. The SBOM lists both workspace packages and the normal
+dependency closure of the engine, which includes the client library. The
+native verification jobs check the extracted macOS and Windows pairs
+before publication.
 
 `cargo xtask server-notices` runs the pinned cargo-about generator
 against the locked dependency graph of `vlied`, which includes the
@@ -307,7 +318,9 @@ Packaging and publishing constraints for these artifacts:
 
 `editors/vscode/scripts/package-local.ts` (`REQ-0962`, `REQ-0963`)
 builds an unpublished `.vsix` locally in one command without a server
-release or network access beyond already-installed dependencies:
+release or network access beyond already-installed dependencies. Version
+metadata comes from `cargo xtask release-version` with Cargo in offline
+mode:
 
 - **With `--server <path>`:** Executes `<path> version` and fails unless
   stdout matches `vlie <version>` for `package.json`'s `vlieVersion`,
@@ -357,7 +370,7 @@ workflow publishes the plugin to no registry or repository of its own.
 
 ### SBOMs and attestations
 
-`tools/release-sbom.py` writes CycloneDX 1.5 JSON (`REQ-0964`). The
+`cargo xtask release-sbom` writes CycloneDX 1.5 JSON (`REQ-0964`). The
 `server` command inventories both workspace packages, `vlie` and
 `vlied`, as roots of the distribution along with their normal
 dependencies from
@@ -421,7 +434,7 @@ staging or replacing the engine fails. The `release` job requires the
 draft and installer checks to pass before publication. After publication
 it runs the script on a fresh download of the public release. The
 release notes end with a section from
-`tools/release-notes.py verification` that links the workflow run and
+`cargo xtask release-notes verification` that links the workflow run and
 the repository's attestations and shows the verification commands.
 
 A recipient verifies one download with

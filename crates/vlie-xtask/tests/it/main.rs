@@ -4,3 +4,5 @@
 //! Tests of the `xtask` executable.
 
 mod license_headers;
+
+mod release;

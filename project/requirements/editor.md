@@ -42,7 +42,7 @@ be reported without contacting the remote server.
   editors/vscode/test/assets.test.ts,
   editors/vscode/test/package.test.ts,
   editors/vscode/test/integration/documents.test.ts,
-  tools/test-release-workflow.py]
+  crates/vlie-xtask/tests/it/release.rs]
 
 Every Vlie release and editor plugin MUST identify the same SemVer
 version. A pre-release MUST use exactly one of `-pre-alpha`, `-alpha`,
@@ -61,7 +61,8 @@ output log, and version command MUST show the full version.
 - verification: behavioural
 - tests: [editors/vscode/test/manifest.test.ts,
   editors/vscode/test/assets.test.ts,
-  editors/vscode/test/package.test.ts, tools/test-release-workflow.py]
+  editors/vscode/test/package.test.ts, tools/test-release-workflow.py,
+  crates/vlie-xtask/tests/it/release.rs]
 
 An editor plugin MUST publish a suffixed version only to a channel that
 explicitly marks pre-releases. A registry without a pre-release channel

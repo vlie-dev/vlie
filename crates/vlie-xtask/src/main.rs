@@ -26,6 +26,7 @@ mod contribution;
 mod editor_protocol;
 mod editor_test;
 mod license_headers;
+mod release;
 mod server_notices;
 mod slots;
 mod sweep;
@@ -67,6 +68,12 @@ enum Command {
     CheckZed(check_zed::CheckZedArgs),
     /// Check or add SPDX headers on the source files Git selects.
     LicenseHeaders(license_headers::LicenseHeadersArgs),
+    /// Read release version metadata.
+    ReleaseVersion(release::version::VersionArgs),
+    /// Prepare a release or print its notes.
+    ReleaseNotes(release::notes::NotesArgs),
+    /// Generate CycloneDX release inventories.
+    ReleaseSbom(release::sbom::SbomArgs),
     /// Generate the third-party notices for locked release targets.
     ServerNotices(server_notices::ServerNoticesArgs),
     /// Remove the build variants in `target/` no build has used for days.
@@ -122,6 +129,9 @@ fn main() -> Result<ExitCode> {
         Command::EditorTest(args) => editor_test::run(args),
         Command::CheckZed(args) => check_zed::run(args),
         Command::LicenseHeaders(args) => license_headers::run(&args),
+        Command::ReleaseVersion(args) => release_result(release::version::run(&args)),
+        Command::ReleaseNotes(args) => release_result(release::notes::run(args)),
+        Command::ReleaseSbom(args) => release_result(release::sbom::run(args)),
         Command::ServerNotices(args) => server_notices::run(&args),
         Command::Sweep(args) => {
             sweep::run(&args)?;
@@ -160,4 +170,14 @@ fn forward(package: &str, job: &str, forwarded: Forwarded) -> Result<ExitCode> {
         Some(code) => ExitCode::from(u8::try_from(code).unwrap_or(1)),
         None => ExitCode::FAILURE,
     })
+}
+
+fn release_result(result: Result<()>) -> Result<ExitCode> {
+    match result {
+        Ok(()) => Ok(ExitCode::SUCCESS),
+        Err(error) => {
+            eprintln!("release: {error:#}");
+            Ok(ExitCode::FAILURE)
+        }
+    }
 }

@@ -30,6 +30,7 @@ jobs:
         with:
           persist-credentials: false
       - run: rustup toolchain install
+      - run: cargo build --locked -p vlie-xtask
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           # This job runs without mise and repeats its Node.js pin.

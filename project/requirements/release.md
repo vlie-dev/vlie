@@ -124,6 +124,7 @@ access tokens.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [tools/test-release-workflow.py,
+  crates/vlie-xtask/tests/it/release.rs,
   editors/vscode/test/package.test.ts]
 
 A suffixed release MUST be marked as a pre-release on GitHub and in any
@@ -290,6 +291,8 @@ let users verify the published files.
 - revised: 2026-12-24
 - verification: static
 - tests: [tools/test-release-workflow.py,
+  crates/vlie-xtask/src/release/sbom/tests.rs,
+  crates/vlie-xtask/src/release/notes/tests.rs,
   editors/vscode/test/release-workflow.test.ts,
   tools/installer-smoke.py, tools/test-installers.py]
 

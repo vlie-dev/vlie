@@ -6,7 +6,7 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { chmod, copyFile, mkdir, mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { basename, join, resolve } from "node:path";
+import { basename, join } from "node:path";
 import { promisify } from "node:util";
 
 const run = promisify(execFile);
@@ -14,17 +14,17 @@ const run = promisify(execFile);
 export const SERVER_NOTICES = "THIRD-PARTY-NOTICES.txt";
 
 /** Reads the full release version and the corresponding VSCE arguments. */
-export function packageVersion(root: string): { version: string; args: string[] } {
+export function packageVersion(root: string, offline = false): { version: string; args: string[] } {
   const manifest = JSON.parse(readFileSync(join(root, "package.json"), "utf8")) as {
     version: string;
     vlieVersion: string;
   };
   const field = (name: string) =>
-    execFileSync(
-      "python3",
-      [resolve(root, "../../tools/release_version.py"), manifest.vlieVersion, name],
-      { encoding: "utf8" },
-    ).trim();
+    execFileSync("cargo", ["--locked", "xtask", "release-version", manifest.vlieVersion, name], {
+      cwd: root,
+      encoding: "utf8",
+      env: offline ? { ...process.env, CARGO_NET_OFFLINE: "true" } : process.env,
+    }).trim();
   if (field("numeric") !== manifest.version) {
     throw new Error(`The VS Code manifest version does not match ${manifest.vlieVersion}.`);
   }

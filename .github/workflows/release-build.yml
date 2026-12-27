@@ -585,12 +585,6 @@ jobs:
               handoff handoff/signing dist "$TARGET"
           fi
           ls -l dist
-      # The inventory of every crate the pair links on this target, taken from
-      # the locked `-p vlied` dependency resolution.
-      - name: Inventory the server
-        run: |
-          python3 tools/release-sbom.py server --target "$TARGET" --version "$VERSION" \
-            --out "dist/vlie-$VERSION-$PLATFORM.cdx.json"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: vlie-${{ matrix.platform }}
@@ -638,6 +632,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - run: rustup toolchain install
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26.14.0
@@ -662,7 +657,7 @@ jobs:
           # A target's VSIX bundles the archive that scripts/release-assets.ts
           # pairs with it, so its server inventory is that archive's.
           while read -r target archive; do
-            python3 ../../tools/release-sbom.py vsix --version "$VERSION" --platform "$target" \
+            cargo --locked xtask release-sbom vsix --version "$VERSION" --platform "$target" \
               --server-sbom "$RUNNER_TEMP/server-archives/vlie-$VERSION-$archive.cdx.json" \
               --out "$RUNNER_TEMP/vsix/vlie-$VERSION-$target.vsix.cdx.json"
           done < <(node scripts/archive-platforms.ts)
