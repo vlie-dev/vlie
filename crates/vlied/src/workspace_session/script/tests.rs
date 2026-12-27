@@ -123,8 +123,9 @@ impl Editor {
         });
     }
 
-    /// Waits until the editor's own database has `text` for `file`, which it
-    /// gets only once no run holds a snapshot of the state before.
+    /// Waits until the editor's own database has `text` for `file` and usage
+    /// collection has settled. Its result can change the revision after the
+    /// text arrives, so wait for both before starting a script.
     fn has_applied(&self, root: &Path, file: &Path, text: &str) {
         let deadline = Instant::now() + PATIENCE;
         loop {
@@ -134,9 +135,12 @@ impl Editor {
             // A turn behind a write that waits for a snapshot never comes.
             std::thread::spawn(move || {
                 let snapshot = endpoint.call(root, &Arc::default(), |state| {
-                    state.command_snapshot(TextSource::Overlay, None, Isolation::Shared)
+                    let snapshot = state
+                        .command_snapshot(TextSource::Overlay, None, Isolation::Shared)
+                        .ok()?;
+                    state.usage_collection_ready().then_some(snapshot)
                 });
-                let found = snapshot.ok().and_then(Result::ok).and_then(|snapshot| {
+                let found = snapshot.ok().flatten().and_then(|snapshot| {
                     let id = snapshot
                         .vfs
                         .all_files()
@@ -148,7 +152,7 @@ impl Editor {
             });
             let found = receive
                 .recv_timeout(deadline.saturating_duration_since(Instant::now()))
-                .expect("the editor's workspace takes the edit");
+                .expect("the editor's workspace takes the edit and settles usage collection");
             if found.as_deref() == Some(text) {
                 return;
             }

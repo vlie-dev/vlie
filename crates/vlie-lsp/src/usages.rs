@@ -130,6 +130,17 @@ impl Collector {
     }
 }
 
+impl ServerState {
+    /// Whether usage collection has installed its first counts and has no
+    /// outstanding result or debounced work. Observe this on the workspace
+    /// writer alongside a command snapshot: an initial, running or pending
+    /// collection can still change its revision.
+    pub fn usage_collection_ready(&self) -> bool {
+        self.workspace.usages.collection == Collection::Idle
+            && self.workspace.db.completion_stats().is_some()
+    }
+}
+
 /// What a finished collection found.
 struct UsageCollected {
     counts: Arc<UsageCounts>,
