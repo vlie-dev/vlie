@@ -485,6 +485,7 @@ fn change_signature_rewrites_java_and_kotlin_callers_and_refuses_bad_options() {
             "--option",
             "parameters=#1 int b, #0 int a, int bonus = 10",
             "--apply",
+            "--allow-dirty",
         ])
         .output()
         .expect("run vlie refactor change-signature");
