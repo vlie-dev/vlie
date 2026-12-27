@@ -1,0 +1,47 @@
+## Source
+//! tests: J08001 rigid-array-arguments
+//! verdict: javac 25.0.5 reject h=536d5938c7adb77c compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@11:16 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@19:16 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@23:16 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@27:16 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@31:16 compiler.err.prob.found.req(compiler.misc.inconvertible.types,-)@35:16
+import java.util.List;
+
+class RigidArrayArguments<T> {
+    List<T[][]> same(List<T[][]> value) {
+        return value;
+    }
+
+    List<String[][]> wrong(List<T[][]> value) {
+        return value; //~ J08001 rigid-array-arguments
+    }
+
+    List<T[]> sameRank(List<T[]> value) {
+        return value;
+    }
+
+    List<String[]> wrongElement(List<T[]> value) {
+        return value; //~ J08001 rigid-array-arguments
+    }
+
+    List<int[]> primitiveElement(List<T[]> value) {
+        return value; //~ J08001 rigid-array-arguments
+    }
+
+    List<String[][]> wrongRank(List<T[]> value) {
+        return value; //~ J08001 rigid-array-arguments
+    }
+
+    List<T[][]> wrongRigidRank(List<T[]> value) {
+        return value; //~ J08001 rigid-array-arguments
+    }
+
+    List<String[]> wrongBareArgument(List<T> value) {
+        return value; //~ J08001 rigid-array-arguments
+    }
+}
+
+## Diagnostics
+  (count: 6)
+J08001    TypeMismatch                         Incompatible types: 'List<...[][]>' cannot be converted to 'List<...[][]>'. Convert the value, or change the declared type.  11:16..11:21  "value"
+J08001    TypeMismatch                         Incompatible types: 'List<T[]>' cannot be converted to 'List<String[]>'. Convert the value, or change the declared type.  19:16..19:21  "value"
+J08001    TypeMismatch                         Incompatible types: 'List<T[]>' cannot be converted to 'List<int[]>'. Convert the value, or change the declared type.  23:16..23:21  "value"
+J08001    TypeMismatch                         Incompatible types: 'List<T[]>' cannot be converted to 'List<...[][]>'. Convert the value, or change the declared type.  27:16..27:21  "value"
+J08001    TypeMismatch                         Incompatible types: 'List<T[]>' cannot be converted to 'List<...[][]>'. Convert the value, or change the declared type.  31:16..31:21  "value"
+J08001    TypeMismatch                         Incompatible types: 'List<T>' cannot be converted to 'List<String[]>'. Convert the value, or change the declared type.  35:16..35:21  "value"

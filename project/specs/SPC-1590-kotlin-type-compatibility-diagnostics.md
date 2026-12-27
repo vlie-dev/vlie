@@ -2,7 +2,7 @@
 id: SPC-1590
 artifact: spec
 status: live
-revised: 2026-12-24
+revised: 2026-12-27
 states: [REQ-5951]
 ---
 
@@ -11,7 +11,7 @@ states: [REQ-5951]
 ## Status
 
 - **Descriptors in `kind.rs`:** 1 (`K08001`), `Error`, emitted, with
-  `Counterpart::Kotlinc`, and 52 gold fixtures under
+  `Counterpart::Kotlinc`, and 54 gold fixtures under
   `tests/diagnostics/kotlin/08-type-compatibility/`, 35 of which fire
   `K08001`.
 - **Reserved cards:** 0.

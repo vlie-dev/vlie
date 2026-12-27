@@ -10,12 +10,13 @@ revised: 2026-12-19
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-27
 - verification: behavioural
 - tests: [tests/diagnostics/java/01-syntax/ArrayDimensionMissing.java,
   tests/diagnostics/java/01-syntax/ExpectedLambdaParam_003.java,
   tests/diagnostics/java/01-syntax/ExpectedSemicolon_parenthesized_operand_before_arrow.java,
-  tests/diagnostics/java/08-type-compatibility/PolymorphicSignatureReturnTarget.java]
+  tests/diagnostics/java/08-type-compatibility/PolymorphicSignatureReturnTarget.java,
+  tests/diagnostics/java/08-type-compatibility/TypeMismatch_rigid_array_arguments.java]
 
 When a value in an initializer, assignment, argument, or return position
 neither unifies with nor is assignable to the target type, the inference
