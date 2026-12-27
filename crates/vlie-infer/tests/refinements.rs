@@ -268,3 +268,30 @@ class C(var p: String?) {
         vec![Nullability::Nullable]
     );
 }
+
+/// REQ-2252: each link of a safe-call chain runs only when the links before
+/// it gave a value, so its arguments read the chain's receiver as non-null.
+/// The fact ends with the chain, and with a write in an earlier link.
+#[test]
+fn safe_call_chain_narrows_its_receiver_in_every_link() {
+    const LINK: &str = "class V { fun use(): Int = 0; fun link(n: Int): V? = null }\n";
+    for (body, expected) in [
+        (
+            "x?.link(x.use())?.link(x.use())?.link(x.use()); x.use()",
+            [
+                Nullability::NotNull,
+                Nullability::NotNull,
+                Nullability::NotNull,
+                Nullability::Nullable,
+            ]
+            .as_slice(),
+        ),
+        (
+            "x?.link(run { x = null; 0 })?.link(x.use())",
+            [Nullability::Nullable].as_slice(),
+        ),
+    ] {
+        let source = format!("{LINK}fun f(v: V?) {{ var x = v; {body} }}");
+        assert_eq!(read_nullabilities(&source, "f"), expected, "{body}");
+    }
+}
