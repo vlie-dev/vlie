@@ -365,6 +365,23 @@ and `unify` return `bool` and never panic (REQ-2013).
 top of `is_subtype` for overload most-specific selection (JLS
 §15.12.2.5).
 
+### Nullability under substitution
+
+When inference replaces an occurrence of a variable, by a proper
+equality (`InferenceSession::replace_var`) or by the variable's
+instantiation (`InferenceSession::substitute`), in Java and in Kotlin:
+
+| Occurrence | Result                                        |
+| ---------- | --------------------------------------------- |
+| `α?`       | The substituted type, nullable                |
+| `α!`       | The substituted type, platform                |
+| `α`        | The substituted type with its own nullability |
+
+A type with one canonical nullability, such as a Java primitive or
+`Error`, stays as it is, and the `null` type stays nullable. A type
+parameter occurrence `T?` of a declared signature is nullable for every
+type argument (`substitute_owner_type_params`).
+
 ### Parameterized supertypes and raw types
 
 `parameterized_supertypes` (`crates/vlie-infer/src/supertypes.rs`) walks

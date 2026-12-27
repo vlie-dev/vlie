@@ -406,7 +406,6 @@ impl<'db> Type<'db> {
             | TypeKind::Unit
             | TypeKind::Primitive(_)
             | TypeKind::IntegerLiteral(_) => nullability == Nullability::NotNull,
-            TypeKind::InferVar { .. } => nullability != Nullability::Unknown,
             _ => true,
         }
     }
@@ -485,7 +484,8 @@ impl<'db> Type<'db> {
 
     /// This type with `nullability` at its top level, its arguments as they
     /// are. A kind that can't have that nullability, such as `Error` or a
-    /// primitive, stays as it is.
+    /// primitive, stays as it is. An inference variable takes any, `α!`
+    /// included.
     pub fn with_top_nullability(
         self,
         db: &'db dyn vlie_salsa::Db,
@@ -786,9 +786,11 @@ impl<'db> Type<'db> {
         // primitive, passes through untouched, because rebuilding it with
         // another is an assertion failure. So does the null type when the
         // target is the platform one, because its nullability is what keeps
-        // `null` from converting to a primitive.
+        // `null` from converting to a primitive, and an inference variable,
+        // whose `!` marks a platform occurrence that no deep rewrite adds.
         if !Self::is_canonical(&kind, nullability)
-            || (nullability == Nullability::Unknown && matches!(kind, TypeKind::Never))
+            || (nullability == Nullability::Unknown
+                && matches!(kind, TypeKind::Never | TypeKind::InferVar { .. }))
         {
             return self;
         }
@@ -1123,8 +1125,8 @@ mod tests {
     }
 
     // `Type::new`'s canonical-nullability check is a `debug_assert!`, so the
-    // panic these two assert does not exist in a release build and neither can
-    // the tests — without the gate `cargo test --release` reported permanent
+    // panic the next test asserts does not exist in a release build and
+    // neither can the test — without the gate `cargo test --release` reported permanent
     // failures unrelated to the code under test.
     #[cfg(debug_assertions)]
     #[test]
@@ -1159,18 +1161,19 @@ mod tests {
         );
     }
 
-    #[cfg(debug_assertions)]
     #[test]
-    #[should_panic(expected = "non-canonical nullability")]
-    fn new_rejects_an_inference_variable_of_platform_nullability() {
+    fn a_deep_rewrite_leaves_an_inference_variable_off_platform_nullability() {
         let db = TestDb::default();
-        Type::new(
-            db.db(),
-            TypeKind::InferVar {
-                id: InferVarId::new(0),
-                flavour: InferVarFlavour::BuilderReceiver,
-            },
-            Nullability::Unknown,
+        let db = db.db();
+        let kind = TypeKind::InferVar {
+            id: InferVarId::new(0),
+            flavour: InferVarFlavour::Invocation,
+        };
+        let var = Type::new(db, kind.clone(), Nullability::NotNull);
+        assert_eq!(var.with_platform_nullability(db), var);
+        assert_eq!(
+            var.with_top_nullability(db, Nullability::Unknown),
+            Type::new(db, kind, Nullability::Unknown)
         );
     }
 

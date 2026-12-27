@@ -2,7 +2,7 @@
 id: SPC-0500
 artifact: spec
 status: live
-revised: 2026-12-23
+revised: 2026-12-27
 states:
   [
     REQ-2000,
@@ -194,8 +194,10 @@ Key structural invariants in `crates/vlie-types/src/kind.rs`:
 
 - **Canonical nullability**: `Type::new` debug-asserts
   `Nullability::NotNull` for `Error`, `Unit` and `Primitive(_)`. An
-  `InferVar` is `NotNull` for the variable `α` itself and `Nullable` for
-  `α?`.
+  `InferVar` is `NotNull` for the variable `α` itself, `Nullable` for
+  `α?` and `Unknown` for a platform `α!`. The deep nullability helpers
+  never make a variable platform; `with_top_nullability` and `Type::new`
+  do.
 - **One representation per language**: `Primitive(_)` and `Unit`
   (`void`) are types only Java has. Kotlin's value types and `Unit` are
   class types, `Applied(kotlin.Int)` and `Applied(kotlin.Unit)`, which
