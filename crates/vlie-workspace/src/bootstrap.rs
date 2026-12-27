@@ -1195,6 +1195,7 @@ pub(crate) fn apply_workspace_scan_with_interner<D: Db>(
             // is never interned.
             Ok(vlie_vfs::DiskRead::TooLarge) => continue,
             Ok(read) => read,
+            Err(e) if vlie_vfs::is_confirmed_absent(e.kind()) => continue,
             Err(e) => {
                 layout.record_unread([path.clone()]);
                 tracing::warn!(
@@ -3380,7 +3381,7 @@ pub(crate) fn walk_source_files(
             Err(error) => {
                 let gone = error
                     .io_error()
-                    .is_some_and(|io| io.kind() == std::io::ErrorKind::NotFound);
+                    .is_some_and(|io| vlie_vfs::is_confirmed_absent(io.kind()));
                 if !gone {
                     unread.push(error.path().unwrap_or(root).to_path_buf());
                 }

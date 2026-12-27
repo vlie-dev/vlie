@@ -751,7 +751,8 @@ their plain output independently of the environment filter.
    exits `2` before reporting diagnostics, including when `--quiet` is
    set. Initial watch discovery and subsequent membership
    reconciliations also fail when they encounter unread sources or
-   directories.
+   directories. A path that disappears during discovery or whose parent
+   is replaced by a file counts as absent.
 2. **Configuration and concurrency:** Loads `.vlie.toml`, applies
    language versions, extensions (delivering refused-extension warnings
    immediately to the caller's warning sink, and recording them in

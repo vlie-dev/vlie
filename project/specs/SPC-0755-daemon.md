@@ -619,25 +619,26 @@ scanner walks source names using the roots and filters discovery
 recorded, checking omitted copies against their recorded content
 identities. The session runs full discovery when membership or content
 changes, reusing validated VFS hashes during copy detection (`SPC-0140`,
-`REQ-0766`). An unreadable source or directory marks the layout
-incomplete. A finite check reports the path and exits `2`, and a later
-call rediscovers the incomplete layout to pick up restored access.
-Changes to the project model, source-root location, captured compilation
-record, configuration path or applied workspace settings, trust,
-classpath content fingerprints, or extension lock invalidate the
-bootstrap. Ignored workspace daemon table edits leave the bootstrap
-warm, and each check reports the current warning. Classpath fingerprints
-include directories of classes, archives (even replacements with equal
-size and modification time), processor paths, captured generated
-classes, and missing entries that may arrive later. The session keeps
-the fingerprints the bootstrap used before reading class metadata.
-`--jobs` sets each call's batch-lane share ceiling and memo capacities,
-and `--min-severity` updates the diagnostics configuration input.
-Neither discards the session. The extension loader checks trust before
-each warm call, rereads permitted manifests, entry scripts and their
-configuration files, and updates only changed inputs (`REQ-0664`,
-`REQ-0792`, `SPC-0330`). The native watcher can drop events or fail to
-start without invalidating the synchronous freshness check.
+`REQ-0766`). A source or directory that cannot be read for a reason
+other than confirmed absence marks the layout incomplete. A finite check
+reports the path and exits `2`, and a later call rediscovers the
+incomplete layout to pick up restored access. Changes to the project
+model, source-root location, captured compilation record, configuration
+path or applied workspace settings, trust, classpath content
+fingerprints, or extension lock invalidate the bootstrap. Ignored
+workspace daemon table edits leave the bootstrap warm, and each check
+reports the current warning. Classpath fingerprints include directories
+of classes, archives (even replacements with equal size and modification
+time), processor paths, captured generated classes, and missing entries
+that may arrive later. The session keeps the fingerprints the bootstrap
+used before reading class metadata. `--jobs` sets each call's batch-lane
+share ceiling and memo capacities, and `--min-severity` updates the
+diagnostics configuration input. Neither discards the session. The
+extension loader checks trust before each warm call, rereads permitted
+manifests, entry scripts and their configuration files, and updates only
+changed inputs (`REQ-0664`, `REQ-0792`, `SPC-0330`). The native watcher
+can drop events or fail to start without invalidating the synchronous
+freshness check.
 
 The command-only call boundary catches unwinds under the session lock,
 discards the affected workspace's state and reports exit `2` for an

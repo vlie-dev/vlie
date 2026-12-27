@@ -250,14 +250,16 @@ pub fn walk_unignored_sources(root: &Path) -> std::io::Result<Vec<(PathBuf, crat
 }
 
 fn glob_match(pattern: &str, path: &Path, is_dir: bool) -> bool {
-    let path_str = path.to_string_lossy();
-
     if let Some(prefix) = pattern.strip_suffix('/') {
         // A directory pattern matches complete components, including the
         // directory itself when checking a directory for pruning.
         let directory = if is_dir { Some(path) } else { path.parent() };
-        directory.is_some_and(|dir| dir.ancestors().any(|ancestor| ancestor.ends_with(prefix)))
-    } else if let Some(rest) = pattern.strip_prefix('*') {
+        return !prefix.is_empty()
+            && directory
+                .is_some_and(|dir| dir.ancestors().any(|ancestor| ancestor.ends_with(prefix)));
+    }
+    let path_str = path.to_string_lossy();
+    if let Some(rest) = pattern.strip_prefix('*') {
         match rest.strip_suffix('*') {
             // *middle* pattern - contains the middle part
             Some(middle) => path_str.contains(middle),
@@ -387,6 +389,14 @@ mod tests {
         }
         assert!(exclusions.prunes_dir(Path::new("bin")));
         assert!(!exclusions.prunes_dir(Path::new(".tmp123bin")));
+    }
+
+    #[test]
+    fn an_empty_directory_pattern_excludes_no_path() {
+        let mut exclusions = ExclusionSet::new();
+        exclusions.add_project_ignores(["/".to_owned()]);
+        assert!(!exclusions.is_excluded(Path::new("src/A.java")));
+        assert!(!exclusions.prunes_dir(Path::new("src")));
     }
 
     #[test]

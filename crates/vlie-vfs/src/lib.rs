@@ -26,11 +26,12 @@ pub use exclusion::{ExclusionSet, walk_unignored_sources};
 pub use pipeline::{
     ChangePipeline, DISK_EVENT_CHANNEL_CAPACITY, PipelineMetrics, PipelineSenders, SentinelChecker,
 };
-pub use reader::{DiskRead, DiskReader, read_bytes};
+pub use reader::{DiskRead, DiskReader, is_confirmed_absent, read_bytes};
 pub use registry::{FileDurability, SourceRootId, SourceRootRegistry};
 pub use scanner::{
-    BackgroundScanner, Discover, KnownFile, ScanSnapshot, ScanTrigger, ScannerHandle,
-    SnapshotRequest, scan_known_files, scan_known_files_with_errors, scan_source_names,
+    BackgroundScanner, Discover, KnownFile, KnownFileScan, ScanSnapshot, ScanTrigger,
+    ScannerHandle, SnapshotRequest, scan_known_files, scan_known_files_with_errors,
+    scan_source_names,
 };
 pub use types::{
     ChangeEvent, ChangeKind, FileContent, FileLanguage, FileSource, OverlayEdit, RawFileEvent,

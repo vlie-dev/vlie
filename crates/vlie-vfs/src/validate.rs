@@ -306,12 +306,7 @@ impl Vfs {
         // another name, as an editor opened it, is read here.
         let read = match read.unwrap_or_else(|| self.disk_reader().read(&path)) {
             Ok(read) => read,
-            Err(error)
-                if matches!(
-                    error.kind(),
-                    io::ErrorKind::NotFound | io::ErrorKind::NotADirectory
-                ) =>
-            {
+            Err(error) if crate::is_confirmed_absent(error.kind()) => {
                 return Ok(self.delete(&path, durability));
             }
             Err(_) => return Err(path),
@@ -447,6 +442,41 @@ mod tests {
         let file = vfs.intern_file(path, FileLanguage::Java);
         vfs.load_file(file).unwrap();
         file
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn validation_reports_unreadable_source_and_recovers_without_deletion() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let tmp = tempfile::tempdir().unwrap();
+        let path = java(tmp.path(), "A.java", "class A {}");
+        let mut vfs = Vfs::new();
+        let id = loaded(&mut vfs, &path);
+        std::fs::write(&path, "class A { int n; }").unwrap();
+        let permissions = path.metadata().unwrap().permissions();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0)).unwrap();
+        let denied = std::fs::read(&path).is_err();
+        let events = [event(&path, ChangeKind::Modified)];
+        let result = vfs.validate_disk_events(&events, |_| FileDurability::Medium);
+        std::fs::set_permissions(&path, permissions).unwrap();
+        if denied {
+            assert_eq!(result.unread, vec![path.clone()]);
+            assert!(result.changes.is_empty());
+            assert!(!vfs.is_deleted(id));
+            assert_eq!(&*vfs.content(id), "class A {}");
+        }
+        let recovered = vfs.validate_disk_events(&events, |_| FileDurability::Medium);
+        assert!(recovered.unread.is_empty());
+        assert_eq!(vfs.lookup(&path), Some(id));
+        assert_eq!(&*vfs.content(id), "class A { int n; }");
+        if denied {
+            assert_eq!(recovered.changes.len(), 1);
+        }
+        std::fs::remove_file(&path).unwrap();
+        let gone = vfs.validate_disk_events(&events, |_| FileDurability::Medium);
+        assert!(gone.unread.is_empty());
+        assert_eq!(gone.changes[0].kind, ChangeKind::Deleted);
     }
 
     /// SPC-0140: a rescan of a directory brings every file under it into

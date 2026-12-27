@@ -140,7 +140,7 @@ impl SourceOrder {
 
     /// Return `true` if any walked, admitted source file under these roots is
     /// missing from `known_rels` (relative to `workspace_root`), or if a walk
-    /// encounters a symlink or non-`NotFound` I/O error that requires full
+    /// encounters a symlink or I/O error other than confirmed absence that requires full
     /// seeded discovery.
     pub(crate) fn has_unlisted_source(
         &self,
@@ -153,7 +153,7 @@ impl SourceOrder {
             match std::fs::metadata(&root.path) {
                 Ok(metadata) if metadata.is_dir() => {}
                 Ok(_) => continue,
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => continue,
+                Err(error) if vlie_vfs::is_confirmed_absent(error.kind()) => continue,
                 Err(_) => return true,
             }
             let walk = WalkDir::new(&root.path)
@@ -197,7 +197,7 @@ impl SourceOrder {
                     Err(error) => {
                         let gone = error
                             .io_error()
-                            .is_some_and(|io| io.kind() == std::io::ErrorKind::NotFound);
+                            .is_some_and(|io| vlie_vfs::is_confirmed_absent(io.kind()));
                         if !gone {
                             return true;
                         }

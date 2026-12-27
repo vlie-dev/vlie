@@ -393,7 +393,10 @@ impl WorkspaceSession {
             // validation checks the current disk state, even for an old
             // deletion event. Discovery handles newly created paths.
             let snapshot = loaded.vfs.snapshot_for_scanner();
-            let (mut events, mut unread) = vlie_vfs::scan_known_files_with_errors(&snapshot);
+            let vlie_vfs::KnownFileScan {
+                mut events,
+                mut unread,
+            } = vlie_vfs::scan_known_files_with_errors(&snapshot);
             if let Some(watcher) = &self.watcher {
                 watcher.drain_known(&loaded.vfs, &mut events);
             }
@@ -421,10 +424,7 @@ impl WorkspaceSession {
                     &changes.arrived,
                 );
                 unread.extend(reconciled.unread);
-                loaded.layout = discovery
-                    .layout()
-                    .expect("single-root discovery carries its layout")
-                    .clone();
+                loaded.layout = discovery.into_layout();
                 loaded.files_indexed = loaded
                     .db
                     .workspace()

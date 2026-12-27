@@ -461,7 +461,8 @@ impl CommandRefresh {
                 .fingerprints
                 .iter()
                 .all(vlie_workspace::BootstrapFingerprint::is_current);
-        let (events, unread) = vlie_vfs::scan_known_files_with_errors(&self.scan);
+        let vlie_vfs::KnownFileScan { events, unread } =
+            vlie_vfs::scan_known_files_with_errors(&self.scan);
         let discovery = if !events.is_empty() || self.layout.discovery_changed(&self.scan) {
             Some(
                 if events.is_empty()
@@ -536,8 +537,9 @@ impl ServerState {
             &result.events,
             result.discovery,
         ));
-        self.workspace.layout.record_unread(unread.iter().cloned());
-        if let Some(path) = unread.into_iter().next() {
+        let first = unread.first().cloned();
+        self.workspace.layout.record_unread(unread);
+        if let Some(path) = first {
             return Err(SessionError::Disk {
                 path,
                 error: std::io::Error::other("could not establish workspace source contents"),
@@ -833,6 +835,9 @@ impl ServerState {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(unix)]
+    mod refresh;
 
     /// A cancelled first scan can install a platform after the index failed.
     /// Full semantic availability alone must never admit a clean empty check.

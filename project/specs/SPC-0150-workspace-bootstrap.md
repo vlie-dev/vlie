@@ -231,10 +231,14 @@ REQ-7029):
   arrivals waiting (`REQ-8266`). Excluded directories that can contain
   neither admitted files nor generated sources are omitted from this
   failure report. `SourceLayout` records unread directories and selected
-  files whose fingerprint or source read failed. Reconciliation also
-  reports source reads that fail while placing arrivals. A finite check
-  rejects an incomplete layout and a subsequent call discovers it again
-  so restored access brings the source into the workspace.
+  files whose fingerprint or source read failed. Confirmed absence
+  (`NotFound` or `NotADirectory`) during walking, fingerprinting,
+  bootstrap reads, or reconciliation reads leaves the path absent.
+  Reconciliation reports other source read failures while placing
+  arrivals. `Discovery::into_layout` merges the layouts of all
+  discovered folders in order. A finite check rejects an incomplete
+  layout and a subsequent call discovers it again so restored access
+  brings the source into the workspace.
 - A duplicate is skipped only when `shares_copy` confirms the current
   compilation can safely rely on the keeper's copy: either side has no
   compilation (catch-all or unstated edges), or the current compilation

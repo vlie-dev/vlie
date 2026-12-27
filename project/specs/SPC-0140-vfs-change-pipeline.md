@@ -75,9 +75,10 @@ text, classpaths, or environments and add no Salsa reads.
 | `DiskSender`         | Bounded disk-event sender shared by the watcher and scanner; counts every event a full channel drops                                                                 |
 | `OverlaySender`      | Unbounded overlay sender that wakes a pipeline waiting on disk events                                                                                                |
 | `ScanSnapshot`       | What the scanner checks the disk against: each known file's path, mtime, hash, undecodable record and overlay state                                                  |
+| `KnownFileScan`      | Known-file verification: disk events and unread source paths                                                                                                         |
 | `DiskReader`         | Reads and decodes a file off the VFS writer (or decodes raw blob bytes with `decode_bytes`), and says which paths the size limit, exclusions and trusted roots admit |
 | `read_bytes`         | A file's bytes, undecoded and unlimited, for code above the VFS that compares files or reads Git's settings                                                          |
-| `DiskValidation`     | What `Vfs::validate_disk_events` makes of a batch of raw disk events: the `ValidatedChange`s and the deduplicated count                                              |
+| `DiskValidation`     | What `Vfs::validate_disk_events` makes of a batch of raw disk events: the `ValidatedChange`s, the deduplicated count, and unread paths                               |
 | `DiskStage`          | What the disk held for a batch of raw disk events, read with a `DiskReader` off the VFS writer and applied without a read                                            |
 | `OverlayEdit`        | An editor's overlay change, `Set` or `Clear`, which `OverlaySender` carries to the pipeline that owns the `Vfs`                                                      |
 
@@ -364,9 +365,11 @@ flowchart LR
   `Modified` when its decoded content hash or undecodable record
   differs, so an edit that kept its timestamp is still found
   (`REQ-1095`, `REQ-8259`). Synchronous verification with
-  `scan_known_files_with_errors` also returns paths whose metadata or
-  decoded content could not be read, so a finite command can report an
-  incomplete snapshot. Every `walk_every_n_cycles` passes (default 2,
+  `scan_known_files_with_errors` returns a `KnownFileScan` with events
+  and paths whose metadata or decoded content could not be read, so a
+  finite command can report an incomplete snapshot. Confirmed absence
+  (`NotFound` or `NotADirectory`) produces deletion and is never an
+  unread path. Every `walk_every_n_cycles` passes (default 2,
   `with_walk_every_n_cycles`), the pass calls its discovery closure and
   reports `Created` for each discovered source the snapshot doesn't
   hold; the CLI and the language server pass
@@ -410,8 +413,9 @@ excluded files do not leak into Salsa as false diagnostics:
   `node_modules/`, `.idea/`, `.git/`, `out/`, `bin/`, `.vlie/`,
   `*.class`, `*.jar`, and `*.war` (`REQ-1089`). A directory pattern
   matches complete path components, including the directory itself when
-  deciding whether to prune it. A directory such as `mybin` or
-  `checkout` remains eligible for discovery.
+  deciding whether to prune it. The empty directory pattern `/` has no
+  match. A directory such as `mybin` or `checkout` remains eligible for
+  discovery.
 - `is_build_config` excludes `*.gradle`, `*.gradle.kts`, `pom.xml`, and
   `gradle.properties` from ordinary source walks.
 - `populate_from_walk_trusted` bypasses `ExclusionSet` for files under
@@ -543,17 +547,18 @@ excluded files do not leak into Salsa as false diagnostics:
   list only when that order differs, so which of two declarations of one
   type wins is the same as after a fresh bootstrap (`REQ-8540`).
 - **Daemon workspace freshness (`vlied::WorkspaceSession`)**: Before a
-  warm check or service request, `scan_known_files` uses the background
-  scanner's comparison against the VFS snapshot synchronously. The
-  session validates its reports with `Vfs::validate_disk_events` and
-  applies disk changes through `vlie_workspace::apply_disk_changes`. The
-  scanner lists source names under the recorded roots and filters. Each
-  omitted source copy has a recorded decoded-content fingerprint, so an
-  edit to a copy outside the VFS also triggers discovery. Membership or
-  content changes run `Discovery::from_snapshot` and
-  `reconcile_membership`, reusing the validated VFS hashes for copy
-  detection. This covers dropped watcher events, creations, deletions,
-  and changes that preserve modification time (`REQ-0766`).
+  warm check or service request, `scan_known_files_with_errors` uses the
+  background scanner's comparison against the VFS snapshot
+  synchronously. The session validates its reports with
+  `Vfs::validate_disk_events` and applies disk changes through
+  `vlie_workspace::apply_disk_changes`. The scanner lists source names
+  under the recorded roots and filters. Each omitted source copy has a
+  recorded decoded-content fingerprint, so an edit to a copy outside the
+  VFS also triggers discovery. Membership or content changes run
+  `Discovery::from_snapshot` and `reconcile_membership`, reusing the
+  validated VFS hashes for copy detection. This covers dropped watcher
+  events, creations, deletions, and changes that preserve modification
+  time (`REQ-0766`).
 - **`vlie check --watch` (`crates/vlied/src/watch.rs`,
   `crates/vlied/src/watch/session.rs`,
   `crates/vlied/src/watch/interrupt.rs`)**: Catches Ctrl+C first, then
@@ -666,11 +671,13 @@ excluded files do not leak into Salsa as false diagnostics:
   arrival. For a finite command, the worker verifies known disk files
   and discovers membership or copy identity changes off the main loop.
   The writer validates the resulting report against its current revision
-  and reconciles it before analysis. A failed disk read or incomplete
-  discovery produces a command error naming the path. Open overlays
-  remain authoritative for that refresh. The files that reconciliation
-  leaves waiting, an arrival or a displaced member an editor holds, stay
-  in `ServerState::membership`. A reload forgets the waiting files and
+  and reconciles it before analysis. Every applied discovery replaces
+  the source layout with the merged layouts in workspace folder order,
+  including its unread paths. Read failures other than confirmed absence
+  produce a command error naming the path. Open overlays remain
+  authoritative for that refresh. The files that reconciliation leaves
+  waiting, an arrival or a displaced member an editor holds, stay in
+  `ServerState::membership`. A reload forgets the waiting files and
   rescans. Closing a document the workspace doesn't list, such as a new
   file saved while open, or one still waiting, such as an indexed file
   an earlier copy that decodes to the same text displaced while it was

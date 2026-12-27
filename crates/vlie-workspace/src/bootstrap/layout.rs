@@ -213,11 +213,11 @@ impl SourceLayout {
         self.unread.extend(paths);
     }
 
-    /// Whether a selected source's discovery read failed.
+    /// Whether a selected source could not be read for a reason other than absence.
     pub(super) fn unread_candidate(&self, path: &Path) -> bool {
         matches!(
             self.candidates.get(path),
-            Some(crate::layout::SourceFingerprint::Unreadable(_))
+            Some(crate::layout::SourceFingerprint::Unreadable(kind)) if !vlie_vfs::is_confirmed_absent(*kind)
         )
     }
 
@@ -615,6 +615,33 @@ mod tests {
             path: vlie_common::logical_path(vfs.file_path(file)),
             durability: FileDurability::Medium,
             undecodable: None,
+        }
+    }
+
+    /// An absent candidate is normal even when the file was listed before the read.
+    #[test]
+    fn only_genuine_fingerprint_read_failures_are_unreadable() {
+        use std::io::ErrorKind;
+        use std::path::PathBuf;
+
+        use crate::layout::SourceFingerprint;
+
+        use super::SourceLayout;
+
+        let path = PathBuf::from("A.java");
+        let mut layout = SourceLayout::default();
+        for kind in [
+            ErrorKind::NotFound,
+            ErrorKind::NotADirectory,
+            ErrorKind::PermissionDenied,
+        ] {
+            layout
+                .candidates
+                .insert(path.clone(), SourceFingerprint::Unreadable(kind));
+            assert_eq!(
+                layout.unread_candidate(&path),
+                kind == ErrorKind::PermissionDenied
+            );
         }
     }
 

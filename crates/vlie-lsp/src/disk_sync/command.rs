@@ -29,11 +29,6 @@ pub(crate) fn refresh_for_command(
     let mut unread = std::mem::take(&mut validated.unread);
     let summary = apply_changes(state, validated);
     if let Some(discovery) = discovery {
-        if state.roots.len() == 1
-            && let Some(layout) = discovery.layout()
-        {
-            state.workspace.layout = layout.clone();
-        }
         if let Some(summary) = &summary {
             state
                 .workspace

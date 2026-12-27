@@ -168,7 +168,8 @@ requests.
 - revised: 2026-12-19
 - verification: behavioural
 - tests: [tests/it/daemon.rs, crates/vlied/src/workspace_session.rs,
-  tests/it/daemon/mcp.rs, tests/it/daemon/management.rs]
+  tests/it/daemon/mcp.rs, tests/it/daemon/management.rs,
+  crates/vlie-lsp/src/session/tests/refresh.rs]
 
 A daemon's answer about a file no editor holds unsaved MUST reflect
 every change to it written to disk before the call was sent, including

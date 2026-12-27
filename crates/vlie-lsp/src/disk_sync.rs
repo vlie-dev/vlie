@@ -234,6 +234,7 @@ fn discovered(
         &discovery,
         &arrived,
     );
+    state.workspace.layout = discovery.into_layout();
     state.workspace.membership.arrived = std::mem::take(&mut summary.arrived);
     for &file in &summary.added {
         state.workspace.usages.track(&state.workspace.vfs, file);
@@ -287,13 +288,14 @@ pub(crate) fn is_build_file(path: &Path) -> bool {
 pub(crate) fn reconcile_now(state: &mut ServerState) {
     let discovery = Discovery::of(&state.roots, &state.workspace.vfs.disk_reader());
     let generation = state.workspace.watch.generation();
-    discovered(
+    let unread = discovered(
         state,
         Discovered {
             generation,
             discovery,
         },
     );
+    state.workspace.layout.record_unread(unread);
     crate::executor::resume_waiting(state);
 }
 

@@ -54,9 +54,14 @@ pub struct Discovery {
 }
 
 impl Discovery {
-    /// The updated source layout of a single-root discovery.
-    pub fn layout(&self) -> Option<&crate::SourceLayout> {
-        self.roots.first().map(|root| &root.scan.layout)
+    /// Consume the discovery and merge every folder's layout in discovery order.
+    pub fn into_layout(self) -> crate::SourceLayout {
+        let mut layouts = self.roots.into_iter().map(|root| root.scan.layout);
+        let mut layout = layouts.next().unwrap_or_default();
+        for next in layouts {
+            layout.extend(next);
+        }
+        layout
     }
 
     /// Discover each root of `roots` as bootstrap does, with `reader`'s
@@ -567,6 +572,7 @@ pub fn reconcile_membership<D: Db>(
             _ => match with_current_text(vfs, canonical) {
                 Ok(Some(file)) => file,
                 Ok(None) => continue,
+                Err(error) if vlie_vfs::is_confirmed_absent(error.kind()) => continue,
                 Err(_) => {
                     summary.unread.push(canonical.clone());
                     continue;

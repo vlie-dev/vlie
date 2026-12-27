@@ -2021,6 +2021,51 @@ impl Watch {
     }
 }
 
+/// REQ-3227: unreadable source discovery fails both on startup and during
+/// membership reconciliation. A new watch succeeds when access is restored.
+#[cfg(unix)]
+#[test]
+fn check_watch_reports_unreadable_sources_and_recovers() {
+    use std::os::unix::fs::PermissionsExt;
+    use std::time::{Duration, Instant};
+
+    for during_watch in [false, true] {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().canonicalize().unwrap();
+        let locked = root.join("sources");
+        std::fs::create_dir(&locked).unwrap();
+        std::fs::write(locked.join("A.kt"), "class A").unwrap();
+        let watch = during_watch.then(|| Watch::start(&root, &["--all", "--no-sync"]));
+        let permissions = locked.metadata().unwrap().permissions();
+        std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0)).unwrap();
+        if std::fs::read_dir(&locked).is_ok() {
+            std::fs::set_permissions(&locked, permissions).unwrap();
+            continue;
+        }
+        if during_watch {
+            // An unrelated arrival forces a membership discovery while the
+            // directory is unreadable.
+            std::fs::write(root.join("B.java"), "class B {}").unwrap();
+        }
+        let mut watch = watch
+            .unwrap_or_else(|| Watch::spawn(&root, &["--all", "--no-sync", "--format", "json"]));
+        let deadline = Instant::now() + Duration::from_secs(60);
+        let mut error = None;
+        while let Some(line) = watch.stderr_line(deadline.saturating_duration_since(Instant::now()))
+        {
+            if line.contains("Error: could not read workspace source or directory") {
+                error = Some(line);
+                break;
+            }
+        }
+        std::fs::set_permissions(&locked, permissions).unwrap();
+        assert!(error.is_some_and(|line| line.contains(locked.to_str().unwrap())));
+        assert_eq!(watch.child.wait().unwrap().code(), Some(2));
+        let recovered = Watch::start(&root, &["--all", "--no-sync"]);
+        assert!(recovered.next().is_some());
+    }
+}
+
 /// REQ-9501: the initial SARIF report and each subsequent watch batch are
 /// independent JSON lines, including a batch with no diagnostics.
 #[test]
