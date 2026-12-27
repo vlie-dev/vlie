@@ -39,6 +39,7 @@ pub(super) fn attach(
             settings_schema: false,
         }) if method.is_lsp() => Path::new("."),
         Some(Commands::Check(check)) if method == Method::Command => &check.project,
+        Some(Commands::Mcp { root }) if method == Method::Command => root,
         Some(Commands::Bench {
             scenario: BenchScenario::Query { project_dir, .. },
         }) if method == Method::Command => project_dir,
@@ -293,6 +294,7 @@ pub(crate) fn translate_cli(cli: &mut Cli, session: &SessionPaths) -> io::Result
                 *raw_target = format!("{}{suffix}", path.display());
             }
         }
+        Some(Commands::Mcp { root }) => workspace(root)?,
         Some(Commands::Lsp {
             settings_schema: false,
         }) => {}

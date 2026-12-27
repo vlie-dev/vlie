@@ -87,11 +87,12 @@ how long and for whom each result may be cached.
 
 - class: functional
 - status: approved
-- revised: 2026-12-26
+- revised: 2026-12-27
 - verification: behavioural
 - tests: [tests/it/check_cli.rs, tests/it/daemon.rs,
   tests/it/lsp_process/overlays.rs, tests/it/daemon/address/mapped.rs,
-  tests/it/script_surfaces.rs, crates/vlie-script/tests/it/answers.rs,
+  tests/it/daemon/address/mcp.rs, tests/it/script_surfaces.rs,
+  crates/vlie-script/tests/it/answers.rs,
   crates/vlie-script/tests/it/edits.rs, crates/vlied/src/overlay.rs,
   tests/it/daemon/mcp.rs,
   crates/vlied/src/workspace_session/script/tests/gate.rs]
@@ -189,14 +190,15 @@ detailed flag documentation to each subcommand's `--help` output.
 
 - class: functional
 - status: approved
-- revised: 2026-12-25
+- revised: 2026-12-27
 - verification: behavioural
 - tests: [tests/it/daemon.rs, tests/it/daemon/parity.rs,
   tests/it/daemon/ends.rs, tests/it/lsp_process.rs,
   tests/it/lsp_process/overlays.rs, src/client/relay.rs,
   tests/it/mcp_process.rs, tests/it/daemon_e2e.rs,
   tests/it/daemon/mcp.rs, tests/it/navigation_cli.rs,
-  tests/it/daemon/address/mapped.rs, tests/it/inspection_cli.rs]
+  tests/it/daemon/address/mapped.rs, tests/it/daemon/address/mcp.rs,
+  tests/it/inspection_cli.rs]
 
 For identical input file texts, a command MUST produce the same output
 and exit code whether answered by the `vlied` daemon or executed
@@ -510,9 +512,9 @@ from `2025-11-25` clients.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-27
 - verification: behavioural
-- tests: [tests/it/mcp_process.rs]
+- tests: [tests/it/mcp_process.rs, tests/it/daemon/address/mcp.rs]
 
 When running over the stdio transport, the MCP server MUST write nothing
 to standard output other than valid MCP protocol messages, directing all
@@ -1082,13 +1084,14 @@ changes under `--check` and `--diff`.
 
 - class: usability
 - status: approved
-- revised: 2026-12-26
+- revised: 2026-12-27
 - verification: behavioural
 - tests: [src/agent_setup/patch.rs, src/agent_setup/agents.rs,
   src/agent_setup/skills.rs, tests/it/agent_setup_patch.rs,
   tests/it/agent_setup_agents.rs, tests/it/agent_setup_skills.rs,
   tests/it/agent_cli.rs, tests/it/agent_daemon.rs,
-  tests/it/agent_daemon_status.rs, tests/it/daemon.rs, src/hook.rs]
+  tests/it/agent_daemon_status.rs, tests/it/daemon.rs,
+  tests/it/daemon/address/mcp.rs, src/hook.rs]
 
 Vlie MUST provide `vlie agent setup`, `update`, `status`, and
 `uninstall` commands that detect, configure, and update Vlie MCP wiring

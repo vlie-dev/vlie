@@ -139,6 +139,22 @@ pub enum TransactionHostError {
 /// application computes because they need its configuration and its worker
 /// pool. A script reads the same objects those surfaces print (REQ-0782).
 pub trait Analysis: Send + Sync {
+    /// Validate a declared path argument and express it relative to the client's workspace.
+    ///
+    /// # Errors
+    /// Returns an error when the host refuses the supplied path.
+    fn argument_path(&self, path: &str) -> Result<String, TransactionHostError> {
+        Ok(path.to_owned())
+    }
+
+    /// Resolve a source path supplied by a script into workspace-relative coordinates.
+    ///
+    /// # Errors
+    /// Returns an error when the host refuses the supplied path.
+    fn input_path(&self, path: &str) -> Result<String, TransactionHostError> {
+        Ok(path.to_owned())
+    }
+
     /// Resolve a path relative to the workspace before staging it. Hosts with
     /// a filesystem resolve symlinks and check the canonical root here.
     ///

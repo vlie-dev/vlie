@@ -241,6 +241,10 @@ pub(crate) fn workspace_methods(builder: &mut MethodsBuilder) {
     ) -> starlark::Result<Value<'v>> {
         let run = &this.run;
         run.enter("workspace.file", eval)?;
+        let path = run
+            .analysis()
+            .input_path(path)
+            .map_err(|error| refuse(error.to_string()))?;
         let found = run.read(|db| {
             let ids = db.workspace()?.files(db).iter().copied();
             ids.filter(|&id| vlie_salsa::declaring_file(db, id) == id)
@@ -266,9 +270,12 @@ pub(crate) fn workspace_methods(builder: &mut MethodsBuilder) {
         let limit = Limit::new(limit)?;
         let run = &this.run;
         run.enter("workspace.find", eval)?;
+        let target = run
+            .input_target(target)
+            .map_err(|error| refuse(error.to_string()))?;
         let page = run
             .read(|db| {
-                key::find(run, db, target)
+                key::find(run, db, &target)
                     .map(|keys| sorted_page(keys, limit, |key| key.order(run, db)))
             })?
             .map_err(|reason| refuse(format!("`{target}` {reason}")))?;

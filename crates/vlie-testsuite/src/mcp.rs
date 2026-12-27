@@ -29,9 +29,17 @@ impl McpClient {
     /// Panics when the process can't be started.
     #[must_use]
     pub fn start(mut vlie: Command, root: &Path) -> Self {
+        vlie.args(["mcp", "--root"]).arg(root);
+        Self::launch(vlie)
+    }
+
+    /// Starts a command containing the configured MCP server arguments.
+    ///
+    /// # Panics
+    /// Panics when the process cannot be started.
+    #[must_use]
+    pub fn launch(mut vlie: Command) -> Self {
         let mut child = vlie
-            .args(["mcp", "--root"])
-            .arg(root)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())

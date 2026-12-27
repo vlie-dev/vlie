@@ -2,7 +2,7 @@
 id: SPC-0755
 artifact: spec
 status: live
-revised: 2026-12-26
+revised: 2026-12-27
 states:
   [
     REQ-0722,
@@ -328,20 +328,19 @@ and configuration paths and request-derived filesystem reads and writes
 at their access boundaries. The worker operates on daemon-side paths and
 uses native filesystem watching. Its workspace state cannot be reused by
 an attachment with different grants. Confined calls accept analysis
-(`check`, `run`, `eval`, `lsp`), formatter (`fmt`), fix (`fix`), and
-query requests. They read the project model produced in the client's
+(`check`, `run`, `eval`, `mcp`, `lsp`), formatter (`fmt`), fix (`fix`),
+and query requests. They read the project model produced in the client's
 container, skip automatic build sync, and treat the workspace as
 untrusted for build and extension execution. For `fix`, the daemon
 translates `--project-dir` and the path portion of `<target>` under the
 attached workspace root, runs without automatic sync, permits preview,
 `--apply`, `--restore`, and `--discard` within that root, and refuses
 paths outside the root as well as internal stop-injection flags.
-Explicit `sync`, `trust`, `mcp`, internal session probes,
-`check --base`, `check --changed-since`, `check --staged`, and
-`fmt --changed-since` (which invoke Git) are refused. Formatter project
-and configuration discovery stop at the attached workspace root.
-Unconfined addressed calls retain the existing host environment and
-launch rules.
+Explicit `sync`, `trust`, internal session probes, `check --base`,
+`check --changed-since`, `check --staged`, and `fmt --changed-since`
+(which invoke Git) are refused. Formatter project and configuration
+discovery stop at the attached workspace root. Unconfined addressed
+calls retain the existing host environment and launch rules.
 
 Navigation path-qualified targets are resolved relative to the attached
 root, with client absolute paths mapped and checked against the
@@ -816,12 +815,22 @@ launch rules (`crates/vlied/src/daemon/mcp.rs`). A session whose launch
 doesn't match the daemon's, one that asks for verbose or JSON logs, and
 one whose root isn't a directory run in a worker. The worker asks the
 daemon for the unsaved editor buffers below the root and loads the
-workspace for each call. A confined attachment's session is refused, as
-the attachment rules above say.
+workspace for each call. A confined attachment also runs in a private
+worker. The root is translated and authorized at attachment. The session
+serves discovery, API resources, built-in scripts and inline `vlie_eval`
+in `read_only` and `dry_run` modes. Calls use the saved files and
+existing project model with no build sync or editor buffers. The host
+resolves source paths, path-qualified declaration targets, staged edits
+and proposed overlay paths in client coordinates, checking that they
+stay within its workspace. Workspace globs use relative paths. Results,
+diagnostic messages and logs carry the client's paths. `base` and
+`commit` receive individual tool errors; untrusted workspace extensions
+are unavailable. The session remains open after a refused call.
 
-Each session has a thread that reads its input and one that evaluates
-its calls, so a script occupies none of the shared analysis workers. A
-call resolves its root's slot anew and reads one of these states:
+Each in-process session has a thread that reads its input and one that
+evaluates its calls, so a script occupies none of the shared analysis
+workers. A call resolves its root's slot anew and reads one of these
+states:
 
 - **An attached editor's workspace.** The call takes a snapshot through
   the endpoint as a finite check does, without the root's admission

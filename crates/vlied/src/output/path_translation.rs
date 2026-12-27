@@ -22,30 +22,7 @@ fn translate_records(text: &str, map: &PathMap, finished: bool) -> (String, usiz
     if map.is_empty() {
         return (text.to_owned(), text.len());
     }
-    let mut prefixes = Vec::new();
-    for (client, daemon) in map.prefixes() {
-        let client_text = client.to_string_lossy();
-        let daemon_text = daemon.to_string_lossy();
-        prefixes.push((daemon_text.to_string(), client_text.to_string()));
-        prefixes.push((
-            daemon_text.replace('\\', "/"),
-            client_text.replace('\\', "/"),
-        ));
-        if let (Ok(daemon), Ok(client)) = (
-            serde_json::to_string(&daemon_text),
-            serde_json::to_string(&client_text),
-        ) {
-            prefixes.push((
-                daemon[1..daemon.len() - 1].to_owned(),
-                client[1..client.len() - 1].to_owned(),
-            ));
-        }
-        prefixes.push((
-            vlie_lsp::uri::from_path(daemon).0,
-            vlie_lsp::uri::from_path(client).0,
-        ));
-    }
-    prefixes.sort_by_key(|(daemon, _)| std::cmp::Reverse(daemon.len()));
+    let prefixes = prefixes(map);
     let mut output = String::new();
     let mut consumed = 0;
     while consumed < text.len() {
@@ -91,6 +68,41 @@ fn translate_records(text: &str, map: &PathMap, finished: bool) -> (String, usiz
         consumed += line_end;
     }
     (output, consumed)
+}
+
+/// Translate path-bearing values before an enclosing protocol frame is serialized.
+pub fn translate_json(value: &mut Value, map: &PathMap) {
+    if !map.is_empty() {
+        translate_value(value, &prefixes(map));
+    }
+}
+
+fn prefixes(map: &PathMap) -> Vec<(String, String)> {
+    let mut prefixes = Vec::new();
+    for (client, daemon) in map.prefixes() {
+        let client_text = client.to_string_lossy();
+        let daemon_text = daemon.to_string_lossy();
+        prefixes.push((daemon_text.to_string(), client_text.to_string()));
+        prefixes.push((
+            daemon_text.replace('\\', "/"),
+            client_text.replace('\\', "/"),
+        ));
+        if let (Ok(daemon), Ok(client)) = (
+            serde_json::to_string(&daemon_text),
+            serde_json::to_string(&client_text),
+        ) {
+            prefixes.push((
+                daemon[1..daemon.len() - 1].to_owned(),
+                client[1..client.len() - 1].to_owned(),
+            ));
+        }
+        prefixes.push((
+            vlie_lsp::uri::from_path(daemon).0,
+            vlie_lsp::uri::from_path(client).0,
+        ));
+    }
+    prefixes.sort_by_key(|(daemon, _)| std::cmp::Reverse(daemon.len()));
+    prefixes
 }
 
 fn translate_value(value: &mut Value, prefixes: &[(String, String)]) {

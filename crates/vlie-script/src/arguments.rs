@@ -37,10 +37,28 @@ pub enum Arguments<'a> {
 }
 
 impl Arguments<'_> {
-    pub(crate) fn check(self, schema: &ArgSchema) -> Result<ArgValues, ScriptError> {
+    pub(crate) fn check(self, schema: &ArgSchema, run: &Run) -> Result<ArgValues, ScriptError> {
         Ok(match self {
             Arguments::Text(given) => schema.from_text(given)?,
-            Arguments::Json(given) => schema.from_json(given)?,
+            Arguments::Json(given) => {
+                let mut given = given.clone();
+                for decl in schema
+                    .args()
+                    .iter()
+                    .filter(|decl| *decl.ty() == ArgType::Path)
+                {
+                    if let Some(value) = given.get_mut(decl.name())
+                        && let Some(path) = value.as_str()
+                    {
+                        *value = serde_json::Value::String(
+                            run.analysis()
+                                .argument_path(path)
+                                .map_err(|error| ScriptError::Raised(error.to_string()))?,
+                        );
+                    }
+                }
+                schema.from_json(&given)?
+            }
         })
     }
 }
@@ -180,7 +198,17 @@ pub(crate) fn alloc<'v>(
     for (decl, (name, value)) in schema.args().iter().zip(values) {
         let value = match value {
             ArgValue::Str(target) if *decl.ty() == ArgType::Target => {
-                heap.alloc(select(run, name, target)?)
+                let target = run
+                    .input_target(target)
+                    .map_err(|error| ScriptError::Raised(error.to_string()))?;
+                heap.alloc(select(run, name, &target)?)
+            }
+            ArgValue::Str(path) if *decl.ty() == ArgType::Path => {
+                let path = run
+                    .analysis()
+                    .argument_path(path)
+                    .map_err(|error| ScriptError::Raised(error.to_string()))?;
+                heap.alloc(path.as_str())
             }
             ArgValue::Str(text) => heap.alloc(text.as_str()),
             ArgValue::Int(number) => heap.alloc(*number),

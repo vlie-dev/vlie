@@ -132,6 +132,20 @@ fn items(result: RunResult) -> Vec<EvalItem> {
         .collect()
 }
 
+/// Render a scoped worker path in the client's coordinates.
+fn client_text(text: &str) -> String {
+    match vlie_project::path_map::SessionPaths::in_worker() {
+        Ok(Some(paths)) => vlied::output::path_translation::translate(text, paths.map()),
+        _ => text.to_owned(),
+    }
+}
+
+fn client_value(value: &mut serde_json::Value) {
+    if let Ok(Some(paths)) = vlie_project::path_map::SessionPaths::in_worker() {
+        vlied::output::path_translation::translate_json(value, paths.map());
+    }
+}
+
 /// A run as the protocol answers it, over the files `sources` names, read
 /// from `source`.
 fn outcome(
@@ -139,9 +153,21 @@ fn outcome(
     sources: &[String],
     source: TextSource,
 ) -> Result<EvalOutcome, EvalError> {
-    let evaluation = vlied::script::evaluation_result(&output);
+    let mut evaluation = vlied::script::evaluation_result(&output);
+    // The preview already names files relative to the workspace. Its source
+    // lines must keep their exact bytes, including text that looks like a path.
+    let diff = evaluation["tx"]["diff"].take();
+    client_value(&mut evaluation);
+    evaluation["tx"]["diff"] = diff;
     let outcome = match output.result {
         Ok(mut result) => {
+            result.text = client_text(&result.text);
+            for diagnostic in &mut result.diagnostics {
+                client_value(diagnostic);
+            }
+            for (path, _) in &mut result.overlay_text_sources {
+                *path = client_text(path);
+            }
             let error = result
                 .transaction_report
                 .as_ref()
@@ -165,7 +191,7 @@ fn outcome(
             merged.dedup();
             let mut items = items(result);
             if let Some(error) = error {
-                items.push(EvalItem::Text(error));
+                items.push(EvalItem::Text(client_text(&error)));
             }
             let records = name_text_sources(&mut items, &merged);
             let success = EvalOutcome::success(items);
@@ -177,13 +203,15 @@ fn outcome(
         }
         Err(ScriptError::InvalidOverlay(message)) => {
             return Err(EvalError::InvalidParams {
-                message,
-                log: output.log,
+                message: client_text(&message),
+                log: client_text(&output.log),
             });
         }
-        Err(e) => EvalOutcome::error(e.to_string()),
+        Err(e) => EvalOutcome::error(client_text(&e.to_string())),
     };
-    Ok(outcome.with_log(output.log).with_evaluation(evaluation))
+    Ok(outcome
+        .with_log(client_text(&output.log))
+        .with_evaluation(evaluation))
 }
 
 fn tool_error(message: String) -> Result<EvalOutcome, EvalError> {
@@ -226,6 +254,15 @@ where
         context: &EvalContext<'_>,
     ) -> Result<EvalOutcome, EvalError> {
         let root = &options.root;
+        let confined = vlie_common::filesystem::is_confined();
+        if confined {
+            if options.base.is_some() {
+                return tool_error("base is unavailable in a confined attachment".to_owned());
+            }
+            if options.mode == EvalMode::Commit {
+                return tool_error("commit is unavailable in a confined attachment".to_owned());
+            }
+        }
         if options.mode == EvalMode::Commit && !vlie_project::is_workspace_trusted(root) {
             return Err(EvalError::Untrusted(
                 "workspace is not trusted; run 'vlie trust --grant' to trust it".to_owned(),
@@ -249,14 +286,18 @@ where
         // stdout carries the protocol, and this writes to stderr alone.
         let cancelled = context.cancelled();
         // A script that only explores the API needs no workspace.
-        let explored = vlied::script::explore(
-            root,
-            &script,
-            Arguments::Json(&options.args),
-            options.max_steps,
-            Attached::Diagnostics,
-            cancelled,
-        );
+        let explored = if confined {
+            None
+        } else {
+            vlied::script::explore(
+                root,
+                &script,
+                Arguments::Json(&options.args),
+                options.max_steps,
+                Attached::Diagnostics,
+                cancelled,
+            )
+        };
         if let Some(output) = explored {
             return outcome(output, &[], TextSource::Disk);
         }
@@ -307,14 +348,16 @@ fn answer(
     cancelled: &Arc<AtomicBool>,
 ) -> Result<Answer, Failure> {
     let root = &options.root;
-    if !options.no_sync {
+    let confined = vlie_common::filesystem::is_confined();
+    if !confined && !options.no_sync {
         ensure_synced(root, cancelled)?;
     }
-    let buffers = vlied::worker_editor_buffers(daemon_process, root).map_err(|e| {
-        Failure::tool(format_args!(
-            "can't ask the daemon for unsaved editor buffers: {e}"
-        ))
-    })?;
+    let buffers = vlied::worker_editor_buffers(daemon_process.filter(|_| !confined), root)
+        .map_err(|e| {
+            Failure::tool(format_args!(
+                "can't ask the daemon for unsaved editor buffers: {e}"
+            ))
+        })?;
     let overlays = match text_source(options) {
         TextSource::Overlay => buffers.as_slice(),
         TextSource::Disk => &[],
