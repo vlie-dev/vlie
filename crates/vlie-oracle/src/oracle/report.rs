@@ -125,6 +125,10 @@ pub(crate) struct Report {
     /// Every tool run that left no valid verdict. The figures above count
     /// only the comparisons both tools completed.
     pub(crate) failed_runs: Vec<FailedRun>,
+    /// Kotlin compiler tests neither tool ran because the dependencies they
+    /// need are unavailable, outside every figure.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(crate) invalid_comparisons: Vec<String>,
 }
 
 /// Compares the diagnostics of both tools over the given files.
@@ -249,6 +253,7 @@ pub(crate) fn compare(
         unmapped_keys,
         vlie_only,
         failed_runs: Vec::new(),
+        invalid_comparisons: Vec::new(),
     }
 }
 

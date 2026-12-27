@@ -35,6 +35,7 @@ mod lsp_process;
 mod mcp_process;
 mod multiplatform;
 mod navigation_cli;
+mod oracle_kotlin_testdata;
 mod refactor_cli;
 mod rename_cli;
 mod script_cli;

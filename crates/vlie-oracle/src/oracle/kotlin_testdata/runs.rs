@@ -15,6 +15,7 @@ use vlie_common::Language;
 use super::super::check_command;
 use super::super::parse::{Level, ToolDiagnostic, parse_kotlinc_line, parse_vlie_line};
 use super::super::report::FailedRun;
+use super::super::test_dependencies::kotlinc_classpath;
 use super::StagedTest;
 
 /// What one tool run on one staged test yields: the diagnostics it printed
@@ -82,10 +83,13 @@ pub(super) fn run_kotlinc_test(kotlinc: &Path, test: &StagedTest) -> Result<Tool
             .iter()
             .filter_map(|dep| outputs.get(dep.as_str()).cloned())
             .collect();
-        if !dep_paths.is_empty() {
+        let classpath = kotlinc_classpath(test.annotations.as_deref(), &dep_paths);
+        if !classpath.is_empty() {
             let joined =
-                std::env::join_paths(&dep_paths).context("joining module classpath for kotlinc")?;
+                std::env::join_paths(&classpath).context("joining module classpath for kotlinc")?;
             command.arg("-cp").arg(&joined);
+        }
+        if !dep_paths.is_empty() {
             let friends: Vec<String> = dep_paths
                 .iter()
                 .map(|p| p.to_string_lossy().into_owned())
@@ -300,6 +304,7 @@ echo '{"file":"a.kt","severity":"error","code":"K08001","range":{"start":{"line"
             name: "a.kt".to_string(),
             project_dir: dir.path().to_path_buf(),
             bundle: parse_kotlin_testdata("fun f() {}\n", "a.kt"),
+            annotations: None,
             modules: vec![StagedModule {
                 name: "main".to_string(),
                 deps: Vec::new(),
@@ -411,6 +416,7 @@ exit {code}"#
                 bundle: parse_kotlin_testdata("fun f() {}\n", files[0]),
                 modules,
                 project_dir: project_dir.clone(),
+                annotations: None,
             });
             self.kotlinc.push(if kotlinc.is_empty() {
                 project_dir.join("no-such-kotlinc")

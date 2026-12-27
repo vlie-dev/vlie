@@ -34,6 +34,7 @@ mod runs;
 use runs::{ToolRun, ValidRuns, collect_runs, run_kotlinc_test, run_vlie_test};
 
 use super::keymap::KeyMap;
+use super::test_dependencies::{needs_annotations, test_dependencies};
 use super::{KotlinStdlib, all_lints_toml, kotlin_stdlib, report, tool_version};
 
 /// Which subset of Kotlin compiler `testData` tests `--kotlin-testdata` runs.
@@ -114,6 +115,8 @@ struct StagedTest {
     /// Modules in declaration order, paired with their staged source root and
     /// staged files `(report_name, disk_path, language)`.
     modules: Vec<StagedModule>,
+    /// The annotation definitions both tools see on every module's classpath.
+    annotations: Option<PathBuf>,
 }
 
 struct StagedModule {
@@ -124,7 +127,10 @@ struct StagedModule {
 }
 
 /// Runs `kotlinc` and `vlie check` on every matching Kotlin compiler test
-/// under `paths` that `shard` takes, writing the JSON report to `out`.
+/// under `paths` that `shard` takes, writing the JSON report to `out`. A test
+/// that needs annotation definitions the `kotlinc` install doesn't ship is
+/// an invalid comparison: neither tool runs it, the report lists it, and it
+/// enters no figure, so a run holding only such tests still writes a report.
 pub(super) fn run(
     paths: &[PathBuf],
     suite: KotlinSuite,
@@ -138,9 +144,21 @@ pub(super) fn run(
     }
     fs::create_dir_all(work)?;
 
-    let stdlib = kotlin_stdlib()?;
-    let (tests, skipped) = stage_tests(paths, suite, shard, work, &stdlib)?;
-    if tests.is_empty() {
+    run_with(&kotlin_stdlib()?, paths, suite, shard, vlie, work, out)
+}
+
+/// [`run`] against the given Kotlin installation.
+fn run_with(
+    stdlib: &KotlinStdlib,
+    paths: &[PathBuf],
+    suite: KotlinSuite,
+    shard: Shard,
+    vlie: &Path,
+    work: &Path,
+    out: &Path,
+) -> Result<()> {
+    let (tests, skipped, invalid) = stage_tests(paths, suite, shard, work, stdlib)?;
+    if tests.is_empty() && invalid.is_empty() {
         bail!("no matching Kotlin compiler tests under the given paths");
     }
 
@@ -176,6 +194,7 @@ pub(super) fn run(
         versions,
     );
     report.failed_runs = failed;
+    report.invalid_comparisons.clone_from(&invalid);
 
     if let Some(parent) = out.parent() {
         fs::create_dir_all(parent)?;
@@ -185,10 +204,11 @@ pub(super) fn run(
 
     let s = &report.summary;
     println!(
-        "oracle (--kotlin-testdata, suite {suite:?}, shard {shard}): {} test(s) ({} Kotlin file(s), {} skipped); kotlinc {}",
+        "oracle (--kotlin-testdata, suite {suite:?}, shard {shard}): {} test(s) ({} Kotlin file(s), {} skipped, {} invalid); kotlinc {}",
         tests.len(),
         file_names.len(),
         skipped,
+        invalid.len(),
         report
             .versions
             .get("kotlinc")
@@ -227,6 +247,9 @@ pub(super) fn run(
         "vlie-only: {} diagnostic(s) with no compiler counterpart, outside every figure",
         report.vlie_only.len()
     );
+    for name in &invalid {
+        println!("invalid comparison (annotation definitions unavailable): {name}");
+    }
     println!("report: {}", out.display());
     Ok(())
 }
@@ -234,15 +257,19 @@ pub(super) fn run(
 /// Discovers, parses, filters, and stages every `.kt` compiler test under
 /// `paths` that `shard` takes, writing each test's `.vlie/project.json` and
 /// `.vlie.toml`. The count returned is of the tests no shard runs; a test
-/// another shard takes is neither staged nor counted.
+/// another shard takes is neither staged nor counted. A test that needs
+/// annotation definitions the `kotlinc` install doesn't ship is invalid:
+/// neither tool runs it, and the third value names it, so it takes part in no
+/// figure.
 fn stage_tests(
     paths: &[PathBuf],
     suite: KotlinSuite,
     shard: Shard,
     work: &Path,
     stdlib: &KotlinStdlib,
-) -> Result<(Vec<StagedTest>, usize)> {
+) -> Result<(Vec<StagedTest>, usize, Vec<String>)> {
     let mut staged = Vec::new();
+    let mut invalid = Vec::new();
     let mut skipped = 0usize;
     let mut matching = 0usize;
 
@@ -290,13 +317,18 @@ fn stage_tests(
                 rel.to_string_lossy().replace('\\', "/")
             };
 
+            if stdlib.annotations.is_none() && needs_annotations(&bundle) {
+                invalid.push(test_rel);
+                continue;
+            }
+
             let project_dir = work.join("projects").join(format!("t{}", staged.len()));
             let test = stage_one_bundle(&project_dir, &test_rel, bundle, stdlib)?;
             staged.push(test);
         }
     }
 
-    Ok((staged, skipped))
+    Ok((staged, skipped, invalid))
 }
 
 fn stage_one_bundle(
@@ -333,12 +365,21 @@ fn stage_one_bundle(
         });
     }
 
-    write_bundle_project(project_dir, &bundle, &modules, stdlib)?;
+    let annotations = needs_annotations(&bundle)
+        .then(|| stdlib.annotations.clone())
+        .flatten();
+    write_bundle_project(
+        project_dir,
+        &bundle,
+        &modules,
+        &test_dependencies(stdlib, annotations.as_deref()),
+    )?;
     Ok(StagedTest {
         name: test_rel.to_string(),
         project_dir: project_dir.to_path_buf(),
         bundle,
         modules,
+        annotations,
     })
 }
 
@@ -346,20 +387,8 @@ fn write_bundle_project(
     project_dir: &Path,
     bundle: &KotlinTestBundle,
     modules: &[StagedModule],
-    stdlib: &KotlinStdlib,
+    test_deps: &[DependencyConfig],
 ) -> Result<()> {
-    let stdlib_dep = DependencyConfig {
-        id: format!("org.jetbrains.kotlin:kotlin-stdlib:{}", stdlib.version),
-        group: "org.jetbrains.kotlin".to_string(),
-        artifact: "kotlin-stdlib".to_string(),
-        version: stdlib.version.clone(),
-        classifier: None,
-        path: stdlib.jar.to_string_lossy().into_owned(),
-        source_path: None,
-        scope: "compile".to_string(),
-        direct: true,
-    };
-
     let known_ids: FxHashMap<&str, String> = modules
         .iter()
         .map(|m| (m.name.as_str(), format!(":{}", m.name)))
@@ -397,7 +426,7 @@ fn write_bundle_project(
                 display_name: Some(m.name.clone()),
                 path: Some(root_str),
                 source_roots,
-                dependencies: vec![stdlib_dep.clone()],
+                dependencies: test_deps.to_vec(),
                 dependency_refs: Vec::new(),
                 module_deps,
                 compiler: compiler.clone(),
@@ -459,6 +488,7 @@ mod tests {
         KotlinStdlib {
             jar: dir.join("kotlin-stdlib.jar"),
             version: "2.4.20".to_string(),
+            annotations: Some(dir.join("annotations-13.0.jar")),
         }
     }
 
@@ -484,7 +514,7 @@ mod tests {
         .unwrap();
 
         let stdlib = fake_stdlib(dir.path());
-        let (all, skipped_all) = stage_tests(
+        let (all, skipped_all, _) = stage_tests(
             std::slice::from_ref(&src),
             KotlinSuite::All,
             Shard::ALL,
@@ -495,7 +525,7 @@ mod tests {
         assert_eq!(all.len(), 2);
         assert_eq!(skipped_all, 1);
 
-        let (kotlin, skipped_kt) = stage_tests(
+        let (kotlin, skipped_kt, _) = stage_tests(
             std::slice::from_ref(&src),
             KotlinSuite::Kotlin,
             Shard::ALL,
@@ -507,7 +537,7 @@ mod tests {
         assert_eq!(skipped_kt, 2);
         assert!(!kotlin[0].bundle.is_mixed());
 
-        let (mixed, skipped_mx) = stage_tests(
+        let (mixed, skipped_mx, _) = stage_tests(
             &[src],
             KotlinSuite::Mixed,
             Shard::ALL,
@@ -540,7 +570,7 @@ mod tests {
         let mut seen = Vec::new();
         for k in 1..=3 {
             let shard: Shard = format!("{k}/3").parse().unwrap();
-            let (tests, skipped) = stage_tests(
+            let (tests, skipped, _) = stage_tests(
                 std::slice::from_ref(&src),
                 KotlinSuite::All,
                 shard,
@@ -604,3 +634,6 @@ fun use(l: Lib) = l
         );
     }
 }
+
+#[cfg(test)]
+mod annotation_tests;
