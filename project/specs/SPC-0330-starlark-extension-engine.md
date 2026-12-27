@@ -477,11 +477,11 @@ declaration before the script runs, for `--arg name=value` text and for
 MCP's JSON values alike (`REQ-0789`). In a confined MCP session, a
 client-supplied absolute `path` argument is first translated to a
 validated workspace-relative path. Path-qualified targets and source
-lookups similarly resolve under the attached workspace. An unknown name,
-a missing argument, or a value of another type ends the run with a
-message that gives the declared names or what the value must be. The
-manifest alone gives the argument schema, so listing a script evaluates
-nothing.
+lookups similarly resolve under the attached workspace, including
+targets passed to staging calls. An unknown name, a missing argument, or
+a value of another type ends the run with a message that gives the
+declared names or what the value must be. The manifest alone gives the
+argument schema, so listing a script evaluates nothing.
 
 Inline text and a single `.star` file need no manifest (`REQ-0791`). The
 result is what `main(args)` returns, or the value of the last expression

@@ -285,7 +285,8 @@ where
             .with_allow_dirty(options.allow_dirty);
         // stdout carries the protocol, and this writes to stderr alone.
         let cancelled = context.cancelled();
-        // A script that only explores the API needs no workspace.
+        // API exploration can run detached. Confined calls need the workspace
+        // host even during exploration to translate declared path arguments.
         let explored = if confined {
             None
         } else {

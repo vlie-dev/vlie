@@ -1049,7 +1049,7 @@ JSON object per diagnostic carrying `partial_ast`, `enclosing_scope`,
 
 - class: functional
 - status: approved
-- revised: 2026-12-26
+- revised: 2026-12-27
 - verification: behavioural
 - tests: [tests/it/daemon_e2e.rs, tests/it/script_cli/transform_mcp.rs,
   tests/it/refactor_cli.rs, tests/it/rename_cli.rs,
@@ -1067,6 +1067,7 @@ JSON object per diagnostic carrying `partial_ast`, `enclosing_scope`,
   crates/vlied/tests/it/script.rs,
   crates/vlie-workspace/src/write/tests.rs,
   crates/vlie-workspace/tests/write.rs, tests/it/daemon/mcp.rs,
+  tests/it/daemon/address/mcp.rs,
   crates/vlied/src/workspace_session/script/tests/gate.rs,
   crates/vlied/src/refactor.rs, tests/it/unsaved_buffers.rs]
 

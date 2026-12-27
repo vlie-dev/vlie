@@ -104,12 +104,43 @@ def main(args):
         "at": format!("{}::A", client_root.join("A.java").display())
     }}));
     assert_eq!(answer["structuredContent"]["result"], "A", "{answer}");
+    std::fs::write(root.join("B.java"), "class B {}\n").unwrap();
     let overlay = r#"ARGS = {"file": arg.string(doc = "Source file")}
 def main(args):
     return workspace.diagnostics(overlays = [{"path": args.file, "text": "class B {"}])"#;
     let answer =
         mcp.eval(&json!({"script": overlay, "args": {"file": client_root.join("B.java")}}));
     assert_eq!(answer["isError"], false, "{answer}");
+    assert!(
+        answer["structuredContent"]["diagnostics"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|d| d["file"] == "B.java"
+                && d["code"] == "J01004"
+                && d["severity"] == "error"
+                && d["text_source"] == "overlay"),
+        "{answer}"
+    );
+    let answer = mcp.eval(&json!({"name": "deprecated-callers"}));
+    assert_eq!(answer["isError"], false, "{answer}");
+    assert!(answer["structuredContent"]["result"].is_array(), "{answer}");
+    let log_script = "ARGS = {\"message\": arg.string(doc = \"Message\")}\ndef main(args):\n    print(args.message)\n    return args.message";
+    mcp.send(Some(999), "tools/call", json!({"name":"vlie_eval", "arguments": {"script": log_script, "args": {"message": format!("`{}`", root.display())}}, "_meta": {"io.modelcontextprotocol/logLevel": "debug"}}));
+    let log = mcp.receive();
+    assert_eq!(log["method"], "notifications/message", "{log}");
+    assert_eq!(
+        log["params"]["data"],
+        format!("`{}`\n", client_root.display()),
+        "{log}"
+    );
+    let reply = mcp.receive();
+    assert_eq!(reply["id"], 999, "{reply}");
+    assert_eq!(
+        reply["result"]["structuredContent"]["result"],
+        format!("`{}`", client_root.display()),
+        "{reply}"
+    );
     let refused = mcp.eval(&json!({"script": "1", "base": "HEAD"}));
     assert_eq!(refused["isError"], true, "{refused}");
     assert!(
@@ -157,5 +188,73 @@ def main(args):
         refused.to_string().contains("outside the allowed roots"),
         "{refused}"
     );
+    mcp.finish();
+}
+
+#[test]
+fn mapped_mcp_transaction_targets() {
+    use serde_json::json;
+    use vlie_testsuite::McpClient;
+
+    let host = Home::new();
+    let project = tempfile::tempdir().unwrap();
+    let other = tempfile::tempdir().unwrap();
+    let container = tempfile::tempdir().unwrap();
+    let root = project.path().canonicalize().unwrap();
+    let client_root = container.path().canonicalize().unwrap();
+    std::fs::write(root.join("A.java"), "class A { int f() { return 1; } }\n").unwrap();
+    std::fs::write(
+        root.join("K.kt"),
+        "class K { fun greet(name: String): String = name }\n",
+    )
+    .unwrap();
+    std::fs::write(other.path().join("A.java"), "class A {}\n").unwrap();
+    let address = scoped_listener(&host, &root, other.path(), None);
+    let (_client, mut command) = client(&address, TOKEN);
+    command.env(
+        "VLIE_PATH_MAP",
+        format!("{}:{}", client_root.display(), root.display()),
+    );
+    let mut mcp = McpClient::start(command, &client_root);
+    for (operation, target, added) in [
+        ("tx.rename_symbol(args.at, 'Z')", "A.java::A", "class Z"),
+        (
+            "tx.change_signature(args.at, name = 'g')",
+            "A.java:1:15",
+            "int g()",
+        ),
+        (
+            "tx.rename_symbol(args.at, 'Greeting')",
+            "K.kt::K",
+            "class Greeting",
+        ),
+        (
+            "tx.add_parameter(args.at, 1, 'times: Int = 1')",
+            "K.kt:1:15",
+            "times: Int = 1",
+        ),
+    ] {
+        let script = format!(
+            "ARGS = {{'at': arg.string(doc = 'Target')}}\ndef main(args):\n    {operation}\n    return 1"
+        );
+        let call = |base: &Path| json!({"script": script, "mode": "dry_run", "args": {"at": format!("{}/{}", base.display(), target)}});
+        let answer = mcp.eval(&call(&client_root));
+        assert_eq!(answer["isError"], false, "{answer}");
+        assert!(
+            answer["structuredContent"]["tx"]["diff"]
+                .as_str()
+                .unwrap()
+                .contains(added),
+            "{answer}"
+        );
+        for outside in [&root, other.path()] {
+            let refused = mcp.eval(&call(outside));
+            assert_eq!(refused["isError"], true, "{refused}");
+            assert!(
+                refused.to_string().contains("unmapped client path"),
+                "{refused}"
+            );
+        }
+    }
     mcp.finish();
 }

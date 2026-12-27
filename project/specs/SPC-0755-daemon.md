@@ -822,10 +822,13 @@ in `read_only` and `dry_run` modes. Calls use the saved files and
 existing project model with no build sync or editor buffers. The host
 resolves source paths, path-qualified declaration targets, staged edits
 and proposed overlay paths in client coordinates, checking that they
-stay within its workspace. Workspace globs use relative paths. Results,
-diagnostic messages and logs carry the client's paths. `base` and
-`commit` receive individual tool errors; untrusted workspace extensions
-are unavailable. The session remains open after a refused call.
+stay within its workspace. Declaration targets in `tx.rename_symbol`,
+`tx.change_signature`, and `tx.add_parameter` use the same path policy
+as `workspace.find` and `arg.target`. Workspace globs use relative
+paths. Results, diagnostic messages and logs carry the client's paths.
+`base` and `commit` receive individual tool errors; untrusted workspace
+extensions are unavailable. The session remains open after a refused
+call.
 
 Each in-process session has a thread that reads its input and one that
 evaluates its calls, so a script occupies none of the shared analysis

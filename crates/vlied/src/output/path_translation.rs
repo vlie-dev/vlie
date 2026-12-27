@@ -158,7 +158,10 @@ fn translate_text(text: &str, prefixes: &[(String, String)]) -> String {
             output.push(ch);
             offset += ch.len_utf8();
             boundary = ch.is_whitespace()
-                || matches!(ch, '"' | '\'' | '(' | '[' | '{' | ':' | '=' | ',' | ';');
+                || matches!(
+                    ch,
+                    '"' | '\'' | '`' | '(' | '[' | '{' | ':' | '=' | ',' | ';'
+                );
         }
     }
     output
@@ -169,11 +172,15 @@ fn suffix_boundary(suffix: &str) -> bool {
         return true;
     };
     ch.is_whitespace()
-        || matches!(ch, '/' | '\\' | '"' | '\'' | ':' | ')' | ']' | '}' | ',')
+        || matches!(
+            ch,
+            '/' | '\\' | '"' | '\'' | '`' | ':' | ')' | ']' | '}' | ','
+        )
         || csi_length(suffix).is_some()
         || (matches!(ch, '.' | ';')
             && suffix[ch.len_utf8()..].chars().next().is_none_or(|next| {
-                next.is_whitespace() || matches!(next, '"' | '\'' | ')' | ']' | '}' | ',' | '\x1b')
+                next.is_whitespace()
+                    || matches!(next, '"' | '\'' | '`' | ')' | ']' | '}' | ',' | '\x1b')
             }))
 }
 
@@ -260,12 +267,13 @@ mod tests {
         let daemon = directory.path().canonicalize().unwrap();
         let daemon = daemon.to_string_lossy().replace('\\', "/");
         let prefixes = vec![(daemon.clone(), "/workspace".to_owned())];
-        let text =
-            format!("\x1b[31m{daemon}\x1b[0m {daemon}. {daemon}; {daemon}.more {daemon}/A.java");
+        let text = format!(
+            "\x1b[31m{daemon}\x1b[0m {daemon}. {daemon}; {daemon}.more {daemon}/A.java `{daemon}` `{daemon}/A.java`"
+        );
         assert_eq!(
             translate_text(&text, &prefixes),
             format!(
-                "\x1b[31m/workspace\x1b[0m /workspace. /workspace; {daemon}.more /workspace/A.java"
+                "\x1b[31m/workspace\x1b[0m /workspace. /workspace; {daemon}.more /workspace/A.java `/workspace` `/workspace/A.java`"
             )
         );
     }
