@@ -5,6 +5,8 @@
 //! lowered body by the `body_sites` query, so inference reads owned ranges
 //! and never the syntax tree (ADR-0862).
 
+mod invocation;
+
 use smol_str::SmolStr;
 use text_size::{TextRange, TextSize};
 use vlie_common::SyntaxKind;
@@ -14,10 +16,12 @@ use vlie_parser::positioning::{
 };
 
 use crate::source_map::{
-    CaseLabelSite, CatchSite, CreationSite, CstPtr, ExplicitTypeArgument, ImplicitVariable,
-    JavaSites, JavacSite, LocalClassSite, MethodRefSite, SafeVarargsParameter, SwitchCaseSite,
+    CaseLabelSite, CatchSite, CreationSite, CstPtr, ImplicitVariable, JavaSites, JavacSite,
+    LocalClassSite, MethodRefSite, SafeVarargsParameter, SwitchCaseSite,
 };
 use crate::{BindingId, Body, BodySourceMap, Expr, ExprId, Pat, PatId, Stmt};
+
+use self::invocation::{record_invocation, record_type_arguments};
 
 /// The Java sites of `body`, read from `root`, the syntax tree of its file.
 pub(crate) fn record<'db>(
@@ -130,10 +134,19 @@ pub(crate) fn record<'db>(
                 {
                     outer = paren;
                 }
-                if outer
-                    .parent()
-                    .is_some_and(|p| p.kind() == SyntaxKind::ARG_LIST)
-                {
+                if outer.parent().is_some_and(|parent| match parent.kind() {
+                    SyntaxKind::ARG_LIST => true,
+                    // Before Java 14, the argument list of the ambiguous
+                    // `yield(...)` call is a PAREN_EXPR in the CST.
+                    SyntaxKind::YIELD_STMT => source_map
+                        .expr_map
+                        .get(&CstPtr::new(parent.text_range(), parent.kind()))
+                        .is_some_and(|&call| {
+                            matches!(&body.exprs[call],
+                            Expr::Call { args, .. } if args.contains(&id))
+                        }),
+                    _ => false,
+                }) {
                     sites.argument_lambdas.insert(id);
                 }
             }
@@ -179,71 +192,6 @@ pub(crate) fn record<'db>(
         .map(|class| local_class(root, &class.declaration_site))
         .collect();
     sites
-}
-
-/// Where javac's trees for the invocation `id`, written as `node`, and for
-/// each of its arguments, with the parentheses around it, stand.
-fn record_invocation<'db>(
-    sites: &mut JavaSites<'db>,
-    source_map: &BodySourceMap<'db>,
-    root: &SyntaxNode,
-    id: ExprId<'db>,
-    node: Option<&SyntaxNode>,
-    args: &[ExprId<'db>],
-) {
-    if args.is_empty() {
-        return;
-    }
-    if let Some(node) = node {
-        sites
-            .invocation_positions
-            .insert(id, javac_tree_position(node));
-    }
-    for &arg in args {
-        let Some(mut node) = source_map
-            .expr_map_back
-            .get(arg)
-            .and_then(|p| p.as_ref())
-            .and_then(|p| p.to_node(root))
-        else {
-            continue;
-        };
-        while let Some(paren) = node.parent().filter(|p| p.kind() == SyntaxKind::PAREN_EXPR) {
-            node = paren;
-        }
-        sites.argument_sites.insert(arg, javac_site(root, &node));
-    }
-}
-
-/// The explicit type arguments `node` writes in a type argument list of
-/// its own.
-fn record_type_arguments<'db>(
-    sites: &mut JavaSites<'db>,
-    root: &SyntaxNode,
-    id: ExprId<'db>,
-    node: Option<&SyntaxNode>,
-) {
-    let Some(list) =
-        node.and_then(|n| n.children().find(|c| c.kind() == SyntaxKind::TYPE_ARG_LIST))
-    else {
-        return;
-    };
-    let arguments: Box<[ExplicitTypeArgument]> = list
-        .children()
-        .filter(|c| c.kind() == SyntaxKind::TYPE_ARG)
-        .enumerate()
-        .filter_map(|(index, arg)| {
-            let type_node = arg.children().next()?;
-            Some(ExplicitTypeArgument {
-                index,
-                type_ref: vlie_def::java_type_ref(&type_node),
-                site: javac_site(root, &type_node),
-            })
-        })
-        .collect();
-    if !arguments.is_empty() {
-        sites.explicit_type_arguments.insert(id, arguments);
-    }
 }
 
 /// Where javac reports about `node`: its range without its surrounding

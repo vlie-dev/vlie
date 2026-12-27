@@ -387,7 +387,10 @@ document highlights, and rename agree (`REQ-1336`, `REQ-9905`,
   identifier token by role:
 - `NameRole::Use` skips argument lists, type arguments, lambdas, and
   class bodies and takes the **last** matching identifier (so `a.m(m)`
-  selects the callee `m` and `new Foo` selects `Foo`).
+  selects the callee `m` and `new Foo` selects `Foo`). A legacy Java
+  `yield(yield)` call stored as a `YIELD_STMT` selects the direct
+  identifier token naming the method, outside its parenthesized
+  argument.
 - `NameRole::Declaration` skips types, modifiers, and annotations and
   takes the **first** matching identifier (so `Foo foo = foo` selects
   `foo`).
