@@ -176,10 +176,16 @@ fn is_local_class(node: &SyntaxNode) -> bool {
 }
 
 /// The `TypeId` of the local class `node` declares, found in the body of the
-/// function whose lowering recorded it.
+/// function or field initializer whose lowering recorded it.
 fn local_class_tid<'db>(cx: &SemanticContext<'db>, node: &SyntaxNode) -> Option<TypeId<'db>> {
     let db = cx.db();
-    cx.functions().iter().find_map(|&func| {
+    let mut bodies = cx.functions();
+    for f in vlie_hir::file_field_initializers(db, cx.file()) {
+        if !bodies.contains(&f) {
+            bodies.push(f);
+        }
+    }
+    bodies.iter().find_map(|&func| {
         let body = vlie_hir::function_body(db, func);
         let index = body.body.local_classes.iter().position(|info| {
             info.declaration_site.range == node.text_range()
