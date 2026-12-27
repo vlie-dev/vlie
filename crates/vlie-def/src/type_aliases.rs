@@ -17,7 +17,7 @@ use crate::decl_provider::{
     declared_kotlin_type, member_type_of_any, resolve_class_ref, resolve_type_ref_to_id,
 };
 use crate::decl_queries::{
-    ClassViewKey, FileTypes, InheritedLookup, classpath_facades, companion_type_id,
+    ClassViewKey, FileTypes, InheritedLookup, classpath_facades, companion_type_id_in,
     declared_nested_type_id_in, enclosing_class_type_id, type_decl_in,
 };
 use crate::item_tree::{
@@ -352,7 +352,7 @@ fn classifier_in_class<'db>(
             at = superclass;
         }
     }
-    declared_classifier(db, view, companion_type_id(db, class)?, name)
+    declared_classifier(db, view, companion_type_id_in(db, view, class)?, name)
 }
 
 /// The first classifier or type parameter named in an enclosing class.

@@ -1998,7 +1998,7 @@ pub(crate) fn enclosing_type_of<'db>(
     qualifier: Option<Type<'db>>,
     lexical: Option<vlie_salsa::TypeId<'db>>,
 ) -> Option<Type<'db>> {
-    let enclosing = vlie_def::enclosing_instance_class(db, tid)?;
+    let enclosing = vlie_def::enclosing_instance_class_in(db, view, tid)?;
     if let Some(qualifier) = qualifier {
         return enclosing_type_through(db, view, tid, enclosing, qualifier);
     }
@@ -2067,7 +2067,7 @@ fn enclosing_type_through<'db>(
         };
         // An inner supertype's own enclosing type comes from the clause that
         // names it, which the parameterized supertype chain reads.
-        let outer = vlie_def::enclosing_instance_class(db, enclosing)
+        let outer = vlie_def::enclosing_instance_class_in(db, view, enclosing)
             .and_then(|_| {
                 crate::supertypes::parameterized_supertypes(db, view, qualifier)
                     .iter()
@@ -2103,10 +2103,11 @@ fn enclosing_type_through<'db>(
 /// from the same scope as the whole reference's.
 fn written_qualifier<'db>(
     db: &'db dyn Db,
+    view: vlie_def::ClassViewKey<'db>,
     tid: vlie_salsa::TypeId<'db>,
     type_ref: &vlie_def::TypeRef,
 ) -> Option<vlie_def::TypeRef> {
-    vlie_def::enclosing_instance_class(db, tid)?;
+    vlie_def::enclosing_instance_class_in(db, view, tid)?;
     type_ref.qualifier_type_ref()
 }
 
@@ -2123,7 +2124,7 @@ pub(crate) fn enclosing_type_of_ref<'db>(
     lexical: Option<vlie_salsa::TypeId<'db>>,
     resolve: &dyn Fn(&vlie_def::TypeRef) -> Type<'db>,
 ) -> Option<Type<'db>> {
-    match written_qualifier(db, tid, type_ref) {
+    match written_qualifier(db, view, tid, type_ref) {
         Some(qualifier) => {
             let qualifier = resolve(&qualifier);
             matches!(qualifier.kind(db), TypeKind::Applied { .. })

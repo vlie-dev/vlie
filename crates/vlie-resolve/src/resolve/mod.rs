@@ -626,7 +626,8 @@ fn names_through_type<'db>(
             .filter(|found| is_resolved_name_visible(db, found, from, &from_package, true))
             .collect();
     if names.is_empty()
-        && let Some(companion) = vlie_def::companion_type_id(db, class)
+        && let Some(companion) =
+            vlie_def::companion_type_id_in(db, vlie_def::ClassViewKey::of_file(db, from), class)
     {
         names = members_over_type_closure_impl(db, companion, name, from, true);
     }
@@ -1467,6 +1468,7 @@ fn companion_members<'db>(
     if !kotlin {
         return SmallVec::new();
     }
+    let view = vlie_def::ClassViewKey::of_file(db, from_file);
     let mut seen = rustc_hash::FxHashSet::default();
     let mut level = vec![class];
     while !level.is_empty() {
@@ -1475,7 +1477,7 @@ fn companion_members<'db>(
             if !seen.insert(class) {
                 continue;
             }
-            if let Some(companion) = vlie_def::companion_type_id(db, class) {
+            if let Some(companion) = vlie_def::companion_type_id_in(db, view, class) {
                 let found = keep(members_over_type_closure_impl(
                     db,
                     companion,

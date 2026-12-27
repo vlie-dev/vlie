@@ -186,7 +186,7 @@ pub(super) fn infer_access<'db>(
     }
     let receiver = match receiver.kind(ctx.db) {
         TypeKind::Applied { base, .. } if ctx.in_progress.is_type_name(receiver_expr) => {
-            match vlie_def::companion_type_id(ctx.db, *base) {
+            match vlie_def::companion_type_id_in(ctx.db, ctx.view, *base) {
                 Some(companion) => Type::new(
                     ctx.db,
                     TypeKind::Applied {

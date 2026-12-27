@@ -172,7 +172,9 @@ pub(super) fn companions_of<'db>(ctx: &InferenceContext<'db>, class: Type<'db>) 
     std::iter::once(&class)
         .chain(supertypes.iter())
         .filter_map(|ty| match ty.kind(ctx.db) {
-            TypeKind::Applied { base, .. } => vlie_def::companion_type_id(ctx.db, *base),
+            TypeKind::Applied { base, .. } => {
+                vlie_def::companion_type_id_in(ctx.db, ctx.view, *base)
+            }
             _ => None,
         })
         .map(|companion| super::resolve::identity_class_type(ctx, companion))

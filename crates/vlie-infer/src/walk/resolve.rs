@@ -685,7 +685,7 @@ fn body_scope_type_name<'db>(
         // A Kotlin class's scope also has the classes its companion object
         // declares, and not those a superclass's does.
         if !super::flow::is_java(ctx)
-            && let Some(companion) = vlie_def::companion_type_id(ctx.db, class)
+            && let Some(companion) = vlie_def::companion_type_id_in(ctx.db, ctx.view, class)
             && let Some(tid) = nested_type_in(ctx.db, ctx.view, companion, name)
         {
             return Some(BodyTypeName::Class(tid));
@@ -1202,7 +1202,7 @@ pub(super) fn kotlin_member_denied<'db>(
     !lexical_enclosing_classes(ctx)
         .into_iter()
         .any(|(class, _)| {
-            class == owner || vlie_def::companion_type_id(ctx.db, class) == Some(owner)
+            class == owner || vlie_def::companion_type_id_in(ctx.db, ctx.view, class) == Some(owner)
         })
 }
 
@@ -1405,7 +1405,9 @@ fn kotlin_class_access_denied<'db>(
 ) -> bool {
     let is_companion = ctx.type_decl(owner).kind(ctx.db) == vlie_def::DeclKind::CompanionObject;
     let declares = |class: TypeId<'db>| {
-        class == owner || is_companion && vlie_def::companion_type_id(ctx.db, class) == Some(owner)
+        class == owner
+            || is_companion
+                && vlie_def::companion_type_id_in(ctx.db, ctx.view, class) == Some(owner)
     };
     let is_declaring = |ty: &Type<'db>| matches!(ty.kind(ctx.db), TypeKind::Applied { base, .. } if declares(*base));
     let enclosing = implicit_receiver_candidates(ctx);
@@ -4363,7 +4365,7 @@ pub(super) fn infer_field_access<'db>(
     // A `.name` selection against a class name (`Config.default`) resolves through
     // the class's companion object; type it as the companion member.
     if ctx.in_progress.is_type_name(receiver_expr)
-        && let Some(companion) = vlie_def::companion_type_id(ctx.db, *owner_tid)
+        && let Some(companion) = vlie_def::companion_type_id_in(ctx.db, ctx.view, *owner_tid)
         && let Some((member_ty, member_idx)) = lookup_field_in_type(ctx, companion, field_name)
     {
         // K04004: the class's name stands for a companion that is hidden.
