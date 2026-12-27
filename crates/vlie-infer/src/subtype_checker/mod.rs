@@ -25,7 +25,7 @@ pub(crate) mod primitives;
 mod tests;
 
 pub(crate) use self::functional::{
-    FunctionalShape, functional_arity, functional_shape, is_kotlin_function_class,
+    FunctionalShape, SamArity, functional_shape, is_kotlin_function_class, sam_arity,
 };
 pub use self::functional::{SamRule, is_functional_interface};
 
@@ -1558,8 +1558,10 @@ impl<'db> SubtypeChecker<'db> {
             // method-reference argument — spuriously ambiguous (J11006)
             // between overloads that a real arity check would leave only one
             // of applicable.
-            if functional_arity(self.db, self.view, *base, self.sam_rule) == Some(params.len()) {
-                return true;
+            match sam_arity(self.db, self.view, *base, self.sam_rule) {
+                SamArity::Known(arity) if arity == params.len() => return true,
+                SamArity::Unknown => return true,
+                SamArity::Known(_) | SamArity::NotFunctional => {}
             }
         }
 

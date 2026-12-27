@@ -1,6 +1,6 @@
 //! tests: J11009 local-class
 //! xlint: overloads
-//! verdict: javac 25.0.5 accept h=053d9ec6d9dbc0fc compiler.warn.potentially.ambiguous.overload@24:18 compiler.warn.potentially.ambiguous.overload@28:9 compiler.warn.potentially.ambiguous.overload@31:9
+//! verdict: javac 25.0.5 accept h=f3ba9d4f91afed4d compiler.warn.potentially.ambiguous.overload@24:18 compiler.warn.potentially.ambiguous.overload@32:18 compiler.warn.potentially.ambiguous.overload@36:9 compiler.warn.potentially.ambiguous.overload@39:9
 import java.util.function.Consumer;
 import java.util.function.Function;
 
@@ -18,6 +18,14 @@ class Box<T> {
 }
 
 class Host {
+    Runnable fieldInit = () -> {
+        class FieldLocal {
+            void f(Consumer<String> c) {}
+            void f(Function<String, String> g) {}
+            //~^ J11009 local-class
+        }
+    };
+
     void m() {
         class Declared {
             void f(Consumer<String> c) {}

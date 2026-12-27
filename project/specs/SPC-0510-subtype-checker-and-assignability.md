@@ -93,8 +93,8 @@ constraint solving and overload applicability policies live in
   `SamRule::{Java, Kotlin}` names the language whose rule decides which
   interfaces a lambda or method reference converts to.
   `SamRule::of(language)` gives `Kotlin` for a Kotlin source or script
-  and `Java` otherwise. `functional_shape` and `functional_arity` take
-  the rule. `SamRule::Java` admits every `DeclKind::Interface` and
+  and `Java` otherwise. `functional_shape` and `sam_arity` take the
+  rule. `SamRule::Java` admits every `DeclKind::Interface` and
   `DeclKind::FunInterface` (JLS 9.8). `SamRule::Kotlin` admits a
   `DeclKind::FunInterface`, an interface whose
   `vlie_def::declaring_language` is Java (Java source, or a class file
@@ -105,7 +105,17 @@ constraint solving and overload applicability policies live in
   shape `FunctionalShape::NotFunInterface`. `is_functional_interface`
   and the `overloads` lint's `descriptor_arity` use `SamRule::Java`. A
   `SubtypeChecker` uses `SamRule::Java` until `with_sam_rule` sets
-  another.
+  another. When deduplicating or filtering override-equivalent methods
+  of the same name and arity across superinterfaces or declared
+  overrides, `abstract_signatures` propagates `None` (unknown) whenever
+  either method's parameter erasures cannot be read, rather than merging
+  unrelated methods. `functional_shape` and `is_functional_interface`
+  return `None` for that unknown state, `sam_arity` distinguishes
+  `SamArity::Unknown` from `SamArity::NotFunctional` so
+  `SubtypeChecker::is_assignable` avoids false-positive mismatches on
+  broken overrides, and `descriptor_arity` also checks that the
+  surviving abstract method's parameter erasures are readable so
+  `J11009` skips interfaces with an unreadable lone abstract method.
 - **Per-compilation class view**: Every `SubtypeChecker` and
   `parameterized_supertypes` call is parameterized by the compilation's
   `ClassViewKey` so library class hierarchies, type parameters, and

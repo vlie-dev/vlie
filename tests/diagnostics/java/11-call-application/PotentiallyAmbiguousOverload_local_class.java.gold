@@ -1,7 +1,7 @@
 ## Source
 //! tests: J11009 local-class
 //! xlint: overloads
-//! verdict: javac 25.0.5 accept h=053d9ec6d9dbc0fc compiler.warn.potentially.ambiguous.overload@24:18 compiler.warn.potentially.ambiguous.overload@28:9 compiler.warn.potentially.ambiguous.overload@31:9
+//! verdict: javac 25.0.5 accept h=f3ba9d4f91afed4d compiler.warn.potentially.ambiguous.overload@24:18 compiler.warn.potentially.ambiguous.overload@32:18 compiler.warn.potentially.ambiguous.overload@36:9 compiler.warn.potentially.ambiguous.overload@39:9
 import java.util.function.Consumer;
 import java.util.function.Function;
 
@@ -19,6 +19,14 @@ class Box<T> {
 }
 
 class Host {
+    Runnable fieldInit = () -> {
+        class FieldLocal {
+            void f(Consumer<String> c) {}
+            void f(Function<String, String> g) {}
+            //~^ J11009 local-class
+        }
+    };
+
     void m() {
         class Declared {
             void f(Consumer<String> c) {}
@@ -35,7 +43,8 @@ class Host {
 }
 
 ## Diagnostics
-  (count: 3)
-J11009    PotentiallyAmbiguousOverload         'f(Function<String, String>)' in 'Declared' and 'f(Consumer<String>)' in 'Declared' take different functional interfaces of the same arity at one position, so a call passing an implicitly typed lambda there is ambiguous. Rename one, or change its parameters.  24:18..24:19  "f"
-J11009    PotentiallyAmbiguousOverload         'h(Function<String, String>)' in 'Second' and 'h(Consumer<String>)' in 'First' take different functional interfaces of the same arity at one position, so a call passing an implicitly typed lambda there is ambiguous. Rename one, or change its parameters.  28:9..28:14   "class"
-J11009    PotentiallyAmbiguousOverload         'k(Function<String, Integer>)' in 'Box' and 'k(Consumer<String>)' in 'Box' take different functional interfaces of the same arity at one position, so a call passing an implicitly typed lambda there is ambiguous. Rename one, or change its parameters.  31:9..31:14   "class"
+  (count: 4)
+J11009    PotentiallyAmbiguousOverload         'f(Function<String, String>)' in 'FieldLocal' and 'f(Consumer<String>)' in 'FieldLocal' take different functional interfaces of the same arity at one position, so a call passing an implicitly typed lambda there is ambiguous. Rename one, or change its parameters.  24:18..24:19  "f"
+J11009    PotentiallyAmbiguousOverload         'f(Function<String, String>)' in 'Declared' and 'f(Consumer<String>)' in 'Declared' take different functional interfaces of the same arity at one position, so a call passing an implicitly typed lambda there is ambiguous. Rename one, or change its parameters.  32:18..32:19  "f"
+J11009    PotentiallyAmbiguousOverload         'h(Function<String, String>)' in 'Second' and 'h(Consumer<String>)' in 'First' take different functional interfaces of the same arity at one position, so a call passing an implicitly typed lambda there is ambiguous. Rename one, or change its parameters.  36:9..36:14   "class"
+J11009    PotentiallyAmbiguousOverload         'k(Function<String, Integer>)' in 'Box' and 'k(Consumer<String>)' in 'Box' take different functional interfaces of the same arity at one position, so a call passing an implicitly typed lambda there is ambiguous. Rename one, or change its parameters.  39:9..39:14   "class"

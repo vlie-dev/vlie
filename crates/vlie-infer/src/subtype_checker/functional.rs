@@ -92,29 +92,42 @@ pub fn is_functional_interface<'db>(
         .map(|shape| matches!(shape, FunctionalShape::Functional { .. }))
 }
 
-/// The parameter count of the one abstract method that makes `base` an
-/// interface a lambda of `rule`'s language implements (JLS 9.9), or `None`
-/// when it is none: `rule` must admit it, and the abstract methods it
-/// declares and inherits, one per override-equivalent signature, less those
-/// it declares a default for, must be exactly one.
-pub(crate) fn functional_arity<'db>(
+/// Outcome of classifying an interface's SAM arity under a [`SamRule`].
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub(crate) enum SamArity {
+    /// Known functional interface with exactly one abstract method of this arity.
+    Known(usize),
+    /// Known non-functional type (not an interface, not admitted by the rule,
+    /// unresolved error declaration, or zero / multiple abstract methods).
+    NotFunctional,
+    /// Admitted interface whose abstract-method or override parameter erasures
+    /// could not be read, so its functional shape is unknown.
+    Unknown,
+}
+
+/// Classifies `base`'s SAM arity under `rule`, distinguishing a known
+/// non-functional type from an admitted interface whose signatures could not
+/// be read.
+pub(crate) fn sam_arity<'db>(
     db: &'db dyn vlie_salsa::Db,
     view: vlie_def::ClassViewKey<'db>,
     base: TypeId<'db>,
     rule: SamRule,
-) -> Option<usize> {
+) -> SamArity {
     if !matches!(
         vlie_def::type_decl_in(db, view, base).kind(db),
         vlie_def::DeclKind::Interface | vlie_def::DeclKind::FunInterface
     ) || !rule.admits(db, view, base)
     {
-        return None;
+        return SamArity::NotFunctional;
     }
     let mut methods: Vec<AbstractMethod<'_>> = Vec::new();
-    abstract_signatures(db, view, base, base, 0, &mut methods)?;
+    if abstract_signatures(db, view, base, base, 0, &mut methods).is_none() {
+        return SamArity::Unknown;
+    }
     match methods.as_slice() {
-        [method] => Some(method.arity),
-        _ => None,
+        [method] => SamArity::Known(method.arity),
+        _ => SamArity::NotFunctional,
     }
 }
 
@@ -230,8 +243,9 @@ impl<'db> AbstractMethod<'db> {
 /// Adds to `out` every abstract method `base` declares or inherits through
 /// its superinterfaces, read as members of `root`, once each, less those
 /// `base` declares a default or static method of the same signature for.
-/// `None` when a member's arity or parameter erasures are unknown or the
-/// hierarchy runs past `depth` 16, a cycle only broken code has.
+/// `None` when a member's arity is unknown, two same-name and same-arity
+/// methods have unreadable parameter erasures, or the hierarchy runs past
+/// `depth` 16, a cycle only broken code has.
 fn abstract_signatures<'db>(
     db: &'db dyn vlie_salsa::Db,
     view: vlie_def::ClassViewKey<'db>,
