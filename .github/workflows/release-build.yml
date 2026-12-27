@@ -180,6 +180,12 @@ jobs:
             export MISE_JAVA_VERSION=zulu-25.38.201.0
           fi
           mise install java maven gradle python
+          # The JDKs that some of the builds ask Gradle for. The sync finds them
+          # among mise's; Temurin lacks some of them for some platforms.
+          for major in 11 17 21 26; do
+            mise install "java@temurin-$major" || mise install "java@zulu-$major" \
+              || echo "::warning::no JDK $major for $PLATFORM"
+          done
           JAVA_HOME=$(mise where java)
           export JAVA_HOME
           echo "JAVA_HOME=$JAVA_HOME" >> "$GITHUB_ENV"
@@ -189,18 +195,20 @@ jobs:
           # A build downloads its dependencies, and a repository can refuse a
           # request when there are many, so a failed project gets two more tries.
           mise exec python -- python tools/pgo-train.py list | tr -d '\r' > "$RUNNER_TEMP/training-projects"
+          failed=
           while read -r project; do
             for attempt in 1 2 3; do
               if "target/$TARGET/release/vlie-corpus" check-corpus --project "$project" --prepare < /dev/null; then
-                break
+                continue 2
               fi
-              if [ "$attempt" = 3 ]; then
-                echo "::error::the training project $project can't be prepared"
-                exit 1
-              fi
-              sleep $((attempt * 30))
+              sleep $((attempt * 10))
             done
+            failed="$failed $project"
           done < "$RUNNER_TEMP/training-projects"
+          if [ -n "$failed" ]; then
+            echo "::error::these training projects can't be prepared:$failed"
+            exit 1
+          fi
 
       # On ARM64, the MSVC linker breaks the profile's symbol names
       # (rust-lang/rust#150123), so that training build links with LLD.

@@ -1102,7 +1102,8 @@ runs `tools/pgo.sh` for `vlied` on its own native runner, in this order:
    with `vlie-corpus check-corpus --prepare`, because a prepared model
    names absolute jar paths and cannot move between runners. A project
    that fails to prepare, as when a repository refuses a download, gets
-   two more tries.
+   two more tries. The leg installs Java 11, 17, 21, and 26 for the
+   builds that ask Gradle for one of them.
 2. **Instrumented build.** `--profile dist` with `-C profile-generate`
    and the `vlied` feature `pgo-train` into its own target directory. On
    Windows the feature ends the run through the C runtime, which writes
