@@ -722,3 +722,85 @@ fn distinct_captures_get_distinct_numbers_in_one_rendering() {
     // Printing the first capture again keeps its assigned number.
     assert_eq!(p.display_type(cap1), "capture#1 of ?");
 }
+
+#[test]
+fn mutually_bounded_pass1_and_final_captures_share_one_number() {
+    let db = new_db();
+    let owner = class_id(db.db(), "app", &["R"]);
+    let comparable = class_id(db.db(), "java.lang", &["Comparable"]);
+    let site = CaptureSite::Expression(0);
+
+    // Pass 1 captures: each upper bound holds the sibling's self-placeholder.
+    let ph_a = Type::capture_self_placeholder(db.db(), owner, 0);
+    let ph_b = Type::capture_self_placeholder(db.db(), owner, 1);
+    let cap_a_pass1 = Type::new(
+        db.db(),
+        TypeKind::Captured {
+            owner,
+            index: 0,
+            upper: applied(db.db(), comparable, vec![TypeArg::Invariant(ph_b)]),
+            lower: None,
+            site,
+        },
+        Nullability::Unknown,
+    );
+    let cap_b_pass1 = Type::new(
+        db.db(),
+        TypeKind::Captured {
+            owner,
+            index: 1,
+            upper: applied(db.db(), comparable, vec![TypeArg::Invariant(ph_a)]),
+            lower: None,
+            site,
+        },
+        Nullability::Unknown,
+    );
+
+    // Pass 2 finalized captures: each upper bound substitutes the sibling's
+    // pass-1 capture, giving two distinct interned `Type` values per capture
+    // that share `(owner, index, site)`.
+    let cap_a_final = Type::new(
+        db.db(),
+        TypeKind::Captured {
+            owner,
+            index: 0,
+            upper: applied(db.db(), comparable, vec![TypeArg::Invariant(cap_b_pass1)]),
+            lower: None,
+            site,
+        },
+        Nullability::Unknown,
+    );
+    let cap_b_final = Type::new(
+        db.db(),
+        TypeKind::Captured {
+            owner,
+            index: 1,
+            upper: applied(db.db(), comparable, vec![TypeArg::Invariant(cap_a_pass1)]),
+            lower: None,
+            site,
+        },
+        Nullability::Unknown,
+    );
+
+    let p = printer(db.db()).with_kotlin_style(false);
+    assert_eq!(
+        p.display_type(cap_a_final),
+        "capture#1 of ? extends Comparable<capture#2 of ? extends ...>"
+    );
+    assert_eq!(
+        p.display_type(cap_b_final),
+        "capture#2 of ? extends Comparable<capture#1 of ? extends ...>"
+    );
+
+    // With higher depth, a re-entered pass-1 form inside its own finalized
+    // capture resolves to `capture#1` instead of minting a new number.
+    let deep = printer(db.db()).with_kotlin_style(false).with_max_depth(6);
+    assert_eq!(
+        deep.display_type(cap_a_final),
+        "capture#1 of ? extends Comparable<capture#2 of ? extends Comparable<capture#1>>"
+    );
+    assert_eq!(
+        deep.display_type(cap_b_final),
+        "capture#2 of ? extends Comparable<capture#1 of ? extends Comparable<capture#2>>"
+    );
+}

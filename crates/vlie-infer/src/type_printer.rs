@@ -5,7 +5,7 @@ use std::cell::RefCell;
 use std::fmt::Write;
 
 use vlie_salsa::Db;
-use vlie_types::{Nullability, PrimitiveType, Type, TypeArg, TypeKind};
+use vlie_types::{CaptureSite, Nullability, PrimitiveType, Type, TypeArg, TypeKind};
 
 /// One part of a printed type: its text, and the class or alias the text
 /// names, so an editor can link `Helper` in `Map<String, Helper>` to its
@@ -63,6 +63,10 @@ impl<'db> Parts<'db> {
     }
 }
 
+/// Identity of a captured type variable: the class that owns the parameter,
+/// the parameter's declaration index, and the capture conversion site.
+type CaptureKey<'db> = (vlie_salsa::TypeId<'db>, u16, CaptureSite);
+
 /// Capture numbering state shared across all `display_*` calls on one
 /// [`TypePrinter`], so distinct captures within a single rendering or
 /// diagnostic message receive distinct 1-based numbers (`capture#1`,
@@ -70,12 +74,14 @@ impl<'db> Parts<'db> {
 /// their enclosing capture.
 #[derive(Default)]
 struct CaptureState<'db> {
-    /// Canonicalized capture types (top nullability normalized to `NotNull`)
-    /// in order of first appearance; the 1-based number is `index + 1`.
-    assigned: Vec<Type<'db>>,
+    /// Capture identities in order of first appearance; the 1-based number is
+    /// `index + 1`. Keying on `(owner, index, site)` rather than the full
+    /// interned `Type` keeps one number when mutually bounded captures appear
+    /// in both their pass-1 and finalized forms.
+    assigned: Vec<CaptureKey<'db>>,
     /// Stack of captures currently being rendered, outermost to innermost:
-    /// `(owner, raw_param_index, capture_number)`.
-    active: Vec<(vlie_salsa::TypeId<'db>, u16, usize)>,
+    /// `(capture_key, capture_number)`.
+    active: Vec<(CaptureKey<'db>, usize)>,
 }
 
 /// Converts interned [`Type`] values to human-readable strings.
@@ -276,14 +282,15 @@ impl<'db> TypePrinter<'db> {
                 index,
                 upper,
                 lower,
-                ..
+                site,
             } => {
-                let id = self.capture_number(ty);
+                let key = (*owner, *index, *site);
+                let id = self.capture_number(key);
                 if self.active_capture_by_id(id) {
                     out.capture_ref(id);
                     return;
                 }
-                self.captures.borrow_mut().active.push((*owner, *index, id));
+                self.captures.borrow_mut().active.push((key, id));
                 match lower {
                     Some(lower) => {
                         out.capture_prefix(id, " of ? super ");
@@ -302,10 +309,9 @@ impl<'db> TypePrinter<'db> {
         }
     }
 
-    fn capture_number(&self, ty: Type<'db>) -> usize {
-        let key = ty.with_top_nullability(self.db, Nullability::NotNull);
+    fn capture_number(&self, key: CaptureKey<'db>) -> usize {
         let mut state = self.captures.borrow_mut();
-        if let Some(pos) = state.assigned.iter().position(|&t| t == key) {
+        if let Some(pos) = state.assigned.iter().position(|&k| k == key) {
             pos + 1
         } else {
             state.assigned.push(key);
@@ -318,7 +324,7 @@ impl<'db> TypePrinter<'db> {
             .borrow()
             .active
             .iter()
-            .any(|&(_, _, active_id)| active_id == id)
+            .any(|&(_, active_id)| active_id == id)
     }
 
     fn active_capture_for_placeholder(
@@ -331,8 +337,8 @@ impl<'db> TypePrinter<'db> {
             .active
             .iter()
             .rev()
-            .find(|&&(o, idx, _)| o == owner && idx == raw_index)
-            .map(|&(_, _, id)| id)
+            .find(|&&((o, idx, _), _)| o == owner && idx == raw_index)
+            .map(|&(_, id)| id)
     }
 
     fn display_primitive(&self, p: PrimitiveType) -> String {

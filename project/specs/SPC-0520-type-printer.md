@@ -124,29 +124,31 @@ All 14 `TypeKind` variants render as follows (REQ-2101):
 | `InferVar { .. }`                        | `<postponed>` (fixup turns leaked vars into `Error` -> `<error>`)                                                 | `<postponed>`                                                                                                     |
 | `Captured { upper, lower, .. }`          | `capture#<n> of ?`, `capture#<n> of ? extends U`, or `capture#<n> of ? super L` (`capture#<n>` on self-reference) | `capture#<n> of ?`, `capture#<n> of ? extends U`, or `capture#<n> of ? super L` (`capture#<n>` on self-reference) |
 
-`Captured` assigns each distinct capture (keyed with its top-level
-nullability normalized to `NotNull`) a 1-based number (`capture#1`,
-`capture#2`, ...) in order of first appearance across all `display_*`
-calls on the same `TypePrinter` instance, so distinct captures within a
-single diagnostic message stay distinguishable while repeated
-occurrences of the same capture keep the same number. Outside its own
-bound, a capture renders from its bounds as `capture#<n> of ? super L`
-when `lower` is `Some(L)`, `capture#<n> of ?` when `lower` is `None` and
-`upper` is `java.lang.Object`, and `capture#<n> of ? extends U`
-otherwise. While rendering a capture's bound, `TypePrinter` pushes
-`(owner, index, n)` onto an active-capture stack; any recursive
-reference to an active capture — either directly or through a capture
-self-placeholder decoded with `Type::decode_capture_placeholder` —
-renders as `capture#<n>` (for example,
-`capture#1 of ? extends Enum<capture#1>`). A decoded placeholder with no
-matching enclosing capture falls back to `display_type_param` for its
-underlying parameter index. In Kotlin style, `Array(Primitive(Int))`
-renders as `IntArray` (`kotlin.IntArray` when `use_short_names` is
-`false`), `Array(Primitive)` stands only for a JVM `int[]`; a Kotlin
-array of `Int` elements, a literal `[1, 2, 3]` or `T[]` with `T` solved
-to `Int`, is `Array(kotlin.Int)` and renders as `Array<Int>`. The other
-primitive arrays render likewise as `BooleanArray`, `ByteArray`,
-`ShortArray`, `LongArray`, `FloatArray`, `DoubleArray`, and `CharArray`.
+`Captured` assigns each distinct capture (keyed by its identity
+`(owner, index, site)`) a 1-based number (`capture#1`, `capture#2`, ...)
+in order of first appearance across all `display_*` calls on the same
+`TypePrinter` instance, so distinct captures within a single diagnostic
+message stay distinguishable while repeated occurrences of the same
+capture — including pass-1 and finalized forms of mutually bounded
+captures — keep the same number. Outside its own bound, a capture
+renders from its bounds as `capture#<n> of ? super L` when `lower` is
+`Some(L)`, `capture#<n> of ?` when `lower` is `None` and `upper` is
+`java.lang.Object`, and `capture#<n> of ? extends U` otherwise. While
+rendering a capture's bound, `TypePrinter` pushes
+`((owner, index, site), n)` onto an active-capture stack; any recursive
+reference to an active capture — either directly by matching
+`(owner, index, site)` or through a capture self-placeholder decoded
+with `Type::decode_capture_placeholder` — renders as `capture#<n>` (for
+example, `capture#1 of ? extends Enum<capture#1>`). A decoded
+placeholder with no matching enclosing capture falls back to
+`display_type_param` for its underlying parameter index. In Kotlin
+style, `Array(Primitive(Int))` renders as `IntArray` (`kotlin.IntArray`
+when `use_short_names` is `false`), `Array(Primitive)` stands only for a
+JVM `int[]`; a Kotlin array of `Int` elements, a literal `[1, 2, 3]` or
+`T[]` with `T` solved to `Int`, is `Array(kotlin.Int)` and renders as
+`Array<Int>`. The other primitive arrays render likewise as
+`BooleanArray`, `ByteArray`, `ShortArray`, `LongArray`, `FloatArray`,
+`DoubleArray`, and `CharArray`.
 
 ### Nullability suffix and parenthesization
 
