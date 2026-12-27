@@ -432,7 +432,13 @@ During fixup:
 - `J01107` (`JIllegalParenthesizedExpression`) is emitted for
   parenthesized type names.
 - Resolution maps convert `(TypeId, member_index)` and `ResolvedName`
-  entries into `DefId`s using `member_def_id` (REQ-2211):
+  entries into `DefId`s using `member_def_id` (REQ-2211). A bare name
+  that resolves as `Member` or `Extension` and reads or writes a field
+  or property is a `path_resolutions` entry naming that member of the
+  class that declares it, whether the implicit receiver is a class
+  around the body or an extension receiver. A resolved call of an
+  ordinary function, including an extension function, is a
+  `call_resolutions` entry. The result holds:
 - **Inline fields on `InferenceResult`**: `expr_types: ExprTypeMap`,
   `call_resolutions: SparseMap`, `path_resolutions: SparseMap`,
   `field_resolutions: SparseMap`, `binding_types: SparseMap`,

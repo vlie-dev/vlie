@@ -138,7 +138,8 @@ empty initial result instead of panicking.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-testsuite/tests/layers.rs]
+- tests: [crates/vlie-testsuite/tests/layers.rs,
+  crates/vlie-infer/tests/kotlin_extensions.rs]
 
 `InferenceResult` MUST record, for navigation, the resolved target of
 every call, field access, and method reference as a `DefId`.

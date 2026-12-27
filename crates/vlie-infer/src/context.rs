@@ -1619,9 +1619,14 @@ impl<'db> InferenceContext<'db> {
                             Some(DefId::new(DefKind::Type(*tid)))
                         }
                         // A bare name that resolves to a field or property of an
-                        // enclosing class.
+                        // enclosing class, or of an implicit extension receiver.
+                        // `member_index` is in the owner's space either way.
                         vlie_resolve::ResolvedName::Member {
                             owner,
+                            member_index,
+                        }
+                        | vlie_resolve::ResolvedName::Extension {
+                            receiver: owner,
                             member_index,
                         } => Some(member_def_id(
                             db,
@@ -1646,9 +1651,6 @@ impl<'db> InferenceContext<'db> {
                                     DefKind::Function,
                                 )
                             }),
-                        // An extension's index is in its declaring file's space, not
-                        // the receiver's, so it has no `DefId` yet.
-                        vlie_resolve::ResolvedName::Extension { .. } => None,
                         _ => None,
                     };
                     def_id.map(|d| (id, d))
