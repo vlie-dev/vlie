@@ -349,17 +349,17 @@ extension called on an incompatible receiver type (`K06011`) (REQ-8498).
   (`walk/call.rs::takes_receiver`), while extension-function values and
   local extensions apply a class-only prefilter
   (`walk/extension.rs::receiver_accepts`), so extensions whose receivers
-  do not match the bound (such as array overloads on a collection-bounded
-  receiver) do not compete while genuinely ambiguous extensions that
-  accept the bound report `K06008`. Mapped library extensions with the
-  same formal types and specificity rank are grouped when each is at
-  least as specific as the other (SPC-0550). Extension overloads that
-  agree on a lambda's input types use those types to infer its result
-  for applicability, including the numeric result overloads of `sumOf`
-  (SPC-0550). An unresolved argument, receiver, reachable receiver upper
-  bound, or applicable signature's effective parameter or receiver
-  cannot establish ambiguity (REQ-5858). Nor can a candidate with a type
-  parameter bounded by another of its own
+  do not match the bound (such as array overloads on a
+  collection-bounded receiver) do not compete while genuinely ambiguous
+  extensions that accept the bound report `K06008`. Mapped library
+  extensions with the same formal types and specificity rank are grouped
+  when each is at least as specific as the other (SPC-0550). Extension
+  overloads that agree on a lambda's input types use those types to
+  infer its result for applicability, including the numeric result
+  overloads of `sumOf` (SPC-0550). An unresolved argument, receiver,
+  reachable receiver upper bound, or applicable signature's effective
+  parameter or receiver cannot establish ambiguity (REQ-5858). Nor can a
+  candidate with a type parameter bounded by another of its own
   (`fun <T, S : T?> f(a: T, b: S)`), which kotlinc rejects when the two
   are given types with no common value. A common source set's function
   is one candidate in every source set that refines it, because
