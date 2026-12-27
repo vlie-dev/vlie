@@ -343,13 +343,15 @@ and `unify` return `bool` and never panic (REQ-2013).
   `suspend` flags (REQ-8486, REQ-8487), contravariant parameters of
   matching arity, and a covariant return type (REQ-2053). An extension
   function type's receiver is its first parameter, so `A.(B) -> C` and
-  `(A, B) -> C` are subtypes of each other. In Kotlin a function type is
-  the class `kotlin.FunctionN`, or `kotlin.coroutines.SuspendFunctionN`
-  when it is `suspend`, with its parameter types and result as type
-  arguments. Compared with a class type on either side it is read as
-  that class, so a class that implements `(Int) -> String` is a value of
-  the type and `(Int) -> String` is a `Function<String>`. A Java
-  lambda's function type is a subtype of no class.
+  `(A, B) -> C` are subtypes of each other, and inference reduction
+  relates their parts in the same order (SPC-0570). In Kotlin a function
+  type is the class `kotlin.FunctionN`, or
+  `kotlin.coroutines.SuspendFunctionN` when it is `suspend`, with its
+  parameter types and result as type arguments. Compared with a class
+  type on either side it is read as that class, so a class that
+  implements `(Int) -> String` is a value of the type and
+  `(Int) -> String` is a `Function<String>`. A Java lambda's function
+  type is a subtype of no class.
 - **Flexible types**: `Flexible(L, U) <: T` iff `L <: T`;
   `T <: Flexible(L, U)` iff `T <: U`. (No production path constructs
   `TypeKind::Flexible`; in `subtype_checker/mod.rs`, Rules 4, 5, and 9

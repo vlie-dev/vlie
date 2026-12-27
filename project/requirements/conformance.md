@@ -416,6 +416,8 @@ compiler-internal diagnostics are out of scope.
   tests/diagnostics/kotlin/06-resolution/CallTowerPriority.kt,
   tests/diagnostics/kotlin/06-resolution/CallTowerReviewClean.kt,
   tests/diagnostics/kotlin/06-resolution/LocalClassConstructorsClean.kt,
+  tests/diagnostics/kotlin/08-type-compatibility/ReceiverFunctionTypeInterchange.kt,
+  tests/diagnostics/kotlin/10-type-inference/PropertyReceiverTakesNoExpectedType.kt,
   tests/diagnostics/kotlin/18-operators-and-conventions/IncrementResultSmartCast.kt]
 
 Vlie MUST report no error-level diagnostic on a Kotlin source file that

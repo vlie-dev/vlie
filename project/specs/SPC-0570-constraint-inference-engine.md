@@ -329,6 +329,19 @@ five defaulted hooks (overridden only by `JavaPolicy`):
 | `incorporation`                     | Default (`PerVariable`) | `Incorporation::PerVariable` (Kotlin) vs. `Incorporation::Complete` (Java)                               |
 | `fresh_type_variable`               | Default (`None`)        | Java JLS §18.4 second-method retry (`instantiateAsUninferredVars`, `REQ-5848`)                           |
 
+Both policies reduce two function types with the same number of inputs
+part by part (`reduce_with`). A Kotlin extension function type's
+receiver is its first input, so `A.(B) -> C` and `(A, B) -> C` bound
+each other's variables. Under equality, as between two invariant type
+arguments, the inputs and the results are equal. Under subtyping the
+inputs relate contravariantly and the results covariantly, both by
+compatibility, and a `Unit` or `void` result on the supertype side asks
+nothing of the other result. A `suspend` function type and a plain one
+contradict each other. Kotlin converts a plain function value passed as
+an argument to a `suspend` parameter before it is constrained
+(`suspend_converted` in `walk/solve.rs`), which leaves function types
+nested in either side unchanged.
+
 - **`JavaPolicy` (`infer/java.rs`)**:
 - **Scheduling**: Tarjan SCCs over `BOUND` (variable mentions in bounds
   and capture bounds) and `STUCK` (callback input -> output) edges,
