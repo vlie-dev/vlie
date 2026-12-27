@@ -43,6 +43,16 @@ impl Editor {
     /// background work ends, which would otherwise change the revision a
     /// staging run reads.
     fn open(folders: &[&Path]) -> Self {
+        let editor = Self::connect(folders);
+        if let Some(root) = folders.first() {
+            settle(&editor.endpoint, root);
+        }
+        editor
+    }
+
+    /// Starts the editor connection and sends initialization. A test that
+    /// holds background work back can release it before waiting for readiness.
+    fn connect(folders: &[&Path]) -> Self {
         let runtime = tokio::runtime::Runtime::new().unwrap();
         let state = tempfile::tempdir().unwrap();
         let (input, server_input) = tokio::io::duplex(1 << 16);
@@ -85,7 +95,6 @@ impl Editor {
             version: 0,
             _state: state,
         };
-        let root = folders.first().map(|path| path.to_path_buf());
         let folders: Vec<_> = folders
             .iter()
             .map(|path| json!({"uri": vlie_lsp::uri::from_path(path), "name": "folder"}))
@@ -93,9 +102,6 @@ impl Editor {
         editor.send(&json!({"id": 1, "method": "initialize", "params": {
             "processId": null, "capabilities": {}, "workspaceFolders": folders}}));
         editor.send(&json!({"method": "initialized", "params": {}}));
-        if let Some(root) = root {
-            settle(&editor.endpoint, &root);
-        }
         editor
     }
 
@@ -240,7 +246,7 @@ fn editor_readiness_waits_for_initial_usage_collection() {
         .unwrap();
     permit.lock().unwrap();
 
-    let editor = Editor::open(&[&root]);
+    let editor = Editor::connect(&[&root]);
     // Wait independently for indexing, while the initial collection cannot
     // finish. Start the release timer only once the file is available.
     let deadline = Instant::now() + PATIENCE;
@@ -268,7 +274,7 @@ fn editor_readiness_waits_for_initial_usage_collection() {
     editor.has_applied(&root, &file, "class Saved {}");
     let ready = editor
         .endpoint
-        .call(root.clone(), &Arc::default(), |state| {
+        .call(root, &Arc::default(), |state| {
             state.command_snapshot(TextSource::Overlay, None, Isolation::Shared)
         })
         .unwrap()
