@@ -54,7 +54,8 @@ workspace.files("src/**/*.java", limit = 10)
 
 The source file at a workspace path, or `None`.
 
-- `path`: A workspace path, relative to its root.
+- `path`: A workspace-relative path or mapped absolute client path.
+- Fails when the attachment refuses the path.
 
 Limits: 100 ticks, and one per item returned.
 
@@ -73,6 +74,7 @@ The declarations a target selects, in path order.
 - `limit`: The most items returned, at least 1; `total` still counts all
   of them.
 - Fails when the target is malformed.
+- Fails when the attachment refuses the target path.
 - Fails when `limit` is below 1.
 
 Limits: At most `limit` items, with `total` and `truncated`; 100 ticks,
@@ -953,12 +955,13 @@ arg.list(doc = "What it is.")
 
 `path(*, doc: str, default: any = ...) -> ArgSpec` (stable)
 
-A path inside the workspace.
+A path inside the workspace, including mapped absolute client paths.
 
 - `doc`: What the argument is, in one line.
 - `default`: Its value when none is given; without one the argument is
   required.
 - Fails when the default isn't a JSON value.
+- Fails when the attachment refuses the path.
 
 Limits: None.
 
@@ -976,6 +979,7 @@ A declaration target, which arrives as the declaration.
 - `default`: Its value when none is given; without one the argument is
   required.
 - Fails when the default isn't a JSON value.
+- Fails when the attachment refuses the target path.
 
 Limits: None.
 

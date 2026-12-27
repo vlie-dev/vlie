@@ -2,7 +2,7 @@
 id: SPC-0750
 artifact: spec
 status: live
-revised: 2026-12-26
+revised: 2026-12-27
 states:
   [
     REQ-1985,
@@ -1450,12 +1450,15 @@ and resolves it to an existing directory before opening the session. MCP
 client roots have no role in workspace selection. The client relays the
 session to the matching daemon, which serves it on the workspace it
 holds for the root (`SPC-0755`), unless the caller opts out of
-forwarding. The engine reserves stdout for protocol frames. Clean input
-EOF cancels outstanding evaluations and exits `0` after the evaluator
-stops. Launch and transport errors go to stderr and exit `2`. On Unix
-the engine ignores `SIGPIPE` while serving so a closed stdout pipe
-follows the transport-error path. The forwarding client reports the same
-transport failure and exits `2`.
+forwarding. A mapped or root-limited attachment serves MCP in a private
+worker with read-only evaluation and dry-run previews, mapped and
+validated source paths, and the saved project model without sync. The
+engine reserves stdout for protocol frames. Clean input EOF cancels
+outstanding evaluations and exits `0` after the evaluator stops. Launch
+and transport errors go to stderr and exit `2`. On Unix the engine
+ignores `SIGPIPE` while serving so a closed stdout pipe follows the
+transport-error path. The forwarding client reports the same transport
+failure and exits `2`.
 
 `vlie-mcp::serve` accepts a byte reader, writer, and `EvalHost`. It
 accepts `2026-07-28` requests with per-request protocol version and
@@ -1499,19 +1502,19 @@ rename destination that appeared since, has status `conflict`. Neither
 writes.
 
 Calls use the selected workspace and their own arguments, with fresh
-evaluation state. In the daemon (`SPC-0755`) a call reads the unsaved
-editor buffers below the root in place of the saved files, a file never
-saved included. A server started without the daemon (`REQ-0762`) has no
-editor and reads the saved files, loading the workspace for each call.
-The same call gives the same result in both on the same files
-(`REQ-0722`). With `disk`, the call reads the saved files. Either way
-the result names the text of each diverging file (`SPC-0760`,
-`REQ-0767`), and `max_output_bytes` never cuts that record. A worker
-whose daemon can't give it the buffers makes the call a tool error. The
-first text block of a read-only result is the bytes `vlie run` writes to
-stdout for the same script, arguments, and workspace (`REQ-0782`). Each
-diagnostic the result holds follows as a block of its own, the line the
-`text` format prints for it.
+evaluation state. In an unconfined daemon session (`SPC-0755`) a call
+reads the unsaved editor buffers below the root in place of the saved
+files, a file never saved included. A server started without the daemon
+(`REQ-0762`) has no editor and reads the saved files, loading the
+workspace for each call. The same call gives the same result in both on
+the same files (`REQ-0722`). With `disk`, the call reads the saved
+files. Either way the result names the text of each diverging file
+(`SPC-0760`, `REQ-0767`), and `max_output_bytes` never cuts that record.
+A worker whose daemon can't give it the buffers makes the call a tool
+error. The first text block of a read-only result is the bytes
+`vlie run` writes to stdout for the same script, arguments, and
+workspace (`REQ-0782`). Each diagnostic the result holds follows as a
+block of its own, the line the `text` format prints for it.
 
 Within `vlie_eval`, `workspace.diagnostics` accepts an `overlays` list
 where each item has string `path` and `text` fields (`dict` or

@@ -241,6 +241,10 @@ pub(crate) fn workspace_methods(builder: &mut MethodsBuilder) {
     ) -> starlark::Result<Value<'v>> {
         let run = &this.run;
         run.enter("workspace.file", eval)?;
+        let path = run
+            .analysis()
+            .input_path(path)
+            .map_err(|error| refuse(error.to_string()))?;
         let found = run.read(|db| {
             let ids = db.workspace()?.files(db).iter().copied();
             ids.filter(|&id| vlie_salsa::declaring_file(db, id) == id)
@@ -266,9 +270,12 @@ pub(crate) fn workspace_methods(builder: &mut MethodsBuilder) {
         let limit = Limit::new(limit)?;
         let run = &this.run;
         run.enter("workspace.find", eval)?;
+        let target = run
+            .input_target(target)
+            .map_err(|error| refuse(error.to_string()))?;
         let page = run
             .read(|db| {
-                key::find(run, db, target)
+                key::find(run, db, &target)
                     .map(|keys| sorted_page(keys, limit, |key| key.order(run, db)))
             })?
             .map_err(|reason| refuse(format!("`{target}` {reason}")))?;
@@ -464,11 +471,11 @@ pub(crate) const WORKSPACE: Type = Type {
                 ty: "str",
                 default: None,
                 passed: Pass::Positional,
-                doc: "A workspace path, relative to its root.",
+                doc: "A workspace-relative path or mapped absolute client path.",
             }],
             returns: "file | None",
             doc: "The source file at a workspace path, or `None`.",
-            errors: &[],
+            errors: &["the attachment refuses the path"],
             limits: PLAIN,
             stability: Stability::Stable,
             example: "workspace.file(\"src/p/Shape.java\")",
@@ -487,7 +494,11 @@ pub(crate) const WORKSPACE: Type = Type {
             ],
             returns: "Page[Declaration]",
             doc: "The declarations a target selects, in path order.",
-            errors: &["the target is malformed", "`limit` is below 1"],
+            errors: &[
+                "the target is malformed",
+                "the attachment refuses the target path",
+                "`limit` is below 1",
+            ],
             limits: PAGED,
             stability: Stability::Stable,
             example: "workspace.find(\"p.Shape#area\")",

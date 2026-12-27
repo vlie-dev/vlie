@@ -454,17 +454,14 @@ fn start(
     let open_ended = method.is_lsp() || open_ended_command;
     if let Some(paths) = paths {
         super::paths::prepare_worker(&mut call, &paths)?;
-        let raw_stdout = {
-            use clap::Parser as _;
-            let args =
-                std::iter::once(std::ffi::OsString::from("vlie")).chain(call.args.iter().cloned());
-            vlie::cli::Cli::try_parse_from(args).is_ok_and(|cli| {
-                matches!(
-                    cli.command,
-                    Some(vlie::cli::Commands::Fmt { stdin: true, .. })
+        let raw_stdout = parsed_cli.as_ref().is_some_and(|cli| {
+            matches!(
+                cli.command,
+                Some(
+                    vlie::cli::Commands::Fmt { stdin: true, .. } | vlie::cli::Commands::Mcp { .. }
                 )
-            })
-        };
+            )
+        });
         if method.is_lsp() {
             call.one_stream = false;
         }

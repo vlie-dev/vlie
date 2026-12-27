@@ -344,7 +344,7 @@ duplicate import resolution or cyclic optional features.
 
 - class: operational
 - status: approved
-- revised: 2026-12-25
+- revised: 2026-12-27
 - verification: behavioural
 - tests: [tests/it/lsp_process/scheduling.rs,
   crates/vlie-common/src/scheduler.rs,
@@ -353,8 +353,9 @@ duplicate import resolution or cyclic optional features.
   crates/vlie-lsp/src/host_link.rs, tests/it/daemon/ends.rs,
   crates/vlie-testsuite/tests/it/crate_graph.rs,
   tests/it/daemon/address.rs, tests/it/daemon/address/mapped.rs,
-  tests/it/ipc_protocol.rs, crates/vlie-ipc/tests/remote.rs,
-  crates/vlie-config/src/lib.rs, crates/vlie-project/src/path_map.rs,
+  tests/it/daemon/address/mcp.rs, tests/it/ipc_protocol.rs,
+  crates/vlie-ipc/tests/remote.rs, crates/vlie-config/src/lib.rs,
+  crates/vlie-project/src/path_map.rs,
   crates/vlie-project/tests/confined_discovery.rs,
   crates/vlie-project/src/sync/model_file.rs,
   crates/vlie-vfs/tests/confined_reader.rs, crates/vlie-lsp/src/uri.rs,

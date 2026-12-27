@@ -2,7 +2,7 @@
 id: SPC-0332
 artifact: spec
 status: live
-revised: 2026-12-26
+revised: 2026-12-27
 states:
   [
     REQ-0792,
@@ -150,13 +150,15 @@ hashes, the dirty-file guard and the unsaved-buffer refusal
 (`SPC-0350`). Only the caller can request a complete diff file using
 `--diff` or waive the dirty-file guard with `--allow-dirty`. An MCP
 caller of a transform gets the same admission, gate and writer in its
-`dry_run` and `commit` modes, writes only with `commit` in a trusted
-workspace, and is refused in `read_only` (`REQ-6221`). Confined workers
-check the report destination and transaction paths against the workspace
+`dry_run` and `commit` modes in an unconfined attachment, writes only
+with `commit` in a trusted workspace, and is refused in `read_only`
+(`REQ-6221`). Confined MCP sessions accept read-only evaluation and
+dry-run previews, and refuse commits per call. Confined workers check
+the report destination and transaction paths against the workspace
 scope. The tests in `tests/it/script_cli/transform.rs`,
 `tests/it/script_cli/transform_mcp.rs`, `tests/it/unsaved_buffers.rs`,
-`tests/it/daemon/address/mapped.rs`, and
-`crates/vlied/tests/it/script.rs` exercise these boundaries.
+`tests/it/daemon/address/mapped.rs`, `tests/it/daemon/address/mcp.rs`,
+and `crates/vlied/tests/it/script.rs` exercise these boundaries.
 
 The skill catalog read by `skills()` is built solely from embedded Vlie
 documents. Listing, reading and searching skills never consults

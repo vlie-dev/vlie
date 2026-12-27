@@ -33,6 +33,7 @@ use crate::error::ScriptError;
 use crate::limits::{CALL_TICKS, Limits, RESNAPSHOT_TICKS, STAGED_READ_TICKS};
 use crate::snapshot::{
     Analysis, Fixes, OverlayError, PackagedScripts, Snapshot, StagedSnapshot, StagedTurns,
+    TransactionHostError,
 };
 use crate::workspace::Selection;
 
@@ -598,6 +599,13 @@ impl Run {
 
     pub(crate) fn analysis(&self) -> &dyn Analysis {
         &*self.analysis
+    }
+
+    pub(crate) fn input_target(&self, target: &str) -> Result<String, TransactionHostError> {
+        match vlie_service::target::target_path(target) {
+            Some((path, suffix)) => Ok(format!("{}{suffix}", self.analysis.input_path(path)?)),
+            None => Ok(target.to_owned()),
+        }
     }
 
     pub(crate) fn scripts(&self) -> &PackagedScripts {

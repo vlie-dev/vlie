@@ -6,7 +6,12 @@
 use super::*;
 
 /// Start a listener admitting root A and root B globally but scoping the bearer token to A.
-fn scoped_listener(host: &Home, root_a: &Path, root_b: &Path, library: Option<&Path>) -> String {
+pub(super) fn scoped_listener(
+    host: &Home,
+    root_a: &Path,
+    root_b: &Path,
+    library: Option<&Path>,
+) -> String {
     let address = unused_address();
     let mut command = host.vlie();
     command
@@ -576,19 +581,15 @@ fn explicit_path_map_requires_a_forwarded_command() {
             "{refused:?}"
         );
     }
-    // MCP is now forwarded, but confined attachments still refuse the command.
-    let refused = home
+    // A mapped MCP session also accepts clean input EOF.
+    let closed = home
         .vlie()
         .current_dir(workspace.path())
         .stdin(Stdio::null())
         .args(["--path-map", &mapping, "mcp"])
         .output()
         .unwrap();
-    assert_eq!(refused.status.code(), Some(2), "{refused:?}");
-    assert!(
-        stderr(&refused).contains("command is unavailable in a confined attachment"),
-        "{refused:?}"
-    );
+    assert!(closed.status.success(), "{closed:?}");
 }
 
 #[test]

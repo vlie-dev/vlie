@@ -346,16 +346,16 @@ a protocol version.
 When the workspace has different paths on each side, declare one or more
 `--path-map CLIENT_ROOT:DAEMON_ROOT` options (or a semicolon-separated
 `VLIE_PATH_MAP`). The daemon translates CLI paths, project model paths,
-and LSP file URIs. The daemon administrator can repeat `--allow-root` to
-limit workspace admission, `--token-root` to limit the TCP token, and
-`--allow-library-root` to admit mapped dependency caches outside the
-workspace. A confined attachment reads a model prepared inside the
-container, runs analysis and formatting within its own workspace, and
-refuses build execution, trust changes, and `fmt --changed-since`. The
-daemon runs the command with its own environment and toolchains. TCP
-needs a token and is not encrypted, so keep it on the loopback or a
-container network. The daemon leaves after its idle time like any other;
-raise `VLIE_DAEMON_IDLE_SECS` to keep it.
+MCP source paths, and LSP file URIs. The daemon administrator can repeat
+`--allow-root` to limit workspace admission, `--token-root` to limit the
+TCP token, and `--allow-library-root` to admit mapped dependency caches
+outside the workspace. A confined attachment reads a model prepared
+inside the container, runs analysis and formatting within its own
+workspace, and refuses build execution, trust changes, and
+`fmt --changed-since`. The daemon runs the command with its own
+environment and toolchains. TCP needs a token and is not encrypted, so
+keep it on the loopback or a container network. The daemon leaves after
+its idle time like any other; raise `VLIE_DAEMON_IDLE_SECS` to keep it.
 
 A release's notes list each Windows platform as `signed` or `unsigned`.
 For a `signed` `win32` archive, download its `.sha256` file beside it
@@ -448,11 +448,11 @@ run with `vlie eval` or MCP `vlie_eval` accept the same proposals via
 `workspace.diagnostics(overlays = [{"path": "src/A.java", "text": "..."}])`.
 
 `vlie check --base <REF>` (as well as `vlie eval --base <REF>`,
-`vlie run --base <REF>`, and MCP `vlie_eval` with `base`) analyzes a Git
-ref in a trusted repository through a read-only overlay without creating
-a worktree or mutating the working tree, editor overlays, or store
-entries, refusing refs whose build or extension configuration files
-differ from the working tree.
+`vlie run --base <REF>`, and unconfined MCP `vlie_eval` with `base`)
+analyzes a Git ref in a trusted repository through a read-only overlay
+without creating a worktree or mutating the working tree, editor
+overlays, or store entries, refusing refs whose build or extension
+configuration files differ from the working tree.
 
 `vlie check --dump-cst --file A.java` prints the file's syntax tree as
 JSON (node kinds and byte ranges) without running analysis.
@@ -774,6 +774,10 @@ unsaved, `vlie_eval` reads the editor's text and says so; pass
 `disk: true` for the saved files. To check proposed edits in memory
 without writing to disk, call
 `workspace.diagnostics(overlays = [{"path": "src/A.java", "text": "..."}])`.
+A daemon attachment with `VLIE_PATH_MAP` or root restrictions serves MCP
+in a private worker. Read-only calls and dry-run previews use saved
+files and the existing model, translate client source paths and
+diagnostics, and refuse Git `base` and `commit` individually.
 
 ## Editor integrations
 

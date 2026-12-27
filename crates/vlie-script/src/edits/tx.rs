@@ -178,7 +178,11 @@ impl TransactionValue {
 
     /// The one declaration `target` selects.
     fn declaration(&self, db: &VlieDatabase, target: &str) -> Result<Key, String> {
-        match <[Key; 1]>::try_from(crate::key::find(&self.run, db, target)?) {
+        let target = self
+            .run
+            .input_target(target)
+            .map_err(|error| error.to_string())?;
+        match <[Key; 1]>::try_from(crate::key::find(&self.run, db, &target)?) {
             Ok([key]) => Ok(key),
             Err(_) => Err("target must select exactly one declaration".to_owned()),
         }
