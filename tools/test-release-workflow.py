@@ -10,6 +10,7 @@ import json
 import os
 import re
 import runpy
+import shutil
 import stat
 import subprocess
 import sys
@@ -1388,9 +1389,28 @@ class ProfileGuidedOptimization(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         self.dir = Path(self.tmp.name)
         self.corpus = self.dir / "corpus"
-        for project in ("pmd", "vavr", "jackson-databind"):
-            (self.corpus / project).mkdir(parents=True)
+        self.project("jsoup")
         self.log = self.dir / "log"
+
+    @staticmethod
+    def projects(*args):
+        return subprocess.run(
+            [sys.executable, TOOLS / "pgo-train.py", "list", *args],
+            capture_output=True, text=True, check=True,
+        ).stdout.split()
+
+    def project(self, name):
+        root = self.corpus / name
+        root.mkdir(parents=True)
+        (root / "A.java").write_text("class A {\n    void first() {\n        second();\n    }\n}\n")
+        (root / "B.kt").write_text("fun third() {\n    fourth()\n}\n")
+        subprocess.run(["git", "init", "-q", "--template=", root], check=True)
+        subprocess.run(["git", "-C", root, "add", "."], check=True)
+
+    def bolt_projects(self):
+        for name in self.projects("--bolt"):
+            if name != "jsoup":
+                shutil.copytree(self.corpus / "jsoup", self.corpus / name)
 
     def script(self, name, body):
         path = self.dir / name
@@ -1398,15 +1418,57 @@ class ProfileGuidedOptimization(unittest.TestCase):
         path.chmod(0o755)
         return path
 
-    def engine(self, status=1):
-        # Writes a raw profile when the instrumented build would.
-        return self.script("vlied", f"""
-echo "$@" >> "{self.log}"
-case "$1" in --build-id) echo fixture-build; exit 0 ;; esac
-if [ -n "$LLVM_PROFILE_FILE" ]; then
-  echo raw > "$(echo "$LLVM_PROFILE_FILE" | sed "s/%p/$$/; s/%m/0/")"
-fi
-exit {status}""")
+    def engine(self, status=1, silent="", refuses=""):
+        """A stand-in that answers as `vlied --oneshot` does, logs each run,
+        and adds to its scenario's raw profile as the instrumented build does.
+        `silent` names a scenario that writes no profile, `refuses` a method
+        that gets an error."""
+        path = self.dir / "vlied"
+        path.write_text(f"""#!{sys.executable}
+import json, os, pathlib, sys
+args = sys.argv[1:]
+if args == ["--build-id"]:
+    print("fixture-build")
+    sys.exit(0)
+command = args[1]
+cache = pathlib.Path(os.environ.get("XDG_CACHE_HOME", "/nonexistent"))
+start = "warm" if (cache / "vlie").exists() else "cold"
+if cache.is_dir():
+    (cache / "vlie").mkdir(exist_ok=True)
+with open({str(self.log)!r}, "a") as log:
+    log.write(" ".join([start, *args]) + "\\n")
+def answer(message):
+    if message["method"] == {refuses!r}:
+        return {{"error": {{"code": -32603, "message": "no"}}}}
+    return {{"result": {{}}}}
+if command == "lsp":
+    while head := sys.stdin.buffer.readline():
+        sys.stdin.buffer.readline()
+        message = json.loads(sys.stdin.buffer.read(int(head.split(b":")[1])))
+        replies = []
+        if "id" in message:
+            replies.append({{"id": message["id"], **answer(message)}})
+        if message["method"] == "initialized":
+            replies.append({{"method": "$/logTrace", "params": {{"message": "indexed 2 files"}}}})
+        for reply in replies:
+            body = json.dumps(reply).encode()
+            sys.stdout.buffer.write(b"Content-Length: %d\\r\\n\\r\\n" % len(body) + body)
+        sys.stdout.buffer.flush()
+if command == "mcp":
+    for line in sys.stdin:
+        message = json.loads(line)
+        print(json.dumps({{"id": message["id"], **answer(message)}}), flush=True)
+raw = os.environ.get("LLVM_PROFILE_FILE")
+if raw and {silent!r} != pathlib.Path(raw).parent.name:
+    with open(raw.replace("%m", "0"), "a") as profile:
+        profile.write("raw")
+sys.exit(0 if command in ("lsp", "mcp") else {status})
+""")
+        path.chmod(0o755)
+        return path
+
+    def runs(self):
+        return [line.split(" ", 3) for line in self.log.read_text().splitlines()]
 
     def pgo(self, *args, **env):
         return subprocess.run(
@@ -1415,42 +1477,68 @@ exit {status}""")
             env={**os.environ, "VLIE_PGO_CORPUS": str(self.corpus), **env},
         )
 
-    def test_training_runs_each_probe_project_and_writes_profiles(self):
-        out = self.dir / "raw"
-        result = self.pgo("train", self.engine(), out)
+    def test_the_training_projects_are_ten_of_each_kind_and_bolt_takes_three(self):
+        for language in ("java", "kotlin", "mixed"):
+            self.assertEqual(len(self.projects("--language", language)), 10)
+            self.assertEqual(len(self.projects("--language", language, "--bolt")), 3)
+
+    def train(self, engine, project="jsoup"):
+        return self.pgo("train", engine, self.dir / "raw", "--project", project)
+
+    def test_training_runs_every_scenario_from_a_cold_and_a_warm_start(self):
+        result = self.train(self.engine())
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-        runs = self.log.read_text().splitlines()
-        self.assertEqual([r.rsplit("/", 1)[1] for r in runs], ["pmd", "vavr", "jackson-databind"])
-        self.assertTrue(all(r.startswith("--oneshot check --all --no-sync --project ") for r in runs))
-        self.assertEqual(len(list(out.glob("*.profraw"))), 3)
+        runs = self.runs()
+        for scenario in ("lsp", "mcp"):
+            self.assertEqual([run[0] for run in runs if run[2] == scenario], ["cold", "warm"])
+        checks = [run for run in runs if run[2] == "check" and run[3].startswith("--all ")]
+        self.assertEqual([run[0] for run in checks], ["cold", "warm"])
+        self.assertTrue(all(run[3].endswith(" --no-sync") for run in checks))
+        # Every run of a scenario adds to the same profile.
+        profiles = (self.dir / "raw").glob("*/*.profraw")
+        self.assertEqual(sorted(p.parent.name for p in profiles), ["cli", "lsp", "mcp"])
+        status = subprocess.run(["git", "-C", self.corpus / "jsoup", "status", "--porcelain"],
+                                capture_output=True, text=True, check=True).stdout
+        self.assertEqual(status.splitlines(), ["A  A.java", "A  B.kt"], "a source changed")
 
     def test_training_fails_on_a_crash_or_a_missing_project_or_an_empty_profile(self):
-        result = self.pgo("train", self.engine(status=2), self.dir / "raw")
+        result = self.train(self.engine(status=3))
         self.assertEqual(result.returncode, 1)
-        self.assertIn("exited 2 on pmd", result.stderr)
-        (self.corpus / "vavr").rmdir()
-        result = self.pgo("train", self.engine(), self.dir / "raw")
+        self.assertIn("jsoup, cold cli: check exited 3", result.stderr)
+        for method, scenario in (("textDocument/diagnostic", "lsp"), ("tools/call", "mcp")):
+            result = self.train(self.engine(refuses=method))
+            self.assertEqual(result.returncode, 1)
+            self.assertIn(f"jsoup, cold {scenario}: ", result.stderr)
+        result = self.train(self.engine(silent="lsp"))
         self.assertEqual(result.returncode, 1)
-        self.assertIn("training project vavr is missing", result.stderr)
-        (self.corpus / "vavr").mkdir()
-        silent = self.script("silent", "exit 0")
-        result = self.pgo("train", silent, self.dir / "raw")
+        self.assertIn("the lsp training wrote no profile", result.stderr)
+        (self.corpus / "jsoup").rename(self.dir / "elsewhere")
+        result = self.train(self.engine())
         self.assertEqual(result.returncode, 1)
-        self.assertIn("wrote no profile", result.stderr)
+        self.assertIn("training project jsoup is missing", result.stderr)
 
-    def test_merge_hands_the_raw_profiles_to_llvm_profdata(self):
+    def test_merge_gives_each_scenario_the_same_weight(self):
         # The backslash is part of a Windows path.
         raw = self.dir / "a\\_temp"
-        raw.mkdir()
-        (raw / "a.profraw").write_text("a")
-        profdata = self.script("llvm-profdata", f'echo "$@" > "{self.log}"; echo merged > "${{2#--output=}}"')
+        for scenario, count in (("cli", 9000), ("lsp", 300), ("mcp", 2000)):
+            (raw / scenario).mkdir(parents=True)
+            (raw / scenario / "a.profraw").write_text(f"{count}\n")
+        profdata = self.script("llvm-profdata", f"""
+if [ "$1" = show ]; then echo "Total count: $(cat "$3")"; exit; fi
+echo "$@" >> "{self.log}"
+case "$3" in --weighted-input=*) echo merged > "${{2#--output=}}" ;; *) cat "$3" > "${{2#--output=}}" ;; esac""")
         out = self.dir / "out" / "vlie.profdata"
         result = self.pgo("merge", raw, out, LLVM_PROFDATA=profdata)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertEqual(out.read_text(), "merged\n")
-        self.assertIn("merge --output=", self.log.read_text())
-        (raw / "a.profraw").unlink()
-        self.assertEqual(self.pgo("merge", raw, out, LLVM_PROFDATA=profdata).returncode, 1)
+        self.assertEqual(
+            [arg.rsplit("/", 1)[0].split(",")[0] for arg in self.log.read_text().splitlines()[-1].split()[2:]],
+            ["--weighted-input=1", "--weighted-input=30", "--weighted-input=5"],
+        )
+        (raw / "lsp" / "a.profraw").unlink()
+        result = self.pgo("merge", raw, out, LLVM_PROFDATA=profdata)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("no .profraw files in", result.stderr)
 
     def bolt_tools(self, optimized_status=0, static=False):
         # Instrumenting writes a binary that records a profile on a run;
@@ -1471,17 +1559,19 @@ if [ -n "$instrument" ]; then
   target="$fdata"; [ -n "$pid" ] && target="$fdata.1"
   if [ -n "$sleep" ]; then
     # The static runtime's watcher process outlives the run and writes last.
-    printf '#!/bin/sh\\n(echo cut > "%s"; sleep 0.5; echo trained > "%s") &\\nsleep 0.1\\nexit 1\\n' \\
-      "$target" "$target" > "$out"
+    write='(echo cut > "%s"; sleep 0.2; echo trained > "%s") > /dev/null 2>&1 &'
   else
-    printf '#!/bin/sh\\necho trained > "%s"\\nexit 1\\n' "$target" > "$out"
+    write='echo trained >> "%s"; : "%s"'
   fi
+  printf '#!/bin/sh\\n"%s" "$@"\\nstatus=$?\\n'"$write"'\\nexit $status\\n' \\
+    "{self.engine()}" "$target" "$target" > "$out"
 else
   cp "$data" "{self.dir}/merged"
   printf '#!/bin/sh\\nexit {optimized_status}\\n' > "$out"
 fi
 chmod +x "$out" """)
         merge = self.script("merge-fdata", 'cat "$@"')
+        self.bolt_projects()
         stubs = self.dir / "stubs"
         stubs.mkdir(exist_ok=True)
         readelf = stubs / "readelf"
@@ -1501,7 +1591,7 @@ chmod +x "$out" """)
         self.assertIn("-instrumentation-file-append-pid", args)
         self.assertIn("-reorder-blocks=ext-tsp", args)
 
-    def test_bolt_dumps_a_static_binary_profile_on_a_timer_one_file_per_project(self):
+    def test_bolt_dumps_a_static_binary_profile_on_a_timer_one_file_per_process(self):
         binary = self.dir / "vlie-static"
         binary.write_bytes(self.ELF + b"\0original")
         binary.chmod(0o755)
@@ -1511,7 +1601,8 @@ chmod +x "$out" """)
         self.assertIn("-instrumentation-sleep-time=1", args)
         self.assertIn("-instrumentation-no-counters-clear", args)
         self.assertNotIn("append-pid", args)
-        self.assertEqual((self.dir / "merged").read_text(), "trained\n" * 3)
+        # Nine projects, three scenarios, two starts: a file for each process.
+        self.assertEqual((self.dir / "merged").read_text(), "trained\n" * 54)
         self.assertEqual(binary.read_text(), "#!/bin/sh\nexit 0\n")
 
     def test_bolt_keeps_the_binary_when_the_optimized_one_cannot_start(self):
@@ -1533,7 +1624,8 @@ chmod +x "$out" """)
 
     def test_compare_reports_both_binaries_and_a_ratio(self):
         fast = self.engine(status=0)
-        result = self.pgo("compare", fast, fast, 2)
+        self.bolt_projects()
+        result = self.pgo("compare", fast, fast, 1)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("| baseline `dist` |", result.stdout)
         self.assertIn("Optimized / baseline wall time:", result.stdout)

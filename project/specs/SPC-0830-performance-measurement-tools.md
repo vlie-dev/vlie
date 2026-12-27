@@ -1094,36 +1094,52 @@ present, and publishes SHA-256 checksums.
 Every release build leg builds the thin client with plain `dist` and
 runs `tools/pgo.sh` for `vlied` on its own native runner, in this order:
 
-1. **Training projects.** The leg prepares the probe projects `pmd`,
-   `vavr`, and `jackson-databind` with
-   `vlie-corpus check-corpus --prepare`, because a prepared model names
-   absolute jar paths and cannot move between runners. They stand for
-   real use: `pmd` is the tail (one 78,148-line file), `vavr` is heavy
-   generics and inference with few files, and `jackson-databind` is a
-   typical classpath-backed project. Their `vlied --oneshot check` runs
-   spend their time in Salsa query execution and allocation, the branch-
-   and layout-sensitive work that PGO and BOLT target.
+1. **Training projects.** `tools/pgo-train.py list` names ten Java, ten
+   Kotlin, and ten mixed projects of the check corpus, from small
+   libraries to `pmd` with its 78,148-line file, chosen for different
+   loads: deep generics, annotation processors, multiplatform builds,
+   DSLs, long expressions, and wide classpaths. The leg prepares them
+   with `vlie-corpus check-corpus --prepare`, because a prepared model
+   names absolute jar paths and cannot move between runners. A project
+   that fails to prepare, as when a repository refuses a download, gets
+   two more tries.
 2. **Instrumented build.** `--profile dist` with `-C profile-generate`
    and the `vlied` feature `pgo-train` into its own target directory. On
    Windows the feature ends the run through the C runtime, which writes
    the profile; `std::process::exit` skips it.
-3. **Profile collection.** `pgo.sh train` runs
-   `vlied --oneshot check --all --no-sync --project <dir>` over the
-   three projects with the instrumented binary. Exit status `0` and `1`
-   (diagnostics found) are accepted; any other status, a missing
-   project, or an empty profile directory fails the leg, because a
+3. **Profile collection.** `pgo.sh train` runs `tools/pgo-train.py`,
+   which uses each project in three scenarios with the instrumented
+   binary:
+
+   - the command line: `check --all`, a check after an edit, `fmt`,
+     `outline`, `def`, `refs`, `hover`, and `symbols`;
+   - an editor session (`lsp`): diagnostics, what an editor asks of a
+     file it shows, navigation, references, rename, code actions, and
+     typing with a completion at each key;
+   - an agent's session (`mcp`): the Starlark scripts of
+     `tools/pgo-scripts`, which read declarations, their relations, and
+     fixes, and stage a rename and a signature change in `dry_run` mode.
+
+   Each scenario runs from an empty cache and again from the cache it
+   left. The driver picks files and positions the same way on each run
+   and writes to no source. A crash, a refused session, a missing
+   project, or a scenario without a profile fails the leg, because a
    profile from a smaller workload would optimize for something else.
    `pgo.sh merge` merges the raw profiles with the toolchain's
-   `llvm-profdata` (`rustup component add llvm-tools`). On `win32-arm64`
-   the instrumented binary links with `rust-lld`, because the MSVC
-   linker breaks the names in the profile (rust-lang/rust#150123).
+   `llvm-profdata` (`rustup component add llvm-tools`) and weighs the
+   scenarios so that each counts the same: a check of whole projects
+   runs many times more code than a session. On `win32-arm64` the
+   instrumented binary links with `rust-lld`, because the MSVC linker
+   breaks the names in the profile (rust-lang/rust#150123).
+
 4. **Optimized build.** `--profile dist` with
    `-C profile-use=<merged profile>`. The three BOLT legs also link with
    `-C link-arg=-Wl,--emit-relocs`, which BOLT needs.
 5. **BOLT (ELF targets only).** Three Linux legs (`linux-x64-glibc`,
    `linux-arm64-glibc`, `linux-arm64-musl`) run `pgo.sh bolt`, which
-   instruments the optimized binary with `llvm-bolt -instrument`, runs
-   the same workload, merges the profile, and rewrites the binary in
+   instruments the optimized binary with `llvm-bolt -instrument`, runs a
+   smaller workload (three projects of each kind, one process for each
+   scenario and start), merges the profile, and rewrites the binary in
    place with
    `-reorder-blocks=ext-tsp -reorder-functions=cdsort -split-functions -split-all-cold -split-eh`.
    Instrumentation replaces sampling because hosted runners expose no
@@ -1132,21 +1148,20 @@ runs `tools/pgo.sh` for `vlied` on its own native runner, in this order:
    so a process forked from its instrumented copy writes the profile
    every second and once more after the copy exits
    (`-instrumentation-sleep-time=1 -instrumentation-no-counters-clear`).
-   `pgo.sh` waits for that process after each project, validates the
-   file with `merge-fdata`, moves it aside, and reruns a project up to
-   three times when the file is unusable; a dynamic binary writes one
-   file per process (`-instrumentation-file-append-pid`). The rewritten
-   binary must answer `vlied --build-id` before it replaces the
-   original. The macOS and Windows legs skip BOLT, and so does
-   `linux-x64-musl`: its engine is a static PIE, whose instrumented copy
-   crashes when it starts.
+   The driver waits for that process after each run, validates the file
+   with `merge-fdata`, moves it aside, and runs a scenario up to three
+   times when the file is unusable; a dynamic binary writes one file per
+   process (`-instrumentation-file-append-pid`). The rewritten binary
+   must answer `vlied --build-id` before it replaces the original. The
+   macOS and Windows legs skip BOLT, and so does `linux-x64-musl`: its
+   engine is a static PIE, whose instrumented copy crashes when it
+   starts.
 
 Signing, version and build identity verification, static linkage checks
 on musl, and packaging cover both final executables. A manual `Release`
 run with the `measure` input builds the plain `dist` engine of
 `linux-x64-glibc` too and writes the best-of-five wall time of both on
-the training projects and their ratio to the job summary
-(`pgo.sh compare`).
+BOLT's workload and their ratio to the job summary (`pgo.sh compare`).
 
 ### Semantic validator check gating (`J09010`)
 

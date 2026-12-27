@@ -156,13 +156,12 @@ jobs:
       # The engine is built with profile-guided optimization from a profile
       # that this leg collects on its own target (REQ-8973, REQ-7427). The
       # passes live here and in tools/pgo.sh, so developer builds never run them.
-      # The training workload is `vlied --oneshot check` over `pmd`, `vavr`,
-      # and `jackson-databind`: the tail, heavy generics, and a typical
-      # classpath-backed project, which exercise the Salsa query and allocation
-      # paths that dominate real use. A model names absolute jar paths, so each
-      # leg prepares the projects itself. The projects are pinned commits and
-      # their Maven builds run in the job that compiles the binary, the same
-      # trust that every crate's build script already has here; the Apple
+      # tools/pgo-train.py is the training workload: ten Java, ten Kotlin and
+      # ten mixed projects, used from the command line, through an editor
+      # session and through an agent's scripts. A model names absolute jar
+      # paths, so each leg prepares the projects itself. The projects are pinned
+      # commits and their builds run in the job that compiles the binary, the
+      # same trust that every crate's build script already has here; the Apple
       # signing secrets are read by the signing step alone.
       - name: Install the profile tools
         run: rustup component add llvm-tools
@@ -180,14 +179,28 @@ jobs:
           if [ "$PLATFORM" = win32-arm64 ]; then
             export MISE_JAVA_VERSION=zulu-25.38.201.0
           fi
-          mise install java maven gradle
+          mise install java maven gradle python
           JAVA_HOME=$(mise where java)
           export JAVA_HOME
           echo "JAVA_HOME=$JAVA_HOME" >> "$GITHUB_ENV"
+          mise exec python -- python -c 'import os, sys; print(os.path.dirname(sys.executable))' \
+            | tr -d '\r' >> "$GITHUB_PATH"
           cargo build --locked --release -p vlie-corpus --target "$TARGET"
-          for project in pmd vavr jackson-databind; do
-            "target/$TARGET/release/vlie-corpus" check-corpus --project "$project" --prepare
-          done
+          # A build downloads its dependencies, and a repository can refuse a
+          # request when there are many, so a failed project gets two more tries.
+          mise exec python -- python tools/pgo-train.py list | tr -d '\r' > "$RUNNER_TEMP/training-projects"
+          while read -r project; do
+            for attempt in 1 2 3; do
+              if "target/$TARGET/release/vlie-corpus" check-corpus --project "$project" --prepare < /dev/null; then
+                break
+              fi
+              if [ "$attempt" = 3 ]; then
+                echo "::error::the training project $project can't be prepared"
+                exit 1
+              fi
+              sleep $((attempt * 30))
+            done
+          done < "$RUNNER_TEMP/training-projects"
 
       # On ARM64, the MSVC linker breaks the profile's symbol names
       # (rust-lang/rust#150123), so that training build links with LLD.
