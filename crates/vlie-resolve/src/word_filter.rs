@@ -48,11 +48,16 @@ pub fn may_spell(db: &dyn Db, file: SourceFile, names: &[smol_str::SmolStr]) -> 
 fn shared_word_filter(db: &dyn Db, file: SourceFile) -> Option<Arc<WordFilter>> {
     let hash = file.content_hash(db);
     let language = file.language(db);
-    file.shared(db)?
+    let filter = file
+        .shared(db)?
         .matching(hash, language)?
         .word_filter()?
         .downcast::<WordFilter>()
-        .ok()
+        .ok()?;
+    // Track `persisted` on the shared-cache hit path so callers that fall back
+    // to `with_archived` never drop their `persisted` dependency on re-execution.
+    let _ = file.persisted(db);
+    Some(filter)
 }
 
 /// The word a filter holds for a Kotlin file that may destructure a value,
@@ -184,6 +189,9 @@ pub fn file_word_filter(db: &dyn Db, file: SourceFile) -> Arc<WordFilter> {
             .word_filter()
             .and_then(|any| any.downcast::<WordFilter>().ok())
     {
+        // Track `persisted` on the shared-cache hit path so re-execution after
+        // `persisted` updates never drops that dependency and backdates.
+        let _ = file.persisted(db);
         return filter;
     }
     let filter = vlie_def::persist::stored::<WordFilterIndex>(db, file)
@@ -479,6 +487,84 @@ mod tests {
         assert!(filter_b2.may_contain("renamedOnly"));
         assert!(!filter_b2.may_contain("targetMethod"));
         assert!(file_word_filter(&db_a, file_a).may_contain("targetMethod"));
+    }
+
+    #[test]
+    fn shared_word_filter_cache_hit_after_persisted_attach_does_not_violate_backdate() {
+        use std::any::Any;
+        use std::sync::OnceLock;
+
+        use vlie_common::{ContentHash, FileId};
+        use vlie_def::persist::{CheckoutStore, TypeIndexPersist, erased, load, persist};
+        use vlie_salsa::{Language, SharedArtifacts, SharedContent, SourceFile, VlieDatabase};
+        use vlie_store::Store;
+
+        #[derive(Default)]
+        struct Slot {
+            word_filter: OnceLock<Arc<dyn Any + Send + Sync>>,
+        }
+        impl SharedArtifacts for Slot {
+            fn item_tree(&self) -> Option<Arc<dyn Any + Send + Sync>> {
+                None
+            }
+            fn set_item_tree(&self, _tree: Arc<dyn Any + Send + Sync>) {}
+            fn word_filter(&self) -> Option<Arc<dyn Any + Send + Sync>> {
+                self.word_filter.get().map(Arc::clone)
+            }
+            fn set_word_filter(&self, filter: Arc<dyn Any + Send + Sync>) {
+                drop(self.word_filter.set(filter));
+            }
+        }
+
+        let dir = tempfile::tempdir().unwrap();
+        let store = CheckoutStore::new(Store::shared(dir.path()).unwrap(), dir.path());
+        let type_only = [erased::<TypeIndexPersist>()];
+        let both = [erased::<TypeIndexPersist>(), erased::<WordFilterIndex>()];
+        let text: Arc<str> = Arc::from("class Alpha { void targetMethod() {} }");
+        let hash = ContentHash::of(&text);
+
+        let mut cold = VlieDatabase::new();
+        let cold_file = SourceFile::builder(
+            FileId::new(0),
+            Arc::clone(&text),
+            hash,
+            Language::Java,
+            smol_str::SmolStr::new("Alpha.java"),
+        )
+        .new(&cold);
+        cold.insert_file(FileId::new(0), cold_file);
+        assert_eq!(persist(&cold, &store, &[cold_file], &both).unwrap(), 2);
+
+        let mut db = VlieDatabase::new();
+        let file = SourceFile::builder(
+            FileId::new(0),
+            Arc::clone(&text),
+            hash,
+            Language::Java,
+            smol_str::SmolStr::new("Alpha.java"),
+        )
+        .shared(Some(SharedContent {
+            content_hash: hash,
+            language: Language::Java,
+            artifacts: Arc::new(Slot::default()),
+        }))
+        .new(&db);
+        db.insert_file(FileId::new(0), file);
+
+        // Attach an unrelated table first so `file.persisted` has a newer
+        // revision than `file.shared`, then populate the shared `OnceLock`.
+        assert_eq!(load(&mut db, &store, &[file], &type_only), 1);
+        assert!(file_word_filter(&db, file).may_contain("targetMethod"));
+
+        // Updating `file.persisted` triggers re-execution of `file_word_filter`,
+        // which now hits the populated `OnceLock` and must not backdate.
+        assert_eq!(load(&mut db, &store, &[file], &both), 1);
+        assert!(file_word_filter(&db, file).may_contain("targetMethod"));
+        assert!(may_spell(
+            &db,
+            file,
+            &[smol_str::SmolStr::new("targetMethod")]
+        ));
     }
 
     /// A file with many identifiers gets a larger filter, so its false

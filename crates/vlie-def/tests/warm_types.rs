@@ -69,3 +69,76 @@ fn body_edits_keep_the_type_and_facade_indexes_memoized() {
     assert!(index.lookup("sample", "KotlinApi").is_empty());
     assert_eq!(index.lookup("sample", "UpdatedApi").len(), 1);
 }
+
+#[test]
+fn shared_item_tree_cache_hit_after_persisted_attach_does_not_violate_backdate() {
+    use std::any::Any;
+    use std::sync::OnceLock;
+
+    use salsa::Setter as _;
+    use vlie_common::ContentHash;
+    use vlie_def::persist::{ItemTreeIndex, TypeIndexPersist, erased, load, persist};
+    use vlie_salsa::{Language, SharedArtifacts, SharedContent};
+
+    #[derive(Default)]
+    struct Slot {
+        item_tree: OnceLock<Arc<dyn Any + Send + Sync>>,
+    }
+    impl SharedArtifacts for Slot {
+        fn item_tree(&self) -> Option<Arc<dyn Any + Send + Sync>> {
+            self.item_tree.get().map(Arc::clone)
+        }
+        fn set_item_tree(&self, tree: Arc<dyn Any + Send + Sync>) {
+            drop(self.item_tree.set(tree));
+        }
+        fn word_filter(&self) -> Option<Arc<dyn Any + Send + Sync>> {
+            None
+        }
+        fn set_word_filter(&self, _filter: Arc<dyn Any + Send + Sync>) {}
+    }
+
+    let dir = tempfile::tempdir().unwrap();
+    let store = CheckoutStore::new(Store::shared(dir.path()).unwrap(), dir.path());
+    let type_only = [erased::<TypeIndexPersist>()];
+    let both = [erased::<TypeIndexPersist>(), erased::<ItemTreeIndex>()];
+    let kotlin = "package sample\nclass KotlinModel\nfun helper(): Int = 1\n";
+
+    let mut cold = TestDb::new();
+    let cold_file = cold.add_kotlin(kotlin).0;
+    assert_eq!(persist(cold.db(), &store, &[cold_file], &both).unwrap(), 2);
+
+    let mut db = TestDb::new();
+    let file = db.add_kotlin(kotlin).0;
+    let shared = SharedContent {
+        content_hash: ContentHash::of(kotlin),
+        language: Language::Kotlin,
+        artifacts: Arc::new(Slot::default()),
+    };
+    file.set_shared(db.db_mut()).to(Some(shared));
+    db.seal_workspace();
+
+    // First attach only `TypeIndexPersist` at a newer revision than `file.shared`,
+    // then run the queries so `file_top_levels` / `unversioned_item_tree` miss
+    // `ItemTreeIndex` and populate the shared `OnceLock`.
+    assert_eq!(load(db.db_mut(), &store, &[file], &type_only), 1);
+    assert_eq!(
+        workspace_type_index(db.db())
+            .lookup("sample", "KotlinModel")
+            .len(),
+        1
+    );
+    assert_eq!(vlie_def::source_callables_named(db.db(), "helper").len(), 1);
+
+    // Now attach both indexes (updating `file.persisted` in a newer revision)
+    // and re-run all shared-artifact readers; none may trigger a Salsa backdate
+    // violation when hitting the now-populated `OnceLock`.
+    assert_eq!(load(db.db_mut(), &store, &[file], &both), 1);
+    assert_eq!(
+        workspace_type_index(db.db())
+            .lookup("sample", "KotlinModel")
+            .len(),
+        1
+    );
+    assert_eq!(vlie_def::source_callables_named(db.db(), "helper").len(), 1);
+    assert_eq!(vlie_def::queries::item_tree(db.db(), file).items.len(), 2);
+}

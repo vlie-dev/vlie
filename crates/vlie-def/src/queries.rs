@@ -86,6 +86,11 @@ pub(crate) fn unversioned_item_tree(db: &dyn Db, file: SourceFile) -> Arc<ItemTr
             .item_tree()
             .and_then(|any| any.downcast::<ItemTree>().ok())
     {
+        // Track `persisted` on the shared-cache hit path as well: an earlier
+        // execution may have missed the OnceLock, read `persisted`, and
+        // populated the cache. Re-execution after `persisted` updates must not
+        // drop that dependency and backdate to an older revision.
+        let _ = file.persisted(db);
         return adopt_shared_item_tree(tree, file.file_id(db), language, file.path(db).as_str());
     }
     if let Some(tree) = crate::persist::stored::<crate::persist::ItemTreeIndex>(db, file) {
@@ -182,6 +187,9 @@ pub(crate) fn shared_item_tree(db: &dyn Db, file: SourceFile) -> Option<Arc<Item
         .and_then(|shared| shared.matching(hash, language).cloned())
         .and_then(|artifacts| artifacts.item_tree())
         .and_then(|any| any.downcast::<ItemTree>().ok())?;
+    // Track `persisted` on the shared-cache hit path so callers that fall back
+    // to `with_archived` never drop their `persisted` dependency on re-execution.
+    let _ = file.persisted(db);
     Some(adopt_shared_item_tree(
         tree,
         file.file_id(db),

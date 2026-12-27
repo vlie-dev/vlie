@@ -10,7 +10,7 @@ use vlie_salsa::{Db, SourceFile};
 use crate::decl_queries::FileTypes;
 use crate::item_tree::{ArchivedItem, ArchivedItemTree, Item, ItemTree, Visibility};
 use crate::persist::{ItemTreeIndex, with_archived};
-use crate::queries::item_tree;
+use crate::queries::unversioned_item_tree;
 
 /// The top-level functions, properties and typealiases of one file, without
 /// anything their bodies or signatures hold.
@@ -55,7 +55,7 @@ pub(super) fn file_top_levels(db: &dyn Db, source: SourceFile) -> Option<FileTop
         return of_tree(&tree);
     }
     with_archived::<ItemTreeIndex, _>(db, source, of_archive)
-        .unwrap_or_else(|| of_tree(item_tree(db, source)))
+        .unwrap_or_else(|| of_tree(unversioned_item_tree(db, source)))
 }
 
 /// The declarations of a live item tree.
