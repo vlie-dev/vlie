@@ -14,11 +14,12 @@
 use std::collections::BTreeMap;
 
 use rowan::TextRange;
-use smol_str::{SmolStr, format_smolstr};
+use smol_str::SmolStr;
 use vlie_common::{Diagnostic, DiagnosticKind, Language};
 use vlie_salsa::{Db, SourceFile};
 
 mod batch;
+mod builtin;
 mod compute;
 mod correspond;
 mod import;
@@ -32,6 +33,7 @@ pub use batch::{
     AnalyzedDiagnostics, FixedFile, FixpointOptions, FixpointResult, FixpointTarget, run_fixpoint,
     set_overlay,
 };
+use builtin::{AddImport, RemoveImport};
 pub use compute::{compute_fix, compute_fix_with_options};
 use compute::{compute_with, quick_fix_allowed, quick_owner};
 pub(crate) use import::lowered_expr_in_file;
@@ -257,7 +259,9 @@ impl FixData {
     /// The answers the fix carries, for a fix that can take options.
     pub fn answers(&self) -> Option<&Answers> {
         match self {
-            FixData::Refactoring { options, .. } => Some(options),
+            FixData::Refactoring { options, .. } | FixData::ChangeSignature { options, .. } => {
+                Some(options)
+            }
             _ => None,
         }
     }
@@ -265,8 +269,11 @@ impl FixData {
     /// Put `answers` in the fix, or do nothing for a fix that takes no
     /// option.
     pub fn set_answers(&mut self, answers: Answers) {
-        if let FixData::Refactoring { options, .. } = self {
-            *options = answers;
+        match self {
+            FixData::Refactoring { options, .. } | FixData::ChangeSignature { options, .. } => {
+                *options = answers;
+            }
+            _ => {}
         }
     }
 }
@@ -375,6 +382,13 @@ pub trait FixProvider: Sync {
     /// each option's kind.
     fn options(&self, _db: &dyn Db, _file: SourceFile, _data: &FixData) -> Vec<RefactoringOption> {
         Vec::new()
+    }
+
+    /// Whether the action `data` names needs an interactive option prompt to
+    /// produce a meaningful edit, such as when all defaults match the current
+    /// declaration and running with defaults alone can only fail.
+    fn requires_input_prompt(&self, _data: &FixData) -> bool {
+        false
     }
 
     /// The actions a quick fix offers for `diagnostic` in `file`, each a
@@ -522,128 +536,6 @@ fn transaction_of(
     let mut transaction = RefactoringTransaction::new(label);
     transaction.edit(db, id, range, text)?;
     transaction.validate(db)
-}
-
-/// Import a type an unresolved name names (REQ-8770), in Java and Kotlin.
-struct AddImport;
-
-impl FixProvider for AddImport {
-    fn handles_quick_fix(&self, data: &FixData) -> bool {
-        matches!(
-            data,
-            FixData::AddImport { .. } | FixData::QualifyName { .. }
-        )
-    }
-
-    fn codes(&self) -> &'static [DiagnosticKind] {
-        &[
-            DiagnosticKind::UnresolvedName,
-            DiagnosticKind::UnresolvedTypeRef,
-            DiagnosticKind::UnresolvedQualifierSegment,
-            DiagnosticKind::KUnresolvedTypeRef,
-            DiagnosticKind::KUnresolvedReference,
-        ]
-    }
-
-    fn languages(&self) -> &'static [Language] {
-        &[Language::Java, Language::Kotlin, Language::KotlinScript]
-    }
-
-    fn id(&self, data: &FixData) -> SmolStr {
-        match data {
-            FixData::AddImport { fqn } => format_smolstr!("add-import:{fqn}"),
-            FixData::QualifyName { fqn, .. } => format_smolstr!("add-import:qualify:{fqn}"),
-            _ => SmolStr::new_static("add-import"),
-        }
-    }
-
-    fn offer(
-        &self,
-        context: &mut QuickFixContext<'_>,
-        diagnostic: &Diagnostic,
-    ) -> Vec<(String, FixData)> {
-        // An unresolved qualifier such as `Paths` in `Paths.get()` names a
-        // type an import brings in; a dotted one is a package path.
-        let Some(name) = diagnostic.args.first().filter(|name| !name.contains('.')) else {
-            return Vec::new();
-        };
-        let (db, file) = context.file();
-        let qualify_range = {
-            let content = file.content(db);
-            let start: usize = diagnostic.range.start().into();
-            let end: usize = diagnostic.range.end().into();
-            if content.get(start..end) == Some(name.as_str()) {
-                diagnostic.range
-            } else if content
-                .get(start..end)
-                .is_some_and(|slice| slice.starts_with(name.as_str()))
-            {
-                TextRange::new(
-                    diagnostic.range.start(),
-                    diagnostic.range.start() + rowan::TextSize::of(name.as_str()),
-                )
-            } else {
-                diagnostic.range
-            }
-        };
-        context
-            .choices(diagnostic, name)
-            .iter()
-            .map(|(fqn, qualify)| {
-                if *qualify {
-                    let title = format!("Qualify as '{fqn}'");
-                    let fix = FixData::QualifyName {
-                        fqn: fqn.clone(),
-                        start: qualify_range.start().into(),
-                        end: qualify_range.end().into(),
-                    };
-                    (title, fix)
-                } else {
-                    (
-                        format!("Import '{fqn}'"),
-                        FixData::AddImport { fqn: fqn.clone() },
-                    )
-                }
-            })
-            .collect()
-    }
-}
-
-/// Remove an import nothing uses, in Java (J50001, REQ-8771) and Kotlin
-/// (K50001, REQ-9930).
-struct RemoveImport;
-
-impl FixProvider for RemoveImport {
-    fn handles_quick_fix(&self, data: &FixData) -> bool {
-        matches!(data, FixData::RemoveImport { .. })
-    }
-
-    fn codes(&self) -> &'static [DiagnosticKind] {
-        &[DiagnosticKind::UnusedImport, DiagnosticKind::KUnusedImport]
-    }
-
-    fn languages(&self) -> &'static [Language] {
-        &[Language::Java, Language::Kotlin, Language::KotlinScript]
-    }
-
-    fn id(&self, _: &FixData) -> SmolStr {
-        SmolStr::new_static("remove-import")
-    }
-
-    fn offer(
-        &self,
-        _: &mut QuickFixContext<'_>,
-        diagnostic: &Diagnostic,
-    ) -> Vec<(String, FixData)> {
-        let path = diagnostic.args.first().cloned().unwrap_or_default();
-        vec![(
-            format!("Remove unused import '{path}'"),
-            FixData::RemoveImport {
-                start: diagnostic.range.start().into(),
-                end: diagnostic.range.end().into(),
-            },
-        )]
-    }
 }
 
 /// Organize the import block, remove its unused imports (REQ-9931) and, in

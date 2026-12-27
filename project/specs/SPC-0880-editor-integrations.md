@@ -338,7 +338,9 @@ entered string, or `null` for a dismissed input.
 | Sublime Text | an input panel (`experimental_capabilities` in the package settings)    |
 
 Zed's extension API and Helix's configuration can't answer a custom
-request, so they declare nothing and get each option's default.
+request, so they declare nothing: the server withholds any action whose
+provider requires the input prompt (such as Java change signature) and
+uses each option's default for other actions.
 
 ### Library documents, progress, and protocol extensions
 

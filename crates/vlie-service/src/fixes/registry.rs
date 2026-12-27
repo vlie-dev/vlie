@@ -104,6 +104,16 @@ impl FixRegistry {
         declared_options(self.0, db, file, data)
     }
 
+    /// Whether the action `data` names requires an interactive option prompt
+    /// from the editor to run meaningfully.
+    pub fn requires_input_prompt(self, db: &dyn Db, file: SourceFile, data: &FixData) -> bool {
+        let level = LanguageLevel::of_file(db, file);
+        self.0
+            .iter()
+            .filter(|provider| supports(**provider, file.language(db), level))
+            .any(|provider| provider.requires_input_prompt(data))
+    }
+
     /// The transaction that applies the fix `data` to `file`, validated
     /// against its current text (ADR-0454). Generated text follows
     /// `options`, the settings resolved for `file`.

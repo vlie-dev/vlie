@@ -306,7 +306,12 @@ impl ChangeSignatureOptions {
                     }
                 }
                 OPT_PARAMETERS => {
-                    let parsed = parse_parameter_list(current, value)?;
+                    let parsed = parse_parameter_list(current, value).map_err(|err| match err {
+                        Refusal::InvalidOption(reason) => {
+                            Refusal::InvalidOption(format_smolstr!("`{OPT_PARAMETERS}`: {reason}"))
+                        }
+                        other => other,
+                    })?;
                     options.parameters = Some(parsed);
                 }
                 OPT_THROWS => {

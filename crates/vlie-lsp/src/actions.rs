@@ -440,7 +440,9 @@ pub fn register(router: &mut Router<ServerState>) {
         let shown = Shown::of(state, &uri);
         let format = FormatRequest::new(state, &uri, None);
         let fixes = state.fixes;
-        let applies_edits = state.client.filter().negotiated().apply_edit;
+        let negotiated = state.client.filter().negotiated();
+        let applies_edits = negotiated.apply_edit;
+        let takes_input = negotiated.input_request;
         on_document::<CodeActionRequest, _, _>(
             state,
             &params.text_document.uri,
@@ -502,6 +504,13 @@ pub fn register(router: &mut Router<ServerState>) {
                         // The diagnostic exactly as the client was sent it.
                         if let Some((diagnostic, _)) = trigger {
                             value["diagnostics"] = json!([diagnostic]);
+                        }
+                        // An action that needs an input prompt is withheld from
+                        // editors that cannot prompt or apply edits.
+                        if fixes.requires_input_prompt(db, file, &action.data)
+                            && (!applies_edits || !takes_input)
+                        {
+                            return None;
                         }
                         // An action that needs answers computes its edit
                         // only once the user gave them, and sends it itself.

@@ -473,3 +473,172 @@ async fn the_advertised_kinds_are_the_session_registrys() {
     let refused = client.response(3).await;
     assert!(refused.get("error").is_some(), "{refused}");
 }
+
+async fn open_default(text: &str, line: u32, character: u32, capabilities: Value) -> Session {
+    let workspace = tempfile::tempdir().unwrap();
+    let path = workspace.path().join("Calc.java");
+    std::fs::write(&path, text).unwrap();
+    let uri = vlie_lsp::uri::from_path(&path).0;
+    let root = vlie_lsp::uri::from_path(workspace.path());
+    let (mut client, _server) = start_configured(None, |_| {});
+    client
+        .request(
+            1,
+            "initialize",
+            json!({"processId": null, "rootUri": root.0, "capabilities": capabilities}),
+        )
+        .await;
+    client.notify("initialized", json!({})).await;
+    client
+        .notify(
+            "textDocument/didOpen",
+            json!({"textDocument": {"uri": uri, "languageId": "java", "version": 1, "text": text}}),
+        )
+        .await;
+    let start = json!({"line": line, "character": character});
+    let listed = client
+        .request(
+            2,
+            "textDocument/codeAction",
+            json!({
+                "textDocument": {"uri": uri},
+                "range": {"start": start, "end": start},
+                "context": {"diagnostics": [], "only": ["refactor"]},
+            }),
+        )
+        .await;
+    let actions = listed["result"].as_array().cloned().unwrap_or_default();
+    Session {
+        client,
+        uri,
+        actions,
+        _workspace: workspace,
+    }
+}
+
+#[tokio::test]
+async fn change_signature_asks_declared_options_and_sends_workspace_edit() {
+    let text = "class Calc {\n    int add(int a, int b) { return a + b; }\n    int use() { return add(1, 2); }\n}\n";
+    let mut session = open_default(text, 1, 8, capabilities(true, false)).await;
+    let action = session.action("Change signature of 'add'");
+    assert!(action.get("edit").is_none(), "{action}");
+    assert!(action.get("data").is_none(), "{action}");
+
+    let (ran, asked) = session
+        .run(
+            "Change signature of 'add'",
+            &[
+                ("vlie/inputRequest", json!("sum")),
+                ("vlie/inputRequest", json!("int")),
+                ("window/showMessageRequest", json!({"title": "public"})),
+                (
+                    "vlie/inputRequest",
+                    json!("#1 int b, #0 int a, int bonus = 10"),
+                ),
+                ("vlie/inputRequest", json!("")),
+                ("window/showMessageRequest", json!({"title": "false"})),
+                ("window/showMessageRequest", json!({"title": "true"})),
+                ("workspace/applyEdit", json!({"applied": true})),
+            ],
+        )
+        .await;
+
+    assert_eq!(asked[0]["key"], "name");
+    assert_eq!(asked[0]["default"], "add");
+    assert_eq!(asked[1]["key"], "return_type");
+    assert_eq!(asked[1]["default"], "int");
+    assert_eq!(asked[2]["actions"][0]["title"], "package");
+    assert_eq!(asked[3]["key"], "parameters");
+    assert_eq!(asked[3]["default"], "#0 int a, #1 int b");
+    assert_eq!(asked[4]["key"], "throws");
+    assert_eq!(asked[4]["default"], "");
+    assert_eq!(asked[5]["actions"][0]["title"], "false");
+    assert_eq!(asked[6]["actions"][0]["title"], "true");
+
+    let applied = &asked[7];
+    assert_eq!(applied["metadata"]["isRefactoring"], true, "{applied}");
+    let changes = applied["edit"]["documentChanges"]
+        .as_array()
+        .expect("documentChanges");
+    assert_eq!(changes.len(), 1, "{applied}");
+    assert_eq!(changes[0]["textDocument"]["uri"], session.uri, "{applied}");
+    let edits_json = changes[0]["edits"].to_string();
+    assert!(edits_json.contains("sum"), "{edits_json}");
+    assert!(edits_json.contains("public"), "{edits_json}");
+    assert!(
+        edits_json.contains("int b, int a, int bonus"),
+        "{edits_json}"
+    );
+    assert!(edits_json.contains("2, 1, 10"), "{edits_json}");
+    assert_eq!(ran["result"], Value::Null, "{ran}");
+}
+
+#[tokio::test]
+async fn change_signature_is_not_offered_without_the_input_request_capability() {
+    let text = "class Calc {\n    int add(int a, int b) { return a + b; }\n    int use() { return add(1, 2); }\n}\n";
+    let session = open_default(text, 1, 8, capabilities(false, true)).await;
+    assert!(
+        !session
+            .actions
+            .iter()
+            .any(|a| a["title"] == "Change signature of 'add'"),
+        "change-signature must not be offered without vlieInputRequest: {:?}",
+        session.actions
+    );
+}
+
+#[tokio::test]
+async fn change_signature_is_not_offered_on_java_call_to_kotlin_function() {
+    let kt_text = "open class K {\n    fun foo(a: Int): Int = a\n}\n";
+    let java_text = "class A {\n    int run(K k) { return k.foo(1); }\n}\n";
+    for takes_input in [true, false] {
+        let workspace = tempfile::tempdir().unwrap();
+        let kt_path = workspace.path().join("K.kt");
+        let java_path = workspace.path().join("A.java");
+        std::fs::write(&kt_path, kt_text).unwrap();
+        std::fs::write(&java_path, java_text).unwrap();
+        let kt_uri = vlie_lsp::uri::from_path(&kt_path).0;
+        let java_uri = vlie_lsp::uri::from_path(&java_path).0;
+        let root = vlie_lsp::uri::from_path(workspace.path());
+        let (mut client, _server) = start_configured(None, |_| {});
+        client
+            .request(
+                1,
+                "initialize",
+                json!({"processId": null, "rootUri": root.0, "capabilities": capabilities(takes_input, false)}),
+            )
+            .await;
+        client.notify("initialized", json!({})).await;
+        client
+            .notify(
+                "textDocument/didOpen",
+                json!({"textDocument": {"uri": kt_uri, "languageId": "kotlin", "version": 1, "text": kt_text}}),
+            )
+            .await;
+        client
+            .notify(
+                "textDocument/didOpen",
+                json!({"textDocument": {"uri": java_uri, "languageId": "java", "version": 1, "text": java_text}}),
+            )
+            .await;
+        let start = json!({"line": 1, "character": 28});
+        let listed = client
+            .request(
+                2,
+                "textDocument/codeAction",
+                json!({
+                    "textDocument": {"uri": java_uri},
+                    "range": {"start": start, "end": start},
+                    "context": {"diagnostics": [], "only": ["refactor"]},
+                }),
+            )
+            .await;
+        let actions = listed["result"].as_array().cloned().unwrap_or_default();
+        assert!(
+            !actions
+                .iter()
+                .any(|a| a["title"] == "Change signature of 'foo'"),
+            "change-signature must not be offered for Kotlin function called from Java (takes_input={takes_input}): {actions:?}"
+        );
+    }
+}

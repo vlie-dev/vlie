@@ -357,8 +357,6 @@ class Box {
         (OPT_PARAMETERS, "#9"),
         (OPT_PARAMETERS, "int... rest = 0, int tail = 1"),
         (OPT_PARAMETERS, "int added = 1 +"),
-        (OPT_ACCESS, "internal"),
-        ("unknown_key", "1"),
     ] {
         let mut bad = BTreeMap::new();
         bad.insert(SmolStr::new(key), SmolStr::new(value));
@@ -369,7 +367,30 @@ class Box {
         let err = compute_fix(db, file, &bad_data, &FormatOptions::default()).unwrap_err();
         assert!(
             matches!(err, TransactionError::Refused(Refusal::InvalidOption(_))),
+            "expected Refusal::InvalidOption for {key}={value}, got {err:?}"
+        );
+        if key == OPT_PARAMETERS {
+            assert!(
+                err.to_string().contains(OPT_PARAMETERS),
+                "malformed parameters error must name `parameters`: {err}"
+            );
+        }
+    }
+    for (key, value) in [(OPT_ACCESS, "internal"), ("unknown_key", "1")] {
+        let mut bad = BTreeMap::new();
+        bad.insert(SmolStr::new(key), SmolStr::new(value));
+        let bad_data = FixData::ChangeSignature {
+            target: target.clone(),
+            options: bad,
+        };
+        let err = compute_fix(db, file, &bad_data, &FormatOptions::default()).unwrap_err();
+        assert!(
+            matches!(err, TransactionError::InvalidOption { key: ref err_key, .. } if err_key == key),
             "expected InvalidOption for {key}={value}, got {err:?}"
+        );
+        assert!(
+            err.to_string().contains(key),
+            "invalid option error must name `{key}`: {err}"
         );
     }
 
@@ -431,4 +452,171 @@ class Box {
         "{edited}"
     );
     assert!(edited.contains("return run(4, 1);"), "{edited}");
+}
+
+#[test]
+fn registry_declares_options_and_compute_with_options_merges_cli_pairs() {
+    use crate::fixes::{FixRegistry, OptionKind, compute_fix_with_options};
+
+    let src = "\
+class Calc {
+    public Calc(int seed) {}
+    protected int add(int a, int b) { return a + b; }
+    int use() { return add(1, 2); }
+}";
+    let writer = workspace("Calc.java", src);
+    let db = writer.test_db().db();
+    let file = writer.source_file(0);
+    let registry = FixRegistry::default();
+
+    // Method declares all 7 options with current defaults.
+    let method_off = TextSize::try_from(file.content(db).find("add(int a").unwrap()).unwrap();
+    let method_offers = ChangeSignature.offer_range(db, file, TextRange::empty(method_off));
+    let method_data = &method_offers[0].1;
+    assert!(registry.requires_input_prompt(db, file, method_data));
+    let method_opts = registry.options(db, file, method_data);
+    let keys: Vec<&str> = method_opts.iter().map(|o| o.key.as_str()).collect();
+    assert_eq!(
+        keys,
+        vec![
+            OPT_NAME,
+            OPT_RETURN_TYPE,
+            OPT_ACCESS,
+            OPT_PARAMETERS,
+            OPT_THROWS,
+            OPT_KEEP_DELEGATING_OVERLOAD,
+            OPT_KEEP_SIDE_EFFECTS,
+        ]
+    );
+    assert_eq!(method_opts[0].default.as_deref(), Some("add"));
+    assert_eq!(method_opts[1].default.as_deref(), Some("int"));
+    assert_eq!(method_opts[2].default.as_deref(), Some("protected"));
+    assert!(matches!(method_opts[2].kind, OptionKind::Choice(_)));
+    assert_eq!(
+        method_opts[3].default.as_deref(),
+        Some("#0 int a, #1 int b")
+    );
+    assert_eq!(method_opts[4].default.as_deref(), Some(""));
+    assert_eq!(method_opts[5].default.as_deref(), Some("false"));
+    assert_eq!(method_opts[6].default.as_deref(), Some("true"));
+
+    // Constructor omits `name` and `return_type`.
+    let ctor_off = TextSize::try_from(file.content(db).find("Calc(int seed)").unwrap()).unwrap();
+    let ctor_offers = ChangeSignature.offer_range(db, file, TextRange::empty(ctor_off));
+    let ctor_opts = registry.options(db, file, &ctor_offers[0].1);
+    let ctor_keys: Vec<&str> = ctor_opts.iter().map(|o| o.key.as_str()).collect();
+    assert_eq!(
+        ctor_keys,
+        vec![
+            OPT_ACCESS,
+            OPT_PARAMETERS,
+            OPT_THROWS,
+            OPT_KEEP_DELEGATING_OVERLOAD,
+            OPT_KEEP_SIDE_EFFECTS,
+        ]
+    );
+
+    // `compute_fix_with_options` merges CLI `key=value` pairs into answers.
+    let tx = compute_fix_with_options(
+        db,
+        file,
+        method_data,
+        &FormatOptions::default(),
+        &[
+            ("name".to_owned(), "sum".to_owned()),
+            (
+                "parameters".to_owned(),
+                "#1 int b, #0 int a, int bonus = 10".to_owned(),
+            ),
+        ],
+    )
+    .expect("computed edit with options");
+    let edited = apply(file.content(db), &tx.file_edits[0].edits);
+    assert!(
+        edited.contains("protected int sum(int b, int a, int bonus) { return a + b; }"),
+        "{edited}"
+    );
+    assert!(edited.contains("return sum(2, 1, 10);"), "{edited}");
+
+    // Unknown option and malformed `parameters` are refused with messages naming them.
+    let unknown_err = compute_fix_with_options(
+        db,
+        file,
+        method_data,
+        &FormatOptions::default(),
+        &[("bogus".to_owned(), "1".to_owned())],
+    )
+    .unwrap_err();
+    assert!(
+        unknown_err.to_string().contains("bogus"),
+        "expected unknown option name in error: {unknown_err}"
+    );
+
+    let bad_params_err = compute_fix_with_options(
+        db,
+        file,
+        method_data,
+        &FormatOptions::default(),
+        &[("parameters".to_owned(), "not_a_param".to_owned())],
+    )
+    .unwrap_err();
+    assert!(
+        bad_params_err.to_string().contains("parameters"),
+        "expected `parameters` in error: {bad_params_err}"
+    );
+    assert!(
+        bad_params_err.to_string().contains("not_a_param"),
+        "expected malformed value in error: {bad_params_err}"
+    );
+
+    // Unresolved `return_type` and `throws` types name both the option key and type text.
+    let bad_ret_err = compute_fix_with_options(
+        db,
+        file,
+        method_data,
+        &FormatOptions::default(),
+        &[("return_type".to_owned(), "Missing".to_owned())],
+    )
+    .unwrap_err();
+    assert!(
+        bad_ret_err.to_string().contains("return_type")
+            && bad_ret_err.to_string().contains("Missing"),
+        "expected `return_type` and `Missing` in error: {bad_ret_err}"
+    );
+
+    let bad_throws_err = compute_fix_with_options(
+        db,
+        file,
+        method_data,
+        &FormatOptions::default(),
+        &[("throws".to_owned(), "Missing".to_owned())],
+    )
+    .unwrap_err();
+    assert!(
+        bad_throws_err.to_string().contains("throws")
+            && bad_throws_err.to_string().contains("Missing"),
+        "expected `throws` and `Missing` in error: {bad_throws_err}"
+    );
+}
+
+#[test]
+fn provider_does_not_offer_on_java_call_to_kotlin_function() {
+    let src = "\
+class A {
+    int run(K k) { return k.foo(1); }
+}
+// file: K.kt
+open class K {
+    fun foo(a: Int): Int = a
+}";
+    let writer = workspace("A.java", src);
+    let db = writer.test_db().db();
+    let file = writer.source_file(0);
+
+    let call_off = TextSize::try_from(file.content(db).find("foo(1)").unwrap()).unwrap();
+    let offers = ChangeSignature.offer_range(db, file, TextRange::empty(call_off));
+    assert!(
+        offers.is_empty(),
+        "change-signature must not be offered on a Java call to a Kotlin function: {offers:?}"
+    );
 }

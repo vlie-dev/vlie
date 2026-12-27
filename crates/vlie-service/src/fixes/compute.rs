@@ -83,7 +83,9 @@ fn compute_with_options(
     }
     let mut data = Cow::Borrowed(data);
     let declared = declared_options(providers, db, file, &data);
-    if let Some(answers) = data.answers() {
+    if !declared.is_empty()
+        && let Some(answers) = data.answers()
+    {
         let answers = checked(db, file, &declared, answers)?;
         data.to_mut().set_answers(answers);
     }

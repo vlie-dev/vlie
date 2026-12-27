@@ -301,12 +301,12 @@ a stable `key`, the `label` to ask with, its `kind` and an optional
 value, give an empty list. The editor server and every other caller read
 this one list, through `FixRegistry::options`.
 
-The answers travel in the data, as `FixData::Refactoring`'s `options`
-map, which `FixData::set_answers` fills. `FixData::answers` is `None`
-for a variant that takes no options. Before `compute` runs,
-`compute_fix` completes the answers with the defaults and checks them,
-refusing with `TransactionError::InvalidOption { key, reason }`
-(`REQ-1440`):
+The answers travel in the data, as `FixData::Refactoring`'s or
+`FixData::ChangeSignature`'s `options` map, which `FixData::set_answers`
+fills. `FixData::answers` is `None` for a variant that takes no options.
+Before `compute` runs, `compute_fix` completes the answers with the
+defaults and checks them when options are declared, refusing with
+`TransactionError::InvalidOption { key, reason }` (`REQ-1440`):
 
 - an answer whose key no option declares;
 - an option with neither an answer nor a default;
@@ -811,13 +811,23 @@ constructor declaration header or on a Java call (`CALL_EXPR`,
 
 #### Options
 
-The provider declares seven options (`option_specs`), keyed in
-`FixData::ChangeSignature::options` (`BTreeMap<SmolStr, SmolStr>`) and
-defaulting to the current declaration
-(`ChangeSignatureOptions::from_answers` parses the option map into the
-typed option struct). `change_signature_with_answers` takes the same map
-and is the entry point of the provider and of the script call
-`tx.change_signature` (`SPC-0330`):
+`ChangeSignature::options` exposes the seven options of `option_specs`
+(five for constructors, omitting `name` and `return_type`) as
+`RefactoringOption`s, each with the current declaration value as its
+default (`access`, `keep_delegating_overload`, and `keep_side_effects`
+as `OptionKind::Choice`; `name`, `return_type`, `parameters`, and
+`throws` as `OptionKind::Text`).
+`ChangeSignature::requires_input_prompt` returns `true`, so editors
+without `experimental.vlieInputRequest` are not offered the action.
+Answers are stored in `FixData::ChangeSignature::options`
+(`BTreeMap<SmolStr, SmolStr>`) and parsed by
+`ChangeSignatureOptions::from_answers`.
+`ChangeSignature::compute_with_options` merges CLI `key=value` options
+into the action's answers before calling `change_signature_with_answers`
+(the shared entry point of the provider and of the script call
+`tx.change_signature`, `SPC-0330`), refusing duplicate keys, unknown
+keys (naming the key), and malformed values (naming `parameters` for
+malformed parameter lists):
 
 | Key                        | Meaning and syntax                                                                                                                                                                                                                                                                                                                                                                                             |
 | -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -1199,9 +1209,11 @@ flowchart LR
 An action whose data declares options is listed with no `edit` and no
 `data`, and with the command `vlie.refactorWithOptions` and the action's
 `ResolveData` as its argument, whatever the client's delivery tier. A
-client without `workspace.applyEdit` isn't offered it. Running the
-command reads the options on the current text, then asks for each in
-order:
+client without `workspace.applyEdit` isn't offered it, and a client
+without `experimental.vlieInputRequest` isn't offered an action whose
+provider returns `true` from `FixProvider::requires_input_prompt` (such
+as `ChangeSignature`). Running the command reads the options on the
+current text, then asks for each in order:
 
 - a `Choice` with `window/showMessageRequest`, whose actions are the
   values, the default first;

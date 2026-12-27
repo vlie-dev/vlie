@@ -1094,9 +1094,18 @@ position selects an empty cursor range.
   `--allow-dirty`, `--option`, or a `<KIND>` operand. Exit `3` guidance
   uses the same command formatter.
 - **`--option <KEY=VALUE>`:** Repeatable option passed to the owning
-  refactoring provider for validation and execution (for example,
-  `--option name=total` or `--option declare_final=false` for
-  `extract-local-variable`). Unsupported or malformed options exit `2`.
+  refactoring provider for validation and execution. For
+  `extract-local-variable`, options include `name` and `declare_final`.
+  For `change-signature`, options are `name`, `return_type`, `access`
+  (`public`, `protected`, `package`, `private`), `parameters`
+  (comma-separated `#<index>`, `#<index> :<name>`,
+  `#<index> <type> <name>`, `<type> <name>`, or
+  `<type> <name> = <default>` entries), `throws`,
+  `keep_delegating_overload` (`true` or `false`), and
+  `keep_side_effects` (`true`, `false`/`drop`, or `refuse`), each
+  defaulting to the current declaration value (`SPC-0370`). Duplicate,
+  unknown, or malformed options exit `2` with a message naming the
+  offending option or value.
 - **`--root <DIR>` and `--no-sync`:** Override the enclosing workspace
   root or skip automatic build-model sync before loading.
 
