@@ -6,6 +6,8 @@
 use super::AgentAdapter;
 use super::DetectionProbe;
 use super::EntryShape;
+use super::HookShape;
+use super::HookTarget;
 use super::McpTarget;
 use super::PatchStrategy;
 use super::ProjectMcpTarget;
@@ -79,6 +81,12 @@ pub const AGENTS: &[AgentAdapter] = &[
                 entry_shape: EntryShape::Standard,
             },
         }),
+        hook: Some(HookTarget {
+            user: Some(UserPathKind::Home(".claude/settings.json")),
+            project: ".claude/settings.json",
+            event: "PostToolUse",
+            shape: HookShape::Grouped,
+        }),
         user_skills_dir: UserPathKind::Home(".claude/skills"),
         project_skills_dir: ".claude/skills",
     },
@@ -105,6 +113,12 @@ pub const AGENTS: &[AgentAdapter] = &[
                 strategy: PatchStrategy::KeySegments(KEY_MCP_SERVERS_SNAKE),
                 entry_shape: EntryShape::Standard,
             },
+        }),
+        hook: Some(HookTarget {
+            user: Some(UserPathKind::Home(".codex/hooks.json")),
+            project: ".codex/hooks.json",
+            event: "PostToolUse",
+            shape: HookShape::Grouped,
         }),
         user_skills_dir: UserPathKind::Home(".agents/skills"),
         project_skills_dir: ".agents/skills",
@@ -133,6 +147,12 @@ pub const AGENTS: &[AgentAdapter] = &[
                 entry_shape: EntryShape::Standard,
             },
         }),
+        hook: Some(HookTarget {
+            user: Some(UserPathKind::Home(".cursor/hooks.json")),
+            project: ".cursor/hooks.json",
+            event: "postToolUse",
+            shape: HookShape::Cursor,
+        }),
         user_skills_dir: UserPathKind::Home(".cursor/skills"),
         project_skills_dir: ".cursor/skills",
     },
@@ -160,6 +180,12 @@ pub const AGENTS: &[AgentAdapter] = &[
                 entry_shape: EntryShape::TypedStdio,
             },
         }),
+        hook: Some(HookTarget {
+            user: Some(UserPathKind::Home(".copilot/hooks/vlie.json")),
+            project: ".github/hooks/vlie.json",
+            event: "postToolUse",
+            shape: HookShape::Copilot,
+        }),
         user_skills_dir: UserPathKind::Home(".copilot/skills"),
         project_skills_dir: ".github/skills",
     },
@@ -183,6 +209,12 @@ pub const AGENTS: &[AgentAdapter] = &[
             },
         },
         project_mcp: None,
+        hook: Some(HookTarget {
+            user: Some(UserPathKind::Home(".gemini/config/hooks.json")),
+            project: ".agents/hooks.json",
+            event: "PostToolUse",
+            shape: HookShape::Antigravity,
+        }),
         user_skills_dir: UserPathKind::Home(".gemini/config/skills"),
         project_skills_dir: ".agents/skills",
     },
@@ -216,6 +248,15 @@ pub const AGENTS: &[AgentAdapter] = &[
                 entry_shape: EntryShape::Standard,
             },
         }),
+        hook: Some(HookTarget {
+            user: Some(UserPathKind::XdgOrAppData {
+                unix: "devin/config.json",
+                windows: "devin/config.json",
+            }),
+            project: ".devin/config.json",
+            event: "PostToolUse",
+            shape: HookShape::Grouped,
+        }),
         user_skills_dir: UserPathKind::Home(".codeium/windsurf/skills"),
         project_skills_dir: ".agents/skills",
     },
@@ -236,6 +277,12 @@ pub const AGENTS: &[AgentAdapter] = &[
             },
         },
         project_mcp: None,
+        hook: Some(HookTarget {
+            user: Some(UserPathKind::Home(".cline/hooks/PostToolUse")),
+            project: ".clinerules/hooks/PostToolUse",
+            event: "PostToolUse",
+            shape: HookShape::ClineScript,
+        }),
         user_skills_dir: UserPathKind::Home(".cline/skills"),
         project_skills_dir: ".agents/skills",
     },
@@ -268,6 +315,15 @@ pub const AGENTS: &[AgentAdapter] = &[
                 strategy: PatchStrategy::KeySegments(KEY_MCP),
                 entry_shape: EntryShape::CommandArrayLocal,
             },
+        }),
+        hook: Some(HookTarget {
+            user: Some(UserPathKind::XdgOrAppData {
+                unix: "opencode/plugins/vlie-check.js",
+                windows: "opencode/plugins/vlie-check.js",
+            }),
+            project: ".opencode/plugins/vlie-check.js",
+            event: "execute.after",
+            shape: HookShape::OpenCodePlugin,
         }),
         user_skills_dir: UserPathKind::XdgOrAppData {
             unix: "opencode/skills",
@@ -305,6 +361,15 @@ pub const AGENTS: &[AgentAdapter] = &[
                 entry_shape: EntryShape::Standard,
             },
         }),
+        hook: Some(HookTarget {
+            user: Some(UserPathKind::XdgOrAppData {
+                unix: "amp/plugins/vlie-check.ts",
+                windows: "amp/plugins/vlie-check.ts",
+            }),
+            project: ".amp/plugins/vlie-check.ts",
+            event: "tool.result",
+            shape: HookShape::AmpPlugin,
+        }),
         user_skills_dir: UserPathKind::XdgOrAppData {
             unix: "amp/skills",
             windows: "amp/skills",
@@ -341,6 +406,7 @@ pub const AGENTS: &[AgentAdapter] = &[
                 entry_shape: EntryShape::Standard,
             },
         }),
+        hook: None,
         user_skills_dir: UserPathKind::XdgOrAppData {
             unix: "zed/skills",
             windows: "Zed/skills",
@@ -370,6 +436,12 @@ pub const AGENTS: &[AgentAdapter] = &[
                 strategy: PatchStrategy::KeySegments(KEY_MCP_SERVERS),
                 entry_shape: EntryShape::Standard,
             },
+        }),
+        hook: Some(HookTarget {
+            user: Some(UserPathKind::Home(".pi/agent/extensions/vlie-check.js")),
+            project: ".pi/extensions/vlie-check.js",
+            event: "tool_result",
+            shape: HookShape::PiExtension,
         }),
         user_skills_dir: UserPathKind::Home(".pi/agent/skills"),
         project_skills_dir: ".agents/skills",
@@ -408,6 +480,12 @@ pub const AGENTS: &[AgentAdapter] = &[
                 entry_shape: EntryShape::ContinueServer,
             },
         }),
+        hook: Some(HookTarget {
+            user: Some(UserPathKind::Home(".continue/settings.json")),
+            project: ".continue/settings.json",
+            event: "PostToolUse",
+            shape: HookShape::Grouped,
+        }),
         user_skills_dir: UserPathKind::Home(".continue/skills"),
         project_skills_dir: ".agents/skills",
     },
@@ -438,6 +516,7 @@ pub const AGENTS: &[AgentAdapter] = &[
                 entry_shape: EntryShape::Standard,
             },
         }),
+        hook: None,
         user_skills_dir: UserPathKind::Home(".aider/skills"),
         project_skills_dir: ".agents/skills",
     },
@@ -464,6 +543,7 @@ pub const AGENTS: &[AgentAdapter] = &[
             },
         },
         project_mcp: None,
+        hook: None,
         user_skills_dir: UserPathKind::XdgOrAppData {
             unix: "goose/skills",
             windows: "Block/goose/skills",
@@ -493,6 +573,12 @@ pub const AGENTS: &[AgentAdapter] = &[
                 strategy: PatchStrategy::KeySegments(KEY_MCP_SERVERS),
                 entry_shape: EntryShape::Standard,
             },
+        }),
+        hook: Some(HookTarget {
+            user: Some(UserPathKind::Home(".kiro/hooks/vlie.json")),
+            project: ".kiro/hooks/vlie.json",
+            event: "PostToolUse",
+            shape: HookShape::Kiro,
         }),
         user_skills_dir: UserPathKind::Home(".kiro/skills"),
         project_skills_dir: ".agents/skills",

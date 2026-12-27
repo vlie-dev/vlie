@@ -3,12 +3,13 @@
 
 //! The thin `vlie` client (`SPC-0750`): it parses the command line and answers
 //! help and `vlie version` itself. It sends `check`, `fmt`, `sync`, `trust`
-//! and `lsp` to the user's daemon (`SPC-0755`), handles `daemon` and `agent`
-//! locally, and runs every other command,
+//! and `lsp` to the user's daemon (`SPC-0755`), handles `daemon` and agent
+//! configuration locally, and runs every other engine command,
 //! or any the caller keeps from the daemon, as its sibling `vlied --oneshot`.
 
 mod client;
 mod engine;
+mod hook;
 
 use std::ffi::OsString;
 use std::io::{IsTerminal as _, Write as _};
@@ -110,6 +111,15 @@ fn run(args: &[OsString]) -> i32 {
             } else {
                 vlie::cli::print_version(false, None, "unknown");
             }
+        }
+        Some(Commands::Agent {
+            command: AgentCommand::Hook { timeout_ms, agent },
+        }) => {
+            return if cli.no_daemon {
+                0
+            } else {
+                hook::run(timeout_ms, agent.as_deref())
+            };
         }
         Some(Commands::Agent { command }) => {
             return run_agent(

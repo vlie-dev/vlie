@@ -1088,12 +1088,18 @@ changes under `--check` and `--diff`.
   src/agent_setup/skills.rs, tests/it/agent_setup_patch.rs,
   tests/it/agent_setup_agents.rs, tests/it/agent_setup_skills.rs,
   tests/it/agent_cli.rs, tests/it/agent_daemon.rs,
-  tests/it/agent_daemon_status.rs]
+  tests/it/agent_daemon_status.rs, tests/it/daemon.rs, src/hook.rs]
 
 Vlie MUST provide `vlie agent setup`, `update`, `status`, and
 `uninstall` commands that detect, configure, and update Vlie MCP wiring
 and installed Agent Skills idempotently across supported AI coding
-agents.
+agents. Vlie MUST optionally install post-edit hooks for supported
+agents, preview and report them, and uninstall its hook entries
+reversibly. The hook MUST check edited files and dependent errors
+introduced by the edit through the daemon, report only bounded
+error-level diagnostics, and return silently for a clean, untrusted,
+never-synced or timed-out workspace. Its default deadline MUST be two
+seconds, and it MUST never start a sync or build.
 
 ## REQ-6226
 

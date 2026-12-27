@@ -706,11 +706,16 @@ and asks before it writes.
 ```sh
 vlie agent detect
 vlie agent setup --dry-run
-vlie agent setup --agent cursor --scope project
+vlie agent setup --agent cursor --scope project --hooks
 vlie agent status
 vlie agent update
 vlie agent uninstall
 ```
+
+`--hooks` opts into post-edit diagnostics for supported agents. The hook
+uses the daemon, reports bounded errors from edited files and affected
+callers, and exits silently on a clean result, missing trust or model,
+or after two seconds. It never syncs or builds.
 
 `--skills-only` and `--mcp-only` install one of the two, and `--yes`
 applies without asking, which a script needs: without a terminal the

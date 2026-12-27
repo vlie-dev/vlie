@@ -1374,6 +1374,16 @@ pub fn run_check_for_output(
 }
 
 impl WorkspaceSession {
+    /// Check dependent paths with only the edited files restored to their
+    /// earlier contents.
+    pub fn check_hook_baseline(
+        &self,
+        request: CheckRequest<'_>,
+        before: &[(PathBuf, Arc<str>)],
+    ) -> Option<CheckOutcome> {
+        self.check_overlays(request, before, |_| {}).ok()
+    }
+
     /// Check a Git ref through a read-only overlay without mutating the
     /// working tree, retained session state, editor overlays, or the store's
     /// path-sensitive tables.

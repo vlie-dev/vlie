@@ -436,6 +436,15 @@ pub enum SourceLanguage {
 /// Operations on the coding agents' configuration.
 #[derive(Subcommand)]
 pub enum AgentCommand {
+    /// Check files named by an agent hook event on standard input.
+    Hook {
+        /// Maximum elapsed time in milliseconds.
+        #[arg(long, default_value_t = 2000)]
+        timeout_ms: u64,
+        /// Agent-specific hook response format.
+        #[arg(long, value_parser = agent_names(), ignore_case = true)]
+        agent: Option<String>,
+    },
     /// List installed agents and what Vlie has in each.
     Detect,
     /// Add Vlie's MCP entry and skills.
@@ -445,6 +454,9 @@ pub enum AgentCommand {
         /// Install only the skills.
         #[arg(long, conflicts_with = "mcp_only")]
         skills_only: bool,
+        /// Install post-edit diagnostic hooks where supported.
+        #[arg(long)]
+        hooks: bool,
         /// Write only the MCP entry.
         #[arg(long)]
         mcp_only: bool,
@@ -461,12 +473,12 @@ pub enum AgentCommand {
         #[command(flatten)]
         apply: AgentApply,
     },
-    /// Check the installed MCP entries and skills.
+    /// Check installed MCP entries, hooks and skills.
     Status {
         #[command(flatten)]
         target: AgentTarget,
     },
-    /// Remove Vlie's MCP entry and skills.
+    /// Remove Vlie's MCP entry, hooks and skills.
     Uninstall {
         #[command(flatten)]
         target: AgentTarget,
@@ -662,6 +674,10 @@ pub struct CheckArgs {
     /// Write formatted diagnostics to a file instead of stdout.
     #[arg(long, short = 'o', value_name = "FILE")]
     pub output: Option<PathBuf>,
+
+    /// Internal changed-path check for agent hooks.
+    #[arg(long, hide = true, requires_all = ["paths", "no_sync", "disk"], conflicts_with_all = ["base", "watch", "fix"])]
+    pub agent_hook: bool,
 
     /// Skip automatic sync and the missing-model hint.
     #[arg(long)]

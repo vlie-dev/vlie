@@ -241,6 +241,59 @@ impl WorkspaceSession {
         self.probe = probe;
     }
 
+    /// Capture earlier disk texts for hook paths before refreshing the retained
+    /// workspace. Event-supplied buffers take precedence, then retained texts,
+    /// then the changed-file baseline from Git.
+    pub fn hook_before_buffers(
+        &self,
+        project_root: &Path,
+        paths: &[PathBuf],
+        supplied: &[(PathBuf, Arc<str>)],
+    ) -> Vec<(PathBuf, Arc<str>)> {
+        let mut buffers = supplied.to_vec();
+        let root = Vfs::canonical_path(project_root);
+        if let Some(loaded) = &self.loaded
+            && loaded.project_root == root
+        {
+            for path in paths {
+                let path = Vfs::canonical_path(path);
+                if buffers.iter().any(|(existing, _)| existing == &path) {
+                    continue;
+                }
+                if let Some(id) = loaded.vfs.lookup(&path)
+                    && !loaded.vfs.has_overlay(id)
+                    && let Some(file) = loaded.db.lookup_file(id)
+                {
+                    let text = file.content(&loaded.db);
+                    if loaded
+                        .vfs
+                        .disk_reader()
+                        .read(&path)
+                        .is_ok_and(|disk| matches!(disk, vlie_vfs::DiskRead::Loaded { content, .. } if content == *text))
+                    {
+                        continue;
+                    }
+                    buffers.push((path, Arc::clone(text)));
+                }
+            }
+        }
+        let missing: Vec<_> = paths
+            .iter()
+            .filter(|path| {
+                !buffers
+                    .iter()
+                    .any(|(existing, _)| existing == &Vfs::canonical_path(path))
+            })
+            .cloned()
+            .collect();
+        if !missing.is_empty()
+            && let Some(from_git) = crate::scope::hook_baseline_buffers(project_root, &missing)
+        {
+            buffers.extend(from_git);
+        }
+        buffers
+    }
+
     /// Capture disk-backed texts from the retained workspace when it matches
     /// `project_root`, so a read-only ref overlay can share unchanged files
     /// without re-reading them from disk or touching editor overlays.

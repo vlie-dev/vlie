@@ -31,6 +31,7 @@ pub use self::file::PatchOp;
 pub use self::file::apply_file;
 pub use self::file::backup_target;
 pub use self::file::commit;
+pub(crate) use self::file::commit_with_permissions;
 
 /// Configuration file format supported by the patcher.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
@@ -142,6 +143,16 @@ pub struct PatchResult {
     pub changed: bool,
     /// Unified diff from input to `content`, or empty when unchanged.
     pub diff: String,
+}
+
+/// Adds or removes an exact JSON array entry while retaining neighboring nodes.
+pub(crate) fn edit_json_array(
+    doc: &str,
+    segments: &[&str],
+    entry: &Value,
+    install: bool,
+) -> Result<String, PatchError> {
+    json::edit_array(Format::Jsonc, doc, segments, entry, install)
 }
 
 /// Reads the entry at a dotted `key_path` from `doc`.

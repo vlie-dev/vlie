@@ -119,6 +119,21 @@ fn assert_broken(output: &Output, reason: &str) {
 }
 
 #[test]
+fn a_stale_test_engine_is_refreshed_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let client = dir
+        .path()
+        .join(format!("vlie{}", std::env::consts::EXE_SUFFIX));
+    let engine = fake_engine(&client, "old-build");
+    crate::engine_fixture::ensure_matching_engine(&engine, || {
+        std::fs::write(dir.path().join("answer"), vlie::BUILD_ID).unwrap();
+    });
+    crate::engine_fixture::ensure_matching_engine(&engine, || {
+        panic!("a matching engine must not be rebuilt");
+    });
+}
+
+#[test]
 fn the_pair_shares_a_build_id_and_editor_protocol() {
     let build_id = build_id();
 

@@ -246,6 +246,11 @@ reported list that runs before the formatter:
   with `diagnostic` and `file` in the singular for a count of one. A
   watch writes it for each report it cuts.
 
+`vlie agent hook` uses the compact format and the same 50-diagnostic
+limit after filtering for errors introduced in dependent files and
+errors in the edited files. The hook suppresses the omission notice and
+any other progress or status output (`SPC-0750`).
+
 ### `text` (default)
 
 ```text

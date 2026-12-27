@@ -44,6 +44,8 @@ pub(super) enum Note {
 pub(super) enum Step {
     Config {
         agent: &'static str,
+        label: &'static str,
+        executable: bool,
         file: FileDiff,
         backup: Backup,
         note: Note,
@@ -115,11 +117,12 @@ impl Step {
         match self {
             Self::Config {
                 agent,
+                label,
                 file,
                 backup,
                 ..
             } => {
-                let mut text = format!("{agent}: MCP entry\n{}", render(file));
+                let mut text = format!("{agent}: {label}\n{}", render(file));
                 match backup {
                     Backup::Keep => {}
                     Backup::Create(path) => text.push_str(&format!(
@@ -147,14 +150,19 @@ impl Step {
     pub(super) fn apply(&self, records: &mut Ledger) -> Result<Vec<String>, String> {
         match self {
             Self::Config {
-                file, backup, note, ..
+                file,
+                backup,
+                note,
+                executable,
+                ..
             } => {
                 let creates = matches!(backup, Backup::Create(_));
-                let created = patch::commit(
+                let created = patch::commit_with_permissions(
                     &file.path,
                     file.before.as_deref(),
                     file.after.as_deref(),
                     creates,
+                    *executable,
                 )
                 .map_err(|error| patch_error(&file.path, &error))?;
                 if let Backup::Delete(path, text) = backup {
@@ -381,11 +389,19 @@ pub(super) fn plan(host: &Host, request: &Request) -> Result<Plan, String> {
         Action::Update { .. } | Action::Uninstall => Parts {
             mcp: true,
             skills: true,
+            hooks: true,
         },
     };
     if parts.mcp {
         for agent in &request.agents {
             if let Err(error) = plan_entry(host, request, agent, &mut plan) {
+                plan.errors.push(error);
+            }
+        }
+    }
+    if parts.hooks {
+        for agent in &request.agents {
+            if let Err(error) = plan_hook(host, request, agent, &mut plan) {
                 plan.errors.push(error);
             }
         }
@@ -419,8 +435,6 @@ fn plan_entry(
     let entry = entry?;
     let path = entry.path.display().to_string();
     let document = entry.document.as_deref().unwrap_or_default();
-    let backup_path = patch::backup_target(&entry.path).map_err(|error| error.to_string())?;
-    let backup_text = read_optional(&backup_path)?;
     let patched = match (request.action, &entry.current) {
         (Action::Setup(_), _) | (Action::Update { .. }, Some(_)) => {
             let desired = entry.desired(host);
@@ -445,44 +459,78 @@ fn plan_entry(
         return Ok(());
     }
     let has_raw_token = entry.has_raw_token();
+    plan_config_edit(
+        request,
+        plan,
+        ConfigEdit {
+            agent: agent.id,
+            label: "MCP entry",
+            executable: false,
+            path: entry.path,
+            document: entry.document,
+            patched: patched.content,
+            had_entry: entry.current.is_some(),
+            has_raw_token,
+        },
+    )
+}
+
+struct ConfigEdit {
+    agent: &'static str,
+    label: &'static str,
+    executable: bool,
+    path: PathBuf,
+    document: Option<String>,
+    patched: String,
+    had_entry: bool,
+    has_raw_token: bool,
+}
+
+fn plan_config_edit(request: &Request, plan: &mut Plan, edit: ConfigEdit) -> Result<(), String> {
+    let backup_path = patch::backup_target(&edit.path).map_err(|error| error.to_string())?;
+    let backup_text = read_optional(&backup_path)?;
     let (after, note, back_up, drop_backup) = if matches!(request.action, Action::Uninstall) {
         let removal = plan.records.saved.removal(
-            &entry.path,
-            document,
-            patched.content,
+            &edit.path,
+            edit.document.as_deref().unwrap_or_default(),
+            edit.patched,
             backup_text.as_deref(),
         );
         (
             removal.after,
             Note::Removed,
-            removal.back_up && !has_raw_token,
+            removal.back_up && !edit.has_raw_token,
             removal.drop_backup,
         )
     } else {
-        let had_entry = entry.current.is_some();
         (
-            Some(patched.content),
-            Note::Wrote { had_entry },
-            !has_raw_token,
+            Some(edit.patched),
+            Note::Wrote {
+                had_entry: edit.had_entry,
+            },
+            !edit.has_raw_token,
             false,
         )
     };
-    if has_raw_token && backup_text.is_none() && entry.document.is_some() {
+    if edit.has_raw_token && backup_text.is_none() && edit.document.is_some() {
         plan.notes.push(format!(
-            "{path}: skipped backup because the existing entry contains {}",
+            "{}: skipped backup because the existing entry contains {}",
+            edit.path.display(),
             crate::daemon::TOKEN_VAR
         ));
     }
     let backup = match backup_text {
         Some(text) if drop_backup => Backup::Delete(backup_path, text),
-        None if back_up && entry.document.is_some() => Backup::Create(backup_path),
+        None if back_up && edit.document.is_some() => Backup::Create(backup_path),
         _ => Backup::Keep,
     };
     plan.steps.push(Step::Config {
-        agent: agent.id,
+        agent: edit.agent,
+        label: edit.label,
+        executable: edit.executable,
         file: FileDiff {
-            path: entry.path,
-            before: entry.document,
+            path: edit.path,
+            before: edit.document,
             after,
         },
         backup,
@@ -544,4 +592,73 @@ fn plan_update(
         });
     }
     Ok(())
+}
+
+fn plan_hook(
+    host: &Host,
+    request: &Request,
+    agent: &'static AgentAdapter,
+    plan: &mut Plan,
+) -> Result<(), String> {
+    let install = !matches!(request.action, Action::Uninstall);
+    let update = matches!(request.action, Action::Update { .. });
+    let Some(hook) = super::hooks::Hook::read(host, agent, request.scope)? else {
+        if install && !update {
+            plan.notes.push(format!(
+                "{}: post-edit hooks are unavailable in this scope",
+                agent.id
+            ));
+        }
+        return Ok(());
+    };
+    let owned = plan.records.saved.contains(&hook.path);
+    let installed = hook.installed(&plan.records.saved);
+    let refresh = installed
+        && owned
+        && plan
+            .records
+            .saved
+            .matches(&hook.path, hook.document.as_deref());
+    if install && hook.current() {
+        return Ok(());
+    }
+    if install && !installed && owned {
+        plan.notes.push(format!(
+            "{}: keeping modified or missing hook",
+            hook.path.display()
+        ));
+        return Ok(());
+    }
+    if update && !installed {
+        return Ok(());
+    }
+    if install && installed && !refresh {
+        plan.notes
+            .push(format!("{}: keeping customized hook", hook.path.display()));
+        return Ok(());
+    }
+    if !install && (!installed || !owned) {
+        if owned || installed {
+            plan.notes.push(format!(
+                "{}: keeping hook with unverified ownership",
+                hook.path.display()
+            ));
+        }
+        return Ok(());
+    }
+    let changed = hook.changed(install, refresh)?;
+    plan_config_edit(
+        request,
+        plan,
+        ConfigEdit {
+            agent: agent.id,
+            label: "post-edit hook",
+            executable: hook.executable,
+            path: hook.path,
+            document: hook.document,
+            patched: changed,
+            had_entry: installed,
+            has_raw_token: false,
+        },
+    )
 }

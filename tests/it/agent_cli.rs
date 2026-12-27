@@ -491,7 +491,39 @@ fn uninstall_gives_back_the_original_files_of_every_agent() {
         fixture.write("project/.zed/settings.json", CURSOR);
         let before = fixture.files();
 
-        fixture.ok(&["setup", "--agent", "all", "--scope", scope, "--yes"]);
+        fixture.ok(&[
+            "setup", "--agent", "all", "--scope", scope, "--hooks", "--yes",
+        ]);
+        let report = fixture.ok(&["status", "--scope", scope]);
+        for id in [
+            "claude-code",
+            "codex",
+            "cursor",
+            "copilot",
+            "antigravity",
+            "windsurf",
+            "cline",
+            "kiro",
+            "opencode",
+            "pi",
+            "amp",
+            "continue",
+        ] {
+            assert!(
+                report.contains(&format!("{id}: post-edit hook")),
+                "{scope}: {id}: {report}"
+            );
+        }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let script = if scope == "user" {
+                fixture.home().join(".cline/hooks/PostToolUse")
+            } else {
+                fixture.project().join(".clinerules/hooks/PostToolUse")
+            };
+            assert_ne!(script.metadata().unwrap().permissions().mode() & 0o100, 0);
+        }
         assert_ne!(fixture.files(), before, "{scope}");
         fixture.ok(&["uninstall", "--scope", scope, "--yes"]);
 
@@ -647,11 +679,11 @@ fn detect_lists_each_installed_agent_with_its_state() {
     let report = fixture.ok(&["detect"]);
 
     assert!(
-        report.contains("cursor (Cursor)\n  user: MCP entry current, skills current\n  project: MCP entry missing, skills missing\n"),
+        report.contains("cursor (Cursor)\n  user: MCP entry current, skills current, post-edit hook missing\n  project: MCP entry missing, skills missing, post-edit hook missing\n"),
         "{report}"
     );
     assert!(
-        report.contains("codex (OpenAI Codex CLI)\n  user: MCP entry missing, skills missing\n"),
+        report.contains("codex (OpenAI Codex CLI)\n  user: MCP entry missing, skills missing, post-edit hook missing\n"),
         "{report}"
     );
     assert!(!report.contains("goose"), "{report}");
@@ -687,4 +719,136 @@ fn the_command_line_is_checked() {
             .next()
             .is_none()
     );
+}
+
+#[test]
+fn hooks_are_opt_in_previewed_and_round_trip() {
+    for scope in ["user", "project"] {
+        let fixture = populated();
+        let prefix = if scope == "user" { "home" } else { "project" };
+        let path = format!("{prefix}/.cursor/hooks.json");
+        fixture.write(
+            &path,
+            "{\"version\":1,\"hooks\":{\"postToolUse\":[{\"command\":\"mine\"}]}}\n",
+        );
+        let before = fixture.files();
+        fixture.ok(&["setup", "--agent", "cursor", "--scope", scope, "--yes"]);
+        assert!(!fixture.read(&path).contains("vlie agent hook"));
+        let preview = fixture.ok(&[
+            "setup",
+            "--agent",
+            "cursor",
+            "--scope",
+            scope,
+            "--hooks",
+            "--dry-run",
+        ]);
+        assert!(preview.contains("post-edit hook"));
+        assert!(!fixture.read(&path).contains("vlie agent hook"));
+        fixture.ok(&[
+            "setup", "--agent", "cursor", "--scope", scope, "--hooks", "--yes",
+        ]);
+        assert!(fixture.read(&path).contains("vlie agent hook"));
+        assert!(fixture.read(&path).contains("mine"));
+        let installed = fixture.files();
+        fixture.ok(&[
+            "setup", "--agent", "cursor", "--scope", scope, "--hooks", "--yes",
+        ]);
+        assert_eq!(fixture.files(), installed);
+        assert!(
+            fixture
+                .ok(&["status", "--agent", "cursor", "--scope", scope])
+                .contains("post-edit hook")
+        );
+        fixture.ok(&["uninstall", "--scope", scope, "--yes"]);
+        assert_eq!(fixture.files(), before);
+    }
+}
+
+#[test]
+fn uninstall_keeps_a_hook_that_was_present_before_setup() {
+    let fixture = Fixture::new();
+    let path = "home/.cursor/hooks.json";
+    fixture.write(path, "{\"version\":1,\"hooks\":{\"postToolUse\":[{\"command\":\"vlie agent hook --agent cursor\",\"matcher\":\"Edit|Write|MultiEdit|edit_file|write_file\"}]}}\n");
+    let before = fixture.files();
+    fixture.ok(&["setup", "--agent", "cursor", "--hooks", "--yes"]);
+    fixture.ok(&["uninstall", "--agent", "cursor", "--yes"]);
+    assert_eq!(fixture.files(), before);
+}
+
+#[test]
+fn uninstall_removes_only_the_hook_after_other_configuration_changes() {
+    let fixture = Fixture::new();
+    let path = "home/.cursor/hooks.json";
+    fixture.write(path, "{\n  \"version\": 1,\n  \"hooks\": {\n    \"postToolUse\": [\n      // user hook\n      {\"command\": \"mine\"}\n    ]\n  }\n}\n");
+    fixture.ok(&["setup", "--agent", "cursor", "--hooks", "--yes"]);
+    let edited = fixture.read(path).replace("\"mine\"", "\"mine-updated\"");
+    fixture.write(path, &edited);
+    fixture.ok(&["uninstall", "--agent", "cursor", "--yes"]);
+    let after = fixture.read(path);
+    assert!(
+        after.contains("// user hook") && after.contains("mine-updated"),
+        "{after}"
+    );
+    assert!(!after.contains("vlie agent hook"), "{after}");
+}
+
+#[test]
+fn customized_hook_is_recognized_and_uninstall_removes_it() {
+    let fixture = Fixture::new();
+    let path = "home/.cursor/hooks.json";
+    fixture.ok(&["setup", "--agent", "cursor", "--hooks", "--yes"]);
+    let text = fixture
+        .read(path)
+        .replace("\"command\":", "\"timeout\": 5, \"command\":");
+    fixture.write(path, &text);
+    fixture.ok(&["setup", "--agent", "cursor", "--hooks", "--yes"]);
+    assert_eq!(fixture.read(path), text);
+    fixture.ok(&["uninstall", "--agent", "cursor", "--yes"]);
+    assert!(!fixture.read(path).contains("vlie agent hook"));
+}
+
+#[test]
+fn hook_status_checks_executable_without_mcp_entry() {
+    let fixture = Fixture::new();
+    fixture.ok(&[
+        "setup",
+        "--agent",
+        "cursor",
+        "--skills-only",
+        "--hooks",
+        "--yes",
+    ]);
+    std::fs::remove_file(fixture.vlie_on_path()).unwrap();
+    let output = fixture.run(&["status", "--agent", "cursor"]);
+    assert_eq!(output.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&output.stdout).contains("can't start"));
+}
+
+#[test]
+fn recorded_old_hook_script_can_be_updated_and_uninstalled() {
+    use sha2::{Digest, Sha256};
+    let fixture = Fixture::new();
+    fixture.ok(&["setup", "--agent", "pi", "--hooks", "--yes"]);
+    let script_path = fixture.home().join(".pi/agent/extensions/vlie-check.js");
+    let current = std::fs::read_to_string(&script_path).unwrap();
+    let old = format!("{current}\n// Previous version\n");
+    std::fs::write(&script_path, &old).unwrap();
+    let record_path = if cfg!(windows) {
+        fixture.home().join("AppData/Roaming/vlie/agent-setup.json")
+    } else {
+        fixture.home().join(".config/vlie/agent-setup.json")
+    };
+    let mut record: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&record_path).unwrap()).unwrap();
+    record["configs"][script_path.to_string_lossy().as_ref()]["written"] =
+        serde_json::json!(format!("{:x}", Sha256::digest(old.as_bytes())));
+    std::fs::write(&record_path, record.to_string()).unwrap();
+    let status = fixture.run(&["status", "--agent", "pi"]);
+    assert_eq!(status.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&status.stdout).contains("outdated"));
+    fixture.ok(&["update", "--agent", "pi", "--yes"]);
+    assert_eq!(std::fs::read_to_string(&script_path).unwrap(), current);
+    fixture.ok(&["uninstall", "--agent", "pi", "--yes"]);
+    assert!(!script_path.exists());
 }

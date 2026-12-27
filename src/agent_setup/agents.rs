@@ -265,6 +265,13 @@ impl UserMcpPath {
                 candidates,
                 default,
             } => {
+                // A hook can create another variant's configuration directory.
+                // Keep using an existing MCP document before considering probes.
+                for &(_, target) in candidates {
+                    if let Some(path) = target.resolve(env).filter(|path| path.is_file()) {
+                        return Some(path);
+                    }
+                }
                 for &(probe, target) in candidates {
                     if probe.resolve(env).is_some_and(|p| p.exists()) {
                         return target.resolve(env);
@@ -406,6 +413,42 @@ pub enum AdapterError {
     Patch(#[from] PatchError),
 }
 
+/// Configuration of a post-edit hook.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+pub struct HookTarget {
+    /// Configuration path relative to home, if user scope is supported.
+    pub user: Option<UserPathKind>,
+    /// Configuration path relative to the project.
+    pub project: &'static str,
+    /// Event name under the hooks object.
+    pub event: &'static str,
+    /// Hook configuration and response shape.
+    pub shape: HookShape,
+}
+
+/// Native post-edit hook configuration forms.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+pub enum HookShape {
+    /// JSON matcher groups with command handlers.
+    Grouped,
+    /// Cursor JSON command arrays.
+    Cursor,
+    /// Copilot JSON platform command arrays.
+    Copilot,
+    /// Antigravity named JSON hook groups.
+    Antigravity,
+    /// Cline executable hook file.
+    ClineScript,
+    /// Kiro standalone JSON trigger document.
+    Kiro,
+    /// OpenCode plugin file.
+    OpenCodePlugin,
+    /// Pi extension file.
+    PiExtension,
+    /// Amp plugin file.
+    AmpPlugin,
+}
+
 /// One row in the table of supported coding agents.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 pub struct AgentAdapter {
@@ -421,6 +464,8 @@ pub struct AgentAdapter {
     /// Optional project-scope MCP configuration target (`None` when the agent
     /// only loads MCP servers from its user-level config).
     pub project_mcp: Option<ProjectMcpTarget>,
+    /// Hook configuration, where the agent supports post-edit commands.
+    pub hook: Option<HookTarget>,
     /// User-scope skills directory template.
     pub user_skills_dir: UserPathKind,
     /// Project-scope skills directory relative to the project root.

@@ -153,6 +153,57 @@ pub(super) fn read(
     Ok(val.to_serde_value())
 }
 
+pub(super) fn edit_array(
+    format: Format,
+    doc: &str,
+    segments: &[&str],
+    entry: &Value,
+    install: bool,
+) -> Result<String, PatchError> {
+    let key_path = segments.join(".");
+    if read(format, doc, &key_path, segments)?.is_none() {
+        return if install {
+            upsert(
+                format,
+                doc,
+                &key_path,
+                segments,
+                &Value::Array(vec![entry.clone()]),
+            )
+        } else {
+            Ok(doc.to_owned())
+        };
+    }
+    let root = parse_root(format, doc)?;
+    let mut value = root.value();
+    for &segment in segments {
+        value = match value.and_then(|node| node.as_object()) {
+            Some(object) => find_unique_cst_prop(format, &object, &key_path, segment)?
+                .and_then(|prop| prop.value()),
+            None => None,
+        };
+    }
+    let array = value
+        .and_then(|node| node.as_array())
+        .ok_or_else(|| PatchError::Parse {
+            format,
+            message: format!("{key_path} must contain an array"),
+        })?;
+    let matching: Vec<_> = array
+        .elements()
+        .into_iter()
+        .filter(|node| node.to_serde_value().as_ref() == Some(entry))
+        .collect();
+    if install && matching.is_empty() {
+        array.append(value_to_cst(entry));
+    } else if !install {
+        for node in matching {
+            node.remove();
+        }
+    }
+    Ok(root.to_string())
+}
+
 pub(super) fn upsert(
     format: Format,
     doc: &str,

@@ -168,6 +168,8 @@ opt-in automatic sync via `vlie.sync = "automatic"` for trusted folders
 in untrusted folders. A never-synced Maven or Gradle folder is offered
 its first sync when the session starts or the folder is added (REQ-9953,
 `SPC-0264`). Half-succeeded sync runs are not cached as complete models.
+`vlie agent hook` requires both workspace trust and an existing valid
+model, and always skips automatic sync (`SPC-0750`).
 
 `SyncOptions` (`crates/vlie-project/src/sync/options.rs`) carries the
 flags. `--resync` (`SyncOptions::resync`) syncs from scratch: it reuses
