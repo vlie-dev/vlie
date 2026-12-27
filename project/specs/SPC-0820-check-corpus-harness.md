@@ -148,6 +148,11 @@ category (followed by compiler and platform trees) and validated by unit
 tests for uniqueness and 40-character hex commit pins (`REQ-9711`). No
 upstream source file is committed to the repository (`REQ-3712`).
 
+The project key is used for `--project`, snapshot directories, and
+committed baseline directories. The Kotlin catalog includes
+`rainbow-brackets` and `markdown`, and the mixed catalog includes
+`platform-gradle-plugin`.
+
 The `java`, `kotlin`, and `mixed` categories are strictly disjoint so
 pure-Java conformance runs and `mise run corpus-oracle --language java`
 remain free of Kotlin interop noise. Every `Model::Sync` and

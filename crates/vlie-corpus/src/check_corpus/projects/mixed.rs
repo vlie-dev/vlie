@@ -254,7 +254,7 @@ pub(super) const MIXED_PROJECTS: &[Project] = &[
         Language::Mixed,
     ),
     Project::sync(
-        "intellij-platform-gradle-plugin",
+        "platform-gradle-plugin",
         "JetBrains/intellij-platform-gradle-plugin",
         "main",
         "882037c38b63a3aee9f4849324429921ab482361",

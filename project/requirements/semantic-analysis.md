@@ -1118,7 +1118,7 @@ check narrows regardless of unrelated assignments in the loop.
   tests/diagnostics/kotlin/12-nullability/JavaRecordAccessorNullability.kt,
   tests/layers/items/java/AnnotatedRecord.java,
   tests/diagnostics/kotlin/12-nullability/JSpecifyArrayElementNullability.kt,
-  tests/diagnostics/kotlin/12-nullability/JetBrainsArrayElementNullability.kt]
+  tests/diagnostics/kotlin/12-nullability/AnnotatedArrayElementNullability.kt]
 
 A Java type with a recognized not-null annotation MUST resolve to
 not-null, and one with a recognized nullable annotation MUST resolve to

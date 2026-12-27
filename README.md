@@ -944,6 +944,10 @@ supplied alongside the corresponding assets. Server archives include
 `THIRD-PARTY-NOTICES.txt` at their root, and platform-specific VSIX
 packages include the same file beside the bundled server.
 
+Vlie is an independent project, not affiliated with, sponsored by or
+endorsed by the owners of the Java and Kotlin trademarks, and the names
+only say which languages it supports.
+
 [configuration]: project/specs/SPC-0770-vlie-toml-configuration.md
 [agent-skills]:
   project/specs/SPC-0750-cli-command-surface.md#agent-skills

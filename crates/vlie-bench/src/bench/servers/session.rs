@@ -638,14 +638,14 @@ mod tests {
     #[test]
     fn a_session_appends_its_progress_beside_its_log() {
         let dir = tempfile::tempdir().unwrap();
-        let logs = dir.path().join("intellij-server-jackson-databind/logs");
+        let logs = dir.path().join("other-server-jackson-databind/logs");
         std::fs::create_dir_all(&logs).unwrap();
         let log = logs.join("run0-cold.log");
         for line in [
             json!({"event": "start"}),
             json!({"event": "sample", "id": "B3"}),
         ] {
-            Progress::open(&log, "intellij-server").unwrap().write(line);
+            Progress::open(&log, "other-server").unwrap().write(line);
         }
         let text = std::fs::read_to_string(logs.join("progress.jsonl")).unwrap();
         let lines: Vec<Value> = text
@@ -656,7 +656,7 @@ mod tests {
         assert_eq!(lines[0]["event"], "start");
         assert_eq!(lines[1]["id"], "B3");
         for line in &lines {
-            assert_eq!(line["server"], "intellij-server");
+            assert_eq!(line["server"], "other-server");
             assert_eq!(line["project"], "jackson-databind");
             assert_eq!(line["session"], "run0-cold");
             assert!(line["t"].as_u64().is_some_and(|t| t > 0), "{line}");
