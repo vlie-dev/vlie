@@ -4388,6 +4388,29 @@ impl TypeDecl {
         decl.stub.kotlin_info.as_ref()
     }
 
+    /// Direct sealed subclasses named by a Kotlin class file's metadata,
+    /// resolved in this declaration's class view. Java's JVM permits attribute
+    /// is independent of the Kotlin language-level sealed hierarchy.
+    pub fn kotlin_sealed_subtypes<'db>(&self, db: &'db dyn Db) -> Option<Vec<TypeId<'db>>> {
+        let TypeDeclKind::Bytecode(decl) = &self.kind else {
+            return None;
+        };
+        let info = decl.stub.kotlin_info.as_ref()?;
+        if info.metadata_undecoded
+            || info.modality != vlie_stubs::kotlin_model::KotlinModality::Sealed
+        {
+            return None;
+        }
+        Some(
+            info.sealed_subclasses
+                .iter()
+                .filter_map(|name| {
+                    decl.resolve_type_ref(db, &vlie_stubs::TypeRef::simple(name.clone()))
+                })
+                .collect(),
+        )
+    }
+
     /// Complete Kotlin signature, including type annotations and contract effects.
     pub fn kotlin_member(&self, index: u32) -> Option<&vlie_stubs::kotlin_model::KotlinMemberInfo> {
         let TypeDeclKind::Bytecode(decl) = &self.kind else {

@@ -271,17 +271,24 @@ ConventionCallAmbiguity.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-27
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/06-resolution/ContextSensitiveResolutionAmbiguityClassMember.kt,
   tests/diagnostics/kotlin/06-resolution/ContextSensitiveResolutionAmbiguityLocalVal.kt,
-  tests/diagnostics/kotlin/06-resolution/ContextSensitiveResolutionAmbiguityParameter.kt]
+  tests/diagnostics/kotlin/06-resolution/ContextSensitiveResolutionAmbiguityParameter.kt,
+  tests/diagnostics/kotlin/06-resolution/SealedWhenTransitiveAmbiguity.kt,
+  tests/diagnostics/kotlin/06-resolution/SealedWhenTopLevelValueAmbiguity.kt,
+  tests/diagnostics/kotlin/06-resolution/SealedWhenCallableNames.kt,
+  tests/diagnostics/kotlin/06-resolution/SealedWhenImportedSameLeaf.kt]
 
-When a bare Kotlin when-arm name is both an enum constant or direct
-sealed object subtype of the subject type and an ordinary local,
-parameter, or enclosing-class member, the type inference MUST report
-K06016 ContextSensitiveResolutionAmbiguity.
+When a bare Kotlin `when` arm names an enum constant of the subject's
+type or a singleton object subtype of the subject's sealed type (direct
+or through sealed intermediates), and also denotes a distinct local,
+parameter, captured local, value member, or top-level property, type
+inference MUST report K06016 ContextSensitiveResolutionAmbiguity. For a
+sealed-object shorthand, a distinct visible classifier value also
+conflicts when ordinary scope supplies no value candidate.
 
 ## REQ-5867
 

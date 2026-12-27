@@ -2,7 +2,7 @@
 id: SPC-0600
 artifact: spec
 status: live
-revised: 2026-12-26
+revised: 2026-12-27
 states:
   [
     REQ-5723,
@@ -153,7 +153,7 @@ inherited through refinement and transitive source-set refinement.
 | `scopes.rs`                | Re-exports `BodyScopes`, `ScopeData`, `ScopeKind`, `ImplicitReceiver`, `ImplicitReceiverKind`, `ScopeIdx`, `PatternIntroduction`, and `IntroductionRule` from `vlie-hir::scopes`.                                                                                                                                                              |
 | `types.rs`                 | Core types: `Namespace`, `ResolvedName`, `PathResolution`, `ImportTarget`, `StarImport`, `StarImportSource`, `CompletionCandidate`, `CompletionCandidateKind`.                                                                                                                                                                                 |
 | `import_map.rs`            | Layer 1 Salsa queries `file_import_map` and `resolution_diagnostics`, Java/Kotlin explicit, star, static, module, and implicit import resolution, plus import diagnostics.                                                                                                                                                                     |
-| `resolve/mod.rs`           | Layer 2 resolution entry points (`resolve_name_in_body`, `resolve_callee_in_body`, `resolve_extension_in_body`, `resolve_name_in_body_any`, `resolve_name_in_class`, `resolve_path`), inner/anonymous class `InnerClassSupertypes`, and `members_over_type_closure`.                                                                           |
+| `resolve/mod.rs`           | Layer 2 resolution entry points (`resolve_name_in_body`, `resolve_callee_in_body`, `resolve_extension_in_body`, `resolve_matching_value_in_body`, `resolve_name_in_body_any`, `resolve_name_in_class`, `resolve_path`), inner/anonymous class `InnerClassSupertypes`, and `members_over_type_closure`.                                         |
 | `resolve/lookup.rs`        | The shared simple-name lookup (`Lookup`, `Mode`) behind the body entry points and its per-scope Salsa memos `body_uses` and `scope_answers`.                                                                                                                                                                                                   |
 | `resolve/shared.rs`        | Visibility predicate `is_visible`, namespace filtering (`filter_ns`), Java method/variable namespace separation (`filter_callable`, `filter_variables`), and package helpers.                                                                                                                                                                  |
 | `resolve/visible_names.rs` | `visible_names_at` and its Salsa-memoized backing query `visible_names_in_scope`.                                                                                                                                                                                                                                                              |
@@ -699,6 +699,12 @@ Primary entry points in `crates/vlie-resolve/src/resolve/mod.rs`:
   declaration position and retaining each binding's declaring body.
   Enclosing class levels include declared and inherited nested
   classifiers alongside callable members.
+- `resolve_matching_value_in_body` walks the value namespace with a
+  caller-supplied predicate, applying it at each scope level before
+  deciding whether that level has a candidate. Kotlin `when` shorthand
+  uses it to find actual competing values while skipping callable
+  declarations (SPC-1570). Predicate-based lookups bypass the per-scope
+  memo.
 - `resolve_extension_in_body(db, use_site, name, supertypes, accepts) -> SmallVec<[ResolvedName<'db>; 1]>`
   — resolves Kotlin extension names for receiver and signature lookup:
   the declarations of the nearest scope that has one the caller's

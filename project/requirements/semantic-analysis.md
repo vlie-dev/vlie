@@ -1517,12 +1517,20 @@ reordered.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-27
 - verification: behavioural
+- tests:
+  [tests/diagnostics/kotlin/06-resolution/SealedWhenTransitiveLeaf.kt,
+  tests/diagnostics/kotlin/06-resolution/SealedWhenBinaryTransitiveLeaf.kt,
+  tests/diagnostics/kotlin/06-resolution/SealedWhenUnrelatedLeaf.kt,
+  tests/diagnostics/kotlin/06-resolution/SealedWhenCallableNames.kt,
+  tests/diagnostics/kotlin/06-resolution/SealedWhenImportedSameLeaf.kt,
+  tests/layers/types/kotlin/SealedWhenTransitiveLeaf.kt]
 
 A bare identifier in a `when` branch that names a singleton `object`
-subtype of the subject's sealed type SHOULD resolve against that sealed
-type, as a bare enum constant resolves against the subject's enum type.
+subtype (direct or through sealed intermediates) of the subject's sealed
+type SHOULD resolve against that sealed type, as a bare enum constant
+resolves against the subject's enum type.
 
 ## REQ-8526
 

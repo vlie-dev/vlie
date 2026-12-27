@@ -16,6 +16,7 @@ use crate::direct_supertypes;
 
 mod workspace;
 
+pub(crate) use workspace::workspace_named_subtypes_of;
 pub use workspace::{file_named_types, warm_subtypes, workspace_subtypes};
 
 /// What [`known_subtypes`] answers about one type.

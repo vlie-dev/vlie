@@ -2625,7 +2625,10 @@ pub(super) fn infer_pat<'db>(
             }
         }
         Pat::Literal(e) => {
-            super::resolve::check_when_shorthand_ambiguity(ctx, e, &ty);
+            if let Some(shorthand) = super::resolve::resolve_when_shorthand(ctx, e, &ty) {
+                ctx.in_progress.record_expr(e, shorthand);
+                return;
+            }
             // A Java classic `switch` case label (`case SINGLE:`) lowers to a
             // bare `Pat::Literal` wrapping a `Path` expression — JLS §14.11.1
             // resolves that name against the switch's own scrutinee enum

@@ -1,0 +1,24 @@
+## Source
+// ===== file: Hierarchy.kt =====
+sealed class Base {
+    sealed class Middle : Base() {
+        object Leaf : Middle()
+    }
+}
+// ===== file: Use.kt =====
+fun Leaf(): Int = 0
+
+fun choose(base: Base): Int = when (base) {
+    Leaf -> 1
+    else -> 0
+}
+
+## Inference: Leaf
+  17..19      " 0"                  Literal             Int
+
+## Inference: choose
+  57..61      "base"                Path                Base
+  64..73      ""                    Path                Leaf
+  76..78      " 1"                  Literal             Int
+  90..92      " 0"                  Literal             Int
+  50..94      " when (base) {"      Match               Int
