@@ -2,8 +2,9 @@
 //! change relinks one executable instead of one per file.
 //!
 //! `vlie` runs the `vlied` beside it in the target directory, so both packages
-//! are built before these run: `cargo test -p vlie -p vlied`, or the whole
-//! workspace.
+//! should be built together: `cargo test -p vlie -p vlied`, or the whole
+//! workspace. A client-only run rebuilds a missing or stale local engine
+//! before using the pair.
 
 mod agent_cli;
 mod agent_daemon;
@@ -21,6 +22,7 @@ mod daemon;
 mod daemon_e2e;
 mod doctor_cli;
 mod engine;
+mod engine_fixture;
 mod exit_codes;
 mod fix_cli;
 mod init_cli;
@@ -53,11 +55,7 @@ pub(crate) fn vlie_bin() -> String {
         .or_else(|_| std::env::var("CARGO_BIN_EXE_vlie"))
         .unwrap_or_else(|_| env!("CARGO_BIN_EXE_vlie").to_owned());
     let engine = vlied_beside(&vlie);
-    assert!(
-        engine.is_file(),
-        "{} is missing: build it with `cargo build -p vlied`",
-        engine.display()
-    );
+    engine_fixture::prepare(&vlie, &engine);
     vlie
 }
 
