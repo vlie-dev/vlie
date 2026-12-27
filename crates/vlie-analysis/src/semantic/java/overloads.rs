@@ -18,7 +18,7 @@
 //! doesn't resolve leaves its name unchecked.
 
 use rustc_hash::{FxHashMap, FxHashSet};
-use smol_str::SmolStr;
+use smol_str::{SmolStr, format_smolstr};
 use vlie_common::{Diagnostic, DiagnosticKind, SyntaxKind};
 use vlie_def::{MemberItem, Name};
 use vlie_infer::{InheritedMethodClosure, MemberParameters};
@@ -26,6 +26,7 @@ use vlie_parser::SyntaxNode;
 use vlie_salsa::{DeclOrigin, TypeId, WellKnownType};
 
 use super::checked::class_self_tid;
+use super::inheritance::anonymous_classes;
 use crate::semantic::common::class_item_of;
 use crate::semantic::{SemanticCheck, SemanticContext, SemanticVisitor};
 
@@ -66,83 +67,174 @@ impl SemanticVisitor for PotentiallyAmbiguousOverloadVisitor {
         let Some(class) = class_self_tid(cx, node) else {
             return;
         };
-        let Some(item) = class_item_of(cx, class) else {
-            return;
-        };
-        // A local class's name can resolve to another class of that name;
-        // only the class this declaration declares is checked here.
-        let names = vlie_hir::decl_name_ranges(cx.db(), cx.file());
-        let declares_it = matches!(class.origin(cx.db()), DeclOrigin::Source(file)
-                if cx.db().lookup_file(file) == Some(cx.file()))
-            && node
-                .children()
-                .find(|c| c.kind() == SyntaxKind::NAME)
-                .zip(names.get(item.ast_id.0 as usize))
-                .is_some_and(|(name, range)| name.text_range().contains_range(*range));
-        if !declares_it {
+        let db = cx.db();
+        match class.origin(db) {
+            DeclOrigin::Source(file) => {
+                if db.lookup_file(file) != Some(cx.file()) {
+                    return;
+                }
+                let Some(item) = class_item_of(cx, class) else {
+                    return;
+                };
+                // A local class's name can resolve to another class of that
+                // name; only the class this declaration declares is checked
+                // here.
+                let names = vlie_hir::decl_name_ranges(db, cx.file());
+                let declares_it = node
+                    .children()
+                    .find(|c| c.kind() == SyntaxKind::NAME)
+                    .zip(names.get(item.ast_id.0 as usize))
+                    .is_some_and(|(name, range)| name.text_range().contains_range(*range));
+                if !declares_it {
+                    return;
+                }
+                let own_name = |index: u32| match item.members.get(index as usize) {
+                    Some(MemberItem::Method(f)) => names.get(f.ast_id.0 as usize).copied(),
+                    _ => None,
+                };
+                check_class(cx, class, declaration_keyword(node), &own_name, out);
+            }
+            DeclOrigin::Local { file, .. } => {
+                if db.lookup_file(file) != Some(cx.file()) {
+                    return;
+                }
+                let body = node
+                    .children()
+                    .find(|c| matches!(c.kind(), SyntaxKind::CLASS_BODY | SyntaxKind::ENUM_BODY));
+                let members = vlie_hir::local_or_anon_members(db, class);
+                let own_name = |index: u32| {
+                    local_or_anon_method_name(body.as_ref()?, members.as_deref()?, index)
+                };
+                check_class(cx, class, declaration_keyword(node), &own_name, out);
+            }
+            _ => {}
+        }
+    }
+
+    fn finish(&mut self, cx: &SemanticContext<'_>, out: &mut Vec<Diagnostic>) {
+        const KIND: DiagnosticKind = DiagnosticKind::PotentiallyAmbiguousOverload;
+        if !cx.check_enabled(KIND) {
             return;
         }
-        let Some(closure) = Closure::of(cx, class) else {
-            return;
-        };
-        let own_name = |index: u32| match item.members.get(index as usize) {
-            Some(MemberItem::Method(f)) => names.get(f.ast_id.0 as usize).copied(),
-            _ => None,
-        };
-        let suppressions = crate::suppression::suppressions(cx.db(), cx.file());
-        let suppressed = |index: u32| {
-            own_name(index).is_some_and(|range| {
-                suppressions.iter().any(|s| {
-                    s.scope.contains_inclusive(range.start())
-                        && s.silences(KIND, KIND.default_severity())
-                })
+        let db = cx.db();
+        let root = cx.cst_root();
+        for anonymous in anonymous_classes(cx) {
+            vlie_common::counters::record_check(KIND);
+            let body = vlie_hir::function_body(db, anonymous.declaring)
+                .body
+                .anonymous_classes
+                .get(anonymous.index as usize)
+                .and_then(|info| info.declaration_site.as_ref())
+                .and_then(|site| site.to_node(&root))
+                .and_then(|creation| {
+                    creation
+                        .children()
+                        .find(|c| c.kind() == SyntaxKind::CLASS_BODY)
+                });
+            let members = vlie_hir::local_or_anon_members(db, anonymous.class);
+            let own_name =
+                |index: u32| local_or_anon_method_name(body.as_ref()?, members.as_deref()?, index);
+            check_class(cx, anonymous.class, Some(anonymous.at), &own_name, out);
+        }
+    }
+}
+
+/// Checks one class, interface, enum, record, local type, or anonymous class
+/// for potentially ambiguous overloads, reporting declared methods at
+/// `own_name(index)` and inherited pairs at `fallback_at`.
+fn check_class(
+    cx: &SemanticContext<'_>,
+    class: TypeId<'_>,
+    fallback_at: Option<rowan::TextRange>,
+    own_name: &dyn Fn(u32) -> Option<rowan::TextRange>,
+    out: &mut Vec<Diagnostic>,
+) {
+    const KIND: DiagnosticKind = DiagnosticKind::PotentiallyAmbiguousOverload;
+    let Some(closure) = Closure::of(cx, class) else {
+        return;
+    };
+    let suppressions = crate::suppression::suppressions(cx.db(), cx.file());
+    let suppressed = |index: u32| {
+        own_name(index).is_some_and(|range| {
+            suppressions.iter().any(|s| {
+                s.scope.contains_inclusive(range.start())
+                    && s.silences(KIND, KIND.default_severity())
             })
+        })
+    };
+    for name in closure.names() {
+        let Some(members) = closure.members_named(cx, class, &name) else {
+            continue;
         };
-        for name in closure.names() {
-            let Some(members) = closure.members_named(cx, class, &name) else {
+        let candidates: Vec<&Member<'_>> = members
+            .iter()
+            .filter(|m| m.owner != class || !suppressed(m.index))
+            .collect();
+        let mut paired = vec![false; candidates.len()];
+        for i in 0..candidates.len() {
+            if paired[i] {
                 continue;
-            };
-            let candidates: Vec<&Member<'_>> = members
-                .iter()
-                .filter(|m| m.owner != class || !suppressed(m.index))
-                .collect();
-            let mut paired = vec![false; candidates.len()];
-            for i in 0..candidates.len() {
-                if paired[i] {
+            }
+            for j in i + 1..candidates.len() {
+                let (a, b) = (candidates[i], candidates[j]);
+                if paired[j]
+                    || !vlie_infer::potentially_ambiguous(cx.db(), &a.params, &b.params)
+                    || closure.supertype_is_responsible(cx, class, &name, a, b)
+                {
                     continue;
                 }
-                for j in i + 1..candidates.len() {
-                    let (a, b) = (candidates[i], candidates[j]);
-                    if paired[j]
-                        || !vlie_infer::potentially_ambiguous(cx.db(), &a.params, &b.params)
-                        || closure.supertype_is_responsible(cx, class, &name, a, b)
-                    {
-                        continue;
-                    }
-                    paired[i] = true;
-                    paired[j] = true;
-                    let at = if a.owner == class {
-                        own_name(a.index)
-                    } else {
-                        declaration_keyword(node)
-                    };
-                    if let Some(at) = at {
-                        out.push(Diagnostic::with_args(
-                            KIND,
-                            at,
-                            [
-                                display_method(cx, &name, &a.params),
-                                display_owner(cx, a.owner),
-                                display_method(cx, &name, &b.params),
-                                display_owner(cx, b.owner),
-                            ],
-                        ));
-                    }
-                    break;
+                paired[i] = true;
+                paired[j] = true;
+                let at = if a.owner == class {
+                    own_name(a.index)
+                } else {
+                    fallback_at
+                };
+                if let Some(at) = at {
+                    out.push(Diagnostic::with_args(
+                        KIND,
+                        at,
+                        [
+                            display_method(cx, &name, &a.params),
+                            display_owner(cx, a.owner),
+                            display_method(cx, &name, &b.params),
+                            display_owner(cx, b.owner),
+                        ],
+                    ));
                 }
+                break;
             }
         }
     }
+}
+
+/// The `NAME` range of the method at `index` in `members`, found by matching
+/// its name and document-order ordinal among `body`'s direct `METHOD_DECL`
+/// children.
+fn local_or_anon_method_name(
+    body: &SyntaxNode,
+    members: &[MemberItem],
+    index: u32,
+) -> Option<rowan::TextRange> {
+    let MemberItem::Method(target) = members.get(index as usize)? else {
+        return None;
+    };
+    let ordinal = members[..index as usize]
+        .iter()
+        .filter(|m| matches!(m, MemberItem::Method(f) if f.name == target.name))
+        .count();
+    body.children()
+        .filter(|c| c.kind() == SyntaxKind::METHOD_DECL)
+        .filter_map(|m| {
+            m.children()
+                .find(|c| c.kind() == SyntaxKind::NAME)?
+                .children_with_tokens()
+                .filter_map(|e| e.into_token())
+                .find(|t| t.kind() == SyntaxKind::IDENT)
+        })
+        .filter(|ident| ident.text() == target.name.as_str())
+        .nth(ordinal)
+        .map(|ident| ident.text_range())
 }
 
 /// One member method of a class: where it is declared, and its parameter
@@ -305,9 +397,28 @@ fn display_method(cx: &SemanticContext<'_>, name: &Name, params: &MemberParamete
     SmolStr::new(format!("{}({})", name.as_str(), shown.join(", ")))
 }
 
-/// The declaring type of a method, by its class path (`Outer.Inner`).
+/// The declaring type of a method, by its class path (`Outer.Inner`), or
+/// `<anonymous Base>` for an anonymous class.
 fn display_owner(cx: &SemanticContext<'_>, owner: TypeId<'_>) -> SmolStr {
-    let fqn = owner.fqn(cx.db());
+    let db = cx.db();
+    if matches!(owner.origin(db), DeclOrigin::Anonymous { .. }) {
+        let base = vlie_hir::declaring_body(db, owner)
+            .and_then(|(func, index)| {
+                let body = vlie_hir::function_body(db, func);
+                let info = body.body.anonymous_classes.get(index as usize)?;
+                match info.base_type.unannotated() {
+                    vlie_def::TypeRef::Named { name, .. } => Some(name.as_str().to_owned()),
+                    _ => None,
+                }
+            })
+            .unwrap_or_default();
+        return if base.is_empty() {
+            SmolStr::new_static("<anonymous>")
+        } else {
+            format_smolstr!("<anonymous {base}>")
+        };
+    }
+    let fqn = owner.fqn(db);
     SmolStr::new(
         fqn.class_path
             .iter()

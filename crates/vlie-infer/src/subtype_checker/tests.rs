@@ -959,6 +959,7 @@ fn sam_conversion_function_to_fun_interface() {
 #[test]
 fn sam_conversion_function_to_plain_java_interface() {
     let mut db = TestDb::new();
+    db.add_java("package java.lang; public class String {}");
     let (_sf, file_id) = db.add_java("interface Greeter { String greet(String name); }");
     db.seal_workspace();
     let greeter_id = TypeId::new(
@@ -1053,6 +1054,7 @@ fn sam_conversion_ignores_a_redeclared_object_public_method() {
     // a functional interface's "exactly one abstract method" rule — every
     // class already provides a concrete `equals` from `Object`.
     let mut db = TestDb::new();
+    db.add_java("package java.lang; public class Object {}");
     let (_sf, file_id) = db
         .add_java("interface Cmp { int compare(Object a, Object b); boolean equals(Object obj); }");
     db.seal_workspace();
@@ -1124,6 +1126,44 @@ fn sam_rule_decides_which_interfaces_a_function_value_converts_to() {
             "target: {name}, rule: {rule:?}"
         );
     }
+}
+
+#[test]
+fn sam_classification_propagates_unknown_for_unreadable_override_erasure() {
+    let mut db = TestDb::new();
+    db.add_java("package java.lang; public class String {}");
+    let (_sf, file) = db.add_java(
+        "interface Base { void run(String s); }\n\
+         interface Known extends Base { void run(String s); }\n\
+         interface BrokenOverride extends Base { void run(Missing m); }",
+    );
+    db.seal_workspace();
+    let known = TypeId::new(
+        db.db(),
+        DeclOrigin::Source(file),
+        FqName::from_segments("", &["Known"]),
+    );
+    let broken = TypeId::new(
+        db.db(),
+        DeclOrigin::Source(file),
+        FqName::from_segments("", &["BrokenOverride"]),
+    );
+    assert_eq!(
+        sam_arity(db.db(), ClassViewKey::POOL, known, SamRule::Java),
+        SamArity::Known(1)
+    );
+    assert_eq!(
+        is_functional_interface(db.db(), ClassViewKey::POOL, known),
+        Some(true)
+    );
+    assert_eq!(
+        sam_arity(db.db(), ClassViewKey::POOL, broken, SamRule::Java),
+        SamArity::Unknown
+    );
+    assert_eq!(
+        is_functional_interface(db.db(), ClassViewKey::POOL, broken),
+        None
+    );
 }
 
 // ── Common supertype (LUB) ────────────────────────────────────────────
