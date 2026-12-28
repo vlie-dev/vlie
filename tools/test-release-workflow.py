@@ -962,6 +962,11 @@ sys.exit(0 if command in ("lsp", "mcp") else {status})
             self.assertEqual(len(self.projects("--language", language, "--bolt")), 3)
             self.assertEqual(len(self.projects("--language", language, "--half")), 5)
 
+    def test_every_training_project_is_in_the_corpus(self):
+        sources = (self.ROOT / "crates/vlie-corpus/src/check_corpus/projects").glob("*.rs")
+        known = "".join(path.read_text(encoding="utf-8") for path in sources)
+        self.assertEqual([name for name in self.projects() if f'"{name}"' not in known], [])
+
     def train(self, engine, project="jsoup"):
         return self.pgo("train", engine, self.dir / "raw", "--project", project)
 

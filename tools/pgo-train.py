@@ -71,7 +71,7 @@ PROJECTS = {
         "valiktor": "DSL and extension functions",
         "noir": "terminal UI",
         "lets-plot-kotlin": "large API with default arguments",
-        "jetbrains-markdown": "multiplatform parser",
+        "markdown": "multiplatform parser",
         "kotlin-result": "multiplatform, inline functions",
         "turbine": "multiplatform coroutines",
     },
