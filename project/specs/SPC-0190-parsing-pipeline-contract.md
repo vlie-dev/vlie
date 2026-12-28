@@ -38,11 +38,12 @@ Defined in `crates/vlie-parser/src/parser/mod.rs` and re-exported from
 `crates/vlie-parser/src/lib.rs`:
 
 ```rust
-pub fn parse_java(source: &str, mode: ParseMode) -> Parse<JavaFile>
-pub fn parse_java_at(path: &str, source: &str, mode: ParseMode) -> Parse<JavaFile>
-pub fn parse_java_module(source: &str) -> Parse<JavaFile>
+pub fn parse_java(source: &str, mode: ParseMode) -> Parse<ast::java::SourceFile>
+pub fn parse_java_at(path: &str, source: &str, mode: ParseMode) -> Parse<ast::java::SourceFile>
+pub fn parse_java_module(source: &str) -> Parse<ast::java::SourceFile>
 pub fn is_java_module_info_path(path: &str) -> bool
-pub fn parse_kotlin(source: &str, mode: ParseMode) -> Parse<KotlinFile>
+pub fn parse_kotlin(source: &str, mode: ParseMode) -> Parse<ast::kotlin::KtSourceFile>
+pub fn parse_kotlin_script(source: &str, mode: ParseMode) -> Parse<ast::kotlin::KtSourceFile>
 
 pub struct Parse<T: AstNode> {
  green: GreenNode,
@@ -52,8 +53,8 @@ pub struct Parse<T: AstNode> {
 ```
 
 - `parse.tree` wraps the green tree in a red `SyntaxNode` and casts the
-  root to `T` (`JavaFile` for `SOURCE_FILE`, `KotlinFile` for
-  `KT_SOURCE_FILE`).
+  root to `T` (`ast::java::SourceFile` for `SOURCE_FILE`,
+  `ast::kotlin::KtSourceFile` for `KT_SOURCE_FILE`).
 - `parse.green` returns `&GreenNode` (position-independent,
   `Send + Sync`) for Salsa storage and incremental reparse.
 - `parse.errors` returns parser diagnostics collected by `TreeSink`;
@@ -77,10 +78,12 @@ pub struct Parse<T: AstNode> {
 - Additional crate entry points support benchmarks (`parse_java_raw`,
   `parse_kotlin_raw`, which stop after event emission) and unit tests
   (`parse_java_type`, `parse_java_type_params`, `parse_java_expr`,
-  `parse_kotlin_type`, `parse_kotlin_expr`).
-- `JavaFile` and `KotlinFile` in `parser/mod.rs` are thin root wrappers;
-  generated typed AST wrappers (`SourceFile`, `KtSourceFile`, and all
-  child nodes) live in `crates/vlie-parser/src/ast/{java,kotlin}/`.
+  `parse_kotlin_type`, `parse_kotlin_expr`), which wrap their fragment
+  in `SOURCE_FILE` or `KT_SOURCE_FILE` and return
+  `Parse<ast::java::SourceFile>` or `Parse<ast::kotlin::KtSourceFile>`.
+- Generated typed AST wrappers (`ast::java::SourceFile`,
+  `ast::kotlin::KtSourceFile`, and all child nodes) live in
+  `crates/vlie-parser/src/ast/{java,kotlin}/`.
 
 ### Parse modes
 

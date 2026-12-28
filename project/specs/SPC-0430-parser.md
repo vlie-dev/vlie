@@ -120,12 +120,13 @@ Public entry points in `crates/vlie-parser/src/parser/mod.rs`:
 
 | Function                                                                                                 | Purpose                                                                                                                       |
 | -------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| `parse_java(source, mode) -> Parse<JavaFile>`                                                            | Parse a Java source file                                                                                                      |
-| `parse_java_at(path, source, mode) -> Parse<JavaFile>`                                                   | Parse a Java file by its logical path: `module-info.java` takes `parse_java_module`, any other name `parse_java` (`REQ-9002`) |
-| `parse_java_module(source) -> Parse<JavaFile>`                                                           | Parse `module-info.java`, always in `ParseMode::Full` (`REQ-1682`)                                                            |
+| `parse_java(source, mode) -> Parse<ast::java::SourceFile>`                                               | Parse a Java source file                                                                                                      |
+| `parse_java_at(path, source, mode) -> Parse<ast::java::SourceFile>`                                      | Parse a Java file by its logical path: `module-info.java` takes `parse_java_module`, any other name `parse_java` (`REQ-9002`) |
+| `parse_java_module(source) -> Parse<ast::java::SourceFile>`                                              | Parse `module-info.java`, always in `ParseMode::Full` (`REQ-1682`)                                                            |
 | `is_java_module_info_path(path) -> bool`                                                                 | Whether the last `/`-separated segment of `path` is exactly `module-info.java`                                                |
-| `parse_kotlin(source, mode) -> Parse<KotlinFile>`                                                        | Parse a Kotlin source file                                                                                                    |
-| `parse_java_expr`, `parse_java_type`, `parse_java_type_params`, `parse_kotlin_expr`, `parse_kotlin_type` | Sub-grammar entry points for testing                                                                                          |
+| `parse_kotlin(source, mode) -> Parse<ast::kotlin::KtSourceFile>`                                         | Parse a Kotlin source file                                                                                                    |
+| `parse_kotlin_script(source, mode) -> Parse<ast::kotlin::KtSourceFile>`                                  | Parse a Kotlin script (`.kts`), with top-level statements and expressions beside declarations                                 |
+| `parse_java_expr`, `parse_java_type`, `parse_java_type_params`, `parse_kotlin_expr`, `parse_kotlin_type` | Sub-grammar entry points for testing, returning `Parse<ast::java::SourceFile>` or `Parse<ast::kotlin::KtSourceFile>`          |
 | `parse_java_raw`, `parse_kotlin_raw`                                                                     | Event-only parsers returning event count for parser benchmarking                                                              |
 
 In `queries::parse_text` (`crates/vlie-parser/src/queries.rs`),
@@ -158,8 +159,9 @@ diet tree and its diagnostics stay intact.
 and exposes `tree -> T`, `green -> &GreenNode`,
 `errors -> &[Diagnostic]`, and `ok -> bool`. `VlieLang` implements
 `rowan::Language` over `SyntaxKind`, defining `SyntaxNode`,
-`SyntaxToken`, `AstNode`, `JavaFile` (`SOURCE_FILE`), and `KotlinFile`
-(`KT_SOURCE_FILE`).
+`SyntaxToken`, and `AstNode`; the typed root nodes are the generated
+`ast::java::SourceFile` (`SOURCE_FILE`) and `ast::kotlin::KtSourceFile`
+(`KT_SOURCE_FILE`) (`SPC-0460`).
 
 ## Behaviour
 

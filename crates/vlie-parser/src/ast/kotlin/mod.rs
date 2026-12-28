@@ -57,7 +57,7 @@ mod tests {
         use crate::parser::{ParseMode, parse_kotlin};
 
         let parse = parse_kotlin("class Foo { val x = 1 }", ParseMode::Full);
-        let file = KtSourceFile::cast(parse.tree().syntax().clone()).unwrap();
+        let file: KtSourceFile = parse.tree();
 
         // HasDeclarations::declarations() -> AstChildren<KtDeclaration>.
         let KtDeclaration::KtClassDecl(class) =
@@ -87,5 +87,129 @@ mod tests {
             .expect("a property");
         assert!(prop.val_token().is_some());
         assert!(prop.var_token().is_none());
+    }
+
+    #[test]
+    fn cast_kt_source_file() {
+        let node = make_node(SyntaxKind::KT_SOURCE_FILE);
+        assert!(KtSourceFile::can_cast(SyntaxKind::KT_SOURCE_FILE));
+        assert!(!KtSourceFile::can_cast(SyntaxKind::KT_CLASS_DECL));
+        let file = KtSourceFile::cast(node).expect("KT_SOURCE_FILE casts to KtSourceFile");
+        assert_eq!(file.syntax().kind(), SyntaxKind::KT_SOURCE_FILE);
+        assert!(KtSourceFile::cast(make_node(SyntaxKind::KT_CLASS_DECL)).is_none());
+    }
+
+    #[test]
+    fn kotlin_parse_entry_points_return_kt_source_file() {
+        use crate::parser::{
+            ParseMode, parse_kotlin, parse_kotlin_expr, parse_kotlin_script, parse_kotlin_type,
+        };
+
+        let unit: KtSourceFile = parse_kotlin("package p\nclass C", ParseMode::Full).tree();
+        assert_eq!(unit.syntax().kind(), SyntaxKind::KT_SOURCE_FILE);
+        assert!(unit.package_directive().is_some());
+        assert_eq!(unit.declarations().count(), 1);
+
+        let script: KtSourceFile = parse_kotlin_script("val x = 1\nx + 2", ParseMode::Full).tree();
+        assert_eq!(script.syntax().kind(), SyntaxKind::KT_SOURCE_FILE);
+        assert_eq!(script.declarations().count(), 1);
+
+        let ty: KtSourceFile = parse_kotlin_type("List<String>?").tree();
+        assert_eq!(ty.syntax().kind(), SyntaxKind::KT_SOURCE_FILE);
+        assert!(ty.syntax().children().any(|c| KtType::can_cast(c.kind())));
+
+        let expr: KtSourceFile = parse_kotlin_expr("1 + 2").tree();
+        assert_eq!(expr.syntax().kind(), SyntaxKind::KT_SOURCE_FILE);
+        assert!(expr.syntax().children().any(|c| KtExpr::can_cast(c.kind())));
+    }
+
+    #[test]
+    fn property_decl_type_params_constraints_destructuring_and_initializer() {
+        use crate::parser::{ParseMode, parse_kotlin};
+
+        // Generic extension property with type parameters and a `where` constraint list.
+        let ext_parse = parse_kotlin(
+            "val <T> List<T>.firstItem: T where T : Any get() = this[0]",
+            ParseMode::Full,
+        );
+        assert!(ext_parse.ok(), "errors: {:?}", ext_parse.errors());
+        let KtDeclaration::KtPropertyDecl(ext_prop) = ext_parse
+            .tree()
+            .declarations()
+            .next()
+            .expect("extension property")
+        else {
+            panic!("expected KtPropertyDecl");
+        };
+        let tparams = ext_prop.type_param_list().expect("type_param_list");
+        assert_eq!(tparams.syntax().text().to_string().trim(), "<T>");
+        let constraints = ext_prop
+            .type_constraint_list()
+            .expect("type_constraint_list");
+        assert_eq!(constraints.syntax().text().to_string().trim(), "T : Any");
+        assert!(ext_prop.destructuring_decl().is_none());
+        assert!(ext_prop.expr().is_none());
+
+        // Plain property with an initializer expression.
+        let init_parse = parse_kotlin("val count: Int = 1 + 2", ParseMode::Full);
+        assert!(init_parse.ok(), "errors: {:?}", init_parse.errors());
+        let KtDeclaration::KtPropertyDecl(init_prop) = init_parse
+            .tree()
+            .declarations()
+            .next()
+            .expect("initialized property")
+        else {
+            panic!("expected KtPropertyDecl");
+        };
+        let init_expr = init_prop.expr().expect("initializer expr");
+        assert_eq!(init_expr.syntax().text().to_string().trim(), "1 + 2");
+        assert!(init_prop.type_param_list().is_none());
+        assert!(init_prop.type_constraint_list().is_none());
+        assert!(init_prop.destructuring_decl().is_none());
+
+        // Destructuring property declaration (short form inside a function body).
+        let destruct_parse = parse_kotlin("fun f() { val (a, b) = pair }", ParseMode::Full);
+        assert!(destruct_parse.ok(), "errors: {:?}", destruct_parse.errors());
+        let destruct_prop = destruct_parse
+            .tree()
+            .syntax()
+            .descendants()
+            .find_map(KtPropertyDecl::cast)
+            .expect("destructuring property");
+        let destruct = destruct_prop
+            .destructuring_decl()
+            .expect("destructuring_decl");
+        assert_eq!(destruct.syntax().text().to_string().trim(), "(a, b)");
+        let destruct_init = destruct_prop.expr().expect("destructuring initializer");
+        assert_eq!(destruct_init.syntax().text().to_string().trim(), "pair");
+        assert!(destruct_prop.name().is_none());
+
+        // Sibling: full-form name-based destructuring property declaration.
+        let full_destruct_parse = parse_kotlin(
+            "fun f() { (val a = first, var b: Int) = pair }",
+            ParseMode::Full,
+        );
+        assert!(
+            full_destruct_parse.ok(),
+            "errors: {:?}",
+            full_destruct_parse.errors()
+        );
+        let full_destruct_prop = full_destruct_parse
+            .tree()
+            .syntax()
+            .descendants()
+            .find_map(KtPropertyDecl::cast)
+            .expect("full-form destructuring property");
+        assert!(full_destruct_prop.destructuring_decl().is_some());
+        assert_eq!(
+            full_destruct_prop
+                .expr()
+                .expect("full-form destructuring initializer")
+                .syntax()
+                .text()
+                .to_string()
+                .trim(),
+            "pair"
+        );
     }
 }
