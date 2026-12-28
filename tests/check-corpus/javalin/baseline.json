@@ -1,0 +1,350 @@
+{
+  "entries": [
+    {
+      "file": "javalin-ssl/src/test/kotlin/io/javalin/community/ssl/TrustConfigTests.kt",
+      "line": 65,
+      "code": "K06004"
+    },
+    {
+      "file": "javalin-ssl/src/test/kotlin/io/javalin/community/ssl/TrustConfigTests.kt",
+      "line": 270,
+      "code": "K06004"
+    },
+    {
+      "file": "javalin-ssl/src/test/kotlin/io/javalin/community/ssl/TrustConfigTests.kt",
+      "line": 281,
+      "code": "K06004"
+    },
+    {
+      "file": "javalin-ssl/src/test/kotlin/io/javalin/community/ssl/TrustConfigTests.kt",
+      "line": 299,
+      "code": "K11003"
+    },
+    {
+      "file": "javalin-ssl/src/test/kotlin/io/javalin/community/ssl/TrustConfigTests.kt",
+      "line": 300,
+      "code": "K11003"
+    },
+    {
+      "file": "javalin-ssl/src/test/kotlin/io/javalin/community/ssl/certs/CertificateAuthorityTests.kt",
+      "line": 127,
+      "code": "K11003"
+    },
+    {
+      "file": "javalin-ssl/src/test/kotlin/io/javalin/community/ssl/certs/CertificateAuthorityTests.kt",
+      "line": 134,
+      "code": "K11003"
+    },
+    {
+      "file": "javalin-ssl/src/test/kotlin/io/javalin/community/ssl/certs/CertificateAuthorityTests.kt",
+      "line": 144,
+      "code": "K11003"
+    },
+    {
+      "file": "javalin-ssl/src/test/kotlin/io/javalin/community/ssl/certs/CertificateAuthorityTests.kt",
+      "line": 189,
+      "code": "K11003"
+    },
+    {
+      "file": "javalin-ssl/src/test/kotlin/io/javalin/community/ssl/certs/CertificateAuthorityTests.kt",
+      "line": 209,
+      "code": "K11003"
+    },
+    {
+      "file": "javalin-testtools/src/main/java/io/javalin/testtools/HttpClient.kt",
+      "line": 204,
+      "code": "K10005"
+    },
+    {
+      "file": "javalin-testtools/src/test/java/io/javalin/testtools/JavaTest.java",
+      "line": 197,
+      "code": "J06005"
+    },
+    {
+      "file": "javalin-utils/javalin-context-mock/src/test/java/io/javalin/mock/TestMockContext.kt",
+      "line": 36,
+      "code": "K06004"
+    },
+    {
+      "file": "javalin-utils/javalin-context-mock/src/test/java/io/javalin/mock/TestMockContext.kt",
+      "line": 69,
+      "code": "K06004"
+    },
+    {
+      "file": "javalin-utils/javalin-context-mock/src/test/java/io/javalin/mock/TestMockContext.kt",
+      "line": 70,
+      "code": "K06004"
+    },
+    {
+      "file": "javalin-utils/javalin-context-mock/src/test/java/io/javalin/mock/TestMockContext.kt",
+      "line": 109,
+      "code": "K06004"
+    },
+    {
+      "file": "javalin-utils/javalin-context-mock/src/test/java/io/javalin/mock/TestMockContext.kt",
+      "line": 116,
+      "code": "K06004"
+    },
+    {
+      "file": "javalin-utils/javalin-context-mock/src/test/java/io/javalin/mock/TestMockContext.kt",
+      "line": 150,
+      "code": "K06004"
+    },
+    {
+      "file": "javalin-utils/javalin-context-mock/src/test/java/io/javalin/mock/TestMockContext.kt",
+      "line": 150,
+      "code": "K10006"
+    },
+    {
+      "file": "javalin-utils/javalin-context-mock/src/test/java/io/javalin/mock/TestMockContext.kt",
+      "line": 151,
+      "code": "K06004"
+    },
+    {
+      "file": "javalin-utils/javalin-context-mock/src/test/java/io/javalin/mock/TestMockContext.kt",
+      "line": 169,
+      "code": "K06004"
+    },
+    {
+      "file": "javalin-utils/javalin-context-mock/src/test/java/io/javalin/mock/TestMockContext.kt",
+      "line": 170,
+      "code": "K06004"
+    },
+    {
+      "file": "javalin-utils/javalin-context-mock/src/test/java/io/javalin/mock/TestMockContext.kt",
+      "line": 171,
+      "code": "K06004"
+    },
+    {
+      "file": "javalin/src/main/java/io/javalin/config/ContextResolverConfig.kt",
+      "line": 17,
+      "code": "K08001"
+    },
+    {
+      "file": "javalin/src/main/java/io/javalin/config/ContextResolverConfig.kt",
+      "line": 21,
+      "code": "K08001"
+    },
+    {
+      "file": "javalin/src/main/java/io/javalin/config/ContextResolverConfig.kt",
+      "line": 23,
+      "code": "K08001"
+    },
+    {
+      "file": "javalin/src/main/java/io/javalin/http/staticfiles/JavalinStaticResourceHandler.kt",
+      "line": 66,
+      "code": "K12010"
+    },
+    {
+      "file": "javalin/src/main/java/io/javalin/jetty/JettyResourceHandler.kt",
+      "line": 71,
+      "code": "K12010"
+    },
+    {
+      "file": "javalin/src/main/java/io/javalin/jetty/JettyServer.kt",
+      "line": 148,
+      "code": "K06004"
+    },
+    {
+      "file": "javalin/src/main/java/io/javalin/jetty/JettyServer.kt",
+      "line": 150,
+      "code": "K06011"
+    },
+    {
+      "file": "javalin/src/main/java/io/javalin/jetty/JettyServer.kt",
+      "line": 151,
+      "code": "K06011"
+    },
+    {
+      "file": "javalin/src/main/java/io/javalin/plugin/bundled/RateLimitPlugin.kt",
+      "line": 85,
+      "code": "K07004"
+    },
+    {
+      "file": "javalin/src/main/java/io/javalin/router/matcher/PathMatcher.kt",
+      "line": 44,
+      "code": "K12004"
+    },
+    {
+      "file": "javalin/src/main/java/io/javalin/router/matcher/PathSegment.kt",
+      "line": 79,
+      "code": "K06004"
+    },
+    {
+      "file": "javalin/src/main/java/io/javalin/router/matcher/PathSegment.kt",
+      "line": 80,
+      "code": "K06004"
+    },
+    {
+      "file": "javalin/src/main/java/io/javalin/util/Util.kt",
+      "line": 111,
+      "code": "K19009"
+    },
+    {
+      "file": "javalin/src/main/java/io/javalin/util/Util.kt",
+      "line": 115,
+      "code": "K19009"
+    },
+    {
+      "file": "javalin/src/main/java/io/javalin/validation/Validator.kt",
+      "line": 49,
+      "code": "K17001"
+    },
+    {
+      "file": "javalin/src/test/java/io/javalin/TestApiBuilderWebSocket.java",
+      "line": 32,
+      "code": "J06005"
+    },
+    {
+      "file": "javalin/src/test/java/io/javalin/TestApiBuilderWebSocket.java",
+      "line": 33,
+      "code": "J06005"
+    },
+    {
+      "file": "javalin/src/test/java/io/javalin/TestApiBuilderWebSocket.java",
+      "line": 34,
+      "code": "J06005"
+    },
+    {
+      "file": "javalin/src/test/java/io/javalin/TestApiBuilderWebSocket.java",
+      "line": 35,
+      "code": "J06005"
+    },
+    {
+      "file": "javalin/src/test/java/io/javalin/TestApiBuilderWebSocket.java",
+      "line": 36,
+      "code": "J06005"
+    },
+    {
+      "file": "javalin/src/test/java/io/javalin/TestApiBuilderWebSocket.java",
+      "line": 37,
+      "code": "J06005"
+    },
+    {
+      "file": "javalin/src/test/java/io/javalin/TestJavalinInstanceAndConfigApi_Java.java",
+      "line": 46,
+      "code": "J11002"
+    },
+    {
+      "file": "javalin/src/test/java/io/javalin/TestJavalinInstanceAndConfigApi_Java.java",
+      "line": 98,
+      "code": "J11001"
+    },
+    {
+      "file": "javalin/src/test/java/io/javalin/TestJavalinInstanceAndConfigApi_Java.java",
+      "line": 101,
+      "code": "J10001"
+    },
+    {
+      "file": "javalin/src/test/java/io/javalin/TestJsonMapperExtensions.kt",
+      "line": 69,
+      "code": "K12004"
+    },
+    {
+      "file": "javalin/src/test/java/io/javalin/TestJsonMapperExtensions.kt",
+      "line": 72,
+      "code": "K12004"
+    },
+    {
+      "file": "javalin/src/test/java/io/javalin/TestJsonMapperExtensions.kt",
+      "line": 75,
+      "code": "K12004"
+    },
+    {
+      "file": "javalin/src/test/java/io/javalin/TestJsonMapperExtensions.kt",
+      "line": 78,
+      "code": "K12004"
+    },
+    {
+      "file": "javalin/src/test/java/io/javalin/TestMethodNotAllowed.kt",
+      "line": 56,
+      "code": "K06011"
+    },
+    {
+      "file": "javalin/src/test/java/io/javalin/TestMethodNotAllowed.kt",
+      "line": 69,
+      "code": "K06011"
+    },
+    {
+      "file": "javalin/src/test/java/io/javalin/TestMethodNotAllowed.kt",
+      "line": 83,
+      "code": "K06011"
+    },
+    {
+      "file": "javalin/src/test/java/io/javalin/TestMethodNotAllowed.kt",
+      "line": 97,
+      "code": "K06004"
+    },
+    {
+      "file": "javalin/src/test/java/io/javalin/TestMethodNotAllowed.kt",
+      "line": 97,
+      "code": "K06011"
+    },
+    {
+      "file": "javalin/src/test/java/io/javalin/TestMethodNotAllowed.kt",
+      "line": 111,
+      "code": "K06004"
+    },
+    {
+      "file": "javalin/src/test/java/io/javalin/TestMethodNotAllowed.kt",
+      "line": 111,
+      "code": "K06011"
+    },
+    {
+      "file": "javalin/src/test/java/io/javalin/TestPublicApi_Java.java",
+      "line": 29,
+      "code": "J11001"
+    },
+    {
+      "file": "javalin/src/test/java/io/javalin/TestRequest.kt",
+      "line": 85,
+      "code": "K10003"
+    },
+    {
+      "file": "javalin/src/test/java/io/javalin/javalinvue/TestJavalinVueBrowser.kt",
+      "line": 128,
+      "code": "K02018"
+    },
+    {
+      "file": "javalin/src/test/java/io/javalin/javalinvue/TestJavalinVueBrowser.kt",
+      "line": 129,
+      "code": "K02018"
+    },
+    {
+      "file": "javalin/src/test/java/io/javalin/javalinvue/TestJavalinVueBrowser.kt",
+      "line": 130,
+      "code": "K02018"
+    },
+    {
+      "file": "javalin/src/test/java/io/javalin/javalinvue/TestJavalinVueBrowser.kt",
+      "line": 131,
+      "code": "K01024"
+    },
+    {
+      "file": "javalin/src/test/java/io/javalin/javalinvue/TestJavalinVueBrowser.kt",
+      "line": 131,
+      "code": "K02018"
+    },
+    {
+      "file": "javalin/src/test/kotlin/io/javalin/TestRateLimitPlugin.kt",
+      "line": 71,
+      "code": "K10006"
+    },
+    {
+      "file": "javalin/src/test/kotlin/io/javalin/TestRateLimitPlugin.kt",
+      "line": 71,
+      "code": "K10006"
+    },
+    {
+      "file": "javalin/src/test/kotlin/io/javalin/TestRateLimitPlugin.kt",
+      "line": 138,
+      "code": "K10006"
+    }
+  ],
+  "excluded_paths": [],
+  "environment": {
+    "version": 1,
+    "machine": "e90d88cd4bf06cebceef78cbbd0737fd",
+    "toolchain": "linux-aarch64-7ea5bc1988f5de60"
+  }
+}
