@@ -270,8 +270,9 @@ formal types once to the check phase:
    to named arguments after omitted defaults and trailing lambdas).
    Candidates are filtered by `potentially_applicable` (excluding
    non-functional primitive, array, and non-`Any`/`Object` class
-   parameters per REQ-5770, and in Kotlin a parameter that is a Kotlin
-   interface declared without `fun`, so `value { v -> v.length }` beside
+   parameters per REQ-5770, Kotlin interfaces declared without `fun`,
+   and interfaces whose complete hierarchy declares zero or more than
+   one abstract method, so `value { v -> v.length }` beside
    `value(handler: Handler)` takes `value(handler: (String) -> Int)`)
    and `usable_for_lambdas`. Disagreement detection compares projected
    argument-order parameter types at each supplied argument (including
@@ -284,12 +285,18 @@ formal types once to the check phase:
    contain `Error` (the SAM return position is exempt because callee
    type parameters there solve from the callback body); if no candidate
    is usable, `None` is returned so no broken target is pushed into a
-   callback. Receiver calls falling through to extensions use the same
-   mapped, potentially applicable extension candidates for expected
-   types and disagreements (`extension_callback_candidates`). When those
-   candidates disagree on a lambda parameter type, selection retains
-   their common function receiver, parameter types, and suspension
-   status after receiver and plain-argument inference
+   callback. Receiver calls falling through to extensions walk scopes
+   outward via `extensions_in_scope_matching` until a scope has at least
+   one mapped, potentially applicable extension candidate (matching
+   already-typed plain arguments when any scope does) for expected types
+   and disagreements (`extension_callback_candidates`), and bare calls
+   apply the same known-argument narrowing when walking scopes in
+   `bare_call::candidates_by_shape`, so an inapplicable explicitly
+   imported extension does not hide a star- or default-imported one on
+   either an explicit or an implicit receiver. When those candidates
+   disagree on a lambda parameter type, selection retains their common
+   function receiver, parameter types, and suspension status after
+   receiver and plain-argument inference
    (`extension_expected_from_overloads`) if every candidate gives the
    same known inputs. The lambda infers its body without a
    candidate-specific return target, so the resulting function type

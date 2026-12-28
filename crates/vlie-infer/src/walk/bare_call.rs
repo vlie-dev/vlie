@@ -223,33 +223,48 @@ fn nearer_extensions<'db>(
 }
 
 /// The candidates of the bare call `expr` to `name` with `args`, before the
-/// types of its lambda arguments are known: those of the nearest layer that
-/// has one the call can invoke by the mapped shape of its arguments.
+/// types of its lambda arguments are known: per the Kotlin Language
+/// Specification ("Overload resolution -> Scope tower"), those of the nearest
+/// layer that has one the call can invoke by the mapped shape of its arguments
+/// (and that accepts already-typed plain arguments in `known_arg_tys` when any
+/// layer does).
 pub(super) fn candidates_by_shape<'db>(
     ctx: &InferenceContext<'db>,
     expr: ExprId<'db>,
     name: &str,
     args: &[ExprId<'db>],
+    known_arg_tys: &[Option<Type<'db>>],
 ) -> Vec<Candidate<'db>> {
     let mapped = |name: &ResolvedName<'db>| {
         candidates_for_bare(ctx, expr, name)
             .into_iter()
             .filter_map(|c| map_candidate_for_shape(ctx, expr, args, c))
     };
-    let fits = |name: &ResolvedName<'db>| {
-        mapped(name).any(|c| super::func::potentially_applicable(ctx, &c, args))
-            && is_receiver_supplied(ctx, expr, name)
+    let select = |require_known: bool| -> Vec<Candidate<'db>> {
+        let fits = |name: &ResolvedName<'db>| {
+            mapped(name).any(|c| {
+                super::func::potentially_applicable(ctx, &c, args)
+                    && (!require_known
+                        || super::func::candidate_fits_known_args(ctx, &c, args, known_arg_tys))
+            }) && is_receiver_supplied(ctx, expr, name)
+        };
+        let names = in_scope(ctx, expr, name, &|name| {
+            matches!(name, ResolvedName::Local(_)) || fits(name)
+        });
+        let chosen = choose_receiver(ctx, expr, names, &fits);
+        nearer_extensions(ctx, expr, name, &chosen, &fits)
+            .unwrap_or(chosen)
+            .names
+            .iter()
+            .flat_map(mapped)
+            .collect()
     };
-    let names = in_scope(ctx, expr, name, &|name| {
-        matches!(name, ResolvedName::Local(_)) || fits(name)
-    });
-    let chosen = choose_receiver(ctx, expr, names, &fits);
-    nearer_extensions(ctx, expr, name, &chosen, &fits)
-        .unwrap_or(chosen)
-        .names
-        .iter()
-        .flat_map(mapped)
-        .collect()
+    let has_known = known_arg_tys.iter().any(Option::is_some);
+    let candidates = select(has_known);
+    if !candidates.is_empty() || !has_known {
+        return candidates;
+    }
+    select(false)
 }
 
 /// The implicit receiver the bare call `expr` passes to the extension
