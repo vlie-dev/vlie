@@ -265,8 +265,8 @@ impl fmt::Display for DiagnosticGroup {
 mod tests {
     use std::collections::BTreeSet;
 
-    use super::DiagnosticGroup;
-    use crate::{DiagnosticKind, Severity};
+    use super::{DiagnosticGroup, Tier};
+    use crate::{Category, DiagnosticKind, Severity, ThemeKind};
 
     /// The decided theme numbers of each tier, stated apart from the table
     /// under test.
@@ -331,6 +331,21 @@ mod tests {
             .filter_map(|kind| kind.javac_lint())
             .filter(|lint| !NOT_XLINT.contains(lint))
             .collect()
+    }
+
+    /// Covers the themes with no configurable code too, which member lists
+    /// can't see.
+    #[test]
+    fn every_advisory_theme_has_exactly_one_tier() {
+        for theme in Category::ALL {
+            let tiers = Tier::ALL
+                .iter()
+                .flat_map(|tier| tier.themes())
+                .filter(|&listed| listed == theme)
+                .count();
+            let expected = usize::from(theme.kind() == Some(ThemeKind::Advisory));
+            assert_eq!(tiers, expected, "{theme:?}");
+        }
     }
 
     #[test]
@@ -420,8 +435,8 @@ mod tests {
         let all: Vec<String> = DiagnosticGroup::all().map(|g| g.to_string()).collect();
         assert_eq!(all.len(), expected.len(), "a spelling is listed twice");
         assert_eq!(all.into_iter().collect::<BTreeSet<_>>(), expected);
-        for name in &expected {
-            assert_eq!(group(name).to_string(), *name);
+        for each in DiagnosticGroup::all() {
+            assert_eq!(each.to_string().parse(), Ok(each));
         }
     }
 
