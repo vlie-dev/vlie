@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: kotlin-diagnostics-smart-casts
-revised: 2026-12-27
+revised: 2026-12-28
 ---
 
 # Kotlin Diagnostics Smart Casts requirements
@@ -10,7 +10,7 @@ revised: 2026-12-27
 
 - class: functional
 - status: approved
-- revised: 2026-12-27
+- revised: 2026-12-28
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/17-smart-casts/MemberVarSmartcastImpossible.kt,
@@ -18,6 +18,8 @@ revised: 2026-12-27
   tests/diagnostics/kotlin/17-smart-casts/MemberVarSmartcastImpossibleViaThisQualifier.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnstablePropertyPassedToNullableParameterIsClean.kt,
   tests/diagnostics/kotlin/17-smart-casts/UnstablePropertyPassedToNullableParameterIsFlagged.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnstablePropertyNamedNullableArgumentIsClean.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnstablePropertyNamedArgumentNeedsSmartcast.kt,
   tests/diagnostics/kotlin/17-smart-casts/QualifiedMutablePropertySmartcastImpossible.kt,
   tests/diagnostics/kotlin/17-smart-casts/QualifiedPathSmartCastEndsWithAWrite.kt,
   tests/diagnostics/kotlin/17-smart-casts/MemberPropertyImplicitInvokeSmartcastImpossible.kt,
@@ -35,13 +37,14 @@ MutablePropertySmartcastImpossible.
 
 - class: functional
 - status: approved
-- revised: 2026-12-27
+- revised: 2026-12-28
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/17-smart-casts/CustomGetterSmartcastImpossible.kt,
   tests/diagnostics/kotlin/17-smart-casts/CustomGetterSmartcastImpossibleAfterAndGuard.kt,
   tests/diagnostics/kotlin/17-smart-casts/CustomGetterSmartcastImpossibleViaThisQualifier.kt,
   tests/diagnostics/kotlin/17-smart-casts/ExplicitDefaultGetterIsStable.kt,
+  tests/diagnostics/kotlin/17-smart-casts/UnstableGetterWhenSubjectIsClean.kt,
   tests/diagnostics/kotlin/17-smart-casts/MemberPropertyImplicitInvokeSmartcastImpossible.kt]
 
 When a Kotlin read needs a smart cast on a val member property with a
