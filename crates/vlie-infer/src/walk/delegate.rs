@@ -402,7 +402,8 @@ pub(super) fn receiver_solution<'db>(
 
 /// What a receiver of type `receiver` gives each of the type parameters
 /// `own` of an extension on `formal`, and whether the receiver says anything
-/// about it. `None` when the extension takes no such receiver.
+/// about it. `None` when the extension takes no such receiver. A receiver of
+/// a Java platform type `T!` is flexible, so it is taken where `T` is.
 pub(super) fn solve_receiver<'db>(
     ctx: &InferenceContext<'db>,
     formal: Type<'db>,
@@ -422,6 +423,7 @@ pub(super) fn solve_receiver<'db>(
             ctx.view,
             super::resolve::rigid_type_param_owners(ctx).clone(),
         )
+        .with_flexible_platform()
         .is_subtype(receiver, formal)
         .then(Vec::new);
     };

@@ -2716,6 +2716,7 @@ pub(crate) fn nullable_receiver_extension_in_scope<'db>(
     if super::resolve::file_extension_receivers_named(ctx, name)
         .iter()
         .any(property_accepts)
+        || super::extension_property::taking_receiver(ctx, access_expr, name, *actual).is_some()
     {
         return true;
     }

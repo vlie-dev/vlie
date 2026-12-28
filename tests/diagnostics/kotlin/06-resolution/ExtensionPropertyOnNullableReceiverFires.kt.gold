@@ -1,0 +1,18 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=465fa2c9ab5171a4 UNSAFE_CALL@9:37 UNRESOLVED_REFERENCE@10:39
+// ===== file: Holder.java =====
+public class Holder {
+    public Holder other() { return null; }
+}
+// ===== file: Use.kt =====
+val Holder.label: String get() = ""
+
+fun nullable(h: Holder?): String = h.label //~ K12004
+fun wrong(h: Holder): Int = h.other().length //~ K06004
+//~^ K46001
+
+## Diagnostics
+  (count: 3)
+K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'Holder?'. Use '?.', assert non-null with '!!', or guard with a null check.  9:36..9:37    "h"
+K46001    KPlatformTypeCoercion                Java platform type 'Holder!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  10:29..10:45  "h.other().length"
+K06004    KUnresolvedReference                 Unresolved reference 'length'. No callable, member, or name with this identifier is visible here. Check the spelling, add an import, or define it.  10:29..10:45  "h.other().length"

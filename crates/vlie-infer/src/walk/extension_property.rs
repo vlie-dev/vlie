@@ -16,6 +16,7 @@ use crate::context::InferenceContext;
 
 use super::candidate::Candidate;
 use super::java_property::{Getters, JavaProperty};
+use super::kotlin_call::KotlinSelection;
 
 /// A selected extension property and its type through both receivers.
 pub(super) struct Property<'db> {
@@ -57,13 +58,34 @@ pub(super) fn on_receiver_matching<'db>(
     if receiver.has_error(ctx.db) {
         return None;
     }
-    // The access itself reports an extension receiver that can be null.
-    let receiver = match receiver.nullability(ctx.db) {
-        Nullability::Nullable => {
-            Type::new(ctx.db, receiver.kind(ctx.db).clone(), Nullability::NotNull)
-        }
-        _ => receiver,
-    };
+    taking(ctx, expr, name, receiver, accepts).or_else(|| {
+        // Recovery for a nullable receiver no property takes: the access
+        // itself reports it.
+        (receiver.nullability(ctx.db) == Nullability::Nullable).then(|| {
+            let not_null = Type::new(ctx.db, receiver.kind(ctx.db).clone(), Nullability::NotNull);
+            taking(ctx, expr, name, not_null, accepts)
+        })?
+    })
+}
+
+/// The extension property of the nearest level that takes `receiver` as it is
+/// written, a nullable one included.
+pub(super) fn taking_receiver<'db>(
+    ctx: &InferenceContext<'db>,
+    expr: ExprId<'db>,
+    name: &str,
+    receiver: Type<'db>,
+) -> Option<Property<'db>> {
+    taking(ctx, expr, name, receiver, &|_| true)
+}
+
+fn taking<'db>(
+    ctx: &InferenceContext<'db>,
+    expr: ExprId<'db>,
+    name: &str,
+    receiver: Type<'db>,
+    accepts: &dyn Fn(&Property<'db>) -> bool,
+) -> Option<Property<'db>> {
     let read = |name: &ResolvedName<'db>, dispatch| {
         let property = Candidate::extension_property(ctx, name, dispatch)?;
         let ty = super::delegate::extension_result(ctx, &property, receiver)?;
@@ -73,10 +95,40 @@ pub(super) fn on_receiver_matching<'db>(
             dispatch,
         })
     };
-    let (selected, dispatch) = in_scope(ctx, expr, name, &|candidate, dispatch| {
+    let level = in_scope(ctx, expr, name, &|candidate, dispatch| {
         ctx.reads_if(|| read(candidate, dispatch).is_some_and(|property| accepts(&property)))
     })?;
-    read(&selected, dispatch)
+    read(&most_specific(ctx, &level, receiver), level.dispatch)
+}
+
+/// The accepted properties of the nearest level of the tower that has one.
+struct Level<'db> {
+    /// The properties, in lookup order and never none.
+    names: Vec<ResolvedName<'db>>,
+    /// The implicit dispatch receiver that supplies them.
+    dispatch: Option<Type<'db>>,
+}
+
+/// The property of `level` whose extension receiver is the most specific, by
+/// the rule that selects among overloaded functions. The first one stands for
+/// an ambiguous level.
+fn most_specific<'db>(
+    ctx: &InferenceContext<'db>,
+    level: &Level<'db>,
+    receiver: Type<'db>,
+) -> ResolvedName<'db> {
+    let first = level.names[0].clone();
+    if level.names.len() == 1 {
+        return first;
+    }
+    let candidates = level
+        .names
+        .iter()
+        .filter_map(|name| Candidate::extension_property(ctx, name, level.dispatch))
+        .collect();
+    KotlinSelection::among(ctx, candidates, &[receiver], &[])
+        .applicable_candidate()
+        .map_or(first, |candidate| candidate.name.clone())
 }
 
 /// A property a bare name reads through an implicit receiver.
@@ -268,14 +320,18 @@ pub(super) fn infer_access<'db>(
     Some(InferTy::Resolved(property.ty))
 }
 
-/// The first accepted property and the dispatch receiver that supplies it.
-/// The lexical resolver still handles imported and top-level declarations.
+/// The accepted properties of the nearest level and the dispatch receiver
+/// that supplies them. The lexical resolver still handles imported and
+/// top-level declarations.
 fn in_scope<'db>(
     ctx: &InferenceContext<'db>,
     expr: ExprId<'db>,
     name: &str,
     accepts: &dyn Fn(&ResolvedName<'db>, Option<Type<'db>>) -> bool,
-) -> Option<(ResolvedName<'db>, Option<Type<'db>>)> {
+) -> Option<Level<'db>> {
+    let level = |names: Vec<ResolvedName<'db>>, dispatch| {
+        (!names.is_empty()).then_some(Level { names, dispatch })
+    };
     let dispatches = super::receivers::implicit_receivers(ctx, expr);
     let visible = |candidate: &ResolvedName<'db>| match *candidate {
         ResolvedName::Member {
@@ -300,7 +356,7 @@ fn in_scope<'db>(
                 } else {
                     Vec::new()
                 };
-                std::iter::once(class)
+                let names = std::iter::once(class)
                     .chain(supers)
                     .filter_map(|ty| match *ty.kind(ctx.db) {
                         TypeKind::Applied { base, .. } => Some(base),
@@ -311,8 +367,9 @@ fn in_scope<'db>(
                             ctx.db, ctx.file, owner, name,
                         )
                     })
-                    .find(|candidate| visible(candidate) && accepts(candidate, Some(dispatch)))
-                    .map(|candidate| (candidate, Some(dispatch)))
+                    .filter(|candidate| visible(candidate) && accepts(candidate, Some(dispatch)))
+                    .collect();
+                level(names, Some(dispatch))
             })
     };
     // A nullable dispatch receiver answers only when no safe receiver or
@@ -349,10 +406,8 @@ fn in_scope<'db>(
                 && visible(candidate)
                 && accepts(candidate, None)
         },
-    )
-    .into_iter()
-    .next();
-    lexical.map(|candidate| (candidate, None)).or_else(|| {
+    );
+    level(lexical.into_vec(), None).or_else(|| {
         dispatches
             .into_iter()
             .filter(|ty| ty.nullability(ctx.db) == Nullability::Nullable)
