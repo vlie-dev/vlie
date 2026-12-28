@@ -226,3 +226,40 @@ fn a_changed_model_replaces_a_compilations_own_source_path() {
         assert_eq!(codes(&project), ["J25047"], "after {args:?}");
     }
 }
+
+/// A second root whose module has the first root's ID is installed under a
+/// qualified one, and each root keeps its own source paths across a rescan
+/// (REQ-9907).
+#[test]
+fn roots_with_one_module_id_each_keep_their_own_source_paths() {
+    let tmp = tempfile::tempdir().expect(SETUP);
+    let base = tmp.path().canonicalize().expect(SETUP);
+    let roots = [base.join("one"), base.join("two")];
+    let named = r#"["-sourcepath","named"]"#;
+    let mut project = Project {
+        db: VlieDatabase::new(),
+        vfs: Vfs::new(),
+        files: Vec::new(),
+    };
+    let mut files = Vec::new();
+    for root in &roots {
+        write_shared_classes(root);
+        write_user(root, "inherited");
+        write(root, "app/named/module-info.java", "module m {}");
+        write(root, "app/own/q/Own.java", "package q; class Own {}");
+        module(root, &[("inherited", "", None), ("own", "", Some(named))]);
+        project.reload(root);
+        files.append(&mut project.files);
+    }
+    project.reload(&roots[1]);
+    files.append(&mut project.files);
+    project.files = files;
+
+    for root in ["one", "two"] {
+        let inherited = project.errors(&format!("{root}/app/inherited/q/Useinherited.java"));
+        assert_eq!(inherited, [error("J06006", "p.Shared.second")], "{root}");
+        let own = project.errors(&format!("{root}/app/own/q/Own.java"));
+        let codes: Vec<String> = own.into_iter().map(|e| e.0).collect();
+        assert_eq!(codes, ["J25047"], "{root}");
+    }
+}

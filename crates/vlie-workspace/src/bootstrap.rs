@@ -122,6 +122,24 @@ impl SourcePathRoots {
     pub(crate) fn is_empty(&self) -> bool {
         self.by_module.is_empty() && self.by_compilation.is_empty()
     }
+
+    /// Renames each module `remap` holds to the ID it's installed under.
+    fn qualify(&mut self, remap: &FxHashMap<smol_str::SmolStr, smol_str::SmolStr>) {
+        for (raw, qualified) in remap {
+            if let Some(entries) = self.by_module.remove(raw) {
+                self.by_module.insert(qualified.clone(), entries);
+            }
+        }
+        self.by_compilation = std::mem::take(&mut self.by_compilation)
+            .into_iter()
+            .map(|(mut compilation, entries)| {
+                if let Some(qualified) = remap.get(&compilation.module) {
+                    compilation.module = qualified.clone();
+                }
+                (compilation, entries)
+            })
+            .collect();
+    }
 }
 
 /// The placement of a file under `root`, a source root of a module the
@@ -1597,7 +1615,7 @@ pub(crate) fn install_workspace_inputs<D: Db>(db: &mut D, vfs: &Vfs, inputs: Wor
         incomplete,
         unbuilt,
         placements,
-        source_path_roots,
+        mut source_path_roots,
         on_source_path,
         captured,
     } = inputs;
@@ -1659,15 +1677,7 @@ pub(crate) fn install_workspace_inputs<D: Db>(db: &mut D, vfs: &Vfs, inputs: Wor
                 .map(|(k, deps)| (map_id(&k), deps.iter().map(&map_id).collect()))
                 .collect()
         };
-    let source_path_roots: BTreeMap<smol_str::SmolStr, Vec<smol_str::SmolStr>> = if remap.is_empty()
-    {
-        source_path_roots
-    } else {
-        source_path_roots
-            .into_iter()
-            .map(|(k, roots)| (map_id(&k), roots))
-            .collect()
-    };
+    source_path_roots.qualify(&remap);
 
     let existing = db
         .workspace()
@@ -1877,7 +1887,9 @@ pub(crate) fn install_workspace_inputs<D: Db>(db: &mut D, vfs: &Vfs, inputs: Wor
         })
         .unwrap_or_default();
     by_compilation.retain(|c: &vlie_salsa::CompilationId, _| {
-        modules.iter().all(|m| m.id.as_ref() != Some(&c.module))
+        modules
+            .iter()
+            .all(|m| m.id.as_ref().map(&map_id).as_ref() != Some(&c.module))
     });
     by_module.extend(source_path_roots.by_module);
     by_compilation.extend(source_path_roots.by_compilation);

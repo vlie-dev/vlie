@@ -518,16 +518,7 @@ fn resolve_getter_contract_type<'db>(
         if let Some(arguments) = receiver_args_for_owner(ctx, receiver, class) {
             ty = substitute_owner_type_params(ctx.db, class, ty, &arguments, None);
         }
-        let outer = match receiver.kind(ctx.db) {
-            TypeKind::Applied { outer, .. } => *outer,
-            _ => None,
-        };
-        ty = crate::context::substitute_enclosing(ctx.db, outer, ty);
-        ty = crate::context::substitute_enclosing(
-            ctx.db,
-            super::resolve::inherited_enclosing_type(ctx, class, receiver),
-            ty,
-        );
+        ty = super::resolve::EnclosingTypes::of(ctx, class, receiver).substitute(ctx.db, ty);
         let rigid = super::resolve::rigid_type_param_owners(ctx);
         if std::iter::successors(Some(class), |owner| {
             vlie_def::enclosing_class_type_id_in(ctx.db, ctx.view, *owner)
