@@ -290,6 +290,10 @@ Key structural properties of the workspace graph:
   contain neither Starlark nor Wasmtime.
 - `vlie-def` depends on `vlie-project` for workspace store identity
   (`SPC-0175`).
+- `vlie-def` declares `DeclarationResolver` and `vlie-resolve` submits
+  its hierarchy queries to it through the link-time registry
+  `inventory`, so `vlie-def` reads resolved supertypes without an upward
+  dependency (`SPC-0600`).
 
 ### Workspace crates
 

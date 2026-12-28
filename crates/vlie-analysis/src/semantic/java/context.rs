@@ -440,7 +440,7 @@ fn inherits_member_type(cx: &SemanticContext<'_>, decl: &SyntaxNode, name: &str)
         return false;
     };
     matches!(
-        vlie_def::resolve_nested_type_in(cx.db(), cx.view(), class, name),
+        vlie_resolve::resolve_nested_type_in(cx.db(), cx.view(), class, name),
         vlie_def::NestedLookup::Inherited { .. }
     )
 }
@@ -1034,11 +1034,10 @@ fn inherits_from<'db>(
         if current == target {
             return Some(true);
         }
-        let decl = cx.type_decl(current);
-        if decl.kind(db) == vlie_def::DeclKind::Error {
+        if cx.type_decl(current).kind(db) == vlie_def::DeclKind::Error {
             return None;
         }
-        match decl.superclass(db) {
+        match vlie_resolve::resolved_superclass_in(db, cx.view(), current) {
             Some(next) => current = next,
             None => return Some(false),
         }

@@ -1182,8 +1182,8 @@ fn sam_rule_decides_which_interfaces_a_function_value_converts_to() {
             converts,
             "target: {name}, rule: {rule:?}, kind: {:?}, interfaces: {:?}, superclass: {:?}, shape: {:?}",
             decl.kind(db.db()),
-            decl.interfaces(db.db()),
-            decl.superclass(db.db()),
+            vlie_resolve::resolved_interfaces_in(db.db(), ClassViewKey::POOL, *base),
+            vlie_resolve::resolved_superclass_in(db.db(), ClassViewKey::POOL, *base),
             functional_shape(db.db(), ClassViewKey::POOL, *base, rule),
         );
     }
@@ -1805,10 +1805,9 @@ fn failed_check_through_a_diamond_ladder_walks_each_ancestor_once() {
     assert!(!checker.is_subtype(top, unrelated));
 }
 
-// Regression for #252: `DeclProvider::superclass()`/`interfaces()` used to be
-// stubbed for source types, so `parameterized_supertypes` always produced an
-// empty chain and nominal subtyping rule 6 could never find a class's
-// ancestors. `Dog extends Animal` must now be recognized as `Dog <: Animal`.
+// Regression for #252: the supertypes of source types used to be stubbed, so
+// `parameterized_supertypes` always produced an empty chain and nominal
+// subtyping rule 6 could never find a class's ancestors. `Dog extends Animal` must now be recognized as `Dog <: Animal`.
 #[test]
 fn class_is_subtype_of_its_declared_superclass() {
     let mut db = new_db();

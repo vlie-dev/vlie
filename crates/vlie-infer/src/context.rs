@@ -861,6 +861,11 @@ impl<'db> InferenceContext<'db> {
         vlie_def::type_decl_in(self.db, self.view, tid)
     }
 
+    /// The direct supertypes of `tid` as this body's file reads them.
+    pub(crate) fn supertypes_of(&self, tid: TypeId<'db>) -> vlie_def::DirectSupertypes<'db> {
+        vlie_resolve::direct_supertypes_in(self.db, self.view, tid)
+    }
+
     /// The rule deciding which interfaces a lambda or method reference of
     /// this body converts to: that of the language the body is written in.
     pub(crate) fn sam_rule(&self) -> crate::subtype_checker::SamRule {
@@ -3117,10 +3122,8 @@ fn resolve_nested_in_lexical_scope<'db>(
         if let Some(tid) = vlie_hir::local_or_anon_member_type(db, o, name) {
             return Some(tid);
         }
-        match vlie_def::resolve_nested_type_in(db, view, o, name) {
-            vlie_def::NestedLookup::Declared(tid)
-            | vlie_def::NestedLookup::Inherited { type_id: tid, .. } => return Some(tid),
-            vlie_def::NestedLookup::Absent => {}
+        if let Some(tid) = vlie_resolve::resolve_nested_type_in(db, view, o, name).type_id() {
+            return Some(tid);
         }
         // Strictly shrinks the class path each step, so this terminates.
         let fqn = o.fqn(db);

@@ -8,11 +8,9 @@
 
 mod file_types;
 
-use std::cell::RefCell;
 use std::sync::Arc;
 
 use rustc_hash::{FxHashMap, FxHashSet};
-use salsa::plumbing::AsId;
 use smallvec::SmallVec;
 use smol_str::SmolStr;
 use vlie_salsa::{Db, DeclOrigin, FileId, FqName, JarId, TypeId};
@@ -32,9 +30,7 @@ use self::file_types::indexed_file_types;
 /// comparison without `PackageName` allocation per lookup.
 ///
 /// Also assigns each indexed `TypeId` a stable (within this revision) `u32`
-/// ordinal, recorded in `ordinals`/`by_ordinal`. This is the numbering scheme
-/// `DeclProvider::superclass()`/`interfaces()` use to report supertype
-/// references as plain `u32`s without requiring `TypeId` in their signature.
+/// ordinal, recorded in `ordinals`/`by_ordinal`.
 ///
 /// `PartialEq` is the comparison Salsa backdates on: when a rebuild produces an
 /// index equal to the previous revision's, dependents are not re-run. It must
@@ -1557,11 +1553,7 @@ pub fn later_copy_supertypes<'db>(db: &'db dyn Db, tid: TypeId<'db>) -> Vec<Type
     let mut supertypes: Vec<TypeId<'db>> = Vec::new();
     for copy in copies.iter().skip(1) {
         let decl = class_copy_decl_of(db, tid, copy);
-        for sup in decl
-            .superclass(db)
-            .into_iter()
-            .chain(decl.interfaces(db).iter().copied())
-        {
+        for sup in decl.binary_supertypes(db).iter().flat_map(|s| s.iter()) {
             if !supertypes.contains(&sup) {
                 supertypes.push(sup);
             }
@@ -2668,222 +2660,6 @@ pub fn companion_type_id_in<'db>(
     declared_nested_type_id_in(db, view, tid, name.as_str())
 }
 
-/// Resolve a nested type named `name` reachable *through* `parent`, following the
-/// supertype chain when it is not declared in `parent` itself.
-///
-/// A nested type declared directly in `parent` is [`NestedLookup::Declared`]; one
-/// found only in a supertype is [`NestedLookup::Inherited`] with the declaring
-/// supertype recorded. A class inherits the member types of each direct
-/// supertype that its own declarations don't hide (JLS 8.5), so a name two
-/// direct supertypes supply as two different types is ambiguous and resolves
-/// to [`NestedLookup::Absent`]; [`inherited_nested_types`] names them.
-pub fn resolve_nested_type<'db>(
-    db: &'db dyn Db,
-    parent: TypeId<'db>,
-    name: &str,
-) -> NestedLookup<'db> {
-    resolve_nested_type_in(db, ClassViewKey::POOL, parent, name)
-}
-
-/// [`resolve_nested_type`] as the view `view` sees the classpath (ADR-0571,
-/// ADR-0702): declared and inherited nested types and each supertype's
-/// declaration are read from the archive copy `view` selects.
-pub fn resolve_nested_type_in<'db>(
-    db: &'db dyn Db,
-    view: ClassViewKey<'db>,
-    parent: TypeId<'db>,
-    name: &str,
-) -> NestedLookup<'db> {
-    if let Some(t) = declared_nested_type_id_in(db, view, parent, name) {
-        return NestedLookup::Declared(t);
-    }
-    match inherited_nested_types_in(db, view, parent, name).as_slice() {
-        [(type_id, declaring)] => NestedLookup::Inherited {
-            type_id: *type_id,
-            declaring: *declaring,
-        },
-        _ => NestedLookup::Absent,
-    }
-}
-
-/// Every distinct member type named `name` that `parent` inherits, each with
-/// the supertype declaring it: the union over `parent`'s direct supertypes of
-/// the type each declares, or else inherits, under that name (JLS 8.5). One
-/// entry is an ordinary inherited type, two or more an ambiguous name.
-///
-/// Finding `parent`'s supertypes resolves the names in their clauses, which
-/// can ask this same question again: `class A extends A.Missing`, or
-/// `import p.A.*;` above `class A extends Missing`. That header is cyclic
-/// (JLS 8.1.4), so the inner lookup finds no inherited type and the outer one
-/// completes.
-pub fn inherited_nested_types<'db>(
-    db: &'db dyn Db,
-    parent: TypeId<'db>,
-    name: &str,
-) -> smallvec::SmallVec<[(TypeId<'db>, TypeId<'db>); 1]> {
-    inherited_nested_types_in(db, ClassViewKey::POOL, parent, name)
-}
-
-/// [`inherited_nested_types`] reading each supertype's declaration and nested
-/// types from the copy `view` selects (ADR-0571, ADR-0702).
-pub fn inherited_nested_types_in<'db>(
-    db: &'db dyn Db,
-    view: ClassViewKey<'db>,
-    parent: TypeId<'db>,
-    name: &str,
-) -> smallvec::SmallVec<[(TypeId<'db>, TypeId<'db>); 1]> {
-    let mut found = smallvec::SmallVec::new();
-    let Some(_lookup) = InheritedLookup::enter(parent, name) else {
-        return found;
-    };
-    let mut visited: rustc_hash::FxHashSet<TypeId<'db>> = rustc_hash::FxHashSet::default();
-    visited.insert(parent);
-    let package = parent.fqn(db).package;
-    collect_inherited_nested(db, view, &package, parent, name, &mut visited, &mut found);
-    found
-}
-
-thread_local! {
-    /// The inherited member-type lookups running on this thread, as each
-    /// parent's id and the name looked up.
-    ///
-    /// Salsa never sees this state, so it holds only while no tracked query
-    /// runs between a lookup and its re-entry: from `inherited_nested_types`
-    /// through `DeclProvider::superclass` and `DeclProvider::interfaces` and
-    /// the name resolution they run, back to `inherited_nested_types`. A
-    /// tracked query on that path would memoize the empty answer the guard
-    /// gives the re-entry and serve it to callers outside the cycle.
-    static INHERITED_LOOKUPS: RefCell<Vec<(salsa::Id, SmolStr, InheritedKind)>> =
-        const { RefCell::new(Vec::new()) };
-}
-
-/// One inherited member-type lookup in progress on this thread, removed when
-/// it ends, unwinding included.
-pub(crate) struct InheritedLookup;
-
-/// What a lookup through a class's supertypes finds. A lookup of one kind
-/// never answers one of another.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum InheritedKind {
-    Class,
-    TypeAlias,
-}
-
-impl InheritedLookup {
-    /// Records the lookup of `name` through `parent`, or `None` when the same
-    /// lookup is already running further up this thread's stack.
-    fn enter(parent: TypeId<'_>, name: &str) -> Option<Self> {
-        Self::enter_kind(parent, name, InheritedKind::Class)
-    }
-
-    /// [`Self::enter`] for the lookup of a typealias.
-    pub(crate) fn enter_alias(parent: TypeId<'_>, name: &str) -> Option<Self> {
-        Self::enter_kind(parent, name, InheritedKind::TypeAlias)
-    }
-
-    fn enter_kind(parent: TypeId<'_>, name: &str, kind: InheritedKind) -> Option<Self> {
-        let key = (parent.as_id(), SmolStr::new(name), kind);
-        INHERITED_LOOKUPS.with_borrow_mut(|running| {
-            if running.contains(&key) {
-                return None;
-            }
-            running.push(key);
-            Some(Self)
-        })
-    }
-}
-
-impl Drop for InheritedLookup {
-    fn drop(&mut self) {
-        INHERITED_LOOKUPS.with_borrow_mut(|running| {
-            running.pop();
-        });
-    }
-}
-
-/// Every distinct member type named `name` that a class of package `package`
-/// inherits from `supertypes`, its direct supertypes, as
-/// [`inherited_nested_types_in`] reads them for a class that has a
-/// declaration: a local or anonymous class has none, so its caller names the
-/// supertypes of its clause.
-pub fn inherited_nested_types_through<'db>(
-    db: &'db dyn Db,
-    view: ClassViewKey<'db>,
-    package: &str,
-    supertypes: &[TypeId<'db>],
-    name: &str,
-) -> smallvec::SmallVec<[(TypeId<'db>, TypeId<'db>); 1]> {
-    let mut found = smallvec::SmallVec::new();
-    let mut visited: rustc_hash::FxHashSet<TypeId<'db>> = rustc_hash::FxHashSet::default();
-    collect_through_supertypes(
-        db,
-        view,
-        package,
-        supertypes.iter().copied(),
-        name,
-        &mut visited,
-        &mut found,
-    );
-    found
-}
-
-/// Collects into `found` the member types named `name` that `t`'s direct
-/// supertypes declare or inherit, as the class of package `package` that
-/// the walk started from inherits them.
-fn collect_inherited_nested<'db>(
-    db: &'db dyn Db,
-    view: ClassViewKey<'db>,
-    package: &str,
-    t: TypeId<'db>,
-    name: &str,
-    visited: &mut rustc_hash::FxHashSet<TypeId<'db>>,
-    found: &mut smallvec::SmallVec<[(TypeId<'db>, TypeId<'db>); 1]>,
-) {
-    let decl = type_decl_in(db, view, t);
-    let direct: Vec<TypeId<'db>> = decl
-        .superclass(db)
-        .into_iter()
-        .chain(decl.interfaces(db).iter().copied())
-        .collect();
-    collect_through_supertypes(db, view, package, direct, name, visited, found);
-}
-
-/// [`collect_inherited_nested`] for the direct supertypes `supertypes`.
-fn collect_through_supertypes<'db>(
-    db: &'db dyn Db,
-    view: ClassViewKey<'db>,
-    package: &str,
-    supertypes: impl IntoIterator<Item = TypeId<'db>>,
-    name: &str,
-    visited: &mut rustc_hash::FxHashSet<TypeId<'db>>,
-    found: &mut smallvec::SmallVec<[(TypeId<'db>, TypeId<'db>); 1]>,
-) {
-    for s in supertypes {
-        if !visited.insert(s) {
-            continue;
-        }
-        if let Some(child) = declared_nested_type_id_in(db, view, s, name) {
-            // A class inherits only the member types its own code can
-            // access (JLS 8.5), and one it can't still hides whatever `s`
-            // would inherit under the name: `Properties`, whose superclass
-            // `Hashtable` declares a private `Entry`, has no member type
-            // `Entry`, nor has a class of another package extending
-            // `LinkedHashMap`, whose package-private `Entry` hides
-            // `Map.Entry`; in both bodies `Entry` is the import.
-            let inherited = match type_decl_in(db, view, child).visibility(db) {
-                crate::Visibility::Private => false,
-                crate::Visibility::PackagePrivate => child.fqn(db).package == package,
-                _ => true,
-            };
-            if inherited && !found.iter().any(|(c, _)| *c == child) {
-                found.push((child, s));
-            }
-        } else {
-            collect_inherited_nested(db, view, package, s, name, visited, found);
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -3227,40 +3003,13 @@ mod tests {
         db.add_java("package p; class Outer { static class Inner {} }");
         db.seal_workspace();
         let outer = resolve_type_id(db.db(), "p", "Outer").expect("Outer resolves");
-        match resolve_nested_type(db.db(), outer, "Inner") {
-            NestedLookup::Declared(inner) => {
-                let fqn = inner.fqn(db.db());
-                assert_eq!(fqn.package.as_str(), "p");
-                let path: Vec<_> = fqn.class_path.iter().map(|s| s.as_str()).collect();
-                assert_eq!(path, ["Outer", "Inner"]);
-                // The child TypeId must round-trip back to a real declaration.
-                assert_eq!(type_decl(db.db(), inner).fqn(db.db()), fqn);
-            }
-            other => panic!("expected Declared, got {other:?}"),
-        }
-    }
-
-    #[test]
-    fn nested_type_inherited_reports_declaring_supertype() {
-        let mut db = TestDb::new();
-        db.add_java("package p; class Base { static class Inner {} }");
-        db.add_java("package p; class Derived extends Base {}");
-        db.seal_workspace();
-        let derived = resolve_type_id(db.db(), "p", "Derived").expect("Derived resolves");
-        match resolve_nested_type(db.db(), derived, "Inner") {
-            NestedLookup::Inherited { type_id, declaring } => {
-                // Canonical name is rooted at Base, not Derived.
-                let path: Vec<_> = type_id
-                    .fqn(db.db())
-                    .class_path
-                    .iter()
-                    .map(|s| s.as_str().to_string())
-                    .collect();
-                assert_eq!(path, ["Base", "Inner"]);
-                assert_eq!(declaring, resolve_type_id(db.db(), "p", "Base").unwrap());
-            }
-            other => panic!("expected Inherited, got {other:?}"),
-        }
+        let inner = declared_nested_type_id(db.db(), outer, "Inner").expect("Inner resolves");
+        let fqn = inner.fqn(db.db());
+        assert_eq!(fqn.package.as_str(), "p");
+        let path: Vec<_> = fqn.class_path.iter().map(|s| s.as_str()).collect();
+        assert_eq!(path, ["Outer", "Inner"]);
+        // The child TypeId must round-trip back to a real declaration.
+        assert_eq!(type_decl(db.db(), inner).fqn(db.db()), fqn);
     }
 
     #[test]
@@ -3305,18 +3054,6 @@ mod tests {
                 .modifiers
                 .contains(crate::item_tree::Modifiers::VARARG),
             "a plain array param must not be flagged VARARG"
-        );
-    }
-
-    #[test]
-    fn nested_type_absent_is_none() {
-        let mut db = TestDb::new();
-        db.add_java("package p; class Outer {}");
-        db.seal_workspace();
-        let outer = resolve_type_id(db.db(), "p", "Outer").unwrap();
-        assert_eq!(
-            resolve_nested_type(db.db(), outer, "Missing"),
-            NestedLookup::Absent
         );
     }
 
@@ -3962,7 +3699,7 @@ mod tests {
                 .into_iter()
                 .map(|handle| {
                     let tid = handle_readings(stubs, handle);
-                    let superclass = type_decl_in(db, view, tid).superclass(db).map(name);
+                    let superclass = type_decl_in(db, view, tid).superclass();
                     format!("{handle}: {} extends {superclass:?}", name(tid))
                 })
                 .collect()
@@ -4021,7 +3758,9 @@ mod tests {
         assert!(members.iter().any(|m| m == "trim"), "{members:?}");
         assert!(!members.iter().any(|m| m == "strip"), "{members:?}");
         let interfaces: Vec<String> = decl
-            .interfaces(db)
+            .binary_supertypes(db)
+            .unwrap()
+            .interfaces
             .iter()
             .map(|t| t.fqn(db).class_path.join("."))
             .collect();
@@ -4109,104 +3848,6 @@ mod tests {
             .unwrap()
             .member_index;
         assert!(!other_decl.member_polymorphic_signature(db, other_member));
-    }
-
-    #[test]
-    fn platform_class_wins_over_main_output_when_compiling_tests() {
-        use std::collections::BTreeMap;
-
-        use vlie_salsa::{Compilation, CompilationId, FileCompilations};
-
-        let Some(jdk) = vlie_stubs::jdk_jar_entry() else {
-            vlie_common::testing::lacks("a JDK (JAVA_HOME)", false);
-            return;
-        };
-        let mut fixture = TestDb::new();
-        let classpath = vlie_salsa::ClasspathInput::new(fixture.db(), Arc::from([jdk.clone()]));
-        fixture.db_mut().set_classpath(classpath);
-        let (_, sctp) = fixture.add_java("package com.sun.nio.sctp; public class MessageInfo {}");
-        let (_, handle) =
-            fixture.add_java("package java.lang.invoke; public class MethodHandle {}");
-        let (_, local) = fixture.add_java("package io.sctp; public class Channel {}");
-        let (_, main) = fixture.add_java(
-            "package io.sctp; import com.sun.nio.sctp.MessageInfo;
-             class MainUse<T extends MessageInfo> extends MessageInfo
-                 implements Comparable<MessageInfo> {}",
-        );
-        let (_, test) = fixture.add_java("package io.sctp; class TestUse {}");
-        fixture.seal_workspace();
-        let id = |name: &str| CompilationId {
-            module: "transport".into(),
-            name: name.into(),
-        };
-        let compilation = |depends_on| Compilation {
-            archives: None,
-            depends_on,
-            platform: Some(vlie_salsa::PlatformArchive {
-                path: jdk.path.clone(),
-                release: None,
-            }),
-            patches: Arc::default(),
-            ..Default::default()
-        };
-        let compilations = FileCompilations::new(
-            fixture.db(),
-            BTreeMap::from([
-                (sctp, id("main")),
-                (handle, id("main")),
-                (local, id("main")),
-                (main, id("main")),
-                (test, id("test")),
-            ]),
-            BTreeMap::from([
-                (id("main"), compilation(Vec::new())),
-                (id("test"), compilation(vec![id("main")])),
-            ]),
-        );
-        fixture.db_mut().set_file_compilations(compilations);
-        let db = fixture.db();
-        for (package, name, stub) in [
-            ("com.sun.nio.sctp", "MessageInfo", sctp),
-            ("java.lang.invoke", "MethodHandle", handle),
-            ("io.sctp", "Channel", local),
-        ] {
-            for file in [main, test] {
-                let platform = file == test && stub != local;
-                let origin = if platform {
-                    DeclOrigin::Bytecode
-                } else {
-                    DeclOrigin::Source(stub)
-                };
-                let view = ClassViewKey::of_file(db, file);
-                let index = ScopedTypeIndex::new(db, file);
-                let tid = index.lookup(package, name)[0];
-                assert_eq!(tid.origin(db), origin, "{name}");
-                assert!(
-                    index
-                        .types_in_package(package)
-                        .contains(&(name.into(), tid))
-                );
-                assert_eq!(resolve_type_id_in_view(db, view, package, name), Some(tid));
-                let source = TypeId::new(
-                    db,
-                    DeclOrigin::Source(stub),
-                    FqName::new(package.into(), Box::new([name.into()])),
-                );
-                assert_eq!(resolve_type_id_from(db, file, package, name), Some(tid));
-                assert_eq!(crate::canonical_in_view(db, view, source), tid);
-                if stub == sctp {
-                    let owner = resolve_type_id_from(db, file, "io.sctp", "MainUse").unwrap();
-                    let decl = type_decl_in(db, view, owner);
-                    assert_eq!(decl.superclass(db), Some(tid));
-                    assert_eq!(&*decl.type_param_bounds(db, 0), &[tid]);
-                    let interface = decl.interfaces(db)[0];
-                    assert!(matches!(
-                        &*decl.supertype_type_args(db, interface),
-                        [crate::SupertypeTypeArg::Concrete(arg, _, _)] if *arg == tid
-                    ));
-                }
-            }
-        }
     }
 
     #[test]

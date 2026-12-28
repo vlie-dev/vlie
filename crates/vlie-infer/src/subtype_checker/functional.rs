@@ -355,27 +355,11 @@ fn abstract_signatures<'db>(
         }
     }
     let mut inherited: Vec<AbstractMethod<'db>> = Vec::new();
-    // Kotlin's item tree stores the first written supertype in the superclass
-    // slot. Count it when it resolves to a superinterface, including when a
-    // Java lambda targets the Kotlin declaration (JLS 9.8). Object is excluded.
-    let first_interface = if matches!(
-        vlie_def::declaring_language(db, view, base),
-        Some(vlie_salsa::Language::Kotlin | vlie_salsa::Language::KotlinScript)
-    ) {
-        decl.superclass(db).filter(|&parent| {
-            vlie_def::type_decl_in(db, view, parent)
-                .kind(db)
-                .is_interface_like()
-        })
-    } else {
-        None
-    };
-    let interfaces = decl.interfaces(db);
-    for iface in first_interface
-        .into_iter()
-        .chain(interfaces.iter().copied())
-    {
-        abstract_signatures(db, view, root, iface, depth + 1, &mut inherited)?;
+    // The first supertype a Kotlin interface writes counts when it resolves to
+    // a superinterface, including when a Java lambda targets the Kotlin
+    // declaration (JLS 9.8). `Object` is a superclass here, so it is excluded.
+    for iface in vlie_resolve::resolved_interfaces_in(db, view, base).iter() {
+        abstract_signatures(db, view, root, *iface, depth + 1, &mut inherited)?;
     }
     // A method `base` declares overrides the inherited ones of its
     // signature, which are then no members of it; methods inherited from two

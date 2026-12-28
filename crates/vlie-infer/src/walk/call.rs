@@ -5845,7 +5845,7 @@ fn explicit_superclass_type<'db>(ctx: &InferenceContext<'db>, own: Type<'db>) ->
     if matches!(base.origin(ctx.db), DeclOrigin::Local { .. }) {
         return crate::supertypes::body_class_superclass(ctx.db, *base, args);
     }
-    let superclass = ctx.type_decl(*base).superclass(ctx.db)?;
+    let superclass = ctx.supertypes_of(*base).superclass?;
     if super::overload::member_of_raw_type(ctx, superclass, own) {
         return Some(Type::new(
             ctx.db,

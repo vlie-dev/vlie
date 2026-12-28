@@ -663,7 +663,7 @@ project.
 - verification: behavioural
 - tests: [crates/vlie-service/src/text_search.rs,
   crates/vlie-service/src/workspace_symbols.rs,
-  crates/vlie-def/src/source_callables.rs]
+  crates/vlie-resolve/tests/source_callables.rs]
 
 When a file changes, the symbol index MUST update only the entries of
 the changed file.

@@ -515,7 +515,7 @@ diagnostics.
   tests/diagnostics/java/30-deprecation-and-opt-in/DeprecatedApiUse_anonymous_class_field_argument_negative.java,
   crates/vlie-def/src/decl_queries.rs,
   tests/layers/types/java/PolymorphicSignatureReleaseEight.java,
-  crates/vlie-def/src/canonical.rs,
+  crates/vlie-resolve/tests/patched_classes.rs,
   tests/diagnostics/java/11-call-application/ArgumentTypeMismatch_other_compilation_platform_stub_negative.java]
 
 The JDK classes, members and annotations a compilation that compiles
@@ -544,7 +544,7 @@ release, and Vlie read the JDK 25 image for every file, so it reported
 - tests:
   [tests/diagnostics/java/27-version-gates/PreviewApiDisabled.java,
   tests/diagnostics/java/27-version-gates/PreviewApiDisabled_preview_enabled_negative.java,
-  crates/vlie-def/src/canonical.rs]
+  crates/vlie-resolve/tests/patched_classes.rs]
 
 A class an archive of a compilation's `--patch-module` holds MUST be the
 copy that compilation reads, before its platform's copy of the same

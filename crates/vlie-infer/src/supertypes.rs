@@ -12,12 +12,6 @@
 //! - Type argument substitution is positional: the Nth type parameter of the
 //!   current type maps to the Nth type argument. This works for
 //!   `class Foo<T> extends Bar<T>` but not `class Foo<T, U> extends Bar<U, T>`.
-//! - `DeclProvider::superclass()`/`interfaces()` resolve `TypeRef`s without a
-//!   per-file import map (see `vlie_def::decl_provider`), so supertypes
-//!   referenced only through an explicit or star import (not same-package,
-//!   not fully qualified) are not found and are silently omitted from the
-//!   chain. Fully import-aware resolution requires `vlie-resolve`, which sits
-//!   above `vlie-def` in the dependency graph.
 
 use std::sync::Arc;
 
@@ -339,17 +333,10 @@ pub(crate) fn resolve_direct_supertypes<'db>(
             complete: vlie_resolve::resolved_supertypes_complete(db, tid),
         };
     }
-    let decl = type_decl_in(db, view, tid);
-    let superclass = decl.superclass(db);
-    let interfaces = decl.interfaces(db);
-    let ids = superclass
-        .into_iter()
-        .chain(interfaces.iter().copied())
-        .map(as_read)
-        .collect();
+    let supertypes = vlie_resolve::direct_supertypes_in(db, view, tid);
     DirectSupertypes {
-        ids,
-        complete: decl.all_supertypes_resolved(superclass, &interfaces),
+        ids: supertypes.iter().map(as_read).collect(),
+        complete: supertypes.complete,
     }
 }
 
@@ -447,9 +434,11 @@ fn collect_supertypes<'db>(
         );
     }
 
-    let decl = type_decl_in(db, view, current_base);
-    let superclass = decl.superclass(db);
-    let interfaces = decl.interfaces(db).to_vec();
+    let vlie_def::DirectSupertypes {
+        superclass,
+        interfaces,
+        ..
+    } = vlie_resolve::direct_supertypes_in(db, view, current_base);
 
     // Superclass
     if let Some(super_type_id) = superclass {
@@ -497,7 +486,7 @@ fn collect_supertypes<'db>(
     }
 
     // Interfaces
-    for iface_type_id in interfaces {
+    for iface_type_id in interfaces.iter().copied() {
         let key = (current_base, iface_type_id);
         if visited.insert(key) {
             let substituted = build_applied_with_substitution(
@@ -560,11 +549,7 @@ pub(crate) fn nested_type_in<'db>(
     name: &str,
 ) -> Option<TypeId<'db>> {
     if vlie_hir::declaring_body(db, class).is_none() {
-        return match vlie_def::resolve_nested_type_in(db, view, class, name) {
-            vlie_def::NestedLookup::Declared(tid)
-            | vlie_def::NestedLookup::Inherited { type_id: tid, .. } => Some(tid),
-            vlie_def::NestedLookup::Absent => None,
-        };
+        return vlie_resolve::resolve_nested_type_in(db, view, class, name).type_id();
     }
     crate::qualified_anonymous::body_nested_candidates(db, view, class, name)
         .first()
@@ -1853,9 +1838,8 @@ fn supertype_view_from<'db>(
         return None;
     }
     let decl = type_decl_in(db, view, class);
-    decl.superclass(db)
-        .into_iter()
-        .chain(decl.interfaces(db).iter().copied())
+    vlie_resolve::direct_supertypes_in(db, view, class)
+        .iter()
         .find_map(|sup| {
             let next: Option<Box<[TypeArg<'db>]>> = args.and_then(|args| {
                 let clause = decl.supertype_type_args(db, sup);
@@ -3083,9 +3067,7 @@ mod tests {
 
         let base = vlie_def::classpath_type_id(db, "lib", "Base").unwrap();
         let outer = vlie_def::classpath_type_id(db, "lib", "Outer").unwrap();
-        let inner = vlie_def::resolve_nested_type(db, outer, "Inner")
-            .type_id()
-            .unwrap();
+        let inner = vlie_def::declared_nested_type_id(db, outer, "Inner").unwrap();
         assert!(vlie_def::resolve_type_id_in_view(db, view(":a"), "lib", "Outer").is_none());
         assert_eq!(direct_supertypes(db, view(":a"), base), [inner]);
         // A visible Outer must not acquire a hidden copy's Inner.

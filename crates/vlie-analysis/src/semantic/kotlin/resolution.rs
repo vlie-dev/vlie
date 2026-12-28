@@ -458,7 +458,7 @@ fn class_in_enclosing_body(cx: &SemanticContext<'_>, node: &SyntaxNode, name: &s
                             cx.resolve_type_ref_at(&class, &vlie_def::kotlin_type_ref(&supertype))
                         })
                         .any(|class| {
-                            vlie_def::resolve_nested_type(cx.db(), class, name)
+                            vlie_resolve::resolve_nested_type_in(cx.db(), cx.view(), class, name)
                                 .type_id()
                                 .is_some()
                         })

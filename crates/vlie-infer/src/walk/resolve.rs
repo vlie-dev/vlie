@@ -3587,12 +3587,7 @@ pub(super) fn report_redundant_super_interface<'db>(
     let Some(owner) = enclosing_owner_type_id(ctx) else {
         return;
     };
-    let decl = ctx.type_decl(owner);
-    let direct: Vec<TypeId<'db>> = decl
-        .superclass(ctx.db)
-        .into_iter()
-        .chain(decl.interfaces(ctx.db).iter().copied())
-        .collect();
+    let direct: Vec<TypeId<'db>> = ctx.supertypes_of(owner).iter().collect();
     if !direct.contains(&iface) {
         return;
     }
@@ -3629,15 +3624,10 @@ fn declaring_type_of<'db>(
         if !seen.insert(t) {
             continue;
         }
-        let decl = ctx.type_decl(t);
         if let Some(params) = declared_instance_method(ctx, t, name, arity) {
             return Some((t, params));
         }
-        queue.extend(
-            decl.superclass(ctx.db)
-                .into_iter()
-                .chain(decl.interfaces(ctx.db).iter().copied()),
-        );
+        queue.extend(ctx.supertypes_of(t).iter());
     }
     None
 }
@@ -3689,12 +3679,7 @@ pub(super) fn report_overridden_default_super_call<'db>(
     let Some(owner) = enclosing_owner_type_id(ctx) else {
         return;
     };
-    let decl = ctx.type_decl(owner);
-    let direct: Vec<TypeId<'db>> = decl
-        .superclass(ctx.db)
-        .into_iter()
-        .chain(decl.interfaces(ctx.db).iter().copied())
-        .collect();
+    let direct: Vec<TypeId<'db>> = ctx.supertypes_of(owner).iter().collect();
     // An interface another direct supertype extends is J07006's.
     if !direct.contains(&iface)
         || direct
@@ -3733,12 +3718,7 @@ pub(super) fn report_overridden_default_super_call<'db>(
                     ));
                 return;
             }
-            let d = ctx.type_decl(t);
-            queue.extend(
-                d.superclass(ctx.db)
-                    .into_iter()
-                    .chain(d.interfaces(ctx.db).iter().copied()),
-            );
+            queue.extend(ctx.supertypes_of(t).iter());
         }
     }
 }
@@ -3749,12 +3729,7 @@ fn type_id_extends<'db>(ctx: &InferenceContext<'db>, sub: TypeId<'db>, sup: Type
     let mut seen: rustc_hash::FxHashSet<TypeId<'db>> = rustc_hash::FxHashSet::default();
     let mut queue = vec![sub];
     while let Some(t) = queue.pop() {
-        let decl = ctx.type_decl(t);
-        for s in decl
-            .superclass(ctx.db)
-            .into_iter()
-            .chain(decl.interfaces(ctx.db).iter().copied())
-        {
+        for s in ctx.supertypes_of(t).iter() {
             if s == sup {
                 return true;
             }
@@ -3823,7 +3798,7 @@ fn enclosing_named_superclass_type<'db>(ctx: &InferenceContext<'db>) -> Type<'db
         return written;
     };
     let base = enclosing_owner_type_id(ctx)
-        .and_then(|owner| ctx.type_decl(owner).superclass(ctx.db))
+        .and_then(|owner| ctx.supertypes_of(owner).superclass)
         .unwrap_or(*written_base);
     crate::supertypes::parameterized_supertypes(
         ctx.db,
@@ -4519,7 +4494,7 @@ pub(super) fn infer_field_access<'db>(
     // the J06006 report, which would otherwise mis-flag the nested-type segment
     // as an unresolved field.
     if let Some(nested_tid) =
-        vlie_def::resolve_nested_type_in(ctx.db, ctx.view, *owner_tid, field_name)
+        vlie_resolve::resolve_nested_type_in(ctx.db, ctx.view, *owner_tid, field_name)
             .type_id()
             .or_else(|| {
                 ctx.in_progress
@@ -5859,7 +5834,7 @@ pub(super) fn supertypes_fully_resolved<'db>(
             // not an unknown gap. (Its own superclass/interface chain is
             // already walked transitively by `parameterized_supertypes`,
             // which built `chain` in the first place — including it via
-            // `DeclProvider::superclass`/`interfaces` for both `Source` and
+            // `vlie_resolve::direct_supertypes_in` for both `Source` and
             // `Bytecode` origins alike — so reaching a bytecode ancestor
             // here is not itself missing information.) Treating every
             // bytecode ancestor as an unconditional gap made this return

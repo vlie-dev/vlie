@@ -17,9 +17,9 @@
 
 use smol_str::SmolStr;
 use vlie_common::{Diagnostic, DiagnosticKind, SyntaxKind};
-use vlie_def::{MemberDeclKind, Modifiers, Name, TypeRef, type_decl};
+use vlie_def::{MemberDeclKind, Modifiers, Name, TypeRef};
 use vlie_parser::{SyntaxNode, SyntaxToken};
-use vlie_salsa::{Db, DeclOrigin, TypeId};
+use vlie_salsa::{DeclOrigin, TypeId};
 
 use crate::semantic::{SemanticCheck, SemanticContext, SemanticVisitor};
 
@@ -74,8 +74,9 @@ fn class_node_tid<'db>(cx: &SemanticContext<'db>, class: &SyntaxNode) -> Option<
 }
 
 /// True when `start` or a bounded slice of its supertype closure declares a
-/// member named `name`.
-fn type_has_member(db: &dyn Db, start: TypeId<'_>, name: &Name) -> bool {
+/// member named `name`, as the file `cx` checks reads it.
+fn type_has_member<'db>(cx: &SemanticContext<'db>, start: TypeId<'db>, name: &Name) -> bool {
+    let db = cx.db();
     let mut frontier = vec![start];
     let mut visited: rustc_hash::FxHashSet<TypeId<'_>> = rustc_hash::FxHashSet::default();
     visited.insert(start);
@@ -83,21 +84,20 @@ fn type_has_member(db: &dyn Db, start: TypeId<'_>, name: &Name) -> bool {
     while !frontier.is_empty() && depth < 16 {
         let mut next = Vec::new();
         for &t in &frontier {
-            let decl = type_decl(db, t);
+            let decl = cx.type_decl(t);
             if !decl.members_by_name(db, name).is_empty() {
                 return true;
             }
             // An interface's class file names `Object` for its superclass,
             // whose members it doesn't have.
-            if !matches!(
-                decl.kind(db),
-                vlie_def::DeclKind::Interface | vlie_def::DeclKind::FunInterface
-            ) && let Some(sc) = decl.superclass(db)
+            let supertypes = vlie_resolve::direct_supertypes_in(db, cx.view(), t);
+            if !decl.kind(db).is_interface_like()
+                && let Some(sc) = supertypes.superclass
                 && visited.insert(sc)
             {
                 next.push(sc);
             }
-            for iface in decl.interfaces(db).iter() {
+            for iface in supertypes.interfaces.iter() {
                 if visited.insert(*iface) {
                     next.push(*iface);
                 }
@@ -277,7 +277,7 @@ impl SemanticVisitor for KotlinAmbiguousSuperVisitor {
             let Some(tid) = cx.resolve_type_ref_at(&super_type, &type_ref) else {
                 continue;
             };
-            if type_has_member(cx.db(), tid, &member) {
+            if type_has_member(cx, tid, &member) {
                 count += 1;
             }
         }

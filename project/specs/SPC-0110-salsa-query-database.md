@@ -580,11 +580,10 @@ state to the worker.
   divergence, monitored via `vlie_infer::cycle_initials`
   (`counters::CYCLE_SEEDS`, which must remain invariant across worker
   counts) and `crates/vlie-analysis/tests/jobs_invariance.rs`. The
-  declaration hierarchy in `vlie-resolve` also uses uncapped
-  `direct_edges` and `nested_candidates` fixed-point queries. Recursive
-  supertype and member-type name lookup starts and recovers with an
-  empty edge or candidate list. The public hierarchy queries read those
-  owned results by type identity (SPC-0600).
+  declaration hierarchy in `vlie-resolve` also uses the uncapped
+  fixed-point query `source_supertypes`. A supertype name whose lookup
+  returns to the class it is written on starts from no supertypes, and
+  one that settles on no answer keeps none (SPC-0600).
 
 ### Concurrency
 

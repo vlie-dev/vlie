@@ -13,6 +13,9 @@ use std::sync::Arc;
 
 use vlie_salsa::{Db, DeclOrigin, FqName, TypeId};
 
+use crate::declaration_resolver::DirectSupertypes;
+use crate::item_tree::TypeRef;
+
 use super::{
     BuildMembersToken, CompanionFact, DeclKind, DeclProvider, MemberDecl, SourceLocation,
     SupertypeTypeArg, TypeParamDecl,
@@ -334,6 +337,32 @@ pub struct KotlinBuiltinDecl {
     builtin: &'static Builtin,
 }
 
+impl KotlinBuiltinDecl {
+    /// The builtins the modeled declaration names.
+    pub(super) fn supertypes<'db>(&self, db: &'db dyn Db) -> DirectSupertypes<'db> {
+        let named = |name: &str| kotlin_builtin_type_id(db, name);
+        DirectSupertypes {
+            superclass: self.builtin.superclass.and_then(named),
+            interfaces: self
+                .builtin
+                .interfaces
+                .iter()
+                .filter_map(|(name, _)| named(name))
+                .collect(),
+            complete: true,
+        }
+    }
+}
+
+/// The reference that names the builtin `name` with its package.
+fn written_builtin(name: &str) -> TypeRef {
+    let package = builtin_named(name).map_or("kotlin", |(package, _)| package);
+    TypeRef::named(
+        package.split('.').map(Name::new).collect::<Vec<_>>(),
+        Name::new(name),
+    )
+}
+
 impl DeclProvider for KotlinBuiltinDecl {
     fn fqn(&self, _db: &dyn Db) -> FqName {
         FqName::from_segments(self.package, &[self.builtin.name])
@@ -360,14 +389,14 @@ impl DeclProvider for KotlinBuiltinDecl {
             })
             .collect()
     }
-    fn superclass<'db>(&self, db: &'db dyn Db) -> Option<TypeId<'db>> {
-        kotlin_builtin_type_id(db, self.builtin.superclass?)
+    fn superclass(&self) -> Option<TypeRef> {
+        self.builtin.superclass.map(written_builtin)
     }
-    fn interfaces<'db>(&self, db: &'db dyn Db) -> Arc<[TypeId<'db>]> {
+    fn interfaces(&self) -> Box<[TypeRef]> {
         self.builtin
             .interfaces
             .iter()
-            .filter_map(|(name, _)| kotlin_builtin_type_id(db, name))
+            .map(|(name, _)| written_builtin(name))
             .collect()
     }
     fn supertype_type_args<'db>(
@@ -439,9 +468,11 @@ mod tests {
                 assert_eq!(id.fqn(db).package.as_str(), *package, "{}", builtin.name);
                 let decl = crate::type_decl(db, id);
                 assert_eq!(decl.kind(db), builtin.kind, "{}", builtin.name);
-                assert_eq!(decl.superclass(db).is_none(), builtin.name == "Any");
-                assert_eq!(decl.interfaces(db).len(), builtin.interfaces.len());
-                for supertype in decl.interfaces(db).iter() {
+                let supertypes = decl.binary_supertypes(db).unwrap();
+                assert!(supertypes.complete, "{}", builtin.name);
+                assert_eq!(supertypes.superclass.is_none(), builtin.name == "Any");
+                assert_eq!(supertypes.interfaces.len(), builtin.interfaces.len());
+                for supertype in supertypes.interfaces.iter() {
                     let expected = crate::type_decl(db, *supertype).type_params(db).len();
                     let given = decl.supertype_type_args(db, *supertype).len();
                     assert_eq!(given, expected, "{}", builtin.name);
@@ -479,7 +510,7 @@ mod tests {
                 Variance::Covariant
             ]
         );
-        let function = decl.interfaces(db)[0];
+        let function = decl.binary_supertypes(db).unwrap().interfaces[0];
         assert_eq!(
             *decl.supertype_type_args(db, function),
             [SupertypeTypeArg::OwnTypeParam(2)]
