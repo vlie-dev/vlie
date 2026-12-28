@@ -1283,6 +1283,40 @@ pub(super) fn kotlin_member_hidden<'db>(
                 .is_some_and(|(visibility, _)| visibility == vlie_def::Visibility::Private)
 }
 
+/// Which fields a member lookup on a class may select.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub(super) enum FieldScope {
+    /// Both instance and static fields: Java member access and Kotlin
+    /// type-qualified static access (`Color.red`).
+    Any,
+    /// Instance members only: Kotlin instance receivers never expose Java
+    /// `static` fields, so a synthetic property (`getRed()`) or extension
+    /// wins instead.
+    InstanceOnly,
+}
+
+/// Whether member `member_index` of `owner` is a Java `static` field.
+pub(super) fn is_java_static_field<'db>(
+    ctx: &InferenceContext<'db>,
+    owner: TypeId<'db>,
+    member_index: u32,
+) -> bool {
+    use vlie_def::{MemberDeclKind, MemberItem, Modifiers};
+    if vlie_hir::is_local_or_anonymous(ctx.db, owner) {
+        let members = vlie_hir::local_or_anon_members(ctx.db, owner);
+        return matches!(
+            members.as_deref().and_then(|items| items.get(member_index as usize)),
+            Some(MemberItem::Field(f)) if f.modifiers.contains(Modifiers::STATIC)
+        );
+    }
+    ctx.type_decl(owner)
+        .member(ctx.db, member_index)
+        .is_some_and(|m| {
+            matches!(m.kind, MemberDeclKind::Field { .. })
+                && m.modifiers.contains(Modifiers::STATIC)
+        })
+}
+
 /// Select the declared value member, preferring the Kotlin property over its
 /// JVM backing field when both have the same name. The property carries the
 /// source visibility, type and annotations; Java reads the JVM field.
@@ -1290,8 +1324,9 @@ fn declared_value_member<'a>(
     ctx: &InferenceContext<'_>,
     decl: &'a vlie_def::TypeDecl,
     name: &str,
+    scope: FieldScope,
 ) -> Option<&'a vlie_def::MemberDecl> {
-    use vlie_def::MemberDeclKind as Kind;
+    use vlie_def::{MemberDeclKind as Kind, Modifiers};
     let kotlin = ctx.fim().language.is_kotlin();
     decl.members_by_name(ctx.db, &vlie_def::Name::new(name))
         .iter()
@@ -1304,7 +1339,9 @@ fn declared_value_member<'a>(
                         receiver_type_index: Some(_),
                         ..
                     }
-            )
+            ) && (scope == FieldScope::Any
+                || !(matches!(m.kind, Kind::Field { .. })
+                    && m.modifiers.contains(Modifiers::STATIC)))
         })
         .min_by_key(|m| kotlin && !matches!(m.kind, Kind::Property { .. }))
 }
@@ -1316,13 +1353,14 @@ pub(super) fn kotlin_property_hidden<'db>(
     ctx: &InferenceContext<'db>,
     receiver: Type<'db>,
     name: &str,
+    scope: FieldScope,
 ) -> bool {
     let declared = |ty: Type<'db>| {
         let TypeKind::Applied { base, .. } = ty.kind(ctx.db) else {
             return None;
         };
         let decl = ctx.type_decl(*base);
-        let member = declared_value_member(ctx, &decl, name)?;
+        let member = declared_value_member(ctx, &decl, name, scope)?;
         if matches!(member.kind, vlie_def::MemberDeclKind::EnumConstant { .. }) {
             return None;
         }
@@ -1795,8 +1833,8 @@ fn resolve_field_on_narrowed<'db>(
     field_name: &str,
 ) -> Option<InferTy<'db>> {
     for site in super::receivers::member_classes(ctx, narrowed) {
-        if !kotlin_property_hidden(ctx, site, field_name)
-            && let Some(field) = select_field(ctx, site, field_name)
+        if !kotlin_property_hidden(ctx, site, field_name, FieldScope::InstanceOnly)
+            && let Some(field) = select_field(ctx, site, field_name, FieldScope::InstanceOnly)
         {
             ctx.in_progress
                 .field_resolutions
@@ -3924,8 +3962,9 @@ pub(super) fn lookup_field_in_type<'db>(
     ctx: &InferenceContext<'db>,
     tid: TypeId<'db>,
     field_name: &str,
+    scope: FieldScope,
 ) -> Option<(Type<'db>, u32)> {
-    use vlie_def::{MemberItem, class_item_for_fqn};
+    use vlie_def::{MemberItem, Modifiers, class_item_for_fqn};
 
     let file_id = match tid.origin(ctx.db) {
         DeclOrigin::Source(f) => f,
@@ -3939,7 +3978,11 @@ pub(super) fn lookup_field_in_type<'db>(
             // declares it.
             let members = vlie_hir::local_or_anon_members(ctx.db, tid)?;
             let field = members.iter().enumerate().find_map(|(i, m)| match m {
-                MemberItem::Field(f) if f.name.as_str() == field_name => {
+                MemberItem::Field(f)
+                    if f.name.as_str() == field_name
+                        && (scope == FieldScope::Any
+                            || !f.modifiers.contains(Modifiers::STATIC)) =>
+                {
                     Some((i as u32, f.type_ref.clone()))
                 }
                 _ => None,
@@ -3964,7 +4007,7 @@ pub(super) fn lookup_field_in_type<'db>(
             // `isEmpty()` is a getter read, which `java_property::find`
             // decides by kotlinc's rules (REQ-9917).
             let decl = ctx.type_decl(tid);
-            return declared_value_member(ctx, &decl, field_name).and_then(|m| {
+            return declared_value_member(ctx, &decl, field_name, scope).and_then(|m| {
                 // A class file's field typed by one of its class's type
                 // variables (AssertJ's `protected final ACTUAL actual`)
                 // names that variable, which the receiver's arguments
@@ -4017,7 +4060,11 @@ pub(super) fn lookup_field_in_type<'db>(
 
     for (idx, member) in cls.members.iter().enumerate() {
         let (name, ty) = match member {
-            MemberItem::Field(f) => (&f.name, Some(&f.type_ref)),
+            MemberItem::Field(f)
+                if scope == FieldScope::Any || !f.modifiers.contains(Modifiers::STATIC) =>
+            {
+                (&f.name, Some(&f.type_ref))
+            }
             MemberItem::Property(p) if p.receiver_type.is_none() => (
                 &p.name,
                 super::property::read_type_ref(ctx, Some(tid), file_id, p),
@@ -4088,6 +4135,7 @@ pub(super) fn select_field<'db>(
     ctx: &InferenceContext<'db>,
     receiver_t: Type<'db>,
     name: &str,
+    scope: FieldScope,
 ) -> Option<SelectedField<'db>> {
     let TypeKind::Applied { base, .. } = receiver_t.kind(ctx.db) else {
         return None;
@@ -4100,7 +4148,7 @@ pub(super) fn select_field<'db>(
     // Java reads a field of a Kotlin multi-file facade on whichever part
     // declares it.
     for part in vlie_def::source_facade_parts(ctx.db, *base) {
-        if let Some((ty, index)) = lookup_field_in_type(ctx, part, name) {
+        if let Some((ty, index)) = lookup_field_in_type(ctx, part, name, scope) {
             return Some(selected(part, receiver_t, ty, index));
         }
     }
@@ -4122,7 +4170,7 @@ pub(super) fn select_field<'db>(
             if is_java && java_owner != Some(*owner) {
                 return None;
             }
-            let (ty, index) = lookup_field_in_type(ctx, *owner, name)?;
+            let (ty, index) = lookup_field_in_type(ctx, *owner, name, scope)?;
             Some(selected(*owner, super_ty, ty, index))
         })
 }
@@ -4233,7 +4281,7 @@ fn java_field_in_supertypes<'db>(
         if !visited.insert(super_tid) {
             continue;
         }
-        let hit = match lookup_field_in_type(ctx, super_tid, field_name) {
+        let hit = match lookup_field_in_type(ctx, super_tid, field_name, FieldScope::Any) {
             Some((_, member_idx)) => Some(InheritedField {
                 owner: super_tid,
                 accessible: inherited_field_accessible(ctx, super_tid, member_idx, access_pkg),
@@ -4445,9 +4493,18 @@ pub(super) fn infer_field_access<'db>(
         return InferTy::Resolved(object_type(ctx.db, ctx.view));
     };
 
+    let field_scope = if !super::flow::is_java(ctx) && !ctx.in_progress.is_type_name(receiver_expr)
+    {
+        FieldScope::InstanceOnly
+    } else {
+        FieldScope::Any
+    };
+
     // A field or property the code can't access yields to the property of a
     // Java getter it can, and then to an extension (REQ-9917).
-    if !super::flow::is_java(ctx) && kotlin_property_hidden(ctx, receiver_t, field_name) {
+    if !super::flow::is_java(ctx)
+        && kotlin_property_hidden(ctx, receiver_t, field_name, field_scope)
+    {
         if !ctx.in_progress.is_type_name(receiver_expr)
             && let Some(property) = super::java_property::find(
                 ctx,
@@ -4470,7 +4527,7 @@ pub(super) fn infer_field_access<'db>(
         }
     }
 
-    if let Some(field) = select_field(ctx, receiver_t, field_name) {
+    if let Some(field) = select_field(ctx, receiver_t, field_name, field_scope) {
         // Record the field resolution for LSP (owner type, member index).
         ctx.in_progress
             .field_resolutions
@@ -4597,7 +4654,8 @@ pub(super) fn infer_field_access<'db>(
     // the class's companion object; type it as the companion member.
     if ctx.in_progress.is_type_name(receiver_expr)
         && let Some(companion) = vlie_def::companion_type_id_in(ctx.db, ctx.view, *owner_tid)
-        && let Some((member_ty, member_idx)) = lookup_field_in_type(ctx, companion, field_name)
+        && let Some((member_ty, member_idx)) =
+            lookup_field_in_type(ctx, companion, field_name, FieldScope::Any)
     {
         // K04004: the class's name stands for a companion that is hidden.
         if inaccessible_type_visibility(ctx, companion).is_some() {
@@ -4777,8 +4835,14 @@ pub(super) fn names_a_value_or_type<'db>(
                 || super::receivers::implicit_receivers(ctx, expr_id)
                     .into_iter()
                     .any(|receiver| {
-                        !kotlin_property_hidden(ctx, receiver, head)
-                            && super::receivers::member_property(ctx, receiver, head).is_some()
+                        !kotlin_property_hidden(ctx, receiver, head, FieldScope::InstanceOnly)
+                            && super::receivers::member_property(
+                                ctx,
+                                receiver,
+                                head,
+                                FieldScope::InstanceOnly,
+                            )
+                            .is_some()
                     })
                 || super::extension_property::on_implicit_receiver(ctx, expr_id, head).is_some()
         })

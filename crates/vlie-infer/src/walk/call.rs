@@ -942,7 +942,12 @@ fn property_of_receiver<'db>(
             } else {
                 return None;
             };
-            super::resolve::select_field(ctx, site, name)
+            let field_scope = if ctx.in_progress.is_type_name(receiver) {
+                super::resolve::FieldScope::Any
+            } else {
+                super::resolve::FieldScope::InstanceOnly
+            };
+            super::resolve::select_field(ctx, site, name, field_scope)
         })
 }
 

@@ -680,13 +680,18 @@ backbone:
 - A Java getter and the setter paired with it (`getX`/`isX` and `setX`)
   are synthesized into a Kotlin property during member lookup, through a
   receiver and by a bare name (`walk/java_property.rs`, `REQ-9917`,
-  `REQ-9971`). A field or property the code can access comes before it,
+  `REQ-9971`). An accessible instance field or property comes before it,
   and an extension property and a field the code can't access come after
-  it. A getter the code can access comes before a hidden one that gives
-  the same name, and a hidden getter stays bound where nothing else has
-  the name, so its read reports `K04002`. A read calls the getter and an
-  assignment calls the setter, and in a bare call the property's value
-  competes with the functions of the name (`SPC-0550`).
+  it. A Java `static` field is not a member of an instance receiver, so
+  it does not shadow a synthetic property or extension property read,
+  written, or invoked through an instance; it remains reachable through
+  a static type qualifier or, by bare name inside a Kotlin subclass of
+  the Java class, after synthetic and extension properties. A getter the
+  code can access comes before a hidden one that gives the same name,
+  and a hidden getter stays bound where nothing else has the name, so
+  its read reports `K04002`. A read calls the getter and an assignment
+  calls the setter, and in a bare call the property's value competes
+  with the functions of the name (`SPC-0550`).
 - JVM projection annotations (`@JvmName`, `@JvmStatic`, `@JvmField`,
   `@JvmOverloads`, `@JvmSynthetic`) are modeled in `vlie-def`.
 
@@ -1079,15 +1084,16 @@ For a simple name in a body (`REQ-2512`, `REQ-2514`–`REQ-2517`,
 3. **Kotlin implicit receivers** (`walk_implicit_receivers`, guarded by
    Kotlin language and `ns != Namespace::Type`, `REQ-2509`): Searches
    the receivers the function's declaration gives,
-   `compute_static_receivers`: the extension receiver with the members
-   its type inherits, then the enclosing class's dispatch receiver,
-   whose inherited members the next step finds. Each receiver layer is
-   filtered by the caller's acceptance predicate before lookup decides
-   whether to continue outward. Tracks accumulated `@DslMarker`
-   annotations (`dsl_markers_of`) and skips outer receivers sharing a
-   marker (`REQ-2524`–`REQ-2526`). The receivers of function literals
-   are known only to inference, which applies the same markers to them
-   and to the receivers around them (`SPC-0560`).
+   `compute_static_receivers`: the extension receiver with the instance
+   members its type inherits (excluding Java `static` fields), then the
+   enclosing class's dispatch receiver, whose inherited members the next
+   step finds. Each receiver layer is filtered by the caller's
+   acceptance predicate before lookup decides whether to continue
+   outward. Tracks accumulated `@DslMarker` annotations
+   (`dsl_markers_of`) and skips outer receivers sharing a marker
+   (`REQ-2524`–`REQ-2526`). The receivers of function literals are known
+   only to inference, which applies the same markers to them and to the
+   receivers around them (`SPC-0560`).
 4. **Enclosing class members** (`enclosing_class_members`): Walks
    enclosing classes innermost-first through `members_over_type_closure`
    (own and inherited members, visibility-filtered). For a Kotlin file

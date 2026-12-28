@@ -24,11 +24,23 @@ pub(super) fn member_property_call<'db>(
     call: &ReceiverCall<'_, 'db>,
     receiver: Type<'db>,
 ) -> Option<InferTy<'db>> {
+    let is_type_name = matches!(
+        &ctx.bwsm.body.exprs[call.expr_id],
+        vlie_hir::Expr::Call {
+            receiver: Some(qualifier),
+            ..
+        } if ctx.in_progress.is_type_name(*qualifier)
+    );
+    let field_scope = if is_type_name {
+        super::resolve::FieldScope::Any
+    } else {
+        super::resolve::FieldScope::InstanceOnly
+    };
     // The property of a Java getter, or else an extension in scope, answers
     // before a member the call can't reach.
-    if !super::resolve::kotlin_property_hidden(ctx, receiver, call.method_name)
+    if !super::resolve::kotlin_property_hidden(ctx, receiver, call.method_name, field_scope)
         && let Some((property, ty)) =
-            super::receivers::member_property(ctx, receiver, call.method_name)
+            super::receivers::member_property(ctx, receiver, call.method_name, field_scope)
     {
         let result = match property {
             ResolvedName::Member {
@@ -48,12 +60,7 @@ pub(super) fn member_property_call<'db>(
         record_property(ctx, call, &property);
         return Some(result);
     }
-    if let vlie_hir::Expr::Call {
-        receiver: Some(qualifier),
-        ..
-    } = &ctx.bwsm.body.exprs[call.expr_id]
-        && ctx.in_progress.is_type_name(*qualifier)
-    {
+    if is_type_name {
         return None;
     }
     java_property_call(ctx, call, receiver)
@@ -283,7 +290,14 @@ pub(super) fn implicit_member_value_call<'db>(
 ) -> Option<InferTy<'db>> {
     let (property, ty) = super::receivers::implicit_receivers(ctx, call.expr_id)
         .into_iter()
-        .filter_map(|holder| super::receivers::member_property(ctx, holder, call.method_name))
+        .filter_map(|holder| {
+            super::receivers::member_property(
+                ctx,
+                holder,
+                call.method_name,
+                super::resolve::FieldScope::InstanceOnly,
+            )
+        })
         .find(|(_, ty)| takes_receiver(ctx, &InferTy::Resolved(*ty), receiver))?;
     let result = value_call(ctx, call, ty)?;
     record_property(ctx, call, &property);

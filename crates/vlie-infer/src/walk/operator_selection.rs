@@ -699,7 +699,13 @@ pub(super) fn report<'db>(
         Selection::Ambiguous => (DiagnosticKind::KOverloadResolutionAmbiguity, at.operator),
         Selection::Absent(miss) => {
             if !super::call::members_are_known(ctx, receiver)
-                || super::receivers::member_property(ctx, receiver, call.method_name).is_some()
+                || super::receivers::member_property(
+                    ctx,
+                    receiver,
+                    call.method_name,
+                    super::resolve::FieldScope::InstanceOnly,
+                )
+                .is_some()
             {
                 return;
             }

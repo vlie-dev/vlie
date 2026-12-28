@@ -639,3 +639,29 @@ fn a_java_setter_of_a_primitive_leaves_the_inherited_one_of_its_box() {
     let (_, setter, _) = java_property_write(java, kotlin, "s.count");
     assert_eq!(setter.as_deref(), Some("Base"));
 }
+
+/// A Java static field is not a member of an instance receiver, so reading
+/// `red` through an explicit or implicit instance receiver reads `getRed()`.
+#[test]
+fn java_static_field_does_not_shadow_synthetic_property() {
+    let mut db = TestDb::new();
+    let java = "package p;\npublic class Swatch {\n\
+        public static final Swatch red = new Swatch();\n\
+        public int getRed() { return 0; }\n}\n";
+    let kotlin = "package q\nimport p.Swatch\n\
+        fun Swatch.blend(background: Swatch): Int = background.red + red\n";
+    db.add_file_at("src/p/Swatch.java", java, vlie_salsa::Language::Java);
+    let (file, _) = db.add_file_at("src/q/Blend.kt", kotlin, vlie_salsa::Language::Kotlin);
+    db.seal_workspace();
+    let db = db.db();
+    let func = *vlie_hir::file_functions(db, file)
+        .last()
+        .expect("a function");
+    let result = vlie_infer::inference(db, func);
+    let codes: Vec<_> = result.diagnostics.iter().map(|d| d.kind).collect();
+    assert_eq!(
+        codes,
+        vec![],
+        "instance reads of `red` should select `getRed(): Int`, not static field `Swatch.red`"
+    );
+}

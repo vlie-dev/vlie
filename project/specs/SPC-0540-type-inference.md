@@ -349,7 +349,14 @@ fail silently).
   Kotlin a bare `name` reads the getter `getName()` of an implicit
   receiver of a Java class, before any declaration outside that receiver
   and before an extension property on it (REQ-9917). An assignment to
-  the bare `name` writes the same property (REQ-9971).
+  the bare `name` writes the same property (REQ-9971). Kotlin instance
+  receivers (explicit, implicit extension, implicit lambda, smart-cast,
+  and callable-property) exclude Java `static` fields
+  (`FieldScope::InstanceOnly`), so a static field never shadows a
+  synthetic or extension property; static type qualifiers still select
+  the static field, and a bare name inside a Kotlin subclass of a Java
+  class falls back to an inherited static field only after synthetic and
+  extension properties.
 - **Members of classes declared in a Kotlin body**
   (`walk/receivers.rs`): A member of an object expression or a local
   class has its class as receiver, then the receivers of the function
