@@ -22,6 +22,11 @@ use vlie_parser::{Language, ParseMode, TextEdit};
 
 use super::record::{Conditions, Figure, ProjectRecord, Record, Unit};
 
+/// Each method has a declaration, 39 local initializers, a return, and a
+/// closing brace. With the class delimiters this gives 5,000 lines.
+const METHODS: usize = 119;
+const LOCALS_PER_METHOD: usize = 39;
+
 #[derive(Args)]
 pub(crate) struct KeystrokeArgs {
     /// The files to edit; defaults to generated 5,000-line Java and Kotlin files.
@@ -82,10 +87,7 @@ pub(crate) fn run(args: KeystrokeArgs) -> Result<()> {
         for mode in [ParseMode::Full, ParseMode::Diet] {
             figures.extend(measure(&text, language, mode, args.keystrokes)?);
         }
-        projects.push(ProjectRecord {
-            name,
-            figures,
-        });
+        projects.push(ProjectRecord { name, figures });
     }
     let record = Record {
         kind: "keystroke".to_string(),
@@ -120,24 +122,29 @@ fn reference_inputs() -> Vec<(String, Language, String)> {
                 Language::Java => ("Keystroke.java", String::from("class Keystroke {\n")),
                 _ => ("Keystroke.kt", String::from("class Keystroke {\n")),
             };
-            for method in 0..119 {
-                match language {
+            for method in 0..METHODS {
+                let _ = match language {
                     Language::Java => writeln!(text, "    int method{method}(int value) {{"),
                     _ => writeln!(text, "    fun method{method}(value: Int): Int {{"),
+                };
+                for local in 0..LOCALS_PER_METHOD {
+                    let constant = method * LOCALS_PER_METHOD + local;
+                    let _ = match language {
+                        Language::Java => writeln!(
+                            text,
+                            "        int local{local} = (value + {constant}) * (value - {local});"
+                        ),
+                        _ => writeln!(
+                            text,
+                            "        val local{local} = (value + {constant}) * (value - {local})"
+                        ),
+                    };
                 }
-                .expect("writing to String");
-                for local in 0..39 {
-                    let constant = method * 39 + local;
-                    match language {
-                        Language::Java => writeln!(text, "        int local{local} = (value + {constant}) * (value - {local});"),
-                        _ => writeln!(text, "        val local{local} = (value + {constant}) * (value - {local})"),
-                    }
-                    .expect("writing to String");
-                }
-                match language {
-                    Language::Java => text.push_str("        return local38;\n"),
-                    _ => text.push_str("        return local38\n"),
-                }
+                let last_local = LOCALS_PER_METHOD - 1;
+                let _ = match language {
+                    Language::Java => writeln!(text, "        return local{last_local};"),
+                    _ => writeln!(text, "        return local{last_local}"),
+                };
                 text.push_str("    }\n");
             }
             text.push_str("}\n");
@@ -158,12 +165,15 @@ fn check_budget(projects: &[ProjectRecord]) -> Result<()> {
     for project in projects {
         for mode in [ParseMode::Full, ParseMode::Diet] {
             let name = reparse_figure(mode);
-            let stats = project.figure(name).and_then(Figure::stats)
+            let stats = project
+                .figure(name)
+                .and_then(Figure::stats)
                 .with_context(|| format!("{}: missing {name} samples", project.name))?;
             if stats.min > super::lsp::KEYSTROKE_BUDGET {
                 failures.push(format!(
                     "{}: {name} {:.3} ms exceeds {:.0} ms",
-                    project.name, stats.min * 1000.0,
+                    project.name,
+                    stats.min * 1000.0,
                     super::lsp::KEYSTROKE_BUDGET * 1000.0
                 ));
             }
@@ -338,11 +348,31 @@ mod tests {
     fn keystroke_gate_reference_inputs() {
         for (_, language, text) in reference_inputs() {
             assert_eq!(text.lines().count(), 5_000);
-            assert_eq!(body_lines(&text).len(), 119 * 40);
+            assert_eq!(body_lines(&text).len(), METHODS * (LOCALS_PER_METHOD + 1));
+            let return_line = match language {
+                Language::Java => "        return local38;\n",
+                _ => "        return local38\n",
+            };
+            assert_eq!(text.matches(return_line).count(), METHODS);
             for mode in [ParseMode::Full, ParseMode::Diet] {
                 let figures = measure(&text, language, mode, 2).unwrap();
-                assert_eq!(figures.iter().find(|f| f.name.ends_with("declined reparses")).unwrap().samples, [0.0]);
-                assert_eq!(figures.iter().find(|f| f.name == reparse_figure(mode)).unwrap().samples.len(), 2);
+                assert_eq!(
+                    figures
+                        .iter()
+                        .find(|f| f.name.ends_with("declined reparses"))
+                        .unwrap()
+                        .samples,
+                    [0.0]
+                );
+                assert_eq!(
+                    figures
+                        .iter()
+                        .find(|f| f.name == reparse_figure(mode))
+                        .unwrap()
+                        .samples
+                        .len(),
+                    2
+                );
             }
         }
     }
@@ -352,9 +382,15 @@ mod tests {
         let budget = super::super::lsp::KEYSTROKE_BUDGET;
         let mut projects = ["Keystroke.java", "Keystroke.kt"].map(|name| ProjectRecord {
             name: name.to_string(),
-            figures: [ParseMode::Full, ParseMode::Diet].map(|mode| {
-                Figure::new(reparse_figure(mode), Unit::Seconds, vec![budget * 2.0, budget])
-            }).to_vec(),
+            figures: [ParseMode::Full, ParseMode::Diet]
+                .map(|mode| {
+                    Figure::new(
+                        reparse_figure(mode),
+                        Unit::Seconds,
+                        vec![budget * 2.0, budget],
+                    )
+                })
+                .to_vec(),
         });
         assert!(check_budget(&projects).is_ok());
         projects[0].figures[0].samples = vec![budget * 2.0];
@@ -363,8 +399,12 @@ mod tests {
         assert!(error.contains("Keystroke.java: full: minimum keystroke reparse 10.000 ms"));
         assert!(error.contains("Keystroke.kt: diet: minimum keystroke reparse 15.000 ms"));
         projects[1].figures[1].samples.clear();
-        assert!(check_budget(&projects).unwrap_err().to_string().contains("missing"));
+        assert!(
+            check_budget(&projects)
+                .unwrap_err()
+                .to_string()
+                .contains("missing")
+        );
         assert!(measure("", Language::Java, ParseMode::Full, 0).is_err());
     }
-
 }
