@@ -1,0 +1,325 @@
+{
+  "entries": [
+    {
+      "file": "resilience4j-kotlin/src/test/kotlin/io/github/resilience4j/kotlin/bulkhead/CoroutineBulkheadTest.kt",
+      "line": 50,
+      "code": "K06008"
+    },
+    {
+      "file": "resilience4j-kotlin/src/test/kotlin/io/github/resilience4j/kotlin/bulkhead/CoroutineBulkheadTest.kt",
+      "line": 71,
+      "code": "K06008"
+    },
+    {
+      "file": "resilience4j-kotlin/src/test/kotlin/io/github/resilience4j/kotlin/bulkhead/CoroutineBulkheadTest.kt",
+      "line": 125,
+      "code": "K06008"
+    },
+    {
+      "file": "resilience4j-kotlin/src/test/kotlin/io/github/resilience4j/kotlin/bulkhead/CoroutineBulkheadTest.kt",
+      "line": 150,
+      "code": "K06008"
+    },
+    {
+      "file": "resilience4j-kotlin/src/test/kotlin/io/github/resilience4j/kotlin/bulkhead/FlowBulkheadTest.kt",
+      "line": 55,
+      "code": "K06008"
+    },
+    {
+      "file": "resilience4j-kotlin/src/test/kotlin/io/github/resilience4j/kotlin/bulkhead/FlowBulkheadTest.kt",
+      "line": 81,
+      "code": "K06008"
+    },
+    {
+      "file": "resilience4j-kotlin/src/test/kotlin/io/github/resilience4j/kotlin/bulkhead/FlowBulkheadTest.kt",
+      "line": 147,
+      "code": "K06008"
+    },
+    {
+      "file": "resilience4j-kotlin/src/test/kotlin/io/github/resilience4j/kotlin/bulkhead/FlowBulkheadTest.kt",
+      "line": 179,
+      "code": "K06008"
+    },
+    {
+      "file": "resilience4j-kotlin/src/test/kotlin/io/github/resilience4j/kotlin/bulkhead/FlowBulkheadTest.kt",
+      "line": 217,
+      "code": "K06008"
+    },
+    {
+      "file": "resilience4j-kotlin/src/test/kotlin/io/github/resilience4j/kotlin/circuitbreaker/CoroutineCircuitBreakerTest.kt",
+      "line": 34,
+      "code": "K06008"
+    },
+    {
+      "file": "resilience4j-kotlin/src/test/kotlin/io/github/resilience4j/kotlin/circuitbreaker/CoroutineCircuitBreakerTest.kt",
+      "line": 57,
+      "code": "K06008"
+    },
+    {
+      "file": "resilience4j-kotlin/src/test/kotlin/io/github/resilience4j/kotlin/circuitbreaker/CoroutineCircuitBreakerTest.kt",
+      "line": 86,
+      "code": "K06008"
+    },
+    {
+      "file": "resilience4j-kotlin/src/test/kotlin/io/github/resilience4j/kotlin/circuitbreaker/CoroutineCircuitBreakerTest.kt",
+      "line": 110,
+      "code": "K06008"
+    },
+    {
+      "file": "resilience4j-kotlin/src/test/kotlin/io/github/resilience4j/kotlin/circuitbreaker/CoroutineCircuitBreakerTest.kt",
+      "line": 164,
+      "code": "K06008"
+    },
+    {
+      "file": "resilience4j-kotlin/src/test/kotlin/io/github/resilience4j/kotlin/circuitbreaker/FlowCircuitBreakerTest.kt",
+      "line": 39,
+      "code": "K06008"
+    },
+    {
+      "file": "resilience4j-kotlin/src/test/kotlin/io/github/resilience4j/kotlin/circuitbreaker/FlowCircuitBreakerTest.kt",
+      "line": 66,
+      "code": "K06008"
+    },
+    {
+      "file": "resilience4j-kotlin/src/test/kotlin/io/github/resilience4j/kotlin/circuitbreaker/FlowCircuitBreakerTest.kt",
+      "line": 99,
+      "code": "K06008"
+    },
+    {
+      "file": "resilience4j-kotlin/src/test/kotlin/io/github/resilience4j/kotlin/circuitbreaker/FlowCircuitBreakerTest.kt",
+      "line": 136,
+      "code": "K06008"
+    },
+    {
+      "file": "resilience4j-kotlin/src/test/kotlin/io/github/resilience4j/kotlin/circuitbreaker/FlowCircuitBreakerTest.kt",
+      "line": 169,
+      "code": "K06008"
+    },
+    {
+      "file": "resilience4j-kotlin/src/test/kotlin/io/github/resilience4j/kotlin/circuitbreaker/FlowCircuitBreakerTest.kt",
+      "line": 205,
+      "code": "K06008"
+    },
+    {
+      "file": "resilience4j-kotlin/src/test/kotlin/io/github/resilience4j/kotlin/micrometer/CoroutineTimerTest.kt",
+      "line": 36,
+      "code": "K06008"
+    },
+    {
+      "file": "resilience4j-kotlin/src/test/kotlin/io/github/resilience4j/kotlin/micrometer/CoroutineTimerTest.kt",
+      "line": 52,
+      "code": "K06008"
+    },
+    {
+      "file": "resilience4j-kotlin/src/test/kotlin/io/github/resilience4j/kotlin/micrometer/FlowTimerTest.kt",
+      "line": 39,
+      "code": "K06008"
+    },
+    {
+      "file": "resilience4j-kotlin/src/test/kotlin/io/github/resilience4j/kotlin/micrometer/FlowTimerTest.kt",
+      "line": 54,
+      "code": "K06008"
+    },
+    {
+      "file": "resilience4j-kotlin/src/test/kotlin/io/github/resilience4j/kotlin/ratelimiter/CoroutineRateLimiterTest.kt",
+      "line": 41,
+      "code": "K06008"
+    },
+    {
+      "file": "resilience4j-kotlin/src/test/kotlin/io/github/resilience4j/kotlin/ratelimiter/CoroutineRateLimiterTest.kt",
+      "line": 62,
+      "code": "K06008"
+    },
+    {
+      "file": "resilience4j-kotlin/src/test/kotlin/io/github/resilience4j/kotlin/ratelimiter/CoroutineRateLimiterTest.kt",
+      "line": 87,
+      "code": "K06008"
+    },
+    {
+      "file": "resilience4j-kotlin/src/test/kotlin/io/github/resilience4j/kotlin/ratelimiter/CoroutineRateLimiterTest.kt",
+      "line": 118,
+      "code": "K06008"
+    },
+    {
+      "file": "resilience4j-kotlin/src/test/kotlin/io/github/resilience4j/kotlin/ratelimiter/FlowRateLimiterTest.kt",
+      "line": 43,
+      "code": "K06008"
+    },
+    {
+      "file": "resilience4j-kotlin/src/test/kotlin/io/github/resilience4j/kotlin/ratelimiter/FlowRateLimiterTest.kt",
+      "line": 64,
+      "code": "K06008"
+    },
+    {
+      "file": "resilience4j-kotlin/src/test/kotlin/io/github/resilience4j/kotlin/ratelimiter/FlowRateLimiterTest.kt",
+      "line": 90,
+      "code": "K06008"
+    },
+    {
+      "file": "resilience4j-kotlin/src/test/kotlin/io/github/resilience4j/kotlin/retry/CoroutineRetryTest.kt",
+      "line": 33,
+      "code": "K06008"
+    },
+    {
+      "file": "resilience4j-kotlin/src/test/kotlin/io/github/resilience4j/kotlin/retry/CoroutineRetryTest.kt",
+      "line": 56,
+      "code": "K06008"
+    },
+    {
+      "file": "resilience4j-kotlin/src/test/kotlin/io/github/resilience4j/kotlin/retry/CoroutineRetryTest.kt",
+      "line": 58,
+      "code": "K06004"
+    },
+    {
+      "file": "resilience4j-kotlin/src/test/kotlin/io/github/resilience4j/kotlin/retry/CoroutineRetryTest.kt",
+      "line": 84,
+      "code": "K06008"
+    },
+    {
+      "file": "resilience4j-kotlin/src/test/kotlin/io/github/resilience4j/kotlin/retry/CoroutineRetryTest.kt",
+      "line": 88,
+      "code": "K06004"
+    },
+    {
+      "file": "resilience4j-kotlin/src/test/kotlin/io/github/resilience4j/kotlin/retry/CoroutineRetryTest.kt",
+      "line": 89,
+      "code": "K06004"
+    },
+    {
+      "file": "resilience4j-kotlin/src/test/kotlin/io/github/resilience4j/kotlin/retry/CoroutineRetryTest.kt",
+      "line": 90,
+      "code": "K06004"
+    },
+    {
+      "file": "resilience4j-kotlin/src/test/kotlin/io/github/resilience4j/kotlin/retry/CoroutineRetryTest.kt",
+      "line": 113,
+      "code": "K06008"
+    },
+    {
+      "file": "resilience4j-kotlin/src/test/kotlin/io/github/resilience4j/kotlin/retry/CoroutineRetryTest.kt",
+      "line": 115,
+      "code": "K06004"
+    },
+    {
+      "file": "resilience4j-kotlin/src/test/kotlin/io/github/resilience4j/kotlin/retry/CoroutineRetryTest.kt",
+      "line": 142,
+      "code": "K06008"
+    },
+    {
+      "file": "resilience4j-kotlin/src/test/kotlin/io/github/resilience4j/kotlin/retry/FlowRetryTest.kt",
+      "line": 35,
+      "code": "K06008"
+    },
+    {
+      "file": "resilience4j-kotlin/src/test/kotlin/io/github/resilience4j/kotlin/retry/FlowRetryTest.kt",
+      "line": 67,
+      "code": "K06008"
+    },
+    {
+      "file": "resilience4j-kotlin/src/test/kotlin/io/github/resilience4j/kotlin/retry/FlowRetryTest.kt",
+      "line": 69,
+      "code": "K06004"
+    },
+    {
+      "file": "resilience4j-kotlin/src/test/kotlin/io/github/resilience4j/kotlin/retry/FlowRetryTest.kt",
+      "line": 104,
+      "code": "K06008"
+    },
+    {
+      "file": "resilience4j-kotlin/src/test/kotlin/io/github/resilience4j/kotlin/retry/FlowRetryTest.kt",
+      "line": 109,
+      "code": "K06004"
+    },
+    {
+      "file": "resilience4j-kotlin/src/test/kotlin/io/github/resilience4j/kotlin/retry/FlowRetryTest.kt",
+      "line": 110,
+      "code": "K06004"
+    },
+    {
+      "file": "resilience4j-kotlin/src/test/kotlin/io/github/resilience4j/kotlin/retry/FlowRetryTest.kt",
+      "line": 134,
+      "code": "K06008"
+    },
+    {
+      "file": "resilience4j-kotlin/src/test/kotlin/io/github/resilience4j/kotlin/retry/FlowRetryTest.kt",
+      "line": 136,
+      "code": "K06004"
+    },
+    {
+      "file": "resilience4j-kotlin/src/test/kotlin/io/github/resilience4j/kotlin/retry/FlowRetryTest.kt",
+      "line": 169,
+      "code": "K06008"
+    },
+    {
+      "file": "resilience4j-kotlin/src/test/kotlin/io/github/resilience4j/kotlin/retry/FlowRetryTest.kt",
+      "line": 171,
+      "code": "K06004"
+    },
+    {
+      "file": "resilience4j-kotlin/src/test/kotlin/io/github/resilience4j/kotlin/retry/RetryTest.kt",
+      "line": 58,
+      "code": "K06004"
+    },
+    {
+      "file": "resilience4j-kotlin/src/test/kotlin/io/github/resilience4j/kotlin/retry/RetryTest.kt",
+      "line": 86,
+      "code": "K06004"
+    },
+    {
+      "file": "resilience4j-kotlin/src/test/kotlin/io/github/resilience4j/kotlin/retry/RetryTest.kt",
+      "line": 87,
+      "code": "K06004"
+    },
+    {
+      "file": "resilience4j-kotlin/src/test/kotlin/io/github/resilience4j/kotlin/retry/RetryTest.kt",
+      "line": 110,
+      "code": "K06004"
+    },
+    {
+      "file": "resilience4j-kotlin/src/test/kotlin/io/github/resilience4j/kotlin/timelimiter/CoroutineTimeLimiterTest.kt",
+      "line": 38,
+      "code": "K06008"
+    },
+    {
+      "file": "resilience4j-kotlin/src/test/kotlin/io/github/resilience4j/kotlin/timelimiter/CoroutineTimeLimiterTest.kt",
+      "line": 59,
+      "code": "K06008"
+    },
+    {
+      "file": "resilience4j-kotlin/src/test/kotlin/io/github/resilience4j/kotlin/timelimiter/CoroutineTimeLimiterTest.kt",
+      "line": 84,
+      "code": "K06008"
+    },
+    {
+      "file": "resilience4j-kotlin/src/test/kotlin/io/github/resilience4j/kotlin/timelimiter/CoroutineTimeLimiterTest.kt",
+      "line": 109,
+      "code": "K06008"
+    },
+    {
+      "file": "resilience4j-kotlin/src/test/kotlin/io/github/resilience4j/kotlin/timelimiter/CoroutineTimeLimiterTest.kt",
+      "line": 134,
+      "code": "K06008"
+    },
+    {
+      "file": "resilience4j-kotlin/src/test/kotlin/io/github/resilience4j/kotlin/timelimiter/FlowTimeLimiterTest.kt",
+      "line": 38,
+      "code": "K06008"
+    },
+    {
+      "file": "resilience4j-kotlin/src/test/kotlin/io/github/resilience4j/kotlin/timelimiter/FlowTimeLimiterTest.kt",
+      "line": 64,
+      "code": "K06008"
+    },
+    {
+      "file": "resilience4j-kotlin/src/test/kotlin/io/github/resilience4j/kotlin/timelimiter/FlowTimeLimiterTest.kt",
+      "line": 89,
+      "code": "K06008"
+    }
+  ],
+  "excluded_paths": [],
+  "environment": {
+    "version": 1,
+    "machine": "5a7bc604e0e54f6c107d506fdc0d835a",
+    "toolchain": "linux-aarch64-7ea5bc1988f5de60"
+  }
+}
