@@ -74,6 +74,7 @@ states:
     REQ-9942,
     REQ-0756,
     REQ-0757,
+    REQ-9907,
     REQ-9953,
   ]
 ---
@@ -394,7 +395,7 @@ At `initialize`, the server negotiates position encoding
 `textDocumentContent` (`vlie-lib`, when supported), `experimental.vlie`
 (SPC-0880, REQ-3681).
 
-The `experimental.vlie` object declares `protocol: 9`, `requests`,
+The `experimental.vlie` object declares `protocol: 10`, `requests`,
 `serverRequests` (`vlie/inputRequest`, which the server sends to a
 client that declares `experimental.vlieInputRequest`) and
 `notifications` by method name, `commands` from the execute-command
@@ -1060,12 +1061,26 @@ The server advertises
   output), and resolve library documents through the same
   `document::locate` and `on_document` path.
 - `vlie/metrics` returns `availability`, `files`, `openDocuments`,
-  `semanticTokenDocuments`, `libraryDocuments`, `workCounts` (relaxed
-  atomic counters from `vlie_analysis::counters`), and `phaseTimesMs`
-  (`null` unless `VLIE_PHASES` is set). Protocol 2 reports availability,
-  files, and query memory from the shared workspace actor for attached
-  editors. Open-document, semantic-token, and library-document counts
-  describe the requesting connection.
+  `semanticTokenDocuments`, `libraryDocuments`, `workingSet`,
+  `workCounts` (relaxed atomic counters from `vlie_analysis::counters`),
+  and `phaseTimesMs` (`null` unless `VLIE_PHASES` is set). `workingSet`
+  lists the active working-set patterns across workspace folders in
+  workspace-folder order (`[]` when unrestricted, `REQ-9907`). The
+  server installs each root's `WorkingSet`, `RootModules`, and
+  `SourceLayout` claims header with the accepted scan, replaces them on
+  reload and workspace-folder changes, and resolves file membership
+  outside tracked Salsa queries through the deepest owning workspace
+  root (`folder_holding`), consulting that root's own recorded
+  `RootModules` assignment for bootstrapped files and its own
+  `SourceLayout::module_at` claims for files created after bootstrap
+  (including explicit unclaimed catch-all membership, falling back to
+  `ModuleAssignments::module_of` only when no root claim covers the
+  path), keeping duplicate module IDs and overlapping restricted roots
+  independent regardless of workspace-folder order. Protocol 2 reports
+  availability, files, working-set patterns, and query memory from the
+  shared workspace actor for attached editors. Open-document,
+  semantic-token, and library-document counts describe the requesting
+  connection.
 - With `memory: true`, `vlie/metrics` adds `memory` when RSS is
   available and the database has no snapshots, indexing, usage
   collection, or build sync in flight. Its `rssBytes` and optional

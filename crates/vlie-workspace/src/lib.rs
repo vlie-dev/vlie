@@ -38,6 +38,7 @@ mod placement;
 mod ref_overlay;
 mod rules;
 mod scripts;
+mod working_set;
 pub mod write;
 
 pub use attach::{
@@ -69,6 +70,7 @@ pub use interner::{
     ContentInterner, InternedFile, InternerKey, InternerPartition, PartitionStats,
     SessionRetention, TenantId,
 };
+pub use working_set::{RootModules, WorkingSet};
 
 pub use freshness::{ArchiveStamp, BootstrapFingerprint, BootstrapSettings};
 pub use git_scope::{GitChange, GitChangeKind, GitChangeScope, GitFallback, GitRefDelta, GitScope};

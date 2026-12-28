@@ -39,6 +39,7 @@ impl ServerState {
         self.workspace.db = VlieDatabase::new();
         self.workspace.vfs = Vfs::new();
         self.workspace.project_configs.clear();
+        self.workspace.working_sets.clear();
         let mut renumbered = Vec::with_capacity(texts.len());
         for (path, text) in texts {
             let language = language_of(&path);

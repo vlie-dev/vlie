@@ -30,6 +30,7 @@ use vlie_vfs::Vfs;
 pub(crate) use self::indexing::Index;
 use self::indexing::{ClasspathResult, Scanned};
 pub use self::scan_hold::ScanHold;
+use self::working_set::WorkingSets;
 use crate::bridge::Client;
 use crate::delivery::{self, Delivery};
 use crate::document::{file_language, language_of};
@@ -48,6 +49,7 @@ mod project_config;
 mod reload;
 mod scan_hold;
 mod teardown;
+mod working_set;
 
 /// One document the client has open.
 #[derive(Debug, Clone)]
@@ -163,6 +165,8 @@ pub struct WorkspaceData {
     /// How indexing found the folders' modules claim a source file, so a
     /// file created later belongs to every compilation that compiles it.
     pub(crate) layout: vlie_workspace::SourceLayout,
+    /// Per-workspace-root working-set selections in workspace-folder order.
+    pub(crate) working_sets: WorkingSets,
     /// Local watch sources and the generation they report under.
     pub(crate) watch: crate::watch::Watch,
     /// Discovery and directory reads waiting on the disk.
@@ -234,6 +238,7 @@ impl Default for WorkspaceData {
             source_roots: Vec::new(),
             workspace_warnings: Vec::new(),
             layout: vlie_workspace::SourceLayout::default(),
+            working_sets: WorkingSets::default(),
             watch: crate::watch::Watch::default(),
             membership: crate::disk_sync::Membership::default(),
             usages: crate::usages::Collector::default(),
@@ -526,6 +531,20 @@ impl ServerState {
     /// The Salsa input of file `file`, if the workspace has it.
     pub fn source_file(&self, file: FileId) -> Option<SourceFile> {
         self.workspace.db.lookup_file(file)
+    }
+
+    /// Whether `file`'s module belongs to its owning workspace root's active
+    /// working set (`REQ-9907`).
+    ///
+    /// Resolves the deepest owning workspace folder and the file's module
+    /// outside tracked Salsa queries. Returns `true` when the owning root is
+    /// unrestricted or when the file lies outside every indexed root.
+    pub fn file_in_working_set(&self, file: FileId) -> bool {
+        let path = self.workspace.vfs.file_path(file);
+        let language = self.workspace.vfs.language(file);
+        self.workspace
+            .working_sets
+            .contains_file(&self.workspace.db, file, path, language)
     }
 
     /// The URI of `file` in the client's own form.

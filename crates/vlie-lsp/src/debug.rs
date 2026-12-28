@@ -79,6 +79,10 @@ pub struct Metrics {
     /// client that fetches no content gets extracted copies, which aren't
     /// counted.
     pub library_documents: usize,
+    /// Active working-set patterns across workspace folders in folder order,
+    /// empty when unrestricted (`REQ-9907`).
+    #[serde(default)]
+    pub working_set: Vec<String>,
     /// Every analysis work counter, by name: how many times each phase's
     /// work ran in this process.
     pub work_counts: BTreeMap<String, u64>,
@@ -161,6 +165,7 @@ fn metrics(state: &mut ServerState, params: Option<&Value>) -> Metrics {
         open_documents: state.open.len(),
         semantic_token_documents: state.semantic.len(),
         library_documents: state.library.len(),
+        working_set: state.workspace.working_sets.patterns(),
         work_counts: vlie_analysis::counters::work_counts()
             .into_iter()
             .map(|count| (count.name.to_owned(), count.value))

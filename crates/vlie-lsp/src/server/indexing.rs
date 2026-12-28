@@ -390,6 +390,7 @@ impl ServerState {
         self.workspace.source_roots.clear();
         self.workspace.workspace_warnings.clear();
         self.workspace.layout = vlie_workspace::SourceLayout::default();
+        self.workspace.working_sets.clear();
         self.workspace.usages.clear();
         let old_partitions: Vec<_> = self
             .workspace
@@ -451,8 +452,15 @@ impl ServerState {
                 tracing::warn!("{warning}");
                 self.workspace.workspace_warnings.push(warning);
             }
+            let root_layout = report.layout.clone_header();
             self.workspace.source_roots.extend(report.source_roots);
             self.workspace.layout.extend(report.layout);
+            self.workspace.working_sets.push(
+                folder.clone(),
+                report.working_set,
+                report.file_modules,
+                root_layout,
+            );
             if let Some((store, presence)) = store {
                 let files: Vec<_> = report
                     .files_indexed

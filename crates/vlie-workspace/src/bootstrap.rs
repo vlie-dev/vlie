@@ -18,6 +18,8 @@ use vlie_salsa::{
 use vlie_vfs::{FileLanguage, Vfs};
 use walkdir::WalkDir;
 
+use crate::working_set::{RootModules, WorkingSet};
+
 mod layout;
 
 pub use layout::SourceLayout;
@@ -202,6 +204,13 @@ pub struct BootstrapReport {
     pub model_warning: Option<String>,
     /// How the scanned modules claim a source file, for one created later.
     pub layout: SourceLayout,
+    /// The working-set selection captured from this workspace root's validated
+    /// project model (`REQ-9907`).
+    pub working_set: WorkingSet,
+    /// Per-file module ownership recorded for this workspace root, preserving
+    /// explicit unclaimed catch-all membership (`None`) across overlapping
+    /// roots (`REQ-9907`).
+    pub file_modules: RootModules,
 }
 
 /// Detects the project, walks its source roots, interns every `.java`/`.kt` file into
@@ -311,12 +320,19 @@ pub struct WorkspaceScan {
     /// The directories the walk couldn't read, for a reason other than
     /// their absence: what lies under one is unknown, not gone.
     pub(crate) unread: Vec<PathBuf>,
+    /// The working-set selection captured from this root's validated model.
+    pub(crate) working_set: WorkingSet,
 }
 
 impl WorkspaceScan {
     /// Fingerprint of the project model used to discover these sources.
     pub fn model_fingerprint(&self) -> u64 {
         self.model_fingerprint
+    }
+
+    /// The working-set selection captured from this root's validated model.
+    pub fn working_set(&self) -> &WorkingSet {
+        &self.working_set
     }
 
     /// Every file and compilation view the scan read, as applying the scan
@@ -1022,6 +1038,7 @@ fn discover_modules(
             layout,
             copy_keepers,
             unread,
+            working_set: resolved.working_set,
         },
         files,
     }
@@ -1172,6 +1189,7 @@ pub(crate) fn apply_workspace_scan_with_interner<D: Db>(
         mut layout,
         copy_keepers,
         unread: _,
+        working_set,
     } = scan;
     // A file read again later, for a change on disk or a closed editor
     // buffer, decodes as the scan read it (REQ-8268), and one that arrives
@@ -1349,13 +1367,20 @@ pub(crate) fn apply_workspace_scan_with_interner<D: Db>(
         .module_assignments()
         .map(|ma| ma.by_file(db).clone())
         .unwrap_or_default();
+    let mut root_modules: FxHashMap<FileId, Option<smol_str::SmolStr>> = file_ids
+        .iter()
+        .copied()
+        .map(|file_id| (file_id, None))
+        .collect();
     for (path, id) in &path_modules {
         if let Some(file_id) = resolve_id(vfs, path) {
             assignments.insert(file_id, id.clone());
+            root_modules.insert(file_id, Some(id.clone()));
         }
     }
     for (view, compilation) in &view_compilations {
         assignments.insert(*view, compilation.module.clone());
+        root_modules.insert(*view, Some(compilation.module.clone()));
     }
 
     let mut by_file: BTreeMap<FileId, vlie_salsa::CompilationId> = db
@@ -1468,6 +1493,8 @@ pub(crate) fn apply_workspace_scan_with_interner<D: Db>(
             files_indexed: file_ids,
             model_warning,
             layout,
+            working_set,
+            file_modules: RootModules::from_map(root_modules),
         },
         interned_by_id,
     )
@@ -3284,6 +3311,8 @@ pub(crate) struct ResolvedModules {
     pub(crate) workspace_descriptor: Option<PathBuf>,
     /// What reading the synced model warned of.
     pub(crate) model_warning: Option<String>,
+    /// The working-set selection captured from the validated model.
+    pub(crate) working_set: WorkingSet,
 }
 
 pub(crate) fn resolve_modules(workspace_root: &Path) -> ResolvedModules {
@@ -3304,6 +3333,10 @@ fn resolve_modules_with_overlay(
     overlay: Option<&VirtualRefOverlay<'_>>,
 ) -> ResolvedModules {
     let SyncedModel { config, warning } = synced_model(workspace_root);
+    let working_set = config
+        .as_ref()
+        .map(WorkingSet::from_config)
+        .unwrap_or_default();
     let unsynced = config.is_none();
     let workspace_descriptor = config.as_ref().map_or_else(
         || build_descriptor(workspace_root),
@@ -3360,6 +3393,7 @@ fn resolve_modules_with_overlay(
         synced_root_count,
         workspace_descriptor,
         model_warning: warning,
+        working_set,
     }
 }
 

@@ -1058,3 +1058,159 @@ async fn the_capture_setting_reaches_the_sync_and_its_log() {
     assert_eq!(captured["disabled"], true, "{captured}");
     assert!(root.join(".vlie/project.json").is_file());
 }
+
+fn write_working_set_model(root: &std::path::Path, modules: &[(&str, &str)], working_set: &[&str]) {
+    let module_entries: Vec<Value> = modules
+        .iter()
+        .map(|(id, src)| {
+            json!({
+                "id": id,
+                "source_roots": [{"path": src, "kind": "source", "language": "java"}]
+            })
+        })
+        .collect();
+    let model: vlie_project::ProjectConfig = serde_json::from_value(json!({
+        "version": 4,
+        "build_system": "gradle",
+        "working_set": working_set,
+        "modules": module_entries,
+    }))
+    .unwrap();
+    std::fs::create_dir_all(root.join(".vlie")).unwrap();
+    std::fs::write(
+        root.join(".vlie/project.json"),
+        serde_json::to_string_pretty(&model).unwrap(),
+    )
+    .unwrap();
+}
+
+/// REQ-9907: `vlie/metrics` reports `workingSet` as `[]` when unrestricted,
+/// reports active patterns after initialize, and updates them after a reload
+/// that changes `working_set`.
+#[tokio::test]
+async fn vlie_metrics_reports_working_set_after_initialize_and_reload() {
+    let workspace = tempfile::tempdir().unwrap();
+    let root = workspace.path();
+    std::fs::create_dir_all(root.join("core/src")).unwrap();
+    std::fs::create_dir_all(root.join("web/src")).unwrap();
+    std::fs::write(root.join("core/src/Core.java"), "class Core {}\n").unwrap();
+    std::fs::write(root.join("web/src/Web.java"), "class Web {}\n").unwrap();
+
+    // Start unrestricted (no project.json).
+    let mut client = initialize(json!({
+        "rootUri": vlie_lsp::uri::from_path(root).0,
+    }))
+    .await;
+    client.indexed().await;
+    let metrics = client.request(2, "vlie/metrics", Value::Null).await;
+    assert_eq!(metrics["result"]["workingSet"], json!([]), "{metrics}");
+
+    // Configure a working set and reload via `vlie.restart`.
+    write_working_set_model(
+        root,
+        &[(":core", "core/src"), (":web", "web/src")],
+        &[":core"],
+    );
+    client
+        .request(
+            3,
+            "workspace/executeCommand",
+            json!({"command": "vlie.restart"}),
+        )
+        .await;
+    client.indexed().await;
+    let metrics = client.request(4, "vlie/metrics", Value::Null).await;
+    assert_eq!(
+        metrics["result"]["workingSet"],
+        json!([":core"]),
+        "{metrics}"
+    );
+
+    // Change the working set and reload again.
+    write_working_set_model(
+        root,
+        &[(":core", "core/src"), (":web", "web/src")],
+        &[":web", ":core:*"],
+    );
+    client
+        .request(
+            5,
+            "workspace/executeCommand",
+            json!({"command": "vlie.restart"}),
+        )
+        .await;
+    client.indexed().await;
+    let metrics = client.request(6, "vlie/metrics", Value::Null).await;
+    assert_eq!(
+        metrics["result"]["workingSet"],
+        json!([":web", ":core:*"]),
+        "{metrics}"
+    );
+
+    // Clear the working set back to unrestricted and reload.
+    write_working_set_model(root, &[(":core", "core/src"), (":web", "web/src")], &[]);
+    client
+        .request(
+            7,
+            "workspace/executeCommand",
+            json!({"command": "vlie.restart"}),
+        )
+        .await;
+    client.indexed().await;
+    let metrics = client.request(8, "vlie/metrics", Value::Null).await;
+    assert_eq!(metrics["result"]["workingSet"], json!([]), "{metrics}");
+}
+
+/// REQ-9907: two workspace roots keep their own working-set patterns in
+/// workspace-folder order and update when workspace folders change.
+#[tokio::test]
+async fn vlie_metrics_keeps_two_roots_working_sets_in_folder_order() {
+    let tmp = tempfile::tempdir().unwrap();
+    let first = tmp.path().join("first");
+    let second = tmp.path().join("second");
+    std::fs::create_dir_all(first.join("app/src")).unwrap();
+    std::fs::create_dir_all(second.join("app/src")).unwrap();
+    std::fs::write(first.join("app/src/First.java"), "class First {}\n").unwrap();
+    std::fs::write(second.join("app/src/Second.java"), "class Second {}\n").unwrap();
+
+    write_working_set_model(&first, &[(":app", "app/src")], &[":app"]);
+    write_working_set_model(&second, &[(":app", "app/src")], &[":other:*"]);
+
+    let first_uri = vlie_lsp::uri::from_path(&first).0;
+    let second_uri = vlie_lsp::uri::from_path(&second).0;
+    let mut client = initialize(json!({
+        "workspaceFolders": [
+            {"uri": first_uri, "name": "first"},
+            {"uri": second_uri, "name": "second"},
+        ],
+    }))
+    .await;
+    client.indexed().await;
+
+    let metrics = client.request(2, "vlie/metrics", Value::Null).await;
+    assert_eq!(
+        metrics["result"]["workingSet"],
+        json!([":app", ":other:*"]),
+        "{metrics}"
+    );
+
+    // Removing the first folder drops its patterns and keeps the second's.
+    client
+        .notify(
+            "workspace/didChangeWorkspaceFolders",
+            json!({
+                "event": {
+                    "added": [],
+                    "removed": [{"uri": first_uri, "name": "first"}],
+                }
+            }),
+        )
+        .await;
+    client.indexed().await;
+    let metrics = client.request(3, "vlie/metrics", Value::Null).await;
+    assert_eq!(
+        metrics["result"]["workingSet"],
+        json!([":other:*"]),
+        "{metrics}"
+    );
+}
