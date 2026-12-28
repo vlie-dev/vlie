@@ -5,19 +5,18 @@
 # Profile-guided optimization and BOLT steps of the release pipeline
 # (`.github/workflows/release.yml`). Developer builds never call this script.
 #
-#   tools/pgo.sh train   <binary> <profile-dir>        run the training workload
+#   tools/pgo.sh train   <binary> <profile-dir> [args] run the training workload
 #   tools/pgo.sh merge   <profile-dir> <out.profdata>  merge the raw profiles
 #   tools/pgo.sh bolt    <binary>                      lay out an ELF binary with BOLT
 #   tools/pgo.sh compare <baseline> <optimized> [runs] time both on the workload
 #
-# The training workload is `vlied --oneshot check --no-sync` over the probe projects
-# `pmd`, `vavr`, and `jackson-databind`, prepared under
-# `$VLIE_PGO_CORPUS` (default `tests/.cache/check-corpus`) by
-# `vlie-corpus check-corpus --prepare`. Together they cover the tail (one
-# 78K-line file), heavy generics and inference, and a typical classpath-backed
-# enterprise shape, which is where Salsa query execution and allocation spend
-# their time. A missing project fails the step: a profile from a smaller
-# workload would quietly optimize for something else.
+# `tools/pgo-train.py` is the training workload: ten Java, ten Kotlin and ten
+# mixed projects, each used from the command line, through an editor session
+# and through an agent's Starlark scripts, with an empty cache and a filled one.
+# The projects stand prepared under `$VLIE_PGO_CORPUS` (default
+# `tests/.cache/check-corpus`), from `vlie-corpus check-corpus --prepare`. A
+# missing project fails the step: a profile from a smaller workload would
+# quietly optimize for something else.
 #
 # Tools come from the environment when set (`LLVM_PROFDATA`, `LLVM_BOLT`,
 # `MERGE_FDATA`) and from the Rust toolchain's `llvm-tools` component or the
@@ -25,32 +24,20 @@
 
 set -euo pipefail
 
-PROJECTS=(pmd vavr jackson-databind)
+SCENARIOS=(cli lsp mcp)
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-corpus=${VLIE_PGO_CORPUS:-$root/tests/.cache/check-corpus}
 
 fail() {
   echo "::error::pgo: $*" >&2
   exit 1
 }
 
-# Runs `<binary> --oneshot check` once over each training project, then the optional
-# `after` function with the project's name. Exit status 1 means the project
-# has diagnostics, which every corpus project does; anything else is a crash
-# or a failed start and must not feed a profile.
+# Runs the training workload with a binary. A Windows installation of Python
+# has no `python3`, and Windows can have a stub of that name.
 run_workload() {
-  local binary=$1 after=${2:-} project status
-  for project in "${PROJECTS[@]}"; do
-    [ -d "$corpus/$project" ] || fail "training project $project is missing from $corpus"
-    status=0
-    "$binary" --oneshot check --all --no-sync --project "$corpus/$project" > /dev/null || status=$?
-    if [ "$status" -gt 1 ]; then
-      fail "$binary --oneshot check exited $status on $project"
-    fi
-    if [ -n "$after" ]; then
-      "$after" "$project"
-    fi
-  done
+  local python=python3
+  [ "${OS:-}" != Windows_NT ] || python=python
+  "$python" "$root/tools/pgo-train.py" run "$@"
 }
 
 # The first existing executable among the candidates, or empty.
@@ -88,29 +75,55 @@ profdata_tool() {
 # True when the directory holds a raw profile. The path stays out of the
 # pattern, which would read the backslashes of a Windows path as escapes.
 has_profiles() {
-  (cd "$1" && compgen -G '*.profraw' > /dev/null)
+  [ -d "$1" ] && (cd "$1" && compgen -G '*.profraw' > /dev/null)
 }
 
 train() {
-  [ "$#" -eq 2 ] || fail "usage: pgo.sh train <binary> <profile-dir>"
+  [ "$#" -ge 2 ] || fail "usage: pgo.sh train <binary> <profile-dir> [args]"
   local binary=$1 profiles=$2
+  shift 2
   [ -x "$binary" ] || fail "$binary is not an executable"
   rm -rf "$profiles"
   mkdir -p "$profiles"
   # The engine reads this path itself, and a Windows program takes Git Bash's
   # `/d/a` for a folder on the current drive. `pwd -W` prints `D:/a` there.
   profiles=$(cd "$profiles" && { pwd -W 2> /dev/null || pwd; })
-  LLVM_PROFILE_FILE="$profiles/vlie-%p-%m.profraw" run_workload "$binary"
-  has_profiles "$profiles" || fail "the training run wrote no profile into $profiles"
+  run_workload "$binary" --parallel --profiles "$profiles" "$@"
+  local scenario
+  for scenario in "${SCENARIOS[@]}"; do
+    has_profiles "$profiles/$scenario" || fail "the $scenario training wrote no profile into $profiles"
+  done
 }
 
+# The number of times the code ran in a profile, over all its blocks.
+total_count() {
+  "$1" show --detailed-summary "$2" | sed -n 's/^Total count: //p'
+}
+
+# Merges the raw profiles so that each scenario counts the same. A check of
+# whole projects runs many times more code than an editor or an agent session,
+# and an unweighted merge would optimize for the check alone.
 merge() {
   [ "$#" -eq 2 ] || fail "usage: pgo.sh merge <profile-dir> <out.profdata>"
-  local profiles=$1 out=$2 tool
-  has_profiles "$profiles" || fail "no .profraw files in $profiles"
+  local profiles=$1 out=$2 tool scenario count largest=0 weight
+  local -a counts=() inputs=()
   tool=$(profdata_tool)
   mkdir -p "$(dirname "$out")"
-  "$tool" merge --output="$out" "$profiles"/*.profraw
+  for scenario in "${SCENARIOS[@]}"; do
+    has_profiles "$profiles/$scenario" || fail "no .profraw files in $profiles/$scenario"
+    "$tool" merge --output="$profiles/$scenario.profdata" "$profiles/$scenario"/*.profraw
+    count=$(total_count "$tool" "$profiles/$scenario.profdata")
+    [ "${count:-0}" -gt 0 ] || fail "the $scenario profile counted nothing"
+    counts+=("$count")
+    [ "$count" -le "$largest" ] || largest=$count
+  done
+  for scenario in "${SCENARIOS[@]}"; do
+    count=${counts[${#inputs[@]}]}
+    weight=$(((largest + count / 2) / count))
+    echo "$scenario: $count counts, weight $weight"
+    inputs+=("--weighted-input=$weight,$profiles/$scenario.profdata")
+  done
+  "$tool" merge --output="$out" "${inputs[@]}"
   [ -s "$out" ] || fail "llvm-profdata wrote no profile to $out"
 }
 
@@ -119,39 +132,6 @@ merge() {
 # dynamic segment, so its instrumented copy never writes a profile on exit.
 is_static() {
   ! readelf -lW "$1" | grep -qw INTERP
-}
-
-# Waits for the process that writes a static binary's profile. The BOLT runtime
-# forks it from the instrumented binary, and it writes the complete profile
-# after the binary exits, then exits too. A profile taken earlier is cut off.
-await_watcher() {
-  local binary=$1 waited=0
-  while pgrep -f "$binary" > /dev/null; do
-    [ "$waited" -lt 600 ] || fail "the BOLT profile writer still runs after 60 s"
-    sleep 0.1
-    waited=$((waited + 1))
-  done
-}
-
-# Moves the profile a static instrumented run left behind to a per-project
-# name. The runtime writes one fixed path, so the next project would overwrite
-# it. A run that leaves a file `merge-fdata` rejects is repeated, up to three
-# times.
-collect_static_profile() {
-  local binary=$1 work=$2 project=$3 attempt
-  for attempt in 1 2 3; do
-    await_watcher "$binary"
-    if [ -s "$work/profile.fdata" ] \
-      && "$merge_fdata" "$work/profile.fdata" > /dev/null 2>&1; then
-      mv "$work/profile.fdata" "$work/profile.fdata.$project"
-      return
-    fi
-    rm -f "$work/profile.fdata"
-    [ "$attempt" -lt 3 ] || break
-    "$binary" --oneshot check --all --no-sync --project "$corpus/$project" > /dev/null || [ "$?" -le 1 ] \
-      || fail "$binary --oneshot check crashed on $project"
-  done
-  fail "the BOLT training run wrote no usable profile for $project"
 }
 
 # BOLT rewrites the PGO-optimized binary in place. The binary must have been
@@ -163,9 +143,7 @@ collect_static_profile() {
 # each dump unless told not to, which would leave only the last second's work.
 bolt() {
   [ "$#" -eq 1 ] || fail "usage: pgo.sh bolt <binary>"
-  local binary=$1 tool work status
-  # `merge_fdata` is read by collect_static_profile.
-  local merge_fdata
+  local binary=$1 tool merge_fdata work status
   [ -x "$binary" ] || fail "$binary is not an executable"
   [ "$(head -c 4 "$binary" | od -An -c | tr -d ' ')" = '177ELF' ] \
     || fail "$binary is not an ELF binary: BOLT applies to ELF targets only"
@@ -182,15 +160,15 @@ bolt() {
       -instrumentation-sleep-time=1 \
       -instrumentation-no-counters-clear
     chmod +x "$work/vlied.instrumented"
-    collect() { collect_static_profile "$work/vlied.instrumented" "$work" "$1"; }
-    run_workload "$work/vlied.instrumented" collect
+    run_workload "$work/vlied.instrumented" --bolt \
+      --static-profile "$work/profile.fdata" --merge-fdata "$merge_fdata"
   else
     "$tool" "$binary" -o "$work/vlied.instrumented" \
       -instrument \
       -instrumentation-file="$work/profile.fdata" \
       -instrumentation-file-append-pid
     chmod +x "$work/vlied.instrumented"
-    run_workload "$work/vlied.instrumented"
+    run_workload "$work/vlied.instrumented" --bolt --parallel
   fi
   compgen -G "$work/profile.fdata*" > /dev/null || fail "the BOLT training run wrote no profile"
   "$merge_fdata" "$work"/profile.fdata* > "$work/merged.fdata"
@@ -210,12 +188,12 @@ bolt() {
   chmod +x "$binary"
 }
 
-# The minimum wall time in milliseconds of `runs` whole-workload runs.
+# The minimum wall time in milliseconds of `runs` runs of BOLT's workload.
 best_of() {
   local binary=$1 runs=$2 best='' start elapsed i
   for ((i = 0; i < runs; i++)); do
     start=$(date +%s%N)
-    run_workload "$binary"
+    run_workload "$binary" --bolt > /dev/null
     elapsed=$(( ($(date +%s%N) - start) / 1000000 ))
     if [ -z "$best" ] || [ "$elapsed" -lt "$best" ]; then
       best=$elapsed
