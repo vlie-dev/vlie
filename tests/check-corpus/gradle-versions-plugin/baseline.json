@@ -1,0 +1,70 @@
+{
+  "entries": [
+    {
+      "file": "gradle-versions-plugin/src/main/kotlin/com/github/benmanes/gradle/versions/VersionsPlugin.kt",
+      "line": 88,
+      "code": "K10006"
+    },
+    {
+      "file": "gradle-versions-plugin/src/main/kotlin/com/github/benmanes/gradle/versions/updates/Aggregation.kt",
+      "line": 848,
+      "code": "K10006"
+    },
+    {
+      "file": "gradle-versions-plugin/src/main/kotlin/com/github/benmanes/gradle/versions/updates/DependencyUpdatesReporter.kt",
+      "line": 657,
+      "code": "K06008"
+    },
+    {
+      "file": "gradle-versions-plugin/src/main/kotlin/com/github/benmanes/gradle/versions/updates/DependencyUpdatesReporter.kt",
+      "line": 675,
+      "code": "K06004"
+    },
+    {
+      "file": "gradle-versions-plugin/src/main/kotlin/com/github/benmanes/gradle/versions/updates/DependencyUpdatesReporter.kt",
+      "line": 750,
+      "code": "K06004"
+    },
+    {
+      "file": "gradle-versions-plugin/src/main/kotlin/com/github/benmanes/gradle/versions/updates/DependencyUpdatesReporter.kt",
+      "line": 784,
+      "code": "K06004"
+    },
+    {
+      "file": "gradle-versions-plugin/src/main/kotlin/com/github/benmanes/gradle/versions/updates/DependencyUpdatesTask.kt",
+      "line": 226,
+      "code": "K06004"
+    },
+    {
+      "file": "gradle-versions-plugin/src/main/kotlin/com/github/benmanes/gradle/versions/updates/DependencyUpdatesTask.kt",
+      "line": 468,
+      "code": "K10006"
+    },
+    {
+      "file": "gradle-versions-plugin/src/main/kotlin/com/github/benmanes/gradle/versions/updates/DependencyUpdatesTask.kt",
+      "line": 703,
+      "code": "K10006"
+    },
+    {
+      "file": "gradle-versions-plugin/src/main/kotlin/com/github/benmanes/gradle/versions/updates/resolutionstrategy/ComponentSelectionRulesWithCurrent.kt",
+      "line": 16,
+      "code": "K08001"
+    },
+    {
+      "file": "gradle-versions-plugin/src/main/kotlin/com/github/benmanes/gradle/versions/updates/resolutionstrategy/ComponentSelectionWithCurrent.kt",
+      "line": 32,
+      "code": "K08001"
+    },
+    {
+      "file": "gradle-versions-plugin/src/main/kotlin/com/github/benmanes/gradle/versions/updates/resolutionstrategy/ResolutionStrategyWithCurrent.kt",
+      "line": 18,
+      "code": "K08001"
+    }
+  ],
+  "excluded_paths": [],
+  "environment": {
+    "version": 1,
+    "machine": "1789ce6377c93cd01fc6540122db5448",
+    "toolchain": "linux-aarch64-7ea5bc1988f5de60"
+  }
+}
