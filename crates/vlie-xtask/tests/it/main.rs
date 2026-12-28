@@ -3,6 +3,7 @@
 
 //! Tests of the `xtask` executable.
 
+mod check_python;
 mod executable;
 mod installers;
 mod license_headers;
@@ -19,4 +20,11 @@ fn xtask() -> std::ffi::OsString {
     std::env::var_os("NEXTEST_BIN_EXE_xtask")
         .or_else(|| std::env::var_os("CARGO_BIN_EXE_xtask"))
         .unwrap_or_else(|| env!("CARGO_BIN_EXE_xtask").into())
+}
+
+/// The shared Rust test stub binary used in place of Python stand-ins.
+fn test_stub() -> std::ffi::OsString {
+    std::env::var_os("NEXTEST_BIN_EXE_xtask-test-stub")
+        .or_else(|| std::env::var_os("CARGO_BIN_EXE_xtask-test-stub"))
+        .unwrap_or_else(|| env!("CARGO_BIN_EXE_xtask-test-stub").into())
 }

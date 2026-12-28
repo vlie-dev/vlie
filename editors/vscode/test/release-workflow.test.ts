@@ -8,6 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { PLATFORMS, archiveName, archivePlatform } from "../scripts/release-assets.ts";
+import { writeZip } from "./zip.ts";
 
 function read(name: string): string {
   return readFileSync(
@@ -207,7 +208,7 @@ describe.skipIf(!hasPwsh)("tools/verify-windows-release.ps1", () => {
     for (const file of files) {
       writeFileSync(join(stage, file), "x");
     }
-    execFileSync("python3", ["-m", "zipfile", "-c", archive, ...files], { cwd: stage });
+    writeZip(archive, stage, files);
     const hash = createHash("sha256").update(readFileSync(archive)).digest("hex");
     writeFileSync(`${archive}.sha256`, `${hash}  vlie-0.0.0-win32-x64.zip\n`);
   }

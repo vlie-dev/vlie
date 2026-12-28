@@ -17,6 +17,15 @@ mise install
 mise run hooks
 ```
 
+`mise install` provisions the pinned contributor toolchain: Rust (via
+`rust-toolchain.toml`), Java 25, Kotlin 2.4, Node.js, Gradle, Maven,
+`cargo-nextest`, `actionlint`, `shellcheck`, `cargo-about`,
+`cargo-deny`, the Markdown formatters and linters, `mdBook`, `lychee`,
+and `cargo-fuzz`. No Python toolchain is required to build, check, or
+release Vlie. Only the Sublime Text package under `editors/sublime/`
+pins Python in its own `mise.toml`, because Sublime Text runs its
+package plugin in Python.
+
 Set up [verified commit signing][commit-signing]. Each author also
 certifies the
 [Developer Certificate of Origin](https://developercertificate.org/) by

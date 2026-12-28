@@ -724,8 +724,9 @@ before it isolates `HOME` and runs that binary.
 
 The Sublime Text test stays a Python script, because Sublime Text runs
 the package's `plugin.py` in the interpreter it brings, and the test
-loads that module against stand-ins for `sublime` and `LSP.plugin`. The
-VS Code extension's local packaging also still runs Python.
+loads that module against stand-ins for `sublime` and `LSP.plugin`.
+`editors/sublime/mise.toml` pins Python for that package alone; only the
+Sublime Text check, also when reached through `ci:clients`, uses Python.
 
 ## Failure paths
 

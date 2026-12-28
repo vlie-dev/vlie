@@ -137,7 +137,7 @@ jobs:
           chmod +x "$RUNNER_TEMP/xtask-musl/xtask"
           docker run --rm -e GH_TOKEN -e VERSION \
             -v "$RUNNER_TEMP/xtask-musl/xtask:/usr/local/bin/xtask:ro" \
-            python:3.13-alpine3.22@sha256:e81548ac35b07a3bd4805f275107592ef458b1e893c0e04d45aedaa19416cca5 \
+            alpine:3.22@sha256:49340b346798875b5592e5d420241f2f9cfba5f47e62ebb1446a1b34734e898f \
             sh -ec 'apk add --no-cache github-cli curl; xtask installer-smoke "$VERSION"'
 
   release:

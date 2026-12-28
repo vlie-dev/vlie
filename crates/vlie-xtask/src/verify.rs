@@ -834,6 +834,18 @@ pub(crate) fn run(args: &VerifyArgs) -> Result<()> {
         failed = true;
     }
 
+    if tier != Tier::Fast
+        && !runner.run_cmd(
+            "check-python",
+            cargo,
+            &strs(&["xtask", "check-python"]),
+            &cargo_env,
+            false,
+        )?
+    {
+        failed = true;
+    }
+
     // 2. Codegen freshness
     if tier != Tier::Fast || scope.run_codegen {
         if !runner.run_cmd(

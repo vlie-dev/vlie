@@ -347,63 +347,32 @@ mod tests {
         Ok(())
     }
 
+    fn stub_binary() -> Result<std::ffi::OsString> {
+        if let Some(path) = std::env::var_os("NEXTEST_BIN_EXE_xtask-test-stub")
+            .or_else(|| std::env::var_os("CARGO_BIN_EXE_xtask-test-stub"))
+        {
+            return Ok(path);
+        }
+        let exe = std::env::current_exe().context("locating current test executable")?;
+        let name = format!("xtask-test-stub{}", std::env::consts::EXE_SUFFIX);
+        if let Some(candidate) = exe
+            .ancestors()
+            .skip(1)
+            .map(|dir| dir.join(&name))
+            .find(|path| path.is_file())
+        {
+            return Ok(candidate.into_os_string());
+        }
+        anyhow::bail!("missing test helper binary {name} above {}", exe.display());
+    }
+
     #[test]
     fn content_length_framing_handles_retries_server_requests_and_wait_for() -> Result<()> {
-        let dir = tempfile::tempdir()?;
-        let server_bin = dir.path().join("lsp-stub");
-        write_script(
-            &server_bin,
-            r#"#!/usr/bin/env python3
-import json, sys
-
-def read_msg():
-    length = None
-    while True:
-        line = sys.stdin.buffer.readline()
-        if not line:
-            return None
-        if not line.strip():
-            break
-        k, v = line.decode("ascii").split(":", 1)
-        if k.lower() == "content-length":
-            length = int(v)
-    return json.loads(sys.stdin.buffer.read(length))
-
-def send_msg(msg):
-    body = json.dumps(msg).encode("utf-8")
-    sys.stdout.buffer.write(f"Content-Length: {len(body)}\r\n\r\n".encode("ascii") + body)
-    sys.stdout.buffer.flush()
-
-# 1st attempt: ContentModified (-32801)
-req1 = read_msg()
-send_msg({"id": req1["id"], "error": {"code": -32801, "message": "modified"}})
-
-# 2nd attempt: ServerCancelled (-32802)
-req2 = read_msg()
-send_msg({"id": req2["id"], "error": {"code": -32802, "message": "cancelled"}})
-
-# 3rd attempt: server-to-client workspace/configuration and generic request before reply
-req3 = read_msg()
-send_msg({"id": 900, "method": "workspace/configuration", "params": {"items": [{}, {}]}})
-cfg_reply = read_msg()
-assert cfg_reply["id"] == 900 and cfg_reply["result"] == [None, None], cfg_reply
-
-send_msg({"id": 901, "method": "client/registerCapability", "params": {}})
-reg_reply = read_msg()
-assert reg_reply["id"] == 901 and reg_reply["result"] is None, reg_reply
-
-send_msg({"id": req3["id"], "result": {"ok": True}})
-
-# Trace messages before wait_for match
-send_msg({"method": "$/logTrace", "params": {"message": "warming"}})
-send_msg({"method": "$/logTrace", "params": {"message": "indexed 2 files"}})
-"#,
-        )?;
-
+        let server_bin = stub_binary()?;
         let mut server = JsonRpcServer::spawn(
-            server_bin.as_os_str(),
+            &server_bin,
             std::iter::empty::<&str>(),
-            &[],
+            &[("VLIE_TEST_STUB_MODE", "server-lsp-retries".into())],
             Framing::ContentLength,
             Duration::from_secs(10),
         )?;
@@ -416,22 +385,11 @@ send_msg({"method": "$/logTrace", "params": {"message": "indexed 2 files"}})
 
     #[test]
     fn newline_delimited_framing_handles_requests() -> Result<()> {
-        let dir = tempfile::tempdir()?;
-        let server_bin = dir.path().join("mcp-stub");
-        write_script(
-            &server_bin,
-            r#"#!/usr/bin/env python3
-import json, sys
-for line in sys.stdin:
-    msg = json.loads(line)
-    print(json.dumps({"id": msg["id"], "result": {"echo": msg["method"]}}), flush=True)
-"#,
-        )?;
-
+        let server_bin = stub_binary()?;
         let mut server = JsonRpcServer::spawn(
-            server_bin.as_os_str(),
+            &server_bin,
             std::iter::empty::<&str>(),
-            &[],
+            &[("VLIE_TEST_STUB_MODE", "server-mcp-echo".into())],
             Framing::NewlineDelimited,
             Duration::from_secs(10),
         )?;
@@ -443,22 +401,11 @@ for line in sys.stdin:
 
     #[test]
     fn request_fails_after_twenty_retryable_cancellations() -> Result<()> {
-        let dir = tempfile::tempdir()?;
-        let server_bin = dir.path().join("cancel-stub");
-        write_script(
-            &server_bin,
-            r#"#!/usr/bin/env python3
-import json, sys
-for line in sys.stdin:
-    msg = json.loads(line)
-    print(json.dumps({"id": msg["id"], "error": {"code": -32802, "message": "busy"}}), flush=True)
-"#,
-        )?;
-
+        let server_bin = stub_binary()?;
         let mut server = JsonRpcServer::spawn(
-            server_bin.as_os_str(),
+            &server_bin,
             std::iter::empty::<&str>(),
-            &[],
+            &[("VLIE_TEST_STUB_MODE", "server-mcp-cancel".into())],
             Framing::NewlineDelimited,
             Duration::from_secs(10),
         )?;

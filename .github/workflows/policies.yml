@@ -87,6 +87,12 @@ jobs:
       - name: Check SPDX headers
         if: ${{ !cancelled() }}
         run: cargo xtask license-headers
+      - name: Test Python file policy
+        if: ${{ !cancelled() }}
+        run: cargo test --locked -p vlie-xtask check_python
+      - name: Check tracked Python files
+        if: ${{ !cancelled() }}
+        run: cargo xtask check-python
       - name: Check Rust formatting
         if: ${{ !cancelled() }}
         run: cargo fmt --all -- --check

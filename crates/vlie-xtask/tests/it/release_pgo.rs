@@ -103,53 +103,18 @@ impl PgoFixture {
     /// that gets an error.
     fn engine(&self, status: i32, silent: &str, refuses: &str) -> Result<PathBuf> {
         let path = self.dir.join("vlied");
-        let log = serde_json::to_string(&self.log.to_string_lossy().into_owned())?;
-        let jobs = serde_json::to_string(&self.dir.join("jobs").to_string_lossy().into_owned())?;
-        let silent_json = serde_json::to_string(silent)?;
-        let refuses_json = serde_json::to_string(refuses)?;
+        let stub = crate::test_stub().to_string_lossy().into_owned();
+        let sh_quote = |s: &str| format!("'{}'", s.replace('\'', "'\\''"));
+        let log = self.log.to_string_lossy().into_owned();
+        let jobs = self.dir.join("jobs").to_string_lossy().into_owned();
         let body = format!(
-            r#"#!/usr/bin/env python3
-import json, os, pathlib, sys
-args = sys.argv[1:]
-if args == ["--build-id"]:
-    print("fixture-build")
-    sys.exit(0)
-command = args[1]
-cache = pathlib.Path(os.environ.get("XDG_CACHE_HOME", "/nonexistent"))
-start = "warm" if (cache / "vlie").exists() else "cold"
-if cache.is_dir():
-    (cache / "vlie").mkdir(exist_ok=True)
-with open({log}, "a") as log:
-    log.write(" ".join([start, *args]) + "\n")
-with open({jobs}, "a") as jobs:
-    jobs.write(os.environ.get("VLIE_JOBS", "all") + "\n")
-def answer(message):
-    if message["method"] == {refuses_json}:
-        return {{"error": {{"code": -32603, "message": "no"}}}}
-    return {{"result": {{}}}}
-if command == "lsp":
-    while head := sys.stdin.buffer.readline():
-        sys.stdin.buffer.readline()
-        message = json.loads(sys.stdin.buffer.read(int(head.split(b":")[1])))
-        replies = []
-        if "id" in message:
-            replies.append({{"id": message["id"], **answer(message)}})
-        if message["method"] == "initialized":
-            replies.append({{"method": "$/logTrace", "params": {{"message": "indexed 2 files"}}}})
-        for reply in replies:
-            body = json.dumps(reply).encode()
-            sys.stdout.buffer.write(b"Content-Length: %d\r\n\r\n" % len(body) + body)
-        sys.stdout.buffer.flush()
-if command == "mcp":
-    for line in sys.stdin:
-        message = json.loads(line)
-        print(json.dumps({{"id": message["id"], **answer(message)}}), flush=True)
-raw = os.environ.get("LLVM_PROFILE_FILE")
-if raw and {silent_json} != pathlib.Path(raw).parent.name:
-    with open(raw.replace("%m", "0"), "a") as profile:
-        profile.write("raw")
-sys.exit(0 if command in ("lsp", "mcp") else {status})
-"#
+            "#!/bin/sh\nVLIE_TEST_STUB_MODE=pgo-engine VLIE_TEST_STUB_LOG={} VLIE_TEST_STUB_JOBS={} VLIE_TEST_STUB_STATUS={} VLIE_TEST_STUB_SILENT={} VLIE_TEST_STUB_REFUSES={} exec {} \"$@\"\n",
+            sh_quote(&log),
+            sh_quote(&jobs),
+            status,
+            sh_quote(silent),
+            sh_quote(refuses),
+            sh_quote(&stub),
         );
         fs::write(&path, body)?;
         fs::set_permissions(&path, fs::Permissions::from_mode(0o755))?;
@@ -698,45 +663,13 @@ fn training_exercises_complete_cli_lsp_and_mcp_sequences_in_order() -> Result<()
     let fx = PgoFixture::new()?;
     let trace_path = fx.dir.join("trace.jsonl");
     let engine = fx.dir.join("vlied-trace");
-    let trace_json = serde_json::to_string(&trace_path.to_string_lossy().into_owned())?;
+    let stub = crate::test_stub().to_string_lossy().into_owned();
+    let sh_quote = |s: &str| format!("'{}'", s.replace('\'', "'\\''"));
+    let trace = trace_path.to_string_lossy().into_owned();
     let body = format!(
-        r#"#!/usr/bin/env python3
-import json, os, pathlib, sys
-args = sys.argv[1:]
-command = args[1]
-cache = pathlib.Path(os.environ.get("XDG_CACHE_HOME", "/nonexistent"))
-start = "warm" if (cache / "vlie").exists() else "cold"
-if cache.is_dir():
-    (cache / "vlie").mkdir(exist_ok=True)
-events = [{{"kind": "cli", "start": start, "args": args}}]
-if command == "lsp":
-    while head := sys.stdin.buffer.readline():
-        sys.stdin.buffer.readline()
-        msg = json.loads(sys.stdin.buffer.read(int(head.split(b":")[1])))
-        events.append({{"kind": "lsp", "start": start, "method": msg.get("method"), "params": msg.get("params")}})
-        replies = []
-        if "id" in msg:
-            replies.append({{"id": msg["id"], "result": {{}}}})
-        if msg.get("method") == "initialized":
-            replies.append({{"method": "$/logTrace", "params": {{"message": "indexed 2 files"}}}})
-        for reply in replies:
-            raw = json.dumps(reply).encode()
-            sys.stdout.buffer.write(b"Content-Length: %d\r\n\r\n" % len(raw) + raw)
-        sys.stdout.buffer.flush()
-elif command == "mcp":
-    for line in sys.stdin:
-        msg = json.loads(line)
-        events.append({{"kind": "mcp", "start": start, "method": msg.get("method"), "params": msg.get("params")}})
-        print(json.dumps({{"id": msg["id"], "result": {{}}}}), flush=True)
-raw = os.environ.get("LLVM_PROFILE_FILE")
-if raw:
-    with open(raw.replace("%m", "0"), "a") as profile:
-        profile.write("raw")
-with open({trace_json}, "a") as out:
-    for ev in events:
-        out.write(json.dumps(ev) + "\n")
-sys.exit(0 if command in ("lsp", "mcp") else 1)
-"#
+        "#!/bin/sh\nVLIE_TEST_STUB_MODE=pgo-trace VLIE_TEST_STUB_TRACE={} exec {} \"$@\"\n",
+        sh_quote(&trace),
+        sh_quote(&stub),
     );
     fs::write(&engine, body)?;
     fs::set_permissions(&engine, fs::Permissions::from_mode(0o755))?;

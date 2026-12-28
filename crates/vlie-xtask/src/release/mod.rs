@@ -10,6 +10,7 @@ pub(crate) mod pgo_train;
 pub(crate) mod sbom;
 pub(crate) mod smoke;
 pub(crate) mod version;
+pub(crate) mod zip_archive;
 
 use anyhow::{Context, Result, ensure};
 use std::path::{Path, PathBuf};
