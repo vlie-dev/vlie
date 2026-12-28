@@ -84,8 +84,8 @@ fn workspace_declares_and_inherits_rust_version_and_checks_msrv_in_ci() -> Resul
         }
     }
 
-    let ci_build = fs::read_to_string(root.join(".github/workflows/build-and-test.yml"))?;
-    let ci_jobs = workflow_jobs(&ci_build)?;
+    let code_checks = fs::read_to_string(root.join(".github/workflows/code-checks.yml"))?;
+    let ci_jobs = workflow_jobs(&code_checks)?;
     let msrv = ci_jobs["msrv"];
     assert!(msrv.contains("rust-version = "));
     assert!(msrv.contains("rustup toolchain install \"$msrv\""));
