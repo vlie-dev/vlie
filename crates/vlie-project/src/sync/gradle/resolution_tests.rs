@@ -769,8 +769,13 @@ const BROKEN_JAR: &str = "plugins { id 'java' }\n\
                from sourceSets.late.output; archiveBaseName = 'late'\n\
                destinationDirectory = file(\"$rootDir/unpacked/build/shared\") }\n";
 
-/// A Kotlin module that spells its output in `unpacked`'s build with `..`.
-const SPELLED: &str = "def main = new Expando(name: 'jvmMain', dependsOn: [],\n\
+/// A Kotlin module that spells its output in `unpacked`'s build with `..`. It
+/// publishes a JVM API variant, as every Kotlin JVM target does.
+const SPELLED: &str = "configurations.create('jvmApiElements') {\n\
+               canBeResolved = false\n\
+               attributes.attribute(Usage.USAGE_ATTRIBUTE,\n\
+                 objects.named(Usage, Usage.JAVA_API)) }\n\
+             def main = new Expando(name: 'jvmMain', dependsOn: [],\n\
                kotlin: new Expando(srcDirs: [file('src/jvmMain/kotlin')]))\n\
              def out = new File(\"$rootDir/unpacked/build/../build/shared/spelled.jar\")\n\
              def comp = new Expando(defaultSourceSet: main,\n\
