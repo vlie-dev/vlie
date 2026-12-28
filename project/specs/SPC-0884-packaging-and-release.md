@@ -23,6 +23,7 @@ states:
     REQ-0962,
     REQ-0963,
     REQ-9967,
+    REQ-9969,
     REQ-9960,
     REQ-9961,
     REQ-0964,
@@ -35,10 +36,10 @@ states:
 
 ## Status
 
-| Field                | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| -------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Implementation state | **Partially implemented** (Linux packaging of server release archives from natively built binaries, multi-platform VSIX packaging script, tagged GitHub release packaging, local unpublished VSIX packaging, and package content check are implemented; extension registry publishing is not)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          |
-| Owning paths         | `crates/vlie-xtask/src/release/`, `crates/vlie-xtask/src/server_notices.rs`, `tools/server-notices.hbs`, `tools/third-party/server-notices/`, `about.toml`, `tools/package-server-archive.sh`, `tools/release-smoke.sh`, `tools/release-smoke.ps1`, `tools/verify-release.sh`, `tools/verify-server-pair.sh`, `editors/vscode/scripts/archive-platforms.ts`, `editors/vscode/scripts/package.ts`, `editors/vscode/scripts/package-local.ts`, `editors/vscode/scripts/release-assets.ts`, `editors/vscode/scripts/check-package.ts`, `editors/vscode/.vscodeignore`, `.github/workflows/release.yml`, `.github/workflows/release-build.yml`, `.github/workflows/release-verify.yml`, `.github/workflows/release-publish.yml`, `guide/`, `.github/workflows/guide.yml`, `crates/vlie-xtask/src/guide.rs`, `crates/vlie-xtask/src/guide/` |
+| Field                | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| -------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state | **Partially implemented** (Linux packaging of server release archives from natively built binaries, multi-platform VSIX packaging script, tagged GitHub release packaging, `.deb` and `.rpm` packaging for x64 and arm64, local unpublished VSIX packaging, and package content check are implemented; extension registry publishing is not)                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| Owning paths         | `crates/vlie-xtask/src/release/`, `crates/vlie-xtask/src/server_notices.rs`, `tools/server-notices.hbs`, `tools/third-party/server-notices/`, `about.toml`, `tools/package-server-archive.sh`, `tools/package-linux.sh`, `tools/verify-linux-packages.sh`, `tools/check-linux-package.sh`, `tools/release-smoke.sh`, `tools/release-smoke.ps1`, `tools/verify-release.sh`, `tools/verify-server-pair.sh`, `editors/vscode/scripts/archive-platforms.ts`, `editors/vscode/scripts/package.ts`, `editors/vscode/scripts/package-local.ts`, `editors/vscode/scripts/release-assets.ts`, `editors/vscode/scripts/check-package.ts`, `editors/vscode/.vscodeignore`, `.github/workflows/release.yml`, `.github/workflows/release-build.yml`, `.github/workflows/release-verify.yml`, `.github/workflows/release-publish.yml`, `guide/`, `.github/workflows/guide.yml`, `crates/vlie-xtask/src/guide.rs`, `crates/vlie-xtask/src/guide/` |
 
 ## Scope
 
@@ -66,6 +67,7 @@ by `crates/vlie-testsuite/tests/layers.rs`.
 | Surface                       | Implementation                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Server release archives       | `.github/workflows/release-build.yml` builds and signs (when secrets exist) both executables natively, packages all 8 `vlie-<version>-<platform>` archives on Linux, and writes `SHA256SUMS` on `v*` tags and `workflow_dispatch` dry runs                                                                                                                                                                                                                                                                                     |
+| Linux packages                | `tools/package-linux.sh` repackages the glibc archives as `.deb` and `.rpm` for x64 and arm64 (`REQ-9969`)                                                                                                                                                                                                                                                                                                                                                                                                                     |
 | Multi-platform VSIX packaging | `editors/vscode/scripts/package.ts` and `scripts/release-assets.ts` verify `SHA256SUMS`, extract each executable pair, and build 8 platform `.vsix` packages (`REQ-0902`, `REQ-0950`, `REQ-0951`, `REQ-0960`)                                                                                                                                                                                                                                                                                                                  |
 | Local unpublished VSIX build  | `editors/vscode/scripts/package-local.ts` (`npm run package:local`, `mise run //vscode:package:local`) builds a host-platform or fallback `-local.vsix` (`REQ-0962`, `REQ-0963`)                                                                                                                                                                                                                                                                                                                                               |
 | Source installation           | `cargo install --locked --git https://github.com/vlie-dev/vlie --tag v<version> vlie vlied` builds and installs both executables from a release tag using the workspace's declared `rust-version`; no workspace crate is published to crates.io (`REQ-0966`)                                                                                                                                                                                                                                                                   |
@@ -83,9 +85,9 @@ by `crates/vlie-testsuite/tests/layers.rs`.
   full version. VSIX packaging passes `--pre-release` for suffixed
   builds and uses the full version in archive lookups and asset names.
   The command accepts a version followed by `numeric`, `prerelease`,
-  `stage`, `npm_tag`, or `check-tags`. The latter reads version tags
-  from standard input and permits an exact tag rerun while rejecting
-  another tag with the same numeric version.
+  `stage`, `npm_tag`, `package`, or `check-tags`. The latter reads
+  version tags from standard input and permits an exact tag rerun while
+  rejecting another tag with the same numeric version.
 
 - **Archive matrix:** The release workflow compiles a `vlie` and `vlied`
   pair on each of eight native hosts and produces eight server archives
@@ -95,6 +97,42 @@ by `crates/vlie-testsuite/tests/layers.rs`.
   the others `.tar.gz`. The client version lines and both build
   identities are checked after platform signing and again after
   extraction on macOS and Windows (`SPC-0750`).
+
+### Linux packages
+
+The `linux-packages` job runs
+`tools/package-linux.sh <x64|arm64> <version> <archive-dir> <out-dir>`,
+which checks the glibc archive against its `.sha256` file and builds
+`vlie-<version>-linux-<arch>.deb` and `.rpm` with nfpm (the version
+pinned in `mise.toml`) from the archive's files. Nothing is compiled
+(`REQ-9969`).
+
+| Property     | `.deb`                                        | `.rpm`                                             |
+| ------------ | --------------------------------------------- | -------------------------------------------------- |
+| Package name | `vlie`                                        | `vlie`                                             |
+| Architecture | `amd64`, `arm64`                              | `x86_64`, `aarch64`                                |
+| Dependencies | `libc6 (>= 2.35)`, `libgcc-s1`                | `glibc >= 2.35`, `libgcc`                          |
+| Executables  | `/usr/bin/vlie`, `/usr/bin/vlied`             | `/usr/bin/vlie`, `/usr/bin/vlied`                  |
+| License      | `/usr/share/doc/vlie/copyright`               | `/usr/share/licenses/vlie/LICENSE`                 |
+| Notices      | `/usr/share/doc/vlie/THIRD-PARTY-NOTICES.txt` | `/usr/share/licenses/vlie/THIRD-PARTY-NOTICES.txt` |
+
+A package records the version that
+`xtask release-version <version> package` prints: the release version,
+with a stage after `~` and its `-` written `.` (`0.0.2~pre.alpha`). The
+script fails when a binary needs a glibc newer than 2.35, or a shared
+library outside glibc and the GCC runtime, so the declared dependencies
+cover what the binaries load. The packages carry no package signature:
+`SHA256SUMS` and the attestations verify them. No apt or dnf repository
+is hosted, so a user upgrades by installing the newer release's package.
+
+On every run the `verify-linux-packages` jobs, one on each architecture,
+run `tools/verify-linux-packages.sh`. In `debian:stable`,
+`ubuntu:latest` and `fedora:latest` containers it installs a 0.0.0
+package built from the same archive, upgrades to the release's package,
+requires `vlie version` to match the release and `vlied` to start, and
+removes the package with its files. In `debian:11` and `almalinux:9`,
+whose glibc is older than 2.35, the install must fail and name the
+required version. A failure blocks publication.
 
 ### Native artifact smoke test
 
@@ -444,16 +482,21 @@ one mapping from extension target to archive platform, and
 | `alpine-arm64`        | `linux-arm64-musl`  |
 | `darwin-*`, `win32-*` | the same name       |
 
-The `bundle` job requires all 16 inventories and includes them and both
-installer scripts as release assets.
+A `.deb` and an `.rpm` hold the binaries of their architecture's glibc
+archive and share its inventory.
+
+The `bundle` job requires all 16 inventories and 4 Linux packages, and
+includes them and both installer scripts as release assets.
 
 On every run, including a manual `workflow_dispatch` run, the
 `provenance` job attests every digest listed in `SHA256SUMS` (the eight
-archives and eight VSIX files) with `actions/attest-build-provenance`.
-One `sbom` job per VSIX target attests that target's VSIX and its
-bundled archive against their inventories with `actions/attest`. These
-jobs hold `id-token: write` and `attestations: write`. The `verify` job
-then downloads the assembled assets and runs
+archives, eight VSIX files and four Linux packages) with
+`actions/attest-build-provenance`. One `sbom` job per VSIX target
+attests that target's VSIX and its bundled archive against their
+inventories with `actions/attest`, and the `linux-x64` and `linux-arm64`
+jobs attest that architecture's packages against the glibc archive's
+inventory. These jobs hold `id-token: write` and `attestations: write`.
+The `verify` job then downloads the assembled assets and runs
 `tools/verify-release.sh "$GITHUB_REF" dist <owner/repo>`, so a manual
 run verifies attestations pinned to its own ref without publishing. Only
 a signed tag run continues to `draft`, which needs `verify`,
@@ -461,11 +504,11 @@ a signed tag run continues to `draft`, which needs `verify`,
 verification (`verify-cargo-install`).
 
 `tools/verify-release.sh <tag-or-ref> <dir> [<owner/repo>]` checks
-`SHA256SUMS`, requires 8 archives and 8 VSIX files, and for each asset
-runs `gh attestation verify` (GitHub CLI 2.68 or later) against the
-repository, the `release.yml` signer workflow, and the source ref
-(`refs/tags/<tag>` for a bare tag). It then verifies the CycloneDX
-attestation and requires its predicate to equal the published
+`SHA256SUMS`, requires 8 archives, 8 VSIX files and 4 Linux packages,
+and for each asset runs `gh attestation verify` (GitHub CLI 2.68 or
+later) against the repository, the `release.yml` signer workflow, and
+the source ref (`refs/tags/<tag>` for a bare tag). It then verifies the
+CycloneDX attestation and requires its predicate to equal the published
 `.cdx.json` file. The `draft` job downloads the draft assets and runs
 the script on them with `refs/tags/<tag>`. The `verify-installers` job
 downloads `xtask-<platform>` (and `xtask-<musl-platform>` on Linux) and
@@ -567,6 +610,7 @@ tags. A manual release run does not publish.
 | Local `--server` binary reports a different version or invalid output                                          | `scripts/package-local.ts` exits before packaging and names both versions (`REQ-0963`)                    |
 | Package contains `.jar`, JDK/JRE binary, or extension dependencies                                             | `scripts/check-package.ts` fails before packaging (`REQ-0926`)                                            |
 | Package icon is missing, SVG, or under 128 by 128 pixels, or an untrusted SVG is embedded                      | `scripts/check-package.ts` fails before packaging (`REQ-0958`, `REQ-0959`)                                |
+| A packaged binary needs a newer glibc or an undeclared library, or a package fails its container check         | `linux-packages` or `verify-linux-packages` fails, blocking publication (`REQ-9969`)                      |
 | Fewer than 16 SBOMs, or a missing attestation, SBOM, or digest mismatch on verification                        | `bundle`, `verify`, or the verification in `draft` fails before the release is public (`REQ-0964`)        |
 | Broken internal link, or a table of contents entry with no page, in the user guide                             | `guide-links` fails in CI and in the `site` job, before anything is deployed                              |
 | A source of the supported platforms page changes without the page                                              | `cargo xtask guide-test` fails, naming the section and both tables                                        |

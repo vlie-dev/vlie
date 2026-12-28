@@ -503,6 +503,30 @@ fn release_macos_checks_an_unsigned_binary_without_claiming_it_verified() -> Res
     Ok(())
 }
 
+#[test]
+fn linux_packages_are_built_checksummed_attested_and_verified_before_publication() -> Result<()> {
+    let workflow = release_workflows()?;
+    let jobs = workflow_jobs(&workflow)?;
+    let build = jobs["linux-packages"];
+    assert!(build.contains("needs: [checksums]"));
+    assert!(build.contains("name: server-archives"));
+    assert!(build.contains("tools/package-linux.sh \"$arch\" \"$VERSION\""));
+    assert!(build.contains("for arch in x64 arm64; do"));
+    assert!(!build.contains("cargo build"));
+    assert!(jobs["bundle"].contains("needs: [checksums, vscode, linux-packages]"));
+    assert!(
+        jobs["bundle"].contains("sha256sum \"${extensions[@]}\" \"${packages[@]}\" >> SHA256SUMS")
+    );
+    for format in ["deb", "rpm"] {
+        assert!(jobs["sbom"].contains(&format!("${{{{ matrix.target }}}}.{format}\n")));
+    }
+    let verify = jobs["verify-linux-packages"];
+    assert!(verify.contains("runner: ubuntu-24.04-arm"));
+    assert!(verify.contains("name: linux-packages-previous"));
+    assert!(verify.contains("tools/verify-linux-packages.sh"));
+    Ok(())
+}
+
 // --- VerifyRelease ---
 
 struct VerifyReleaseFixture {
@@ -556,6 +580,10 @@ impl VerifyReleaseFixture {
             names.push(format!("vlie-0.0.2-{t}.vsix"));
             names.push(format!("vlie-0.0.2-{t}.vsix.cdx.json"));
         }
+        for t in ["linux-x64", "linux-arm64"] {
+            names.push(format!("vlie-0.0.2-{t}.deb"));
+            names.push(format!("vlie-0.0.2-{t}.rpm"));
+        }
         for name in &names {
             fs::write(assets.join(name), json!({"asset": name}).to_string())?;
         }
@@ -574,7 +602,11 @@ echo "$*" >> "$GH_LOG"
 if [[ "$*" == *--predicate-type* ]]; then
   if [ -n "${GH_SBOM_MISMATCH:-}" ]; then echo '[{"verificationResult":{"statement":{"predicate":{"x":1}}}}]'; exit 0; fi
   asset=$3; sbom="$asset.cdx.json"
-  case "$asset" in *.vsix) ;; *) sbom="${asset%.tar.gz}"; sbom="${sbom%.zip}.cdx.json" ;; esac
+  case "$asset" in
+    *.vsix) ;;
+    *.deb | *.rpm) sbom="${asset%.*}-glibc.cdx.json" ;;
+    *) sbom="${asset%.tar.gz}"; sbom="${sbom%.zip}.cdx.json" ;;
+  esac
   printf '[{"verificationResult":{"statement":{"predicate":%s}}}]' "$(cat "$sbom")"
   exit 0
 fi
@@ -614,7 +646,8 @@ fn release_verify_accepts_complete_attested_release_and_pins_ref() -> Result<()>
         String::from_utf8_lossy(&res.stderr)
     );
     let stdout = String::from_utf8_lossy(&res.stdout);
-    assert_eq!(stdout.matches("verified ").count(), 16);
+    assert_eq!(stdout.matches("verified ").count(), 20);
+    assert!(stdout.contains("verified vlie-0.0.2-linux-arm64.rpm"));
     let log = fs::read_to_string(&f.log)?;
     assert!(log.contains("--source-ref refs/tags/v0.0.2"));
     assert!(log.contains("--signer-workflow vlie-dev/vlie/.github/workflows/release.yml"));
@@ -675,7 +708,8 @@ fn release_verify_rejects_tampered_missing_mismatched_and_wrong_count_assets() -
         let res = f.run("v0.0.2", &[])?;
         assert!(!res.status.success());
         assert!(
-            String::from_utf8_lossy(&res.stderr).contains("expected 8 archives and 8 VSIX files")
+            String::from_utf8_lossy(&res.stderr)
+                .contains("expected 8 archives, 8 VSIX files and 4 Linux packages")
         );
     }
     Ok(())

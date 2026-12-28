@@ -7,6 +7,7 @@ mod check_python;
 mod executable;
 mod installers;
 mod license_headers;
+mod linux_packages;
 mod release;
 mod release_archives;
 mod release_pgo;

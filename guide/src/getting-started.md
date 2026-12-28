@@ -35,6 +35,26 @@ $ vlie version
 vlie ...
 ```
 
+### Linux packages
+
+On Debian, Ubuntu, Fedora and RHEL with glibc 2.35 or later, each
+release also has a `.deb` and an `.rpm` for x64 and arm64. Download the
+one for your system from
+[GitHub Releases](https://github.com/vlie-dev/vlie/releases) and install
+it, which puts `vlie` and `vlied` in `/usr/bin`:
+
+```sh
+sudo apt install ./vlie-<version>-linux-x64.deb
+sudo dnf install ./vlie-<version>-linux-x64.rpm
+```
+
+No apt or dnf repository serves these packages: to upgrade, install the
+newer release's package the same way. Remove it with
+`sudo apt remove vlie` or `sudo dnf remove vlie`. A system with an older
+glibc, such as RHEL 9 with 2.34, refuses the package: extract the
+release's `linux-<arch>-musl` [server archive](#server-archive) there
+instead.
+
 ### From source with Cargo
 
 With Rust 1.100.1 or later (the `rust-version` declared in

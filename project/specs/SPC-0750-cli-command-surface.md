@@ -2178,7 +2178,10 @@ the platform VSIX (`REQ-0965`). The archive checksums and VSIX checksums
 share one `SHA256SUMS`. Versions with a stage suffix publish as GitHub
 pre-releases. A retry can complete a draft before it is published.
 `build-info.json` records the version, commit SHA, and build identifier
-derived from the UTC commit date. Each archive has a CycloneDX SBOM
+derived from the UTC commit date. The release also publishes
+`vlie-<version>-linux-<x64|arm64>.deb` and `.rpm`, which install `vlie`
+and `vlied` from the glibc archive in `/usr/bin` and share `SHA256SUMS`
+(`REQ-9969`; see `SPC-0884`). Each archive has a CycloneDX SBOM
 `vlie-<version>-<platform>.cdx.json`, each VSIX has `<vsix>.cdx.json`,
 and signed build-provenance and SBOM attestations bind every archive and
 VSIX to the workflow run. A manual run attests and verifies without

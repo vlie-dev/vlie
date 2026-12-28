@@ -188,6 +188,13 @@ background `vlied` runs from it: before you upgrade, close your editors
 and wait for `vlied` to exit, by default ten minutes after its last
 client. Add the installation directory to your PATH.
 
+On Debian, Ubuntu, Fedora and RHEL with glibc 2.35 or later, you can
+instead download the release's `.deb` or `.rpm` for x64 or arm64 and
+install it with `sudo apt install ./<file>.deb` or
+`sudo dnf install ./<file>.rpm`. It puts `vlie` and `vlied` in
+`/usr/bin`. There is no package repository, so upgrade by installing the
+newer release's package.
+
 Alternatively, download the archive for your platform from
 [GitHub Releases](https://github.com/vlie-dev/vlie/releases). Extract it
 and keep `vlie` and `vlied` together in the same directory. Both names

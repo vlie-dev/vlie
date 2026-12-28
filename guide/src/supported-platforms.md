@@ -18,6 +18,9 @@ Each release has a server archive and a VSIX for these platforms:
 | win32-x64         | Windows      | x64          | No stated minimum   |
 | win32-arm64       | Windows      | arm64        | No stated minimum   |
 
+The linux-x64-glibc and linux-arm64-glibc binaries also come as `.deb`
+and `.rpm` packages, which require glibc 2.35 or later.
+
 ## Languages
 
 | Language                 | Versions   |

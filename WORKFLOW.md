@@ -256,8 +256,9 @@ once: GitHub Pages with the GitHub Actions source and the custom domain
 `vlie.dev`, and a `github-pages` environment that admits `v*` tags
 (SPC-0884). The guide replaces whatever the domain serves before that.
 
-Each release asset has a CycloneDX SBOM and signed attestations. After
-downloading a release into one directory with `SHA256SUMS`, run
+Each release asset has a CycloneDX SBOM (a `.deb` or `.rpm` shares its
+glibc archive's) and signed attestations. After downloading a release
+into one directory with `SHA256SUMS`, run
 `tools/verify-release.sh v0.0.N <directory>` (needs `gh` 2.68 or later
 and `jq`; the directory must hold every asset) to check the checksums,
 build provenance, and SBOMs. The release workflow runs the same script
