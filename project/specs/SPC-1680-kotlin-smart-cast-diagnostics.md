@@ -26,7 +26,7 @@ states:
 | Theme             | `17` (`smart-casts`, compiler rule)                                                                                                    |
 | Implemented codes | `7` (`K17001`–`K17007`; severity: `7` errors, `0` warnings)                                                                            |
 | Counterparts      | `7` mapped, `0` unmapped in `kind.rs`                                                                                                  |
-| Gold fixtures     | `89` (`K17001`: 11, `K17002`: 4, `K17003`: 4, `K17004`: 6, `K17005`: 11 and 9 near misses, `K17006`: 5 and 2 near misses, `K17007`: 4) |
+| Gold fixtures     | `90` (`K17001`: 12, `K17002`: 4, `K17003`: 4, `K17004`: 6, `K17005`: 11 and 9 near misses, `K17006`: 5 and 2 near misses, `K17007`: 4) |
 | Emitting crate    | `vlie-infer` (`crates/vlie-infer/src/walk/resolve.rs`, `crates/vlie-infer/src/walk/flow.rs`)                                           |
 
 ## Scope
