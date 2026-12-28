@@ -184,6 +184,13 @@ pub(super) fn infer_path<'db>(
                     _ => base,
                 };
             }
+            Some(ImplicitProperty::Extension(property)) => {
+                property.check_dispatch(ctx, expr_id);
+                ctx.in_progress
+                    .path_resolutions
+                    .insert(expr_id, property.name);
+                return InferTy::Resolved(property.ty);
+            }
             Some(ImplicitProperty::Java(property)) => {
                 return super::java_property::read(ctx, expr_id, *property);
             }
@@ -1288,7 +1295,10 @@ pub(super) fn kotlin_property_hidden<'db>(
                 && matches!(
                     m.kind,
                     vlie_def::MemberDeclKind::Field { .. }
-                        | vlie_def::MemberDeclKind::Property { .. }
+                        | vlie_def::MemberDeclKind::Property {
+                            receiver_type_index: None,
+                            ..
+                        }
                 )
         })?;
         Some((*base, member.member_index))
@@ -3900,7 +3910,8 @@ pub(super) fn consumer_visible_type<'db>(
 /// (one level only — does not walk supertypes).
 ///
 /// Returns the resolved field type if found among the class's direct
-/// members.
+/// members. Kotlin extension properties require a separate extension
+/// receiver and are selected through the extension-property scope tower.
 pub(super) fn lookup_field_in_type<'db>(
     ctx: &InferenceContext<'db>,
     tid: TypeId<'db>,
@@ -3930,7 +3941,9 @@ pub(super) fn lookup_field_in_type<'db>(
                 return Some((ty, index));
             }
             return members.iter().enumerate().find_map(|(i, m)| match m {
-                MemberItem::Property(p) if p.name.as_str() == field_name => {
+                MemberItem::Property(p)
+                    if p.receiver_type.is_none() && p.name.as_str() == field_name =>
+                {
                     let ty = super::property::body_class_property_type(ctx, tid, p)
                         .unwrap_or_else(|| Type::new_error(ctx.db));
                     Some((ty, i as u32))
@@ -3952,6 +3965,10 @@ pub(super) fn lookup_field_in_type<'db>(
                             m.kind,
                             vlie_def::MemberDeclKind::Method { .. }
                                 | vlie_def::MemberDeclKind::Constructor { .. }
+                                | vlie_def::MemberDeclKind::Property {
+                                    receiver_type_index: Some(_),
+                                    ..
+                                }
                         )
                 })
                 .and_then(|m| {
@@ -4009,7 +4026,7 @@ pub(super) fn lookup_field_in_type<'db>(
     for (idx, member) in cls.members.iter().enumerate() {
         let (name, ty) = match member {
             MemberItem::Field(f) => (&f.name, Some(&f.type_ref)),
-            MemberItem::Property(p) => (
+            MemberItem::Property(p) if p.receiver_type.is_none() => (
                 &p.name,
                 super::property::read_type_ref(ctx, Some(tid), file_id, p),
             ),

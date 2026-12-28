@@ -230,6 +230,17 @@ pub(super) fn call_names<'db>(
     receiver: Type<'db>,
     fallback: ArityFallback,
 ) -> smallvec::SmallVec<[ResolvedName<'db>; 1]> {
+    call_names_with_applicability(ctx, call, receiver, fallback).0
+}
+
+/// The selected extension level and whether it is applicable rather than a
+/// recovery level.
+pub(super) fn call_names_with_applicability<'db>(
+    ctx: &InferenceContext<'db>,
+    call: &ReceiverCall<'_, 'db>,
+    receiver: Type<'db>,
+    fallback: ArityFallback,
+) -> (smallvec::SmallVec<[ResolvedName<'db>; 1]>, bool) {
     let receiver_matched = Cell::new(false);
     let mut names = super::call::extensions_in_scope_matching(
         ctx,
@@ -254,14 +265,18 @@ pub(super) fn call_names<'db>(
         },
     );
     if names.is_empty() && fallback == ArityFallback::Allowed && receiver_matched.get() {
-        return super::call::extensions_in_scope(ctx, call.expr_id, call.method_name, receiver);
+        return (
+            super::call::extensions_in_scope(ctx, call.expr_id, call.method_name, receiver),
+            false,
+        );
     }
     let local_function =
         |name: &ResolvedName<'db>| super::call::is_local_function_declaration(ctx, name);
     if names.iter().any(local_function) {
         names.retain(|name| local_function(name));
     }
-    names
+    let applicable = !names.is_empty();
+    (names, applicable)
 }
 
 /// The function that the Kotlin call `call` on a value of type `receiver`
@@ -422,7 +437,7 @@ pub fn extensions_accepting<'db>(
             };
             let candidate = match kind {
                 ExtensionKind::Function => Candidate::extension_function(&ctx, &name),
-                ExtensionKind::Property => Candidate::extension_property(&ctx, &name),
+                ExtensionKind::Property => Candidate::extension_property(&ctx, &name, None),
             };
             candidate.is_some_and(|candidate| {
                 super::delegate::receiver_solution(&ctx, &candidate, receiver).is_some()
@@ -624,7 +639,7 @@ fn callable_applicable<'db>(
                     owner: member.owner,
                     member_index: member.index,
                 };
-                let Some(ext) = Candidate::extension_property(ctx, &name) else {
+                let Some(ext) = Candidate::extension_property(ctx, &name, None) else {
                     return false;
                 };
                 if super::delegate::receiver_solution(ctx, &ext, recv_ty).is_none() {

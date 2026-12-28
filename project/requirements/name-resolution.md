@@ -642,7 +642,11 @@ line 253 needs (JLS 8.4.8, 4.5.2).
 - tests: [crates/vlie-testsuite/tests/layers.rs,
   tests/diagnostics/kotlin/06-resolution/CallTowerPriority.kt,
   tests/diagnostics/kotlin/06-resolution/ReceiverTowerIsClean.kt,
-  tests/diagnostics/kotlin/06-resolution/CallTowerReviewClean.kt]
+  tests/diagnostics/kotlin/06-resolution/CallTowerReviewClean.kt,
+  tests/diagnostics/kotlin/06-resolution/ImplicitDispatchExtensionPropertyCall.kt,
+  tests/layers/types/kotlin/ImplicitDispatchExtensionPropertyCall.kt,
+  tests/diagnostics/kotlin/06-resolution/ExtensionPropertyDispatchTowerClean.kt,
+  tests/layers/types/kotlin/ExtensionPropertyDispatchTower.kt]
 
 When resolving a Kotlin name, the analyzer MUST search the scope tower
 in priority order and select candidates only from the first level that

@@ -112,7 +112,17 @@ smart casts and Kotlin-specific language features live in `SPC-0560`.
   has an `invoke` that takes the arguments, comes before a function
   declared further out than the receiver. A value that needs an
   extension `invoke` comes after every function that takes the
-  arguments.
+  arguments. A member extension property can supply a callable value
+  when its dispatch receiver is implicit, including a function literal's
+  receiver. The property lookup follows the dispatch-receiver tower and
+  checks the explicit or implicit extension receiver and invocation
+  applicability before accepting a level. The dispatch receiver's class
+  arguments, projected through inheritance, substitute both types. A
+  property whose value has an applicable member `invoke` or function
+  type precedes a function at a farther dispatch level. Applicable local
+  or captured extension callables precede member extension properties. A
+  property whose receiver or invocation does not apply leaves later
+  levels open.
 - **`walk/overload.rs`**: Implements Java phased applicability
   (`applicable_by_phase`, `select_best_candidate`), JLS §15.12.2.5
   specificity (`more_specific`, `most_specific`),
@@ -412,17 +422,19 @@ candidate.
   getters read as Kotlin properties (`java_property::find`, REQ-9917).
   In both languages the receiver is evaluated standalone, with no
   expected type, so the type expected of the access binds no type
-  argument of the receiver. In Kotlin, a field or property the code
-  can't access yields to the property of a getter it can access, then to
-  an extension property. When neither exists, the access resolves to the
-  member, and one declared in source is reported (`K04002`). A private
-  member of a Java class file is inaccessible, and so are a
-  package-private one of another package and a `protected` one outside
-  its package and subclasses. A Kotlin package-qualified selection can
-  resolve to a non-extension property declared in workspace source. A
-  value or type with the leading segment's name hides the package.
-  Inference records the declaring file facade and member index for the
-  property and uses its type from the declaring file.
+  argument of the receiver. Kotlin ordinary member lookup excludes
+  extension properties, which require a separate extension receiver. A
+  field or property the code can't access yields to the property of a
+  getter it can access, then to an extension property. When neither
+  exists, the access resolves to the member, and one declared in source
+  is reported (`K04002`). A private member of a Java class file is
+  inaccessible, and so are a package-private one of another package and
+  a `protected` one outside its package and subclasses. A Kotlin
+  package-qualified selection can resolve to a non-extension property
+  declared in workspace source. A value or type with the leading
+  segment's name hides the package. Inference records the declaring file
+  facade and member index for the property and uses its type from the
+  declaring file.
 - **Writes to the property of a Java getter (`walk/setter_access.rs`,
   `walk/java_property.rs`)**: A write to the property calls the setter
   named after the getter, `setName` for `getName` and `setOpen` for
@@ -807,12 +819,21 @@ compiled declarations.
 
 The scope-order and specificity contracts are exercised by
 `tests/diagnostics/kotlin/06-resolution/CallTowerPriority.kt`,
-`tests/diagnostics/kotlin/06-resolution/ReceiverTowerIsClean.kt`, and
-`tests/diagnostics/kotlin/06-resolution/CallTowerReviewClean.kt`
-(REQ-7341). `tests/layers/types/kotlin/CallTowerLibrarySpecificity.kt`
-and the `comparable_extrema_choose_fixed_library_overloads` inference
-test check the inferred result and chosen fixed overload of generic
-library extrema.
+`tests/diagnostics/kotlin/06-resolution/ReceiverTowerIsClean.kt`,
+`tests/diagnostics/kotlin/06-resolution/CallTowerReviewClean.kt`, and
+`tests/diagnostics/kotlin/06-resolution/ImplicitDispatchExtensionPropertyCall.kt`
+(REQ-7341).
+`tests/layers/types/kotlin/ImplicitDispatchExtensionPropertyCall.kt`
+records the result types of explicit and implicit property calls and
+competing candidates. The dispatch-tower diagnostics and type golds
+`ExtensionPropertyDispatchTowerClean.kt` and
+`ExtensionPropertyDispatchTower.kt` also cover generic dispatch
+receivers, body classes, local extension values, and invocation
+applicability.
+`tests/layers/types/kotlin/CallTowerLibrarySpecificity.kt` and the
+`comparable_extrema_choose_fixed_library_overloads` inference test check
+the inferred result and chosen fixed overload of generic library
+extrema.
 `tests/diagnostics/kotlin/06-resolution/FunctionOverSamClean.kt` and
 `tests/layers/types/kotlin/FunctionOverSam.kt` cover a generic
 function-type overload competing with a Java SAM overload and the return

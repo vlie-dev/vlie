@@ -2393,12 +2393,32 @@ pub(super) fn check_unsafe_call<'db>(
         return;
     }
     let range = ctx.expr_diagnostic_range(receiver);
+    report_unsafe_receiver(ctx, range, &display);
+}
+
+/// K12004 on a selected member extension property whose implicit dispatch
+/// receiver may be null. The receiver has no expression at the use site,
+/// so the diagnostic marks the access itself.
+pub(super) fn check_unsafe_dispatch<'db>(
+    ctx: &mut InferenceContext<'db>,
+    expr: ExprId<'db>,
+    dispatch: Type<'db>,
+) {
+    if let Some(display) = nullable_receiver_display(ctx, &InferTy::Resolved(dispatch)) {
+        let range = ctx.expr_diagnostic_range(expr);
+        if !range.is_empty() {
+            report_unsafe_receiver(ctx, range, &display);
+        }
+    }
+}
+
+fn report_unsafe_receiver(ctx: &mut InferenceContext<'_>, range: rowan::TextRange, display: &str) {
     ctx.in_progress
         .diagnostics
         .push(vlie_common::Diagnostic::with_args(
             vlie_common::DiagnosticKind::KUnsafeCall,
             range,
-            [smol_str::SmolStr::new(&display)],
+            [smol_str::SmolStr::new(display)],
         ));
 }
 

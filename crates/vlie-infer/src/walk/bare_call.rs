@@ -91,12 +91,20 @@ pub(super) fn on_literal_receiver<'db>(
         if let Some(result) = on_receivers(ctx, call, vec![receiver], fallback) {
             return Some(result);
         }
-        if fallback == ArityFallback::Refused
-            && let Some((name, result)) =
-                super::extension::type_extension_call(ctx, call, receiver, true)
-        {
-            super::call::record_call_resolution(ctx, call.expr_id, &name);
-            return Some(result);
+        if fallback == ArityFallback::Refused {
+            let names = super::extension::call_names(ctx, call, receiver, fallback);
+            if let Some(result) =
+                super::invoke::extension_property_call(ctx, call, Some(receiver), &names, false)
+            {
+                return Some(result);
+            }
+            if !names.is_empty()
+                && let Some((name, result)) =
+                    super::extension::type_extension_call(ctx, call, receiver, true)
+            {
+                super::call::record_call_resolution(ctx, call.expr_id, &name);
+                return Some(result);
+            }
         }
     }
     None

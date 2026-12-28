@@ -423,10 +423,39 @@ pub fn resolve_extension_in_body_any<'db>(
     .resolve(name, supertypes)
 }
 
-/// Resolve `name` to the extension properties a receiver has at `scope`: those
-/// of the nearest scope with one `accepts` takes for the receiver. No other
-/// lookup finds an extension property, because a name alone, without a
-/// receiver, doesn't denote it.
+/// The extension properties named `name` on one dispatch receiver. Local
+/// and anonymous classes store their declarations in the declaring body.
+/// The inference caller supplies inferred supertypes of body classes.
+pub fn extension_properties_of_dispatch<'db>(
+    db: &'db dyn Db,
+    from: FileId,
+    dispatch: TypeId<'db>,
+    name: &str,
+) -> SmallVec<[ResolvedName<'db>; 1]> {
+    if let Some(members) = vlie_hir::local_or_anon_members(db, dispatch) {
+        return members
+            .iter()
+            .enumerate()
+            .filter_map(|(index, member)| {
+                let vlie_def::MemberItem::Property(property) = member else {
+                    return None;
+                };
+                (property.name.as_str() == name && property.receiver_type.is_some()).then_some(
+                    ResolvedName::Member {
+                        owner: dispatch,
+                        member_index: index as u32,
+                    },
+                )
+            })
+            .collect();
+    }
+    let mut found = members_over_type_closure(db, dispatch, name, from);
+    found.retain(|candidate| shared::is_extension_property(db, from, candidate));
+    found
+}
+
+/// Resolve extension properties in the lexical scopes of a body. The
+/// inference caller searches its typed implicit dispatch receivers first.
 pub fn resolve_extension_property_in_body<'db>(
     db: &'db dyn Db,
     site: &UseSite<'_, 'db>,

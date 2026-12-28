@@ -773,6 +773,16 @@ Primary entry points in `crates/vlie-resolve/src/resolve/mod.rs`:
   can't take the call's explicit receiver (`SPC-1570`, `K06007`). A
   lookup with a predicate is answered directly, not from the per-scope
   memo.
+- `extension_properties_of_dispatch` reads the named extension
+  properties of a dispatch class and its inherited members. Local and
+  anonymous declarations come from the declaring body, with inferred
+  supertypes supplied by inference. The inference walk retains the typed
+  dispatch receiver, substitutes its class arguments, and searches the
+  implicit receiver tower in order, filtering by receiver and invocation
+  applicability. Ordinary member-property lookup excludes declarations
+  with an extension receiver. `resolve_extension_property_in_body`
+  supplies lexical and imported declarations. Nullable dispatch
+  receivers are used for recovery when no safe declaration answers.
 - `resolve_name_in_body_any(db, file_import_map, func, body, scope, name, ns, supertypes) -> SmallVec<[ResolvedName<'db>; 1]>`
   — same tower without visibility filtering, used by `vlie-infer` to
   report access diagnostics (`J04001`/`K04002`) when the filtered lookup

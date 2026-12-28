@@ -60,6 +60,9 @@ pub(super) fn is_extension_property<'db>(
     else {
         return false;
     };
+    if let Some(members) = vlie_hir::local_or_anon_members(db, owner) {
+        return matches!(members.get(member_index as usize), Some(vlie_def::MemberItem::Property(p)) if p.receiver_type.is_some());
+    }
     vlie_def::type_decl_from(db, from, owner)
         .member(db, member_index)
         .is_some_and(|member| {

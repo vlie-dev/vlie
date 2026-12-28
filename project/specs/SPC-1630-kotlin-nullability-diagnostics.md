@@ -69,6 +69,9 @@ warnings (`K12012`–`K12017`).
   depend on cross-call invariants or unmodeled control-flow joins) do
   not trigger false positives. Member property smart-cast stability
   (`K17001`–`K17004`, `K17007`) is checked independently in `SPC-1680`.
+  Member extension-property dispatch receivers carry their effective
+  inferred types, so `K12004` also checks the selected implicit dispatch
+  receiver when it is nullable.
 - `K12013`–`K12017` are configurable compiler warnings (`REQ-8911`,
   `REQ-9721`) silenced by `-nowarn`, `[lint.rules]` configuration
   (`SPC-0250`), or `@Suppress` with each code's kotlinc name
@@ -96,7 +99,7 @@ and nullable-declaration fixes (REQ-7709).
 | `K12001` | `KNullabilityMismatch`                                    | Error                   | `kotlinc["INITIALIZER_TYPE_MISMATCH", "TYPE_MISMATCH"]`                     | `vlie-infer` (`walk/flow.rs`)                          | 2        |
 | `K12002` | `KNullForNonNullType`                                     | Error                   | `kotlinc["NULL_FOR_NONNULL_TYPE"]`                                          | `vlie-infer` (`walk/flow.rs`, `walk/entry.rs`)         | 5        |
 | `K12003` | `KUnexpectedSafeCall`                                     | Error                   | `kotlinc["UNEXPECTED_SAFE_CALL"]`                                           | `vlie-infer` (`walk/expr.rs`)                          | 2        |
-| `K12004` | `KUnsafeCall`                                             | Error                   | `kotlinc["UNSAFE_CALL"]`                                                    | `vlie-infer` (`walk/flow.rs`)                          | 8        |
+| `K12004` | `KUnsafeCall`                                             | Error                   | `kotlinc["UNSAFE_CALL"]`                                                    | `vlie-infer` (`walk/flow.rs`)                          | 13       |
 | `K12005` | `KUnsafeOperatorCall`                                     | Error                   | `kotlinc["UNSAFE_OPERATOR_CALL"]`                                           | `vlie-infer` (`walk/flow.rs`)                          | 3        |
 | `K12006` | `KUnsafeImplicitInvokeCall`                               | Error                   | `kotlinc["UNSAFE_IMPLICIT_INVOKE_CALL"]`                                    | `vlie-infer` (`walk/flow.rs`)                          | 1        |
 | `K12008` | `KUnsafeInfixCall`                                        | Error                   | `kotlinc["UNSAFE_INFIX_CALL"]`                                              | `vlie-infer` (`walk/flow.rs`)                          | 3        |
@@ -154,7 +157,10 @@ and nullable-declaration fixes (REQ-7709).
   flow-narrowed type remains `Nullability::Nullable`. Safe calls and
   synthetic calls are excluded. A local initialized from a Java call
   uses the return type classified in the Java declaration view,
-  including resolved type-parameter bounds (SPC-0500). (REQ-6154)
+  including resolved type-parameter bounds (SPC-0500). A member
+  extension-property read or call also reports an implicit nullable
+  dispatch receiver when no safe declaration applies. A safe outer
+  dispatch receiver takes precedence. (REQ-6154, REQ-9717)
 - **Message:**
   `"Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type '{0}'. Use '?.', assert non-null with '!!', or guard with a null check."`
 - **Compiler reference:** `kotlinc["UNSAFE_CALL"]`.
