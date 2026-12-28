@@ -1445,4 +1445,7 @@ pub fn set_memo_capacity(db: &mut dyn Db, budget: vlie_common::MemoBudget) {
     file_flow_diagnostics::set_lru_capacity(db, cap);
     flow_diagnostics::set_lru_capacity(db, cap);
     crate::effective_finality::set_lru_capacity(db, cap);
+    crate::single_write::set_lru_capacity(db, cap);
+    crate::collection_mutation::set_lru_capacity(db, cap);
+    crate::nullability::set_lru_capacity(db, cap);
 }

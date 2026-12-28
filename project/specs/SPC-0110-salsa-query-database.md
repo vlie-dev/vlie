@@ -455,7 +455,7 @@ and Wasmtime host during extension discovery (`SPC-0330`, `SPC-0333`).
   carries `#[salsa_value(unsafe(prove(...)))]`, whose bound on the
   field's `'db` part keeps that part compiler-checked.
   `unsafe(non_salsa_values)`, which removes the check for a whole query,
-  is limited to twelve tracked queries whose values hold foreign types
+  is limited to fifteen tracked queries whose values hold foreign types
   throughout: `function_body` (`la_arena::Arena<T>`,
   `la_arena::ArenaMap` and `la_arena::Idx<T>` ids in the body, source
   map and scopes) and `body_sites` (`la_arena::Idx<T>` keys beside
@@ -469,16 +469,18 @@ and Wasmtime host during extension discovery (`SPC-0330`, `SPC-0333`).
   captured candidate), `body_uses` (`ScopeIdx` keys and `SmolStr` names)
   and `scope_answers` (its `ScopeIdx` argument, `BindingId` answers and
   `SmolStr` keys) in `vlie-resolve`; `not_effectively_final_locals`
-  (`BindingId` keys) in `vlie-cfg`; `file_references` (the `BindingId`
-  of a `DefKind::Local` key and `TextRange` values) in `vlie-analysis`;
-  and `confirmed_references` (`OnceLock<Box<[KeyedReference]>>` with
-  owned stable keys and ranges), and `reference_lens_targets`
-  (`OnceLock<LensTargets>` with owned file ids and byte ranges) in
-  `vlie-service`. Every other tracked query derives or accepts its
-  value: `file_import_map`, `member_closure`, which keeps each member as
-  a `ClosureMember` of declaring type and member index and spells it as
-  `ResolvedName::Member` outside the memo, and
-  `workspace_named_subtypes`, an `FxHashMap` of interned `TypeId`s,
+  (`BindingId` keys), `single_write_analysis` (`BindingId` and
+  `MemberId` keys), `collection_mutation_analysis` (`BindingId` keys),
+  and `nullability_flow` (`ExprId` and `BindingId` keys) in `vlie-cfg`;
+  `file_references` (the `BindingId` of a `DefKind::Local` key and
+  `TextRange` values) in `vlie-analysis`; and `confirmed_references`
+  (`OnceLock<Box<[KeyedReference]>>` with owned stable keys and ranges),
+  and `reference_lens_targets` (`OnceLock<LensTargets>` with owned file
+  ids and byte ranges) in `vlie-service`. Every other tracked query
+  derives or accepts its value: `file_import_map`, `member_closure`,
+  which keeps each member as a `ClosureMember` of declaring type and
+  member index and spells it as `ResolvedName::Member` outside the memo,
+  and `workspace_named_subtypes`, an `FxHashMap` of interned `TypeId`s,
   among them. Every opt-out carries a `// SAFETY:` comment directly
   above its attribute, past doc comments and other attributes, that
   names the blocking type in backticks without leaning on another

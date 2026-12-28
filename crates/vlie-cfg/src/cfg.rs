@@ -170,6 +170,9 @@ pub enum CfgOp<'db> {
     Read(BindingId<'db>, ExprId<'db>),
     /// A write to a local (`x = …`, `let x = …`, `x++`).
     Write(BindingId<'db>, ExprId<'db>),
+    /// A completed non-local store (`this.f = …`, `a[i] = …`, `this.f++`)
+    /// emitted after both the target and right-hand side have completed.
+    Store(ExprId<'db>),
     /// Any other side-effecting / value expression with no local read/write
     /// relevance (calls, literals, field access, …).
     Expr(ExprId<'db>),
