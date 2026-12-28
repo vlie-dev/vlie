@@ -109,10 +109,7 @@ fn sync_options(project: &Project, repo_dir: &Path) -> vlie_project::SyncOptions
         .with_trust_policy(vlie_project::TrustPolicy::ClientTrusted)
         .with_progress(log_line);
     for property in project.build_properties {
-        let properties = match property.tool {
-            vlie_project::BuildSystemOverride::Maven => &mut options.settings.maven.properties,
-            vlie_project::BuildSystemOverride::Gradle => &mut options.settings.gradle.properties,
-        };
+        let properties = options.settings.properties_mut(property.tool);
         properties.insert(property.name.to_owned(), property.value.to_owned());
     }
     options
@@ -208,7 +205,7 @@ fn sync_and_stamp(
     let _ = std::fs::remove_file(stamp_path(repo_dir));
     for property in project.build_properties {
         log_line(&format!(
-            "{} {}={} ({})",
+            "{:?} {}={} ({})",
             property.tool, property.name, property.value, property.reason
         ));
     }
@@ -386,6 +383,36 @@ mod tests {
             "the check that follows finds the model current"
         );
         assert!(synced_by(&root, SYNC_FINGERPRINT));
+    }
+
+    #[test]
+    fn catalog_properties_are_routed_to_their_own_tools() {
+        let project = Project::sync(
+            "fixture",
+            "owner/fixture",
+            "main",
+            "0",
+            projects::Language::Java,
+        )
+        .with_build_properties(&[
+            projects::BuildProperty {
+                tool: vlie_project::BuildPropertyTool::Maven,
+                name: "example.mode",
+                value: "maven",
+                reason: "Exercise Maven user properties.",
+            },
+            projects::BuildProperty {
+                tool: vlie_project::BuildPropertyTool::Gradle,
+                name: "example.mode",
+                value: "gradle",
+                reason: "Exercise Gradle project properties.",
+            },
+        ]);
+        let settings = sync_options(&project, Path::new(".")).settings;
+        assert_eq!(settings.maven.properties["example.mode"], "maven");
+        assert_eq!(settings.gradle.properties["example.mode"], "gradle");
+        assert!(settings.bazel.targets.is_empty());
+        settings.validate().unwrap();
     }
 
     #[cfg(unix)]
@@ -575,7 +602,7 @@ printf '%s' '{"version":2,"build_system":"gradle","modules":[]}' > .vlie/sync-ou
             projects::Language::Java,
         )
         .with_build_properties(&[projects::BuildProperty {
-            tool: vlie_project::BuildSystemOverride::Maven,
+            tool: vlie_project::BuildPropertyTool::Maven,
             name: "example.mode",
             value: "enabled",
             reason: "Exercise Maven user properties in the fixture.",

@@ -47,6 +47,15 @@ pub struct BazelSyncSection {
     pub targets: Vec<String>,
 }
 
+/// Build tools whose sync configuration accepts named properties.
+#[derive(Debug, Copy, Clone, PartialEq, Eq)]
+pub enum BuildPropertyTool {
+    /// Maven user properties (`-D`).
+    Maven,
+    /// Gradle project properties (`-P`).
+    Gradle,
+}
+
 /// Just the table the build tool needs. Analysis and formatting keys are
 /// validated by the full workspace configuration consumer.
 #[derive(Deserialize)]
@@ -79,6 +88,14 @@ pub(crate) fn load_sync_from(root: &Path) -> Result<SyncSection, ConfigError> {
 }
 
 impl SyncSection {
+    /// Access the named properties for the designated build tool.
+    pub fn properties_mut(&mut self, tool: BuildPropertyTool) -> &mut BTreeMap<String, String> {
+        match tool {
+            BuildPropertyTool::Maven => &mut self.maven.properties,
+            BuildPropertyTool::Gradle => &mut self.gradle.properties,
+        }
+    }
+
     /// Validate the values before they can become build arguments.
     ///
     /// # Errors

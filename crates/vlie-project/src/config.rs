@@ -29,7 +29,9 @@ mod rules;
 mod starlark;
 mod sync;
 
-pub use sync::{BazelSyncSection, GradleSyncSection, MavenSyncSection, SyncSection};
+pub use sync::{
+    BazelSyncSection, BuildPropertyTool, GradleSyncSection, MavenSyncSection, SyncSection,
+};
 pub(crate) use sync::{load_sync, load_sync_from};
 
 use lint::parse_setting;

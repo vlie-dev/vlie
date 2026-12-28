@@ -218,28 +218,29 @@ they mutate shared Git, Maven, and Gradle caches:
   in `jar_pool` or `modules[*].dependencies` is absent from disk
   (`REQ-7057`). A catalog entry can declare Maven user properties or
   Gradle project properties, each with a name, value, and reason. The
-  harness passes these through validated `SyncOptions` for initial sync,
-  explicit resync, and refresh of stale build files. The corpus sync
-  stamp includes the catalog properties when present, so adding,
-  changing, or removing them also forces a resync of an otherwise
-  unchanged checkout (`REQ-3751`). `grpc-java` sets Gradle's
-  `skipCodegen=true` to consume its checked-in generated protobuf
-  sources without a native generator, and `skipAndroid=true` to select
-  the non-Android build declared in its settings. `poi` sets
-  `jdkVersion=17` to select its Java 17 compilation toolchain for javac
-  capture. Each of those staleness conditions removes the stamp and runs
-  `vlie_project::sync` with `SyncOptions::resync`, as
-  `vlie sync --resync` does, which discards the stale
-  `.vlie/project.json` before it runs the build, so a failed resync
-  leaves neither behind and an earlier run's leftover output can't stand
-  in for the new sync; a project with no model syncs plainly. A refresh
-  of a stale model that fails, or whose failure `.vlie/sync-run.json`
-  already records, keeps the last model in use and is that project's
-  preparation error; the project still has a model, so `--prepare`
-  doesn't name it. A model that doesn't load counts as unsynced in the
-  check run. `check_one` takes the project's preparation error and keeps
-  the `ProjectConfigError`; the preparation error takes precedence, and
-  either one opens the project's console report as
+  `BuildPropertyTool` type covers these two property destinations; Bazel
+  sync settings use target patterns. The harness passes properties
+  through validated `SyncOptions` for initial sync, explicit resync, and
+  refresh of stale build files. The corpus sync stamp includes the
+  catalog properties when present, so adding, changing, or removing them
+  also forces a resync of an otherwise unchanged checkout (`REQ-3751`).
+  `grpc-java` sets Gradle's `skipCodegen=true` to consume its checked-in
+  generated protobuf sources without a native generator, and
+  `skipAndroid=true` to select the non-Android build declared in its
+  settings. `poi` sets `jdkVersion=17` to select its Java 17 compilation
+  toolchain for javac capture. Each of those staleness conditions
+  removes the stamp and runs `vlie_project::sync` with
+  `SyncOptions::resync`, as `vlie sync --resync` does, which discards
+  the stale `.vlie/project.json` before it runs the build, so a failed
+  resync leaves neither behind and an earlier run's leftover output
+  can't stand in for the new sync; a project with no model syncs
+  plainly. A refresh of a stale model that fails, or whose failure
+  `.vlie/sync-run.json` already records, keeps the last model in use and
+  is that project's preparation error; the project still has a model, so
+  `--prepare` doesn't name it. A model that doesn't load counts as
+  unsynced in the check run. `check_one` takes the project's preparation
+  error and keeps the `ProjectConfigError`; the preparation error takes
+  precedence, and either one opens the project's console report as
   `sync or model load failed: <error>`, whether the check completes,
   crashes, compares for determinism or updates the baseline, and is
   recorded in the artifact's `sync_error`, so the report page for the

@@ -131,7 +131,7 @@ impl Project {
 #[derive(Debug)]
 pub(crate) struct BuildProperty {
     /// The build tool whose user or project property receives the value.
-    pub(crate) tool: vlie_project::BuildSystemOverride,
+    pub(crate) tool: vlie_project::BuildPropertyTool,
     /// The property name, without a command-line prefix.
     pub(crate) name: &'static str,
     /// The property value as accepted by the upstream build.
