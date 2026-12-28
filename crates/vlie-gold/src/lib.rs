@@ -629,16 +629,22 @@ impl GoldWriter {
             })
             .collect();
         let has_any_output_dir = class_output_dir.is_some() || !module_output_dirs.is_empty();
-        // `-Wextra` or `-Xuse-fir-experimental-checkers` among the Kotlin
-        // arguments reaches the checks through the file's compilation, as a
-        // synced module's does.
+        // Pass any Kotlin compiler arguments (`-module-name=...`, `-Wextra`,
+        // `-Xuse-fir-experimental-checkers`, `-Xjsr305=...`,
+        // `-Xjspecify-annotations=...`, `-Xnullability-annotations=...`,
+        // `-XXLanguage:...`, `-nowarn`) into the file's compilation, as a synced
+        // module does.
         let mut kotlin_args = header.kotlin_args.clone();
         if let Some(module) = &header.kotlin_module_name {
             kotlin_args.push(format!("-module-name={module}"));
         }
+        if header.options.iter().any(|o| o == "-nowarn") {
+            kotlin_args.push("-nowarn".to_string());
+        }
         let kotlinc = (header.kotlin_module_name.is_some()
             || vlie_common::kotlinc_extra_warnings(&kotlin_args)
-            || vlie_common::kotlinc_experimental_checkers(&kotlin_args))
+            || vlie_common::kotlinc_experimental_checkers(&kotlin_args)
+            || !kotlin_args.is_empty())
         .then(|| std::sync::Arc::new(vlie_salsa::KotlincOptions::parse(&kotlin_args)));
         let options = vlie_salsa::CompilerOptions::new(
             db.db(),

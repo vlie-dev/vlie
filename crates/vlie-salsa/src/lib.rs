@@ -34,7 +34,7 @@ mod parse_observations;
 mod refinement;
 pub use kotlinc_options::{
     KotlinPluginConfig, KotlincOptions, can_read_internal, can_read_internal_from,
-    kotlinc_options_of, target_platform_of,
+    java_nullability_settings_of, kotlinc_options_of, target_platform_of,
 };
 pub use vlie_common::TargetPlatform;
 pub mod test_db;
@@ -236,6 +236,12 @@ pub fn check_enabled(db: &dyn Db, file: FileId, kind: vlie_common::DiagnosticKin
                     .is_some_and(|options| options.experimental_checkers);
             }
             if kind.javac_lint().is_none() {
+                if matches!(kind.counterpart(), vlie_common::Counterpart::Kotlinc(_))
+                    && base == vlie_common::Severity::Warning
+                    && kotlinc_options_of(db, file).is_some_and(|options| options.nowarn)
+                {
+                    return false;
+                }
                 return kind.enabled_by_default();
             }
             let versions = resolve_target_versions(db, file);

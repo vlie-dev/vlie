@@ -44,23 +44,38 @@ impl SamRule {
     ) -> bool {
         match self {
             Self::Java => true,
-            Self::Kotlin => {
-                if vlie_def::type_decl_in(db, view, base).kind(db)
-                    == vlie_def::DeclKind::FunInterface
-                {
-                    return true;
+            Self::Kotlin => match vlie_def::declaring_language(db, view, base) {
+                Some(vlie_salsa::Language::Kotlin | vlie_salsa::Language::KotlinScript) => {
+                    admits_kotlin_fun_interface(db, view, base)
+                        || is_kotlin_function_class(db, base)
                 }
-                // An interface of unknown origin is not taken for a Kotlin
-                // one, so this rule rejects only what it knows.
-                match vlie_def::declaring_language(db, view, base) {
-                    Some(vlie_salsa::Language::Kotlin | vlie_salsa::Language::KotlinScript) => {
-                        is_kotlin_function_class(db, base)
-                    }
-                    _ => true,
-                }
-            }
+                _ => admits_java_sam(db, view, base),
+            },
         }
     }
+}
+
+/// Kotlin functional interface conversion requires the `fun` modifier on
+/// the target declaration, even when its sole method is inherited from Java.
+fn admits_kotlin_fun_interface<'db>(
+    db: &'db dyn vlie_salsa::Db,
+    view: vlie_def::ClassViewKey<'db>,
+    base: TypeId<'db>,
+) -> bool {
+    vlie_def::type_decl_in(db, view, base).kind(db) == vlie_def::DeclKind::FunInterface
+}
+
+/// Kotlin's Java SAM conversion accepts a Java interface without a `fun`
+/// modifier. An unknown origin remains eligible for structural inspection.
+fn admits_java_sam<'db>(
+    db: &'db dyn vlie_salsa::Db,
+    view: vlie_def::ClassViewKey<'db>,
+    base: TypeId<'db>,
+) -> bool {
+    matches!(
+        vlie_def::type_decl_in(db, view, base).kind(db),
+        vlie_def::DeclKind::Interface | vlie_def::DeclKind::FunInterface
+    )
 }
 
 /// Whether `base` is one of Kotlin's function-type classes, `kotlin.FunctionN`
@@ -204,6 +219,14 @@ struct AbstractMethod<'db> {
     merged: Vec<(TypeId<'db>, u32)>,
 }
 
+/// Whether methods are an overriding declaration and its ancestor or two
+/// methods inherited together.
+#[derive(Copy, Clone, PartialEq, Eq)]
+enum MethodComparison {
+    Override,
+    Inherited,
+}
+
 impl<'db> AbstractMethod<'db> {
     /// Whether `self` and `other`, read as members of `root`, are one
     /// method: the same member reached twice, or methods of two
@@ -220,6 +243,7 @@ impl<'db> AbstractMethod<'db> {
         view: vlie_def::ClassViewKey<'db>,
         root: TypeId<'db>,
         other: &AbstractMethod<'db>,
+        comparison: MethodComparison,
     ) -> Option<bool> {
         if self.name != other.name || self.arity != other.arity {
             return Some(false);
@@ -236,7 +260,34 @@ impl<'db> AbstractMethod<'db> {
                 m.member_index,
             )
         };
-        Some(erased(self)? == erased(other)?)
+        let own = erased(self)?;
+        let inherited = erased(other)?;
+        if own == inherited {
+            return Some(true);
+        }
+        // A Kotlin non-null primitive also overrides a Java platform wrapper
+        // (e.g. Int overrides Integer). This applies to an actual override,
+        // not to two unrelated inherited declarations: kotlinc counts those
+        // as separate abstract methods when their JVM signatures differ.
+        if comparison != MethodComparison::Override
+            || !view.target_platform(db).uses_jvm()
+            || !matches!(
+                vlie_def::declaring_language(db, view, self.owner),
+                Some(vlie_salsa::Language::Kotlin | vlie_salsa::Language::KotlinScript)
+            )
+            || vlie_def::declaring_language(db, view, other.owner)
+                != Some(vlie_salsa::Language::Java)
+        {
+            return Some(false);
+        }
+        Some(
+            own.len() == inherited.len()
+                && own.iter().zip(inherited.iter()).all(|(kotlin, java)| {
+                    kotlin == java
+                        || vlie_types::PrimitiveType::from_boxed_class_name(java)
+                            .is_some_and(|primitive| primitive.kotlin_name() == kotlin)
+                }),
+        )
     }
 }
 
@@ -287,8 +338,27 @@ fn abstract_signatures<'db>(
         }
     }
     let mut inherited: Vec<AbstractMethod<'db>> = Vec::new();
-    for iface in decl.interfaces(db).iter() {
-        abstract_signatures(db, view, root, *iface, depth + 1, &mut inherited)?;
+    // Kotlin's item tree stores the first written supertype in the superclass
+    // slot. Count it when it resolves to a superinterface, including when a
+    // Java lambda targets the Kotlin declaration (JLS 9.8). Object is excluded.
+    let first_interface = if matches!(
+        vlie_def::declaring_language(db, view, base),
+        Some(vlie_salsa::Language::Kotlin | vlie_salsa::Language::KotlinScript)
+    ) {
+        decl.superclass(db).filter(|&parent| {
+            vlie_def::type_decl_in(db, view, parent)
+                .kind(db)
+                .is_interface_like()
+        })
+    } else {
+        None
+    };
+    let interfaces = decl.interfaces(db);
+    for iface in first_interface
+        .into_iter()
+        .chain(interfaces.iter().copied())
+    {
+        abstract_signatures(db, view, root, iface, depth + 1, &mut inherited)?;
     }
     // A method `base` declares overrides the inherited ones of its
     // signature, which are then no members of it; methods inherited from two
@@ -298,7 +368,7 @@ fn abstract_signatures<'db>(
     for k in inherited {
         let mut overridden = false;
         for c in own_concrete.iter().chain(&own_abstract) {
-            if c.same_method(db, view, root, &k)? {
+            if c.same_method(db, view, root, &k, MethodComparison::Override)? {
                 overridden = true;
                 break;
             }
@@ -310,7 +380,7 @@ fn abstract_signatures<'db>(
     for method in own_abstract.into_iter().chain(kept_inherited) {
         let mut found = None;
         for (i, o) in out.iter().enumerate() {
-            if o.same_method(db, view, root, &method)? {
+            if o.same_method(db, view, root, &method, MethodComparison::Inherited)? {
                 found = Some(i);
                 break;
             }

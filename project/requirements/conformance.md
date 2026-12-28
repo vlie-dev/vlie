@@ -490,9 +490,34 @@ are enabled by default, while all other `-Xlint` categories and hidden
 
 - class: functional
 - status: approved
-- revised: 2026-12-23
+- revised: 2026-12-27
 - verification: behavioural
 - tests: [crates/vlie-workspace/src/bootstrap.rs,
+  tests/diagnostics/kotlin/12-nullability/JavaAnnotationsBytecodeWarnMode.kt,
+  tests/diagnostics/kotlin/12-nullability/JavaAnnotationsJSpecifyIgnoreMode.kt,
+  tests/diagnostics/kotlin/12-nullability/JavaAnnotationsJSpecifyLanguageVersion20.kt,
+  tests/diagnostics/kotlin/12-nullability/JavaAnnotationsJSpecifyStrictMode.kt,
+  tests/diagnostics/kotlin/12-nullability/JavaAnnotationsJSpecifyWarnMode.kt,
+  tests/diagnostics/kotlin/12-nullability/JavaAnnotationsJakartaLanguageVersion20.kt,
+  tests/diagnostics/kotlin/12-nullability/JavaAnnotationsJsr305IgnoreMode.kt,
+  tests/diagnostics/kotlin/12-nullability/JavaAnnotationsJsr305StrictMode.kt,
+  tests/diagnostics/kotlin/12-nullability/JavaAnnotationsJsr305WarnMode.kt,
+  tests/diagnostics/kotlin/12-nullability/JavaAnnotationsNowarnConfigured.kt,
+  tests/diagnostics/kotlin/12-nullability/JavaAnnotationsNullabilityFlagWarn.kt,
+  tests/diagnostics/kotlin/12-nullability/JavaAnnotationsPrecedenceAndFamilies.kt,
+  tests/diagnostics/kotlin/12-nullability/JavaAnnotationsReceiverMutabilityBytecode.kt,
+  tests/diagnostics/kotlin/12-nullability/JavaAnnotationsReceiverMutabilityIgnore.kt,
+  tests/diagnostics/kotlin/12-nullability/JavaAnnotationsReceiverMutabilityStrict.kt,
+  tests/diagnostics/kotlin/12-nullability/JavaAnnotationsReceiverMutabilityWarn.kt,
+  tests/diagnostics/kotlin/12-nullability/JavaAnnotationsUnknownTypeSilent.kt,
+  tests/diagnostics/kotlin/12-nullability/JavaExplicitNullableTypeArgBytecode.kt,
+  tests/diagnostics/kotlin/12-nullability/JavaExplicitNullableTypeArgLanguageVersion23.kt,
+  tests/diagnostics/kotlin/12-nullability/JavaExplicitNullableTypeArgStrict.kt,
+  tests/diagnostics/kotlin/12-nullability/JavaExplicitNullableTypeArgWarn.kt,
+  tests/diagnostics/kotlin/12-nullability/JavaSamFlexibilityLanguageVersion20.kt,
+  tests/diagnostics/kotlin/12-nullability/JavaSamFlexibilityStrict.kt,
+  tests/diagnostics/kotlin/12-nullability/JavaSamFlexibilityWarn.kt,
+  tests/diagnostics/kotlin/46-nullness/WarningEnhancedJavaTypeDefersToTheme12.kt,
   tests/diagnostics/kotlin/29-unused-and-redundant-code-warnings/UnusedVariable.kt,
   tests/diagnostics/kotlin/32-suspicious-construct-warnings/DivisionByZero.kt,
   tests/diagnostics/kotlin/32-suspicious-construct-warnings/EmptyRange.kt,

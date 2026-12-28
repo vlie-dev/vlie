@@ -152,6 +152,9 @@ pub fn is_kotlin_fixture_option(word: &str) -> bool {
     word.starts_with("-XXLanguage:")
         || crate::KotlinFeatures::opt_in(word).is_some()
         || matches!(word, "-Wextra" | "-Xuse-fir-experimental-checkers")
+        || word.starts_with("-Xjsr305=")
+        || word.starts_with("-Xjspecify-annotations=")
+        || word.starts_with("-Xnullability-annotations=")
 }
 
 /// The key and value of a fixture's `//! <key>: <value>` header line, both

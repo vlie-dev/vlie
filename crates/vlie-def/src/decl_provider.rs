@@ -395,6 +395,15 @@ pub trait DeclProvider: Send + Sync + Debug + 'static {
         Box::new([])
     }
 
+    /// Java bytecode nullability and mutability annotation provenance for the
+    /// member at `member_index`, for Java class files without Kotlin metadata.
+    fn java_member_nullability_info(
+        &self,
+        _member_index: u32,
+    ) -> Option<JavaMemberNullabilityInfo> {
+        None
+    }
+
     /// Names aligned with bytecode parameter types, when the library records them.
     fn member_param_names(&self, _member_index: u32) -> &[Option<SmolStr>] {
         &[]
@@ -625,6 +634,26 @@ pub enum CompanionFact {
     Absent,
     /// The declaration cannot say, so no absence may be concluded.
     Unknown,
+}
+
+/// Java bytecode nullability and mutability annotation provenance for one
+/// member of a Java class file (without Kotlin metadata).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct JavaMemberNullabilityInfo {
+    /// Class-level default nullability annotation FQN (e.g.
+    /// `"org.jspecify.annotations.NullMarked"`), if present.
+    pub class_default_fqn: Option<SmolStr>,
+    /// Class-level parameter default annotation FQN (e.g.
+    /// `"javax.annotation.ParametersAreNonnullByDefault"`), if present.
+    pub params_default_fqn: Option<SmolStr>,
+    /// Return/field type nullability or mutability annotation provenance.
+    pub member: Option<vlie_stubs::JavaNullabilityAnnotation>,
+    /// Per-parameter nullability or mutability annotation provenance.
+    pub params: Vec<Option<vlie_stubs::JavaNullabilityAnnotation>>,
+    /// Whether the bytecode return or field type is a JVM primitive or `void`.
+    pub return_is_primitive: bool,
+    /// Per-parameter flag indicating whether the bytecode parameter is a JVM primitive.
+    pub params_are_primitive: Vec<bool>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -3793,6 +3822,31 @@ impl DeclProvider for BytecodeTypeDecl {
                 .map(stub_type_ref_to_def_type_ref)
                 .collect(),
         )
+    }
+
+    fn java_member_nullability_info(&self, member_index: u32) -> Option<JavaMemberNullabilityInfo> {
+        if self.stub.kotlin_info.is_some() {
+            return None;
+        }
+        let member = self.stub.members.get(member_index as usize)?;
+        let is_prim = |t: &vlie_stubs::TypeRef| {
+            matches!(
+                t,
+                vlie_stubs::TypeRef::Single(s)
+                    if matches!(
+                        s.as_str(),
+                        "boolean" | "byte" | "short" | "int" | "long" | "char" | "float" | "double" | "void"
+                    )
+            )
+        };
+        Some(JavaMemberNullabilityInfo {
+            class_default_fqn: self.stub.nullability_default_annotation.clone(),
+            params_default_fqn: self.stub.params_default_annotation.clone(),
+            member: member.nullability_annotation.clone(),
+            params: member.param_nullability_annotations.clone(),
+            return_is_primitive: member.signature.return_type.as_ref().is_some_and(is_prim),
+            params_are_primitive: member.signature.param_types.iter().map(is_prim).collect(),
+        })
     }
 
     fn member_param_names(&self, member_index: u32) -> &[Option<SmolStr>] {

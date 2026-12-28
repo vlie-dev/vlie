@@ -285,6 +285,20 @@ impl<'db> SubtypeChecker<'db> {
 
     // ── Public API ────────────────────────────────────────────────────
 
+    /// Whether a Kotlin override's parameter has the type of its inherited
+    /// Java parameter. Read the Java type through the Kotlin view first so
+    /// primitives, boxed platform types and arrays use their Kotlin types.
+    /// A platform type permits either compatible nullability.
+    pub fn kotlin_override_parameter_matches(
+        &mut self,
+        kotlin: Type<'db>,
+        java: Type<'db>,
+    ) -> bool {
+        let kotlin = crate::platform_reading::canonicalize_type_in_view(self.db, self.view, kotlin);
+        let java = crate::platform_reading::canonicalize_type_in_view(self.db, self.view, java);
+        self.invariant_arg_compatible(kotlin, java)
+    }
+
     /// Returns `true` if `sub` is a subtype of `sup`.
     ///
     /// Checks the 13 rules in order, returning on the first match.

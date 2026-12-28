@@ -87,6 +87,8 @@ DataClassInvalidParameter at that parameter.
   tests/diagnostics/kotlin/14-class-kind-semantics/FunInterfaceReabstractsDefaultIsClean.kt,
   tests/diagnostics/kotlin/14-class-kind-semantics/FunInterfaceGenericOverride.kt,
   tests/diagnostics/kotlin/14-class-kind-semantics/FunInterfaceInheritingSamIsClean.kt,
+  tests/diagnostics/kotlin/08-type-compatibility/LambdaToFunOrJavaInterfaceIsClean.kt,
+  tests/diagnostics/kotlin/14-class-kind-semantics/FunInterfaceMixedBoxedOverloadsIsFlagged.kt,
   tests/diagnostics/kotlin/14-class-kind-semantics/FunInterfaceInheritsEmptyIsFlagged.kt,
   tests/diagnostics/kotlin/14-class-kind-semantics/FunInterfaceInheritsTwoAbstractMethodsIsFlagged.kt,
   crates/vlie-parser/src/analysis/kotlin/class_object.rs]

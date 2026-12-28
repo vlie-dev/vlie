@@ -62,6 +62,13 @@ pub(super) fn post_binary_op<'db>(
 ) {
     if narrows_rhs(op) {
         let lhs_ty = ctx.expr_ty(lhs);
+        if !is_java(ctx)
+            && matches!(op, BinaryOp::And | BinaryOp::Or)
+            && let InferTy::Resolved(lhs_resolved) = ctx.table.shallow_resolve(lhs_ty.clone())
+        {
+            let bool_ty = ctx.value_type(PrimitiveType::Boolean);
+            crate::java_nullability::check_enhanced_type_mismatch(ctx, lhs, lhs_resolved, bool_ty);
+        }
         let (pos, neg) = narrowings_of(ctx, lhs);
         let narrowings = if matches!(op, BinaryOp::And | BinaryOp::BitAnd) {
             pos
@@ -152,6 +159,13 @@ pub(super) fn post_narrowing_rhs<'db>(
     lhs_ty: InferTy<'db>,
 ) {
     let rhs_ty = ctx.expr_ty(rhs);
+    if !is_java(ctx)
+        && matches!(op, BinaryOp::And | BinaryOp::Or)
+        && let InferTy::Resolved(rhs_resolved) = ctx.table.shallow_resolve(rhs_ty.clone())
+    {
+        let bool_ty = ctx.value_type(PrimitiveType::Boolean);
+        crate::java_nullability::check_enhanced_type_mismatch(ctx, rhs, rhs_resolved, bool_ty);
+    }
     ctx.refinements.join_saved();
     let ty = binary_op_combine(ctx, expr_id, lhs_ty, rhs_ty, op);
     ctx.in_progress.record_expr(expr_id, ty);
@@ -1256,6 +1270,9 @@ pub(super) fn post_if_condition<'db>(
 ) {
     if is_java(ctx) {
         check_java_condition(ctx, condition);
+    } else if let InferTy::Resolved(cond_ty) = ctx.table.shallow_resolve(ctx.expr_ty(condition)) {
+        let bool_ty = ctx.value_type(PrimitiveType::Boolean);
+        crate::java_nullability::check_enhanced_type_mismatch(ctx, condition, cond_ty, bool_ty);
     }
     // Extract narrowings from the condition (structural — no inference).
     let (pos_narrowings, neg_narrowings) = narrowings_of(ctx, condition);
@@ -2080,9 +2097,19 @@ pub(super) fn let_binding_type<'db>(
             // `String!` for `Int`, isn't coerced and is a mismatch there.
             if !is_java(ctx)
                 && let InferTy::Resolved(expected) = &d
+                && let InferTy::Resolved(actual) = &i
+                && let Some(init) = initializer
+            {
+                crate::java_nullability::check_enhanced_type_mismatch(
+                    ctx, init, *actual, *expected,
+                );
+            }
+            if !is_java(ctx)
+                && let InferTy::Resolved(expected) = &d
                 && expected.nullability(ctx.db) == Nullability::NotNull
                 && let InferTy::Resolved(actual) = &i
                 && actual.nullability(ctx.db) == Nullability::Unknown
+                && actual.warning_enhancement(ctx.db).is_none()
                 && let Some(init) = initializer
                 && (actual.has_error(ctx.db)
                     || SubtypeChecker::new(ctx.db, ctx.view)
@@ -2602,7 +2629,7 @@ fn receiver_is_local<'db>(ctx: &InferenceContext<'db>, receiver: ExprId<'db>) ->
 /// one whose receiver type is nullable and takes the receiver's, or a type
 /// parameter that can be nullable. An unrelated nullable overload can't make
 /// an unsafe access safe because the two declarations share a name.
-fn nullable_receiver_extension_in_scope<'db>(
+pub(crate) fn nullable_receiver_extension_in_scope<'db>(
     ctx: &InferenceContext<'db>,
     access_expr: ExprId<'db>,
     name: &str,

@@ -142,7 +142,7 @@ impl<'db> CandidateResult<'db> {
 
 /// One potentially applicable method of an invocation.
 #[derive(Clone, Debug)]
-pub(super) struct Candidate<'db> {
+pub(crate) struct Candidate<'db> {
     /// The method's identity and owner.
     pub(super) name: ResolvedName<'db>,
     /// The method's simple name, `<init>` for a constructor.
@@ -157,7 +157,7 @@ pub(super) struct Candidate<'db> {
     /// `vararg`'s element type in a Kotlin call.
     /// At a Kotlin library call with omitted defaults, only the supplied
     /// arguments' formal types appear here, in argument order.
-    pub(super) params: Vec<Type<'db>>,
+    pub(crate) params: Vec<Type<'db>>,
     /// The declared arity and defaults of a Kotlin candidate whose formals
     /// in `params` are already projected into the call's argument order.
     pub(super) kotlin_mapping: Option<KotlinArgumentMapping>,
@@ -240,7 +240,7 @@ impl<'db> Candidate<'db> {
 
     /// The extension function `name`, with its receiver as the first
     /// parameter. `None` for anything else.
-    pub(super) fn extension_function(
+    pub(crate) fn extension_function(
         ctx: &InferenceContext<'db>,
         name: &ResolvedName<'db>,
     ) -> Option<Self> {
@@ -611,7 +611,7 @@ impl<'db> Candidate<'db> {
     /// Whether a call of `arg_count` arguments can invoke the method by its
     /// arity (JLS 15.12.2.1): a variable-arity method takes any count from
     /// its fixed arity up.
-    pub(super) fn takes_arity(&self, arg_count: usize) -> bool {
+    pub(crate) fn takes_arity(&self, arg_count: usize) -> bool {
         if self.varargs {
             arg_count >= self.fixed_arity()
         } else {
@@ -752,7 +752,24 @@ impl<'db> Declared<'db> {
             member_index,
             extension_receiver,
             |signature, method_owner, resolve, result| {
-                Self::finish(ctx, signature, method_owner, resolve, result)
+                let mut declared = Self::finish(ctx, signature, method_owner, resolve, result);
+                if extension_receiver.is_none() {
+                    let mut enhanced_ret =
+                        signature.ret.is_some().then_some(declared.result.probe());
+                    crate::java_nullability::enhance_java_member_signature(
+                        ctx,
+                        owner,
+                        member_index,
+                        &signature.params,
+                        signature.ret.as_ref(),
+                        &mut declared.params,
+                        &mut enhanced_ret,
+                    );
+                    if let Some(ret) = enhanced_ret {
+                        declared.result = CandidateResult::declared(ret);
+                    }
+                }
+                declared
             },
         )
     }

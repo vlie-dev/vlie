@@ -110,10 +110,13 @@ async fn a_finished_collection_after_an_edit_leaves_the_debounce_pending() {
 #[tokio::test]
 async fn unchanged_usage_counts_do_not_change_the_database_revision() {
     let mut state = ServerState::for_test();
+    assert!(!state.usage_collection_ready());
     let counts = Arc::new(UsageCounts::default());
     let stats = CompletionStats::new(&state.workspace.db, counts.clone());
     state.workspace.db.set_completion_stats(stats);
+    assert!(state.usage_collection_ready());
     state.workspace.usages.collection = Collection::Running;
+    assert!(!state.usage_collection_ready());
     let before = (
         state.workspace.internal_changes,
         state.workspace.db_mutations,
@@ -128,6 +131,9 @@ async fn unchanged_usage_counts_do_not_change_the_database_revision() {
         before
     );
     assert_eq!(state.workspace.usages.collection, Collection::Idle);
+    assert!(state.usage_collection_ready());
+    state.workspace.usages.edited();
+    assert!(!state.usage_collection_ready());
 }
 
 /// REQ-3988: a change that starts no collection, such as a file changed on

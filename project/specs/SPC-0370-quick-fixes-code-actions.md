@@ -853,19 +853,19 @@ malformed parameter lists):
   values or `@JvmOverloads`, and unresolved supertypes on overridable
   members also refuse before any edit.
 - `signature_clash(db, family, sig)` checks every member of the family
-  against `vlie_infer` parameter erasures (`erased_parameter_names` and
-  `parameter_erasure`), treating `T...` (including `int[]...`) as an
-  additional array dimension. A clash with an existing overload or
-  generic erasure in the same class, a record component accessor, or the
-  old signature under `keep_delegating_overload` refuses with
-  `Refusal::SignatureTaken`. A clash with a method in a supertype or
-  workspace subtype refuses with `Refusal::WouldOverride`. Changing the
-  functional shape of an abstract method on a functional interface
-  refuses with `Refusal::Lambda` even with `keep_delegating_overload`.
-  Illegal access changes (such as `public` or `protected` on an enum
-  constructor, `protected` or package-private on an interface, or
-  `private` on an abstract or overridden method) refuse with
-  `Refusal::InvalidAccess`.
+  against `vlie_infer` canonical parameter erasures
+  (`erased_parameter_names` and `parameter_erasure_name`), treating
+  `T...` (including `int[]...`) as an additional array dimension. A
+  clash with an existing overload or generic erasure in the same class,
+  a record component accessor, or the old signature under
+  `keep_delegating_overload` refuses with `Refusal::SignatureTaken`. A
+  clash with a method in a supertype or workspace subtype refuses with
+  `Refusal::WouldOverride`. Changing the functional shape of an abstract
+  method on a functional interface refuses with `Refusal::Lambda` even
+  with `keep_delegating_overload`. Illegal access changes (such as
+  `public` or `protected` on an enum constructor, `protected` or
+  package-private on an interface, or `private` on an abstract or
+  overridden method) refuse with `Refusal::InvalidAccess`.
 - Every family member's body is checked before call rewriting: removing
   a parameter that is still referenced refuses with `Refusal::Used`;
   adding or renaming a parameter refuses with `Refusal::InvalidOption`

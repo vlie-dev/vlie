@@ -1,0 +1,42 @@
+//! verdict: kotlinc 2.4.20 accept h=9b126eb6f4a325e8 TYPE_MISMATCH_BASED_ON_JAVA_ANNOTATIONS@40:14 RECEIVER_NULLABILITY_MISMATCH_BASED_ON_JAVA_ANNOTATIONS@41:12
+//! language-version: 2.0
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+// ===== file: jakarta/annotation/Nonnull.java =====
+package jakarta.annotation;
+
+import java.lang.annotation.*;
+
+@Target({ElementType.METHOD, ElementType.FIELD, ElementType.PARAMETER})
+@Retention(RetentionPolicy.RUNTIME)
+public @interface Nonnull {}
+
+// ===== file: jakarta/annotation/Nullable.java =====
+package jakarta.annotation;
+
+import java.lang.annotation.*;
+
+@Target({ElementType.METHOD, ElementType.FIELD, ElementType.PARAMETER})
+@Retention(RetentionPolicy.RUNTIME)
+public @interface Nullable {}
+
+// ===== file: a/JakartaApi.java =====
+package a;
+
+import jakarta.annotation.Nonnull;
+import jakarta.annotation.Nullable;
+
+public class JakartaApi {
+    public void take(@Nonnull String s) {}
+    @Nullable
+    public String maybe() { return null; }
+}
+
+// ===== file: usage.kt =====
+import a.JakartaApi
+
+fun jakartaLv20Warn(api: JakartaApi, s: String?): Int {
+    api.take(s) //~ K12013 jakarta-lv20-default-warn
+    return api.maybe().length //~ K12014 jakarta-lv20-default-warn
+}

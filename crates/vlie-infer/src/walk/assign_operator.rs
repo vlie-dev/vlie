@@ -149,9 +149,11 @@ impl<'db> Assignment<'db> {
         }
         match (assign, value) {
             (Some(Selection::Unique(assign)), Some(Selection::Unique(value))) => {
-                self.take_applicable(ctx, &assign, *value, &value_call);
+                self.take_applicable(ctx, &assign, assign_name, *value, &value_call);
             }
-            (Some(Selection::Unique(function)), _) => self.take_assign(ctx, &function),
+            (Some(Selection::Unique(function)), _) => {
+                self.take_assign(ctx, &function, assign_name);
+            }
             (_, Some(Selection::Unique(function))) => {
                 operator_call::record(ctx, self.expr_id, &function);
                 let stored =
@@ -194,17 +196,18 @@ impl<'db> Assignment<'db> {
         &self,
         ctx: &mut InferenceContext<'db>,
         assign: &Selected<'db>,
+        assign_name: ConventionName,
         value: Selected<'db>,
         value_call: &ReceiverCall<'_, 'db>,
     ) {
         let stored = operator_call::result_type(ctx, value_call, &self.receiver, value);
         let written = self.written_type(ctx);
         if !assignable(ctx, super::overload::arg_type(ctx, &stored), written) {
-            self.take_assign(ctx, assign);
+            self.take_assign(ctx, assign, assign_name);
             return;
         }
         match self.reassignable(ctx, stored) {
-            Some(false) => self.take_assign(ctx, assign),
+            Some(false) => self.take_assign(ctx, assign, assign_name),
             Some(true) => {
                 let range = operator_call::operator_range(ctx, self.expr_id);
                 super::kotlin_call::report_kotlin_overload(
@@ -218,10 +221,29 @@ impl<'db> Assignment<'db> {
         }
     }
 
-    fn take_assign(&self, ctx: &mut InferenceContext<'db>, function: &Selected<'db>) {
+    fn take_assign(
+        &self,
+        ctx: &mut InferenceContext<'db>,
+        function: &Selected<'db>,
+        assign_name: ConventionName,
+    ) {
         ctx.compound_assign_operators
             .insert(self.expr_id, CompoundAssignOperator::Assign);
         operator_call::record(ctx, self.expr_id, function);
+        if let Some(resolved) = function.resolved_name() {
+            crate::java_nullability::check_enhanced_dispatch_receiver(
+                ctx,
+                self.expr_id,
+                self.target,
+                &self.receiver,
+                &crate::java_nullability::SelectedReceiverTarget {
+                    resolved,
+                    member_name: assign_name.as_str(),
+                    arity: 1,
+                    is_property: false,
+                },
+            );
+        }
     }
 
     /// Take the value operator, whose result, of type `stored`, the

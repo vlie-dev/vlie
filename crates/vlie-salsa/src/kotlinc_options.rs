@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use rustc_hash::FxHashSet;
 use smol_str::SmolStr;
-use vlie_common::{FileId, KotlinFeatures, KotlinVersion, TargetPlatform};
+use vlie_common::{FileId, JavaNullabilitySettings, KotlinFeatures, KotlinVersion, TargetPlatform};
 
 use crate::Db;
 
@@ -51,8 +51,13 @@ pub struct KotlincOptions {
     pub nowarn: bool,
     /// Whether named context parameters are opted in.
     pub context_parameters: bool,
-    /// Java nullability migration policy.
+    /// Java nullability migration policy (`-Xjsr305=...`).
     pub jsr305: Vec<SmolStr>,
+    /// JSpecify annotation mode (`-Xjspecify-annotations=...`).
+    pub jspecify_annotations: Option<SmolStr>,
+    /// Per-annotation or per-package nullability overrides
+    /// (`-Xnullability-annotations=...`).
+    pub nullability_annotations: Vec<SmolStr>,
     /// Archives or output directories granted internal access by kotlinc.
     pub friend_paths: Vec<std::path::PathBuf>,
     /// Effective feature switches.
@@ -95,6 +100,16 @@ impl KotlincOptions {
                 "-Xexplicit-api" => result.explicit_api = Some(inline.unwrap_or("strict").into()),
                 "-progressive" => result.progressive = true,
                 "-Xjsr305" => result.jsr305.extend(value().map(SmolStr::new)),
+                "-Xjspecify-annotations" => {
+                    if let Some(mode) = value() {
+                        result.jspecify_annotations = Some(SmolStr::new(mode));
+                    }
+                }
+                "-Xnullability-annotations" => {
+                    result
+                        .nullability_annotations
+                        .extend(value().map(SmolStr::new));
+                }
                 "-Xfriend-paths" => {
                     if let Some(paths) = value() {
                         result.friend_paths.extend(
@@ -130,6 +145,19 @@ impl KotlincOptions {
         result
     }
 
+    /// Effective Java nullability annotation settings at `language_version`.
+    pub fn java_nullability_settings(
+        &self,
+        language_version: KotlinVersion,
+    ) -> JavaNullabilitySettings {
+        JavaNullabilitySettings::from_options(
+            language_version,
+            &self.jsr305,
+            self.jspecify_annotations.as_deref(),
+            &self.nullability_annotations,
+        )
+    }
+
     /// Include a compiler plugin enabled directly by a build tool.
     pub fn activate_plugin(&mut self, id: &str) {
         self.plugin(id);
@@ -155,6 +183,15 @@ impl KotlincOptions {
 pub fn kotlinc_options_of(db: &dyn Db, file: FileId) -> Option<Arc<KotlincOptions>> {
     let table = db.file_compilations()?;
     compilation_options(db, table, file)
+}
+
+/// Effective Java nullability annotation settings for `file`'s compilation.
+pub fn java_nullability_settings_of(db: &dyn Db, file: FileId) -> JavaNullabilitySettings {
+    let versions = crate::resolve_target_versions(db, file);
+    match kotlinc_options_of(db, file) {
+        Some(options) => options.java_nullability_settings(versions.kotlin),
+        None => JavaNullabilitySettings::for_version(versions.kotlin),
+    }
 }
 
 #[salsa::tracked(returns(clone))]
@@ -300,16 +337,108 @@ mod tests {
             "-Xjsr305=strict".into(),
             "-Xjsr305=@org.example.A:ignore".into(),
             "-Xjsr305=under-migration:warn".into(),
+            "-Xjspecify-annotations=warn".into(),
+            "-Xnullability-annotations=@javax.annotation:warn".into(),
         ]);
         assert_eq!(
             options.jsr305,
             ["strict", "@org.example.A:ignore", "under-migration:warn"]
         );
+        assert_eq!(options.jspecify_annotations.as_deref(), Some("warn"));
+        assert_eq!(options.nullability_annotations, ["@javax.annotation:warn"]);
         assert_eq!(options.language_version, Some(KotlinVersion::V2_2));
         assert!(options.context_parameters);
         assert_eq!(options.plugins[0].options, ["key=a=b"]);
         let java = crate::JavacOptions::parse(&["-Xplugin:ErrorProne -Xep:NullAway:ERROR".into()]);
         assert_eq!(java.plugins[0].name, "ErrorProne");
         assert_eq!(java.plugins[0].args, ["-Xep:NullAway:ERROR"]);
+    }
+
+    #[test]
+    fn java_nullability_settings_track_per_compilation_options_and_invalidation() {
+        use std::collections::BTreeMap;
+        use vlie_common::{JavaAnnotationKind, JavaAnnotationReportLevel, Language};
+
+        let mut db = crate::TestDb::new();
+        let (file_a, _) = db.add_file_at("modA/A.kt", "fun a() {}", Language::Kotlin);
+        let (file_b, _) = db.add_file_at("modB/B.kt", "fun b() {}", Language::Kotlin);
+        let id_a = file_a.file_id(db.db());
+        let id_b = file_b.file_id(db.db());
+
+        let set_opts = |db: &mut crate::TestDb, args_a: &[&str], args_b: &[&str]| {
+            let comp_a = crate::CompilationId {
+                module: SmolStr::new("modA"),
+                name: SmolStr::new("main"),
+            };
+            let comp_b = crate::CompilationId {
+                module: SmolStr::new("modB"),
+                name: SmolStr::new("main"),
+            };
+            let by_file = BTreeMap::from([(id_a, comp_a.clone()), (id_b, comp_b.clone())]);
+            let comps = BTreeMap::from([
+                (
+                    comp_a,
+                    crate::Compilation {
+                        kotlinc: Some(Arc::new(KotlincOptions::parse(
+                            &args_a.iter().map(|s| (*s).to_string()).collect::<Vec<_>>(),
+                        ))),
+                        ..crate::Compilation::default()
+                    },
+                ),
+                (
+                    comp_b,
+                    crate::Compilation {
+                        kotlinc: Some(Arc::new(KotlincOptions::parse(
+                            &args_b.iter().map(|s| (*s).to_string()).collect::<Vec<_>>(),
+                        ))),
+                        ..crate::Compilation::default()
+                    },
+                ),
+            ]);
+            let table = crate::FileCompilations::new(db.db(), by_file, comps);
+            db.db_mut().set_file_compilations(table);
+        };
+
+        set_opts(&mut db, &["-Xjsr305=strict"], &["-Xjsr305=ignore"]);
+        let sa = java_nullability_settings_of(db.db(), id_a);
+        let sb = java_nullability_settings_of(db.db(), id_b);
+        assert_eq!(
+            sa.report_level_for(
+                "javax.annotation.ParametersAreNonnullByDefault",
+                JavaAnnotationKind::Jsr305Qualifier,
+                None
+            ),
+            JavaAnnotationReportLevel::Strict
+        );
+        assert_eq!(
+            sb.report_level_for(
+                "javax.annotation.ParametersAreNonnullByDefault",
+                JavaAnnotationKind::Jsr305Qualifier,
+                None
+            ),
+            JavaAnnotationReportLevel::Ignore
+        );
+
+        // Mutate compilation A's options and verify Salsa recomputes A without
+        // confusing it with B.
+        set_opts(&mut db, &["-Xjsr305=warn"], &["-Xjsr305=ignore"]);
+        let sa_after = java_nullability_settings_of(db.db(), id_a);
+        let sb_after = java_nullability_settings_of(db.db(), id_b);
+        assert_eq!(
+            sa_after.report_level_for(
+                "javax.annotation.ParametersAreNonnullByDefault",
+                JavaAnnotationKind::Jsr305Qualifier,
+                None
+            ),
+            JavaAnnotationReportLevel::Warn
+        );
+        assert_eq!(
+            sb_after.report_level_for(
+                "javax.annotation.ParametersAreNonnullByDefault",
+                JavaAnnotationKind::Jsr305Qualifier,
+                None
+            ),
+            JavaAnnotationReportLevel::Ignore
+        );
     }
 }

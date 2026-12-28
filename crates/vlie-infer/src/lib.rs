@@ -28,6 +28,7 @@ mod delegates;
 pub mod identity;
 mod infer;
 mod java_body_class_signature;
+pub(crate) mod java_nullability;
 mod java_view;
 mod kotlin_view;
 mod member_parameters;
@@ -58,7 +59,8 @@ pub use member_parameters::{
     MemberParameters, MemberRef, adapt_member_type, clash_parameters, erased_parameter_names,
     erased_parameter_names_given, implementation_return_substitutable, kotlin_member_type,
     member_field_type, member_parameters, member_throws, method_type_param_names,
-    parameter_erasure, potentially_ambiguous, resolve_member_type_ref, same_parameter_erasures,
+    parameter_erasure, parameter_erasure_name, potentially_ambiguous, resolve_member_type_ref,
+    same_parameter_erasures,
 };
 pub use override_return::ReturnSubstitution;
 pub use subtype_checker::{SubtypeChecker, is_functional_interface, undeclared_jvm_interfaces};
@@ -764,10 +766,13 @@ const KOTLIN_CODES: &[vlie_common::DiagnosticKind] = {
         K::KNonVarargSpread,
         K::KNullForNonNullType,
         K::KNullabilityMismatch,
+        K::KNullabilityMismatchBasedOnExplicitTypeArgumentsForJava,
         K::KObjectOrInterfaceInstantiated,
         K::KOpenPropertySmartcastImpossible,
         K::KOverloadResolutionAmbiguity,
         K::KPlatformTypeCoercion,
+        K::KReceiverMutabilityMismatchBasedOnJavaAnnotations,
+        K::KReceiverNullabilityMismatchBasedOnJavaAnnotations,
         K::KRecursionInImplicitTypes,
         K::KRecursionInInline,
         K::KResolutionToClassifier,
@@ -776,6 +781,8 @@ const KOTLIN_CODES: &[vlie_common::DiagnosticKind] = {
         K::KSpreadOfNullableArray,
         K::KThrowableTypeMismatch,
         K::KTypeMismatch,
+        K::KTypeMismatchBasedOnJavaAnnotations,
+        K::KTypeMismatchWhenFlexibilityChanges,
         K::KTypeParameterNotAValue,
         K::KUnexpectedSafeCall,
         K::KUnknownNamedArgument,

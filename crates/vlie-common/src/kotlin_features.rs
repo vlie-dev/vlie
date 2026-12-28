@@ -109,6 +109,18 @@ pub const KOTLIN_FEATURES: &[KotlinFeature] = &[
         kind: KotlinFeatureKind::Language,
         opt_in_flag: None,
     },
+    KotlinFeature {
+        name: "DontMakeExplicitNullableJavaTypeArgumentsFlexible",
+        since: Some(KotlinVersion::V2_4),
+        kind: KotlinFeatureKind::BugFix,
+        opt_in_flag: None,
+    },
+    KotlinFeature {
+        name: "ProhibitReturningIncorrectNullabilityValuesFromSamConstructorLambdaOfJdkInterfaces",
+        since: Some(KotlinVersion::V2_1),
+        kind: KotlinFeatureKind::BugFix,
+        opt_in_flag: None,
+    },
 ];
 
 const _: () = assert!(KOTLIN_FEATURES.len() <= u64::BITS as usize);
@@ -245,6 +257,10 @@ mod tests {
         assert!(!off_again.enabled(feature, KotlinVersion::LATEST));
         let progressive = KotlinFeatures::from_compiler_args(&["-progressive"]);
         assert!(!progressive.enabled(feature, KotlinVersion::LATEST));
+        assert!(progressive.enabled(
+            "DontMakeExplicitNullableJavaTypeArgumentsFlexible",
+            KotlinVersion::V2_0
+        ));
         let explicit = KotlinFeatures::from_compiler_args(&[
             "-XXLanguage:+ForbidParenthesizedLhsInAssignments",
             "-progressive",
@@ -252,7 +268,11 @@ mod tests {
         assert!(explicit.enabled(feature, KotlinVersion::LATEST));
         let unrelated =
             KotlinFeatures::from_compiler_args(&["-XXLanguage:+NoSuchFeature", "-progressive"]);
-        assert_eq!(unrelated, KotlinFeatures::default());
+        assert_eq!(unrelated, progressive);
+        assert_eq!(
+            KotlinFeatures::from_compiler_args(&["-XXLanguage:+NoSuchFeature"]),
+            KotlinFeatures::default()
+        );
     }
 
     /// `-Wextra` is the whole argument, as kotlinc reads it.

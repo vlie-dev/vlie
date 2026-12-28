@@ -715,9 +715,23 @@ pub(super) fn with_explicit_type_args<'db>(
         .iter()
         .filter_map(|sig| match sig.type_params.as_ref() {
             None => Some(sig.clone()),
-            Some(own) if own.names.len() == witnesses.len() => Some(
-                super::overload::with_type_args_applied(ctx, sig, own, witnesses),
-            ),
+            Some(own) if own.names.len() == witnesses.len() => {
+                let callee_is_java = match &sig.name {
+                    ResolvedName::Member { owner, .. }
+                    | ResolvedName::Extension {
+                        receiver: owner, ..
+                    } => super::call::owner_is_java(ctx, *owner),
+                    _ => false,
+                };
+                let adapted = crate::java_nullability::adapt_explicit_java_type_args(
+                    ctx,
+                    callee_is_java,
+                    witnesses,
+                );
+                Some(super::overload::with_type_args_applied(
+                    ctx, sig, own, &adapted,
+                ))
+            }
             Some(_) => None,
         })
         .collect();

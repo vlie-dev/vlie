@@ -58,8 +58,9 @@ mod when_facts;
 #[cfg(test)]
 mod tests;
 
-pub(crate) use call::DiamondSelection;
 pub(crate) use call::substitute_solved_infer_vars;
+pub(crate) use call::{DiamondSelection, extensions_in_scope, owner_is_java};
+pub(crate) use candidate::Candidate;
 pub(crate) use checked::check_exceptions;
 pub(crate) use deprecation::check_deprecated_uses;
 pub(crate) use dsl_scope::check_dsl_scopes;
@@ -69,6 +70,7 @@ pub use extension::{
     extensions_accepting, implicit_receivers_at,
 };
 pub(crate) use final_fields::check_final_field_assignments;
+pub(crate) use func::extract_sam_signature;
 pub(crate) use func::{ReferenceSite, ReferencedMethod};
 pub(crate) use guard_assign::check_guard_assignments;
 pub(crate) use identity::check_requires_identity;
@@ -78,7 +80,7 @@ pub(crate) use java_property::JavaProperty;
 pub(crate) use kind_check::check_unexpected_type;
 pub(crate) use lint::check_lints;
 pub(crate) use named_arguments::nameable_parameters;
-pub(crate) use overload::ReceiverSelection;
+pub(crate) use overload::{ReceiverSelection, explicit_type_arg_types};
 pub(crate) use property::typing_body;
 pub(crate) use receivers::resolve_narrow_target;
 pub(crate) use serial_access::check_serializable_access;
