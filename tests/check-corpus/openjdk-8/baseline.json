@@ -1,0 +1,95 @@
+{
+  "entries": [
+    {
+      "file": "jaxws/src/share/jaxws_classes/com/sun/xml/internal/ws/server/DefaultResourceInjector.java",
+      "line": 44,
+      "code": "J11002"
+    },
+    {
+      "file": "jdk/src/share/classes/java/time/chrono/JapaneseDate.java",
+      "line": 440,
+      "code": "J07006"
+    },
+    {
+      "file": "langtools/src/share/classes/com/sun/tools/javac/comp/LambdaToMethod.java",
+      "line": 93,
+      "code": "J06007"
+    },
+    {
+      "file": "langtools/src/share/classes/com/sun/tools/javac/comp/LambdaToMethod.java",
+      "line": 96,
+      "code": "J06007"
+    },
+    {
+      "file": "langtools/src/share/classes/com/sun/tools/javac/comp/LambdaToMethod.java",
+      "line": 189,
+      "code": "J06007"
+    },
+    {
+      "file": "langtools/src/share/classes/com/sun/tools/javac/comp/LambdaToMethod.java",
+      "line": 193,
+      "code": "J06007"
+    },
+    {
+      "file": "langtools/src/share/classes/com/sun/tools/javac/comp/LambdaToMethod.java",
+      "line": 194,
+      "code": "J06007"
+    },
+    {
+      "file": "langtools/src/share/classes/com/sun/tools/javac/comp/LambdaToMethod.java",
+      "line": 204,
+      "code": "J06007"
+    },
+    {
+      "file": "langtools/src/share/classes/com/sun/tools/javac/comp/LambdaToMethod.java",
+      "line": 216,
+      "code": "J06007"
+    },
+    {
+      "file": "langtools/src/share/classes/com/sun/tools/javac/comp/LambdaToMethod.java",
+      "line": 267,
+      "code": "J06007"
+    },
+    {
+      "file": "langtools/src/share/classes/com/sun/tools/javac/comp/LambdaToMethod.java",
+      "line": 372,
+      "code": "J06007"
+    },
+    {
+      "file": "langtools/src/share/classes/com/sun/tools/javac/comp/LambdaToMethod.java",
+      "line": 427,
+      "code": "J06007"
+    },
+    {
+      "file": "langtools/src/share/classes/com/sun/tools/javac/comp/LambdaToMethod.java",
+      "line": 455,
+      "code": "J06007"
+    },
+    {
+      "file": "langtools/src/share/classes/com/sun/tools/javac/comp/LambdaToMethod.java",
+      "line": 470,
+      "code": "J06007"
+    },
+    {
+      "file": "langtools/src/share/classes/com/sun/tools/javac/comp/LambdaToMethod.java",
+      "line": 780,
+      "code": "J06007"
+    },
+    {
+      "file": "langtools/src/share/classes/com/sun/tools/javac/comp/LambdaToMethod.java",
+      "line": 787,
+      "code": "J06007"
+    },
+    {
+      "file": "langtools/src/share/classes/com/sun/tools/javac/comp/LambdaToMethod.java",
+      "line": 981,
+      "code": "J06007"
+    }
+  ],
+  "excluded_paths": [],
+  "environment": {
+    "version": 1,
+    "machine": "github-actions-ubuntu-24.04",
+    "toolchain": "linux-x86_64-117216f71a0df925"
+  }
+}

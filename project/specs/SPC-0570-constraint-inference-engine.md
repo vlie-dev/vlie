@@ -227,7 +227,18 @@ flowchart LR
   or rewritten when an informed variable fixes, plus `Argument(u16)` on
   `stuck_failure`.
 - `throws: bool`, `reified: bool`, and `capture: Option<CaptureOf<'db>>`
-  are stored directly on `InferVar<'db>`.
+  are stored directly on `InferVar<'db>`. A call marks `throws` on each
+  type parameter of the invoked method its `throws` clause names (JLS
+  18.1.3). A Java diamond also marks each class type parameter that a
+  member of the class throws when the class reaches the compilation as a
+  class file (`class_file_thrown_params`): from an archive, the JDK or
+  the output of another compilation. javac's class reader marks a thrown
+  class variable where its source reader doesn't. A class the
+  compilation compiles, or finds on its own source path when no
+  compilation it depends on compiles it, is read from source and gets no
+  mark (`vlie_def::reads_from_source`), so the same diamond can infer
+  `Exception` for the source class and `RuntimeException` for its
+  compiled copy (REQ-5888).
 - Unsatisfiability sets `sess.inconsistent = true` and records the first
   failing `Constraint` in `sess.failure`.
 - When a `Stuck` atom (a joined inexact method reference or implicitly

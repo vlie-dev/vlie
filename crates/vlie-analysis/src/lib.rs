@@ -59,7 +59,6 @@ pub mod body_classes;
 pub mod callables;
 pub mod class_files;
 pub mod compilation;
-mod compilation_scope;
 mod configuration;
 pub mod counters;
 pub mod documentation;
@@ -80,7 +79,6 @@ pub mod views;
 
 pub use class_files::{CompletedClassFiles, class_file_diagnostics, class_files_completed};
 pub use compilation::{CompilationDiagnostic, compilation_diagnostics, werror_diagnostic};
-pub(crate) use compilation_scope::{CompilationScope, same_compilation};
 pub use configuration::configuration_diagnostics;
 pub use driver::{
     BatchResult, CostKey, CostLedger, DriverError, DriverEvent, ForcingTotals, Jobs, JobsSource,
@@ -99,6 +97,7 @@ use std::sync::Arc;
 
 use smol_str::SmolStr;
 use vlie_common::{Diagnostic, JavacStage};
+use vlie_def::same_compilation;
 use vlie_salsa::{AvailabilityLevel, Db, SourceFile};
 
 pub use vlie_common::DiagnosticReport;

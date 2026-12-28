@@ -18,6 +18,7 @@
 //! | :-- | :-- | :-- | :-- |
 //! | Cancellation from an extension host propagates through declaration queries and permits retry. | concurrency or cancellation | — | `extensions::tests::host_cancellation_propagates_through_declarations` |
 //! | Module suffixes preserve the character categories kotlinc accepts. | pure algorithm | REQ-3005 | `jvm_names::tests::module_names_follow_kotlinc_normalization` |
+//! | A file ranks by the first source path entry whose directory holds it. | pure data structure or algorithm | REQ-9509 | `source_path::tests::a_file_ranks_by_the_first_entry_whose_directory_holds_it` |
 
 mod actuals;
 mod api_declarations;
@@ -26,6 +27,7 @@ mod ast_ids;
 mod canonical;
 mod collector;
 mod compact_unit;
+mod compilation_scope;
 mod contracts;
 pub mod counters;
 mod decl_provider;
@@ -47,6 +49,7 @@ pub mod persist;
 pub mod queries;
 mod source_callables;
 mod source_nullability;
+mod source_path;
 mod type_aliases;
 
 pub use api_declarations::{alias_declaration, class_declaration, declared_member_declaration};
@@ -65,6 +68,7 @@ pub use collector::{
     kotlin_type_arg_list, kotlin_type_params, kotlin_type_ref,
 };
 pub use compact_unit::item_tree_of_text;
+pub use compilation_scope::{CompilationScope, same_compilation};
 pub use contracts::{ContractCond, ContractEffect, ContractParam, ContractReturn};
 pub use decl_provider::{
     CompanionFact, DeclKind, DeclProvider, ErrorDecl, ItemLoc, JavaMemberNullabilityInfo,
@@ -120,6 +124,7 @@ pub use source_nullability::{
     normalize_java_class_declaration, normalize_java_member_declarations,
     normalized_java_declarations,
 };
+pub use source_path::reads_from_source;
 pub use type_aliases::{
     TypeAliasDecl, TypeAliasLoc, aliased_type, class_and_enclosing, declared_type_alias,
     enclosing_type_alias_named, expand_enclosing_type_alias, expand_type_alias,

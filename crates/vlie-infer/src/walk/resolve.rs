@@ -2425,11 +2425,36 @@ pub(super) fn member_type_on_extension_receiver<'db>(
     }
 }
 
+/// The enclosing types a member of `owner` read through `receiver` takes the
+/// arguments of the classes enclosing `owner` from: the receiver's own, so
+/// `setFirst(1)` on an `Outer<String>.Inner` meets `String`, and, for a
+/// member it inherits from an inner supertype, the one that supertype has.
+#[derive(Clone, Copy, Default)]
+pub(super) struct EnclosingTypes<'db>([Option<Type<'db>>; 2]);
+
+impl<'db> EnclosingTypes<'db> {
+    pub(super) fn of(ctx: &InferenceContext<'db>, owner: TypeId<'db>, receiver: Type<'db>) -> Self {
+        let own = match receiver.kind(ctx.db) {
+            TypeKind::Applied { outer, .. } => *outer,
+            _ => None,
+        };
+        Self([own, inherited_enclosing_type(ctx, owner, receiver)])
+    }
+
+    /// `ty`, a type the member declares, with each type parameter of an
+    /// enclosing class replaced by its argument.
+    pub(super) fn substitute(self, db: &'db dyn vlie_salsa::Db, ty: Type<'db>) -> Type<'db> {
+        self.0.into_iter().fold(ty, |ty, outer| {
+            crate::context::substitute_enclosing(db, outer, ty)
+        })
+    }
+}
+
 /// The enclosing type of `owner` as the supertype of `receiver` it is, when
 /// `owner` isn't `receiver`'s own class: the one the clause naming the inner
 /// supertype gives (`extends Out<Long>.A`), which a member typed by an
 /// enclosing class's parameter reads.
-pub(super) fn inherited_enclosing_type<'db>(
+fn inherited_enclosing_type<'db>(
     ctx: &InferenceContext<'db>,
     owner: TypeId<'db>,
     receiver: Type<'db>,

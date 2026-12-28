@@ -1,15 +1,9 @@
 {
-  "entries": [
-    {
-      "file": "src/test/java/com/puppycrawl/tools/checkstyle/bdd/InlineConfigParser.java",
-      "line": 964,
-      "code": "J06005"
-    },
-    {
-      "file": "src/test/resources/com/puppycrawl/tools/checkstyle/xpath/xpathmapper/InputXpathMapperStringConcat.java",
-      "line": 5,
-      "code": "J90002"
-    }
-  ],
-  "excluded_paths": []
+  "entries": [],
+  "excluded_paths": [],
+  "environment": {
+    "version": 1,
+    "machine": "github-actions-ubuntu-24.04",
+    "toolchain": "linux-x86_64-117216f71a0df925"
+  }
 }

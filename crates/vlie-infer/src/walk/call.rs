@@ -7653,6 +7653,7 @@ fn diamond_constructor_candidates<'db>(
         .iter()
         .map(|(name, _)| smol_str::SmolStr::new(name))
         .collect();
+    let throws = super::candidate::class_file_thrown_params(ctx, tid, &class_params);
     let constructor = |name: ResolvedName<'db>,
                        own_params: super::candidate::OwnTypeParams<'db>,
                        result: Type<'db>,
@@ -7668,7 +7669,7 @@ fn diamond_constructor_candidates<'db>(
             result: super::candidate::CandidateResult::declared(result),
             varargs,
             polymorphic_signature: false,
-            throws: Vec::new(),
+            throws: throws.clone(),
             thrown: Vec::new(),
             accessible,
             is_abstract: false,
@@ -8088,6 +8089,9 @@ pub(super) struct SelectionLookup<'a, 'db> {
     pub(super) call: &'a ReceiverCall<'a, 'db>,
     pub(super) tid: TypeId<'db>,
     pub(super) receiver_args: Box<[TypeArg<'db>]>,
+    /// The receiver's enclosing type, whose arguments the members of an inner
+    /// class read for the enclosing classes' type variables.
+    pub(super) outer: Option<Type<'db>>,
     /// The class type the call selects through, which its diagnosis names.
     pub(super) site: Type<'db>,
     /// The receiver's type as written; see [`lookup_method_in_type`].
@@ -8114,12 +8118,16 @@ impl<'a, 'db> SelectionLookup<'a, 'db> {
         receiver_args: &[TypeArg<'db>],
         site: Option<Type<'db>>,
     ) -> Self {
+        let outer = match site.map(|site| site.kind(ctx.db)) {
+            Some(TypeKind::Applied { base, outer, .. }) if *base == tid => *outer,
+            _ => None,
+        };
         let receiver_ty = Type::new(
             ctx.db,
             TypeKind::Applied {
                 base: tid,
                 args: receiver_args.into(),
-                outer: None,
+                outer,
             },
             Nullability::NotNull,
         );
@@ -8133,6 +8141,7 @@ impl<'a, 'db> SelectionLookup<'a, 'db> {
             call,
             tid,
             receiver_args: receiver_args.into(),
+            outer,
             site: site.unwrap_or(receiver_ty),
             written: site,
             supers,

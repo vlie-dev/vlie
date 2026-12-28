@@ -306,7 +306,7 @@ package access at compile time.
    `ModulePlacement::Patch { name }`, or, for a file that no placement,
    descriptor, or `--module-source-path` places, the module
    `compilation_patches` records for its compilation —
-   `CompilationScope` (`crates/vlie-analysis/src/compilation_scope.rs`),
+   `CompilationScope` (`crates/vlie-def/src/compilation_scope.rs`),
    which assigns each file its recorded `CompilationId`, else its build
    module, else the whole workspace, and backs `same_compilation` across
    `module_graph`, `member_access`, redeclaration checks, and

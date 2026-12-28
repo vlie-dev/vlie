@@ -876,10 +876,13 @@ location holds.
 
 - class: functional
 - status: approved
-- revised: 2026-12-27
+- revised: 2026-12-28
 - verification: behavioural
 - elaborates: [REQ-7200]
 - tests: [tests/diagnostics/java/25-modules/FileNotOnSourcePath.java,
+  tests/diagnostics/java/25-modules/FileNotOnSourcePath_own_source_path.java,
+  tests/diagnostics/java/25-modules/FileNotOnSourcePath_sibling_source_path_negative.java,
+  crates/vlie-workspace/tests/source_paths.rs,
   tests/diagnostics/java/25-modules/FileNotOnSourcePath_compiled_descriptor.java,
   tests/diagnostics/java/25-modules/FileNotOnSourcePath_descriptor_below_root_negative.java,
   tests/diagnostics/java/25-modules/FileNotOnSourcePath_mixed_scope_negative.java,
@@ -899,7 +902,10 @@ that lies outside the compilation's class output directory (`-d`). javac
 each compilation unit in that case and reports
 `compiler.err.file.sb.on.source.or.patch.path.for.module` for one the
 source path, the patch location and the class output don't contain; an
-empty source path given as `-sourcepath ""` counts as given.
+empty source path given as `-sourcepath ""` counts as given. The source
+path is the compilation's own: a sibling compilation of the same build
+module that is given another source path, an empty one or none MUST get
+its verdict from that one.
 
 ## REQ-6838
 

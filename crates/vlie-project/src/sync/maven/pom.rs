@@ -210,8 +210,19 @@ pub(super) struct ReactorProject {
 
 /// The projects of an effective POM: the `<project>` children of a
 /// reactor's `<projects>`, or the one `<project>` of a single module.
+///
+/// Text after the document's end is not read. `maven-dependency-plugin` 2.x,
+/// the default of Maven 3.6, still takes the `output` property that
+/// names the effective POM's file as its tree's, and appends the tree there.
 pub(super) fn parse_reactor(xml: &str) -> Vec<ReactorProject> {
-    let Ok(doc) = roxmltree::Document::parse(xml) else {
+    // The parser reads the root element and every comment after it, and
+    // fails at the first text that belongs to no document. An error inside
+    // the document leaves a prefix that is no document either.
+    let parsed = roxmltree::Document::parse(xml).or_else(|error| {
+        let end = byte_offset(xml, error.pos()).unwrap_or(xml.len());
+        roxmltree::Document::parse(&xml[..end])
+    });
+    let Ok(doc) = parsed else {
         return Vec::new();
     };
     let root = doc.root_element();
@@ -223,6 +234,19 @@ pub(super) fn parse_reactor(xml: &str) -> Vec<ReactorProject> {
         vec![root]
     };
     nodes.into_iter().filter_map(reactor_project).collect()
+}
+
+/// The byte offset of `at`, a row and a column in characters, both from 1.
+fn byte_offset(text: &str, at: roxmltree::TextPos) -> Option<usize> {
+    let row = usize::try_from(at.row).ok()?.checked_sub(1)?;
+    let column = usize::try_from(at.col).ok()?.checked_sub(1)?;
+    let start: usize = text.split_inclusive('\n').take(row).map(str::len).sum();
+    let line = &text[start..];
+    let within = line
+        .char_indices()
+        .nth(column)
+        .map_or(line.len(), |(i, _)| i);
+    Some(start + within)
 }
 
 pub(super) fn module_coordinates(

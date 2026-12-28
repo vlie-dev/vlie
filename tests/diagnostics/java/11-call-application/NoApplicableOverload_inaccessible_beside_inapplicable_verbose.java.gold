@@ -24,4 +24,4 @@ class User {
 
 ## Diagnostics
   (count: 1)
-J11002    NoApplicableOverload                 No suitable method 'm' found for 'm(String)'. Adjust the argument types, or add a matching overload.  19:9..19:23   "p.Owner.m("x")"
+J11002    NoApplicableOverload                 No suitable method 'm' found for 'm(String)'. Adjust the argument types, or add a matching overload.  19:16..19:23  ".m("x")"

@@ -344,8 +344,8 @@ pub struct LocalClassSite {
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct JavaSites<'db> {
     /// The selection of a member a call, a field access or a simple name
-    /// names, from the `.` before the name through the name, where a `.`
-    /// precedes it.
+    /// names, from the `.` before the name, or before the name's explicit
+    /// type arguments, through the name, where a `.` precedes it.
     pub member_selections: FxHashMap<ExprId<'db>, TextRange>,
     /// Each class instance creation `new T(...)`.
     pub creations: FxHashMap<ExprId<'db>, CreationSite>,

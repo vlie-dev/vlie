@@ -785,21 +785,31 @@ or copied tree can mislead.
 
 - class: functional
 - status: approved
-- revised: 2026-12-01
+- revised: 2026-12-28
 - verification: behavioural
 - elaborates: [REQ-7200]
-- tests: [crates/vlie-workspace/src/lib.rs]
+- tests: [crates/vlie-workspace/src/lib.rs,
+  crates/vlie-workspace/src/bootstrap.rs,
+  crates/vlie-workspace/tests/source_paths.rs,
+  tests/diagnostics/java/06-resolution/UnresolvedTypeRef_sibling_source_path.java,
+  tests/diagnostics/java/06-resolution/UnresolvedTypeRef_own_source_path_negative.java]
 
 The workspace bootstrap MUST hold each Java file under an entry of a
 build module's source path, the `-sourcepath` or `--source-path` of its
 javac arguments with a relative entry resolved against the module's
 directory, that no compiled source root holds, as a source path file: in
 the workspace after every compiled file, assigned to the build module
-and to no compilation, resolving as a type for the module's compiled
-files, reporting no diagnostic of its own and skipped by the checks that
+and to no compilation, resolving as a type for the compiled files whose
+compilation has the entry on its source path or depends on one that has,
+reporting no diagnostic of its own and skipped by the checks that
 compare compiled files. javac compiles only the files it is given and
 reads a source path file only when it looks a class up by the file's
-path (`JavaCompiler.complete`).
+path (`JavaCompiler.complete`). A compilation whose own javac arguments
+name another source path than its module's MUST look classes up on its
+own and in the order of its entries, and one given an empty source path
+or none MUST find no class of its siblings' source paths, so Guava's
+module descriptor, which the `compile-java9` execution compiles with
+`-sourcepath src`, reports no J25047.
 
 ## REQ-9511
 
@@ -884,11 +894,12 @@ synchronization.
 
 - class: functional
 - status: approved
-- revised: 2026-12-23
+- revised: 2026-12-28
 - verification: behavioural
 - tests: [crates/vlie-project/src/sync/maven/lifecycle_tests.rs,
   crates/vlie-project/src/sync/maven/recovery_tests.rs,
-  crates/vlie-project/src/sync/maven/effective_tests.rs]
+  crates/vlie-project/src/sync/maven/effective_tests.rs,
+  crates/vlie-project/src/sync/maven/pom_tests.rs]
 
 `vlie sync` MUST read a Maven project's effective POM and the compile
 and test classpaths of every module in one Maven run, and where that run
@@ -903,7 +914,12 @@ required to recover the missing module classpaths. The model run also
 writes each module's dependency tree, which resolves no archive. That
 one more run resolves each module's transitive classpath, and reactor
 siblings are module edges, never resolved as artifacts, so an unbuilt
-sibling SNAPSHOT never drops a module's transitive jars.
+sibling SNAPSHOT never drops a module's transitive jars. The sync MUST
+read the effective POM also where `maven-dependency-plugin` 2.x, the
+default of Maven 3.6, appends its tree to the POM's file, because its
+`tree` goal takes the `output` property of `help:effective-pom` as its
+own. A POM that is valid XML MUST be read whole, whatever comments
+follow its root element.
 
 ## REQ-9519
 

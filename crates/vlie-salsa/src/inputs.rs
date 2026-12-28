@@ -552,6 +552,13 @@ impl ModuleAssignments {
     pub fn module_of(self, db: &dyn crate::Db, file: FileId) -> Option<SmolStr> {
         self.by_file(db).get(&file).cloned()
     }
+
+    /// Whether the build model has the module `module`: one with a file or
+    /// with stated dependencies.
+    pub fn has_module(self, db: &dyn crate::Db, module: &str) -> bool {
+        self.dependencies(db).contains_key(module)
+            || self.by_file(db).values().any(|assigned| assigned == module)
+    }
 }
 
 /// A compilation's identity: its module and its name within the module,
@@ -856,7 +863,8 @@ impl ModulePlacements {
 }
 
 /// Each build module's source path, the directories javac reads a class's
-/// source from on demand, and the files read from it alone (ADR-0570). A
+/// source from on demand, that of each compilation whose own javac
+/// arguments give it another, and the files read from it alone (ADR-0570). A
 /// source path file is in the workspace, so it resolves as a type, but no
 /// compilation compiles it.
 #[salsa::input]
@@ -865,25 +873,61 @@ pub struct SourcePaths {
     /// paths; an empty list is a source path given an empty value.
     #[returns(ref)]
     pub by_module: BTreeMap<SmolStr, Vec<SmolStr>>,
-    /// The source path of a file no build module owns, `None` when none is
-    /// given.
+    /// The source path of a file or compilation no build module owns, `None`
+    /// when none is given.
     #[returns(ref)]
     pub default: Option<Vec<SmolStr>>,
     /// The files that lie on a source path and under no compiled source root.
     #[returns(ref)]
     pub files: BTreeSet<FileId>,
+    /// The source path of each compilation whose own javac arguments give it
+    /// another than its module's, `None` when they give it none: a Maven
+    /// execution that compiles the module descriptor passes the `-sourcepath`
+    /// the default compilation doesn't.
+    #[default]
+    #[returns(ref)]
+    pub by_compilation: BTreeMap<CompilationId, Option<Vec<SmolStr>>>,
 }
 
 impl SourcePaths {
-    /// The source path entries `file` compiles with, through the build
-    /// module [`ModuleAssignments`] gives it, or `None` when it has none.
+    /// The source path entries `file` compiles with: those of its
+    /// compilation, through [`FileCompilations`], or, when no compilation
+    /// compiles it, those of the build module [`ModuleAssignments`] gives it,
+    /// or the default when it gives none. `None` when it has none.
     pub fn entries_of(self, db: &dyn crate::Db, file: FileId) -> Option<Vec<SmolStr>> {
+        if let Some(id) = db
+            .file_compilations()
+            .and_then(|fc| fc.compilation_of(db, file))
+        {
+            return self.entries_of_compilation(db, &id).map(<[_]>::to_vec);
+        }
         match db
             .module_assignments()
             .and_then(|assignments| assignments.module_of(db, file))
         {
             Some(module) => self.by_module(db).get(&module).cloned(),
             None => self.default(db).clone(),
+        }
+    }
+
+    /// The source path entries `compilation` compiles with: its own, else its
+    /// build module's, or the default when [`ModuleAssignments`] has no such
+    /// module. `None` when it has none, as a compilation of a build module
+    /// given no source path does.
+    pub fn entries_of_compilation<'db>(
+        self,
+        db: &'db dyn crate::Db,
+        compilation: &CompilationId,
+    ) -> Option<&'db [SmolStr]> {
+        match self.by_compilation(db).get(compilation) {
+            Some(own) => own.as_deref(),
+            None => match self.by_module(db).get(&compilation.module) {
+                Some(module) => Some(module),
+                None => self.default(db).as_deref().filter(|_| {
+                    !db.module_assignments()
+                        .is_some_and(|model| model.has_module(db, &compilation.module))
+                }),
+            },
         }
     }
 }
@@ -1180,6 +1224,80 @@ mod tests {
         *logs.lock() = Some(Vec::new());
         assert_eq!(path_for_trace_only(db.db(), file), length);
         assert!(logs.lock().as_ref().unwrap().is_empty());
+    }
+
+    /// A file reads the source path of its compilation, which is its own,
+    /// else its build module's. The default belongs to what no build module
+    /// owns, so a build module given no source path has none, also when a
+    /// default exists.
+    #[test]
+    fn a_compilation_of_no_build_module_reads_the_default_source_path() {
+        let mut db = crate::TestDb::new();
+        let compilation = |module: &str| CompilationId {
+            module: module.into(),
+            name: "main".into(),
+        };
+        let cases = [
+            ("Own.java", ":own", Some("own")),
+            ("Absent.java", ":absent", None),
+            ("Module.java", ":module", Some("module")),
+            ("Bare.java", ":bare", None),
+            ("Unowned.java", ":unowned", Some("default")),
+        ]
+        .map(|(name, module, expected)| {
+            let (_, file) = db.add_file_at(name, "", Language::Java);
+            (file, module, expected)
+        });
+        let (_, loose) = db.add_file_at("Loose.java", "", Language::Java);
+        let entries = |name: &str| vec![SmolStr::new(name)];
+
+        let assigned = cases
+            .iter()
+            .filter(|(_, module, _)| *module != ":unowned")
+            .map(|&(file, module, _)| (file, module.into()))
+            .collect();
+        let assignments = ModuleAssignments::new(
+            db.db(),
+            assigned,
+            BTreeMap::from([(":dependent".into(), Vec::new())]),
+        );
+        db.db_mut().set_module_assignments(assignments);
+        let compilations = FileCompilations::new(
+            db.db(),
+            cases
+                .iter()
+                .map(|&(file, module, _)| (file, compilation(module)))
+                .collect(),
+            BTreeMap::new(),
+        );
+        db.db_mut().set_file_compilations(compilations);
+        let modules = [":own", ":absent", ":module"];
+        let paths = SourcePaths::builder(
+            modules.map(|m| (m.into(), entries("module"))).into(),
+            Some(entries("default")),
+            BTreeSet::new(),
+        )
+        .by_compilation(BTreeMap::from([
+            (compilation(":own"), Some(entries("own"))),
+            (compilation(":absent"), None),
+        ]))
+        .new(db.db());
+
+        let db = db.db();
+        for (file, module, expected) in cases {
+            let expected = expected.map(entries);
+            assert_eq!(paths.entries_of(db, file), expected, "{module}");
+            assert_eq!(
+                paths.entries_of_compilation(db, &compilation(module)),
+                expected.as_deref(),
+                "{module}"
+            );
+        }
+        assert_eq!(paths.entries_of(db, loose), Some(entries("default")));
+        assert_eq!(
+            paths.entries_of_compilation(db, &compilation(":dependent")),
+            None
+        );
     }
 
     #[test]

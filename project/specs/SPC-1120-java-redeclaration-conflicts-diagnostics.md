@@ -102,7 +102,7 @@ reported at each copy after the first in workspace file order (which
 stands in for javac's command line, because `Enter.visitClassDef`
 reports `duplicate.class` at the copy it enters second, REQ-4350).
 Compilation membership uses `same_compilation` over `CompilationScope`
-(`crates/vlie-analysis/src/compilation_scope.rs`): a file's recorded
+(`crates/vlie-def/src/compilation_scope.rs`): a file's recorded
 `CompilationId` from `FileCompilations`, else its build module from
 `ModuleAssignments` (including convention-detected modules in unsynced
 builds), else the workspace. Two files match only when their

@@ -15,11 +15,11 @@ use std::sync::Arc;
 use rustc_hash::FxHashSet;
 use smol_str::SmolStr;
 use vlie_common::JavaVersion;
+use vlie_def::CompilationScope;
 use vlie_salsa::{Db, FileId, SourceFile};
 
 use super::module_path::{ModulePath, path_modules, unnamed_module_resolved};
 use super::{ModuleGraph, RequiresDir, placement};
-use crate::CompilationScope;
 
 /// The named module a file compiles into, with the `requires` of the
 /// descriptor it is compiled against (REQ-2856).

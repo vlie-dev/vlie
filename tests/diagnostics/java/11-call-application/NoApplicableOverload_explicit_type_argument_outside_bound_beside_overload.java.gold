@@ -29,5 +29,5 @@ class Store {
 
 ## Diagnostics
   (count: 2)
-J11002    NoApplicableOverload                 No suitable method 'store' found for 'store(String)'. Adjust the argument types, or add a matching overload.  22:9..22:32   "this.<String>store("x")"
-J11002    NoApplicableOverload                 No suitable method 'put' found for 'put(String)'. Adjust the argument types, or add a matching overload.  24:9..24:30   "this.<String>put("x")"
+J11002    NoApplicableOverload                 No suitable method 'store' found for 'store(String)'. Adjust the argument types, or add a matching overload.  22:13..22:32  ".<String>store("x")"
+J11002    NoApplicableOverload                 No suitable method 'put' found for 'put(String)'. Adjust the argument types, or add a matching overload.  24:13..24:30  ".<String>put("x")"

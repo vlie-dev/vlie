@@ -1105,7 +1105,7 @@ fn package_info_seen_before(cx: &SemanticContext<'_>, package: &str) -> bool {
         .any(|f| module_of(f) == own_module)
 }
 
-/// Keep only the files that share the analyzed file's [`crate::CompilationScope`]:
+/// Keep only the files that share the analyzed file's [`vlie_def::CompilationScope`]:
 /// its recorded compilation, else its build module, else the workspace.
 ///
 /// A module's `main` and `test` compile separately, so a test class may share a
@@ -1126,7 +1126,7 @@ fn filter_same_compilation(
         .copied()
         // A source path file is compiled by no compilation (ADR-0570).
         .filter(|&f| !vlie_salsa::is_source_path_file(db, f))
-        .filter(|&f| crate::same_compilation(db, own_file, f))
+        .filter(|&f| vlie_def::same_compilation(db, own_file, f))
         .collect()
 }
 

@@ -69,6 +69,6 @@ class Use {
 ## Diagnostics
   (count: 4)
 J04001    InaccessibleMember                   'run' has protected access in 'Impl' and cannot be used here. Widen its visibility, add an accessor, or reference it from within its declaring type.  57:9..57:16   "i.run()"
-J11002    NoApplicableOverload                 No suitable method 'put' found for 'put(String)'. Adjust the argument types, or add a matching overload.  59:9..59:19   "w.put("x")"
+J11002    NoApplicableOverload                 No suitable method 'put' found for 'put(String)'. Adjust the argument types, or add a matching overload.  59:10..59:19  ".put("x")"
 J04001    InaccessibleMember                   'getLabel' has protected access in 'Tag' and cannot be used here. Widen its visibility, add an accessor, or reference it from within its declaring type.  61:9..61:21   "t.getLabel()"
-J11002    NoApplicableOverload                 No suitable method 'go' found for 'go(String)'. Adjust the argument types, or add a matching overload.  63:9..63:18   "c.go("x")"
+J11002    NoApplicableOverload                 No suitable method 'go' found for 'go(String)'. Adjust the argument types, or add a matching overload.  63:10..63:18  ".go("x")"

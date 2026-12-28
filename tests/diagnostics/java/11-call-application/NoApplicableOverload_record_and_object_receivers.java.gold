@@ -15,5 +15,5 @@ class Use {
 ## Diagnostics
   (count: 3)
 J11002    NoApplicableOverload                 No suitable method 'Choice' found for 'Choice(boolean)'. Adjust the argument types, or add a matching overload.  8:9..8:26     "new Choice(false)"
-J11002    NoApplicableOverload                 No suitable method 'wait' found for 'wait(int, int, int)'. Adjust the argument types, or add a matching overload.  9:9..9:26     "arr.wait(1, 2, 3)"
+J11002    NoApplicableOverload                 No suitable method 'wait' found for 'wait(int, int, int)'. Adjust the argument types, or add a matching overload.  9:12..9:26    ".wait(1, 2, 3)"
 J11003    ArgumentTypeMismatch                 Argument 1 of 'wait' requires 'long' but 'String' was passed. Convert the argument, or pick a matching overload.  10:18..10:23  ""bad""
