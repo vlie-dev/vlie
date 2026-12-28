@@ -19,6 +19,7 @@
 mod category;
 mod descriptor;
 mod diagnostic;
+mod groups;
 mod kind;
 mod meta;
 mod severity;
@@ -31,6 +32,7 @@ pub use diagnostic::{
     Diagnostic, DiagnosticContext, DiagnosticReport, RelatedInformation, TextReplacement, TypeName,
     debug_assert_declared_codes,
 };
+pub use groups::{DiagnosticGroup, GroupLanguage, Tier, UnknownGroup, XlintCategory};
 pub use kind::DiagnosticKind;
 pub use meta::javac_default_lint;
 pub use severity::{Severity, SeverityOverrides, SourceOrigin};

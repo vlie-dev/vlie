@@ -3,6 +3,7 @@
 
 //! What `api` answers at each of its levels, as data a script can filter.
 
+use vlie_common::closest_name;
 use vlie_ext_abi::SCRIPT_API_VERSION;
 use vlie_starlark::args::{ArgDecl, ArgType, ArgValue};
 
@@ -591,32 +592,8 @@ pub(crate) fn search(word: &str, scripts: &PackagedScripts) -> Doc {
 /// That `name` names nothing, with the closest of `known`.
 pub(crate) fn unknown<'a>(name: &str, known: impl Iterator<Item = &'a str>) -> String {
     let name = cut(name, LINE_CHARS);
-    match closest(&name, known) {
+    match closest_name(&name, known) {
         Some(closest) => format!("`{name}` names nothing; the closest is api(\"{closest}\")"),
         None => format!("`{name}` names nothing"),
     }
-}
-
-/// The one of `known` with the fewest edits from `name`, the first of equals.
-pub(crate) fn closest<'a>(name: &str, known: impl Iterator<Item = &'a str>) -> Option<&'a str> {
-    let name = name.to_lowercase();
-    known.min_by_key(|candidate| distance(&name, &candidate.to_lowercase()))
-}
-
-/// The Levenshtein distance.
-fn distance(a: &str, b: &str) -> usize {
-    let b: Vec<char> = b.chars().collect();
-    let mut row: Vec<usize> = (0..=b.len()).collect();
-    for (i, x) in a.chars().enumerate() {
-        let mut diagonal = i;
-        row[0] = i + 1;
-        for (j, &y) in b.iter().enumerate() {
-            let above = row[j + 1];
-            row[j + 1] = (diagonal + usize::from(x != y))
-                .min(above + 1)
-                .min(row[j] + 1);
-            diagonal = above;
-        }
-    }
-    row[b.len()]
 }

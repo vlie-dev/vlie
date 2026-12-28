@@ -7,7 +7,8 @@
 //! type that declares it. A method records its object's type as it unpacks
 //! it, and the error's last frame names the call.
 
-use super::describe::closest;
+use vlie_common::closest_name;
+
 use super::{GLOBAL_AREA, TYPES, Type, type_named};
 
 /// The most types an error about an unknown attribute names.
@@ -92,7 +93,7 @@ fn no_attribute(owner: &str, attribute: &str) -> Option<String> {
             fields.chain(methods).map(move |member| (ty, member))
         })
         .collect();
-    let member = closest(attribute, members.iter().map(|(_, member)| *member))?;
+    let member = closest_name(attribute, members.iter().map(|(_, member)| *member))?;
     // Values of several types read as one here, so each that has it is named.
     let calls: Vec<String> = members
         .iter()
