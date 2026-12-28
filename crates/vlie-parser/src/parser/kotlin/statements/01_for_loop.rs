@@ -29,9 +29,7 @@ pub(crate) fn parse_for_stmt(p: &mut Parser) -> CompletedMarker {
         let mod_m = p.start();
         let mut has_modifiers = false;
         while p.at(SyntaxKind::AT)
-            || (p.at(SyntaxKind::IDENT)
-                && crate::parser::kotlin::declarations::is_modifier_keyword_pub(p.current_text())
-                && p.nth(1) == SyntaxKind::IDENT)
+            || crate::parser::kotlin::declarations::at_param_modifier_keyword(p)
         {
             has_modifiers = true;
             if p.at(SyntaxKind::AT) {

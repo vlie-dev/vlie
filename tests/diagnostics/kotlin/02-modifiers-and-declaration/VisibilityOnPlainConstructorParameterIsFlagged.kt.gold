@@ -1,0 +1,11 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=e99955ea85aa247f WRONG_MODIFIER_TARGET@2:13
+class Plain(private data: Int)
+//          ^^^^^^^ K02011 wrong-modifier-target
+class Property(private val data: Int) {
+    val twice: Int = data + data
+}
+
+## Diagnostics
+  (count: 1)
+K02011    KModifierNotApplicable               This modifier is not allowed on this declaration kind or in this position. Remove it.  2:13..2:20    "private"

@@ -174,6 +174,24 @@ pub(crate) fn at_param_modifier_keyword(p: &Parser) -> bool {
         && !(p.nth(1) == SyntaxKind::IDENT && p.nth_text(1) == "in")
 }
 
+/// Is the current soft keyword a modifier in a function-type parameter, where
+/// a type may stand without a name?
+///
+/// As in kotlinc, it is one only if a name or another type starts after it;
+/// otherwise it begins a type, as in `(value?) -> Unit` or
+/// `(value<Int>) -> Unit`.
+pub(crate) fn at_type_param_modifier_keyword(p: &Parser) -> bool {
+    at_param_modifier_keyword(p)
+        && matches!(
+            p.nth(1),
+            SyntaxKind::IDENT
+                | SyntaxKind::AT
+                | SyntaxKind::L_PAREN
+                | SyntaxKind::KT_VAL_KW
+                | SyntaxKind::KT_VAR_KW
+        )
+}
+
 /// Is this identifier a Kotlin soft keyword modifier?
 pub(crate) fn is_modifier_keyword_pub(text: &str) -> bool {
     is_modifier_keyword(text)

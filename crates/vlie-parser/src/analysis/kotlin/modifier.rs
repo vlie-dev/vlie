@@ -207,6 +207,18 @@ fn modifier_not_applicable_to_kind(modifier: KtModifier, parent: SyntaxKind) -> 
     }
 }
 
+/// A visibility modifier needs a declaration to apply to, and a constructor
+/// parameter without `val` or `var` declares no property.
+fn visibility_on_plain_class_param(modifier: KtModifier, parent: &SyntaxNode) -> bool {
+    matches!(
+        modifier,
+        KtModifier::Public | KtModifier::Private | KtModifier::Protected | KtModifier::Internal
+    ) && parent.kind() == SyntaxKind::KT_CLASS_PARAM
+        && !parent
+            .children_with_tokens()
+            .any(|e| matches!(e.kind(), SyntaxKind::KT_VAL_KW | SyntaxKind::KT_VAR_KW))
+}
+
 pub(super) struct ModifierListCheck;
 
 impl SyntaxCheck for ModifierListCheck {
@@ -237,7 +249,7 @@ impl SyntaxCheck for ModifierListCheck {
         if node.kind() != SyntaxKind::KT_MODIFIER_LIST {
             return;
         }
-        let parent_kind = node.parent().map(|parent| parent.kind());
+        let parent = node.parent();
         let mut seen = 0u64;
         let mut first_modifiers = Vec::new();
         let mut conflict = None;
@@ -265,7 +277,10 @@ impl SyntaxCheck for ModifierListCheck {
                 seen |= bit;
                 first_modifiers.push((modifier, range));
             }
-            if parent_kind.is_some_and(|parent| modifier_not_applicable_to_kind(modifier, parent)) {
+            if parent.as_ref().is_some_and(|parent| {
+                modifier_not_applicable_to_kind(modifier, parent.kind())
+                    || visibility_on_plain_class_param(modifier, parent)
+            }) {
                 out.push(Diagnostic::new(
                     DiagnosticKind::KModifierNotApplicable,
                     range,

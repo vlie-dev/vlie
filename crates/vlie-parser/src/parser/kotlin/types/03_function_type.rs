@@ -149,7 +149,7 @@ pub(crate) fn parse_function_type_param(p: &mut Parser) {
     let mut has_modifiers = false;
     let mod_m = p.start();
     while p.at(SyntaxKind::AT)
-        || (crate::parser::kotlin::declarations::at_param_modifier_keyword(p)
+        || (crate::parser::kotlin::declarations::at_type_param_modifier_keyword(p)
             // `suspend` is valid as a function-type modifier (e.g. `suspend () -> Unit`);
             // leave it for `expect_type` rather than banning it here.
             && p.current_text() != "suspend")

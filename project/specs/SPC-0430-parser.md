@@ -701,10 +701,14 @@ Reparse boundaries by mode:
   existing code can keep using those words as identifiers outside their
   contextual positions.
 - **Kotlin soft keywords in parameters**: in a primary constructor,
-  function, setter or `for` parameter, a function-type parameter and a
-  lambda destructuring entry, a soft modifier keyword is a name, not a
-  modifier, when the next token is `:`, `,`, `=`, `)`, `]`, `->` or
-  `in`. So `vararg data: Int` declares the parameter `data`.
+  function, setter or `for` parameter and a lambda destructuring entry,
+  a soft modifier keyword is a name, not a modifier, when the next token
+  is `:`, `,`, `=`, `)`, `]`, `->` or `in`. So `vararg data: Int`
+  declares the parameter `data`. A function-type parameter may be a type
+  without a name, so there the keyword is a modifier only when the next
+  token is an identifier, `@`, `(`, `val` or `var`. Otherwise it begins
+  the name or the type, as in `(value?) -> Unit` and
+  `(data<Int>) -> Unit`.
 
 ### Operator grouping (`REQ-9011`)
 

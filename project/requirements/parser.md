@@ -1188,7 +1188,9 @@ brackets, and as whitespace inside them.
 - status: approved
 - revised: 2026-12-19
 - verification: behavioural
-- tests: [crates/vlie-parser/tests/it/main.rs]
+- tests: [crates/vlie-parser/tests/it/main.rs,
+  tests/diagnostics/kotlin/01-syntax/SoftKeywordParameterNamesAreClean.kt,
+  tests/diagnostics/kotlin/01-syntax/VarargParameterNamedAsSoftKeywordIsClean.kt]
 
 The Kotlin parser MUST parse soft keywords such as `data`, `sealed`, and
 `by` as identifiers in non-modifier positions.
