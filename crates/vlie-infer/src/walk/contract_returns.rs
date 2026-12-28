@@ -72,6 +72,41 @@ pub(super) fn apply_return_contracts<'db>(
         }
     }
 
+    apply_effects(
+        ctx,
+        expr_id,
+        &source,
+        receiver,
+        &param_to_arg,
+        type_args,
+        &effects,
+    );
+}
+
+/// Apply the selected property's getter (a read has no value arguments).
+pub(super) fn apply_getter_contracts<'db>(
+    ctx: &mut InferenceContext<'db>,
+    expr: ExprId<'db>,
+    receiver_expr: ExprId<'db>,
+    source: ContractSource<'db>,
+) {
+    ctx.call_contract_narrowings.remove(&expr);
+    if ctx.is_assignment_target(expr) {
+        return;
+    }
+    let effects = contract_effects(ctx, &source);
+    apply_effects(ctx, expr, &source, Some(receiver_expr), &[], &[], &effects);
+}
+
+fn apply_effects<'db>(
+    ctx: &mut InferenceContext<'db>,
+    expr_id: ExprId<'db>,
+    source: &ContractSource<'db>,
+    receiver: Option<ExprId<'db>>,
+    param_to_arg: &[Option<ExprId<'db>>],
+    type_args: &[TypeRef],
+    effects: &[ContractEffect],
+) {
     let mut conditional = CallContractNarrowings::default();
     let mut normal = Vec::new();
     for effect in effects.iter() {
@@ -85,9 +120,9 @@ pub(super) fn apply_return_contracts<'db>(
         let facts = eval_contract_cond(
             ctx,
             expr_id,
-            &source,
+            source,
             receiver,
-            &param_to_arg,
+            param_to_arg,
             type_args,
             conclusion,
         );
@@ -148,6 +183,7 @@ fn contract_source_value_params<'db>(
     source: &ContractSource<'db>,
 ) -> Option<Vec<KotlinValueParam>> {
     match *source {
+        ContractSource::Getter { .. } => Some(Vec::new()),
         ContractSource::Member {
             owner,
             member_index,
@@ -306,6 +342,21 @@ fn resolve_contract_type<'db>(
     target_type: &TypeRef,
 ) -> Option<Type<'db>> {
     let (mut ty, method_tp_owner, class_owner) = match *source {
+        ContractSource::Getter {
+            owner,
+            member_index,
+            receiver,
+            dispatch,
+        } => {
+            return resolve_getter_contract_type(
+                ctx,
+                owner,
+                member_index,
+                receiver,
+                dispatch,
+                target_type,
+            );
+        }
         ContractSource::TopLevel { file, item_index } => {
             resolve_top_level_contract_type(ctx, file, item_index, target_type)?
         }
@@ -366,11 +417,127 @@ fn resolve_contract_type<'db>(
         return None;
     }
     if let Some(method_owner) = method_tp_owner
-        && type_mentions_owner(ctx.db, ty, method_owner)
+        && ty.mentions_type_param_of(ctx.db, method_owner)
     {
         return None;
     }
     Some(ty)
+}
+
+/// Resolve a property getter's type reference in the property's declaration,
+/// then substitute exactly the extension and dispatch receiver arguments.
+fn resolve_getter_contract_type<'db>(
+    ctx: &InferenceContext<'db>,
+    owner: TypeId<'db>,
+    member_index: u32,
+    receiver: Type<'db>,
+    dispatch: Option<Type<'db>>,
+    target_type: &TypeRef,
+) -> Option<Type<'db>> {
+    let decl = ctx.type_decl(owner);
+    let source = super::extension_property::source_property(ctx, owner, member_index);
+    let (own, params, imports) = if let Some((file, loc, index, property)) = source {
+        let own = vlie_def::source_method_type_param_owner(
+            ctx.db,
+            file.file_id(ctx.db),
+            &loc,
+            index,
+            property.name.as_str(),
+        );
+        let params: Vec<_> = property
+            .type_params
+            .iter()
+            .map(|p| p.name.to_string())
+            .collect();
+        (
+            own,
+            params,
+            Some(vlie_resolve::file_import_map(ctx.db, file)),
+        )
+    } else {
+        let member = decl.member(ctx.db, member_index)?;
+        let own = vlie_def::method_type_param_owner(
+            ctx.db,
+            ctx.file,
+            owner,
+            member_index,
+            member.name.as_str(),
+        );
+        let params = decl
+            .kotlin_type_parameters(member_index)?
+            .into_iter()
+            .map(|p| p.name.to_string())
+            .collect();
+        (own, params, None)
+    };
+    let class = (!decl.is_kotlin_file_facade(ctx.db)).then_some(owner);
+    let names: Vec<_> = params
+        .iter()
+        .enumerate()
+        .map(|(i, name)| (name.as_str(), i as u16))
+        .collect();
+    let class_params = class
+        .map(|class| vlie_hir::class_type_params(ctx.db, ctx.view, class))
+        .unwrap_or_default();
+    let class_names: Vec<_> = class_params
+        .iter()
+        .enumerate()
+        .map(|(i, p)| (p.name.as_str(), i as u16))
+        .collect();
+    let enclosing = class.map(|class| (class_names.as_slice(), class));
+    let mut ty = match imports.as_deref() {
+        Some(imports) => crate::context::resolve_type_ref_with_type_params(
+            ctx.db,
+            imports,
+            target_type,
+            &names,
+            own,
+            enclosing,
+        ),
+        None => crate::context::resolve_classfile_type_ref(
+            ctx.db,
+            ctx.view,
+            target_type,
+            &names,
+            own,
+            enclosing,
+        ),
+    };
+    ty = crate::context::canonicalize_type_in_view(ctx.db, ctx.view, ty);
+    if !names.is_empty() && ty.mentions_type_param_of(ctx.db, own) {
+        let name = ResolvedName::Member {
+            owner,
+            member_index,
+        };
+        let candidate = super::candidate::Candidate::extension_property(ctx, &name, dispatch)?;
+        let solved = super::delegate::receiver_solution(ctx, &candidate, receiver)?;
+        ty = substitute_owner_type_params(ctx.db, own, ty, &solved, None);
+    }
+    let receiver = dispatch.unwrap_or(receiver);
+    if let Some(class) = class {
+        if let Some(arguments) = receiver_args_for_owner(ctx, receiver, class) {
+            ty = substitute_owner_type_params(ctx.db, class, ty, &arguments, None);
+        }
+        let outer = match receiver.kind(ctx.db) {
+            TypeKind::Applied { outer, .. } => *outer,
+            _ => None,
+        };
+        ty = crate::context::substitute_enclosing(ctx.db, outer, ty);
+        ty = crate::context::substitute_enclosing(
+            ctx.db,
+            super::resolve::inherited_enclosing_type(ctx, class, receiver),
+            ty,
+        );
+        let rigid = super::resolve::rigid_type_param_owners(ctx);
+        if std::iter::successors(Some(class), |owner| {
+            vlie_def::enclosing_class_type_id_in(ctx.db, ctx.view, *owner)
+        })
+        .any(|owner| !rigid.contains(&owner) && ty.mentions_type_param_of(ctx.db, owner))
+        {
+            return None;
+        }
+    }
+    (!ty.has_error(ctx.db) && !ty.mentions_type_param_of(ctx.db, own)).then_some(ty)
 }
 
 fn resolve_top_level_contract_type<'db>(
@@ -446,45 +613,4 @@ fn receiver_args_for_owner<'db>(
             None
         }
     })
-}
-
-fn type_mentions_owner<'db>(
-    db: &'db dyn vlie_salsa::Db,
-    ty: Type<'db>,
-    owner: TypeId<'db>,
-) -> bool {
-    let mut worklist = vec![ty];
-    while let Some(current) = worklist.pop() {
-        match current.kind(db) {
-            TypeKind::TypeParam {
-                owner: tp_owner, ..
-            } if *tp_owner == owner => return true,
-            TypeKind::Applied { args, outer, .. } => {
-                if let Some(outer) = outer {
-                    worklist.push(*outer);
-                }
-                for arg in args.iter() {
-                    if let Some(inner) = arg.inner() {
-                        worklist.push(inner);
-                    }
-                }
-            }
-            TypeKind::Array(elem) => worklist.push(*elem),
-            TypeKind::Intersection(parts) => worklist.extend(parts.iter().copied()),
-            TypeKind::Function {
-                receiver,
-                params,
-                ret,
-                ..
-            } => {
-                if let Some(recv) = receiver {
-                    worklist.push(*recv);
-                }
-                worklist.extend(params.iter().copied());
-                worklist.push(*ret);
-            }
-            _ => {}
-        }
-    }
-    false
 }

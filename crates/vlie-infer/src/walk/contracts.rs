@@ -36,6 +36,13 @@ pub(super) enum ContractSource<'db> {
     },
     /// A source top-level function.
     TopLevel { file: FileId, item_index: u32 },
+    /// A property getter, with the selected receiver types.
+    Getter {
+        owner: TypeId<'db>,
+        member_index: u32,
+        receiver: Type<'db>,
+        dispatch: Option<Type<'db>>,
+    },
 }
 
 /// Read normalized Kotlin contract effects from `source`, handling both
@@ -59,6 +66,19 @@ pub(super) fn contract_effects<'db>(
         ContractSource::TopLevel { file, item_index } => {
             let func = FunctionLoc::of_member(ctx.db, file, ItemLoc::top_level(item_index), 0);
             vlie_hir::function_contract(ctx.db, func)
+        }
+        ContractSource::Getter {
+            owner,
+            member_index,
+            ..
+        } => {
+            let Some((file, loc, index, _)) =
+                super::extension_property::source_property(ctx, owner, member_index)
+            else {
+                return ctx.type_decl(owner).member_contract(ctx.db, member_index);
+            };
+            let getter = FunctionLoc::accessor(ctx.db, file.file_id(ctx.db), loc, index, false);
+            vlie_hir::function_contract(ctx.db, getter)
         }
     }
 }
@@ -563,7 +583,7 @@ fn runs_in_place<'db>(
                         param_idx,
                     ) == Some(true)
                 }
-                ContractSource::TopLevel { .. } => false,
+                ContractSource::TopLevel { .. } | ContractSource::Getter { .. } => false,
             }
         }
         ContractCandidate::Opaque => false,

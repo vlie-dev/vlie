@@ -318,7 +318,7 @@ fn atomic_facts<'db>(
                 }
             }
         }
-        Expr::Call { .. } | Expr::SafeCall { .. } => {
+        Expr::Call { .. } | Expr::FieldAccess { .. } | Expr::SafeCall { .. } => {
             let call = match &body.exprs[id] {
                 // A comparison with a boolean literal selects the matching
                 // return contract of a safe call.

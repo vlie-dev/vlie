@@ -3513,6 +3513,18 @@ fn resolve_signature_type_ref<'db>(
                     )
                 })
             } else {
+                if qualifier.is_empty()
+                    && type_args.is_empty()
+                    && let Some(tp) = enclosing_class_type_param(
+                        db,
+                        view,
+                        enclosing.map(|(_, o)| o).unwrap_or(owner),
+                        name.as_str(),
+                        *nullable,
+                    )
+                {
+                    return tp;
+                }
                 qualified_signature_type_id(db, view, qualifier, name)
             };
             match type_id {

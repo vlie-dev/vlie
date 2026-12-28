@@ -1085,6 +1085,7 @@ impl<'n, 'a> Ctx<'n, 'a> {
         let (mut getter_flags, mut setter_flags) = (None, None);
         let mut annotations: Vec<&[u8]> = Vec::new();
         let mut signature = None;
+        let mut getter_contract = None;
         let mut r = Reader::new(msg);
         while !r.at_end() {
             let (field, wire) = r.tag()?;
@@ -1104,6 +1105,7 @@ impl<'n, 'a> Ctx<'n, 'a> {
                 7 => getter_flags = Some(int_flags(r.varint_field(field, wire)?)),
                 8 => setter_flags = Some(int_flags(r.varint_field(field, wire)?)),
                 14 => annotations.push(r.message(field, wire)?),
+                40 => getter_contract = Some(r.message(field, wire)?),
                 100 if self.flavor == Flavor::Jvm => signature = Some(r.message(field, wire)?),
                 f if self.flavor.annotation_extension() == Some(f) => {
                     annotations.push(r.message(field, wire)?);
@@ -1173,6 +1175,9 @@ impl<'n, 'a> Ctx<'n, 'a> {
             context_parameters,
             return_type,
             getter: has_getter.then(|| accessor(getter_flags)),
+            getter_contract: getter_contract
+                .map(|c| ctx.decode_contract(c))
+                .transpose()?,
             setter: has_setter.then(|| accessor(setter_flags)),
             setter_parameter: setter_param
                 .map(|p| ctx.decode_value_param(p))

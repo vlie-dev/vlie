@@ -499,6 +499,7 @@ mod tests {
                 context_parameters: Vec::new(),
                 return_type: KotlinType::class("kotlin.Int"),
                 getter: None,
+                getter_contract: None,
                 setter: None,
                 setter_parameter: None,
                 jvm: JvmPropertySignature::default(),

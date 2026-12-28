@@ -4,7 +4,7 @@
 //! Source Kotlin `contract { ... }` block reader.
 //!
 //! Extracts normalized [`vlie_def::ContractEffect`]s from the leading
-//! `kotlin.contracts.contract { ... }` statement of a Kotlin function body.
+//! `kotlin.contracts.contract { ... }` statement of a Kotlin function or property getter body.
 //! Files that neither import `kotlin.contracts` nor qualify
 //! `kotlin.contracts` return empty without triggering a full parse.
 
@@ -32,7 +32,7 @@ pub(crate) fn set_memo_capacity(db: &mut dyn vlie_salsa::Db, cap: usize) {
 
 /// Extract normalized Kotlin contract effects from the leading
 /// `contract { ... }` block of `func`, if it is a source Kotlin function with
-/// a block body.
+/// a block body, or a source property getter with a body.
 ///
 /// Backdates across body edits that leave the contract unchanged because the
 /// returned slice compares structurally.
@@ -41,7 +41,7 @@ pub fn function_contract<'db>(
     db: &'db dyn vlie_salsa::Db,
     func: FunctionLoc<'db>,
 ) -> Arc<[ContractEffect]> {
-    if func.inner_path(db).is_some() || !matches!(func.owner(db), BodyOwner::Member(_)) {
+    if func.inner_path(db).is_some() {
         return Arc::from([]);
     }
     let Some(source_file) = db.lookup_file(func.file(db)) else {
@@ -54,12 +54,27 @@ pub fn function_contract<'db>(
         return Arc::from([]);
     }
     let tree = item_tree(db, source_file);
-    let Some(func_item) = func.function_item(db, tree) else {
-        return Arc::from([]);
+    let (name, has_ext_receiver) = match func.owner(db) {
+        BodyOwner::Member(_) => {
+            let Some(item) = func.function_item(db, tree) else {
+                return Arc::from([]);
+            };
+            if !item.has_body || item.has_expression_body {
+                return Arc::from([]);
+            }
+            (item.name.as_str(), item.receiver_type.is_some())
+        }
+        BodyOwner::Accessor { setter: false, .. } => {
+            let Some(item) = func.property_item(db, tree) else {
+                return Arc::from([]);
+            };
+            if !item.accessors.iter().any(|a| !a.setter && a.has_body) {
+                return Arc::from([]);
+            }
+            (item.name.as_str(), item.receiver_type.is_some())
+        }
+        _ => return Arc::from([]),
     };
-    if !func_item.has_body || func_item.has_expression_body {
-        return Arc::from([]);
-    }
 
     let allows_bare = allows_unqualified_contract(tree);
     let content = source_file.content(db);
@@ -133,8 +148,8 @@ pub fn function_contract<'db>(
         body,
         scopes,
         param_map,
-        has_ext_receiver: func_item.receiver_type.is_some(),
-        func_name: func_item.name.as_str(),
+        has_ext_receiver,
+        func_name: name,
         enclosing_class_name,
     };
 
@@ -504,7 +519,7 @@ mod tests {
     use vlie_def::{
         ContractCond, ContractEffect, ContractParam, ContractReturn, InvocationKind, TypeRef,
     };
-    use vlie_salsa::TestDb;
+    use vlie_salsa::{BodyOwner, TestDb};
 
     use super::function_contract;
 
@@ -752,6 +767,44 @@ fun f(x: Any?) {
                     negated: false,
                     ..
                 },
+            }]
+        ));
+    }
+    #[test]
+    fn getter_body_edit_preserves_effects_and_contract_edit_updates_them() {
+        let before = "import kotlin.contracts.*
+val Any.isText: Boolean
+    get() {
+        contract { returns(true) implies (this@isText is String) }
+        return this is String
+    }";
+        let (mut db, file) = TestDb::single_kotlin(before);
+        db.seal_workspace();
+        let effects = |db: &dyn vlie_salsa::Db| {
+            let getter = crate::file_functions(db, file)
+                .into_iter()
+                .find(|f| matches!(f.owner(db), BodyOwner::Accessor { setter: false, .. }))
+                .expect("getter");
+            function_contract(db, getter)
+        };
+        let first = effects(db.db());
+        assert!(matches!(
+            &*first,
+            [ContractEffect::ReturnsImplies {
+                outcome: ContractReturn::True,
+                ..
+            }]
+        ));
+        let body_edited = before.replace("return this is String", "return (this is String)");
+        db.set_file_text(file, &body_edited);
+        assert_eq!(first, effects(db.db()));
+        let contract_edited = body_edited.replace("returns(true)", "returns(false)");
+        db.set_file_text(file, &contract_edited);
+        assert!(matches!(
+            &*effects(db.db()),
+            [ContractEffect::ReturnsImplies {
+                outcome: ContractReturn::False,
+                ..
             }]
         ));
     }

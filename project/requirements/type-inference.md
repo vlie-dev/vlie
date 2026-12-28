@@ -366,6 +366,12 @@ normally.
   tests/diagnostics/kotlin/17-smart-casts/SmartCastStdlibContracts.kt,
   tests/diagnostics/kotlin/17-smart-casts/SmartCastShadowedContractNames.kt,
   tests/diagnostics/kotlin/17-smart-casts/SmartCastUserSourceContracts.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SmartCastExtensionPropertyGetterContract.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SmartCastGenericGetterContractIsClean.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SmartCastMemberGetterContractsAreClean.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SmartCastKmpGetterContractIsClean.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SmartCastClasspathGetterContractsAreClean.kt,
+  crates/vlie-hir/src/contracts.rs,
   tests/diagnostics/kotlin/17-smart-casts/SmartCastClasspathJarContracts.kt,
   tests/diagnostics/kotlin/17-smart-casts/SmartCastContractWrongBranch.kt,
   tests/diagnostics/kotlin/17-smart-casts/NestedSafeCastNearMiss.kt,
@@ -378,12 +384,12 @@ normally.
 Inference MUST read Kotlin `returns(...) implies (...)` and
 `callsInPlace` contracts from decoded `@kotlin.Metadata` and source
 `contract { ... }` blocks and apply their implied narrowings at call
-sites on normal return or when the result is `true`, `false`, `null`, or
-non-null (covering stdlib functions such as `require`, `check`,
-`requireNotNull`, `checkNotNull`, `isNullOrEmpty`, and `isNullOrBlank`
-as well as user and library contracts, transferring non-null facts to
-source places without letting shadowing functions establish stdlib
-contracts).
+sites and property getter reads on normal return or when the result is
+`true`, `false`, `null`, or non-null (covering stdlib functions such as
+`require`, `check`, `requireNotNull`, `checkNotNull`, `isNullOrEmpty`,
+and `isNullOrBlank` as well as user and library contracts, transferring
+non-null facts to source places without letting shadowing functions
+establish stdlib contracts).
 
 ## REQ-2258
 

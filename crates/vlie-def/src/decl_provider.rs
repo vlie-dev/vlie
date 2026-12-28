@@ -3596,8 +3596,15 @@ impl DeclProvider for BytecodeTypeDecl {
             .members
             .get(member_index as usize)
             .and_then(|m| m.kotlin_info.as_ref())
-            .and_then(|info| info.function())
-            .and_then(|func| func.contract.as_ref())
+            .and_then(|info| match info {
+                vlie_stubs::kotlin_model::KotlinMemberInfo::Function(function) => {
+                    function.contract.as_ref()
+                }
+                vlie_stubs::kotlin_model::KotlinMemberInfo::Property(property) => {
+                    property.getter_contract.as_ref()
+                }
+                _ => None,
+            })
         else {
             return Arc::from([]);
         };

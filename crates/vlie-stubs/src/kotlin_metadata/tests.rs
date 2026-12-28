@@ -378,6 +378,7 @@ fn property(name: &str, var: bool, getter: Option<(&str, &str)>) -> KotlinProper
         context_parameters: Vec::new(),
         return_type: KotlinType::class("kotlin.Int"),
         getter: Some(accessor.clone()),
+        getter_contract: None,
         setter: var.then_some(accessor),
         setter_parameter: None,
         jvm: JvmPropertySignature {
