@@ -1,4 +1,6 @@
 ## Source
+//! tests: K13012 omitted-default
+//! verdict: kotlinc 2.4.20 reject h=bdcc931ef351c100 SUPER_CALL_WITH_DEFAULT_PARAMETERS@9:15
 open class A {
     open fun f(x: Int = 5) {}
 }
@@ -12,4 +14,4 @@ class B : A() {
 
 ## Diagnostics
   (count: 1)
-K13012    KSuperCallWithDefaultParameters      The 'super' call to 'f' relies on default parameter values, which are not available through 'super'. Supply every argument explicitly.  7:15..7:16    "f"
+K13012    KSuperCallWithDefaultParameters      The 'super' call to 'f' relies on default parameter values, which are not available through 'super'. Supply every argument explicitly.  9:15..9:16    "f"

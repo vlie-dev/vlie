@@ -31,5 +31,5 @@ class Holder {
 
 ## Diagnostics
   (count: 2)
-K13003    KNothingToOverride                   'radius' overrides nothing: no supertype declares a member with this name. Remove 'override', or correct the name to match a super member.  15:22..15:28  "radius"
+K13003    KNothingToOverride                   'radius' overrides nothing: no supertype declares a visible member with this signature. Remove 'override', or match the name and parameter types of a super member.  15:22..15:28  "radius"
 K13005    KAbstractMemberNotImplemented        Class 'Item' is not abstract and does not implement abstract member 'measure'. Implement it, or mark 'Item' abstract.  24:11..24:15  "Item"

@@ -22,6 +22,7 @@ use vlie_common::{Diagnostic, DiagnosticKind, SyntaxKind};
 use vlie_def::{Name, TypeRef};
 use vlie_parser::{SyntaxNode, SyntaxToken};
 use vlie_salsa::TypeId;
+use vlie_types::{Nullability, Type, TypeKind};
 
 use crate::semantic::{SemanticCheck, SemanticContext, SemanticVisitor};
 
@@ -254,9 +255,9 @@ impl SemanticVisitor for KotlinAmbiguousSuperVisitor {
             return;
         };
 
-        // Count direct supertypes that declare `m`. Unresolved supertypes are
+        // The direct supertypes that have `m`. Unresolved supertypes are
         // skipped (under-report).
-        let mut count = 0usize;
+        let mut having = Vec::new();
         for super_type in direct_supertype_nodes(&class) {
             let type_ref = vlie_def::kotlin_type_ref(&super_type);
             let TypeRef::Named { name, .. } = &type_ref else {
@@ -269,11 +270,35 @@ impl SemanticVisitor for KotlinAmbiguousSuperVisitor {
                 continue;
             };
             if type_has_member(cx, tid, &member) {
-                count += 1;
+                having.push(tid);
             }
         }
 
-        if count >= 2 {
+        // A supertype another listed one extends is no choice of its own:
+        // the other's member stands for it.
+        let extended: rustc_hash::FxHashSet<TypeId<'_>> = having
+            .iter()
+            .flat_map(|&tid| {
+                let ty = Type::new(
+                    cx.db(),
+                    TypeKind::Applied {
+                        base: tid,
+                        args: Box::default(),
+                        outer: None,
+                    },
+                    Nullability::NotNull,
+                );
+                let above = vlie_infer::parameterized_supertypes(cx.db(), cx.view(), ty);
+                above
+                    .iter()
+                    .filter_map(|sup| match sup.kind(cx.db()) {
+                        TypeKind::Applied { base, .. } if *base != tid => Some(*base),
+                        _ => None,
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .collect();
+        if having.iter().filter(|tid| !extended.contains(tid)).count() >= 2 {
             out.push(Diagnostic::with_args(
                 DiagnosticKind::KAmbiguousSuper,
                 member_tok.text_range(),

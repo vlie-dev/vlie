@@ -9,6 +9,7 @@
 mod kotlin_builtins;
 mod kotlin_types;
 pub use kotlin_types::declared as kotlin_metadata_type_ref;
+pub use kotlin_types::{KotlinDeclaration, KotlinMemberDeclaration};
 
 pub(crate) use kotlin_builtins::builtin_of;
 pub use kotlin_builtins::{
@@ -1106,20 +1107,26 @@ impl DeclProvider for SourceTypeDecl {
             .map(|tp| tp.name.as_str())
             .collect();
         let enclosing = self.enclosing_type_ids(db);
-        // JLS §8.9: a Java `enum E` implicitly extends `Enum<E>` — parameterized
-        // by the enum type itself. `superclass()` synthesizes the implicit
-        // `java.lang.Enum` edge, but an enum declaration has no `extends`
+        // JLS §8.9 and the Kotlin specification: an `enum E` implicitly
+        // extends `Enum<E>` — parameterized by the enum type itself.
+        // `superclass()` synthesizes the edge, but an enum declaration has no
         // clause for the loop below to read an argument from, so the edge
         // arrived with none and `Enum`'s own `E` stayed unsubstituted; a bare
         // `compareTo(other)` inside the enum then compared its argument against
         // a bare `E` (checkstyle's `Scope.isIn`, inventory row 21).
-        if class_item.kind == ClassKind::Enum
-            && db
+        let implicit_enum = || {
+            if db
                 .lookup_file(self.file)
                 .is_some_and(|sf| sf.language(db) == vlie_common::Language::Java)
-            && Some(supertype)
-                == crate::resolve_type_id_from(db, self.file, "java.lang", "Enum")
-                    .map(|tid| self.canonicalize(db, tid))
+            {
+                crate::resolve_type_id_from(db, self.file, "java.lang", "Enum")
+            } else {
+                crate::resolve_type_id_from(db, self.file, "kotlin", "Enum")
+                    .or_else(|| kotlin_builtin_type_id(db, "Enum"))
+            }
+        };
+        if class_item.kind == ClassKind::Enum
+            && Some(supertype) == implicit_enum().map(|tid| self.canonicalize(db, tid))
         {
             let own = TypeId::new(db, DeclOrigin::Source(self.file), self.fqn.clone());
             return Arc::from([SupertypeTypeArg::Concrete(own, Arc::from([]), None)]);

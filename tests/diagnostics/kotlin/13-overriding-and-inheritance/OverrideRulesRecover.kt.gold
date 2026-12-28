@@ -1,0 +1,62 @@
+## Source
+//! tests: K13003 recovery
+//! tests: K13004 recovery
+//! tests: K13005 recovery
+//! tests: K13006 recovery
+//! tests: K13007 recovery
+//! tests: K13008 recovery
+//! tests: K13009 recovery
+//! tests: K13010 recovery
+//! tests: K13012 recovery
+//! verdict: kotlinc 2.4.20 reject h=4dc3c872681a3535 ABSTRACT_MEMBER_NOT_IMPLEMENTED@26:1 MANY_IMPL_MEMBER_NOT_IMPLEMENTED@26:1 NOTHING_TO_OVERRIDE@29:5 OVERRIDING_FINAL_MEMBER@31:5 VAR_OVERRIDDEN_BY_VAL@33:14 VAR_TYPE_MISMATCH_ON_OVERRIDE@35:24 SUSPEND_OVERRIDDEN_BY_NON_SUSPEND@37:18 SUPER_CALL_WITH_DEFAULT_PARAMETERS@41:15 RETURN_TYPE_MISMATCH_ON_OVERRIDE@47:27
+// Every rule reports once, and the members after a report are still read.
+open class Base {
+    fun closed() {}
+    open var size: Int = 0
+    open var name: String = ""
+    open fun count(): Int = 0
+    open suspend fun load() {}
+    open fun add(value: Int = 1) {}
+}
+
+interface Named {
+    fun label(): String
+    fun count(): Int = 1
+}
+
+class Faulty : Base(), Named {
+//    ^^^^^^ K13005
+//    ^^^^^^ K13006
+    override fun missing() {}
+//               ^^^^^^^ K13003
+    override fun closed() {}
+//               ^^^^^^ K13004
+    override val size: Int = 0
+//               ^^^^ K13009
+    override var name: Int = 0
+//               ^^^^ K13008
+    override fun load() {}
+//               ^^^^ K13010
+
+    fun more() {
+        super.add()
+//            ^^^ K13012
+    }
+}
+
+class Later : Base() {
+    override fun count(): String = ""
+//               ^^^^^ K13007
+}
+
+## Diagnostics
+  (count: 9)
+K13005    KAbstractMemberNotImplemented        Class 'Faulty' is not abstract and does not implement abstract member 'label'. Implement it, or mark 'Faulty' abstract.  26:7..26:13   "Faulty"
+K13006    KInheritedMemberConflict             Class 'Faulty' inherits conflicting members named 'count' from unrelated supertypes. Override 'count' to disambiguate.  26:7..26:13   "Faulty"
+K13003    KNothingToOverride                   'missing' overrides nothing: no supertype declares a visible member with this signature. Remove 'override', or match the name and parameter types of a super member.  29:18..29:25  "missing"
+K13004    KOverridingFinalMember               'closed' in 'Base' is final and cannot be overridden. Mark the super member 'open', or remove 'override'.  31:18..31:24  "closed"
+K13009    KVarOverriddenByVal                  'val' property 'size' cannot override a 'var' property. Declare 'size' as 'var', or change the supertype member to 'val'.  33:18..33:22  "size"
+K13008    KOverridePropertyTypeMismatch        Type of override property 'name' does not conform to the overridden property's type. Keep the exact type of a 'var', or narrow a 'val' to a subtype.  35:18..35:22  "name"
+K13010    KSuspendOverrideMismatch             'suspend' modifier of override 'load' does not match the overridden member. Match the overridden member's 'suspend' modifier.  37:18..37:22  "load"
+K13012    KSuperCallWithDefaultParameters      The 'super' call to 'add' relies on default parameter values, which are not available through 'super'. Supply every argument explicitly.  41:15..41:18  "add"
+K13007    KOverrideReturnTypeMismatch          Return type of 'count' is not a subtype of the overridden member's return type. Make it conform to the overridden member.  47:18..47:23  "count"

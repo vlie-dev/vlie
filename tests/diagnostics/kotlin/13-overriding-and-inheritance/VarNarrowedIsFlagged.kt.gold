@@ -1,0 +1,17 @@
+## Source
+//! tests: K13008 var-narrowed
+//! verdict: kotlinc 2.4.20 reject h=8136f985ce0075fb VAR_TYPE_MISMATCH_ON_OVERRIDE@9:24
+interface Holder {
+    var item: Any
+    val view: Any
+}
+
+class Narrowed : Holder {
+    override var item: String = ""
+    //           ^^^^ K13008
+    override val view: String = ""
+}
+
+## Diagnostics
+  (count: 1)
+K13008    KOverridePropertyTypeMismatch        Type of override property 'item' does not conform to the overridden property's type. Keep the exact type of a 'var', or narrow a 'val' to a subtype.  9:18..9:22    "item"

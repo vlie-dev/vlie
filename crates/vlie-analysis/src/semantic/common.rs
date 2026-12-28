@@ -36,19 +36,6 @@ pub(super) fn ident_text(node: &SyntaxNode) -> Option<String> {
 
 pub(super) use vlie_parser::positioning::{significant_text, source_text};
 
-/// A bare `Applied` type (no arguments) for `tid`, for subtype comparisons.
-pub(super) fn applied<'db>(db: &'db dyn vlie_salsa::Db, tid: TypeId<'db>) -> vlie_types::Type<'db> {
-    vlie_types::Type::new(
-        db,
-        vlie_types::TypeKind::Applied {
-            base: tid,
-            args: Box::new([]),
-            outer: None,
-        },
-        vlie_types::Nullability::NotNull,
-    )
-}
-
 /// The last `IDENT` token in `node`'s subtree — the simple name of a
 /// (possibly qualified) `CLASS_TYPE` reference (`a.b.C` → `C`).
 pub(super) fn last_ident(node: &SyntaxNode) -> Option<SmolStr> {
@@ -230,25 +217,4 @@ pub(super) fn erasure_key(
         TypeRef::Array { element, .. } => Some(format!("[{}]", erasure_key(cx, element, owner)?)),
         _ => None,
     }
-}
-
-/// Whether two parameter lists have the same erased signature. `a_owner` and
-/// `b_owner` are the types that declared `a` and `b` — see [`erasure_key`].
-pub(super) fn params_match(
-    cx: &SemanticContext<'_>,
-    a: &[vlie_def::ParamItem],
-    a_owner: TypeId<'_>,
-    b: &[vlie_def::ParamItem],
-    b_owner: TypeId<'_>,
-) -> bool {
-    a.len() == b.len()
-        && a.iter().zip(b.iter()).all(|(pa, pb)| {
-            match (
-                erasure_key(cx, &pa.type_ref, a_owner),
-                erasure_key(cx, &pb.type_ref, b_owner),
-            ) {
-                (Some(ka), Some(kb)) => ka == kb,
-                _ => false,
-            }
-        })
 }

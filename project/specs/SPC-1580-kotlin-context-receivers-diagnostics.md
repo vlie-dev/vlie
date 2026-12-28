@@ -2,7 +2,7 @@
 id: SPC-1580
 artifact: spec
 status: live
-revised: 2026-12-27
+revised: 2026-12-28
 states: [REQ-5901, REQ-5902, REQ-5903, REQ-5904, REQ-5905]
 ---
 
@@ -105,7 +105,8 @@ Every descriptor in this theme has severity `Error` and carries
   `KT_CLASS_DECL` or `KT_OBJECT_DECL` when two or more resolved direct
   supertypes in the explicit supertype list have a bounded supertype
   closure (depth `< 16`) declaring a member named `m`. The `Object`
-  superclass of an interface isn't counted. Qualified `super<Type>.m`,
+  superclass of an interface isn't counted, and neither is a supertype
+  that another counted supertype extends. Qualified `super<Type>.m`,
   unresolved supertypes, and fewer than two resolved matches are
   skipped. (REQ-5903)
 - Message:

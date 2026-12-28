@@ -1,4 +1,6 @@
 ## Source
+//! tests: K13004 final-member
+//! verdict: kotlinc 2.4.20 reject h=c1ccaa6be80af623 OVERRIDING_FINAL_MEMBER@8:5
 open class Base {
     fun sealed() {}
 }
@@ -10,4 +12,4 @@ class Derived : Base() {
 
 ## Diagnostics
   (count: 1)
-K13004    KOverridingFinalMember               'sealed' in 'Base' is final and cannot be overridden. Mark the super member 'open', or remove 'override'.  6:18..6:24    "sealed"
+K13004    KOverridingFinalMember               'sealed' in 'Base' is final and cannot be overridden. Mark the super member 'open', or remove 'override'.  8:18..8:24    "sealed"

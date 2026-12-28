@@ -259,10 +259,9 @@ code.
 - **K14033 DataClassInheritedMemberConflict:**
   `KotlinDataClassInheritedMemberCheck` looks up, for each synthesized
   name the class does not declare itself, the first inherited method of
-  that name across `source_supertype_closure`, and fires when its arity
-  differs from the synthesized member or `super_member_overridable`
-  reports it as final; any opaque supertype silences the check. Stage:
-  semantic analysis. Message:
+  that name in the override table (`SPC-1640`), and fires when its arity
+  differs from the synthesized member or it is final; an incomplete
+  table silences the check. Stage: semantic analysis. Message:
   `"A 'data class' cannot generate '{0}': the member of that name inherited from '{1}' is final, or has an incompatible parameter count, so the compiler-generated member cannot validly override it. Adjust or remove '{1}''s '{0}', or drop 'data'."`
   FIR: `DATA_CLASS_OVERRIDE_CONFLICT`. (REQ-6283)
 - **K14034 DataClassCopyOverrideDefaultValues:**
@@ -282,19 +281,17 @@ code.
     methods when no supertypes (`KT_SUPER_TYPE_LIST` with any
     `KT_DELEGATION_SPECIFIER`) are listed.
   - Semantic analysis (`KotlinFunInterfaceInheritedMembersCheck` in
-    `vlie-analysis`) visits source supertypes before their descendants
-    when syntax analysis has counted at most one own abstract method. It
-    resolves parameter and extension receiver types in the declaring
-    scope with inherited type arguments, distinguishes varargs and
-    suspend functions, and treats function supertypes as `invoke`
-    declarations. A nearer declaration replaces the inherited signature,
-    including an abstract override of a default. A Kotlin override of a
-    Java source ancestor compares the Java parameters in the Kotlin
-    view, including mapped primitive and array types and flexible
-    platform nullability. Overloads and unrelated inherited declarations
-    remain distinct. The count excludes `equals(Any?)`, `hashCode()` and
-    `toString()`. An unresolved signature or opaque supertype stops the
-    check. A complete count other than one produces `K14007`.
+    `vlie-analysis`) reads the override table (`SPC-1640`) when syntax
+    analysis has counted at most one own abstract method. It counts the
+    inherited signatures that are abstract and that the interface does
+    not declare, and the abstract functions it does declare. A nearer
+    declaration replaces the inherited one, including an abstract
+    override of a default. Unrelated inherited functions count once only
+    when their signatures and JVM erasures agree, so a Java `Integer`
+    and a Kotlin `Int` parameter count twice. The count excludes
+    `equals(Any?)`, `hashCode()` and `toString()`. An incomplete table
+    or a signature it can't decide stops the check. A count other than
+    one produces `K14007`.
   - Message:
     `"A 'fun interface' must have exactly one abstract method. Adjust the members, or drop 'fun'."`
     FIR: `FUN_INTERFACE_WRONG_COUNT_OF_ABSTRACT_MEMBERS`. (REQ-6257)

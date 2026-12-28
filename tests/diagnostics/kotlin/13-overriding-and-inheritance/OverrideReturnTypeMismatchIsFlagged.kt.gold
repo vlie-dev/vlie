@@ -1,4 +1,6 @@
 ## Source
+//! tests: K13007 return-type
+//! verdict: kotlinc 2.4.20 reject h=432b61803e88263b RETURN_TYPE_MISMATCH_ON_OVERRIDE@12:36
 open class Animal
 open class Dog : Animal()
 open class Cat : Animal()
@@ -14,4 +16,4 @@ abstract class CatShelter : Shelter() {
 
 ## Diagnostics
   (count: 1)
-K13007    KOverrideReturnTypeMismatch          Return type of 'adopt' is not a subtype of the overridden member's return type. Make it conform to the overridden member.  10:27..10:32  "adopt"
+K13007    KOverrideReturnTypeMismatch          Return type of 'adopt' is not a subtype of the overridden member's return type. Make it conform to the overridden member.  12:27..12:32  "adopt"

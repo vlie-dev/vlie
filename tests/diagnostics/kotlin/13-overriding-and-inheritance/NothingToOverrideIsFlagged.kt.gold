@@ -1,4 +1,6 @@
 ## Source
+//! tests: K13003 no-such-member
+//! verdict: kotlinc 2.4.20 reject h=cbe94dc084fcdc0c NOTHING_TO_OVERRIDE@9:5
 open class Base {
     open fun present() {}
 }
@@ -11,4 +13,4 @@ class Derived : Base() {
 
 ## Diagnostics
   (count: 1)
-K13003    KNothingToOverride                   'absent' overrides nothing: no supertype declares a member with this name. Remove 'override', or correct the name to match a super member.  7:18..7:24    "absent"
+K13003    KNothingToOverride                   'absent' overrides nothing: no supertype declares a visible member with this signature. Remove 'override', or match the name and parameter types of a super member.  9:18..9:24    "absent"

@@ -1,4 +1,6 @@
 ## Source
+//! tests: K13009 body-property
+//! verdict: kotlinc 2.4.20 reject h=2aaa78b4d23160cb VAR_OVERRIDDEN_BY_VAL@8:23
 abstract class Config {
     abstract var timeout: Int
 }
@@ -10,4 +12,4 @@ abstract class FixedConfig : Config() {
 
 ## Diagnostics
   (count: 1)
-K13009    KVarOverriddenByVal                  'val' property 'timeout' cannot override a 'var' property. Declare 'timeout' as 'var', or change the supertype member to 'val'.  6:27..6:34    "timeout"
+K13009    KVarOverriddenByVal                  'val' property 'timeout' cannot override a 'var' property. Declare 'timeout' as 'var', or change the supertype member to 'val'.  8:27..8:34    "timeout"

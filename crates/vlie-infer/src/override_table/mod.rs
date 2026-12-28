@@ -1,0 +1,576 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! The members a Kotlin class declares and inherits, with what overrides and
+//! conflicts with what (SPC-1640).
+//!
+//! Every supertype, source or class file, is read from its `TypeDecl` as the
+//! Kotlin code of the class reads it: each signature takes the supertype's
+//! type arguments, and a Java signature is read in Kotlin types.
+
+mod compare;
+mod read;
+
+pub use compare::Comparer;
+use read::read_members;
+
+use std::sync::Arc;
+
+use rustc_hash::{FxHashMap, FxHashSet};
+use smol_str::SmolStr;
+use vlie_def::{
+    ClassViewKey, CompanionFact, DeclKind, KotlinMemberDeclaration, MemberDeclKind, Modifiers,
+    Name, TypeRef, Visibility,
+};
+use vlie_salsa::{Db, DeclOrigin, Language, TypeId, WellKnownType};
+use vlie_types::{Nullability, Type, TypeArg, TypeFlags, TypeKind};
+
+use crate::context::{
+    resolve_classfile_type_ref, resolve_type_ref_with_type_params, substitute_owner_type_params,
+    type_args_as_types,
+};
+use crate::member_parameters::{declared_signature, parameter_erasure_name};
+use crate::subtype_checker::SubtypeChecker;
+
+/// Whether two signatures are one, as far as the model can tell.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub enum SignatureMatch {
+    /// The signatures override one another.
+    Same,
+    /// No override relates the two.
+    Different,
+    /// A type is unresolved, or the model can't compare the two, so no check
+    /// may draw a conclusion either way.
+    Unknown,
+}
+
+/// One value parameter of a [`TableMember`].
+#[derive(Clone, Debug, PartialEq, Eq, salsa::SalsaValue)]
+pub struct TableParameter<'db> {
+    /// The type, a `vararg`'s element type; `None` when it doesn't resolve.
+    pub ty: Option<Type<'db>>,
+    /// Whether the parameter is `vararg`.
+    pub vararg: bool,
+    /// Whether the declaration gives a default value.
+    pub default: bool,
+    /// The JVM erasure of the type as its declaration writes it, which
+    /// tells a Java `Integer` from a Kotlin `Int` after `ty` no longer does.
+    erasure: Option<String>,
+}
+
+/// One function or property, its signature read as a member of the class
+/// the table is for.
+#[derive(Clone, Debug, PartialEq, Eq, salsa::SalsaValue)]
+pub struct TableMember<'db> {
+    /// The declaring class or interface.
+    pub owner: TypeId<'db>,
+    /// The member's index within `owner`.
+    pub index: u32,
+    /// The name Kotlin code calls the member by.
+    pub name: Name,
+    /// Whether the member is a property.
+    pub property: bool,
+    /// Whether the member is a `var` property.
+    pub is_var: bool,
+    /// Whether the member is `suspend`.
+    pub suspend: bool,
+    /// Whether the member is declared `override`.
+    pub is_override: bool,
+    /// Whether no subclass can override the member.
+    pub is_final: bool,
+    /// Whether the member has no implementation.
+    pub is_abstract: bool,
+    /// Whether a Java type declares the member.
+    pub is_java: bool,
+    /// Whether an interface declares the member.
+    pub in_interface: bool,
+    /// Whether a Java type that a Kotlin type stands for declares the
+    /// member, such as `java.util.List`: the Kotlin type states what a
+    /// Kotlin class has to implement.
+    pub mapped: bool,
+    /// Whether the member is one of `Any`'s, which every class has.
+    pub from_any: bool,
+    /// Whether the member is package-private in another package than the
+    /// class: nothing there overrides or calls it, and an abstract one is
+    /// still left unimplemented.
+    pub inaccessible: bool,
+    /// Whether the member is package-private.
+    package_private: bool,
+    /// The extension receiver and context parameter types, in that order.
+    pub receivers: Box<[Option<Type<'db>>]>,
+    /// Whether the first of `receivers` is an extension receiver.
+    pub extension: bool,
+    /// The value parameters.
+    pub parameters: Box<[TableParameter<'db>]>,
+    /// The return or property type; `None` when it is inferred or doesn't
+    /// resolve.
+    pub ty: Option<Type<'db>>,
+    /// The owner of the member's own type parameters.
+    method_owner: TypeId<'db>,
+    /// How many type parameters the member declares.
+    type_parameters: u16,
+}
+
+impl TableMember<'_> {
+    /// The simple name of the declaring type.
+    pub fn owner_name(&self, db: &dyn Db) -> SmolStr {
+        self.owner
+            .fqn(db)
+            .class_path
+            .last()
+            .map(|n| SmolStr::new(n.as_str()))
+            .unwrap_or_default()
+    }
+}
+
+/// How one member the class declares relates to the inherited members.
+#[derive(Clone, Debug, Default, PartialEq, Eq, salsa::SalsaValue)]
+pub struct MemberOverrides {
+    /// The inherited members it overrides directly: those of its signature
+    /// that no other of them already overrides.
+    pub overridden: Vec<usize>,
+    /// Whether an inherited member of its name may be of its signature.
+    pub uncertain: bool,
+}
+
+/// The inherited members of one signature that nothing among them
+/// overrides. A class that inherits more than one has to agree with all.
+#[derive(Clone, Debug, PartialEq, Eq, salsa::SalsaValue)]
+pub struct MemberSlot {
+    /// Positions in [`OverrideTable::inherited`].
+    pub members: Vec<usize>,
+    /// Whether the class declares a member that is, or may be, of this
+    /// signature.
+    pub declared: bool,
+    /// Whether an inherited member outside the slot may be of this
+    /// signature, so the slot's implementations aren't all known.
+    pub uncertain: bool,
+}
+
+/// The override table of one class.
+#[derive(Debug, PartialEq, Eq, salsa::SalsaValue)]
+pub struct OverrideTable<'db> {
+    /// Whether every supertype resolves and its members can all be read, so
+    /// a member the table lacks doesn't exist.
+    pub complete: bool,
+    /// Whether the class is a supertype of itself.
+    pub cyclic: bool,
+    /// Whether a Java class other than `Object` is a superclass, whose
+    /// methods stand for those of the Kotlin types it maps to.
+    pub java_superclass: bool,
+    /// The members the class declares.
+    pub declared: Vec<TableMember<'db>>,
+    /// The members of every supertype, then those of `Any`.
+    pub inherited: Vec<TableMember<'db>>,
+    /// What each of `declared` overrides, by position.
+    pub overrides: Vec<MemberOverrides>,
+    /// The inherited members by signature.
+    pub slots: Vec<MemberSlot>,
+}
+
+impl<'db> OverrideTable<'db> {}
+
+#[salsa::interned(debug)]
+struct TableKey<'db> {
+    #[returns(clone)]
+    view: ClassViewKey<'db>,
+    #[returns(clone)]
+    class: TypeId<'db>,
+}
+
+#[salsa::interned(debug)]
+struct SupertypeKey<'db> {
+    #[returns(clone)]
+    view: ClassViewKey<'db>,
+    #[returns(clone)]
+    ty: Type<'db>,
+}
+
+/// The override table of the source class `class`, read in `view`, a Kotlin
+/// view.
+pub fn override_table<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    class: TypeId<'db>,
+) -> Arc<OverrideTable<'db>> {
+    build_table(db, TableKey::new(db, view, class))
+}
+
+pub(crate) fn set_memo_capacity(db: &mut dyn Db, budget: vlie_common::MemoBudget) {
+    if let Some(cap) = budget.capacity(512, 32) {
+        build_table::set_lru_capacity(db, cap);
+    }
+    if let Some(cap) = budget.capacity(2048, 128) {
+        supertype_members::set_lru_capacity(db, cap);
+    }
+}
+
+fn applied<'db>(db: &'db dyn Db, base: TypeId<'db>, args: Box<[TypeArg<'db>]>) -> Type<'db> {
+    Type::new(
+        db,
+        TypeKind::Applied {
+            base,
+            args,
+            outer: None,
+        },
+        Nullability::NotNull,
+    )
+}
+
+fn type_variables<'db>(db: &'db dyn Db, owner: TypeId<'db>, count: usize) -> Vec<Type<'db>> {
+    (0..count)
+        .map(|index| {
+            Type::new(
+                db,
+                TypeKind::TypeParam {
+                    owner,
+                    index: index as u16,
+                },
+                Nullability::NotNull,
+            )
+        })
+        .collect()
+}
+
+#[salsa::tracked(lru = 512, returns(clone))]
+fn build_table<'db>(db: &'db dyn Db, key: TableKey<'db>) -> Arc<OverrideTable<'db>> {
+    let (view, class) = (key.view(db), key.class(db));
+    let parameters = vlie_def::type_decl_in(db, view, class)
+        .type_params(db)
+        .len();
+    let own_args = type_variables(db, class, parameters)
+        .into_iter()
+        .map(TypeArg::Invariant)
+        .collect();
+    let self_type = applied(db, class, own_args);
+
+    let cyclic = is_cyclic(db, view, class);
+    let mut complete = !cyclic && crate::supertypes::supertypes_resolved(db, view, class);
+    let supertypes = crate::supertypes::parameterized_supertypes(db, view, self_type);
+
+    let read_by_kotlin = kotlin_supertypes(db, view, class);
+    let mut inherited = Vec::new();
+    // The classes each supertype inherits from, which its members override.
+    let mut ancestors: FxHashMap<TypeId<'db>, FxHashSet<TypeId<'db>>> = FxHashMap::default();
+    let mut java_superclass = false;
+    for &ty in supertypes.iter() {
+        let TypeKind::Applied { base, .. } = ty.kind(db) else {
+            complete = false;
+            continue;
+        };
+        let base = *base;
+        if !read_by_kotlin.contains(&base)
+            || base == class
+            || base.is(db, WellKnownType::JavaLangObject)
+            || base.is(db, WellKnownType::KotlinAny)
+        {
+            continue;
+        }
+        let read = supertype_members(db, SupertypeKey::new(db, view, ty));
+        complete &= read.complete;
+        java_superclass |= read.java && !read.interface;
+        let above = ancestors.entry(base).or_default();
+        above.extend(
+            crate::supertypes::parameterized_supertypes(db, view, ty)
+                .iter()
+                .filter_map(|sup| match sup.kind(db) {
+                    TypeKind::Applied { base, .. } => Some(*base),
+                    _ => None,
+                }),
+        );
+        let outside = base.fqn_ref(db).package != class.fqn_ref(db).package;
+        inherited.extend(read.members.iter().cloned().map(|mut member| {
+            member.inaccessible = member.package_private && outside;
+            member
+        }));
+    }
+    inherited.extend(any_members(db, view, class));
+
+    let own = read_members(db, view, class, &type_variables(db, class, parameters));
+    complete &= own.complete;
+    let declared = own.members;
+
+    let mut by_name: FxHashMap<Name, Vec<usize>> = FxHashMap::default();
+    for (position, member) in inherited.iter().enumerate() {
+        by_name
+            .entry(member.name.clone())
+            .or_default()
+            .push(position);
+    }
+    let hides = |lower: &TableMember<'db>, upper: &TableMember<'db>| {
+        !lower.from_any
+            && !upper.from_any
+            && lower.owner != upper.owner
+            && ancestors
+                .get(&lower.owner)
+                .is_some_and(|above| above.contains(&upper.owner))
+    };
+    let maximal = |positions: &[usize]| -> Vec<usize> {
+        // A supertype reached on two paths brings its members once.
+        let mut seen = FxHashSet::default();
+        positions
+            .iter()
+            .copied()
+            .filter(|&p| {
+                seen.insert((
+                    inherited[p].owner,
+                    inherited[p].index,
+                    inherited[p].name.clone(),
+                ))
+            })
+            .filter(|&p| {
+                !positions
+                    .iter()
+                    .any(|&q| hides(&inherited[q], &inherited[p]))
+            })
+            .collect()
+    };
+
+    let mut comparer = Comparer::new(db, view);
+    let overrides = declared
+        .iter()
+        .map(|member| {
+            let mut same = Vec::new();
+            let mut uncertain = false;
+            for &position in by_name.get(&member.name).map_or(&[][..], Vec::as_slice) {
+                if inherited[position].inaccessible {
+                    continue;
+                }
+                match comparer.signatures(member, &inherited[position]) {
+                    SignatureMatch::Same => same.push(position),
+                    SignatureMatch::Unknown => uncertain = true,
+                    SignatureMatch::Different => {}
+                }
+            }
+            // `Any`'s member stands behind whatever a supertype declares.
+            if same.iter().any(|&p| !inherited[p].from_any) {
+                same.retain(|&p| !inherited[p].from_any);
+            }
+            MemberOverrides {
+                overridden: maximal(&same),
+                uncertain,
+            }
+        })
+        .collect();
+
+    let mut slots: Vec<MemberSlot> = Vec::new();
+    let mut slot_names: FxHashMap<(Name, bool), Vec<usize>> = FxHashMap::default();
+    for (position, member) in inherited.iter().enumerate() {
+        let named = slot_names
+            .entry((member.name.clone(), member.property))
+            .or_default();
+        let found = named.iter().copied().find(|&slot: &usize| {
+            let first = &inherited[slots[slot].members[0]];
+            comparer.signatures(first, member) == SignatureMatch::Same
+                && Comparer::same_erasures(first, member)
+        });
+        match found {
+            Some(slot) => slots[slot].members.push(position),
+            None => {
+                named.push(slots.len());
+                slots.push(MemberSlot {
+                    members: vec![position],
+                    declared: false,
+                    uncertain: false,
+                });
+            }
+        }
+    }
+    for slot in &mut slots {
+        let all = std::mem::take(&mut slot.members);
+        slot.members = maximal(&all);
+        let Some(&first) = slot.members.first() else {
+            continue;
+        };
+        let visible = slot.members.iter().find(|&&m| !inherited[m].inaccessible);
+        slot.declared = visible.is_some_and(|&visible| {
+            declared
+                .iter()
+                .any(|m| comparer.signatures(m, &inherited[visible]) != SignatureMatch::Different)
+        });
+        let first = &inherited[first];
+        slot.uncertain = by_name.get(&first.name).is_some_and(|named| {
+            named.iter().any(|&other| {
+                !all.contains(&other)
+                    && comparer.signatures(first, &inherited[other]) == SignatureMatch::Unknown
+            })
+        });
+    }
+    slots.retain(|slot| !slot.members.is_empty());
+
+    Arc::new(OverrideTable {
+        complete,
+        cyclic,
+        java_superclass,
+        declared,
+        inherited,
+        overrides,
+        slots,
+    })
+}
+
+/// Whether `class` is a Java type a Kotlin type stands for.
+fn is_mapped(db: &dyn Db, class: TypeId<'_>) -> bool {
+    vlie_def::kotlin_inherited_name(&class.fqn_ref(db).display()).is_some()
+}
+
+/// The supertypes of `class` that Kotlin code sees. A compiled Kotlin
+/// class's file lists the JVM interfaces its Kotlin supertypes map to,
+/// `java.util.List` for `kotlin.collections.List`; its metadata says which
+/// Kotlin type that was, so a read-only list gets no member of
+/// `MutableList`.
+fn kotlin_supertypes<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    class: TypeId<'db>,
+) -> FxHashSet<TypeId<'db>> {
+    let mut seen = FxHashSet::default();
+    let mut pending = crate::supertypes::direct_supertypes(db, view, class);
+    while let Some(next) = pending.pop() {
+        if !seen.insert(next) {
+            continue;
+        }
+        let written = matches!(next.origin_ref(db), DeclOrigin::Bytecode)
+            .then(|| metadata_supertypes(db, view, next))
+            .flatten();
+        let mut above = crate::supertypes::direct_supertypes(db, view, next);
+        if let Some(written) = written {
+            above.retain(|&class| !is_mapped(db, class));
+            above.extend(written);
+        }
+        pending.extend(above);
+        pending.extend(crate::kotlin_view::kotlin_side(db, view, next));
+    }
+    seen
+}
+
+/// The classes a compiled Kotlin class's metadata names as its supertypes.
+fn metadata_supertypes<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    class: TypeId<'db>,
+) -> Option<Vec<TypeId<'db>>> {
+    let decl = vlie_def::type_decl_in(db, view, class);
+    let written = &decl.kotlin_class_info()?.supertypes;
+    Some(
+        written
+            .iter()
+            .filter_map(|ty| {
+                let reference = vlie_def::kotlin_metadata_type_ref(ty);
+                let ty = resolve_classfile_type_ref(db, view, &reference, &[], class, None);
+                match ty.kind(db) {
+                    TypeKind::Applied { base, .. } => Some(*base),
+                    _ => None,
+                }
+            })
+            .collect(),
+    )
+}
+
+/// Whether `class` reaches itself through its supertypes.
+fn is_cyclic<'db>(db: &'db dyn Db, view: ClassViewKey<'db>, class: TypeId<'db>) -> bool {
+    let mut seen = FxHashSet::default();
+    let mut pending = crate::supertypes::direct_supertypes(db, view, class);
+    while let Some(next) = pending.pop() {
+        if next == class {
+            return true;
+        }
+        if seen.insert(next) {
+            pending.extend(crate::supertypes::direct_supertypes(db, view, next));
+        }
+    }
+    false
+}
+
+/// `equals`, `hashCode` and `toString` of `kotlin.Any`.
+fn any_members<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    class: TypeId<'db>,
+) -> Vec<TableMember<'db>> {
+    let any = vlie_def::resolve_type_id_in_view(db, view, "kotlin", "Any")
+        .or_else(|| vlie_def::kotlin_builtin_type_id_in_view(db, view, "Any"));
+    let owner = any.unwrap_or(class);
+    let builtin = |name: &str| {
+        let id = vlie_def::resolve_type_id_in_view(db, view, "kotlin", name)
+            .or_else(|| vlie_def::kotlin_builtin_type_id_in_view(db, view, name))?;
+        let ty = applied(db, id, Box::default());
+        Some(crate::platform_reading::canonicalize_type_in_view(
+            db, view, ty,
+        ))
+    };
+    let other = any.map(|any| {
+        applied(db, any, Box::default()).with_top_nullability(db, Nullability::Nullable)
+    });
+    [
+        ("equals", Some(other), builtin("Boolean")),
+        ("hashCode", None, builtin("Int")),
+        ("toString", None, builtin("String")),
+    ]
+    .into_iter()
+    .map(|(name, parameter, ty)| TableMember {
+        owner,
+        index: u32::MAX,
+        name: Name::new(name),
+        property: false,
+        is_var: false,
+        suspend: false,
+        is_override: false,
+        is_final: false,
+        is_abstract: false,
+        is_java: false,
+        in_interface: false,
+        mapped: false,
+        from_any: true,
+        inaccessible: false,
+        package_private: false,
+        receivers: Box::default(),
+        extension: false,
+        parameters: parameter
+            .into_iter()
+            .map(|ty| TableParameter {
+                ty,
+                vararg: false,
+                default: false,
+                erasure: ty.and_then(|ty| parameter_erasure_name(db, view, ty)),
+            })
+            .collect(),
+        ty,
+        method_owner: owner,
+        type_parameters: 0,
+    })
+    .collect()
+}
+
+/// The members one supertype declares, read with its type arguments.
+#[derive(Debug, PartialEq, Eq, salsa::SalsaValue)]
+struct SupertypeMembers<'db> {
+    members: Vec<TableMember<'db>>,
+    complete: bool,
+    java: bool,
+    interface: bool,
+}
+
+#[salsa::tracked(lru = 2048, returns(clone))]
+fn supertype_members<'db>(db: &'db dyn Db, key: SupertypeKey<'db>) -> Arc<SupertypeMembers<'db>> {
+    let (view, ty) = (key.view(db), key.ty(db));
+    let TypeKind::Applied { base, args, .. } = ty.kind(db) else {
+        return Arc::new(SupertypeMembers {
+            members: Vec::new(),
+            complete: false,
+            java: false,
+            interface: false,
+        });
+    };
+    let parameters = vlie_def::type_decl_in(db, view, *base)
+        .type_params(db)
+        .len();
+    // A raw Java supertype leaves its variables, which no Kotlin type
+    // equals, so a signature naming one stays uncertain.
+    let mut arguments = type_args_as_types(db, *base, args);
+    let raw = arguments.len() < parameters;
+    if raw {
+        arguments = vec![Type::new_error(db); parameters];
+    }
+    Arc::new(read_members(db, view, *base, &arguments))
+}
