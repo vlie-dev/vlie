@@ -676,16 +676,6 @@
       "code": "K08001"
     },
     {
-      "file": "ktlint-ruleset-standard/src/main/kotlin/io/github/ktlint/core/ruleset/standard/rules/AnnotationOrderRule.kt",
-      "line": 479,
-      "code": "K12004"
-    },
-    {
-      "file": "ktlint-ruleset-standard/src/main/kotlin/io/github/ktlint/core/ruleset/standard/rules/AnnotationOrderRule.kt",
-      "line": 486,
-      "code": "K12004"
-    },
-    {
       "file": "ktlint-ruleset-standard/src/main/kotlin/io/github/ktlint/core/ruleset/standard/rules/AnnotationRule.kt",
       "line": 483,
       "code": "K06004"
@@ -896,11 +886,6 @@
       "code": "K08001"
     },
     {
-      "file": "ktlint-ruleset-standard/src/main/kotlin/io/github/ktlint/core/ruleset/standard/rules/ImportOrderingRule.kt",
-      "line": 241,
-      "code": "K11003"
-    },
-    {
       "file": "ktlint-ruleset-standard/src/main/kotlin/io/github/ktlint/core/ruleset/standard/rules/IndentationRule.kt",
       "line": 1582,
       "code": "K11002"
@@ -1104,7 +1089,7 @@
   "excluded_paths": [],
   "environment": {
     "version": 1,
-    "machine": "1acae97b488d13e41993d0e2f1e17f40",
-    "toolchain": "linux-aarch64-7ea5bc1988f5de60"
+    "machine": "github-actions-ubuntu-24.04",
+    "toolchain": "linux-x86_64-117216f71a0df925"
   }
 }
