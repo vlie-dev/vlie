@@ -4,6 +4,7 @@
 //! What a tree's make files add to each module's compilation: the javac
 //! options its build passes and the sources it leaves out.
 
+use std::io::ErrorKind;
 use std::path::Path;
 
 use anyhow::{Context, Result, bail};
@@ -46,16 +47,16 @@ impl BuildSettings {
             variables
                 .get(&format!("{prefix}{name}"))
                 .map(|value| {
-                    value
-                        .split_whitespace()
+                    make::words(value)
+                        .into_iter()
                         .map(|w| w.trim_matches(['\'', '"']).to_string())
                         .collect()
                 })
                 .unwrap_or_default()
         };
-        // A word naming a variable the reader can't expand names no file.
+        // A word holding what the reader can't expand names no file or module.
         let expanded = |word: &String| {
-            let known = !word.replace(make::TOPDIR, "").contains("$(");
+            let known = !word.replace(make::TOPDIR, "").contains('$');
             if !known {
                 println!("{module}: skipping `{word}`, which only make can expand");
             }
@@ -143,7 +144,7 @@ pub(super) fn read_build_settings(
         return Ok(());
     }
     let modules = tree.join("make/modules");
-    if !modules.is_dir() {
+    if !holds_module_file(&modules)? {
         bail!(
             "{} holds no {files}, so its modules' options are unknown",
             tree.display()
@@ -151,10 +152,39 @@ pub(super) fn read_build_settings(
     }
     for unit in units {
         let path = modules.join(&unit.name).join("Java.gmk");
-        // A module with nothing to add has no file of its own.
-        if path.is_file() {
-            unit.build = BuildSettings::new(&unit.name, &read(&path)?, "", "JAVAC_FLAGS");
-        }
+        let text = match std::fs::read_to_string(&path) {
+            Ok(text) => text,
+            // A module with nothing to add has no file of its own.
+            Err(e) if e.kind() == ErrorKind::NotFound => continue,
+            Err(e) => return Err(e).with_context(|| format!("reading {}", path.display())),
+        };
+        let variables = make::read(&text, os.make_name());
+        unit.build = BuildSettings::new(&unit.name, &variables, "", "JAVAC_FLAGS");
     }
     Ok(())
 }
+
+/// Whether some directory under `modules`, a tree's `make/modules`, holds a
+/// `Java.gmk`.
+fn holds_module_file(modules: &Path) -> Result<bool> {
+    let listing = || format!("listing {}", modules.display());
+    let entries = match std::fs::read_dir(modules) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(false),
+        Err(e) => return Err(e).with_context(listing),
+    };
+    for entry in entries {
+        if entry
+            .with_context(listing)?
+            .path()
+            .join("Java.gmk")
+            .is_file()
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+#[cfg(test)]
+mod tests;

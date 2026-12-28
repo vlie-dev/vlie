@@ -270,21 +270,25 @@ they mutate shared Git, Maven, and Gradle caches:
   `--add-reads`, and `--enable-preview` join the module's compiler
   arguments; other options, such as warnings, `-Xlint`, and doclint, are
   ignored. An excluded directory leaves `<dir>/**` out of every root,
-  and an excluded file leaves out each path that ends with it, or that
-  one file when the make file names it under `$(TOPDIR)`. A file the
-  build leaves out of one root hides no file of a later root. The reader
-  is not a make evaluator: it handles assignments, `+=`, line
+  and an excluded file leaves out each path that ends with it, or only
+  the file the make file names under `$(TOPDIR)`; a `$(wildcard …)`
+  there leaves out what its pattern matches in that directory. A file
+  the build leaves out of one root hides no file of a later root. The
+  reader is not a make evaluator: it handles assignments, `+=`, line
   continuations, comments, and conditionals, answering `isTargetOs` and
   `isTargetOsType` for the host and reading other unassigned variables
   in a condition as empty. It skips, with a note naming the module, an
-  exclusion or option value that only make can expand. A JDK 9+ tree
-  without its make files has no model. `jdk.incubator.vector` at Java
-  21+ also passes `--enable-preview`, which no make file states. A full
-  evaluation would need a configured build; the reader covers the pinned
-  trees at the cost of missing a setting that depends on the build
-  configuration. On macOS (`Os::Macos`), `java.desktop`'s `unix/classes`
-  includes X11 sources omitted by the macOS JDK build, causing `javac`
-  errors on macOS that do not occur on Linux CI.
+  exclusion or option value that only make can expand, the whole `$(…)`
+  expression with its arguments. A tree has no model when it is JDK 9–16
+  without `make/CompileJavaModules.gmk`, or JDK 17+ without any
+  `make/modules/*/Java.gmk`, or when a make file it holds can't be read.
+  `jdk.incubator.vector` at Java 21+ also passes `--enable-preview`,
+  which no make file states. A full evaluation would need a configured
+  build; the reader covers the pinned trees at the cost of missing a
+  setting that depends on the build configuration. The exclusions follow
+  the host: on macOS the make files leave the X11 directories of
+  `java.desktop` out of every root, and on Linux they leave out single
+  X11 files.
 - **JDK 8:** six unpatched component units (`corba`, `jaxp`, `jaxws`,
   `jdk`, `langtools`, `nashorn`) compile at `-source 8` against the
   matching JDK. The model puts each available archive from

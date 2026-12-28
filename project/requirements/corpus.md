@@ -853,6 +853,7 @@ releases exercise the language-level gates on one code base.
 - verification: behavioural
 - tests: [crates/vlie-corpus/src/main.rs,
   crates/vlie-corpus/src/check_corpus/openjdk.rs,
+  crates/vlie-corpus/src/check_corpus/openjdk/settings/tests.rs,
   crates/vlie-corpus/src/check_corpus/download.rs]
 
 The model of an OpenJDK corpus tree MUST compile each source file that

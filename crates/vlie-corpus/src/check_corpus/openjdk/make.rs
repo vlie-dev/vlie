@@ -65,6 +65,35 @@ pub(super) fn read(text: &str, os: &str) -> Variables {
     variables
 }
 
+/// The words of `value`: its parts between whitespace, except that a `$(…)`
+/// or `${…}` reference the reader left unexpanded stays whole in its word, so
+/// no part of its arguments reads as a word of its own.
+pub(super) fn words(value: &str) -> Vec<&str> {
+    let mut words = Vec::new();
+    let mut start = None;
+    let mut depth = 0usize;
+    let mut previous = ' ';
+    for (at, c) in value.char_indices() {
+        match c {
+            '(' | '{' if depth > 0 || previous == '$' => depth += 1,
+            ')' | '}' => depth = depth.saturating_sub(1),
+            _ => {}
+        }
+        previous = c;
+        if depth == 0 && c.is_whitespace() {
+            if let Some(start) = start.take() {
+                words.push(&value[start..at]);
+            }
+        } else if start.is_none() {
+            start = Some(at);
+        }
+    }
+    if let Some(start) = start {
+        words.push(&value[start..]);
+    }
+    words
+}
+
 /// One open conditional.
 struct Block {
     /// Whether the branch being read is one make reads.
