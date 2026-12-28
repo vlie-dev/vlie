@@ -171,7 +171,9 @@ Calls with unknown or `Error` argument types are skipped.
 ### J10003 InferredTypeViolatesBounds
 
 - **Severity**: Error
-- **javac ref:** `compiler.err.cant.apply.symbol`
+- **javac ref:** `compiler.err.cant.apply.symbol`,
+  `compiler.err.prob.found.req` (fragment
+  `compiler.misc.incompatible.bounds`)
 - **Message**:
   `"The inferred type does not conform to the declared bound(s). Supply an explicit type argument within the bound."`
 
@@ -186,7 +188,11 @@ creations and enum constants), an argument for a parameter typed by the
 constructor's own type parameter that falls outside a concrete declared
 bound also fires `J10003` (REQ-5685, JLS 18.3.1). A nested generic
 invocation whose declared bound contradicts the enclosing call's bounds
-also reports `J10003` at the enclosing invocation (REQ-5731).
+also reports `J10003` at the enclosing invocation (REQ-5731). When a
+declared-bound violation arises during invocation type inference after
+applicability selection—such as from an implicitly typed lambda not
+pertinent to applicability—javac reports `prob.found.req` with
+`incompatible.bounds`, while Vlie still attributes it to `J10003`.
 
 ### J10004 CannotInferLocalVariableType
 
@@ -287,6 +293,8 @@ tested by a fixture that names it with `//! tests:` and expects nothing.
 | `J10002` | `nested-unfold-result`                                         | near miss: A pending lambda keeps the variables of nested result calls until its inputs are fixed.                                                                                                                                                                                         |
 | `J10003` | `recursive-stream-capture`                                     | near miss: The capture of an upper-bounded wildcard retains its recursive declared bound both directly and through a generic receiver.                                                                                                                                                     |
 | `J10003` | `lambda-on-captured-receiver`                                  | near miss: A lambda passed to a method of a capture variable, type variable or intersection receiver takes the capture of the wildcard-parameterized bound.                                                                                                                                |
+| `J10003` | `lambda-wildcard-bound-mismatch`                               | An implicitly typed lambda returning a standalone wildcard-typed expression (`Class<? extends CharSequence>`) fails inference when the wildcard bound violates the target type parameter's declared bound (`B extends Number`).                                                            |
+| `J10003` | `implicit-lambda-bound-mismatch`                               | An implicitly typed lambda returning a plain non-wildcard type (`String`) fails invocation type inference when the return type violates the target type parameter's declared bound (`B extends Number`).                                                                                   |
 | `J10001` | `non-generic-class`                                            | `new Foo<>()` puts a diamond on a source class with no type parameters                                                                                                                                                                                                                     |
 | `J10001` | `non-generic-member-class`                                     | `new Outer.Inner<>()` puts a diamond on a static member class with no type parameters                                                                                                                                                                                                      |
 | `J10001` | `jdk-non-generic-class`                                        | `new String<>()` puts a diamond on a JDK class with no type parameters                                                                                                                                                                                                                     |

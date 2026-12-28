@@ -511,7 +511,12 @@ and `capture_java_type` (`crates/vlie-infer/src/walk/resolve.rs`,
   example, `Collectors.toList`'s `?`) and `? super` wildcards at
   `CaptureSite::Argument(k)` while leaving improper covariant wildcards
   (`Class<? extends α>`) uncaptured so reduction matches javac's
-  `Infer.generateReturnConstraints`; during `finish`, any enclosing type
+  `Infer.generateReturnConstraints`; standalone Java lambda result
+  expressions and the return types of exact method references and
+  already-typed lambdas are capture-converted at
+  `CaptureSite::Argument(k)` before constraining the function type's
+  result, and generic method references use `capture_propagated_return`
+  for their return type as well. During `finish`, any enclosing type
   variable resolved to the argument's own `CaptureSite::Argument(k)` is
   replaced by `?` in the formal before checking the nested argument
   against it.

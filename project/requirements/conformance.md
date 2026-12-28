@@ -429,7 +429,9 @@ it against the other sources needs one.
   crates/vlie-infer/tests/java_kotlin_overload.rs,
   tests/diagnostics/java/06-resolution/UnresolvedMethod_covariant_clone_recursive_wildcard_negative.java,
   tests/diagnostics/java/06-resolution/UnresolvedMethod_covariant_clone_recursive_wildcard_missing_member.java,
-  tests/diagnostics/java/06-resolution/UnresolvedMethod_recursive_capture_projection_shapes_negative.java]
+  tests/diagnostics/java/06-resolution/UnresolvedMethod_recursive_capture_projection_shapes_negative.java,
+  tests/diagnostics/java/11-call-application/NoApplicableOverload_captured_wildcard_arguments_negative.java,
+  tests/diagnostics/java/11-call-application/NoApplicableOverload_lambda_wildcard_result_negative.java]
 
 Vlie MUST report no error-level diagnostic on a Java source file that
 javac 25 compiles without an error at the project's language level.

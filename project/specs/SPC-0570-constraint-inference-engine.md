@@ -361,8 +361,11 @@ flowchart LR
   When `ReductionOptions::strict_wildcard_containment` is enabled
   (`JavaPolicy`), type-argument equality also distinguishes invariant
   arguments from wildcard arguments; `?` equals `? extends Object`.
-  Applicability rejects an uncaptured wildcard in an invariant argument
-  position (JLS 18.2.3–4).
+  Applicability rejects an uncaptured ground wildcard (such as a type
+  variable's declared bound) in an invariant argument position (JLS
+  18.2.3–4), while improper covariant wildcards (`? extends α`) left
+  uncaptured by `capture_propagated_return` reduce via
+  `(Covariant(s), Invariant(t))`.
 - `InferenceSession::mentions` and therefore groundness, dependency
   scheduling, and context minimization include inference variables in
   the enclosing type of a member class.
