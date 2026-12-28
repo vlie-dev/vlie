@@ -266,7 +266,7 @@ struct ChangeScope {
 impl ChangeScope {
     /// Check everything when a dependency may have changed. `--fast` does
     /// not: a crate that gains a dependency changes its own manifest too, and
-    /// CI tests the whole workspace for every pull request.
+    /// the merge queue tests the whole workspace.
     fn widen_for_dependencies(&mut self, tier: Tier, graph: &WorkspaceGraph) {
         if tier == Tier::Fast || !self.dependencies_changed {
             return;

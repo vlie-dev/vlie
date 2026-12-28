@@ -9,8 +9,8 @@ name: CI
 # in the manual run a release needs; a merge group runs them for the paths
 # listed in `changes`.
 on:
+  # A stacked pull request is based on its parent's branch, not on `main`.
   pull_request:
-    branches: [main]
     types: [opened, reopened, synchronize, edited, ready_for_review]
   push:
     branches: [main]
@@ -42,6 +42,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       rust: ${{ steps.filter.outputs.rust }}
+      full: ${{ steps.filter.outputs.full }}
       quick: ${{ steps.filter.outputs.quick }}
       fuzz: ${{ steps.filter.outputs.fuzz }}
       memory: ${{ steps.filter.outputs.memory }}
@@ -67,6 +68,7 @@ jobs:
         run: |
           quick=true
           rust=true
+          full=true
           fuzz=true
           memory=true
           deny=false
@@ -78,7 +80,9 @@ jobs:
           guide=false
           case "$EVENT" in
             pull_request)
-              rust=false
+              # Clippy, the API documentation, and the tests picked for the
+              # change; the merge queue runs every test.
+              full=false
               fuzz=false
               memory=false
               ;;
@@ -106,12 +110,19 @@ jobs:
               fi
               ;;
           esac
+          # No Rust test reads these paths. The record under `project/` is not
+          # among them: the `meta` tests parse it.
+          no_rust='^(editors/|guide/|[A-Z_]+\.md$|\.github/|tools/[^/]+\.(py|sh|ps1)$)'
+          rust_workflows='^\.github/workflows/(ci|build-and-test)\.yml$'
           # A pull request that changes an editor package opens real projects in
           # VS Code and Neovim, and checks Vim or Zed if it changes theirs. A
           # change under `crates/vlie-lsp/` does so in the merge queue, on the
           # commit that lands.
           if [ "$EVENT" = pull_request ]; then
             pr_base=$(git rev-parse --verify "$CURRENT_SHA^1")
+            if pr_paths=$(git -c core.quotePath=false diff --name-only --no-renames "$pr_base" "$CURRENT_SHA" --); then
+              if [ -n "$pr_paths" ] && ! grep -Evq "$no_rust" <<< "$pr_paths" && ! grep -Eq "$rust_workflows" <<< "$pr_paths"; then rust=false; fi
+            fi
             if editor_paths=$(git -c core.quotePath=false diff --name-only --no-renames "$pr_base" "$CURRENT_SHA" -- ':(exclude,glob)**/*.md'); then
               if grep -Eq '^(editors/|\.github/workflows/editor(s|-[a-z]+)\.yml$)' <<< "$editor_paths"; then vscode=true; clients=true; fi
               if grep -Eq '^(editors/vim/|\.github/workflows/(editors|editor-vim)\.yml$)' <<< "$editor_paths"; then vim=true; fi
@@ -143,15 +154,13 @@ jobs:
           if [ "$EVENT" = merge_group ] || { [ "$EVENT" = pull_request ] && [ "$PR_AUTHOR" = 'dependabot[bot]' ]; }; then
             if paths=$(git -c core.quotePath=false diff --name-only --no-renames "$BASE_SHA" "$CURRENT_SHA" --); then
               if [ "$EVENT" = merge_group ]; then
-                # No Rust test reads these paths. The record under `project/`
-                # is not among them: the `meta` tests parse it.
-                if [ -n "$paths" ] && ! grep -Evq '^(editors/|guide/|[A-Z_]+\.md$|\.github/|tools/[^/]+\.(py|sh|ps1)$)' <<< "$paths" && ! grep -Eq '^\.github/workflows/(ci|build-and-test)\.yml$' <<< "$paths"; then rust=false; fi
+                if [ -n "$paths" ] && ! grep -Evq "$no_rust" <<< "$paths" && ! grep -Eq "$rust_workflows" <<< "$paths"; then rust=false; fi
                 if ! grep -Eq '^(crates/(vlie-starlark|vlie-ext-abi)/|extensions/|fuzz/|\.github/workflows/(ci|build-and-test)\.yml$)' <<< "$paths"; then fuzz=false; fi
                 if ! grep -Eq '^(crates/vlie-bench/|Cargo\.toml$|rust-toolchain\.toml$|\.github/workflows/(ci|build-and-test)\.yml$)' <<< "$paths"; then memory=false; fi
               fi
               # The verified commands run the built `vlie`, so a change to it
               # runs them too.
-              if [ "$rust" = true ] || grep -Eq "$guide_inputs|^(mise\.toml|\.github/workflows/ci\.yml)$" <<< "$paths"; then guide=true; fi
+              if { [ "$rust" = true ] && [ "$full" = true ]; } || grep -Eq "$guide_inputs|^(mise\.toml|\.github/workflows/ci\.yml)$" <<< "$paths"; then guide=true; fi
               if grep -Eq '^(editors/|crates/vlie-lsp/)' <<< "$paths"; then vscode=true; clients=true; fi
               if grep -Eq '(^|/)Cargo\.(toml|lock)$|^(about\.toml|tools/server-notices\.hbs|crates/vlie-xtask/src/server_notices(\.rs|/.*)|tools/third-party/server-notices/.*|grammars/NOTICE|grammars/third-party/.*|deny\.toml|mise\.toml|rust-toolchain\.toml|\.github/workflows/(ci|policies)\.yml)$' <<< "$paths"; then deny=true; fi
               if grep -Eq '^grammars/|^(mise\.toml|\.github/workflows/(ci|grammars)\.yml)$' <<< "$paths"; then grammars=true; fi
@@ -174,8 +183,8 @@ jobs:
           if [ "$clients" = true ]; then editors+=" neovim emacs helix sublime"; fi
           if [ "$vim" = true ]; then editors+=" vim"; fi
           if [ "$zed" = true ]; then editors+=" zed"; fi
-          printf 'quick=%s\nrust=%s\nfuzz=%s\nmemory=%s\ndeny=%s\ngrammars=%s\neditors=%s\nguide=%s\n' \
-            "$quick" "$rust" "$fuzz" "$memory" "$deny" "$grammars" "${editors# }" "$guide" >> "$GITHUB_OUTPUT"
+          printf 'quick=%s\nrust=%s\nfull=%s\nfuzz=%s\nmemory=%s\ndeny=%s\ngrammars=%s\neditors=%s\nguide=%s\n' \
+            "$quick" "$rust" "$full" "$fuzz" "$memory" "$deny" "$grammars" "${editors# }" "$guide" >> "$GITHUB_OUTPUT"
 
   policies:
     name: Policies
@@ -192,6 +201,7 @@ jobs:
     if: needs.changes.outputs.rust == 'true'
     uses: ./.github/workflows/build-and-test.yml
     with:
+      full: ${{ needs.changes.outputs.full == 'true' }}
       memory: ${{ needs.changes.outputs.memory == 'true' }}
       fuzz: ${{ needs.changes.outputs.fuzz == 'true' }}
 
