@@ -1,0 +1,915 @@
+{
+  "entries": [
+    {
+      "file": "src/androidMain/kotlin/io/github/oshai/kotlinlogging/internal/KLoggerAndroid.kt",
+      "line": 3,
+      "code": "K03001"
+    },
+    {
+      "file": "src/androidMain/kotlin/io/github/oshai/kotlinlogging/internal/KLoggerAndroid.kt",
+      "line": 14,
+      "code": "K06004"
+    },
+    {
+      "file": "src/androidMain/kotlin/io/github/oshai/kotlinlogging/internal/KLoggerAndroid.kt",
+      "line": 15,
+      "code": "K06004"
+    },
+    {
+      "file": "src/androidMain/kotlin/io/github/oshai/kotlinlogging/internal/KLoggerAndroid.kt",
+      "line": 16,
+      "code": "K06004"
+    },
+    {
+      "file": "src/androidMain/kotlin/io/github/oshai/kotlinlogging/internal/KLoggerAndroid.kt",
+      "line": 17,
+      "code": "K06004"
+    },
+    {
+      "file": "src/androidMain/kotlin/io/github/oshai/kotlinlogging/internal/KLoggerAndroid.kt",
+      "line": 18,
+      "code": "K06004"
+    },
+    {
+      "file": "src/androidMain/kotlin/io/github/oshai/kotlinlogging/internal/KLoggerAndroid.kt",
+      "line": 27,
+      "code": "K06004"
+    },
+    {
+      "file": "src/androidMain/kotlin/io/github/oshai/kotlinlogging/internal/KLoggerAndroid.kt",
+      "line": 27,
+      "code": "K06004"
+    },
+    {
+      "file": "src/androidMain/kotlin/io/github/oshai/kotlinlogging/internal/KLoggerAndroid.kt",
+      "line": 28,
+      "code": "K06004"
+    },
+    {
+      "file": "src/androidMain/kotlin/io/github/oshai/kotlinlogging/internal/KLoggerAndroid.kt",
+      "line": 28,
+      "code": "K06004"
+    },
+    {
+      "file": "src/androidMain/kotlin/io/github/oshai/kotlinlogging/internal/KLoggerAndroid.kt",
+      "line": 29,
+      "code": "K06004"
+    },
+    {
+      "file": "src/androidMain/kotlin/io/github/oshai/kotlinlogging/internal/KLoggerAndroid.kt",
+      "line": 29,
+      "code": "K06004"
+    },
+    {
+      "file": "src/androidMain/kotlin/io/github/oshai/kotlinlogging/internal/KLoggerAndroid.kt",
+      "line": 30,
+      "code": "K06004"
+    },
+    {
+      "file": "src/androidMain/kotlin/io/github/oshai/kotlinlogging/internal/KLoggerAndroid.kt",
+      "line": 30,
+      "code": "K06004"
+    },
+    {
+      "file": "src/androidMain/kotlin/io/github/oshai/kotlinlogging/internal/KLoggerAndroid.kt",
+      "line": 31,
+      "code": "K06004"
+    },
+    {
+      "file": "src/androidMain/kotlin/io/github/oshai/kotlinlogging/internal/KLoggerAndroid.kt",
+      "line": 31,
+      "code": "K06004"
+    },
+    {
+      "file": "src/commonMain/kotlin/io/github/oshai/kotlinlogging/Appender.kt",
+      "line": 11,
+      "code": "K06004"
+    },
+    {
+      "file": "src/commonMain/kotlin/io/github/oshai/kotlinlogging/Formatter.kt",
+      "line": 11,
+      "code": "K06004"
+    },
+    {
+      "file": "src/commonMain/kotlin/io/github/oshai/kotlinlogging/Formatter.kt",
+      "line": 12,
+      "code": "K06004"
+    },
+    {
+      "file": "src/commonMain/kotlin/io/github/oshai/kotlinlogging/Formatter.kt",
+      "line": 12,
+      "code": "K19009"
+    },
+    {
+      "file": "src/commonMain/kotlin/io/github/oshai/kotlinlogging/Formatter.kt",
+      "line": 13,
+      "code": "K06004"
+    },
+    {
+      "file": "src/commonMain/kotlin/io/github/oshai/kotlinlogging/Formatter.kt",
+      "line": 13,
+      "code": "K06004"
+    },
+    {
+      "file": "src/commonMain/kotlin/io/github/oshai/kotlinlogging/Formatter.kt",
+      "line": 13,
+      "code": "K06004"
+    },
+    {
+      "file": "src/commonMain/kotlin/io/github/oshai/kotlinlogging/Formatter.kt",
+      "line": 14,
+      "code": "K06004"
+    },
+    {
+      "file": "src/commonMain/kotlin/io/github/oshai/kotlinlogging/Formatter.kt",
+      "line": 15,
+      "code": "K06004"
+    },
+    {
+      "file": "src/commonMain/kotlin/io/github/oshai/kotlinlogging/Formatter.kt",
+      "line": 16,
+      "code": "K06004"
+    },
+    {
+      "file": "src/commonMain/kotlin/io/github/oshai/kotlinlogging/Formatter.kt",
+      "line": 18,
+      "code": "K06004"
+    },
+    {
+      "file": "src/commonMain/kotlin/io/github/oshai/kotlinlogging/Formatter.kt",
+      "line": 18,
+      "code": "K06004"
+    },
+    {
+      "file": "src/commonMain/kotlin/io/github/oshai/kotlinlogging/Formatter.kt",
+      "line": 19,
+      "code": "K06004"
+    },
+    {
+      "file": "src/commonMain/kotlin/io/github/oshai/kotlinlogging/Formatter.kt",
+      "line": 19,
+      "code": "K06004"
+    },
+    {
+      "file": "src/commonMain/kotlin/io/github/oshai/kotlinlogging/Formatter.kt",
+      "line": 22,
+      "code": "K20001"
+    },
+    {
+      "file": "src/commonMain/kotlin/io/github/oshai/kotlinlogging/KLogger.kt",
+      "line": 389,
+      "code": "K06004"
+    },
+    {
+      "file": "src/commonMain/kotlin/io/github/oshai/kotlinlogging/KotlinLogging.kt",
+      "line": 33,
+      "code": "K06004"
+    },
+    {
+      "file": "src/commonMain/kotlin/io/github/oshai/kotlinlogging/KotlinLoggingConfiguration.kt",
+      "line": 33,
+      "code": "K06004"
+    },
+    {
+      "file": "src/commonMain/kotlin/io/github/oshai/kotlinlogging/Level.kt",
+      "line": 42,
+      "code": "K06004"
+    },
+    {
+      "file": "src/commonMain/kotlin/io/github/oshai/kotlinlogging/internal/KLoggerDirect.kt",
+      "line": 15,
+      "code": "K06004"
+    },
+    {
+      "file": "src/commonMain/kotlin/io/github/oshai/kotlinlogging/internal/KLoggerHiddenExtensions.kt",
+      "line": 46,
+      "code": "K06004"
+    },
+    {
+      "file": "src/commonMain/kotlin/io/github/oshai/kotlinlogging/internal/MessageInvoker.kt",
+      "line": 5,
+      "code": "K06004"
+    },
+    {
+      "file": "src/commonMain/kotlin/io/github/oshai/kotlinlogging/internal/MessageInvoker.kt",
+      "line": 6,
+      "code": "K06001"
+    },
+    {
+      "file": "src/commonMain/kotlin/io/github/oshai/kotlinlogging/internal/MessageInvoker.kt",
+      "line": 12,
+      "code": "K06001"
+    },
+    {
+      "file": "src/commonMain/kotlin/io/github/oshai/kotlinlogging/internal/MessageInvoker.kt",
+      "line": 16,
+      "code": "K06001"
+    },
+    {
+      "file": "src/commonTest/kotlin/io/github/oshai/kotlinlogging/KLoggingEventTest.kt",
+      "line": 3,
+      "code": "K03001"
+    },
+    {
+      "file": "src/commonTest/kotlin/io/github/oshai/kotlinlogging/KLoggingEventTest.kt",
+      "line": 4,
+      "code": "K03001"
+    },
+    {
+      "file": "src/commonTest/kotlin/io/github/oshai/kotlinlogging/KLoggingEventTest.kt",
+      "line": 14,
+      "code": "K06004"
+    },
+    {
+      "file": "src/commonTest/kotlin/io/github/oshai/kotlinlogging/KLoggingEventTest.kt",
+      "line": 14,
+      "code": "K06008"
+    },
+    {
+      "file": "src/commonTest/kotlin/io/github/oshai/kotlinlogging/KLoggingEventTest.kt",
+      "line": 18,
+      "code": "K06004"
+    },
+    {
+      "file": "src/commonTest/kotlin/io/github/oshai/kotlinlogging/KLoggingEventTest.kt",
+      "line": 18,
+      "code": "K06008"
+    },
+    {
+      "file": "src/commonTest/kotlin/io/github/oshai/kotlinlogging/SimpleTest.kt",
+      "line": 3,
+      "code": "K03001"
+    },
+    {
+      "file": "src/commonTest/kotlin/io/github/oshai/kotlinlogging/internal/MessageInvokerTest.kt",
+      "line": 3,
+      "code": "K03001"
+    },
+    {
+      "file": "src/commonTest/kotlin/io/github/oshai/kotlinlogging/internal/MessageInvokerTest.kt",
+      "line": 4,
+      "code": "K03001"
+    },
+    {
+      "file": "src/commonTest/kotlin/io/github/oshai/kotlinlogging/internal/MessageInvokerTest.kt",
+      "line": 10,
+      "code": "K06004"
+    },
+    {
+      "file": "src/commonTest/kotlin/io/github/oshai/kotlinlogging/internal/MessageInvokerTest.kt",
+      "line": 11,
+      "code": "K06004"
+    },
+    {
+      "file": "src/commonTest/kotlin/io/github/oshai/kotlinlogging/internal/MessageInvokerTest.kt",
+      "line": 12,
+      "code": "K06004"
+    },
+    {
+      "file": "src/darwinMain/kotlin/io/github/oshai/kotlinlogging/ConsoleOutputAppender.kt",
+      "line": 5,
+      "code": "K03001"
+    },
+    {
+      "file": "src/darwinMain/kotlin/io/github/oshai/kotlinlogging/ConsoleOutputAppender.kt",
+      "line": 6,
+      "code": "K03001"
+    },
+    {
+      "file": "src/darwinMain/kotlin/io/github/oshai/kotlinlogging/ConsoleOutputAppender.kt",
+      "line": 7,
+      "code": "K03001"
+    },
+    {
+      "file": "src/darwinMain/kotlin/io/github/oshai/kotlinlogging/ConsoleOutputAppender.kt",
+      "line": 12,
+      "code": "K06004"
+    },
+    {
+      "file": "src/darwinMain/kotlin/io/github/oshai/kotlinlogging/ConsoleOutputAppender.kt",
+      "line": 12,
+      "code": "K06004"
+    },
+    {
+      "file": "src/darwinMain/kotlin/io/github/oshai/kotlinlogging/ConsoleOutputAppender.kt",
+      "line": 12,
+      "code": "K06004"
+    },
+    {
+      "file": "src/darwinMain/kotlin/io/github/oshai/kotlinlogging/ConsoleOutputAppender.kt",
+      "line": 12,
+      "code": "K12004"
+    },
+    {
+      "file": "src/darwinMain/kotlin/io/github/oshai/kotlinlogging/ConsoleOutputAppender.kt",
+      "line": 14,
+      "code": "K06004"
+    },
+    {
+      "file": "src/darwinMain/kotlin/io/github/oshai/kotlinlogging/DarwinKLogger.kt",
+      "line": 5,
+      "code": "K03001"
+    },
+    {
+      "file": "src/darwinMain/kotlin/io/github/oshai/kotlinlogging/DarwinKLogger.kt",
+      "line": 7,
+      "code": "K03001"
+    },
+    {
+      "file": "src/darwinMain/kotlin/io/github/oshai/kotlinlogging/DarwinKLogger.kt",
+      "line": 8,
+      "code": "K03001"
+    },
+    {
+      "file": "src/darwinMain/kotlin/io/github/oshai/kotlinlogging/DarwinKLogger.kt",
+      "line": 9,
+      "code": "K03001"
+    },
+    {
+      "file": "src/darwinMain/kotlin/io/github/oshai/kotlinlogging/DarwinKLogger.kt",
+      "line": 10,
+      "code": "K03001"
+    },
+    {
+      "file": "src/darwinMain/kotlin/io/github/oshai/kotlinlogging/DarwinKLogger.kt",
+      "line": 11,
+      "code": "K03001"
+    },
+    {
+      "file": "src/darwinMain/kotlin/io/github/oshai/kotlinlogging/DarwinKLogger.kt",
+      "line": 12,
+      "code": "K03001"
+    },
+    {
+      "file": "src/darwinMain/kotlin/io/github/oshai/kotlinlogging/DarwinKLogger.kt",
+      "line": 13,
+      "code": "K03001"
+    },
+    {
+      "file": "src/darwinMain/kotlin/io/github/oshai/kotlinlogging/DarwinKLogger.kt",
+      "line": 14,
+      "code": "K03001"
+    },
+    {
+      "file": "src/darwinMain/kotlin/io/github/oshai/kotlinlogging/DarwinKLogger.kt",
+      "line": 16,
+      "code": "K06001"
+    },
+    {
+      "file": "src/darwinMain/kotlin/io/github/oshai/kotlinlogging/DarwinKLogger.kt",
+      "line": 17,
+      "code": "K06001"
+    },
+    {
+      "file": "src/darwinMain/kotlin/io/github/oshai/kotlinlogging/DarwinKLogger.kt",
+      "line": 21,
+      "code": "K06004"
+    },
+    {
+      "file": "src/darwinMain/kotlin/io/github/oshai/kotlinlogging/DarwinKLogger.kt",
+      "line": 32,
+      "code": "K06004"
+    },
+    {
+      "file": "src/darwinMain/kotlin/io/github/oshai/kotlinlogging/DarwinKLogger.kt",
+      "line": 37,
+      "code": "K06001"
+    },
+    {
+      "file": "src/darwinMain/kotlin/io/github/oshai/kotlinlogging/DarwinKLogger.kt",
+      "line": 39,
+      "code": "K06004"
+    },
+    {
+      "file": "src/darwinMain/kotlin/io/github/oshai/kotlinlogging/DarwinKLogger.kt",
+      "line": 40,
+      "code": "K06004"
+    },
+    {
+      "file": "src/darwinMain/kotlin/io/github/oshai/kotlinlogging/DarwinKLogger.kt",
+      "line": 41,
+      "code": "K06004"
+    },
+    {
+      "file": "src/darwinMain/kotlin/io/github/oshai/kotlinlogging/DarwinKLogger.kt",
+      "line": 42,
+      "code": "K06004"
+    },
+    {
+      "file": "src/darwinMain/kotlin/io/github/oshai/kotlinlogging/DarwinKLogger.kt",
+      "line": 43,
+      "code": "K06004"
+    },
+    {
+      "file": "src/darwinMain/kotlin/io/github/oshai/kotlinlogging/DarwinKLogger.kt",
+      "line": 44,
+      "code": "K06004"
+    },
+    {
+      "file": "src/darwinMain/kotlin/io/github/oshai/kotlinlogging/DarwinKLogger.kt",
+      "line": 48,
+      "code": "K13007"
+    },
+    {
+      "file": "src/darwinMain/kotlin/io/github/oshai/kotlinlogging/DarwinKLogger.kt",
+      "line": 51,
+      "code": "K06004"
+    },
+    {
+      "file": "src/darwinMain/kotlin/io/github/oshai/kotlinlogging/DarwinLoggerFactory.kt",
+      "line": 3,
+      "code": "K03001"
+    },
+    {
+      "file": "src/darwinMain/kotlin/io/github/oshai/kotlinlogging/DarwinLoggerFactory.kt",
+      "line": 4,
+      "code": "K03001"
+    },
+    {
+      "file": "src/darwinMain/kotlin/io/github/oshai/kotlinlogging/DarwinLoggerFactory.kt",
+      "line": 5,
+      "code": "K03001"
+    },
+    {
+      "file": "src/darwinMain/kotlin/io/github/oshai/kotlinlogging/DarwinLoggerFactory.kt",
+      "line": 10,
+      "code": "K06001"
+    },
+    {
+      "file": "src/darwinMain/kotlin/io/github/oshai/kotlinlogging/DarwinLoggerFactory.kt",
+      "line": 10,
+      "code": "K06004"
+    },
+    {
+      "file": "src/darwinMain/kotlin/io/github/oshai/kotlinlogging/DarwinLoggerFactory.kt",
+      "line": 11,
+      "code": "K06004"
+    },
+    {
+      "file": "src/darwinMain/kotlin/io/github/oshai/kotlinlogging/DarwinLoggerFactory.kt",
+      "line": 20,
+      "code": "K06004"
+    },
+    {
+      "file": "src/darwinMain/kotlin/io/github/oshai/kotlinlogging/DarwinLoggerFactory.kt",
+      "line": 20,
+      "code": "K06004"
+    },
+    {
+      "file": "src/darwinMain/kotlin/io/github/oshai/kotlinlogging/DarwinLoggerFactory.kt",
+      "line": 25,
+      "code": "K06004"
+    },
+    {
+      "file": "src/darwinMain/kotlin/io/github/oshai/kotlinlogging/DarwinLoggerFactory.kt",
+      "line": 27,
+      "code": "K06004"
+    },
+    {
+      "file": "src/darwinMain/kotlin/io/github/oshai/kotlinlogging/DarwinLoggerFactory.kt",
+      "line": 28,
+      "code": "K06004"
+    },
+    {
+      "file": "src/darwinMain/kotlin/io/github/oshai/kotlinlogging/DarwinLoggerFactory.kt",
+      "line": 31,
+      "code": "K06004"
+    },
+    {
+      "file": "src/darwinMain/kotlin/io/github/oshai/kotlinlogging/DarwinLoggerFactory.kt",
+      "line": 31,
+      "code": "K06004"
+    },
+    {
+      "file": "src/darwinMain/kotlin/io/github/oshai/kotlinlogging/DarwinLoggerFactory.kt",
+      "line": 31,
+      "code": "K06004"
+    },
+    {
+      "file": "src/darwinMain/kotlin/io/github/oshai/kotlinlogging/DarwinLoggerFactory.kt",
+      "line": 35,
+      "code": "K06004"
+    },
+    {
+      "file": "src/darwinMain/kotlin/io/github/oshai/kotlinlogging/KotlinLoggingConfiguration.kt",
+      "line": 3,
+      "code": "K03001"
+    },
+    {
+      "file": "src/darwinMain/kotlin/io/github/oshai/kotlinlogging/KotlinLoggingConfiguration.kt",
+      "line": 4,
+      "code": "K03001"
+    },
+    {
+      "file": "src/darwinMain/kotlin/io/github/oshai/kotlinlogging/KotlinLoggingConfiguration.kt",
+      "line": 5,
+      "code": "K03001"
+    },
+    {
+      "file": "src/darwinMain/kotlin/io/github/oshai/kotlinlogging/KotlinLoggingConfiguration.kt",
+      "line": 6,
+      "code": "K03001"
+    },
+    {
+      "file": "src/darwinMain/kotlin/io/github/oshai/kotlinlogging/KotlinLoggingConfiguration.kt",
+      "line": 10,
+      "code": "K06004"
+    },
+    {
+      "file": "src/darwinMain/kotlin/io/github/oshai/kotlinlogging/KotlinLoggingConfiguration.kt",
+      "line": 15,
+      "code": "K06001"
+    },
+    {
+      "file": "src/darwinMain/kotlin/io/github/oshai/kotlinlogging/KotlinLoggingConfiguration.kt",
+      "line": 15,
+      "code": "K06004"
+    },
+    {
+      "file": "src/darwinMain/kotlin/io/github/oshai/kotlinlogging/KotlinLoggingConfiguration.kt",
+      "line": 16,
+      "code": "K06001"
+    },
+    {
+      "file": "src/darwinMain/kotlin/io/github/oshai/kotlinlogging/KotlinLoggingConfiguration.kt",
+      "line": 16,
+      "code": "K06004"
+    },
+    {
+      "file": "src/darwinMain/kotlin/io/github/oshai/kotlinlogging/KotlinLoggingConfiguration.kt",
+      "line": 19,
+      "code": "K06004"
+    },
+    {
+      "file": "src/darwinMain/kotlin/io/github/oshai/kotlinlogging/KotlinLoggingConfiguration.kt",
+      "line": 19,
+      "code": "K06004"
+    },
+    {
+      "file": "src/darwinMain/kotlin/io/github/oshai/kotlinlogging/KotlinLoggingConfiguration.kt",
+      "line": 29,
+      "code": "K06004"
+    },
+    {
+      "file": "src/darwinMain/kotlin/io/github/oshai/kotlinlogging/KotlinLoggingConfiguration.kt",
+      "line": 38,
+      "code": "K06004"
+    },
+    {
+      "file": "src/darwinMain/kotlin/io/github/oshai/kotlinlogging/KotlinLoggingConfiguration.kt",
+      "line": 46,
+      "code": "K06004"
+    },
+    {
+      "file": "src/darwinMain/kotlin/io/github/oshai/kotlinlogging/KotlinLoggingConfiguration.kt",
+      "line": 56,
+      "code": "K06004"
+    },
+    {
+      "file": "src/darwinMain/kotlin/io/github/oshai/kotlinlogging/KotlinLoggingConfiguration.kt",
+      "line": 69,
+      "code": "K06004"
+    },
+    {
+      "file": "src/darwinMain/kotlin/io/github/oshai/kotlinlogging/internal/DarwinFormatter.kt",
+      "line": 9,
+      "code": "K06004"
+    },
+    {
+      "file": "src/darwinMain/kotlin/io/github/oshai/kotlinlogging/internal/DarwinFormatter.kt",
+      "line": 10,
+      "code": "K06004"
+    },
+    {
+      "file": "src/darwinMain/kotlin/io/github/oshai/kotlinlogging/internal/DarwinFormatter.kt",
+      "line": 11,
+      "code": "K06004"
+    },
+    {
+      "file": "src/darwinMain/kotlin/io/github/oshai/kotlinlogging/internal/DarwinFormatter.kt",
+      "line": 12,
+      "code": "K06004"
+    },
+    {
+      "file": "src/darwinMain/kotlin/io/github/oshai/kotlinlogging/internal/DarwinFormatter.kt",
+      "line": 14,
+      "code": "K06004"
+    },
+    {
+      "file": "src/darwinMain/kotlin/io/github/oshai/kotlinlogging/internal/DarwinFormatter.kt",
+      "line": 15,
+      "code": "K06004"
+    },
+    {
+      "file": "src/darwinMain/kotlin/io/github/oshai/kotlinlogging/internal/DarwinFormatter.kt",
+      "line": 16,
+      "code": "K06004"
+    },
+    {
+      "file": "src/darwinMain/kotlin/io/github/oshai/kotlinlogging/internal/DarwinFormatter.kt",
+      "line": 17,
+      "code": "K06004"
+    },
+    {
+      "file": "src/darwinMain/kotlin/io/github/oshai/kotlinlogging/internal/KLoggingClock.kt",
+      "line": 3,
+      "code": "K03001"
+    },
+    {
+      "file": "src/darwinMain/kotlin/io/github/oshai/kotlinlogging/internal/KLoggingClock.kt",
+      "line": 5,
+      "code": "K06004"
+    },
+    {
+      "file": "src/darwinTest/kotlin/io/github/oshai/kotlinlogging/Issue588Test.kt",
+      "line": 3,
+      "code": "K03001"
+    },
+    {
+      "file": "src/darwinTest/kotlin/io/github/oshai/kotlinlogging/Issue588Test.kt",
+      "line": 4,
+      "code": "K03001"
+    },
+    {
+      "file": "src/darwinTest/kotlin/io/github/oshai/kotlinlogging/Issue588Test.kt",
+      "line": 9,
+      "code": "K06004"
+    },
+    {
+      "file": "src/darwinTest/kotlin/io/github/oshai/kotlinlogging/internal/DarwinFormatterTest.kt",
+      "line": 10,
+      "code": "K06004"
+    },
+    {
+      "file": "src/darwinTest/kotlin/io/github/oshai/kotlinlogging/internal/DarwinFormatterTest.kt",
+      "line": 12,
+      "code": "K06004"
+    },
+    {
+      "file": "src/javaMain/kotlin/io/github/oshai/kotlinlogging/internal/KLoggerNameResolver.kt",
+      "line": 23,
+      "code": "K19009"
+    },
+    {
+      "file": "src/javaMain/kotlin/io/github/oshai/kotlinlogging/slf4j/Slf4jExtensions.kt",
+      "line": 14,
+      "code": "K06004"
+    },
+    {
+      "file": "src/jsMain/kotlin/io/github/oshai/kotlinlogging/ConsoleOutputAppender.kt",
+      "line": 6,
+      "code": "K06004"
+    },
+    {
+      "file": "src/jsMain/kotlin/io/github/oshai/kotlinlogging/ConsoleOutputAppender.kt",
+      "line": 7,
+      "code": "K06004"
+    },
+    {
+      "file": "src/jsMain/kotlin/io/github/oshai/kotlinlogging/ConsoleOutputAppender.kt",
+      "line": 8,
+      "code": "K06004"
+    },
+    {
+      "file": "src/jsMain/kotlin/io/github/oshai/kotlinlogging/ConsoleOutputAppender.kt",
+      "line": 9,
+      "code": "K06004"
+    },
+    {
+      "file": "src/jsMain/kotlin/io/github/oshai/kotlinlogging/ConsoleOutputAppender.kt",
+      "line": 10,
+      "code": "K06004"
+    },
+    {
+      "file": "src/jsMain/kotlin/io/github/oshai/kotlinlogging/KotlinLogging.kt",
+      "line": 23,
+      "code": "K06004"
+    },
+    {
+      "file": "src/jsMain/kotlin/io/github/oshai/kotlinlogging/KotlinLogging.kt",
+      "line": 23,
+      "code": "K12004"
+    },
+    {
+      "file": "src/jsMain/kotlin/io/github/oshai/kotlinlogging/KotlinLoggingConfiguration.kt",
+      "line": 6,
+      "code": "K06004"
+    },
+    {
+      "file": "src/jsMain/kotlin/io/github/oshai/kotlinlogging/KotlinLoggingConfiguration.kt",
+      "line": 15,
+      "code": "K06004"
+    },
+    {
+      "file": "src/jvmLogbackTest/kotlin/io/github/oshai/kotlinlogging/logback/internal/LogbackLoggerWrapperTest.kt",
+      "line": 44,
+      "code": "K06008"
+    },
+    {
+      "file": "src/jvmLogbackTest/kotlin/io/github/oshai/kotlinlogging/logback/internal/LogbackLoggerWrapperTest.kt",
+      "line": 45,
+      "code": "K06004"
+    },
+    {
+      "file": "src/jvmLogbackTest/kotlin/io/github/oshai/kotlinlogging/logback/internal/LogbackLoggerWrapperTest.kt",
+      "line": 81,
+      "code": "K06004"
+    },
+    {
+      "file": "src/jvmLogbackTest/kotlin/io/github/oshai/kotlinlogging/logback/internal/LogbackLoggerWrapperTest.kt",
+      "line": 88,
+      "code": "K06004"
+    },
+    {
+      "file": "src/jvmLogbackTest/kotlin/io/github/oshai/kotlinlogging/logback/internal/LogbackLoggerWrapperTest.kt",
+      "line": 90,
+      "code": "K06004"
+    },
+    {
+      "file": "src/jvmMain/kotlin/io/github/oshai/kotlinlogging/jul/internal/JulLoggerWrapper.kt",
+      "line": 38,
+      "code": "K06016"
+    },
+    {
+      "file": "src/jvmMain/kotlin/io/github/oshai/kotlinlogging/jul/internal/JulLoggerWrapper.kt",
+      "line": 39,
+      "code": "K06016"
+    },
+    {
+      "file": "src/jvmMain/kotlin/io/github/oshai/kotlinlogging/jul/internal/JulLoggerWrapper.kt",
+      "line": 40,
+      "code": "K06016"
+    },
+    {
+      "file": "src/jvmMain/kotlin/io/github/oshai/kotlinlogging/jul/internal/JulLoggerWrapper.kt",
+      "line": 41,
+      "code": "K06016"
+    },
+    {
+      "file": "src/jvmMain/kotlin/io/github/oshai/kotlinlogging/jul/internal/JulLoggerWrapper.kt",
+      "line": 42,
+      "code": "K06016"
+    },
+    {
+      "file": "src/jvmMain/kotlin/io/github/oshai/kotlinlogging/jul/internal/JulLoggerWrapper.kt",
+      "line": 43,
+      "code": "K06016"
+    },
+    {
+      "file": "src/jvmMain/kotlin/io/github/oshai/kotlinlogging/logback/LogbackExtensions.kt",
+      "line": 17,
+      "code": "K06016"
+    },
+    {
+      "file": "src/jvmMain/kotlin/io/github/oshai/kotlinlogging/logback/LogbackExtensions.kt",
+      "line": 18,
+      "code": "K06016"
+    },
+    {
+      "file": "src/jvmMain/kotlin/io/github/oshai/kotlinlogging/logback/LogbackExtensions.kt",
+      "line": 19,
+      "code": "K06016"
+    },
+    {
+      "file": "src/jvmMain/kotlin/io/github/oshai/kotlinlogging/logback/LogbackExtensions.kt",
+      "line": 20,
+      "code": "K06016"
+    },
+    {
+      "file": "src/jvmMain/kotlin/io/github/oshai/kotlinlogging/logback/LogbackExtensions.kt",
+      "line": 21,
+      "code": "K06016"
+    },
+    {
+      "file": "src/jvmMain/kotlin/io/github/oshai/kotlinlogging/logback/LogbackExtensions.kt",
+      "line": 22,
+      "code": "K06016"
+    },
+    {
+      "file": "src/jvmMain/kotlin/io/github/oshai/kotlinlogging/logback/LogbackExtensions.kt",
+      "line": 29,
+      "code": "K06004"
+    },
+    {
+      "file": "src/jvmTest/kotlin/io/github/oshai/kotlinlogging/coroutines/KotlinLoggingAsyncMDCTest.kt",
+      "line": 292,
+      "code": "K06004"
+    },
+    {
+      "file": "src/nativeMain/kotlin/io/github/oshai/kotlinlogging/ConsoleOutputAppender.kt",
+      "line": 12,
+      "code": "K12004"
+    },
+    {
+      "file": "src/nativeTest/kotlin/io/github/oshai/kotlinlogging/ClassLoggerNativeTest.kt",
+      "line": 12,
+      "code": "K06004"
+    },
+    {
+      "file": "src/nativeTest/kotlin/io/github/oshai/kotlinlogging/SimpleNativeTest.kt",
+      "line": 24,
+      "code": "K06004"
+    },
+    {
+      "file": "src/nativeTest/kotlin/io/github/oshai/kotlinlogging/SimpleNativeTest.kt",
+      "line": 31,
+      "code": "K06004"
+    },
+    {
+      "file": "src/nativeTest/kotlin/io/github/oshai/kotlinlogging/SimpleNativeTest.kt",
+      "line": 37,
+      "code": "K06004"
+    },
+    {
+      "file": "src/nativeTest/kotlin/io/github/oshai/kotlinlogging/SimpleNativeTest.kt",
+      "line": 43,
+      "code": "K06004"
+    },
+    {
+      "file": "src/nativeTest/kotlin/io/github/oshai/kotlinlogging/SimpleNativeTest.kt",
+      "line": 57,
+      "code": "K06004"
+    },
+    {
+      "file": "src/nativeTest/kotlin/io/github/oshai/kotlinlogging/SimpleNativeTest.kt",
+      "line": 60,
+      "code": "K06004"
+    },
+    {
+      "file": "src/nativeTest/kotlin/io/github/oshai/kotlinlogging/SimpleNativeTest.kt",
+      "line": 66,
+      "code": "K06004"
+    },
+    {
+      "file": "src/nativeTest/kotlin/io/github/oshai/kotlinlogging/SimpleNativeTest.kt",
+      "line": 72,
+      "code": "K06004"
+    },
+    {
+      "file": "src/wasmJsMain/kotlin/io/github/oshai/kotlinlogging/ConsoleOutputAppender.kt",
+      "line": 16,
+      "code": "K06004"
+    },
+    {
+      "file": "src/wasmJsMain/kotlin/io/github/oshai/kotlinlogging/ConsoleOutputAppender.kt",
+      "line": 18,
+      "code": "K06004"
+    },
+    {
+      "file": "src/wasmJsMain/kotlin/io/github/oshai/kotlinlogging/ConsoleOutputAppender.kt",
+      "line": 20,
+      "code": "K06004"
+    },
+    {
+      "file": "src/wasmJsMain/kotlin/io/github/oshai/kotlinlogging/ConsoleOutputAppender.kt",
+      "line": 22,
+      "code": "K06004"
+    },
+    {
+      "file": "src/wasmJsMain/kotlin/io/github/oshai/kotlinlogging/KotlinLoggingConfiguration.kt",
+      "line": 4,
+      "code": "K06004"
+    },
+    {
+      "file": "src/wasmJsMain/kotlin/io/github/oshai/kotlinlogging/KotlinLoggingConfiguration.kt",
+      "line": 9,
+      "code": "K06004"
+    },
+    {
+      "file": "src/wasmJsTest/kotlin/io/github/oshai/kotlinlogging/ConsoleOutputAppenderTest.kt",
+      "line": 117,
+      "code": "K06004"
+    },
+    {
+      "file": "src/wasmJsTest/kotlin/io/github/oshai/kotlinlogging/ConsoleOutputAppenderTest.kt",
+      "line": 119,
+      "code": "K06004"
+    },
+    {
+      "file": "src/wasmJsTest/kotlin/io/github/oshai/kotlinlogging/ConsoleOutputAppenderTest.kt",
+      "line": 121,
+      "code": "K06004"
+    },
+    {
+      "file": "src/wasmJsTest/kotlin/io/github/oshai/kotlinlogging/ConsoleOutputAppenderTest.kt",
+      "line": 123,
+      "code": "K06004"
+    },
+    {
+      "file": "src/wasmJsTest/kotlin/io/github/oshai/kotlinlogging/ConsoleOutputAppenderTest.kt",
+      "line": 126,
+      "code": "K06004"
+    },
+    {
+      "file": "src/wasmJsTest/kotlin/io/github/oshai/kotlinlogging/ConsoleOutputAppenderTest.kt",
+      "line": 164,
+      "code": "K06004"
+    }
+  ],
+  "excluded_paths": [],
+  "environment": {
+    "version": 1,
+    "machine": "bc4cb0c8e6329f7d8bf50922b398c171",
+    "toolchain": "linux-aarch64-7ea5bc1988f5de60"
+  }
+}

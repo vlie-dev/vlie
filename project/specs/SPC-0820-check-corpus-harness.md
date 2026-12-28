@@ -381,6 +381,14 @@ no diagnostic message, compiler verdict, source construct, or
 attribution to the analyzer mechanism that caused it. The report derives
 per-code counts by counting every entry, including repeated identities.
 
+The committed baseline directories are the inventory of projects with
+baselines. A new or updated baseline requires a fresh measurement and a
+review of every counted error by code and cause. The pull request
+description links each group to an open tracked defect or a matching
+reference compiler verdict outside the baseline file. A project with any
+uncovered error remains pending. The update is followed by a comparison
+in the same measurement environment to verify the reviewed multiset.
+
 The Kotlin catalog includes a baseline for `village-dsl` containing the
 two unresolved member extension property accesses on an implicit
 dispatch receiver. The reference compiler accepts both accesses; the
