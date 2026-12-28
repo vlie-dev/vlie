@@ -137,9 +137,11 @@ mod tests {
             "disable = []",
             "[sync.maven]",
             "[sync.gradle]",
+            "[sync.bazel]",
             "profiles = []",
             "properties = {}",
             "init_scripts = []",
+            "targets = []",
             "[lint.groups]",
             "[lint.categories]",
             "[lint.rules]",
@@ -207,6 +209,7 @@ mod tests {
         assert_eq!(sync.offline, Some(false));
         assert_eq!(sync.maven, Default::default());
         assert_eq!(sync.gradle, Default::default());
+        assert_eq!(sync.bazel, Default::default());
         assert_eq!(schema_version, Some(vlie_project::SUPPORTED_SCHEMA_VERSION));
         let rename = defaults::RenameOptions::default();
         assert_eq!(

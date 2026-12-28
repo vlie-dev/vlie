@@ -1177,18 +1177,19 @@ because exit `1` is reserved for a check that reported diagnostics
 | `--maven-property <NAME=VALUE>`  |       | config  | Override a Maven user property; repeatable.                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | `--gradle-property <NAME=VALUE>` |       | config  | Override a Gradle project property; repeatable.                                                                                                                                                                                                                                                                                                                                                                                                                    |
 | `--gradle-init-script <PATH>`    |       | config  | Replace configured workspace-relative Gradle init scripts; repeatable.                                                                                                                                                                                                                                                                                                                                                                                             |
+| `--bazel-target <PATTERN>`       |       | config  | Limit Bazel import to targets matching a Bazel target pattern (for example `//services/...` or `-//services/legacy/...`); repeatable, replaces configured `[sync.bazel].targets`. Invalid patterns exit `2` naming the pattern before Bazel runs or `--trust` grants trust (`REQ-9521`, `REQ-0729`).                                                                                                                                                               |
 | `--build`                        |       | off     | Run the captured Maven `test-compile` phase on the whole project regardless of prior build state (`REQ-9506`).                                                                                                                                                                                                                                                                                                                                                     |
 | `--resync`                       |       | off     | Sync from scratch, reusing nothing an earlier sync left: remove `.vlie/project.json` before the build runs, keeping only its working set, so a failed resync leaves no model; discard an interrupted Gradle run's model and run the build tool again; and run Maven's source generation and annotation-processor compiles even when the project is built (`REQ-8698`).                                                                                             |
 | `--capture <on\|off>`            |       | `on`    | Whether the sync captures the diagnostics the build's own javac reports into `.vlie/captured.json`; `off` builds no capture plugin, imports the same model, and replaces an earlier capture with a record that says capture is off, stating `Build compiler diagnostics are not captured (capture is off)` on stderr (`REQ-6951`). Any other value exits `2`. The sync `vlie check` starts when a build file changed keeps the mode of the last sync (`REQ-6951`). |
 
 The `[sync]` workspace settings supply the defaults for sync
 (`SPC-0770`). `--offline` and `--online` override offline mode,
-`--timeout-secs` limits each build-tool invocation, `--maven-profile`
-and `--gradle-init-script` replace the configured lists, and
-`--maven-property NAME=VALUE` and `--gradle-property NAME=VALUE`
-override individual properties. The list and property flags are
-repeatable. Invalid sync flag values are usage errors before trust can
-be granted (`REQ-0729`, `REQ-0731`).
+`--timeout-secs` limits each build-tool invocation, `--maven-profile`,
+`--gradle-init-script`, and `--bazel-target` replace the configured
+lists, and `--maven-property NAME=VALUE` and
+`--gradle-property NAME=VALUE` override individual properties. The list
+and property flags are repeatable. Invalid sync flag values are usage
+errors before trust can be granted (`REQ-0729`, `REQ-0731`).
 
 A sync whose model records a failed build (`failed_builds`) writes the
 model and exits `0`, but prints

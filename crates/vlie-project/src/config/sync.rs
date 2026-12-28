@@ -7,7 +7,9 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
-use vlie_config::sync::{valid_profile, valid_property, validate_init_script};
+use vlie_config::sync::{
+    valid_profile, valid_property, validate_bazel_target_pattern, validate_init_script,
+};
 
 use super::ConfigError;
 
@@ -19,6 +21,7 @@ pub struct SyncSection {
     pub offline: Option<bool>,
     pub maven: MavenSyncSection,
     pub gradle: GradleSyncSection,
+    pub bazel: BazelSyncSection,
 }
 
 /// Maven profile and user property settings.
@@ -35,6 +38,13 @@ pub struct MavenSyncSection {
 pub struct GradleSyncSection {
     pub properties: BTreeMap<String, String>,
     pub init_scripts: Vec<PathBuf>,
+}
+
+/// Bazel target patterns limiting workspace import.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(default)]
+pub struct BazelSyncSection {
+    pub targets: Vec<String>,
 }
 
 /// Just the table the build tool needs. Analysis and formatting keys are
@@ -115,6 +125,14 @@ impl SyncSection {
                 .ok_or_else(|| invalid("gradle.init_scripts", "expected a Unicode path"))?;
             validate_init_script(raw).map_err(|reason| invalid("gradle.init_scripts", reason))?;
         }
+        for pattern in &self.bazel.targets {
+            validate_bazel_target_pattern(pattern).map_err(|reason| {
+                ConfigError::InvalidBazelTarget {
+                    pattern: pattern.clone(),
+                    reason,
+                }
+            })?;
+        }
         Ok(())
     }
 }
@@ -167,6 +185,8 @@ mod tests {
             [sync.gradle]
             properties = { feature = "enabled" }
             init_scripts = ["gradle/setup.gradle"]
+            [sync.bazel]
+            targets = ["//services/...", "-//services/legacy/..."]
         "#,
         )
         .unwrap();
@@ -179,6 +199,16 @@ mod tests {
             config.sync.gradle.init_scripts,
             [PathBuf::from("gradle/setup.gradle")]
         );
+        assert_eq!(
+            config.sync.bazel.targets,
+            ["//services/...", "-//services/legacy/..."]
+        );
+        let err = parse_str("[sync.bazel]\ntargets = ['//bad/*']").unwrap_err();
+        assert!(
+            matches!(err, ConfigError::InvalidBazelTarget { ref pattern, .. } if pattern == "//bad/*"),
+            "{err:?}"
+        );
+        assert!(err.to_string().contains("//bad/*"), "{err}");
         for path in [
             "C:/setup.gradle",
             "\\setup.gradle",

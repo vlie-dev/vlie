@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Bazel sync: invoke Bazel with the bundled Starlark aspect to extract Java
-//! target compilation metadata into `.vlie/project.json` (REQ-9519, REQ-9520).
+//! target compilation metadata into `.vlie/project.json` (REQ-9519, REQ-9520,
+//! REQ-9521).
 
 mod bep;
 mod javac;
@@ -35,13 +36,14 @@ const RULES_JAVA_LOAD: &str = "load(\"@rules_java//java/common:java_info.bzl\", 
 /// Repository name used when injecting or overriding the aspect repository.
 const ASPECT_REPO_NAME: &str = "vlie_bazel_aspect";
 
-/// Aspect specification referencing the apparent repository name (Bazel 8+
-/// `--inject_repository` and legacy `WORKSPACE` `--override_repository`).
-const ASPECT_SPEC_APPARENT: &str = "@vlie_bazel_aspect//:vlie_aspect.bzl%vlie_java_aspect";
+/// Default Bazel target pattern when no explicit patterns are configured.
+const DEFAULT_TARGET_PATTERN: &str = "//...";
 
-/// Aspect specification referencing the canonical repository name (Bazel 7
-/// `--override_repository` under Bzlmod, where apparent names are not mapped).
-const ASPECT_SPEC_CANONICAL: &str = "@@vlie_bazel_aspect//:vlie_aspect.bzl%vlie_java_aspect";
+/// Aspect name for whole-workspace sync (propagates along deps/exports).
+const FULL_ASPECT_NAME: &str = "vlie_java_aspect";
+
+/// Aspect name for target-pattern-scoped sync (no transitive propagation).
+const SCOPED_ASPECT_NAME: &str = "vlie_java_scoped_aspect";
 
 /// How the bundled aspect repository is exposed to Bazel.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
@@ -65,13 +67,27 @@ struct BazelInfo {
 ///
 /// # Errors
 ///
-/// Returns [`SyncError::NoBazel`] if neither `bazel` nor `bazelisk` is on
-/// `PATH`, [`SyncError::Timeout`] if Bazel exceeds [`SyncOptions::timeout`],
-/// [`SyncError::NetworkUnavailable`] on network errors, or
-/// [`SyncError::BazelFailed`] if Bazel produces no usable targets.
+/// Returns [`SyncError::InvalidBazelTarget`] if any configured target pattern
+/// is syntactically invalid, [`SyncError::NoBazel`] if neither `bazel` nor
+/// `bazelisk` is on `PATH`, [`SyncError::Timeout`] if Bazel exceeds
+/// [`SyncOptions::timeout`], [`SyncError::NetworkUnavailable`] on network
+/// errors, or [`SyncError::BazelFailed`] if Bazel produces no usable targets.
 pub(super) fn extract(root: &Path, options: &SyncOptions) -> Result<Extracted, SyncError> {
+    validate_target_patterns(&options.settings.bazel.targets)?;
     let bazel = find_bazel()?;
     extract_with_bazel(&bazel, root, options)
+}
+
+fn validate_target_patterns(patterns: &[String]) -> Result<(), SyncError> {
+    for pattern in patterns {
+        vlie_config::sync::validate_bazel_target_pattern(pattern).map_err(|reason| {
+            SyncError::InvalidBazelTarget {
+                pattern: pattern.clone(),
+                reason,
+            }
+        })?;
+    }
+    Ok(())
 }
 
 pub(super) fn aspect_source(load_rules_java: bool) -> String {
@@ -87,8 +103,22 @@ fn extract_with_bazel(
     root: &Path,
     options: &SyncOptions,
 ) -> Result<Extracted, SyncError> {
+    validate_target_patterns(&options.settings.bazel.targets)?;
     let root = crate::trust::strip_verbatim_prefix(&root.canonicalize()?);
     let root = root.as_path();
+
+    let scoped = !options.settings.bazel.targets.is_empty();
+    let target_patterns: Vec<&str> = if scoped {
+        options
+            .settings
+            .bazel
+            .targets
+            .iter()
+            .map(String::as_str)
+            .collect()
+    } else {
+        vec![DEFAULT_TARGET_PATTERN]
+    };
 
     options.check_cancelled()?;
     let info = query_bazel_info(bazel, root, options)?;
@@ -109,9 +139,21 @@ fn extract_with_bazel(
     let bep_path = bep_dir.path().join("bep.json");
 
     let started = Instant::now();
-    options.report_info("Running Bazel aspect over //... to extract Java targets");
+    options.report_info(&format!(
+        "Running Bazel aspect over {} to extract Java targets",
+        target_patterns.join(" ")
+    ));
 
-    let mut output = run_aspect_build(bazel, root, &aspect_dir, &bep_path, initial_mode, options)?;
+    let mut output = run_aspect_build(
+        bazel,
+        root,
+        &aspect_dir,
+        &bep_path,
+        initial_mode,
+        scoped,
+        &target_patterns,
+        options,
+    )?;
 
     // When `bazel info release` did not report a version (for example, a
     // development build) and Bazel rejects `--inject_repository`, fall back
@@ -128,6 +170,8 @@ fn extract_with_bazel(
             &legacy_dir,
             &bep_path,
             AspectRepoMode::OverrideCanonical,
+            scoped,
+            &target_patterns,
             options,
         )?;
     }
@@ -167,6 +211,11 @@ fn extract_with_bazel(
         let detail = tool::error_lines(BuildTool::Bazel, &output);
         let detail = if detail.is_empty() {
             format!("Bazel exited with {}", output.status)
+        } else {
+            detail
+        };
+        let detail = if scoped && !target_patterns.iter().all(|p| detail.contains(p)) {
+            format!("target pattern(s) {}: {detail}", target_patterns.join(", "))
         } else {
             detail
         };
@@ -350,37 +399,49 @@ fn write_if_changed(path: &Path, content: &str) -> std::io::Result<()> {
     Ok(())
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "internal helper passing Bazel invocation parameters"
+)]
 fn run_aspect_build(
     bazel: &Path,
     root: &Path,
     aspect_dir: &Path,
     bep_path: &Path,
     mode: AspectRepoMode,
+    scoped: bool,
+    target_patterns: &[&str],
     options: &SyncOptions,
 ) -> Result<Output, SyncError> {
-    let (repo_flag, aspect_spec) = match mode {
+    let aspect_name = if scoped {
+        SCOPED_ASPECT_NAME
+    } else {
+        FULL_ASPECT_NAME
+    };
+    let (repo_flag, repo_prefix) = match mode {
         AspectRepoMode::Inject => (
             format!(
                 "--inject_repository={ASPECT_REPO_NAME}={}",
                 aspect_dir.display()
             ),
-            ASPECT_SPEC_APPARENT,
+            "@",
         ),
         AspectRepoMode::OverrideApparent => (
             format!(
                 "--override_repository={ASPECT_REPO_NAME}={}",
                 aspect_dir.display()
             ),
-            ASPECT_SPEC_APPARENT,
+            "@",
         ),
         AspectRepoMode::OverrideCanonical => (
             format!(
                 "--override_repository={ASPECT_REPO_NAME}={}",
                 aspect_dir.display()
             ),
-            ASPECT_SPEC_CANONICAL,
+            "@@",
         ),
     };
+    let aspect_spec = format!("{repo_prefix}{ASPECT_REPO_NAME}//:vlie_aspect.bzl%{aspect_name}");
     let mut cmd = Command::new(bazel);
     cmd.current_dir(root)
         .arg("build")
@@ -392,7 +453,8 @@ fn run_aspect_build(
     if options.offline {
         cmd.arg("--nofetch");
     }
-    cmd.arg("//...");
+    cmd.arg("--");
+    cmd.args(target_patterns);
     tool::run(&mut cmd, BuildTool::Bazel, options)
 }
 

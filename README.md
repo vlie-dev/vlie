@@ -448,13 +448,16 @@ properties = { feature = "enabled" }
 [sync.gradle]
 properties = { feature = "enabled" }
 init_scripts = ["gradle/setup.gradle"]
+
+[sync.bazel]
+targets = ["//services/..."]
 ```
 
 Use `--timeout-secs`, `--offline` or `--online`, `--maven-profile`,
-`--maven-property NAME=VALUE`, `--gradle-property NAME=VALUE`, and
-`--gradle-init-script PATH` to override settings for a single
-`vlie sync`. Changing `[sync]` settings or a configured init script
-makes the project model stale.
+`--maven-property NAME=VALUE`, `--gradle-property NAME=VALUE`,
+`--gradle-init-script PATH`, and `--bazel-target PATTERN` to override
+settings for a single `vlie sync`. Changing `[sync]` settings or a
+configured init script makes the project model stale.
 
 Workspace processors and scripts under `.vlie/extensions/` require
 workspace trust. For a workspace you trust, grant consent without

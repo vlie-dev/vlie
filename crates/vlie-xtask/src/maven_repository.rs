@@ -165,11 +165,9 @@ mod tests {
         ];
         mirrored.extend(strings(CACHE_GOALS));
         assert_eq!(maven.calls[1], (project.clone(), mirrored));
-        assert!(
-            std::fs::read_to_string(&settings)
-                .unwrap()
-                .contains("<mirrorOf>central</mirrorOf>")
-        );
+        let settings_text = std::fs::read_to_string(&settings).unwrap();
+        assert!(settings_text.contains("<mirrorOf>central</mirrorOf>"));
+        assert!(settings_text.contains("maven-central.storage-download.googleapis.com"));
         // A failure on the mirror too still fails the job.
         let mut failing = Scripted::new(&[false, false]);
         assert!(warm_cache(&mut failing, &project, CACHE_GOALS).is_err());

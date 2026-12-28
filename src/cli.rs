@@ -96,7 +96,7 @@ pub enum Commands {
         #[arg(long, default_value = ".")]
         project_dir: PathBuf,
 
-        /// Override detected build system: gradle | maven.
+        /// Override detected build system: gradle | maven | bazel.
         #[arg(long, value_parser = parse_build_system)]
         build_system: Option<BuildSystem>,
 
@@ -128,6 +128,16 @@ pub enum Commands {
         #[arg(long, value_parser = parse_gradle_init_script)]
         gradle_init_script: Vec<PathBuf>,
 
+        /// Bazel target pattern limiting import (repeatable, replaces configured
+        /// targets; for example `//services/...`).
+        #[arg(
+            long,
+            value_name = "PATTERN",
+            allow_hyphen_values = true,
+            value_parser = parse_bazel_target
+        )]
+        bazel_target: Vec<String>,
+
         /// Compile the whole Maven project, even one built since it last
         /// changed or with no annotation processor.
         #[arg(long)]
@@ -155,7 +165,7 @@ pub enum Commands {
         #[arg(
             long,
             hide = true,
-            conflicts_with_all = ["build_system", "offline", "online", "timeout_secs", "maven_profile", "maven_property", "gradle_property", "gradle_init_script", "build", "resync", "capture", "trust"]
+            conflicts_with_all = ["build_system", "offline", "online", "timeout_secs", "maven_profile", "maven_property", "gradle_property", "gradle_init_script", "bazel_target", "build", "resync", "capture", "trust"]
         )]
         if_stale: bool,
     },
@@ -1147,6 +1157,11 @@ fn parse_gradle_init_script(value: &str) -> Result<PathBuf, &'static str> {
     Ok(PathBuf::from(value))
 }
 
+fn parse_bazel_target(value: &str) -> Result<String, &'static str> {
+    vlie_config::sync::validate_bazel_target_pattern(value)?;
+    Ok(value.to_owned())
+}
+
 fn parse_script_arg(value: &str) -> Result<(String, String), &'static str> {
     match value.split_once('=') {
         Some((name, value)) if !name.is_empty() => Ok((name.to_owned(), value.to_owned())),
@@ -1380,19 +1395,54 @@ mod tests {
             ("--maven-property", "bad name=value"),
             ("--gradle-property", "bad name=value"),
             ("--gradle-init-script", "../escape.gradle"),
+            ("--bazel-target", "//services/*"),
+            ("--bazel-target", "//services:"),
+            ("--bazel-target", "--keep_going"),
         ] {
-            assert!(Cli::try_parse_from(["vlie", "sync", "--trust", flag, value]).is_err());
+            let err = Cli::try_parse_from(["vlie", "sync", "--trust", flag, value])
+                .err()
+                .expect("invalid flag value must be rejected");
+            if flag == "--bazel-target" {
+                assert!(
+                    err.to_string().contains(value),
+                    "error must name invalid pattern {value:?}: {err}"
+                );
+            }
         }
         for (flag, value) in [
             ("--maven-profile", "extra"),
             ("--maven-property", "feature=enabled"),
             ("--gradle-property", "feature=enabled"),
             ("--gradle-init-script", "setup.gradle"),
+            ("--bazel-target", "//services/..."),
+            ("--bazel-target", "-//services/legacy/..."),
             ("--timeout-secs", "5"),
         ] {
             assert!(Cli::try_parse_from(["vlie", "sync", flag, value]).is_ok());
             assert!(Cli::try_parse_from(["vlie", "sync", "--if-stale", flag, value]).is_err());
         }
+        let parsed = Cli::try_parse_from([
+            "vlie",
+            "sync",
+            "--bazel-target",
+            "//services/...",
+            "--bazel-target",
+            "-//services/legacy/...",
+        ])
+        .expect("repeatable positive and negative Bazel target patterns parse");
+        assert!(matches!(
+            parsed.command,
+            Some(Commands::Sync { ref bazel_target, .. })
+                if bazel_target == &["//services/...", "-//services/legacy/..."]
+        ));
+        let mut cmd = Cli::command();
+        let sync_help = cmd
+            .find_subcommand_mut("sync")
+            .expect("sync subcommand")
+            .render_long_help()
+            .to_string();
+        assert!(sync_help.contains("--bazel-target"), "{sync_help}");
+        assert!(sync_help.contains("//services/..."), "{sync_help}");
         for flag in ["--offline", "--online"] {
             assert!(Cli::try_parse_from(["vlie", "sync", "--if-stale", flag]).is_err());
         }

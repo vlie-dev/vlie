@@ -946,6 +946,10 @@ code, and compiler flags that the build itself compiles with.
 - status: approved
 - revised: 2026-12-28
 - verification: behavioural
+- tests: [crates/vlie-config/src/sync.rs,
+  crates/vlie-project/src/config/sync.rs,
+  crates/vlie-project/src/sync/bazel/tests.rs,
+  crates/vlie-project/tests/bazel_sync.rs, src/cli.rs]
 
 `vlie sync` MUST allow limiting Bazel workspace import to a
 user-supplied Bazel target pattern.
