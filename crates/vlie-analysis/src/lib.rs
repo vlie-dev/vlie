@@ -51,6 +51,7 @@
 //! | A compilation's class output directory exempts only files in that compilation from J25047. | pure data structure or algorithm | REQ-6836 | `module_graph::tests::file_not_on_source_path_isolates_class_output_dir_across_compilations` |
 //! | Mutating a compilation's class output directory recomputes J25047. | incremental recomputation | REQ-6836 | `module_graph::tests::file_not_on_source_path_recomputes_when_class_output_dir_changes` |
 //! | Package-level Kotlin top-level redeclarations recompute on top-level edits and backdate on body edits. | incremental recomputation | REQ-5802 | `semantic::kotlin::redeclaration::package::tests::package_redeclarations_recompute_on_top_level_edit_and_backdate_on_body_edit` |
+//! | Nested Kotlin class primary constructor parameters shadow outer instance members in property delegate expressions and recompute on parameter edits. | incremental recomputation | REQ-5904 | `hir::kotlin::outer_receivers::tests::nested_constructor_param_in_delegate_recomputes_on_param_edit` |
 
 pub mod argument_labels;
 pub mod body_classes;

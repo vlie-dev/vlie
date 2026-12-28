@@ -11,8 +11,8 @@ states: [REQ-5901, REQ-5902, REQ-5903, REQ-5904, REQ-5905]
 ## Status
 
 - **Descriptors in `kind.rs`:** 5 (`K07001`–`K07005`), all `Error`, all
-  emitted, all with `Counterpart::Kotlinc`, with 28 gold fixtures under
-  `tests/diagnostics/kotlin/07-context-and-receivers/`, 11 of which fire
+  emitted, all with `Counterpart::Kotlinc`, with 31 gold fixtures under
+  `tests/diagnostics/kotlin/07-context-and-receivers/`, 13 of which fire
   a `K07*` code.
 - **Reserved cards:** 0.
 - **Emitting crates:**

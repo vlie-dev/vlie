@@ -66,6 +66,7 @@ fn check_outer_names<'db>(
         return;
     }
     let body = vlie_hir::function_body(db, func);
+    let sites = vlie_hir::body_sites(db, func);
     for (expr, node) in body.body.exprs.iter() {
         let name = match node {
             Expr::Path(path) if path.segments.len() == 1 => &path.segments[0],
@@ -76,6 +77,11 @@ fn check_outer_names<'db>(
             } => method_name,
             _ => continue,
         };
+        if sites.kotlin.context_parameter_names.contains(&expr)
+            || sites.kotlin.implicit_it.contains_key(&expr)
+        {
+            continue;
+        }
         let Some(range) = name_range(cx, &body, expr, name) else {
             continue;
         };
@@ -251,4 +257,58 @@ fn name_range<'db>(
         .find(|token| !token.kind().is_trivia())?;
     (written.kind() == SyntaxKind::IDENT && vlie_parser::identifier_name(written.text()) == name)
         .then(|| written.text_range())
+}
+
+#[cfg(test)]
+mod tests {
+    use vlie_common::{DiagnosticKind, Language};
+    use vlie_salsa::TestDb;
+
+    #[test]
+    fn nested_constructor_param_in_delegate_recomputes_on_param_edit() {
+        let mut db = TestDb::new();
+        let with_param = r#"
+class Outer(private val state: String) {
+    private class Common(state: CharSequence) {
+        val length: Int by when (state.length) {
+            0 -> state::length
+            else -> state::length
+        }
+    }
+}
+"#;
+        let (file, _) = db.add_file_at("Nested.kt", with_param, Language::Kotlin);
+        db.seal_workspace();
+
+        let outer_receiver_diags = |db: &TestDb| {
+            crate::hir::hir_diagnostics(db.db(), file)
+                .iter()
+                .filter(|d| d.kind == DiagnosticKind::KInaccessibleOuterClassReceiver)
+                .count()
+        };
+
+        assert_eq!(
+            outer_receiver_diags(&db),
+            0,
+            "primary constructor parameter must shadow outer property in property delegate expressions"
+        );
+
+        let without_param = r#"
+class Outer(private val state: String) {
+    private class Common {
+        val length: Int by when (state.length) {
+            0 -> state::length
+            else -> state::length
+        }
+    }
+}
+"#;
+        db.set_file_text(file, without_param);
+
+        assert_eq!(
+            outer_receiver_diags(&db),
+            3,
+            "removing the constructor parameter must recompute K07004 on all three outer-property references"
+        );
+    }
 }
