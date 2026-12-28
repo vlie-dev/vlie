@@ -16,6 +16,36 @@ struct Entry {
     message: String,
 }
 
+/// A baseline report could not be opened or decoded.
+#[derive(Debug, thiserror::Error)]
+#[error("baseline {}{}", .path.display(), .line.map(|line| format!(" line {line}")).unwrap_or_default())]
+pub struct BaselineError {
+    path: PathBuf,
+    line: Option<usize>,
+    #[source]
+    source: BaselineCause,
+}
+
+#[derive(Debug, thiserror::Error)]
+enum BaselineCause {
+    #[error(transparent)]
+    Io(#[from] io::Error),
+    #[error(transparent)]
+    Json(#[from] serde_json::Error),
+    #[error("file and code must be nonempty")]
+    EmptyKey,
+}
+
+impl BaselineError {
+    fn new(path: &Path, line: Option<usize>, source: impl Into<BaselineCause>) -> Self {
+        Self {
+            path: path.to_path_buf(),
+            line,
+            source: source.into(),
+        }
+    }
+}
+
 /// The recorded occurrences of diagnostic keys in a check report.
 #[derive(Clone, Debug)]
 pub struct Baseline {
@@ -30,44 +60,45 @@ impl Baseline {
     /// # Errors
     /// Returns an error naming the report and line for malformed records, or
     /// the report path for an I/O failure.
-    pub fn read(path: &Path, project_root: &Path) -> io::Result<Self> {
-        let result = (|| {
-            vlie_common::filesystem::check_read(path)?;
-            Self::parse(BufReader::new(std::fs::File::open(path)?), project_root)
-        })();
-        result.map_err(|error| {
-            io::Error::new(
-                error.kind(),
-                format!("baseline {}: {error}", path.display()),
-            )
-        })
+    pub fn read(path: &Path, project_root: &Path) -> Result<Self, BaselineError> {
+        let file = vlie_common::filesystem::check_read(path)
+            .and_then(|()| std::fs::File::open(path))
+            .map_err(|error| BaselineError::new(path, None, error))?;
+        Self::parse(BufReader::new(file), project_root, path)
     }
 
-    fn parse(reader: impl BufRead, project_root: &Path) -> io::Result<Self> {
+    fn parse(
+        reader: impl BufRead,
+        project_root: &Path,
+        path: &Path,
+    ) -> Result<Self, BaselineError> {
         let mut baseline = Self {
-            root: normalize_absolute(&std::path::absolute(project_root)?),
+            root: normalize_absolute(
+                &std::path::absolute(project_root)
+                    .map_err(|error| BaselineError::new(path, None, error))?,
+            ),
             canonical_root: normalize_absolute(&vlie_vfs::Vfs::canonical_path(project_root)),
             counts: FxHashMap::default(),
         };
         for (index, line) in reader.lines().enumerate() {
-            let line = line?;
-            let invalid = |message: &str| {
-                io::Error::new(
-                    io::ErrorKind::InvalidData,
-                    format!("line {}: {message}", index + 1),
-                )
-            };
-            let value: serde_json::Value =
-                serde_json::from_str(&line).map_err(|error| invalid(&error.to_string()))?;
+            let line_number = Some(index + 1);
+            let line = line.map_err(|error| BaselineError::new(path, line_number, error))?;
+            let value: serde_json::Value = serde_json::from_str(&line)
+                .map_err(|error| BaselineError::new(path, line_number, error))?;
             if is_metadata(&value) {
                 continue;
             }
-            let mut entry: Entry =
-                serde_json::from_value(value).map_err(|error| invalid(&error.to_string()))?;
+            let mut entry: Entry = serde_json::from_value(value)
+                .map_err(|error| BaselineError::new(path, line_number, error))?;
             if entry.file.as_os_str().is_empty() || entry.code.is_empty() {
-                return Err(invalid("file and code must be nonempty"));
+                return Err(BaselineError::new(
+                    path,
+                    line_number,
+                    BaselineCause::EmptyKey,
+                ));
             }
             entry.file = baseline.normalize(&entry.file);
+            entry.message = stable_message(&entry.code, &entry.message);
             *baseline.counts.entry(entry).or_default() += 1;
         }
         Ok(baseline)
@@ -100,7 +131,7 @@ impl Baseline {
         let key = Entry {
             file: self.normalize(file),
             code: code.to_owned(),
-            message: message.to_owned(),
+            message: stable_message(code, message),
         };
         let Some(count) = self.counts.get_mut(&key) else {
             return false;
@@ -111,6 +142,48 @@ impl Baseline {
         *count -= 1;
         true
     }
+}
+
+// These diagnostic templates carry volatile report context. The file key
+// already identifies the workspace descriptor; the affected-file count and
+// capture time describe the current run. Keep every other message component,
+// including the missing library, processor, javac text and report labels.
+// Recognize the rendered templates so reports captured before a checkout move
+// and the current diagnostics go through precisely the same normalization.
+fn stable_message(code: &str, message: &str) -> String {
+    match code {
+        "J33061" => {
+            if let Some((_, rest)) = message.strip_prefix("Workspace root '").and_then(|text| {
+                text.rsplit_once("' has unknown dependencies (affected file count ")
+            }) && let Some((count, tail)) = rest.split_once("). ")
+                && count.parse::<usize>().is_ok()
+            {
+                return format!("Workspace root has unknown dependencies. {tail}");
+            }
+        }
+        "J33062" => {
+            if let Some((_, tail)) = message
+                .strip_prefix("Workspace '")
+                .and_then(|text| text.rsplit_once("' has compilations missing "))
+            {
+                return format!("Workspace has compilations missing {tail}");
+            }
+        }
+        "J33025" | "J33026" | "J33027" | "J33028" | "J33029" | "J33030" | "J33031" | "J33032"
+        | "J33033" | "J33034" | "J33035" | "J33039" | "J33040" | "J33041" | "J33042" | "J33043" => {
+            if let Some((prefix, rest)) =
+                message.rsplit_once("reported by the build's javac at sync ")
+                && let Some((_, tail)) = rest.split_once(')')
+                && (tail.is_empty()
+                    || tail.starts_with(" [only in ")
+                    || tail == " [partial analysis]")
+            {
+                return format!("{prefix}reported by the build's javac){tail}");
+            }
+        }
+        _ => {}
+    }
+    message.to_owned()
 }
 
 // These standalone report records carry no diagnostic key. Requiring their
@@ -155,13 +228,43 @@ mod tests {
             serde_json::json!({"file": "./src/A.java", "code": "E", "message": "bad"}),
             serde_json::json!({"file": "./src/B.kt", "code": "E", "message": "bad"})
         );
-        let mut baseline = Baseline::parse(text.as_bytes(), root.path()).unwrap();
+        let mut baseline =
+            Baseline::parse(text.as_bytes(), root.path(), Path::new("baseline.jsonl")).unwrap();
         assert!(!baseline.suppress(Path::new("src/A.java"), "E", "other"));
         assert!(!baseline.suppress(Path::new("src/A.java"), "X", "bad"));
         assert!(baseline.suppress(Path::new("src/A.java"), "E", "bad"));
         assert!(baseline.suppress(Path::new("src/sub/../A.java"), "E", "bad"));
         assert!(!baseline.suppress(Path::new("src/A.java"), "E", "bad"));
         assert!(baseline.suppress(Path::new("src\\B.kt"), "E", "bad"));
+    }
+
+    #[test]
+    fn baseline_ignores_only_volatile_report_context() {
+        let root = tempfile::tempdir().unwrap();
+        let path = Path::new("pom.xml");
+        let records = [
+            serde_json::json!({"file": path, "code": "J33061", "message": "Workspace root '/old' has unknown dependencies (affected file count 1). Sync the build."}),
+            serde_json::json!({"file": path, "code": "J33062", "message": "Workspace '/old' has compilations missing JDK. Configure the platform library."}),
+            serde_json::json!({"file": path, "code": "J33025", "message": "bad (annotation processor P, reported by the build's javac at sync 2026-12-01T00:00:00Z) [only in main]"}),
+        ];
+        let text = records
+            .iter()
+            .map(|record| format!("{record}\n"))
+            .collect::<String>();
+        let mut baseline =
+            Baseline::parse(text.as_bytes(), root.path(), Path::new("baseline.jsonl")).unwrap();
+        assert!(baseline.suppress(path, "J33061", "Workspace root '/new' has unknown dependencies (affected file count 7). Sync the build."));
+        assert!(!baseline.suppress(path, "J33062", "Workspace '/new' has compilations missing Kotlin stdlib. Configure the platform library."));
+        assert!(baseline.suppress(
+            path,
+            "J33062",
+            "Workspace '/new' has compilations missing JDK. Configure the platform library."
+        ));
+        assert!(!baseline.suppress(path, "J33025", "bad (annotation processor Q, reported by the build's javac at sync 2026-12-02T00:00:00Z) [only in main]"));
+        assert!(!baseline.suppress(path, "J33025", "bad (annotation processor P, reported by the build's javac at sync 2026-12-02T00:00:00Z) [only in test]"));
+        assert!(!baseline.suppress(path, "J33025", "different (annotation processor P, reported by the build's javac at sync 2026-12-02T00:00:00Z) [only in main]"));
+        assert!(baseline.suppress(path, "J33025", "bad (annotation processor P, reported by the build's javac at sync 2026-12-02T00:00:00Z) [only in main]"));
+        assert!(!baseline.suppress(path, "J33025", "bad (annotation processor P, reported by the build's javac at sync 2026-12-03T00:00:00Z) [only in main]"));
     }
 
     #[test]
@@ -173,18 +276,20 @@ mod tests {
             r#"{"file":"A.java","code":"E"}"#,
             r#"{"file":3,"code":"E","message":"bad"}"#,
         ] {
-            let error = Baseline::parse(text.as_bytes(), root.path()).unwrap_err();
+            let error = Baseline::parse(text.as_bytes(), root.path(), Path::new("baseline.jsonl"))
+                .unwrap_err();
             assert!(error.to_string().contains("line 1"));
+            assert!(std::error::Error::source(&error).is_some());
         }
         let metadata = b"{\"file\":\"A.java\",\"text_source\":\"disk\"}\n{\"skipped_extensions\":[],\"message\":\"skipped\"}\n";
         assert!(
-            Baseline::parse(&metadata[..], root.path())
+            Baseline::parse(&metadata[..], root.path(), Path::new("baseline.jsonl"))
                 .unwrap()
                 .counts
                 .is_empty()
         );
         assert!(
-            Baseline::parse(&b""[..], root.path())
+            Baseline::parse(&b""[..], root.path(), Path::new("baseline.jsonl"))
                 .unwrap()
                 .counts
                 .is_empty()

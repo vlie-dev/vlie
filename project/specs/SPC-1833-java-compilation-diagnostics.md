@@ -2,7 +2,7 @@
 id: SPC-1833
 artifact: spec
 status: live
-revised: 2026-12-26
+revised: 2026-12-28
 states:
   [
     REQ-1448,
@@ -469,11 +469,12 @@ bootstrap populates `ExternalDiagnostics` from it.
 while the file's content hash matches the recorded hash (REQ-6931), and
 `compilation_diagnostics` emits positionless entries. Each message
 includes javac's text, the processor (where applicable), and the sync
-provenance. Live Vlie checks always win over captured entries: keys
-owned by live checks (such as `cant.resolve`) are dropped, a live
-processor plugin claiming a processor's binary name supersedes captured
-entries for that processor, and any key outside Vlie's descriptor table
-is dropped at the boundary (REQ-6934).
+provenance. Baseline matching omits the sync timestamp from this
+provenance suffix (`SPC-0760`). Live Vlie checks always win over
+captured entries: keys owned by live checks (such as `cant.resolve`) are
+dropped, a live processor plugin claiming a processor's binary name
+supersedes captured entries for that processor, and any key outside
+Vlie's descriptor table is dropped at the boundary (REQ-6934).
 
 | Code     | Name                                  | Level   | Lint         | javac ref                                           | Requirement |
 | -------- | ------------------------------------- | ------- | ------------ | --------------------------------------------------- | ----------- |
@@ -814,9 +815,10 @@ One warning per workspace root counts distinct source paths marked
 incomplete by `ClasspathCompleteness`, when that root's diagnostic
 configuration enables the check. The message names the root and affected
 file count and asks the user to sync or use a supported source layout.
-Unresolved-symbol suppression remains active for these files (SPC-0150).
-Level: Warning. Counterpart: Vlie-only. Fixture:
-`IncompleteClasspath.java` (`unknown-dependencies`).
+The baseline matcher omits the workspace label and affected-file count
+from the message key (`SPC-0760`). Unresolved-symbol suppression remains
+active for these files (SPC-0150). Level: Warning. Counterpart:
+Vlie-only. Fixture: `IncompleteClasspath.java` (`unknown-dependencies`).
 
 ### J33062 MissingPlatformLibrary
 
@@ -834,12 +836,13 @@ Fixtures: `MissingPlatformLibrary.java` (`missing-jdk`) and
 `MissingKotlinStdlib.kt` (`missing-kotlin-stdlib`). In a compilation
 whose classpath is otherwise complete, a missing JDK also leaves
 `String` unresolved (`J06007`), as the missing-JDK fixture records. The
-configuration warning identifies the cause; the use-site finding follows
-the resolution rules (SPC-1140). Both advisories have no compiler
-counterpart and no source position. The CLI reports them with its
-compilation diagnostics and the LSP delivers them on the build
-descriptor or through a once-per-active-fault notification when no
-descriptor is available.
+configuration warning identifies the cause; baseline matching omits the
+workspace label and keeps the missing library names (`SPC-0760`). The
+use-site finding follows the resolution rules (SPC-1140). Both
+advisories have no compiler counterpart and no source position. The CLI
+reports them with its compilation diagnostics and the LSP delivers them
+on the build descriptor or through a once-per-active-fault notification
+when no descriptor is available.
 
 ### J33063 ProjectModelStale
 

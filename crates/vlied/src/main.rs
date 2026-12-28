@@ -597,7 +597,9 @@ fn run_command(
                 .transpose()
             {
                 Ok(baseline) => baseline,
-                Err(error) => return project_cli::report_failure(format_args!("{error}")),
+                Err(error) => {
+                    return project_cli::report_failure(project_cli::format_error_chain(&error));
+                }
             };
             if agent_hook
                 && paths.iter().any(|path| {

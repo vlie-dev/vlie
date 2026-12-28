@@ -946,8 +946,8 @@ tree of node kinds and byte ranges, run no analysis, and exit with `0`.
 - status: approved
 - revised: 2026-12-28
 - verification: behavioural
-- tests: [crates/vlie-workspace/src/baseline.rs, tests/it/check_cli.rs,
-  tests/it/daemon/address/mapped.rs]
+- tests: [crates/vlie-workspace/src/baseline.rs,
+  tests/it/baseline_cli.rs, tests/it/daemon/address/mapped.rs]
 
 Baseline suppression MUST match a diagnostic to a baseline entry by
 `(file, code, message)`, not by line number, so an unrelated refactor

@@ -393,11 +393,20 @@ A watch includes this line in its initial report.
 occurrences by project-relative file path, diagnostic code, and the
 rendered message (REQ-3221). The matcher normalizes path separators and
 relative components and makes absolute paths under the project root
-relative. The range and severity do not participate in the key. It
-ignores skipped-extension and standalone text-source records. An empty
-report suppresses nothing. A malformed record or unreadable file is a
-usage error (exit `2`), with the report path and, for invalid JSON or a
-missing key, the record line in the error.
+relative. The message key normally uses the rendered message verbatim.
+For workspace configuration advisories `J33061` and `J33062`, the file
+key identifies the report location and the matcher omits the absolute
+workspace label and, for `J33061`, the affected-file count. For captured
+processor diagnostics (`J33025`–`J33035`, `J33039`–`J33043`), it omits
+the sync timestamp from the producer's provenance suffix. The compiler
+message, processor identity, missing-library names, and report labels
+remain part of the key. Both the recorded JSON message and the current
+message undergo the same normalization; the displayed message retains
+its original context. The range and severity do not participate in the
+key. It ignores skipped-extension and standalone text-source records. An
+empty report suppresses nothing. A malformed record or unreadable file
+is a usage error (exit `2`), with the report path and, for invalid JSON
+or a missing key, the record line in the error.
 
 After effective severity filtering, the engine visits diagnostics in
 file and source-position order and consumes one recorded occurrence per
