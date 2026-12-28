@@ -3,23 +3,65 @@
 
 //! Kotlin `callsInPlace` contract resolution for call-argument lambdas.
 //!
-//! Maps each call argument to its 0-based Kotlin value-parameter slot using
-//! positional order, named arguments (`arg_names`), `vararg` spans, defaulted
-//! parameters, and trailing-lambda attachment ([`vlie_def::map_kotlin_call_args`]),
-//! then intersects unconditional `callsInPlace` kinds across applicable
-//! candidates to distinguish a single invocation from possible repetition.
+//! Reads normalized [`vlie_def::ContractEffect`]s from both decoded
+//! `@kotlin.Metadata` (`TypeDecl::member_contract`) and source
+//! `contract { ... }` blocks (`vlie_hir::function_contract`), maps each call
+//! argument to its 0-based Kotlin value-parameter slot using positional order,
+//! named arguments (`arg_names`), `vararg` spans, defaulted parameters, and
+//! trailing-lambda attachment ([`vlie_def::map_kotlin_call_args`]), then
+//! intersects unconditional `callsInPlace` kinds across applicable candidates.
+
+use std::sync::Arc;
 
 use smol_str::SmolStr;
+use vlie_common::FileId;
 use vlie_def::{
-    InvocationKind, KotlinValueParam, LastArgument, MemberDecl, MemberDeclKind, Name,
-    map_kotlin_call_args,
+    ContractEffect, ContractParam, InvocationKind, Item, ItemLoc, KotlinValueParam, LastArgument,
+    MemberDecl, MemberDeclKind, Name, map_kotlin_call_args,
 };
-use vlie_hir::{Expr, ExprId};
+use vlie_hir::{Expr, ExprId, FunctionLoc};
 use vlie_resolve::ResolvedName;
 use vlie_salsa::{DeclOrigin, TypeId};
 use vlie_types::{InferTy, Type, TypeKind};
 
 use crate::context::InferenceContext;
+
+/// Where a Kotlin callable's contracts come from.
+#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+pub(super) enum ContractSource<'db> {
+    /// A class, interface, object, or file-facade member (`Bytecode` or `Source`).
+    Member {
+        owner: TypeId<'db>,
+        member_index: u32,
+    },
+    /// A source top-level function.
+    TopLevel { file: FileId, item_index: u32 },
+}
+
+/// Read normalized Kotlin contract effects from `source`, handling both
+/// source `contract { ... }` blocks and bytecode `@kotlin.Metadata`.
+pub(super) fn contract_effects<'db>(
+    ctx: &InferenceContext<'db>,
+    source: &ContractSource<'db>,
+) -> Arc<[ContractEffect]> {
+    match *source {
+        ContractSource::Member {
+            owner,
+            member_index,
+        } => {
+            let decl = ctx.type_decl(owner);
+            if let Some((file, item_loc, idx)) = decl.source_block_function_address(member_index) {
+                let func = FunctionLoc::of_member(ctx.db, file, item_loc, idx);
+                return vlie_hir::function_contract(ctx.db, func);
+            }
+            decl.member_contract(ctx.db, member_index)
+        }
+        ContractSource::TopLevel { file, item_index } => {
+            let func = FunctionLoc::of_member(ctx.db, file, ItemLoc::top_level(item_index), 0);
+            vlie_hir::function_contract(ctx.db, func)
+        }
+    }
+}
 
 /// Preclassify calls with lambda arguments whose callee can already be
 /// determined before the expression walk starts — receiverless calls (`run { }`,
@@ -185,17 +227,13 @@ enum ReceiverRule {
 
 /// A callee a call may resolve to, as the contract scan reads it.
 enum ContractCandidate<'db> {
-    /// A Kotlin member whose provider answers per-parameter questions
-    /// (`callsInPlace` kinds, inlining), with the call's arguments mapped to
-    /// its value parameters.
+    /// A Kotlin callable whose arguments are mapped to its value parameters.
     Mapped {
-        owner: TypeId<'db>,
-        member_index: u32,
+        source: ContractSource<'db>,
         arg_to_param: Vec<Option<usize>>,
+        /// For a source top-level function, whether each argument is inlined.
+        inlined_args: Option<Vec<bool>>,
     },
-    /// A top-level function of a source file, which declares no contract,
-    /// with whether it inlines each argument of the call.
-    Inline { inlined_args: Vec<bool> },
     /// A callee nothing is known of.
     Opaque,
 }
@@ -254,17 +292,28 @@ fn match_member_candidate<'db>(
             shape.last_argument,
         )?;
         return Some(ContractCandidate::Mapped {
-            owner,
-            member_index: member.member_index,
+            source: ContractSource::Member {
+                owner,
+                member_index: member.member_index,
+            },
             arg_to_param,
+            inlined_args: None,
         });
     }
 
     if matches!(owner.origin(ctx.db), DeclOrigin::Source(_)) {
-        if !receiver_allows(rule, shape, receiver_type_index.is_some()) {
+        let has_ext = receiver_type_index.is_some();
+        if !receiver_allows(rule, shape, has_ext) {
             return None;
         }
-        let kt_params: Vec<KotlinValueParam> = source_params
+        // `SourceFacadeDecl` prepends a synthetic `$this$<fn>` parameter for
+        // extension functions; Kotlin value-parameter mapping excludes it.
+        let value_params = if decl.is_source_facade() && has_ext {
+            source_params.get(1..).unwrap_or_default()
+        } else {
+            &source_params[..]
+        };
+        let kt_params: Vec<KotlinValueParam> = value_params
             .iter()
             .map(|p| KotlinValueParam {
                 name: SmolStr::new(p.name.as_str()),
@@ -279,9 +328,12 @@ fn match_member_candidate<'db>(
             shape.last_argument,
         )?;
         return Some(ContractCandidate::Mapped {
-            owner,
-            member_index: member.member_index,
+            source: ContractSource::Member {
+                owner,
+                member_index: member.member_index,
+            },
             arg_to_param,
+            inlined_args: None,
         });
     }
 
@@ -403,7 +455,7 @@ fn expand_contract_candidates<'db>(
                     .lookup_file(*file)
                     .and_then(|sf| ctx.declarations(sf).items.get(*item_index as usize))
                     .and_then(|item| match item {
-                        vlie_def::Item::Function(f) => {
+                        Item::Function(f) => {
                             if !receiver_allows(
                                 ReceiverRule::ScopeMember,
                                 shape,
@@ -416,7 +468,7 @@ fn expand_contract_candidates<'db>(
                                 .iter()
                                 .map(|p| KotlinValueParam {
                                     name: SmolStr::new(p.name.as_str()),
-                                    has_default: p.has_default,
+                                    has_default: p.has_default(),
                                     is_vararg: p.modifiers.contains(vlie_def::Modifiers::VARARG),
                                 })
                                 .collect();
@@ -432,7 +484,14 @@ fn expand_contract_candidates<'db>(
                                     param.and_then(|p| vlie_def::inline_param(f, p)) == Some(true)
                                 })
                                 .collect();
-                            Some(ContractCandidate::Inline { inlined_args })
+                            Some(ContractCandidate::Mapped {
+                                source: ContractSource::TopLevel {
+                                    file: *file,
+                                    item_index: *item_index,
+                                },
+                                arg_to_param,
+                                inlined_args: Some(inlined_args),
+                            })
                         }
                         _ => None,
                     });
@@ -447,6 +506,19 @@ fn expand_contract_candidates<'db>(
     out
 }
 
+fn calls_in_place_for_param(
+    effects: &[ContractEffect],
+    param_idx: usize,
+) -> Option<Option<InvocationKind>> {
+    effects.iter().find_map(|effect| match *effect {
+        ContractEffect::CallsInPlace {
+            param: ContractParam::Value(p),
+            kind,
+        } if p == param_idx => Some(kind),
+        _ => None,
+    })
+}
+
 /// Whether every candidate runs the lambda at argument `arg_idx` in place,
 /// as kotlinc's `FirCallCompleter` gives a lambda an invocation kind: its
 /// parameter declares `callsInPlace` of any kind, or belongs to an `inline`
@@ -458,21 +530,33 @@ fn runs_in_place<'db>(
 ) -> bool {
     candidates.iter().all(|candidate| match candidate {
         ContractCandidate::Mapped {
-            owner,
-            member_index,
+            source,
             arg_to_param,
+            inlined_args,
         } => {
             let Some(param_idx) = arg_to_param.get(arg_idx).copied().flatten() else {
                 return false;
             };
-            let decl = ctx.type_decl(*owner);
-            decl.member_calls_in_place(ctx.db, *member_index, param_idx)
-                .is_some()
-                || decl.member_param_allows_non_local_return(ctx.db, *member_index, param_idx)
-                    == Some(true)
-        }
-        ContractCandidate::Inline { inlined_args } => {
-            inlined_args.get(arg_idx).copied().unwrap_or(false)
+            let effects = contract_effects(ctx, source);
+            if calls_in_place_for_param(&effects, param_idx).is_some() {
+                return true;
+            }
+            if let Some(inlined) = inlined_args {
+                return inlined.get(arg_idx).copied().unwrap_or(false);
+            }
+            match *source {
+                ContractSource::Member {
+                    owner,
+                    member_index,
+                } => {
+                    ctx.type_decl(owner).member_param_allows_non_local_return(
+                        ctx.db,
+                        member_index,
+                        param_idx,
+                    ) == Some(true)
+                }
+                ContractSource::TopLevel { .. } => false,
+            }
         }
         ContractCandidate::Opaque => false,
     })
@@ -492,17 +576,16 @@ fn combined_invocation_kind<'db>(
     let mut combined: Option<InvocationKind> = None;
     for candidate in candidates {
         let ContractCandidate::Mapped {
-            owner,
-            member_index,
+            source,
             arg_to_param,
+            ..
         } = candidate
         else {
             return None;
         };
         let param_idx = arg_to_param.get(arg_idx).copied().flatten()?;
-        let kind = ctx
-            .type_decl(*owner)
-            .member_calls_in_place(ctx.db, *member_index, param_idx)?;
+        let effects = contract_effects(ctx, source);
+        let kind = calls_in_place_for_param(&effects, param_idx)??;
         combined = Some(match (combined, kind) {
             (None | Some(InvocationKind::ExactlyOnce), kind) => kind,
             (Some(prev), InvocationKind::ExactlyOnce) => prev,

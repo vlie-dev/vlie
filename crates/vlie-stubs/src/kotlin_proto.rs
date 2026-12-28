@@ -778,6 +778,7 @@ impl<'n, 'a> Ctx<'n, 'a> {
         let mut arguments = Vec::new();
         let mut conclusion = None;
         let mut invocation_kind = None;
+        let mut condition_kind = 0u64;
         let mut r = Reader::new(msg);
         while !r.at_end() {
             let (field, wire) = r.tag()?;
@@ -806,8 +807,16 @@ impl<'n, 'a> Ctx<'n, 'a> {
                         _ => None,
                     }
                 }
+                5 => condition_kind = r.varint_field(field, wire)?,
                 _ => r.skip(wire)?,
             }
+        }
+        // `ProtoBuf.Effect.EffectConditionKind`: 0 / absent is the standard
+        // `Effect -> Expression` (`returns(...) implies cond`); non-zero values
+        // (`RETURNS_CONDITION = 1`, `HOLDSIN_CONDITION = 2`) have inverted
+        // direction and must not be read as `returns(...) implies`.
+        if condition_kind != 0 {
+            kind = KotlinEffectKind::Other(u32::try_from(condition_kind).unwrap_or(u32::MAX));
         }
         Ok(KotlinEffect {
             kind,
@@ -1920,5 +1929,31 @@ mod tests {
         let ctor = ctx.decode_constructor(&internal).unwrap();
         assert!(!ctor.is_secondary);
         assert_eq!(ctor.visibility, KotlinVisibility::Internal);
+    }
+
+    /// A `ProtoBuf.Effect` with non-zero `condition_kind` (`RETURNS_CONDITION`
+    /// or `HOLDSIN_CONDITION`) is tagged as `Other`, not `ReturnsNotNull`.
+    #[test]
+    fn non_conclusion_effect_condition_kind_maps_to_other() {
+        let names = Names(vec![]);
+        let ctx = Ctx::new(&names, Flavor::Jvm);
+        let mut cond = Vec::new();
+        field_varint(1, 3, &mut cond); // negated | is_null_predicate
+        field_varint(2, 1, &mut cond); // param 0 != null
+
+        let mut standard = Vec::new();
+        field_varint(1, 2, &mut standard); // RETURNS_NOT_NULL
+        field_msg(3, &cond, &mut standard);
+        assert_eq!(
+            ctx.decode_effect(&standard).unwrap().kind,
+            KotlinEffectKind::ReturnsNotNull
+        );
+
+        let mut reversed = standard.clone();
+        field_varint(5, 1, &mut reversed); // RETURNS_CONDITION
+        assert_eq!(
+            ctx.decode_effect(&reversed).unwrap().kind,
+            KotlinEffectKind::Other(1)
+        );
     }
 }

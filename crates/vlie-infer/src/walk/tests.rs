@@ -5627,9 +5627,17 @@ fn kotlin_script_string_template_types_as_kotlin_string() {
 }
 
 /// Kotlin `require(cond)` and `check(cond)` apply the condition's positive
-/// narrowings after the call, unless a user-defined function shadows them.
+/// narrowings after the call from `kotlin-stdlib` metadata contracts, unless a
+/// user-defined function shadows them.
 #[test]
 fn kotlin_require_and_check_boolean_contracts_narrow_unless_shadowed() {
+    let Some(stdlib) = vlie_stubs::detect_kotlin_stdlib() else {
+        vlie_common::testing::lacks("the Kotlin standard library jar", false);
+        return;
+    };
+    let jars: std::sync::Arc<[vlie_salsa::JarEntry]> =
+        std::sync::Arc::from([vlie_salsa::JarEntry::new(stdlib, [0; 16])].as_slice());
+
     let mut db = TestDb::new();
     let (sf, _) = db.add_file_at(
         "/w/p/Precond.kt",
@@ -5646,6 +5654,8 @@ fn kotlin_require_and_check_boolean_contracts_narrow_unless_shadowed() {
          }",
         vlie_salsa::Language::Kotlin,
     );
+    let classpath = vlie_salsa::ClasspathInput::new(db.db(), jars.clone());
+    db.db_mut().set_classpath(classpath);
     db.seal_workspace();
     let diags = crate::type_diagnostics(db.db(), sf);
     assert!(
@@ -5672,6 +5682,8 @@ fn kotlin_require_and_check_boolean_contracts_narrow_unless_shadowed() {
          }",
         vlie_salsa::Language::Kotlin,
     );
+    let classpath = vlie_salsa::ClasspathInput::new(shadowed_db.db(), jars);
+    shadowed_db.db_mut().set_classpath(classpath);
     shadowed_db.seal_workspace();
     let shadowed_diags: Vec<_> = crate::type_diagnostics(shadowed_db.db(), shadowed)
         .iter()

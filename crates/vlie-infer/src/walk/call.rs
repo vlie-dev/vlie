@@ -1003,6 +1003,7 @@ pub(super) fn begin_call<'db>(ctx: &mut InferenceContext<'db>, expr_id: ExprId<'
     ctx.inferred_invocations.remove(&expr_id);
     ctx.in_progress.call_candidates.remove(&expr_id);
     ctx.in_progress.refused_call_candidates.remove(&expr_id);
+    ctx.call_contract_narrowings.remove(&expr_id);
     if !super::flow::is_java(ctx) && matches!(ctx.current_expected(), Some(InferTy::Resolved(_))) {
         ctx.targeted_calls.insert(expr_id);
     }
@@ -1024,9 +1025,7 @@ pub(super) fn infer_call_combine<'db>(
         ctx.in_progress.path_resolutions.remove(expr_id);
     }
     let mut ty = infer_call(ctx, expr_id, receiver, method_name, args, type_args);
-    if receiver.is_none() {
-        maybe_narrow_kotlin_contract(ctx, expr_id, method_name, args);
-    }
+    super::contract_returns::apply_return_contracts(ctx, expr_id, receiver, args, type_args);
     let refused = ctx.in_progress.refused_call_candidates.remove(&expr_id);
     if !super::flow::is_java(ctx)
         && let Some(mut candidates) = ctx.in_progress.call_candidates.remove(&expr_id)
@@ -2378,13 +2377,6 @@ fn infer_call<'db>(
             method_name,
             args.len(),
         );
-    }
-
-    // Throw-contract narrowing must fire regardless of which resolution path succeeds.
-    // Guard on receiver.is_none(): stdlib null-checks are top-level functions; receiver
-    // methods with the same name should NOT trigger blind narrowing.
-    if receiver.is_none() {
-        maybe_narrow_throw_contract(ctx, method_name, args);
     }
 
     // JLS §10.7: an array type's members include a `clone()` that is
@@ -4335,91 +4327,6 @@ fn object_or_interface_call_is_illegal<'db>(
         && matches!(class, InferTy::Resolved(ty)
             if super::func::extract_sam_signature(*ty, ctx).is_some());
     !answers_calls && !is_java_functional
-}
-
-/// If `method_name` is a well-known null-check function that throws on null
-/// input, narrow the first argument's local or receiver property on return.
-///
-/// Only called for top-level (no-receiver) calls, so receiver methods with the
-/// same name do not trigger narrowing.
-///
-/// Kotlin stdlib contracts are applied separately after callee resolution.
-/// Preserve the existing name-based checks for Java and `requireNonNull`.
-fn maybe_narrow_throw_contract<'db>(
-    ctx: &mut InferenceContext<'db>,
-    method_name: &str,
-    args: &[ExprId<'db>],
-) {
-    if !super::flow::is_java(ctx) && method_name != "requireNonNull" {
-        return;
-    }
-    let is_null_check = matches!(
-        method_name,
-        "checkNotNull" | "requireNotNull" | "requireNonNull"
-    );
-    if !is_null_check {
-        return;
-    }
-    let Some(first_arg) = args.first() else {
-        return;
-    };
-    super::drive::assume_expr_non_null(ctx, *first_arg);
-}
-
-/// Apply Kotlin stdlib precondition contracts after callee resolution so a
-/// user-defined function shadowing a stdlib name does not narrow its argument.
-fn maybe_narrow_kotlin_contract<'db>(
-    ctx: &mut InferenceContext<'db>,
-    expr_id: ExprId<'db>,
-    method_name: &str,
-    args: &[ExprId<'db>],
-) {
-    if super::flow::is_java(ctx)
-        || !matches!(
-            method_name,
-            "require" | "check" | "requireNotNull" | "checkNotNull"
-        )
-        || !matches!(args.len(), 1 | 2)
-    {
-        return;
-    }
-    let Some(&first_arg) = args.first() else {
-        return;
-    };
-    let is_stdlib_or_unshadowed = if let Some((owner, _)) = ctx
-        .in_progress
-        .call_resolutions
-        .get(expr_id)
-        .copied()
-        .flatten()
-    {
-        !matches!(owner.origin(ctx.db), DeclOrigin::Source(_))
-            && owner.fqn(ctx.db).package.as_str() == "kotlin"
-    } else if let Some(resolved) = ctx.in_progress.path_resolutions.get(expr_id) {
-        match *resolved {
-            ResolvedName::Member { owner, .. }
-            | ResolvedName::Extension {
-                receiver: owner, ..
-            } => {
-                !matches!(owner.origin(ctx.db), DeclOrigin::Source(_))
-                    && owner.fqn(ctx.db).package.as_str() == "kotlin"
-            }
-            _ => false,
-        }
-    } else {
-        ctx.bwsm.scopes.local_named(expr_id, method_name).is_none()
-    };
-    if !is_stdlib_or_unshadowed {
-        return;
-    }
-    if matches!(method_name, "requireNotNull" | "checkNotNull") {
-        super::drive::assume_expr_non_null(ctx, first_arg);
-        return;
-    }
-    let (holds, _) = super::flow::narrowings_of(ctx, first_arg);
-    for (target, narrowing) in holds {
-        ctx.refinements.narrow_target(target, narrowing);
-    }
 }
 
 /// K06017: check the resolved callee `best` for an ambiguous `context(...)`

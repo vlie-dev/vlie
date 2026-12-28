@@ -125,6 +125,14 @@ fn read_nullabilities(source: &str, fn_name: &str) -> Vec<Nullability> {
 #[test]
 fn property_narrowings_are_keyed_by_receiver_and_cleared_on_write() {
     let source = "\
+import kotlin.contracts.*
+
+fun <T : Any> checkNotNull(value: T?): T {
+    contract { returns() implies (value != null) }
+    if (value == null) throw IllegalStateException()
+    return value
+}
+
 fun String.use() {}
 
 class Receiver(val p: String?)
@@ -268,7 +276,6 @@ class C(var p: String?) {
         vec![Nullability::Nullable]
     );
 }
-
 /// REQ-2252: each link of a safe-call chain runs only when the links before
 /// it gave a value, so its arguments read the chain's receiver as non-null.
 /// The fact ends with the chain, and with a write in an earlier link.
@@ -294,4 +301,71 @@ fn safe_call_chain_narrows_its_receiver_in_every_link() {
         let source = format!("{LINK}fun f(v: V?) {{ var x = v; {body} }}");
         assert_eq!(read_nullabilities(&source, "f"), expected, "{body}");
     }
+}
+
+#[test]
+fn member_contract_substitutes_receiver_class_type_arguments() {
+    let source = "\
+import kotlin.contracts.ExperimentalContracts
+import kotlin.contracts.contract
+
+class BoxItem {
+    fun tag(): Int = 1
+}
+
+open class Box<T> {
+    @OptIn(ExperimentalContracts::class)
+    fun isLeaf(): Boolean {
+        contract { returns(true) implies (this@Box is Leaf<T>) }
+        return this is Leaf<*>
+    }
+}
+
+class Leaf<T>(val value: T) : Box<T>()
+
+fun inspect(b: Box<BoxItem>): Int =
+    if (b.isLeaf()) b.value.tag() else 0
+";
+    let (mut db, file) = TestDb::single_kotlin(source);
+    db.seal_workspace();
+    let db = db.db();
+    let tree = vlie_def::queries::item_tree(db, file);
+    let func = vlie_hir::file_functions(db, file)
+        .into_iter()
+        .find(|f| {
+            f.function_item(db, tree)
+                .is_some_and(|i| i.name.as_str() == "inspect")
+        })
+        .expect("inspect function");
+    let result = vlie_infer::inference(db, func);
+    assert!(
+        result.diagnostics.is_empty(),
+        "expected receiver class type arg T -> BoxItem to be substituted cleanly, got: {:?}",
+        result.diagnostics
+    );
+    let hir = vlie_hir::function_body(db, func);
+    let value_field = hir
+        .body
+        .exprs
+        .iter()
+        .find_map(|(id, expr)| match expr {
+            Expr::FieldAccess { name, .. } if name == "value" => Some(id),
+            _ => None,
+        })
+        .expect("b.value expression");
+    let value_ty = result.expr_types.get(value_field).expect("b.value type");
+    assert!(
+        !value_ty.has_type_param(db),
+        "expected substituted BoxItem, not uninstantiated type param: {:?}",
+        value_ty.kind(db)
+    );
+    assert!(
+        matches!(
+            value_ty.kind(db),
+            vlie_types::TypeKind::Applied { base, .. }
+                if base.fqn(db).class_path.last().map(|s| s.as_str()) == Some("BoxItem")
+        ),
+        "expected BoxItem, got {:?}",
+        value_ty.kind(db)
+    );
 }

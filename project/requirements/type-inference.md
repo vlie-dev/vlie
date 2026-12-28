@@ -337,23 +337,32 @@ normally.
 
 - class: functional
 - status: approved
-- revised: 2026-12-27
+- revised: 2026-12-28
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/17-smart-casts/SmartCastPropertyContracts.kt,
   tests/diagnostics/kotlin/17-smart-casts/SmartCastInPlaceContracts.kt,
-  crates/vlie-infer/tests/refinements.rs,
+  tests/diagnostics/kotlin/17-smart-casts/SmartCastStdlibContracts.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SmartCastShadowedContractNames.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SmartCastUserSourceContracts.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SmartCastClasspathJarContracts.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SmartCastContractWrongBranch.kt,
   tests/diagnostics/kotlin/17-smart-casts/NestedSafeCastNearMiss.kt,
   tests/diagnostics/kotlin/17-smart-casts/SafeCastNonNullProofsClean.kt,
   tests/diagnostics/kotlin/17-smart-casts/SafeCastSelectorWriteNearMiss.kt,
   tests/diagnostics/kotlin/12-nullability/InferCheckNotNull.kt,
-  tests/diagnostics/kotlin/12-nullability/InferCheckNotNullStdlibIsClean.kt]
+  tests/diagnostics/kotlin/12-nullability/InferCheckNotNullStdlibIsClean.kt,
+  crates/vlie-infer/tests/refinements.rs]
 
-After a normally completing call to Kotlin's `checkNotNull(x)` or
-`requireNotNull(x)`, inference MUST transfer the non-null first argument
-fact to its source place. A shadowing function MUST NOT establish that
-contract. After `requireNonNull(x)`, inference MUST transfer the first
-argument's non-null fact to its source place in the continuation.
+Inference MUST read Kotlin `returns(...) implies (...)` and
+`callsInPlace` contracts from decoded `@kotlin.Metadata` and source
+`contract { ... }` blocks and apply their implied narrowings at call
+sites on normal return or when the result is `true`, `false`, `null`, or
+non-null (covering stdlib functions such as `require`, `check`,
+`requireNotNull`, `checkNotNull`, `isNullOrEmpty`, and `isNullOrBlank`
+as well as user and library contracts, transferring non-null facts to
+source places without letting shadowing functions establish stdlib
+contracts).
 
 ## REQ-2258
 

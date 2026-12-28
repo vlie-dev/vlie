@@ -75,21 +75,43 @@ fn of_condition<'db>(
         Pat::Literal(condition) if without_subject => {
             (facts.matched, facts.failed) = super::flow::narrowings_of(ctx, *condition);
         }
-        Pat::Literal(value) => match &ctx.bwsm.body.exprs[*value] {
-            Expr::Literal(literal) if matches!(literal.kind, LiteralKind::Null) => {
-                facts
-                    .matched
-                    .extend(target.map(|target| (target.clone(), Narrowing::Null)));
-                facts.failed_non_null = true;
+        Pat::Literal(value) => {
+            if let Some(contract) = ctx.call_contract_narrowings.get(&subject) {
+                match &ctx.bwsm.body.exprs[*value] {
+                    Expr::Literal(literal) if matches!(literal.kind, LiteralKind::Null) => {
+                        facts.matched.extend(contract.on_null.iter().cloned());
+                    }
+                    Expr::Literal(literal) if matches!(literal.kind, LiteralKind::Bool(true)) => {
+                        facts.matched.extend(contract.on_true.iter().cloned());
+                        if crate::refinements::is_non_null_bool(ctx, subject) {
+                            facts.failed.extend(contract.on_false.iter().cloned());
+                        }
+                    }
+                    Expr::Literal(literal) if matches!(literal.kind, LiteralKind::Bool(false)) => {
+                        facts.matched.extend(contract.on_false.iter().cloned());
+                        if crate::refinements::is_non_null_bool(ctx, subject) {
+                            facts.failed.extend(contract.on_true.iter().cloned());
+                        }
+                    }
+                    _ => {}
+                }
             }
-            Expr::Literal(_) => facts.matched_non_null = true,
-            Expr::WhenIn { .. } => {}
-            // A value that equals one of a non-null type is no `null`.
-            _ => {
-                facts.matched_non_null = matches!(ctx.expr_ty(*value), InferTy::Resolved(ty)
-                    if excludes_null(ctx, ty));
+            match &ctx.bwsm.body.exprs[*value] {
+                Expr::Literal(literal) if matches!(literal.kind, LiteralKind::Null) => {
+                    facts
+                        .matched
+                        .extend(target.map(|target| (target.clone(), Narrowing::Null)));
+                    facts.failed_non_null = true;
+                }
+                Expr::Literal(_) => facts.matched_non_null = true,
+                Expr::WhenIn { .. } => {}
+                // A value that equals one of a non-null type is no `null`.
+                _ => {
+                    facts.matched_non_null = matches!(ctx.expr_ty(*value), InferTy::Resolved(ty)
+                        if excludes_null(ctx, ty));
+                }
             }
-        },
+        }
         Pat::TypeTest {
             type_ref, negated, ..
         } => {

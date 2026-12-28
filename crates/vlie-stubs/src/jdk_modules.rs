@@ -554,7 +554,7 @@ mod tests {
 
         let decoded = load_jdk_module_descriptors(&source, &DescriptorMemo::default(), tmp.path());
         assert!(decoded.iter().any(|d| d.name == "java.base"));
-        crate::flush_stub_cache();
+        crate::drain_stub_cache();
         let stored = crate::disk_cache::read_jdk_module_descriptors(fingerprint, tmp.path())
             .expect("the writer thread persists the decoded descriptors");
         assert_eq!(stored.as_slice(), &*decoded);

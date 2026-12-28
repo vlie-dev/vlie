@@ -363,6 +363,9 @@ fn eval_one_counted<'db>(
         } => {
             push_post(stack, PostStep::Expr(expr_id));
             sched_child(stack, *fallback);
+            if !super::flow::is_java(ctx) {
+                stack.push(Step::AssumeNull(*lhs_e));
+            }
             stack.push(Step::SaveRefinements);
             sched_child(stack, *lhs_e);
         }

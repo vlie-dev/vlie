@@ -110,7 +110,8 @@ use crate::jdk_modules::ModuleDescriptor;
 // 65: a named context parameter is no longer also a legacy context receiver.
 // 66: `ClassStub` and `MemberStub` record Java nullability/mutability
 //     annotation provenance for Kotlin mode-aware enhancement.
-pub(crate) const CACHE_FORMAT_VERSION: u32 = 66;
+// 67: `KotlinEffect` guards non-zero `ProtoBuf.Effect.condition_kind` values.
+pub(crate) const CACHE_FORMAT_VERSION: u32 = 67;
 
 /// The value format of the archive class indexes in `decl_index`. The
 /// index's schema and stub format versions are part of each index key, so
@@ -378,8 +379,24 @@ pub fn default_cache_dir(project_root: Option<&Path>) -> PathBuf {
     }
 }
 
+#[cfg(not(test))]
 fn xdg_cache_dir() -> PathBuf {
     vlie_common::user_cache_dir().join("stubs")
+}
+
+#[cfg(test)]
+fn xdg_cache_dir() -> PathBuf {
+    use std::sync::OnceLock;
+    static TEST_CACHE_DIR: OnceLock<tempfile::TempDir> = OnceLock::new();
+    TEST_CACHE_DIR
+        .get_or_init(|| {
+            tempfile::Builder::new()
+                .prefix("vlie-stubs-test-")
+                .tempdir()
+                .expect("create isolated stub cache tempdir")
+        })
+        .path()
+        .join("stubs")
 }
 
 #[cfg(test)]
@@ -424,7 +441,7 @@ mod tests {
                 DECL_INDEX_FORMAT_VERSION,
                 xxhash_rust::xxh3::xxh3_64(&bytes)
             ),
-            (66, 58, 6_219_366_150_813_927_696)
+            (67, 58, 6_219_366_150_813_927_696)
         );
     }
 
@@ -473,7 +490,7 @@ mod tests {
         let index = read(original);
         assert!(!index.is_empty());
         assert!(std::sync::Arc::ptr_eq(&index, &read(copy)));
-        crate::flush_stub_cache();
+        crate::drain_stub_cache();
         assert!(read_archive_index(&hash, Some(17)).unwrap() == *index);
     }
 

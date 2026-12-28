@@ -1861,7 +1861,7 @@ pub(crate) mod tests {
 
         let index = cached_jar_class_index(&path, hash, None);
         assert!(index.contains("a.Replaced") && !index.contains("a.Scanned"));
-        crate::cache_writer::flush_stub_cache();
+        crate::drain_stub_cache();
         assert!(disk_cache::read_archive_index(&hash, None).is_none());
 
         // The scanned bytes return: the old digest now indexes them.
@@ -1902,7 +1902,7 @@ pub(crate) mod tests {
             let entry = JarEntry::new(path, hash);
             assert!(disk_cache::read_archive_index(&hash, None).is_none());
             assert!(jar_symbol_index(&db, entry.jar_id(&db)).is_empty());
-            crate::cache_writer::flush_stub_cache();
+            crate::drain_stub_cache();
             assert!(disk_cache::read_archive_index(&hash, None).is_some());
             let stored = crate::symbol_cache::read_archive_symbols(&hash, None, None);
             assert!(stored.is_some_and(|index| index.is_empty()));
@@ -1928,7 +1928,7 @@ pub(crate) mod tests {
                 .collect::<Vec<_>>(),
             ["p.Gone"]
         );
-        crate::cache_writer::flush_stub_cache();
+        crate::drain_stub_cache();
         assert!(crate::symbol_cache::read_archive_symbols(&hash, None, None).is_none());
         // The memo gave the slot up, so a rebuilt archive is read afresh.
         let restored = tmp.path().join("restored");
@@ -1950,11 +1950,16 @@ pub(crate) mod tests {
         assert!(outcome.is_err());
     }
 
+    /// Serializes unit tests that deliberately hold the store's write lock
+    /// for several seconds when run inside a single test process.
+    static WRITE_LOCK_TEST_MUTEX: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
+
     /// REQ-3114: a cold index lookup builds the index without waiting for
     /// the store's writer, which another thread or process can hold for as
     /// long as it likes; the index reaches the store once the writer frees.
     #[test]
     fn a_cold_index_lookup_waits_for_no_writer() {
+        let _guard = WRITE_LOCK_TEST_MUTEX.lock();
         let tmp = TempDir::new().unwrap();
         let path = tmp.path().join("lib.jar");
         let mut zip = zip::ZipWriter::new(Cursor::new(Vec::new()));
@@ -1988,7 +1993,7 @@ pub(crate) mod tests {
         holder.join().unwrap().unwrap();
         assert!(index.contains(&format!("contended.C{}", std::process::id())));
         assert!(waited < hold, "the lookup waited {waited:?} for the writer");
-        crate::cache_writer::flush_stub_cache();
+        crate::drain_stub_cache();
         assert!(disk_cache::read_archive_index(&hash, None).is_some());
     }
 
@@ -1999,6 +2004,7 @@ pub(crate) mod tests {
     /// writer, once the store frees and the writer flushes.
     #[test]
     fn the_stub_queries_write_no_disk_cache_inside_a_query() {
+        let _guard = WRITE_LOCK_TEST_MUTEX.lock();
         crate::open_stub_cache();
         let tmp = TempDir::new().unwrap();
         let (path, hash) = jar_of_classes(

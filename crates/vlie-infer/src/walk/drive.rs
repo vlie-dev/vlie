@@ -146,6 +146,9 @@ pub(super) enum Step<'db> {
     /// Fold the paths that skip the next link of a safe-call chain into the
     /// saved ones.
     SkipSafeCallLink,
+    /// Prove the place an expression names null and apply any `returns(null)`
+    /// contract facts, as an Elvis fallback `x ?: y` runs only when `x` is null.
+    AssumeNull(ExprId<'db>),
     /// Push an expected-type frame for the duration of the next scheduled child.
     PushExpected(Expected<'db>),
     /// Pop the expected-type frame pushed by a matching [`Step::PushExpected`].
@@ -185,6 +188,7 @@ pub(super) fn run_worklist<'db>(ctx: &mut InferenceContext<'db>, root: ExprId<'d
             Step::SaveRefinements => ctx.refinements.save_top(),
             Step::AssumeNonNull(expr) => assume_expr_non_null(ctx, expr),
             Step::SkipSafeCallLink => ctx.refinements.skip_safe_call_link(),
+            Step::AssumeNull(expr) => assume_expr_null(ctx, expr),
             Step::Post(post) => run_post(ctx, post, &mut stack),
             // A synthesized desugar can reuse one `ExprId` as the child of two
             // different parents (a loop's iterator temporary is the receiver
@@ -310,6 +314,21 @@ fn run_post<'db>(ctx: &mut InferenceContext<'db>, post: PostStep<'db>, stack: &m
 pub(super) fn assume_expr_non_null<'db>(ctx: &mut InferenceContext<'db>, expr: ExprId<'db>) {
     for (target, fact) in crate::refinements::non_null_facts(ctx, expr) {
         ctx.refinements.narrow_target(target, fact);
+    }
+}
+
+/// Record that `expr` evaluated to `null` in Kotlin (for an Elvis fallback
+/// `x ?: y`): narrow the place `expr` names to `Null` and apply any
+/// `returns(null) implies` contract facts recorded for `expr`.
+pub(super) fn assume_expr_null<'db>(ctx: &mut InferenceContext<'db>, expr: ExprId<'db>) {
+    if let Some(target) = super::resolve_narrow_target(ctx, expr) {
+        ctx.refinements.narrow_target(target, Narrowing::Null);
+    }
+    if let Some(facts) = ctx.call_contract_narrowings.get(&expr) {
+        let on_null = facts.on_null.clone();
+        for (target, narrowing) in on_null {
+            ctx.refinements.narrow_target(target, narrowing);
+        }
     }
 }
 

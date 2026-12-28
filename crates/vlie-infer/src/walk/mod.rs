@@ -11,6 +11,7 @@ mod candidate;
 mod checked;
 mod class_facts;
 mod class_ref;
+mod contract_returns;
 mod contracts;
 mod convention;
 mod delegate;
