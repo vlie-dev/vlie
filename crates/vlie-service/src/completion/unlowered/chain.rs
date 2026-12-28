@@ -258,16 +258,29 @@ fn name_value<'db>(
     };
     let body = vlie_hir::function_body(db, func);
     let imports = vlie_resolve::file_import_map(db, file);
-    let resolved = vlie_resolve::resolve_name_in_body(
-        db,
-        &imports,
-        func,
-        &body,
-        scope,
-        segment.text(),
-        Namespace::Value,
-        &vlie_infer::InferredFacts,
-    );
+    // The segment is read, not called, so Kotlin takes no function for it.
+    let resolved = if kotlin {
+        vlie_resolve::resolve_kotlin_variable_in_body(
+            db,
+            &imports,
+            func,
+            &body,
+            scope,
+            segment.text(),
+            &vlie_infer::InferredFacts,
+        )
+    } else {
+        vlie_resolve::resolve_name_in_body(
+            db,
+            &imports,
+            func,
+            &body,
+            scope,
+            segment.text(),
+            Namespace::Value,
+            &vlie_infer::InferredFacts,
+        )
+    };
     match resolved
         .iter()
         .find(|name| !matches!(name, ResolvedName::Error))

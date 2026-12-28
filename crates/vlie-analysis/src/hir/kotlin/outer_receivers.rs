@@ -91,7 +91,7 @@ fn check_outer_names<'db>(
             .get(&expr)
             .copied()
             .unwrap_or(body.scopes.root);
-        let Some(owner) = inaccessible_owner(cx, func, &body, scope, name, nested, outer) else {
+        let Some(owner) = inaccessible_owner(cx, func, &body, scope, node, nested, outer) else {
             continue;
         };
         if reported.insert(range) {
@@ -121,23 +121,43 @@ fn inaccessible_owner<'db>(
     func: FunctionLoc<'db>,
     body: &BodyWithSourceMap<'db>,
     scope: ScopeIdx<'db>,
-    name: &SmolStr,
+    node: &Expr<'db>,
     nested: &[TypeId<'db>],
     outer: &[TypeId<'db>],
 ) -> Option<TypeId<'db>> {
     let db = cx.db();
     let file = func.file(db);
     let imports = cx.import_map();
-    let resolved = vlie_resolve::resolve_name_in_body(
-        db,
-        &imports,
-        func,
-        body,
-        scope,
-        name,
-        Namespace::Value,
-        &vlie_infer::InferredFacts,
-    );
+    let (name, resolved) = match node {
+        Expr::Call { method_name, .. } => (
+            method_name,
+            vlie_resolve::resolve_name_in_body(
+                db,
+                &imports,
+                func,
+                body,
+                scope,
+                method_name,
+                Namespace::Value,
+                &vlie_infer::InferredFacts,
+            ),
+        ),
+        // A name read with no call takes no function.
+        Expr::Path(path) => {
+            let name = path.segments.first()?;
+            let found = vlie_resolve::resolve_kotlin_variable_in_body(
+                db,
+                &imports,
+                func,
+                body,
+                scope,
+                name,
+                &vlie_infer::InferredFacts,
+            );
+            (name, found)
+        }
+        _ => return None,
+    };
     let instance_member = |found: &ResolvedName<'db>| match *found {
         ResolvedName::Member {
             owner,

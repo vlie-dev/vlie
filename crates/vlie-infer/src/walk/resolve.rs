@@ -24,11 +24,24 @@ pub(super) fn path_scope<'db>(ctx: &InferenceContext<'db>, expr_id: ExprId<'db>)
         .unwrap_or(ctx.bwsm.scopes.root)
 }
 
+/// What a name read with no call finds at `scope`. In Kotlin no function is
+/// among them.
 pub(super) fn path_candidates<'db>(
     ctx: &InferenceContext<'db>,
     scope: ScopeIdx<'db>,
     name: &str,
 ) -> smallvec::SmallVec<[ResolvedName<'db>; 1]> {
+    if !super::flow::is_java(ctx) {
+        return vlie_resolve::resolve_kotlin_variable_in_body(
+            ctx.db,
+            ctx.fim(),
+            ctx.func,
+            &ctx.bwsm,
+            scope,
+            name,
+            &ctx.resolution_facts(),
+        );
+    }
     crate::resolve_name_in_body(
         ctx.db,
         ctx.fim(),
@@ -140,7 +153,7 @@ pub(super) fn infer_path<'db>(
     }
     let scope = path_scope(ctx, expr_id);
     let name = &segments[0];
-    let candidates = vlie_common::alloc_stats::measure_allocs(
+    let mut candidates = vlie_common::alloc_stats::measure_allocs(
         vlie_common::alloc_stats::Phase::ResolveNameInBody,
         || path_candidates(ctx, scope, name),
     );
@@ -193,6 +206,23 @@ pub(super) fn infer_path<'db>(
             }
             None => {}
         }
+    }
+
+    // A Kotlin name that no variable or property answers may still name a
+    // classifier, which comes first below, or only a function: that use is
+    // wrong, but the name is not unresolved.
+    let names_no_variable = !super::flow::is_java(ctx) && candidates.is_empty();
+    if names_no_variable {
+        candidates = crate::resolve_name_in_body(
+            ctx.db,
+            ctx.fim(),
+            ctx.func,
+            &ctx.bwsm,
+            scope,
+            name,
+            Namespace::Value,
+            &ctx.resolution_facts(),
+        );
     }
 
     // J06003: a simple name inherited from two unrelated supertypes (two
@@ -377,25 +407,10 @@ pub(super) fn infer_path<'db>(
     // instead of poisoning it to `error`. The J06001/J06004 classification above
     // has already run against the empty *value* candidate set, so this does not
     // perturb "cannot find symbol".
-    // A bare Kotlin name is never a function value, so a package function
-    // sharing a classifier's name supplies no value for the name, whether it
-    // stands as a qualifier, a callable-reference left side, or a value.
-    let function_qualifier = !super::flow::is_java(ctx)
-        && match resolved {
-            ResolvedName::TopLevelFn { .. } => true,
-            ResolvedName::Member {
-                owner,
-                member_index,
-            } => {
-                ctx.type_decl(owner).is_kotlin_file_facade(ctx.db)
-                    && ctx
-                        .type_decl(owner)
-                        .member(ctx.db, member_index)
-                        .is_some_and(|m| matches!(m.kind, vlie_def::MemberDeclKind::Method { .. }))
-            }
-            _ => false,
-        };
-    if (matches!(resolved, ResolvedName::Error) || function_qualifier)
+    // A bare Kotlin name is never a function value, so a function sharing a
+    // classifier's name supplies no value for the name, whether it stands as
+    // a qualifier, a callable-reference left side, or a value.
+    if (matches!(resolved, ResolvedName::Error) || names_no_variable)
         && segments.len() == 1
         && let Some(tid) = resolve_name_as_type_id(ctx, name, ctx.expr_position(expr_id))
     {

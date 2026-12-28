@@ -875,6 +875,13 @@ Primary entry points in `crates/vlie-resolve/src/resolve/mod.rs`:
   — resolves a simple identifier in a function body, filtering by
   visibility and (for Java value lookups) excluding methods via
   `filter_variables` (JLS 6.5.2, 6.5.6.1).
+- `resolve_kotlin_variable_in_body(db, file_import_map, func, body, scope, name, facts)`
+  resolves a Kotlin name read with no call. A function of the name,
+  whether local, member, inherited, companion or top-level, is no
+  candidate and ends no level of the tower, so `name.member` beside
+  `fun name()` reads the property further out. Classifiers are looked up
+  apart, and a name only a function answers through
+  `resolve_name_in_body`. (REQ-9716)
 - `resolve_callee_in_body(db, file_import_map, func, body, scope, name, facts) -> SmallVec<[ResolvedName<'db>; 1]>`
   — resolves a call target using `filter_callable` (JLS 6.5.7.1 method
   namespace), so fields and locals do not shadow callable methods in

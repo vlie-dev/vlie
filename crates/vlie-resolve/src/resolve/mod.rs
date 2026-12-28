@@ -113,6 +113,34 @@ pub fn resolve_name_in_body<'db>(
     .resolve(name, facts)
 }
 
+/// Resolve a Kotlin name read with no call, `name` or `name.member`. Only
+/// what has a value answers: a function of the name, local, member or
+/// top-level, is no candidate and hides no property further out (Kotlin
+/// specification, "Overload resolution": a property-like reference takes
+/// properties and objects). Classifiers are the caller's to look up, and so
+/// is a name only a function answers, through [`resolve_name_in_body`].
+pub fn resolve_kotlin_variable_in_body<'db>(
+    db: &'db dyn Db,
+    file_import_map: &FileImportMap<'db>,
+    func: FunctionLoc<'db>,
+    body: &BodyWithSourceMap<'db>,
+    scope: ScopeIdx<'db>,
+    name: &str,
+    facts: &dyn ResolutionFacts<'db>,
+) -> SmallVec<[ResolvedName<'db>; 1]> {
+    lookup::Lookup {
+        db,
+        func,
+        body,
+        scope,
+        imports: file_import_map,
+        mode: lookup::Mode::KotlinVariable,
+        accepts: None,
+        default_imports: true,
+    }
+    .resolve(name, facts)
+}
+
 /// Resolve the **callee** of an invocation (`f(…)`), which JLS §6.5.7.1 looks
 /// up in the method namespace: a variable named `f` is not a candidate and,
 /// crucially, does not end the walk either.

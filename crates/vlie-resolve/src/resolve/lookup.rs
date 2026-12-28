@@ -31,6 +31,9 @@ type Answers<'db> = FxHashMap<SmolStr, Answer<'db>>;
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 pub(super) enum Mode {
     Visible(Namespace),
+    /// A Kotlin name read with no call: functions are no candidates and
+    /// end no level of the lookup.
+    KotlinVariable,
     KotlinCallee(Namespace),
     Any(Namespace),
     JavaCallee,
@@ -42,7 +45,7 @@ impl Mode {
     fn namespace(self) -> Namespace {
         match self {
             Self::Visible(ns) | Self::Any(ns) | Self::KotlinCallee(ns) => ns,
-            Self::JavaCallee | Self::ExtensionProperty => Namespace::Value,
+            Self::KotlinVariable | Self::JavaCallee | Self::ExtensionProperty => Namespace::Value,
         }
     }
 
@@ -278,7 +281,24 @@ impl<'db> Lookup<'_, 'db> {
 
     /// Whether the lookup's caller takes `candidate`, or asked for any.
     fn takes(&self, candidate: &ResolvedName<'db>) -> bool {
-        self.accepts.is_none_or(|accepts| accepts(candidate))
+        (self.mode != Mode::KotlinVariable || !self.is_local_function(candidate))
+            && self.accepts.is_none_or(|accepts| accepts(candidate))
+    }
+
+    /// Whether `candidate` is a function declared in a body, this one or
+    /// the one it is captured from.
+    fn is_local_function(&self, candidate: &ResolvedName<'db>) -> bool {
+        match *candidate {
+            ResolvedName::Local(binding) => {
+                self.body.source_map.is_kotlin_local_function(binding)
+            }
+            ResolvedName::Captured { owner, binding } => {
+                vlie_hir::function_body(self.db, owner)
+                    .source_map
+                    .is_kotlin_local_function(binding)
+            }
+            _ => false,
+        }
     }
 
     // JLS 6.5.7.1 separates method lookup from variables at every layer.
@@ -290,7 +310,10 @@ impl<'db> Lookup<'_, 'db> {
             });
         }
         candidates.retain(|candidate| self.takes(candidate));
-        if self.mode == Mode::JavaCallee {
+        if self.mode == Mode::KotlinVariable {
+            candidates.retain(|candidate| !matches!(candidate, ResolvedName::TopLevelFn { .. }));
+            shared::filter_variables(self.db, self.imports.file, candidates)
+        } else if self.mode == Mode::JavaCallee {
             shared::filter_callable(self.db, self.imports.file, candidates)
         } else if self.mode.namespace() != Namespace::Type
             && self.imports.language == Language::Java

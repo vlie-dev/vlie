@@ -996,14 +996,13 @@ fn type_parameter_misuse_diagnostics(db: &dyn Db, file: SourceFile) -> Vec<Diagn
                 continue;
             }
             let scope = bwsm.scopes.expr_scopes.get(&expr_id);
-            let values = vlie_resolve::resolve_name_in_body(
+            let values = vlie_resolve::resolve_kotlin_variable_in_body(
                 db,
                 &file_import_map(db, file),
                 func,
                 &bwsm,
                 scope.copied().unwrap_or(bwsm.scopes.root),
                 seg,
-                vlie_resolve::Namespace::Value,
                 &InferredFacts,
             );
             if !values.is_empty() {
