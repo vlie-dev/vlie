@@ -32,11 +32,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: rustup toolchain install
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          key: editor-neovim-debug
-          save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
           version: 2026.12.5
@@ -66,7 +61,12 @@ jobs:
           fetch hrsh7th cmp-nvim-lsp cd4ee08a988deb47ac3726f418fb27fe1a95729d
           fetch saghen blink.cmp b19413d214068f316c78978b08264ed1c41830ec
           fetch nvim-treesitter nvim-treesitter cf12346a3414fa1b06af75c79faebe7f76df080a
-      - run: cargo build --locked -p vlie -p vlied
+      - name: Download the debug binaries
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: debug-binaries
+          path: target/debug
+      - run: chmod +x target/debug/*
       - name: Run the headless specs
         run: |
           set -euo pipefail
@@ -74,8 +74,8 @@ jobs:
           export VLIE_TEST_PLUGINS="$RUNNER_TEMP/plugins"
           export VLIE_TEST_PARSERS="$RUNNER_TEMP/parsers"
           export VLIE_TEST_REQUIRE=1
-          cargo xtask editor-test neovim-parsers "$VLIE_TEST_PARSERS"
-          mise exec java -- cargo xtask editor-test neovim
+          target/debug/xtask editor-test neovim-parsers "$VLIE_TEST_PARSERS"
+          mise exec java -- target/debug/xtask editor-test neovim
 
   end-to-end:
     name: Neovim end-to-end (${{ matrix.project }}, ${{ matrix.system }})
@@ -97,7 +97,7 @@ jobs:
       - run: rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          key: editor-e2e-release
+          shared-key: editor-e2e
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
         with:
@@ -118,7 +118,12 @@ jobs:
         env:
           VLIE_E2E_CACHE_HIT: ${{ steps.repository.outputs.cache-hit }}
         run: mise exec java maven -- cargo xtask editor-test prepare-e2e
-      - run: cargo build --release --locked -p vlie -p vlied
+      - name: Download the release binaries
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-binaries-${{ matrix.system }}
+          path: target/release
+      - run: chmod +x target/release/*
 
       - name: Open Maven and Gradle in Neovim
         run: mise exec java maven gradle neovim@0.11.5 -- cargo xtask editor-test neovim-e2e

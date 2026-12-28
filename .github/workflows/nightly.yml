@@ -55,20 +55,39 @@ jobs:
       repository: ${{ needs.gate.outputs.run == 'true' }}
       dependencies: true
 
-  build-and-test:
-    name: Build and test
+  code-checks:
+    name: Code checks
     needs: [gate]
     if: needs.gate.outputs.run == 'true'
+    uses: ./.github/workflows/code-checks.yml
+    with:
+      full: true
+      fuzz: true
+
+  binaries:
+    name: Binaries
+    needs: [gate]
+    if: needs.gate.outputs.run == 'true'
+    uses: ./.github/workflows/binaries.yml
+    with:
+      tests: true
+      release: all
+      bench: true
+
+  # A system whose build fails doesn't stop the parts that don't need it.
+  build-and-test:
+    name: Build and test
+    needs: [gate, binaries]
+    if: ${{ !cancelled() && needs.gate.outputs.run == 'true' }}
     uses: ./.github/workflows/build-and-test.yml
     with:
       full: true
       memory: true
-      fuzz: true
 
   editors:
     name: Editor integrations
-    needs: [gate]
-    if: needs.gate.outputs.run == 'true'
+    needs: [gate, binaries]
+    if: ${{ !cancelled() && needs.gate.outputs.run == 'true' }}
     uses: ./.github/workflows/editors.yml
     with:
       editors: all
@@ -82,8 +101,8 @@ jobs:
 
   guide:
     name: User guide
-    needs: [gate]
-    if: needs.gate.outputs.run == 'true'
+    needs: [gate, binaries]
+    if: ${{ !cancelled() && needs.gate.outputs.run == 'true' }}
     uses: ./.github/workflows/guide.yml
 
   platforms:
@@ -117,6 +136,8 @@ jobs:
     needs:
       - gate
       - policies
+      - code-checks
+      - binaries
       - build-and-test
       - editors
       - grammars

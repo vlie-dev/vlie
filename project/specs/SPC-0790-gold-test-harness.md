@@ -568,7 +568,7 @@ The edit sequence covers:
   bundled Lombok manifest as a seed, each night, in the manual run
   before a release, and in the merge queue for changes to
   `crates/vlie-starlark/`, `crates/vlie-ext-abi/`, `extensions/`,
-  `fuzz/`, `ci.yml` and `build-and-test.yml`. Mutated inputs go in a
+  `fuzz/`, `ci.yml` and `code-checks.yml`. Mutated inputs go in a
   separate writable corpus.
 
 ## Failure paths

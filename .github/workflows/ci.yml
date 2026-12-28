@@ -127,7 +127,7 @@ jobs:
           # No Rust test reads these paths. The record under `project/` is not
           # among them: the `meta` tests parse it.
           no_rust='^(editors/|guide/|[A-Z_]+\.md$|\.github/|tools/[^/]+\.(py|sh|ps1)$)'
-          rust_workflows='^\.github/workflows/(ci|build-and-test)\.yml$'
+          rust_workflows='^\.github/workflows/(ci|binaries|build-and-test|code-checks)\.yml$'
           # A pull request that changes an editor package opens real projects in
           # VS Code and Neovim, and checks Vim or Zed if it changes theirs. A
           # change under `crates/vlie-lsp/` does so in the merge queue, on the
@@ -138,8 +138,8 @@ jobs:
               if [ -n "$pr_paths" ] && ! grep -Evq "$no_rust" <<< "$pr_paths" && ! grep -Eq "$rust_workflows" <<< "$pr_paths"; then rust=false; fi
             fi
             if editor_paths=$(git -c core.quotePath=false diff --name-only --no-renames "$pr_base" "$CURRENT_SHA" -- ':(exclude,glob)**/*.md'); then
-              if grep -Eq '^(editors/|\.github/workflows/editor(s|-[a-z]+)\.yml$)' <<< "$editor_paths"; then vscode=true; clients=true; fi
-              if grep -Eq '^(editors/vim/|\.github/workflows/(editors|editor-vim)\.yml$)' <<< "$editor_paths"; then vim=true; fi
+              if grep -Eq '^(editors/|\.github/workflows/(binaries|editor(s|-[a-z]+))\.yml$)' <<< "$editor_paths"; then vscode=true; clients=true; fi
+              if grep -Eq '^(editors/vim/|\.github/workflows/(binaries|editors|editor-vim)\.yml$)' <<< "$editor_paths"; then vim=true; fi
               if grep -Eq '^(editors/zed/|\.github/workflows/(editors|editor-zed)\.yml$)' <<< "$editor_paths"; then zed=true; fi
             else
               vscode=true
@@ -151,7 +151,7 @@ jobs:
           # Guide pages are Markdown, so this list keeps what the one above drops.
           # The guide job also checks the supported platforms page against the
           # files its values come from.
-          guide_inputs='^(guide/|\.github/workflows/(guide|release-build|build-and-test)\.yml$|editors/(vscode/package\.json|neovim/plugin/vlie\.lua|vim/coc-vlie/package\.json|[^/]+/README\.md)$|SECURITY\.md$|mise\.toml$)'
+          guide_inputs='^(guide/|\.github/workflows/(guide|release-build|binaries|build-and-test)\.yml$|editors/(vscode/package\.json|neovim/plugin/vlie\.lua|vim/coc-vlie/package\.json|[^/]+/README\.md)$|SECURITY\.md$|mise\.toml$)'
           if [ "$EVENT" = pull_request ]; then
             if guide_paths=$(git -c core.quotePath=false diff --name-only --no-renames "$pr_base" "$CURRENT_SHA" --); then
               if grep -Eq "$guide_inputs" <<< "$guide_paths"; then guide=true; fi
@@ -169,8 +169,8 @@ jobs:
             if paths=$(git -c core.quotePath=false diff --name-only --no-renames "$BASE_SHA" "$CURRENT_SHA" --); then
               if [ "$EVENT" = merge_group ]; then
                 if [ -n "$paths" ] && ! grep -Evq "$no_rust" <<< "$paths" && ! grep -Eq "$rust_workflows" <<< "$paths"; then rust=false; fi
-                if ! grep -Eq '^(crates/(vlie-starlark|vlie-ext-abi)/|extensions/|fuzz/|\.github/workflows/(ci|build-and-test)\.yml$)' <<< "$paths"; then fuzz=false; fi
-                if ! grep -Eq '^(crates/vlie-bench/|Cargo\.toml$|rust-toolchain\.toml$|\.github/workflows/(ci|build-and-test)\.yml$)' <<< "$paths"; then memory=false; fi
+                if ! grep -Eq '^(crates/(vlie-starlark|vlie-ext-abi)/|extensions/|fuzz/|\.github/workflows/(ci|code-checks)\.yml$)' <<< "$paths"; then fuzz=false; fi
+                if ! grep -Eq '^(crates/vlie-bench/|Cargo\.toml$|rust-toolchain\.toml$|\.github/workflows/(ci|binaries|build-and-test)\.yml$)' <<< "$paths"; then memory=false; fi
               fi
               # The verified commands run the built `vlie`, so a change to it
               # runs them too.
@@ -178,10 +178,10 @@ jobs:
               if grep -Eq '^(editors/|crates/vlie-lsp/)' <<< "$paths"; then vscode=true; clients=true; fi
               if grep -Eq '(^|/)Cargo\.(toml|lock)$|^(about\.toml|tools/server-notices\.hbs|crates/vlie-xtask/src/server_notices(\.rs|/.*)|tools/third-party/server-notices/.*|grammars/NOTICE|grammars/third-party/.*|deny\.toml|mise\.toml|rust-toolchain\.toml|\.github/workflows/(ci|policies)\.yml)$' <<< "$paths"; then deny=true; fi
               if grep -Eq '^grammars/|^(mise\.toml|\.github/workflows/(ci|grammars)\.yml)$' <<< "$paths"; then grammars=true; fi
-              if grep -Eq '^(grammars/|editors/vscode/)|^(mise\.toml|project/specs/SPC-0880-editor-integrations\.md|\.github/workflows/(ci|editors|editor-vscode|release(-[a-z]+)?)\.yml)$' <<< "$paths"; then vscode=true; fi
-              if grep -Eq '^(grammars/|editors/(neovim|emacs|helix|sublime|testing)/)|^(mise\.toml|project/specs/SPC-0880-editor-integrations\.md|\.github/workflows/(ci|editors|editor-(neovim|emacs|helix|sublime))\.yml)$' <<< "$paths"; then clients=true; fi
+              if grep -Eq '^(grammars/|editors/vscode/)|^(mise\.toml|project/specs/SPC-0880-editor-integrations\.md|\.github/workflows/(ci|binaries|editors|editor-vscode|release(-[a-z]+)?)\.yml)$' <<< "$paths"; then vscode=true; fi
+              if grep -Eq '^(grammars/|editors/(neovim|emacs|helix|sublime|testing)/)|^(mise\.toml|project/specs/SPC-0880-editor-integrations\.md|\.github/workflows/(ci|binaries|editors|editor-(neovim|emacs|helix|sublime))\.yml)$' <<< "$paths"; then clients=true; fi
               if grep -Eq '^(grammars/tree-sitter/|editors/zed/|crates/vlie-xtask/src/check_zed\.rs)|^(mise\.toml|Cargo\.toml|rust-toolchain\.toml|project/specs/SPC-08(80-editor-integrations|88-zed-extension)\.md|\.github/workflows/(ci|editors|editor-zed|release(-[a-z]+)?)\.yml)$' <<< "$paths"; then zed=true; fi
-              if grep -Eq '^editors/vim/|^(mise\.toml|project/specs/SPC-08(80-editor-integrations|86-vim-integration)\.md|\.github/workflows/(ci|editors|editor-vim|release(-[a-z]+)?)\.yml)$' <<< "$paths"; then vim=true; fi
+              if grep -Eq '^editors/vim/|^(mise\.toml|project/specs/SPC-08(80-editor-integrations|86-vim-integration)\.md|\.github/workflows/(ci|binaries|editors|editor-vim|release(-[a-z]+)?)\.yml)$' <<< "$paths"; then vim=true; fi
             else
               deny=true
               grammars=true
@@ -209,15 +209,43 @@ jobs:
       repository: true
       dependencies: ${{ needs.changes.outputs.deny == 'true' }}
 
-  build-and-test:
-    name: Build and test
+  code-checks:
+    name: Code checks
     needs: changes
     if: needs.changes.outputs.rust == 'true'
+    uses: ./.github/workflows/code-checks.yml
+    with:
+      full: ${{ needs.changes.outputs.full == 'true' }}
+      fuzz: ${{ needs.changes.outputs.fuzz == 'true' }}
+
+  # Everything below that runs `vlie` runs the binaries built here. `vim` is in
+  # `neovim` too.
+  binaries:
+    name: Binaries
+    needs: changes
+    if: >-
+      (needs.changes.outputs.rust == 'true' && needs.changes.outputs.full == 'true') ||
+      needs.changes.outputs.guide == 'true' ||
+      contains(needs.changes.outputs.editors, 'vscode') ||
+      contains(needs.changes.outputs.editors, 'vim')
+    uses: ./.github/workflows/binaries.yml
+    with:
+      debug: ${{ needs.changes.outputs.guide == 'true' || contains(needs.changes.outputs.editors, 'vim') }}
+      tests: ${{ needs.changes.outputs.rust == 'true' && needs.changes.outputs.full == 'true' }}
+      release: >-
+        ${{ (contains(needs.changes.outputs.editors, 'vscode')
+          || contains(needs.changes.outputs.editors, 'neovim')
+          || (needs.changes.outputs.rust == 'true' && needs.changes.outputs.memory == 'true')) && 'Linux' || '' }}
+      bench: ${{ needs.changes.outputs.rust == 'true' && needs.changes.outputs.memory == 'true' }}
+
+  build-and-test:
+    name: Build and test
+    needs: [changes, binaries]
+    if: ${{ !failure() && !cancelled() && needs.changes.outputs.rust == 'true' }}
     uses: ./.github/workflows/build-and-test.yml
     with:
       full: ${{ needs.changes.outputs.full == 'true' }}
       memory: ${{ needs.changes.outputs.memory == 'true' }}
-      fuzz: ${{ needs.changes.outputs.fuzz == 'true' }}
 
   grammars:
     name: Grammars
@@ -227,16 +255,16 @@ jobs:
 
   editors:
     name: Editor integrations
-    needs: changes
-    if: needs.changes.outputs.editors != ''
+    needs: [changes, binaries]
+    if: ${{ !failure() && !cancelled() && needs.changes.outputs.editors != '' }}
     uses: ./.github/workflows/editors.yml
     with:
       editors: ${{ needs.changes.outputs.editors }}
 
   guide:
     name: User guide
-    needs: changes
-    if: needs.changes.outputs.guide == 'true'
+    needs: [changes, binaries]
+    if: ${{ !failure() && !cancelled() && needs.changes.outputs.guide == 'true' }}
     uses: ./.github/workflows/guide.yml
 
   # Single required check for branch protection and GitHub Merge Queue: passes
@@ -247,6 +275,8 @@ jobs:
     needs:
       - changes
       - policies
+      - code-checks
+      - binaries
       - build-and-test
       - grammars
       - editors
@@ -266,7 +296,7 @@ jobs:
         run: |
           expected=(changes)
           if [ "$QUICK" = true ]; then expected+=(policies); fi
-          if [ "$RUST" = true ]; then expected+=(build-and-test); fi
+          if [ "$RUST" = true ]; then expected+=(code-checks build-and-test); fi
           if [ "$GRAMMARS" = true ]; then expected+=(grammars); fi
           if [ -n "$EDITORS" ]; then expected+=(editors); fi
           if [ "$GUIDE" = true ]; then expected+=(guide); fi

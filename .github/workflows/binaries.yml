@@ -1,0 +1,139 @@
+# Builds the binaries that the other workflows of a run test, once: `ci.yml` and
+# `nightly.yml` call it, and the jobs behind it download what it uploads. A
+# workflow that is started by hand calls it itself.
+name: Binaries
+
+on:
+  workflow_call:
+    inputs:
+      debug:
+        description: "Build `vlie`, `vlied`, and `xtask` in the debug profile"
+        default: false
+        type: boolean
+      tests:
+        description: "Build the debug binaries together with every test"
+        default: false
+        type: boolean
+      release:
+        description: "System to build the release binaries for: Linux, macOS, Windows, or all. Empty builds none"
+        default: ""
+        type: string
+      bench:
+        description: "Add `vlie-bench` to the release binaries"
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  RUSTFLAGS: "-D warnings"
+
+jobs:
+  debug:
+    name: Debug binaries
+    if: inputs.debug || inputs.tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: ci-build
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+        if: inputs.tests
+        with:
+          version: 2026.12.5
+          install: false
+      - name: Install nextest
+        if: inputs.tests
+        run: mise install github:nextest-rs/nextest
+      - name: Build and archive workspace tests
+        if: inputs.tests
+        run: cargo nextest archive --locked --workspace --archive-file "$RUNNER_TEMP/nextest-archive.tar.zst"
+      # The archive's build made these binaries too, so the same selection of
+      # packages compiles nothing again. `cargo build` would: it unifies the
+      # features without the tests' dependencies.
+      - name: Stage the binaries
+        env:
+          TESTS: ${{ inputs.tests }}
+        run: |
+          binaries=(vlie vlied xtask)
+          build=(cargo build --locked -p vlie -p vlied -p vlie-xtask)
+          if [ "$TESTS" = true ]; then
+            binaries+=(vlie-corpus layers diagnostics)
+            build=(cargo test --locked --workspace --no-run)
+          fi
+          mkdir -p "$RUNNER_TEMP/binaries"
+          "${build[@]}" --message-format=json > "$RUNNER_TEMP/artifacts.json"
+          for name in "${binaries[@]}"; do
+            # A binary's own unit tests are an executable of the same name.
+            executable=$(jq -r --arg name "$name" 'select(.reason == "compiler-artifact" and .target.name == $name and .executable != null
+              and ((.target.kind | index("test")) or ((.target.kind | index("bin")) and (.profile.test | not)))) | .executable' \
+              "$RUNNER_TEMP/artifacts.json" | tail -n 1)
+            test -n "$executable" || { echo "::error::the build made no $name"; exit 1; }
+            cp "$executable" "$RUNNER_TEMP/binaries/$name"
+          done
+      - name: Upload the nextest archive
+        if: inputs.tests
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: nextest-archive
+          path: ${{ runner.temp }}/nextest-archive.tar.zst
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+      - name: Upload the debug binaries
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: debug-binaries
+          path: ${{ runner.temp }}/binaries/
+          if-no-files-found: error
+          retention-days: 1
+
+  release:
+    name: Release binaries (${{ matrix.system }})
+    if: inputs.release != ''
+    strategy:
+      fail-fast: false
+      matrix:
+        system: ${{ fromJSON(inputs.release == 'all' && '["Linux","macOS","Windows"]' || format('["{0}"]', inputs.release)) }}
+    runs-on: ${{ fromJSON('{"Linux":"ubuntu-24.04","macOS":"macos-15","Windows":"windows-2025"}')[matrix.system] }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: ci-release
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Build the release binaries
+        env:
+          BENCH: ${{ inputs.bench }}
+        run: |
+          packages=(-p vlie -p vlied)
+          # The memory gate runs on Linux.
+          if [ "$BENCH" = true ] && [ "$RUNNER_OS" = Linux ]; then packages+=(-p vlie-bench); fi
+          cargo build --release --locked "${packages[@]}"
+          mkdir -p "$RUNNER_TEMP/binaries"
+          for name in vlie vlied vlie-bench; do
+            for file in "target/release/$name" "target/release/$name.exe"; do
+              if [ -f "$file" ]; then cp "$file" "$RUNNER_TEMP/binaries/"; fi
+            done
+          done
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-binaries-${{ matrix.system }}
+          path: ${{ runner.temp }}/binaries/
+          if-no-files-found: error
+          retention-days: 1

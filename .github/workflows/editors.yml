@@ -8,7 +8,8 @@
 #
 # Vim also has Plugin tests, which run ALE and coc.nvim in headless Vim. A job
 # that isn't written yet is skipped and names its issue. The jobs run the
-# commands that the `mise run ci:*` tasks wrap.
+# commands that the `mise run ci:*` tasks wrap, on the `vlie`, `vlied` and
+# `xtask` that `binaries.yml` built.
 name: Editor integrations
 
 on:
@@ -22,6 +23,10 @@ on:
         description: "System for the end-to-end jobs of VS Code and Neovim: Linux, macOS, Windows, or all"
         default: Linux
         type: string
+      standalone:
+        description: "Build the binaries first, as no other workflow has"
+        type: boolean
+        default: false
   workflow_dispatch:
     inputs:
       editors:
@@ -34,38 +39,57 @@ on:
         type: choice
         default: Linux
         options: [Linux, macOS, Windows, all]
+      standalone:
+        description: "Build the binaries first, as no other workflow has"
+        type: boolean
+        default: true
 
 permissions:
   contents: read
 
 jobs:
+  # Only for a run by hand: `ci.yml` and `nightly.yml` build them for the whole
+  # run.
+  binaries:
+    name: Binaries
+    if: inputs.standalone
+    uses: ./.github/workflows/binaries.yml
+    with:
+      debug: true
+      release: ${{ inputs.systems }}
+
   vscode:
     name: VS Code
-    if: inputs.editors == 'all' || contains(format(' {0} ', inputs.editors), ' vscode ')
+    needs: binaries
+    if: ${{ !failure() && !cancelled() && (inputs.editors == 'all' || contains(format(' {0} ', inputs.editors), ' vscode ')) }}
     uses: ./.github/workflows/editor-vscode.yml
     with:
       systems: ${{ inputs.systems }}
 
   neovim:
     name: Neovim
-    if: inputs.editors == 'all' || contains(format(' {0} ', inputs.editors), ' neovim ')
+    needs: binaries
+    if: ${{ !failure() && !cancelled() && (inputs.editors == 'all' || contains(format(' {0} ', inputs.editors), ' neovim ')) }}
     uses: ./.github/workflows/editor-neovim.yml
     with:
       systems: ${{ inputs.systems }}
 
   vim:
     name: Vim
-    if: inputs.editors == 'all' || contains(format(' {0} ', inputs.editors), ' vim ')
+    needs: binaries
+    if: ${{ !failure() && !cancelled() && (inputs.editors == 'all' || contains(format(' {0} ', inputs.editors), ' vim ')) }}
     uses: ./.github/workflows/editor-vim.yml
 
   emacs:
     name: Emacs
-    if: inputs.editors == 'all' || contains(format(' {0} ', inputs.editors), ' emacs ')
+    needs: binaries
+    if: ${{ !failure() && !cancelled() && (inputs.editors == 'all' || contains(format(' {0} ', inputs.editors), ' emacs ')) }}
     uses: ./.github/workflows/editor-emacs.yml
 
   helix:
     name: Helix
-    if: inputs.editors == 'all' || contains(format(' {0} ', inputs.editors), ' helix ')
+    needs: binaries
+    if: ${{ !failure() && !cancelled() && (inputs.editors == 'all' || contains(format(' {0} ', inputs.editors), ' helix ')) }}
     uses: ./.github/workflows/editor-helix.yml
 
   sublime:
