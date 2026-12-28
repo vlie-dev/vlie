@@ -750,16 +750,19 @@ formatting behavior remains identical across editors and the CLI.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-28
 - verification: behavioural
+- tests: [editors/vscode/test/trust.test.ts,
+  editors/neovim/test/spec/trust.lua]
 
 Before the first sync in a workspace, the extension MUST tell the user
-that it runs a JDK and the project's Maven or Gradle, and that a Maven
-sync installs into the local Maven repository.
+that a sync runs a JDK and the project's Maven or Gradle build,
+downloads dependencies into the build tool's cache, and may compile
+modules that are not yet built.
 
 Sync executes external build tools on the user's machine and writes
-outside the project directory, which a user cannot infer from a command
-named Sync alone.
+downloaded dependencies to the build tool's cache outside the project
+directory, which a user cannot infer from a command named Sync alone.
 
 ## REQ-0922
 

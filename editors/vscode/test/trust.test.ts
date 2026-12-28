@@ -81,6 +81,16 @@ describe("the first-sync confirmation (REQ-0921)", () => {
     expect(syncConfirmation()).toEqual({ message: SYNC_EXPLANATION });
   });
 
+  it("explains what sync runs and writes without claiming Maven installs into ~/.m2", () => {
+    expect(SYNC_EXPLANATION).not.toMatch(/installs/i);
+    expect(SYNC_EXPLANATION).not.toContain("~/.m2");
+    expect(SYNC_EXPLANATION).toMatch(/JDK/);
+    expect(SYNC_EXPLANATION).toMatch(/Maven or Gradle/);
+    expect(SYNC_EXPLANATION).toMatch(/dependencies/i);
+    expect(SYNC_EXPLANATION).toMatch(/cache/i);
+    expect(SYNC_EXPLANATION).toMatch(/compile/i);
+  });
+
   it("names each offered folder and applies the choice to that folder", async () => {
     const shown: unknown[] = [];
     const ui = {
