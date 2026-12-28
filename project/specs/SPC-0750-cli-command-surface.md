@@ -2236,8 +2236,8 @@ before publication (REQ-9960, REQ-0964).
 #### Verifying a downloaded macOS pair
 
 Download `vlie-<version>-<platform>.tar.gz` and `SHA256SUMS` from the
-release. On a Mac of the matching architecture with Python 3 and `jq`
-available, run
+release. On a Mac of the matching architecture with `jq` and a Rust
+toolchain (or a prebuilt `xtask` binary in `VLIE_XTASK`) available, run
 `tools/verify-macos-release.sh <dir> <version> <platform>` from a
 repository checkout. Use `unsigned` as the fourth argument when the
 release notes record that signing status.

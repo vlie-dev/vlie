@@ -1,0 +1,728 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! Regression checks for the release workflow scripts and job wiring.
+
+#![cfg(unix)]
+
+use std::fmt::Write as _;
+use std::fs;
+use std::os::unix::fs::PermissionsExt;
+use std::path::PathBuf;
+use std::process::{Command, Output};
+
+use anyhow::Result;
+use serde_json::json;
+
+use crate::support::{
+    prepend_path, release_workflows, sha256_hex, tools_dir, workflow_jobs, write_tar_gz,
+};
+
+// --- ReleaseAcceptance workflow tests ---
+
+#[test]
+fn release_acceptance_assembled_artifacts_and_acceptance_gate_publication() -> Result<()> {
+    let workflow = release_workflows()?;
+    let jobs = workflow_jobs(&workflow)?;
+    let acceptance = jobs["acceptance"];
+    assert!(acceptance.contains("needs: [verify]"));
+    assert!(acceptance.contains("inputs.artifact"));
+    assert!(acceptance.contains("release-acceptance dist \"$VERSION\""));
+    assert!(acceptance.contains("name: xtask-linux-x64-glibc"));
+    assert!(acceptance.contains("milestones?state=all"));
+    assert!(!acceptance.contains("cargo build"));
+    assert!(jobs["publish"].contains("needs: [meta, build, verify]"));
+    assert!(jobs["release"].contains("needs: [draft, verify-installers]"));
+    assert!(jobs["draft"].contains("release acceptance run"));
+    Ok(())
+}
+
+#[test]
+fn release_acceptance_maven_model_cache_retries_using_the_mirror() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path();
+    let project = root.join("maven");
+    fs::create_dir(&project)?;
+    let bin = root.join("bin");
+    fs::create_dir(&bin)?;
+    let log = root.join("mvn.log");
+    let count = root.join("mvn.count");
+    let captured = root.join("captured-settings.xml");
+
+    let mvn = bin.join("mvn");
+    fs::write(
+        &mvn,
+        format!(
+            r#"#!/bin/sh
+set -eu
+n=0
+if [ -f "{count}" ]; then n=$(cat "{count}"); fi
+n=$((n + 1))
+echo "$n" > "{count}"
+printf '%s\n' "$*" >> "{log}"
+prev=""
+for arg in "$@"; do
+    if [ "$prev" = "-s" ]; then
+        cp "$arg" "{captured}"
+    fi
+    prev="$arg"
+done
+if [ "$n" -eq 1 ]; then
+    exit 1
+fi
+exit 0
+"#,
+            count = count.display(),
+            log = log.display(),
+            captured = captured.display(),
+        ),
+    )?;
+    fs::set_permissions(&mvn, fs::Permissions::from_mode(0o755))?;
+
+    let out = Command::new(crate::xtask())
+        .args(["editor-test", "prepare-e2e", "--model-project"])
+        .arg(&project)
+        .env("PATH", prepend_path(&bin)?)
+        .output()?;
+    assert!(
+        out.status.success(),
+        "stdout:\n{}\nstderr:\n{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    );
+
+    let settings = fs::read_to_string(&captured)?;
+    assert!(
+        settings.contains("maven-central.storage-download.googleapis.com"),
+        "{settings}"
+    );
+    let calls: Vec<String> = fs::read_to_string(&log)?
+        .lines()
+        .map(ToOwned::to_owned)
+        .collect();
+    let goals = "help:effective-pom process-test-sources -Dmaven.main.skip=true dependency:tree dependency:list";
+    assert_eq!(calls.len(), 3, "{calls:?}");
+    assert_eq!(calls[0], format!("-B {goals}"));
+    assert!(
+        calls[1].starts_with("-B -s ")
+            && calls[1].contains("mirror-settings.xml -U ")
+            && calls[1].ends_with(goals),
+        "{}",
+        calls[1]
+    );
+    assert_eq!(calls[2], format!("-B -o {goals}"));
+    Ok(())
+}
+
+// --- ServerPairVerification ---
+
+#[test]
+fn release_server_pair_accepts_matching_build_ids_from_native_windows_tools() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path();
+    let stubs = [
+        (
+            "vlie.exe",
+            r#"if [ "$2" = "--json" ]; then
+  printf '{"build_id":"fixture-build"}\r\n'
+else
+  printf 'vlie 1.2.3\r\n'
+fi"#,
+        ),
+        ("vlied.exe", r#"printf 'fixture-build\r\n'"#),
+        (
+            "jq",
+            r#"read -r json
+case "$json" in
+  *'"build_id":"fixture-build"'*) printf 'fixture-build\r\n' ;;
+  *) exit 1 ;;
+esac"#,
+        ),
+    ];
+    for (name, body) in stubs {
+        let stub = root.join(name);
+        fs::write(&stub, format!("#!/bin/sh\n{body}\n"))?;
+        fs::set_permissions(&stub, fs::Permissions::from_mode(0o755))?;
+    }
+    let result = Command::new("bash")
+        .arg(tools_dir()?.join("verify-server-pair.sh"))
+        .arg(root.join("vlie.exe"))
+        .arg(root.join("vlied.exe"))
+        .arg("1.2.3")
+        .env("PATH", prepend_path(root)?)
+        .output()?;
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    Ok(())
+}
+
+// --- MacosVerification ---
+
+const MACOS_SIGNATURE: &str = "\
+CodeDirectory v=20500 size=1 flags=0x10000(runtime) hashes=1+0 location=embedded\n\
+Authority=Developer ID Application: Example (TEAM123456)\n\
+Timestamp=22 Dec 2026 at 12:00:00\n\
+TeamIdentifier=TEAM123456\n";
+
+const MACOS_CLIENT: &str = r#"if [ "$2" = "--json" ]; then
+  echo '{"build_id":"fixture-build"}'
+else
+  echo 'vlie 1.2.3'
+fi"#;
+
+fn run_macos_verify(
+    status_arg: Option<&str>,
+    binary: &str,
+    engine: &str,
+    checksum: Option<&str>,
+    extra_env: &[(&str, &str)],
+) -> Result<Output> {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path();
+    let stubs = [
+        ("uname", r#"echo "${STUB_ARCH:-arm64}""#),
+        ("sw_vers", "echo 15.0"),
+        ("xattr", "exit 0"),
+        (
+            "lipo",
+            r#"case "$2" in */vlied) echo "${STUB_FILE_ARCH:-arm64}" ;; *) echo arm64 ;; esac"#,
+        ),
+        (
+            "codesign",
+            r#"
+case "$*" in
+  *--display*) printf '%s' "$STUB_SIGNATURE" >&2 ;;
+  *--test-requirement*)
+    case "$*" in */vlied) [ "${STUB_FAIL:-}" != engine_notarization ] || exit 1 ;; esac
+    case "$*" in *--check-notarization*) ;; *) exit 1 ;; esac
+    [ "${STUB_FAIL:-}" != notarization ] ;;
+  *) [ "${STUB_FAIL:-}" != signature ] ;;
+esac"#,
+        ),
+    ];
+    for (name, body) in stubs {
+        let stub = root.join(name);
+        fs::write(&stub, format!("#!/bin/sh\n{body}\n"))?;
+        fs::set_permissions(&stub, fs::Permissions::from_mode(0o755))?;
+    }
+    let verifier = root.join("verify-macos-release.sh");
+    fs::copy(tools_dir()?.join("verify-macos-release.sh"), &verifier)?;
+    let pair_check = root.join("verify-server-pair.sh");
+    fs::copy(tools_dir()?.join("verify-server-pair.sh"), &pair_check)?;
+    fs::set_permissions(&pair_check, fs::Permissions::from_mode(0o755))?;
+    let smoke = root.join("release-smoke.sh");
+    fs::write(
+        &smoke,
+        "#!/bin/sh\ntest -x \"$1\" && test \"${STUB_FAIL:-}\" != smoke\n",
+    )?;
+    fs::set_permissions(&smoke, fs::Permissions::from_mode(0o755))?;
+
+    let archive = root.join("vlie-1.2.3-darwin-arm64.tar.gz");
+    let vlie_body = format!("#!/bin/sh\n{binary}\n");
+    let vlied_body = format!("#!/bin/sh\n{engine}\n");
+    write_tar_gz(
+        &archive,
+        &[
+            ("LICENSE", b"license", 0o755),
+            ("THIRD-PARTY-NOTICES.txt", b"notices", 0o755),
+            ("vlie", vlie_body.as_bytes(), 0o755),
+            ("vlied", vlied_body.as_bytes(), 0o755),
+        ],
+    )?;
+    let digest = match checksum {
+        Some(c) => c.to_owned(),
+        None => sha256_hex(&archive)?,
+    };
+    fs::write(
+        root.join("SHA256SUMS"),
+        format!("{digest}  vlie-1.2.3-darwin-arm64.tar.gz\n"),
+    )?;
+
+    let mut cmd = Command::new("bash");
+    cmd.arg(&verifier).arg(root).args(["1.2.3", "darwin-arm64"]);
+    if let Some(status) = status_arg {
+        cmd.arg(status);
+    }
+    cmd.env("PATH", prepend_path(root)?)
+        .env("STUB_SIGNATURE", MACOS_SIGNATURE);
+    for &(k, v) in extra_env {
+        cmd.env(k, v);
+    }
+    Ok(cmd.output()?)
+}
+
+#[test]
+fn release_macos_accepts_a_signed_and_notarized_binary() -> Result<()> {
+    let result = run_macos_verify(None, MACOS_CLIENT, "echo fixture-build", None, &[])?;
+    let stdout = String::from_utf8_lossy(&result.stdout);
+    let stderr = String::from_utf8_lossy(&result.stderr);
+    assert!(result.status.success(), "{stdout}{stderr}");
+    assert!(
+        stdout
+            .lines()
+            .last()
+            .unwrap()
+            .contains("darwin-arm64 verified on arm64")
+    );
+    Ok(())
+}
+
+#[test]
+fn release_macos_reports_every_failed_check() -> Result<()> {
+    let bad_checksum = "0".repeat(64);
+    let no_runtime = MACOS_SIGNATURE.replace("(runtime)", "(none)");
+    let wrong_auth = MACOS_SIGNATURE.replace("Developer ID Application", "Apple Development");
+    let no_ts = MACOS_SIGNATURE.replace("Timestamp=", "Signed=");
+    type EnvPair<'a> = (&'a str, &'a str);
+    let cases: &[(&str, &str, Option<&str>, &[EnvPair<'_>])] = &[
+        (
+            "does not match SHA256SUMS",
+            MACOS_CLIENT,
+            Some(&bad_checksum),
+            &[],
+        ),
+        (
+            "can't run a darwin-arm64 binary",
+            MACOS_CLIENT,
+            None,
+            &[("STUB_ARCH", "x86_64")],
+        ),
+        (
+            "the signature does not verify",
+            MACOS_CLIENT,
+            None,
+            &[("STUB_FAIL", "signature")],
+        ),
+        (
+            "hardened runtime flag",
+            MACOS_CLIENT,
+            None,
+            &[("STUB_SIGNATURE", &no_runtime)],
+        ),
+        (
+            "not signed by a Developer ID",
+            MACOS_CLIENT,
+            None,
+            &[("STUB_SIGNATURE", &wrong_auth)],
+        ),
+        (
+            "no secure timestamp",
+            MACOS_CLIENT,
+            None,
+            &[("STUB_SIGNATURE", &no_ts)],
+        ),
+        (
+            "has not notarized",
+            MACOS_CLIENT,
+            None,
+            &[("STUB_FAIL", "notarization")],
+        ),
+        (
+            "release smoke test failed",
+            MACOS_CLIENT,
+            None,
+            &[("STUB_FAIL", "smoke")],
+        ),
+        ("printed 'vlie 9.9.9'", "echo 'vlie 9.9.9'", None, &[]),
+        ("vlie version failed", "exit 2", None, &[]),
+    ];
+    for &(message, binary, checksum, env_vars) in cases {
+        let result = run_macos_verify(None, binary, "echo fixture-build", checksum, env_vars)?;
+        let output = format!(
+            "{}{}",
+            String::from_utf8_lossy(&result.stdout),
+            String::from_utf8_lossy(&result.stderr)
+        );
+        assert_eq!(result.status.code(), Some(1), "{message}: {output}");
+        assert!(output.contains("::error::"), "{message}: {output}");
+        assert!(output.contains(message), "{message}: {output}");
+    }
+    Ok(())
+}
+
+#[test]
+fn release_macos_rejects_an_engine_with_wrong_build_arch_or_notarization() -> Result<()> {
+    type EnvPair<'a> = (&'a str, &'a str);
+    let cases: &[(&str, &str, &[EnvPair<'_>])] = &[
+        ("expected 'fixture-build'", "echo incompatible-build", &[]),
+        (
+            "vlied is not built for arm64",
+            "echo fixture-build",
+            &[("STUB_FILE_ARCH", "x86_64")],
+        ),
+        (
+            "Apple has not notarized the binary",
+            "echo fixture-build",
+            &[("STUB_FAIL", "engine_notarization")],
+        ),
+    ];
+    for &(message, engine, env_vars) in cases {
+        let result = run_macos_verify(None, MACOS_CLIENT, engine, None, env_vars)?;
+        let output = format!(
+            "{}{}",
+            String::from_utf8_lossy(&result.stdout),
+            String::from_utf8_lossy(&result.stderr)
+        );
+        assert_eq!(result.status.code(), Some(1), "{message}: {output}");
+        assert!(output.contains(message), "{message}: {output}");
+    }
+    Ok(())
+}
+
+#[test]
+fn release_macos_checks_an_unsigned_binary_without_claiming_it_verified() -> Result<()> {
+    let result = run_macos_verify(
+        Some("unsigned"),
+        MACOS_CLIENT,
+        "echo fixture-build",
+        None,
+        &[("STUB_FAIL", "signature")],
+    )?;
+    let stdout = String::from_utf8_lossy(&result.stdout);
+    let stderr = String::from_utf8_lossy(&result.stderr);
+    assert!(result.status.success(), "{stdout}{stderr}");
+    assert!(
+        stdout
+            .lines()
+            .last()
+            .unwrap()
+            .contains("darwin-arm64 not verified")
+    );
+    let bad_checksum = "0".repeat(64);
+    assert_eq!(
+        run_macos_verify(
+            Some("unsigned"),
+            MACOS_CLIENT,
+            "echo fixture-build",
+            Some(&bad_checksum),
+            &[],
+        )?
+        .status
+        .code(),
+        Some(1)
+    );
+    assert_eq!(
+        run_macos_verify(Some("unsigned"), "exit 3", "echo fixture-build", None, &[])?
+            .status
+            .code(),
+        Some(1)
+    );
+    assert_eq!(
+        run_macos_verify(
+            Some("unsigned"),
+            MACOS_CLIENT,
+            "echo fixture-build",
+            None,
+            &[("STUB_FAIL", "smoke")],
+        )?
+        .status
+        .code(),
+        Some(1)
+    );
+    assert_eq!(
+        run_macos_verify(Some("null"), MACOS_CLIENT, "echo fixture-build", None, &[])?
+            .status
+            .code(),
+        Some(1)
+    );
+    Ok(())
+}
+
+// --- VerifyRelease ---
+
+struct VerifyReleaseFixture {
+    _tmp: tempfile::TempDir,
+    assets: PathBuf,
+    bin: PathBuf,
+    log: PathBuf,
+}
+
+impl VerifyReleaseFixture {
+    fn new() -> Result<Self> {
+        let tmp = tempfile::tempdir()?;
+        let root = tmp.path();
+        let assets = root.join("assets");
+        let bin = root.join("bin");
+        fs::create_dir(&assets)?;
+        fs::create_dir(&bin)?;
+        let log = root.join("gh.log");
+
+        let platforms = [
+            "linux-x64-glibc",
+            "linux-arm64-glibc",
+            "linux-x64-musl",
+            "linux-arm64-musl",
+            "darwin-x64",
+            "darwin-arm64",
+            "win32-x64",
+            "win32-arm64",
+        ];
+        let targets = [
+            "linux-x64",
+            "linux-arm64",
+            "alpine-x64",
+            "alpine-arm64",
+            "darwin-x64",
+            "darwin-arm64",
+            "win32-x64",
+            "win32-arm64",
+        ];
+        let mut names = Vec::new();
+        for p in platforms {
+            let ext = if p.starts_with("win32") {
+                "zip"
+            } else {
+                "tar.gz"
+            };
+            names.push(format!("vlie-0.0.2-{p}.{ext}"));
+            names.push(format!("vlie-0.0.2-{p}.cdx.json"));
+        }
+        for t in targets {
+            names.push(format!("vlie-0.0.2-{t}.vsix"));
+            names.push(format!("vlie-0.0.2-{t}.vsix.cdx.json"));
+        }
+        for name in &names {
+            fs::write(assets.join(name), json!({"asset": name}).to_string())?;
+        }
+        let mut sums = String::new();
+        for name in names.iter().filter(|n| !n.ends_with(".json")) {
+            let digest = sha256_hex(&assets.join(name))?;
+            let _ = writeln!(sums, "{digest}  {name}");
+        }
+        fs::write(assets.join("SHA256SUMS"), sums)?;
+
+        let gh = bin.join("gh");
+        fs::write(
+            &gh,
+            r#"#!/usr/bin/env bash
+echo "$*" >> "$GH_LOG"
+if [[ "$*" == *--predicate-type* ]]; then
+  if [ -n "${GH_SBOM_MISMATCH:-}" ]; then echo '[{"verificationResult":{"statement":{"predicate":{"x":1}}}}]'; exit 0; fi
+  asset=$3; sbom="$asset.cdx.json"
+  case "$asset" in *.vsix) ;; *) sbom="${asset%.tar.gz}"; sbom="${sbom%.zip}.cdx.json" ;; esac
+  printf '[{"verificationResult":{"statement":{"predicate":%s}}}]' "$(cat "$sbom")"
+  exit 0
+fi
+if [ -n "${GH_FAIL_ON:-}" ] && [[ "$3" == *"$GH_FAIL_ON"* ]]; then exit 1; fi
+"#,
+        )?;
+        fs::set_permissions(&gh, fs::Permissions::from_mode(0o755))?;
+
+        Ok(Self {
+            _tmp: tmp,
+            assets,
+            bin,
+            log,
+        })
+    }
+
+    fn run(&self, ref_name: &str, extra_env: &[(&str, &str)]) -> Result<Output> {
+        let mut cmd = Command::new(tools_dir()?.join("verify-release.sh"));
+        cmd.arg(ref_name)
+            .arg(&self.assets)
+            .arg("vlie-dev/vlie")
+            .env("PATH", prepend_path(&self.bin)?)
+            .env("GH_LOG", &self.log);
+        for &(k, v) in extra_env {
+            cmd.env(k, v);
+        }
+        Ok(cmd.output()?)
+    }
+}
+
+#[test]
+fn release_verify_accepts_complete_attested_release_and_pins_ref() -> Result<()> {
+    let f = VerifyReleaseFixture::new()?;
+    let res = f.run("v0.0.2", &[])?;
+    assert!(
+        res.status.success(),
+        "{}",
+        String::from_utf8_lossy(&res.stderr)
+    );
+    let stdout = String::from_utf8_lossy(&res.stdout);
+    assert_eq!(stdout.matches("verified ").count(), 16);
+    let log = fs::read_to_string(&f.log)?;
+    assert!(log.contains("--source-ref refs/tags/v0.0.2"));
+    assert!(log.contains("--signer-workflow vlie-dev/vlie/.github/workflows/release.yml"));
+    Ok(())
+}
+
+#[test]
+fn release_verify_uses_full_ref_as_given() -> Result<()> {
+    let f = VerifyReleaseFixture::new()?;
+    let res = f.run("refs/heads/work", &[])?;
+    assert!(
+        res.status.success(),
+        "{}",
+        String::from_utf8_lossy(&res.stderr)
+    );
+    let log = fs::read_to_string(&f.log)?;
+    assert!(log.contains("--source-ref refs/heads/work"));
+    Ok(())
+}
+
+#[test]
+fn release_verify_rejects_tampered_missing_mismatched_and_wrong_count_assets() -> Result<()> {
+    // Changed asset
+    {
+        let f = VerifyReleaseFixture::new()?;
+        fs::write(f.assets.join("vlie-0.0.2-darwin-x64.vsix"), "tampered")?;
+        assert!(!f.run("v0.0.2", &[])?.status.success());
+    }
+    // Missing attestation
+    {
+        let f = VerifyReleaseFixture::new()?;
+        assert!(
+            !f.run("v0.0.2", &[("GH_FAIL_ON", "vlie-0.0.2-win32-arm64.zip")])?
+                .status
+                .success()
+        );
+    }
+    // Mismatched SBOM
+    {
+        let f = VerifyReleaseFixture::new()?;
+        let res = f.run("v0.0.2", &[("GH_SBOM_MISMATCH", "1")])?;
+        assert!(!res.status.success());
+        assert!(String::from_utf8_lossy(&res.stderr).contains("differs from the SBOM attested"));
+    }
+    // Wrong asset count
+    {
+        let f = VerifyReleaseFixture::new()?;
+        fs::remove_file(f.assets.join("vlie-0.0.2-linux-x64-musl.tar.gz"))?;
+        let filtered: Vec<String> = fs::read_to_string(f.assets.join("SHA256SUMS"))?
+            .lines()
+            .filter(|l| !l.contains("linux-x64-musl"))
+            .map(ToOwned::to_owned)
+            .collect();
+        fs::write(
+            f.assets.join("SHA256SUMS"),
+            format!("{}\n", filtered.join("\n")),
+        )?;
+        let res = f.run("v0.0.2", &[])?;
+        assert!(!res.status.success());
+        assert!(
+            String::from_utf8_lossy(&res.stderr).contains("expected 8 archives and 8 VSIX files")
+        );
+    }
+    Ok(())
+}
+
+// --- CocVlieJob & CocVliePublish ---
+
+#[test]
+fn release_coc_vlie_job_publishes_only_tagged_tested_tarball_via_oidc() -> Result<()> {
+    let workflow = release_workflows()?;
+    let jobs = workflow_jobs(&workflow)?;
+    let job = jobs["npm-coc-vlie"];
+    assert!(job.contains("needs: [release]"));
+    assert!(job.contains("if: vars.PUBLISH_NPM == 'true'\n"));
+    assert!(job.contains("id-token: write"));
+    for token in ["secrets.", "NODE_AUTH_TOKEN", "NPM_TOKEN", "registry-url:"] {
+        assert!(!job.contains(token), "unexpected {token}");
+    }
+    let tested = r#"run.sh "$RUNNER_TEMP/server/vlie" "$RUNNER_TEMP/coc-vlie-$VERSION.tgz""#;
+    let published = r#"publish-coc-vlie.sh "$VERSION" "$RUNNER_TEMP/coc-vlie-$VERSION.tgz""#;
+    assert!(job.find(tested).unwrap() < job.find(published).unwrap());
+    assert_eq!(job.matches("npm run build").count(), 1);
+    Ok(())
+}
+
+const NPM_STUB: &str = r#"#!/bin/sh
+echo "$*" >> "$LOG"
+case "$1" in
+  view)
+    case "$3" in
+      version)
+        if [ -n "${VIEW_ERROR:-}" ]; then echo "npm error code $VIEW_ERROR" >&2; exit 1; fi
+        if [ -f "$REGISTRY" ]; then echo "${2#coc-vlie@}"; else echo "npm error code E404" >&2; exit 1; fi ;;
+      *) cat "$REGISTRY.${3#dist-tags.}" ;;
+    esac ;;
+  publish)
+    cp "$2" "$REGISTRY"
+    echo "$VERSION" > "$REGISTRY.$4" ;;
+  install) ;;
+  pack)
+    while [ "$1" != --pack-destination ]; do shift; done
+    cp "$REGISTRY" "$2/served.tgz"
+    echo served.tgz ;;
+esac
+"#;
+
+fn run_coc_publish(
+    version: &str,
+    served: Option<&[u8]>,
+    extra_env: &[(&str, &str)],
+) -> Result<(Output, Vec<String>)> {
+    let dir = tempfile::tempdir()?;
+    let root = dir.path();
+    let npm = root.join("npm");
+    fs::write(&npm, NPM_STUB)?;
+    fs::set_permissions(&npm, fs::Permissions::from_mode(0o755))?;
+    let tarball = root.join("coc-vlie.tgz");
+    fs::write(&tarball, b"tested")?;
+    if let Some(bytes) = served {
+        fs::write(root.join("registry"), bytes)?;
+    }
+    let log_path = root.join("log");
+    let mut cmd = Command::new("bash");
+    cmd.arg(tools_dir()?.join("publish-coc-vlie.sh"))
+        .arg(version)
+        .arg(&tarball)
+        .env("PATH", prepend_path(root)?)
+        .env("LOG", &log_path)
+        .env("REGISTRY", root.join("registry"))
+        .env("VERSION", version)
+        .env("PUBLISH_RETRY_SECONDS", "0");
+    for &(k, v) in extra_env {
+        cmd.env(k, v);
+    }
+    let out = cmd.output()?;
+    let published = fs::read_to_string(&log_path)
+        .unwrap_or_default()
+        .lines()
+        .filter(|line| line.starts_with("publish "))
+        .map(ToOwned::to_owned)
+        .collect();
+    Ok((out, published))
+}
+
+#[test]
+fn release_coc_vlie_publish_channels_and_idempotency() -> Result<()> {
+    for (version, tag) in [
+        ("0.0.2-pre-alpha", "next"),
+        ("0.1.0-alpha", "next"),
+        ("0.22.0-beta", "next"),
+        ("1.1.0-beta", "next"),
+        ("0.2.0", "latest"),
+        ("1.0.0", "latest"),
+    ] {
+        let (res, published) = run_coc_publish(version, None, &[])?;
+        assert!(
+            res.status.success(),
+            "{version}: {}",
+            String::from_utf8_lossy(&res.stderr)
+        );
+        assert_eq!(published.len(), 1);
+        assert!(published[0].contains(&format!("--tag {tag} ")));
+    }
+
+    let (res, published) = run_coc_publish("0.2.0", Some(b"tested"), &[])?;
+    assert!(
+        res.status.success(),
+        "{}",
+        String::from_utf8_lossy(&res.stderr)
+    );
+    assert!(published.is_empty());
+
+    let (res, _) = run_coc_publish("0.2.0", Some(b"other"), &[])?;
+    assert_eq!(res.status.code(), Some(1));
+    assert!(String::from_utf8_lossy(&res.stderr).contains("differs from the tested tarball"));
+
+    let (res, published) = run_coc_publish("0.2.0", None, &[("VIEW_ERROR", "E500")])?;
+    assert_eq!(res.status.code(), Some(1));
+    assert!(published.is_empty());
+    Ok(())
+}

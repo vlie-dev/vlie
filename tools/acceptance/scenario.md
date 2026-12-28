@@ -1,7 +1,8 @@
 # Release acceptance scenario
 
-The Linux acceptance job runs `run.py` against the assembled release
-bundle. Each step must pass before publication.
+The Linux acceptance job runs `cargo xtask release-acceptance` (using
+the `xtask` binary built in the `build` job) against the assembled
+release bundle. Each step must pass before publication.
 
 1. Install the candidate archive with the bundled `install.sh --assets`
    into an empty home. Verify the archive checksum and the installed

@@ -5230,6 +5230,7 @@ dependencies = [
  "anyhow",
  "base64",
  "clap",
+ "flate2",
  "jiff",
  "percent-encoding",
  "regex",
@@ -5237,10 +5238,15 @@ dependencies = [
  "serde",
  "serde_json",
  "sha1",
+ "sha2",
+ "tar",
  "tempfile",
  "toml",
  "ungrammar",
+ "url",
  "uuid",
+ "which",
+ "zip",
 ]
 
 [[package]]

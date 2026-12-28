@@ -186,8 +186,9 @@ or later).
 
 On macOS, check a download with
 `tools/verify-macos-release.sh <dir> <version> <platform>` from a
-checkout of this repository with Python 3 and `jq` available. It checks
-the archive checksum and both build IDs, verifies both Developer ID
+checkout of this repository with `jq` and a Rust toolchain (or a
+prebuilt `xtask` binary in `VLIE_XTASK`) available. It checks the
+archive checksum and both build IDs, verifies both Developer ID
 signatures and Apple notarization, and runs the Java and Kotlin CLI and
 LSP smoke test. The release notes record the result for Intel and Apple
 Silicon and identify unsigned binaries whose signatures could not be
@@ -950,9 +951,10 @@ Release maintainers can preview patch, minor, or major releases with
 applying the version updates.
 
 A manual Release workflow run smoke tests all eight native builds and
-the downloaded macOS and Windows archives. To run the same check locally
-with Python 3, use `tools/release-smoke.sh <binary>` on Linux or macOS,
-or `./tools/release-smoke.ps1 -Binary <binary>` on Windows.
+the downloaded macOS and Windows archives. To run the same check
+locally, use `cargo xtask release-smoke <binary>`,
+`tools/release-smoke.sh <binary>` on Linux or macOS, or
+`./tools/release-smoke.ps1 -Binary <binary>` on Windows.
 
 Vlie is licensed under [Apache-2.0](LICENSE). Third-party notices are
 supplied alongside the corresponding assets. Server archives include

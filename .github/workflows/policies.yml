@@ -84,7 +84,7 @@ jobs:
         run: python3 tools/test-release-workflow.py
       - name: Test installers
         if: ${{ !cancelled() }}
-        run: python3 tools/test-installers.py
+        run: cargo test --locked -p vlie-xtask installers
       - name: Check SPDX headers
         if: ${{ !cancelled() }}
         run: cargo xtask license-headers
