@@ -792,47 +792,80 @@ sys.exit(0 if command in ("lsp", "mcp") else 1)
         .collect();
     assert_eq!(overlay_files, vec!["B.kt", "A.java", "B.kt", "A.java"]);
 
-    // Verify LSP request/notification sequence and key parameters for cold and warm starts.
-    for start in ["cold", "warm"] {
-        let lsp_methods: Vec<&str> = events
-            .iter()
-            .filter(|e| e["kind"] == "lsp" && e["start"] == start)
-            .filter_map(|e| e["method"].as_str())
-            .collect();
-        assert_eq!(lsp_methods.first().copied(), Some("initialize"));
-        assert_eq!(lsp_methods.get(1).copied(), Some("initialized"));
-        assert_eq!(lsp_methods.get(2).copied(), Some("textDocument/didOpen"));
-        assert_eq!(lsp_methods.get(3).copied(), Some("textDocument/diagnostic"));
-        for required in [
+    // Verify the complete ordered LSP request/notification sequence and file order
+    // for both cold and warm starts.
+    let mut expected_lsp = vec!["initialize", "initialized"];
+    for _file in ["A.java", "B.kt"] {
+        expected_lsp.extend_from_slice(&[
+            "textDocument/didOpen",
+            "textDocument/diagnostic",
             "textDocument/documentSymbol",
             "textDocument/foldingRange",
             "textDocument/semanticTokens/full",
             "textDocument/codeLens",
             "textDocument/inlayHint",
             "textDocument/formatting",
-            "textDocument/hover",
-            "textDocument/definition",
-            "textDocument/typeDefinition",
-            "textDocument/implementation",
-            "textDocument/documentHighlight",
-            "textDocument/signatureHelp",
-            "textDocument/prepareRename",
-            "textDocument/references",
-            "textDocument/codeAction",
-            "workspace/symbol",
-            "textDocument/rename",
-            "textDocument/didChange",
-            "textDocument/completion",
-            "textDocument/didClose",
-            "shutdown",
-            "exit",
-        ] {
-            assert!(
-                lsp_methods.contains(&required),
-                "{start} LSP missing {required}"
-            );
+        ]);
+        for _word in 0..2 {
+            expected_lsp.extend_from_slice(&[
+                "textDocument/hover",
+                "textDocument/definition",
+                "textDocument/typeDefinition",
+                "textDocument/implementation",
+                "textDocument/documentHighlight",
+                "textDocument/signatureHelp",
+                "textDocument/prepareRename",
+                "textDocument/references",
+                "textDocument/codeAction",
+                "workspace/symbol",
+                "textDocument/rename",
+            ]);
         }
-        assert_eq!(lsp_methods[lsp_methods.len() - 2..], ["shutdown", "exit"]);
+        for _word in 0..2 {
+            for _key in 0..4 {
+                expected_lsp
+                    .extend_from_slice(&["textDocument/didChange", "textDocument/completion"]);
+            }
+            expected_lsp.extend_from_slice(&[
+                "textDocument/diagnostic",
+                "textDocument/didChange",
+                "textDocument/diagnostic",
+            ]);
+        }
+    }
+    expected_lsp.extend_from_slice(&[
+        "textDocument/didClose",
+        "textDocument/didClose",
+        "shutdown",
+        "exit",
+    ]);
+
+    for start in ["cold", "warm"] {
+        let lsp_events: Vec<&serde_json::Value> = events
+            .iter()
+            .filter(|e| e["kind"] == "lsp" && e["start"] == start)
+            .collect();
+        let lsp_methods: Vec<&str> = lsp_events
+            .iter()
+            .filter_map(|e| e["method"].as_str())
+            .collect();
+        assert_eq!(lsp_methods, expected_lsp, "{start} LSP method sequence");
+
+        let opened: Vec<&str> = lsp_events
+            .iter()
+            .filter(|e| e["method"] == "textDocument/didOpen")
+            .filter_map(|e| e["params"]["textDocument"]["uri"].as_str())
+            .map(|uri| uri.rsplit('/').next().unwrap_or(uri))
+            .collect();
+        assert_eq!(opened, vec!["A.java", "B.kt"], "{start} LSP didOpen order");
+
+        let closed: Vec<&str> = lsp_events
+            .iter()
+            .filter(|e| e["method"] == "textDocument/didClose")
+            .filter_map(|e| e["params"]["textDocument"]["uri"].as_str())
+            .map(|uri| uri.rsplit('/').next().unwrap_or(uri))
+            .collect();
+        assert_eq!(closed, vec!["A.java", "B.kt"], "{start} LSP didClose order");
     }
 
     // Verify MCP tool calls, order (overview, B.kt relations/diagnostics/rename, A.java relations/diagnostics/rename/signature), and dry_run parameters.
