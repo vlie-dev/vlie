@@ -800,6 +800,135 @@ fn kotlin_counterpart_names_suppress_only_at_configurable_levels() {
     }
 }
 
+#[test]
+fn from_code_round_trips_every_builtin_kind() {
+    for &kind in DiagnosticKind::ALL {
+        assert_eq!(DiagnosticKind::from_code(kind.code()), Some(kind));
+    }
+    assert_eq!(DiagnosticKind::from_code("EXT001"), None);
+    assert_eq!(DiagnosticKind::from_code("my-ext/rule"), None);
+    assert_eq!(DiagnosticKind::from_code(""), None);
+}
+
+#[test]
+fn builtin_param_schemas_have_unique_non_reserved_names() {
+    for &kind in DiagnosticKind::ALL {
+        let mut seen = BTreeSet::new();
+        for spec in kind.params() {
+            assert!(
+                !spec.name.is_empty(),
+                "{} has empty param name",
+                kind.code()
+            );
+            assert_ne!(
+                spec.name,
+                "level",
+                "{} declares reserved param name 'level'",
+                kind.code()
+            );
+            assert!(
+                seen.insert(spec.name),
+                "{} declares duplicate param {:?}",
+                kind.code(),
+                spec.name
+            );
+        }
+    }
+}
+
+mod params_probe {
+    use crate::diagnostics::descriptor::{Counterpart, DiagnosticTag, JavacStage, LevelRule};
+    use crate::diagnostics::kind::diagnostics;
+    use crate::diagnostics::severity::Severity;
+
+    diagnostics! {
+        Plain = "J60998" => vlie_only, "plain", level = Warning, default = off;
+        Parameterized = "J60999" => vlie_only, "parameterized", level = Warning, default = off,
+            params = ["pattern": String, "max": Int, "strict": Bool, "order": List];
+    }
+}
+
+#[test]
+fn descriptor_declares_typed_parameter_schema() {
+    let plain = params_probe::DiagnosticKind::Plain;
+    let parameterized = params_probe::DiagnosticKind::Parameterized;
+    assert_eq!(params_probe::DiagnosticKind::ALL, &[plain, parameterized]);
+    assert_eq!(plain.code(), "J60998");
+    assert_eq!(parameterized.code(), "J60999");
+    assert_eq!(parameterized.category(), Category::NamingConventions);
+    assert_eq!(parameterized.name(), "Parameterized");
+    assert_eq!(parameterized.message(), "parameterized");
+    assert_eq!(
+        parameterized.level_rule(),
+        LevelRule::Fixed(Severity::Warning)
+    );
+    assert_eq!(parameterized.counterpart(), Counterpart::VlieOnly);
+    assert!(!parameterized.enabled_by_default());
+    assert!(!parameterized.mandatory_javac_warning());
+    assert_eq!(parameterized.doclint_group(), None);
+    assert_eq!(parameterized.tag(), None);
+    assert_eq!(parameterized.javac_lint(), None);
+    assert_eq!(parameterized.javac_stage(), None);
+    assert!(plain.params().is_empty());
+    assert!(parameterized.suppression_names().is_empty());
+    assert_eq!(parameterized.vlie_suppression_name(), None);
+    assert_eq!(
+        parameterized.params(),
+        &[
+            RuleParamSpec {
+                name: "pattern",
+                param_type: RuleParamType::String,
+            },
+            RuleParamSpec {
+                name: "max",
+                param_type: RuleParamType::Int,
+            },
+            RuleParamSpec {
+                name: "strict",
+                param_type: RuleParamType::Bool,
+            },
+            RuleParamSpec {
+                name: "order",
+                param_type: RuleParamType::List,
+            },
+        ]
+    );
+    assert_eq!(
+        params_probe::DiagnosticKind::from_code("J60999"),
+        Some(parameterized)
+    );
+    assert_eq!(params_probe::DiagnosticKind::from_code("J00000"), None);
+}
+
+#[test]
+fn rule_param_value_accessors() {
+    let b = RuleParamValue::Bool(true);
+    let i = RuleParamValue::Int(120);
+    let s = RuleParamValue::String("^[A-Z]+$".into());
+    let l = RuleParamValue::List(vec!["public".into(), "static".into()].into_boxed_slice());
+
+    assert_eq!(b.param_type(), RuleParamType::Bool);
+    assert_eq!(b.as_bool(), Some(true));
+    assert_eq!(b.as_int(), None);
+
+    assert_eq!(i.param_type(), RuleParamType::Int);
+    assert_eq!(i.as_int(), Some(120));
+    assert_eq!(i.as_str(), None);
+
+    assert_eq!(s.param_type(), RuleParamType::String);
+    assert_eq!(s.as_str(), Some("^[A-Z]+$"));
+    assert_eq!(s.as_list(), None);
+
+    assert_eq!(l.param_type(), RuleParamType::List);
+    assert_eq!(l.as_list().map(|v| v.len()), Some(2));
+    assert_eq!(l.as_bool(), None);
+
+    assert_eq!(RuleParamType::Bool.to_string(), "boolean");
+    assert_eq!(RuleParamType::Int.to_string(), "integer");
+    assert_eq!(RuleParamType::String.to_string(), "string");
+    assert_eq!(RuleParamType::List.to_string(), "list of strings");
+}
+
 /// ADR-0394: javac 25 reports these lint categories with no `-Xlint` option,
 /// and Vlie gives `always` to a warning key javac prints with no category.
 /// `Lint`'s constructor turns on all but `options` with no `-Xlint`; javac's
@@ -1091,6 +1220,11 @@ fn non_javac_lint_descriptor_can_declare_default_off() {
     assert_eq!(off.javac_stage(), None);
     assert_eq!(off.suppression_names(), &[]);
     assert_eq!(off.vlie_suppression_name(), None);
+    assert_eq!(
+        default_off_probe::DiagnosticKind::from_code("K46999"),
+        Some(off)
+    );
+    assert!(off.params().is_empty());
 }
 
 /// Criterion 3, REQ-3400: a descriptor's level is a field of its own, so
@@ -1124,6 +1258,15 @@ fn changing_a_level_changes_no_code() {
     assert_eq!(error.tag(), warning.tag());
     assert_eq!(error.javac_lint(), warning.javac_lint());
     assert_eq!(error.javac_stage(), warning.javac_stage());
+    assert_eq!(
+        error_level::DiagnosticKind::from_code("J01999"),
+        Some(error)
+    );
+    assert_eq!(
+        warning_level::DiagnosticKind::from_code("J01999"),
+        Some(warning)
+    );
+    assert_eq!(error.params(), warning.params());
 }
 
 /// Criterion 4, REQ-3418: `K01066` mirrors kotlinc's

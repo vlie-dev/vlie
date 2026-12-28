@@ -17,6 +17,7 @@ parking_lot = { workspace = true }
 vlie-common = { path = "../vlie-common" }
 serde = { version = "1", features = ["derive"] }
 serde_json = { workspace = true }
+smol_str = { workspace = true }
 thiserror = "2"
 toml = "1"
 tracing = { workspace = true }

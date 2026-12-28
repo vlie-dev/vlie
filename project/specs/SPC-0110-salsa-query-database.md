@@ -50,7 +50,7 @@ states:
 | Dimension            | Current state                                                                                                                                   |
 | -------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
 | Implementation state | **Implemented** — production database, `Db` trait, inputs, interned IDs, VFS bridge, `AvailabilityLevel`, and `TestDb` are live on `salsa` 0.28 |
-| Owning crate         | `crates/vlie-salsa` (`src/{lib,db,inputs,interned,declaring,refinement,core_types,javac_options,vfs_bridge,test_db}.rs`)                        |
+| Owning crate         | `crates/vlie-salsa` (`src/{lib,db,inputs,interned,declaring,refinement,rule_params,core_types,javac_options,vfs_bridge,test_db}.rs`)            |
 
 ## Scope
 
@@ -142,13 +142,27 @@ and re-runs when the handle is set or updated (`REQ-0400`).
   `ProjectConfig` (defined in `inputs.rs` without a production
   populator). `SourceRoot` is also defined in `inputs.rs` without a
   production populator.
-- **Folder diagnostic configuration**: `Handles` stores an ordered list
-  of canonical slash-separated workspace folder paths and
-  `DiagnosticsConfig` handles. `source_diagnostics_config` is a tracked
-  lookup from `SourceFile::path` that selects the deepest containing
-  folder, falling back to the first configuration for outside files. A
-  change to one folder backdates lookups whose selected handle stays
+- **Folder diagnostic configuration and per-rule parameters**: `Handles`
+  stores an ordered list of canonical slash-separated workspace folder
+  paths and `DiagnosticsConfig` handles.
+  `source_diagnostics_config_index` is a tracked lookup from
+  `SourceFile::path` that selects the deepest containing folder index
+  (falling back to index `0` for outside files), and
+  `source_diagnostics_config` returns the handle at that index; a change
+  to one folder backdates lookups whose selected index or handle stays
   equal. Single-project callers install one fallback configuration.
+  `DiagnosticsConfig::rule_params` (defaulted empty) stores per-rule
+  parameters as `BTreeMap<SmolStr, BTreeMap<SmolStr, RuleParamValue>>`.
+  `vlie_salsa::rule_params` and `rule_params_for_code`
+  (`crates/vlie-salsa/src/rule_params.rs`) resolve the folder index
+  through `source_diagnostics_config_index` and read one rule's
+  `RuleParams` through the tracked
+  `folder_rule_params(db, code, folder_index)` query. On live reload, a
+  parameter-only `.vlie.toml` edit updates
+  `DiagnosticsConfig::rule_params` in place via `set_rule_params`,
+  leaving the handle, `source_diagnostics_config`, and `check_enabled`
+  untouched while `folder_rule_params` backdates for every rule whose
+  parameters did not change.
 - **Generated-source provenance and
   `DiagnosticsConfig::lint_generated`**:
   `vlie_salsa::is_generated(db, source)` is a memoized query over
@@ -635,12 +649,13 @@ under its `FileId` (with caller-supplied per-file durability), every
 singleton input (copied in one exhaustive call so adding a handle
 without copying fails to compile), with every folder configuration
 handle recreated in order and every field of each `DiagnosticsConfig`
-including `lint_generated`, and the availability level. Dropping the old
-database releases intern tables and fixpoint memos that LRU eviction
-never frees. `VlieDatabase::outstanding_snapshots` reports live database
-clones so the language server only runs idle reclamation when no request
-snapshot is active and guards main-loop mutations against runaway
-snapshot accumulation (`SPC-0260`).
+including `lint_generated` and `rule_params`, and the availability
+level. Dropping the old database releases intern tables and fixpoint
+memos that LRU eviction never frees.
+`VlieDatabase::outstanding_snapshots` reports live database clones so
+the language server only runs idle reclamation when no request snapshot
+is active and guards main-loop mutations against runaway snapshot
+accumulation (`SPC-0260`).
 
 ## Failure paths
 

@@ -29,7 +29,8 @@ mod tests;
 
 pub use category::{Category, ThemeKind};
 pub use descriptor::{
-    Counterpart, DiagnosticTag, JavacStage, LevelRule, SuppressionName, SuppressionTool,
+    Counterpart, DiagnosticTag, JavacStage, LevelRule, RuleParamSpec, RuleParamType,
+    RuleParamValue, SuppressionName, SuppressionTool,
 };
 pub use diagnostic::{
     Diagnostic, DiagnosticContext, DiagnosticReport, RelatedInformation, TextReplacement, TypeName,

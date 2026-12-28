@@ -2,7 +2,7 @@
 id: SPC-0230
 artifact: spec
 status: live
-revised: 2026-12-24
+revised: 2026-12-28
 states:
   [
     REQ-1245,
@@ -199,6 +199,12 @@ Each table entry specifies, in this order:
   `Sonar`, `Detekt`, `Ktlint`, `Diktat`, `Eclipse`, `AndroidLint`)
   indexed lazily in `SuppressionIndex`
   (`crates/vlie-common/src/diagnostics/suppression_index.rs`).
+- Optional `params = ["name": Bool | Int | String | List, ...]`
+  (`params`, default `&[]`), declaring the `RuleParamSpec` schema of
+  typed per-rule parameters accepted in `[lint.rules."<code>"]`.
+  `DiagnosticKind::from_code` resolves a code string back to its
+  built-in `DiagnosticKind` so `.vlie.toml` parsing can validate
+  built-in rule parameters against `params`.
 
 Additional metadata is derived statically in
 `crates/vlie-common/src/diagnostics/meta/mod.rs`:

@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: configuration
-revised: 2026-12-25
+revised: 2026-12-28
 ---
 
 # Configuration requirements
@@ -33,13 +33,17 @@ versions) and report no error.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-28
 - verification: behavioural
-- tests: [crates/vlie-common/src/counters.rs]
+- tests: [crates/vlie-common/src/counters.rs,
+  crates/vlie-project/src/config/rules.rs]
 
-When `.vlie.toml` has malformed TOML syntax or a `[lint.categories]` or
-`[lint.rules]` value other than `"error"`, `"warning"`, `"suggestion"`,
-`"hint"`, or `"off"`, configuration loading MUST fail with a message
+When `.vlie.toml` has malformed TOML syntax, a `[lint.categories]` value
+other than `"error"`, `"warning"`, `"information"`, `"hint"`, or
+`"off"`, a `[lint.rules]` entry that is neither one of those level
+strings nor a valid rule table (with an optional `level` key of those
+five values and typed parameters), or an unknown or mistyped parameter
+for a built-in rule, configuration loading MUST fail with a message
 naming the offending key, and the caller halts rather than running with
 a partial configuration.
 
@@ -47,12 +51,22 @@ a partial configuration.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-28
 - verification: behavioural
-- tests: [crates/vlie-common/src/counters.rs]
+- tests: [crates/vlie-common/src/counters.rs,
+  crates/vlie-project/src/config/rules.rs]
 
-When `.vlie.toml` contains an unknown table or key, configuration
-loading MUST accept the file and ignore that key.
+When `.vlie.toml` contains an unrecognized top-level table or an
+unrecognized structural field inside a fixed-schema section,
+configuration loading MUST accept the file and ignore it (warning on
+unrecognized `[starlark]` keys and on the user-only `[daemon]` table).
+Dynamic map sections apply their own entry rules: `[lint.categories]`
+rejects unknown category slugs (`ConfigError::UnknownCategory`),
+built-in `[lint.rules."<code>"]` tables reject unknown parameter keys
+(`ConfigError::InvalidRuleParam`), and extension `[lint.rules."<code>"]`
+tables retain arbitrary parameter keys whose values map to
+`RuleParamValue` while rejecting unsupported value types
+(`ConfigError::InvalidRuleParam`).
 
 ## REQ-3304
 
@@ -221,7 +235,7 @@ on a newer version.
 
 - class: functional
 - status: approved
-- revised: 2026-12-25
+- revised: 2026-12-28
 - verification: behavioural
 - tests: [crates/vlie-config/src/lib.rs, crates/vlie-config/src/path.rs,
   crates/vlie-project/src/config.rs,

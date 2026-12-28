@@ -36,6 +36,9 @@
 //! - `, suppress = [Tool: "name", ...]`, declared Vlie and foreign-tool
 //!   suppression names accepted by `@SuppressWarnings`, `@Suppress`,
 //!   `@SuppressLint`, and `// noinspection` (the default is none).
+//! - `, params = ["name": Type, ...]`, the per-rule parameter schema accepted
+//!   in `[lint.rules."<code>"]`, where each `Type` is `Bool`, `Int`, `String`,
+//!   or `List` (the default is empty).
 
 use super::descriptor::{Counterpart, DiagnosticTag, JavacStage, LevelRule};
 use super::severity::Severity;
@@ -43,7 +46,7 @@ use super::severity::Severity;
 /// Generates [`DiagnosticKind`] and its per-variant tables from one list of
 /// `Variant = "code" => counterpart, "message" [, theme = C] [, level = L [=> L2 @ "F"]]
 /// [, tag = T] [, lint = "category" [mandatory]] [, default = off]
-/// [, doclint = "group"] [, stage = S] [, suppress = [Tool: "name", ...]];` entries.
+/// [, doclint = "group"] [, stage = S] [, suppress = [Tool: "name", ...]] [, params = ["name": Type, ...]];` entries.
 macro_rules! diagnostics {
     (@stage) => { None };
     (@stage $stage:ident) => { Some(JavacStage::$stage) };
@@ -53,6 +56,15 @@ macro_rules! diagnostics {
             tool: $crate::diagnostics::SuppressionTool::$tool,
             name: $name,
         } ),+ ]
+    };
+    (@params) => { &[] };
+    (@params $( $param_name:literal : $param_type:ident ),* $(,)?) => {
+        &[
+            $( $crate::RuleParamSpec {
+                name: $param_name,
+                param_type: $crate::RuleParamType::$param_type,
+            } ),*
+        ]
     };
     (@level) => { LevelRule::Fixed(Severity::Error) };
     (@level $level:ident) => { LevelRule::Fixed(Severity::$level) };
@@ -86,7 +98,8 @@ macro_rules! diagnostics {
          $(, default = $default:ident)?
          $(, doclint = $doclint:literal)?
          $(, stage = $stage:ident)?
-         $(, suppress = [ $($sup_tool:ident : $sup_name:literal),+ $(,)? ])? ; )* ) => {
+         $(, suppress = [ $($sup_tool:ident : $sup_name:literal),+ $(,)? ])?
+         $(, params = [ $( $param_name:literal : $param_type:ident ),* $(,)? ] )? ; )* ) => {
         /// A flat enum of every diagnostic kind across all pipeline stages.
         ///
         /// All variants are [`Copy`]. The only variant that requires extra context
@@ -108,6 +121,16 @@ macro_rules! diagnostics {
             /// Returns the machine-readable code string (e.g., `"J01065"`).
             pub fn code(self) -> &'static str {
                 match self { $( DiagnosticKind::$variant => $code, )* }
+            }
+
+            /// Looks up a built-in diagnostic kind by its machine-readable code
+            /// string (e.g., `"J50001"`), returning `None` for unknown or
+            /// extension codes.
+            pub fn from_code(code: &str) -> Option<Self> {
+                match code {
+                    $( $code => Some(DiagnosticKind::$variant), )*
+                    _ => None,
+                }
             }
 
             /// The theme used by configuration, defaulting to the theme at assignment.
@@ -229,6 +252,16 @@ macro_rules! diagnostics {
                     .iter()
                     .find(|entry| entry.tool == $crate::diagnostics::SuppressionTool::Vlie)
                     .map(|entry| entry.name)
+            }
+
+            /// Returns the per-rule parameter schema accepted by this diagnostic
+            /// in `[lint.rules."<code>"]`. Empty for diagnostics without
+            /// parameters.
+            pub fn params(self) -> &'static [$crate::RuleParamSpec] {
+                match self {
+                    $( DiagnosticKind::$variant =>
+                        diagnostics!(@params $($($param_name : $param_type),*)?), )*
+                }
             }
 
         }
