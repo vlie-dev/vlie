@@ -547,6 +547,21 @@ pub fn inference<'db>(db: &'db dyn Db, func: FunctionLoc<'db>) -> Arc<InferenceR
     }
 }
 
+/// Run type inference for a single function body without reading or storing
+/// the body's Salsa inference memo.
+///
+/// Intended for benchmarking per-body inference latency (`REQ-3901`) after
+/// prerequisite queries (item trees, declaration index, import maps, stubs,
+/// supertypes, lowered bodies, and implicit return types of callees) have been
+/// warmed on `db`. Always executes the full inference pass for `func` even
+/// when `inference_acyclic` or `inference_cyclic` already holds a memo for it.
+pub fn inference_uncached<'db>(
+    db: &'db dyn Db,
+    func: FunctionLoc<'db>,
+) -> Arc<InferenceResult<'db>> {
+    infer_measured(db, func)
+}
+
 /// Inference-dependent facts supplied to name resolution outside an active
 /// inference walk: whether a Java `switch` statement is enhanced by its
 /// selector's inferred type (JLS 14.11.2), read from [`inference`].

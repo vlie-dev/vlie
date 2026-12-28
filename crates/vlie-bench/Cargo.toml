@@ -21,11 +21,14 @@ vlie-analysis = { path = "../vlie-analysis" }
 vlie-cfg = { path = "../vlie-cfg" }
 vlie-common = { path = "../vlie-common" }
 vlie-corpus = { path = "../vlie-corpus" }
+vlie-def = { path = "../vlie-def" }
 vlie-formatter = { path = "../vlie-formatter" }
 vlie-hir = { path = "../vlie-hir" }
+vlie-infer = { path = "../vlie-infer" }
 vlie-lsp = { path = "../vlie-lsp" }
 vlie-parser = { path = "../vlie-parser" }
 vlie-project = { path = "../vlie-project" }
+vlie-resolve = { path = "../vlie-resolve" }
 vlie-salsa = { path = "../vlie-salsa" }
 vlie-service = { path = "../vlie-service" }
 vlie-stubs = { path = "../vlie-stubs" }
@@ -43,3 +46,6 @@ tempfile = "3"
 toml = "1"
 walkdir = "2"
 xxhash-rust = { version = "0.8", features = ["xxh3"] }
+
+[dev-dependencies]
+salsa = "0.28"
