@@ -1,4 +1,5 @@
 ## Source
+//! tests: K46001 suppressed-by-all
 // ===== file: PlatformBox.java =====
 package test;
 
@@ -27,5 +28,5 @@ fun unsuppressedOutsideScope(factory: Factory): Box {
 
 ## Diagnostics
   (count: 2)
-K32001    KDivisionByZero                      This integer division by a constant zero throws ArithmeticException whenever it runs. Check the divisor.  18:28..18:33  "x / 0"
-K46001    KPlatformTypeCoercion                Java platform type 'Box!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  22:18..22:32  "factory.make()"
+K32001    KDivisionByZero                      This integer division by a constant zero throws ArithmeticException whenever it runs. Check the divisor.  19:28..19:33  "x / 0"
+K46001    KPlatformTypeCoercion                Java platform type 'Box!' is coerced to a non-null type here. Add an explicit type or a null check to make the nullability intent explicit.  23:18..23:32  "factory.make()"

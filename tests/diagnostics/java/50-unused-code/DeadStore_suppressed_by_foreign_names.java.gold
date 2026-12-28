@@ -1,7 +1,8 @@
 ## Source
+//! tests: J50003 suppressed-by-foreign-names
 //! enable: J50002, J50003
 //! xlint: divzero
-//! verdict: javac 25.0.5 accept h=967eeab1148cd946 compiler.warn.div.zero@10:20
+//! verdict: javac 25.0.5 accept h=967eeab1148cd946 compiler.warn.div.zero@11:20
 class DeadStore_suppressed_by_foreign_names {
     @SuppressWarnings("UnusedVariable")
     int suppressedByErrorProne(int n) {
@@ -74,10 +75,10 @@ class DeadStore_suppressed_by_foreign_names {
 
 ## Diagnostics
   (count: 7)
-J32002    DivisionByConstantZero               This integer division by a constant zero throws ArithmeticException whenever it runs. Check the divisor.  10:20..10:21  "0"
-J50002    UnusedLocalVariable                  Local variable 'unused' is never read. Remove it, or use its value.  16:13..16:19  "unused"
-J50002    UnusedLocalVariable                  Local variable 'unused' is never read. Remove it, or use its value.  26:13..26:19  "unused"
-J50002    UnusedLocalVariable                  Local variable 'unused' is never read. Remove it, or use its value.  36:13..36:19  "unused"
-J50002    UnusedLocalVariable                  Local variable 'unused' is never read. Remove it, or use its value.  46:13..46:19  "unused"
-J50002    UnusedLocalVariable                  Local variable 'unused' is never read. Remove it, or use its value.  56:13..56:19  "unused"
-J50003    DeadStore                            The value assigned to 'x' here is never read: every path overwrites it or leaves its scope first. Remove the assignment.  67:9..67:10   "x"
+J32002    DivisionByConstantZero               This integer division by a constant zero throws ArithmeticException whenever it runs. Check the divisor.  11:20..11:21  "0"
+J50002    UnusedLocalVariable                  Local variable 'unused' is never read. Remove it, or use its value.  17:13..17:19  "unused"
+J50002    UnusedLocalVariable                  Local variable 'unused' is never read. Remove it, or use its value.  27:13..27:19  "unused"
+J50002    UnusedLocalVariable                  Local variable 'unused' is never read. Remove it, or use its value.  37:13..37:19  "unused"
+J50002    UnusedLocalVariable                  Local variable 'unused' is never read. Remove it, or use its value.  47:13..47:19  "unused"
+J50002    UnusedLocalVariable                  Local variable 'unused' is never read. Remove it, or use its value.  57:13..57:19  "unused"
+J50003    DeadStore                            The value assigned to 'x' here is never read: every path overwrites it or leaves its scope first. Remove the assignment.  68:9..68:10   "x"

@@ -1,3 +1,4 @@
+//! tests: K29001 suppressed-by-detekt
 //! options: -Wextra
 @Suppress("UnusedVariable")
 fun byBare(x: Int): Int {

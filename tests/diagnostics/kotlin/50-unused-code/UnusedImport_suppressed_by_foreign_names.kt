@@ -1,3 +1,4 @@
+//! tests: K50001 suppressed-by-foreign-names
 // ===== file: lib/Lib.kt =====
 package lib
 

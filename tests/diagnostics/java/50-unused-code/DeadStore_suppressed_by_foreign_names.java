@@ -1,6 +1,7 @@
+//! tests: J50003 suppressed-by-foreign-names
 //! enable: J50002, J50003
 //! xlint: divzero
-//! verdict: javac 25.0.5 accept h=967eeab1148cd946 compiler.warn.div.zero@10:20
+//! verdict: javac 25.0.5 accept h=967eeab1148cd946 compiler.warn.div.zero@11:20
 class DeadStore_suppressed_by_foreign_names {
     @SuppressWarnings("UnusedVariable")
     int suppressedByErrorProne(int n) {

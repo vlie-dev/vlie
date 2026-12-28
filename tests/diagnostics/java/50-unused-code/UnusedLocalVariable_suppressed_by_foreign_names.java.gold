@@ -1,7 +1,8 @@
 ## Source
+//! tests: J50002 suppressed-by-foreign-names
 //! enable: J50002, J50003
 //! xlint: divzero
-//! verdict: javac 25.0.5 accept h=0a072e87a4ec117d compiler.warn.div.zero@12:20 compiler.warn.div.zero@19:20 compiler.warn.div.zero@36:20 compiler.warn.div.zero@63:20
+//! verdict: javac 25.0.5 accept h=0a072e87a4ec117d compiler.warn.div.zero@13:20 compiler.warn.div.zero@20:20 compiler.warn.div.zero@37:20 compiler.warn.div.zero@64:20
 @interface SuppressLint {
     String[] value();
 }
@@ -92,14 +93,14 @@ class UnusedLocalVariable_suppressed_by_foreign_names {
 
 ## Diagnostics
   (count: 11)
-J32002    DivisionByConstantZero               This integer division by a constant zero throws ArithmeticException whenever it runs. Check the divisor.  12:20..12:21  "0"
-J32002    DivisionByConstantZero               This integer division by a constant zero throws ArithmeticException whenever it runs. Check the divisor.  19:20..19:21  "0"
-J50003    DeadStore                            The value assigned to 'x' here is never read: every path overwrites it or leaves its scope first. Remove the assignment.  27:9..27:10   "x"
-J32002    DivisionByConstantZero               This integer division by a constant zero throws ArithmeticException whenever it runs. Check the divisor.  36:20..36:21  "0"
-J50003    DeadStore                            The value assigned to 'x' here is never read: every path overwrites it or leaves its scope first. Remove the assignment.  44:9..44:10   "x"
-J50003    DeadStore                            The value assigned to 'x' here is never read: every path overwrites it or leaves its scope first. Remove the assignment.  54:9..54:10   "x"
-J32002    DivisionByConstantZero               This integer division by a constant zero throws ArithmeticException whenever it runs. Check the divisor.  63:20..63:21  "0"
-J50002    UnusedLocalVariable                  Local variable 'h' is never read. Remove it, or use its value.  70:13..70:14  "h"
-J50002    UnusedLocalVariable                  Local variable 'i' is never read. Remove it, or use its value.  76:13..76:14  "i"
-J50002    UnusedLocalVariable                  Local variable 'j' is never read. Remove it, or use its value.  82:13..82:14  "j"
-J50002    UnusedLocalVariable                  Local variable 'k' is never read. Remove it, or use its value.  87:13..87:14  "k"
+J32002    DivisionByConstantZero               This integer division by a constant zero throws ArithmeticException whenever it runs. Check the divisor.  13:20..13:21  "0"
+J32002    DivisionByConstantZero               This integer division by a constant zero throws ArithmeticException whenever it runs. Check the divisor.  20:20..20:21  "0"
+J50003    DeadStore                            The value assigned to 'x' here is never read: every path overwrites it or leaves its scope first. Remove the assignment.  28:9..28:10   "x"
+J32002    DivisionByConstantZero               This integer division by a constant zero throws ArithmeticException whenever it runs. Check the divisor.  37:20..37:21  "0"
+J50003    DeadStore                            The value assigned to 'x' here is never read: every path overwrites it or leaves its scope first. Remove the assignment.  45:9..45:10   "x"
+J50003    DeadStore                            The value assigned to 'x' here is never read: every path overwrites it or leaves its scope first. Remove the assignment.  55:9..55:10   "x"
+J32002    DivisionByConstantZero               This integer division by a constant zero throws ArithmeticException whenever it runs. Check the divisor.  64:20..64:21  "0"
+J50002    UnusedLocalVariable                  Local variable 'h' is never read. Remove it, or use its value.  71:13..71:14  "h"
+J50002    UnusedLocalVariable                  Local variable 'i' is never read. Remove it, or use its value.  77:13..77:14  "i"
+J50002    UnusedLocalVariable                  Local variable 'j' is never read. Remove it, or use its value.  83:13..83:14  "j"
+J50002    UnusedLocalVariable                  Local variable 'k' is never read. Remove it, or use its value.  88:13..88:14  "k"

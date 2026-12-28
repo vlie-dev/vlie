@@ -1,4 +1,5 @@
 ## Source
+//! tests: K29001 suppressed-by-detekt
 //! options: -Wextra
 @Suppress("UnusedVariable")
 fun byBare(x: Int): Int {
@@ -39,9 +40,9 @@ fun byInventedRuleset(): Int {
 
 ## Diagnostics
   (count: 6)
-K32001    KDivisionByZero                      This integer division by a constant zero throws ArithmeticException whenever it runs. Check the divisor.  5:12..5:17    "x / 0"
-K32001    KDivisionByZero                      This integer division by a constant zero throws ArithmeticException whenever it runs. Check the divisor.  11:12..11:17  "x / 0"
-K32001    KDivisionByZero                      This integer division by a constant zero throws ArithmeticException whenever it runs. Check the divisor.  17:12..17:17  "x / 0"
-K32001    KDivisionByZero                      This integer division by a constant zero throws ArithmeticException whenever it runs. Check the divisor.  23:12..23:17  "x / 0"
-K32001    KDivisionByZero                      This integer division by a constant zero throws ArithmeticException whenever it runs. Check the divisor.  29:12..29:17  "x / 0"
-K29001    KUnusedVariable                      Variable 'unused' is never used. Remove it.         34:9..34:15   "unused"
+K32001    KDivisionByZero                      This integer division by a constant zero throws ArithmeticException whenever it runs. Check the divisor.  6:12..6:17    "x / 0"
+K32001    KDivisionByZero                      This integer division by a constant zero throws ArithmeticException whenever it runs. Check the divisor.  12:12..12:17  "x / 0"
+K32001    KDivisionByZero                      This integer division by a constant zero throws ArithmeticException whenever it runs. Check the divisor.  18:12..18:17  "x / 0"
+K32001    KDivisionByZero                      This integer division by a constant zero throws ArithmeticException whenever it runs. Check the divisor.  24:12..24:17  "x / 0"
+K32001    KDivisionByZero                      This integer division by a constant zero throws ArithmeticException whenever it runs. Check the divisor.  30:12..30:17  "x / 0"
+K29001    KUnusedVariable                      Variable 'unused' is never used. Remove it.         35:9..35:15   "unused"

@@ -1,3 +1,4 @@
+//! tests: K46001 suppressed-by-foreign-names
 // ===== file: PlatformBox.java =====
 package test;
 

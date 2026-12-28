@@ -1,6 +1,8 @@
 ## Source
+//! tests: J30003 suppressed-by-eclipse
+//! tests: J30004 suppressed-by-eclipse
 //! xlint: restricted,divzero
-//! verdict: javac 25.0.5 accept h=7a782de38342f378 compiler.warn.sun.proprietary@6:17 compiler.warn.restricted.method@7:15 compiler.warn.div.zero@8:38 compiler.warn.sun.proprietary@14:17 compiler.warn.restricted.method@16:15
+//! verdict: javac 25.0.5 accept h=7a782de38342f378 compiler.warn.sun.proprietary@8:17 compiler.warn.restricted.method@9:15 compiler.warn.div.zero@10:38 compiler.warn.sun.proprietary@16:17 compiler.warn.restricted.method@18:15
 class InternalProprietaryApiUse_suppressed_by_eclipse {
     @SuppressWarnings("restriction")
     int suppressedProprietaryAndRestricted(int x) {
@@ -21,6 +23,6 @@ class InternalProprietaryApiUse_suppressed_by_eclipse {
 
 ## Diagnostics
   (count: 3)
-J32002    DivisionByConstantZero               This integer division by a constant zero throws ArithmeticException whenever it runs. Check the divisor.  8:38..8:39    "0"
-J30003    InternalProprietaryApiUse            'sun.misc.Unsafe' is internal proprietary API of the Java Development Kit and may be removed in a future release. Move to a supported API.  14:17..14:24  ".Unsafe"
-J30004    RestrictedMethodUse                  'java.lang.System.loadLibrary' is a restricted method, which can crash the virtual machine or corrupt memory if misused. Grant native access to the module that calls it, and use it with care.  16:15..16:27  ".loadLibrary"
+J32002    DivisionByConstantZero               This integer division by a constant zero throws ArithmeticException whenever it runs. Check the divisor.  10:38..10:39  "0"
+J30003    InternalProprietaryApiUse            'sun.misc.Unsafe' is internal proprietary API of the Java Development Kit and may be removed in a future release. Move to a supported API.  16:17..16:24  ".Unsafe"
+J30004    RestrictedMethodUse                  'java.lang.System.loadLibrary' is a restricted method, which can crash the virtual machine or corrupt memory if misused. Grant native access to the module that calls it, and use it with care.  18:15..18:27  ".loadLibrary"

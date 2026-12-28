@@ -1,4 +1,5 @@
 ## Source
+//! tests: K50001 suppressed-by-foreign-names
 // ===== file: lib/Lib.kt =====
 package lib
 
@@ -15,4 +16,4 @@ fun wrongForms(): Int = 7
 
 ## Diagnostics
   (count: 1)
-K50001    KUnusedImport                        Import 'lib.Helper' is never used. Remove it.       10:1..10:18   "import lib.Helper"
+K50001    KUnusedImport                        Import 'lib.Helper' is never used. Remove it.       11:1..11:18   "import lib.Helper"
