@@ -4600,10 +4600,11 @@ fn resolve_generic_method<'db>(
         .map(|(_, actual)| *actual)
         .chain(target)
         .collect();
-    let interacts_with_postponed = pairs
+    let args_interact_with_postponed = pairs
         .iter()
-        .any(|(_, actual)| type_contains_any_postponed(ctx, *actual))
-        || target.is_some_and(|t| type_contains_any_postponed(ctx, t));
+        .any(|(_, actual)| type_contains_any_postponed(ctx, *actual));
+    let target_interacts_with_postponed =
+        target.is_some_and(|t| type_contains_any_postponed(ctx, t));
     let in_argument_position = (ctx.call_arguments.contains(&expr_id)
         || ctx.lambda_results.contains(&expr_id))
         && !ctx.call_receivers.contains(&expr_id);
@@ -4612,12 +4613,12 @@ fn resolve_generic_method<'db>(
         .any(|&arg| is_callback_argument(ctx, arg) && ctx.in_progress.expr_tys.get(arg).is_none());
     let proper_target =
         target.is_some_and(|t| !t.has_error(ctx.db) && !type_contains_any_postponed(ctx, t));
-    let kotlin_call_mode = if interacts_with_postponed {
-        super::solve::KotlinCallMode::PclaPostponedCall
-    } else if has_pending_callbacks && in_argument_position && !proper_target {
+    let kotlin_call_mode = if has_pending_callbacks && in_argument_position && !proper_target {
         super::solve::KotlinCallMode::Partial
-    } else if in_argument_position && !proper_target {
+    } else if in_argument_position && !proper_target && !args_interact_with_postponed {
         super::solve::KotlinCallMode::AutoPartial
+    } else if args_interact_with_postponed || target_interacts_with_postponed {
+        super::solve::KotlinCallMode::PclaPostponedCall
     } else {
         super::solve::KotlinCallMode::Full
     };
@@ -6823,6 +6824,9 @@ pub(super) fn type_selected_member<'db>(
     ) {
         return Some(result);
     }
+    if !super::flow::is_java(ctx) {
+        finalize_nested_kotlin_args_against_params(ctx, &candidate.params, candidate.varargs, args);
+    }
     // Body-driven PCLA: a call inside a builder lambda's body (`add(x)`
     // inside `buildList { add(x) }`) whose class-level substitution produced
     // a `Postponed` variable for one of its parameters records what the
@@ -6833,7 +6837,13 @@ pub(super) fn type_selected_member<'db>(
         for ((&expected, arg_ty), &arg_expr) in
             candidate.params.iter().zip(arg_tys.iter()).zip(args.iter())
         {
-            let arg_concrete = ctx.table.resolve_completely(arg_ty.clone(), None, ctx.db);
+            let resolved_arg = ctx
+                .in_progress
+                .expr_tys
+                .get(arg_expr)
+                .cloned()
+                .unwrap_or_else(|| arg_ty.clone());
+            let arg_concrete = ctx.table.resolve_completely(resolved_arg, None, ctx.db);
             let before = bindings.len();
             extract_postponed_bindings(ctx, expected, arg_concrete, &mut bindings);
             // K10008: this argument legitimately fed the postponed
@@ -6846,9 +6856,6 @@ pub(super) fn type_selected_member<'db>(
         for (id, ty) in bindings {
             ctx.postponed_bindings.entry(id).or_default().push(ty);
         }
-    }
-    if !super::flow::is_java(ctx) {
-        finalize_nested_kotlin_args_against_params(ctx, &candidate.params, candidate.varargs, args);
     }
     crate::java_nullability::check_call_arguments_for_warning_mismatch(
         ctx,
