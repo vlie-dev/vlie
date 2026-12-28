@@ -1178,6 +1178,14 @@ fn resolve_kotlin_named_import<'db>(
         .or_else(|| resolve_nested_type_path(db, owner_path, index.from()).map(|(owner, _)| owner));
     match owner.map(|owner| class_import(db, owner, index.from(), last)) {
         Some(ClassImport::Found(targets)) => {
+            // K04002: the import still binds the members, as for a package's.
+            if let Some((word, class)) = hidden_java_statics(db, index.from(), &targets) {
+                diagnostics.push(Diagnostic::with_args(
+                    DiagnosticKind::KInvisibleReference,
+                    at.span(),
+                    [SmolStr::new(last), SmolStr::new_static(word), class],
+                ));
+            }
             explicit.entry(key.clone()).or_default().extend(targets);
             return;
         }
@@ -1223,8 +1231,10 @@ enum ClassImport<'db> {
 /// What an import of `name` from the class `owner` brings into the file
 /// `from`. A nested class and an enum entry come from any class, a static
 /// member from a Java class, and a function or property only from an object,
-/// which has the one instance it can be called on. That includes what the
-/// object inherits.
+/// which has the one instance it can be called on. An object and a Java class
+/// also give what they inherit, which for a Java class leaves out an
+/// interface's static methods (JLS 8.4.8). A Kotlin class gives only the
+/// static members it declares.
 ///
 /// Every overload is imported, since overload resolution chooses among them:
 /// `org.mockito.Mockito.mock` has eight.
@@ -1243,48 +1253,112 @@ fn class_import<'db>(
     } else if let Some(alias) = vlie_def::declared_type_alias(db, view, owner, name) {
         found.push(ImportTarget::TypeAlias(alias));
     }
-    let own = find_members(db, from, owner, name);
-    if is_object_decl(db, owner) {
+    let is_object = is_object_decl(db, owner);
+    let inherits = is_object
+        || vlie_def::declaring_language(db, view, owner) == Some(vlie_salsa::Language::Java);
+    let members: Vec<(TypeId<'db>, u32)> = if inherits {
         // Reading each parameter through its file's import map would make
         // this query depend on itself when two files import from each other.
-        let members = crate::resolve::members_over_type_closure_keyed(
+        crate::resolve::members_over_type_closure_keyed(
             db,
             owner,
             name,
             from,
             false,
             crate::resolve::ParamKeys::Written,
-        );
-        found.extend(members.into_iter().filter_map(|member| match member {
+        )
+        .into_iter()
+        .filter_map(|member| match member {
             crate::types::ResolvedName::Member {
                 owner,
                 member_index,
-            } => Some(ImportTarget::Member {
+            } => Some((owner, member_index)),
+            _ => None,
+        })
+        .collect()
+    } else {
+        find_members(db, from, owner, name)
+            .into_iter()
+            .map(|member_index| (owner, member_index))
+            .collect()
+    };
+    let has_member = !members.is_empty();
+    found.extend(
+        members
+            .into_iter()
+            .filter(|&(owner, member_index)| {
+                // Kotlin named imports from classes bind the static members
+                // only, unless the class is an object.
+                is_object
+                    || crate::resolve::is_static_imported_member(
+                        db,
+                        from,
+                        &crate::ResolvedName::Member {
+                            owner,
+                            member_index,
+                        },
+                    )
+            })
+            .map(|(owner, member_index)| ImportTarget::Member {
                 owner,
                 member_index,
             }),
-            _ => None,
-        }));
-    } else {
-        // Kotlin named imports from Java classes bind the static overloads only.
-        found.extend(own.iter().filter_map(|&member_index| {
-            let member = crate::ResolvedName::Member {
-                owner,
-                member_index,
-            };
-            crate::resolve::is_static_imported_member(db, from, &member).then_some(
-                ImportTarget::Member {
-                    owner,
-                    member_index,
-                },
-            )
-        }));
-    }
-    match (found.is_empty(), own.is_empty()) {
+    );
+    match (found.is_empty(), has_member) {
         (false, _) => ClassImport::Found(found),
-        (true, false) => ClassImport::NeedsInstance,
-        (true, true) => ClassImport::Absent,
+        (true, true) => ClassImport::NeedsInstance,
+        (true, false) => ClassImport::Absent,
     }
+}
+
+/// Why the Kotlin file `from` can import none of `targets`, with the name of
+/// the class declaring the first: each is a member of a Java class that is
+/// private, or package-private in another package. A protected one imports,
+/// since a subclass may use it.
+fn hidden_java_statics<'db>(
+    db: &'db dyn Db,
+    from: vlie_salsa::FileId,
+    targets: &[ImportTarget<'db>],
+) -> Option<(&'static str, SmolStr)> {
+    let view = vlie_def::ClassViewKey::of_file(db, from);
+    let package = db
+        .lookup_file(from)
+        .and_then(|file| {
+            let header = vlie_def::queries::file_header(db, file);
+            header.package.as_ref().map(|p| dotted(p.segments()))
+        })
+        .unwrap_or_default();
+    let hidden = |target: &ImportTarget<'db>| {
+        let &ImportTarget::Member {
+            owner,
+            member_index,
+        } = target
+        else {
+            return None;
+        };
+        if vlie_def::declaring_language(db, view, owner) != Some(vlie_salsa::Language::Java) {
+            return None;
+        }
+        let decl = vlie_def::type_decl_from(db, from, owner);
+        let word = match decl.member(db, member_index)?.visibility {
+            vlie_def::Visibility::Private => "private",
+            // An interface's members are public where they aren't private.
+            vlie_def::Visibility::PackagePrivate
+                if !decl.kind(db).is_interface_like()
+                    && owner.fqn(db).package.as_str() != package.as_str() =>
+            {
+                "package-private"
+            }
+            _ => return None,
+        };
+        let class = owner.fqn(db).class_path.last().cloned().unwrap_or_default();
+        Some((word, class))
+    };
+    let first = hidden(targets.first()?)?;
+    targets
+        .iter()
+        .all(|target| hidden(target).is_some())
+        .then_some(first)
 }
 
 /// What `name` names after the class name `owner` in the Kotlin file `from`,
@@ -1757,6 +1831,77 @@ mod tests {
         let inner = db.db_mut();
         let cp = vlie_salsa::ClasspathInput::new(inner, jars);
         inner.set_classpath(cp);
+    }
+
+    /// A Kotlin import of a static method that a class file's class inherits
+    /// binds every overload, as kotlinc does, and one of a name no class in
+    /// the chain declares stays unresolved.
+    #[test]
+    fn kotlin_import_of_an_inherited_static_method_from_a_class_file() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let matchers = tmp.path().join("Matchers.java");
+        let mock = tmp.path().join("Mock.java");
+        std::fs::write(
+            &matchers,
+            "package p; public class Matchers { \
+             public static String eq(String v) { return v; } \
+             public static int eq(int v) { return v; } }",
+        )
+        .unwrap();
+        std::fs::write(&mock, "package p; public class Mock extends Matchers {}").unwrap();
+        let javac = std::process::Command::new("javac")
+            .arg("-d")
+            .arg(tmp.path())
+            .args([&matchers, &mock])
+            .status()
+            .expect("javac compiles the class path classes");
+        assert!(javac.success());
+        let class = |name: &str| std::fs::read(tmp.path().join("p").join(name)).unwrap();
+        let (_matchers_tmp, matchers_jar) =
+            jar_with_class("p/Matchers.class", &class("Matchers.class"));
+        let (_mock_tmp, mock_jar) = jar_with_class("p/Mock.class", &class("Mock.class"));
+
+        let mut db = TestDb::new();
+        set_classpath_jars(&mut db, &[&mock_jar, &matchers_jar]);
+        db.add_kotlin("package q\nimport p.Mock.eq\nimport p.Mock.missing\n");
+        db.seal_workspace();
+        let sf = db.lookup_file(vlie_common::FileId::new(0)).unwrap();
+        let map = file_import_map(db.db(), sf);
+
+        let unresolved: Vec<&str> = map
+            .diagnostics
+            .iter()
+            .filter(|d| d.kind == DiagnosticKind::KUnresolvedImport)
+            .filter_map(|d| d.args.first().map(|a| a.as_str()))
+            .collect();
+        assert_eq!(unresolved, ["p.Mock.missing"]);
+        assert_eq!(map.explicit.get("eq").map(|targets| targets.len()), Some(2));
+    }
+
+    /// A Kotlin file's import map reads the members of the imported class's
+    /// superclasses, so an edit to one of them updates it.
+    #[test]
+    fn a_kotlin_import_map_follows_an_edit_to_an_inherited_static() {
+        let mut db = TestDb::new();
+        let (base, _) = db.add_java("package p; public class Base {}");
+        db.add_java("package p; public class Sub extends Base {}");
+        let (_, kotlin) = db.add_kotlin("package q\nimport p.Sub.added\n");
+        db.seal_workspace();
+        let imported = |db: &TestDb| {
+            let file = db.lookup_file(kotlin).unwrap();
+            let map = file_import_map(db.db(), file);
+            map.explicit.get("added").map_or(0, |targets| targets.len())
+        };
+        assert_eq!(imported(&db), 0);
+
+        db.set_file_text(
+            base,
+            "package p; public class Base { public static void added() {} }",
+        );
+        assert_eq!(imported(&db), 1);
+
+        db.set_file_text(base, "package p; public class Base {}");
+        assert_eq!(imported(&db), 0);
     }
 
     // A truncated class file: the magic + version header, then nothing — the

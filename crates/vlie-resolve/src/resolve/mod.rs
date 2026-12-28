@@ -1335,6 +1335,11 @@ pub(crate) enum ParamKeys {
     /// query depend on itself whenever two files import each other's
     /// members statically.
     Written,
+    /// What [`ParamKeys::Written`] becomes for the closure of a class file's
+    /// class, whose supertypes are class files too: a class file names each
+    /// parameter's class in full, so `a.Arg` and `b.Arg` stay apart without
+    /// an import map.
+    ClassFile,
 }
 
 /// [`members_over_type_closure`], filtered by access only when
@@ -1448,7 +1453,12 @@ fn member_closure<'db>(db: &'db dyn Db, key: MemberClosureKey<'db>) -> Arc<[Clos
         .unwrap_or_default();
     let from_package = from_package.as_str();
     let enforce_visibility = key.enforce_visibility(db);
-    let keys = key.keys(db);
+    let keys = match key.keys(db) {
+        ParamKeys::Written if matches!(owner.origin(db), DeclOrigin::Bytecode) => {
+            ParamKeys::ClassFile
+        }
+        keys => keys,
+    };
     let root_subst = Substitution::default();
     let own = visible_members_of(
         db,
@@ -1937,7 +1947,7 @@ fn erase_supertype_arg<'db>(
     match arg {
         vlie_def::SupertypeTypeArg::OwnTypeParam(idx) => subst.get(idx).cloned(),
         vlie_def::SupertypeTypeArg::Concrete(tid, ..) => match keys {
-            ParamKeys::Resolved => Some(class_key(&tid.fqn(db))),
+            ParamKeys::Resolved | ParamKeys::ClassFile => Some(class_key(&tid.fqn(db))),
             ParamKeys::Written => tid.fqn(db).class_path.last().cloned(),
         },
         vlie_def::SupertypeTypeArg::Stated { ty, .. } => erase_supertype_arg(db, ty, keys, subst),
@@ -1953,7 +1963,7 @@ fn erase_supertype_arg<'db>(
         } => {
             let arity = usize::from(receiver.is_some()) + params.len() + usize::from(*suspend);
             match keys {
-                ParamKeys::Resolved => Some(smol_str::format_smolstr!(
+                ParamKeys::Resolved | ParamKeys::ClassFile => Some(smol_str::format_smolstr!(
                     "kotlin.jvm.functions.Function{arity}"
                 )),
                 ParamKeys::Written => Some(smol_str::format_smolstr!("Function{arity}")),
@@ -2476,7 +2486,7 @@ fn bytecode_member_arity<'db>(
         .map(|tp| (tp.name.as_str(), &*tp.bounds))
         .collect();
     let key_of = |tr: &vlie_def::TypeRef| match param_keys {
-        ParamKeys::Resolved => {
+        ParamKeys::Resolved | ParamKeys::ClassFile => {
             erased_param_key(tr, &method_tps, &cls_tps, subst, &bytecode_named_key)
         }
         ParamKeys::Written => erased_param_key(tr, &method_tps, &cls_tps, subst, &|_| None),
