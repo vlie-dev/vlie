@@ -1052,6 +1052,7 @@ fn apply_captured<D: Db>(
     db: &mut D,
     vfs: &Vfs,
     captured: vlie_project::sync::capture::CapturedModel,
+    remap: &FxHashMap<smol_str::SmolStr, smol_str::SmolStr>,
 ) {
     let mut entries: Vec<vlie_salsa::ExternalDiagnostic> = db
         .external_diagnostics()
@@ -1063,7 +1064,10 @@ fn apply_captured<D: Db>(
         .unwrap_or_default();
     let provenance = smol_str::SmolStr::new(captured.synced_at.as_deref().unwrap_or("unknown"));
     for compilation in captured.compilations {
-        let module = compilation.module.map(smol_str::SmolStr::from);
+        let module = compilation.module.map(|m| {
+            let id = smol_str::SmolStr::from(m);
+            remap.get(&id).cloned().unwrap_or(id)
+        });
         // ADR-0605: each class file a processor generated, read from the
         // class output directory that holds it, keyed by its own content.
         for class in &compilation.generated {
@@ -1530,9 +1534,9 @@ pub(crate) fn install_workspace_inputs<D: Db>(db: &mut D, vfs: &Vfs, inputs: Wor
         keepers,
         overrides,
         default_versions,
-        assignments,
+        mut assignments,
         module_dependencies,
-        by_file,
+        mut by_file,
         incomplete,
         unbuilt,
         placements,
@@ -1540,6 +1544,73 @@ pub(crate) fn install_workspace_inputs<D: Db>(db: &mut D, vfs: &Vfs, inputs: Wor
         on_source_path,
         captured,
     } = inputs;
+
+    let root_id = vlie_common::logical_path(workspace_root);
+    // Disambiguate module IDs that collide with modules already installed by
+    // another workspace root so each root retains independent compiler
+    // options, build descriptors, compilations, and working-set filtering
+    // regardless of workspace-folder installation order (`REQ-9907`).
+    let has_other_root = db
+        .module_assignments()
+        .is_some_and(|ma| ma.workspace_roots(db).iter().any(|root| *root != root_id));
+    let mut remap: FxHashMap<smol_str::SmolStr, smol_str::SmolStr> = FxHashMap::default();
+    if has_other_root {
+        let mut existing_ids: FxHashSet<smol_str::SmolStr> = FxHashSet::default();
+        if let Some(opts) = db.compiler_options() {
+            existing_ids.extend(opts.by_module(db).keys().cloned());
+            existing_ids.extend(opts.descriptors(db).keys().cloned());
+        }
+        if let Some(fc) = db.file_compilations() {
+            existing_ids.extend(fc.compilations(db).keys().map(|c| c.module.clone()));
+        }
+        if let Some(ma) = db.module_assignments() {
+            existing_ids.extend(ma.dependencies(db).keys().cloned());
+        }
+        for module in modules {
+            if let Some(id) = &module.id
+                && existing_ids.contains(id)
+            {
+                let qualified = smol_str::format_smolstr!("{root_id}\0{id}");
+                remap.insert(id.clone(), qualified);
+            }
+        }
+    }
+    let map_id = |id: &smol_str::SmolStr| remap.get(id).cloned().unwrap_or_else(|| id.clone());
+    if !remap.is_empty() {
+        let root_files: FxHashSet<FileId> = file_ids.iter().copied().collect();
+        for (file, module) in &mut assignments {
+            if root_files.contains(file)
+                && let Some(qualified) = remap.get(module)
+            {
+                *module = qualified.clone();
+            }
+        }
+        for (file, comp) in &mut by_file {
+            if root_files.contains(file)
+                && let Some(qualified) = remap.get(&comp.module)
+            {
+                comp.module = qualified.clone();
+            }
+        }
+    }
+    let module_dependencies: BTreeMap<smol_str::SmolStr, Vec<smol_str::SmolStr>> =
+        if remap.is_empty() {
+            module_dependencies
+        } else {
+            module_dependencies
+                .into_iter()
+                .map(|(k, deps)| (map_id(&k), deps.iter().map(&map_id).collect()))
+                .collect()
+        };
+    let source_path_roots: BTreeMap<smol_str::SmolStr, Vec<smol_str::SmolStr>> = if remap.is_empty()
+    {
+        source_path_roots
+    } else {
+        source_path_roots
+            .into_iter()
+            .map(|(k, roots)| (map_id(&k), roots))
+            .collect()
+    };
 
     let existing = db
         .workspace()
@@ -1576,7 +1647,7 @@ pub(crate) fn install_workspace_inputs<D: Db>(db: &mut D, vfs: &Vfs, inputs: Wor
         .unwrap_or_default();
     for module in modules {
         if let (Some(id), Some(name)) = (&module.id, &module.declared_java_module) {
-            declared_modules.insert(id.clone(), name.clone());
+            declared_modules.insert(map_id(id), name.clone());
         }
     }
     let mut dependencies: BTreeMap<smol_str::SmolStr, Vec<smol_str::SmolStr>> = db
@@ -1634,6 +1705,7 @@ pub(crate) fn install_workspace_inputs<D: Db>(db: &mut D, vfs: &Vfs, inputs: Wor
         mut descriptors,
         mut unpinned_modules,
         mut unpinned_compilations,
+        mut module_names,
     ) = db
         .compiler_options()
         .map(|o| {
@@ -1643,16 +1715,20 @@ pub(crate) fn install_workspace_inputs<D: Db>(db: &mut D, vfs: &Vfs, inputs: Wor
                 o.descriptors(db).clone(),
                 o.unpinned_modules(db).clone(),
                 o.unpinned_compilations(db).clone(),
+                o.module_names(db).clone(),
             )
         })
         .unwrap_or_default();
-    let root_id = vlie_common::logical_path(workspace_root);
+    for (raw, qualified) in &remap {
+        module_names.insert(qualified.clone(), raw.clone());
+    }
     descriptors.remove(&root_id);
     for module in modules {
-        if let (Some(id), Some(javac)) = (&module.id, &module.javac) {
+        let mapped = module.id.as_ref().map(&map_id);
+        if let (Some(id), Some(javac)) = (&mapped, &module.javac) {
             options.insert(id.clone(), Arc::clone(javac));
         }
-        if let Some(id) = &module.id {
+        if let Some(id) = &mapped {
             compilation_options.retain(|c: &vlie_salsa::CompilationId, _| &c.module != id);
             unpinned_modules.remove(id);
             if module.unpinned_module {
@@ -1676,7 +1752,15 @@ pub(crate) fn install_workspace_inputs<D: Db>(db: &mut D, vfs: &Vfs, inputs: Wor
                 } else {
                     tests.remove(&key);
                 }
-                compilations.insert(key, compilation.clone());
+                let mut compilation = compilation.clone();
+                if !remap.is_empty() {
+                    for dep in &mut compilation.depends_on {
+                        if let Some(qualified) = remap.get(&dep.module) {
+                            dep.module = qualified.clone();
+                        }
+                    }
+                }
+                compilations.insert(key, compilation);
             }
             for (name, javac) in &module.compilation_javac {
                 let compilation = vlie_salsa::CompilationId {
@@ -1686,7 +1770,7 @@ pub(crate) fn install_workspace_inputs<D: Db>(db: &mut D, vfs: &Vfs, inputs: Wor
                 compilation_options.insert(compilation, Arc::clone(javac));
             }
         }
-        if let (Some(id), Some(descriptor)) = (&module.id, &module.descriptor) {
+        if let (Some(id), Some(descriptor)) = (&mapped, &module.descriptor) {
             descriptors.insert(id.clone(), descriptor.clone());
         }
     }
@@ -1704,10 +1788,11 @@ pub(crate) fn install_workspace_inputs<D: Db>(db: &mut D, vfs: &Vfs, inputs: Wor
     )
     .unpinned_compilations(unpinned_compilations)
     .unpinned_modules(unpinned_modules)
+    .module_names(module_names)
     .new(db);
     db.set_compiler_options(compiler_options);
     if let Some(captured) = captured {
-        apply_captured(db, vfs, captured);
+        apply_captured(db, vfs, captured, &remap);
     }
     let file_compilations = vlie_salsa::FileCompilations::builder(by_file, compilations)
         .tests(tests)

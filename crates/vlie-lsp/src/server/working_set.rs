@@ -56,6 +56,15 @@ impl WorkingSets {
             .collect()
     }
 
+    /// Lightweight snapshot of each root's module working-set selection for
+    /// background diagnostic jobs (`REQ-9907`).
+    pub(crate) fn module_selection(&self) -> ModuleWorkingSets {
+        ModuleWorkingSets {
+            roots: self.roots.clone(),
+            selections: self.selections.clone(),
+        }
+    }
+
     pub(crate) fn contains_file(
         &self,
         db: &VlieDatabase,
@@ -89,7 +98,45 @@ impl WorkingSets {
         let module = db
             .module_assignments()
             .and_then(|assignments| assignments.module_of(db, file));
-        selection.includes_module(module.as_deref())
+        let model_id = module.as_deref().map(|m| {
+            db.compiler_options()
+                .map_or(m, |opts| opts.model_module_id(db, m))
+        });
+        selection.includes_module(model_id)
+    }
+}
+
+/// Lightweight per-workspace-root module working-set selection captured for
+/// background diagnostic jobs (`REQ-9907`).
+#[derive(Clone, Debug, Default)]
+pub(crate) struct ModuleWorkingSets {
+    roots: Vec<PathBuf>,
+    selections: Vec<vlie_workspace::WorkingSet>,
+}
+
+impl ModuleWorkingSets {
+    /// Whether compilation diagnostics for `module` (whose build descriptor is
+    /// `descriptor`, when known) belong to the active working set.
+    pub(crate) fn contains_module(&self, module: Option<&str>, descriptor: Option<&Path>) -> bool {
+        if self
+            .selections
+            .iter()
+            .all(vlie_workspace::WorkingSet::is_unrestricted)
+        {
+            return true;
+        }
+        if let Some(path) = descriptor {
+            let Some(owner) = crate::workspace::folder_holding(&self.roots, path) else {
+                return true;
+            };
+            let Some(index) = self.roots.iter().position(|root| *root == owner) else {
+                return true;
+            };
+            return self.selections[index].includes_module(module);
+        }
+        self.selections
+            .iter()
+            .any(|selection| selection.includes_module(module))
     }
 }
 
@@ -403,5 +450,56 @@ mod tests {
                 "nested_first={nested_first}: reconciled unclaimed file in nested must be excluded"
             );
         }
+    }
+
+    /// REQ-9907: `ModuleWorkingSets::contains_module` resolves each module's
+    /// descriptor through its deepest owning workspace root, keeping duplicate
+    /// module IDs in different roots independent and honoring an unrestricted
+    /// nested root inside a restricted outer root.
+    #[test]
+    fn module_selection_isolates_duplicate_module_ids_and_deepest_root() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root_a = tmp.path().join("root-a");
+        let nested = root_a.join("nested");
+        let root_b = tmp.path().join("root-b");
+        for dir in [&root_a, &nested, &root_b] {
+            std::fs::create_dir_all(dir).unwrap();
+        }
+        let a_pom = root_a.join("app/pom.xml");
+        let nested_pom = nested.join("sub/pom.xml");
+        let b_pom = root_b.join("app/pom.xml");
+        for pom in [&a_pom, &nested_pom, &b_pom] {
+            std::fs::create_dir_all(pom.parent().unwrap()).unwrap();
+            std::fs::write(pom, "<project/>").unwrap();
+        }
+        write_model(&root_a, &[(":app", &["app/src"])], &[":app"]);
+        write_model(&nested, &[(":sub", &["sub/src"])], &[]);
+        write_model(
+            &root_b,
+            &[(":app", &["app/src"]), (":core", &["core/src"])],
+            &[":core"],
+        );
+
+        let mut working_sets = super::WorkingSets::default();
+        for root in [&root_a, &nested, &root_b] {
+            let model = vlie_project::load_project_config(root).unwrap().unwrap();
+            working_sets.push(
+                root.clone(),
+                vlie_workspace::WorkingSet::from_config(&model),
+                vlie_workspace::RootModules::default(),
+                vlie_workspace::SourceLayout::default(),
+            );
+        }
+        let selection = working_sets.module_selection();
+        assert!(selection.contains_module(Some(":app"), Some(&a_pom)));
+        assert!(
+            selection.contains_module(Some(":sub"), Some(&nested_pom)),
+            "unrestricted nested root must include its modules"
+        );
+        assert!(
+            !selection.contains_module(Some(":app"), Some(&b_pom)),
+            "duplicate `:app` in root B must be excluded by root B's working set"
+        );
+        assert!(selection.contains_module(Some(":core"), Some(&b_pom)));
     }
 }

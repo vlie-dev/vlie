@@ -294,6 +294,165 @@ fn check_reports_only_the_working_set_and_resolves_past_it() {
     );
 }
 
+/// REQ-9907: compilation-level diagnostics (compiler options, `-Werror`)
+/// report only working-set modules and count only them in the exit code,
+/// including when modules share a build descriptor or `--file` targets an
+/// excluded module; with no working set both modules report.
+#[test]
+fn check_compilation_diagnostics_respect_working_set() {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let root = tmp.path();
+    let core_src = root.join("core/src/main/java/core");
+    let web_src = root.join("web/src/main/java/web");
+    std::fs::create_dir_all(&core_src).unwrap();
+    std::fs::create_dir_all(&web_src).unwrap();
+    std::fs::create_dir_all(root.join(".vlie")).unwrap();
+    std::fs::write(root.join("core/pom.xml"), "<project/>").unwrap();
+    std::fs::write(root.join("web/pom.xml"), "<project/>").unwrap();
+    std::fs::write(core_src.join("Core.java"), "package core;\nclass Core {}\n").unwrap();
+    // Raw-type use triggers javac's `-Xlint:rawtypes` warning (`J09010`),
+    // which turns into `J33002` under `-Werror`.
+    std::fs::write(
+        web_src.join("Web.java"),
+        "package web;\nimport java.util.List;\nclass Web { List l; }\n",
+    )
+    .unwrap();
+
+    let write_model = |working_set: &[&str], core_args: &[&str], web_args: &[&str]| {
+        let model = serde_json::json!({
+            "version": 2,
+            "build_system": "maven",
+            "working_set": working_set,
+            "modules": [
+                {
+                    "id": ":core",
+                    "path": "core",
+                    "source_roots": [{
+                        "path": "core/src/main/java",
+                        "kind": "source",
+                        "language": "java"
+                    }],
+                    "compiler": {"java_compiler_args": core_args}
+                },
+                {
+                    "id": ":web",
+                    "path": "web",
+                    "source_roots": [{
+                        "path": "web/src/main/java",
+                        "kind": "source",
+                        "language": "java"
+                    }],
+                    "compiler": {"java_compiler_args": web_args}
+                }
+            ]
+        });
+        std::fs::write(root.join(".vlie/project.json"), model.to_string()).unwrap();
+    };
+
+    let run = |extra_args: &[&str]| {
+        let mut cmd = crate::vlie_command();
+        cmd.args(["check", "--format", "json", "--project"])
+            .arg(root)
+            .args(extra_args)
+            .env("VLIE_STORE", "0");
+        let output = cmd.output().expect("failed to run vlie binary");
+        let stdout = String::from_utf8_lossy(&output.stdout).into_owned();
+        let items: Vec<serde_json::Value> = stdout
+            .lines()
+            .filter(|line| !line.trim().is_empty())
+            .map(|line| serde_json::from_str(line).expect("valid JSON"))
+            .collect();
+        (output.status.code(), items, stdout)
+    };
+
+    // 1. Both modules have a compilation error; working set `:core` reports only `:core`.
+    write_model(
+        &[":core"],
+        &["-encoding", "BAD_CORE"],
+        &["-encoding", "BAD_WEB"],
+    );
+    let (code, items, stdout) = run(&["--all"]);
+    assert_eq!(code, Some(1), "{stdout}");
+    let comp: Vec<_> = items.iter().filter(|v| v["code"] == "J33001").collect();
+    assert_eq!(comp.len(), 1, "{stdout}");
+    assert!(
+        comp[0]["file"].as_str().unwrap().ends_with("core/pom.xml"),
+        "{stdout}"
+    );
+    assert!(
+        comp[0]["message"].as_str().unwrap().contains("BAD_CORE"),
+        "{stdout}"
+    );
+
+    // 2. Only the excluded module has a compilation error and `-Werror` warning;
+    // exit code is 0 and neither `J33001` nor `J33002` is reported.
+    write_model(
+        &[":core"],
+        &[],
+        &["-encoding", "BAD_WEB", "-Xlint:rawtypes", "-Werror"],
+    );
+    let (code, items, stdout) = run(&["--all"]);
+    assert_eq!(code, Some(0), "{stdout}");
+    assert!(
+        items
+            .iter()
+            .all(|v| v["code"] != "J33001" && v["code"] != "J33002"),
+        "{stdout}"
+    );
+
+    // 3. `--file` on an excluded module does not widen the compilation module set:
+    // `:web`'s raw-type warning (`J09010`) is reported on `Web.java`, while
+    // neither `:web`'s invalid option (`J33001`) nor its `-Werror` (`J33002`)
+    // is reported.
+    let (code, items, stdout) = run(&["--file", web_src.join("Web.java").to_str().unwrap()]);
+    assert_eq!(code, Some(0), "{stdout}");
+    assert!(
+        items.iter().any(|v| v["code"] == "J09010"),
+        "expected raw-type warning on Web.java: {stdout}"
+    );
+    assert!(
+        items
+            .iter()
+            .all(|v| v["code"] != "J33001" && v["code"] != "J33002"),
+        "{stdout}"
+    );
+
+    // 3b. Positive `-Werror` control: when `:web` IS admitted into the working
+    // set, the same raw-type warning triggers `J33002` and exit code 1.
+    write_model(&[":web"], &[], &["-Xlint:rawtypes", "-Werror"]);
+    let (code, items, stdout) = run(&["--all"]);
+    assert_eq!(code, Some(1), "{stdout}");
+    assert!(
+        items.iter().any(|v| v["code"] == "J33002"),
+        "expected J33002 when :web is admitted: {stdout}"
+    );
+
+    // 4. With no working set, both modules' compilation errors are reported.
+    write_model(&[], &["-encoding", "BAD_CORE"], &["-encoding", "BAD_WEB"]);
+    let (code, items, stdout) = run(&["--all"]);
+    assert_eq!(code, Some(1), "{stdout}");
+    let comp: Vec<_> = items.iter().filter(|v| v["code"] == "J33001").collect();
+    assert_eq!(comp.len(), 2, "{stdout}");
+
+    // 5. Shared descriptor path: removing per-module `pom.xml` puts both on
+    // `.vlie/project.json`; working set `:core` keeps only `BAD_CORE`.
+    std::fs::remove_file(root.join("core/pom.xml")).unwrap();
+    std::fs::remove_file(root.join("web/pom.xml")).unwrap();
+    write_model(
+        &[":core"],
+        &["-encoding", "BAD_CORE"],
+        &["-encoding", "BAD_WEB"],
+    );
+    let (code, items, stdout) = run(&["--all"]);
+    assert_eq!(code, Some(1), "{stdout}");
+    let comp: Vec<_> = items.iter().filter(|v| v["code"] == "J33001").collect();
+    assert_eq!(comp.len(), 1, "{stdout}");
+    assert!(
+        comp[0]["message"].as_str().unwrap().contains("BAD_CORE"),
+        "{stdout}"
+    );
+}
+
 /// A dependency archive the project model names but the disk lacks is named
 /// in a warning on stderr, while stdout carries only the JSON diagnostics.
 #[test]

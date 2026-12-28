@@ -139,6 +139,7 @@ impl VlieDatabase {
                 )
                 .unpinned_compilations(old.unpinned_compilations(self).clone())
                 .unpinned_modules(old.unpinned_modules(self).clone())
+                .module_names(old.module_names(self).clone())
                 .new(db)
             }),
             self.external_diagnostics().map(|old| {

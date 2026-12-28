@@ -631,6 +631,7 @@ struct Loaded {
     model_fingerprint: u64,
     source_roots: Vec<PathBuf>,
     layout: vlie_workspace::SourceLayout,
+    working_set: vlie_workspace::WorkingSet,
     missing_archives: Vec<PathBuf>,
     files_indexed: Vec<FileId>,
     /// Root-relative generated-source directories retained for sibling-base
@@ -1054,6 +1055,7 @@ fn finish_load(
             model_fingerprint: report.model_fingerprint,
             source_roots: report.source_roots,
             layout: report.layout,
+            working_set: report.working_set,
             missing_archives,
             files_indexed: report.files_indexed,
             generated_roots_rel,
@@ -1627,6 +1629,7 @@ fn run_loaded_check(
         db,
         vfs,
         project_root,
+        working_set,
         files_indexed,
         delta_attached,
         config,
@@ -1677,7 +1680,15 @@ fn run_loaded_check(
                     .collect(),
                     None,
                 ),
-                other => scope::select_targets(db, vfs, project_dir, files_indexed, config, other),
+                other => scope::select_targets(
+                    db,
+                    vfs,
+                    project_dir,
+                    files_indexed,
+                    config,
+                    working_set,
+                    other,
+                ),
             }
         };
     let costs = store.as_ref().and_then(|store| {
@@ -1713,6 +1724,7 @@ fn run_loaded_check(
             CheckScope::Text(_) => analyzed.first().copied(),
             _ => None,
         },
+        working_set,
     };
     let (analyzed_run, waited) = analyze_beside_prefetch(prefetch, policy, || {
         let started = std::time::Instant::now();
@@ -1920,6 +1932,37 @@ impl Session {
     }
 }
 
+/// The working-set module selection for `project_dir` (`REQ-9907`).
+///
+/// Unrestricted when no project model is present, the model fails to load
+/// (workspace load already warned), or `working_set` is empty.
+pub(crate) fn working_set_of(project_dir: &Path) -> vlie_workspace::WorkingSet {
+    match vlie_project::load_project_config(project_dir) {
+        Ok(Some(model)) => vlie_workspace::WorkingSet::from_config(&model),
+        _ => vlie_workspace::WorkingSet::unrestricted(),
+    }
+}
+
+/// Filter `files` to those whose module is admitted by `working_set`
+/// (`REQ-9907`).
+pub(crate) fn in_working_set_with(
+    db: &VlieDatabase,
+    working_set: &vlie_workspace::WorkingSet,
+    files: &[FileId],
+) -> Vec<FileId> {
+    if working_set.is_unrestricted() {
+        return files.to_vec();
+    }
+    let Some(assignments) = db.module_assignments() else {
+        return files.to_vec();
+    };
+    files
+        .iter()
+        .copied()
+        .filter(|&file| working_set.includes_module(assignments.module_of(db, file).as_deref()))
+        .collect()
+}
+
 /// The files of `files` whose module is in the project model's working set
 /// (REQ-9907).
 ///
@@ -1930,24 +1973,7 @@ impl Session {
 /// set leaves it out. A model that doesn't load names no working set; the
 /// workspace load already warned of it.
 fn in_working_set(db: &VlieDatabase, project_dir: &Path, files: &[FileId]) -> Vec<FileId> {
-    let Ok(Some(model)) = vlie_project::load_project_config(project_dir) else {
-        return files.to_vec();
-    };
-    if model.working_set.is_empty() {
-        return files.to_vec();
-    }
-    let Some(assignments) = db.module_assignments() else {
-        return files.to_vec();
-    };
-    files
-        .iter()
-        .copied()
-        .filter(|&file| {
-            assignments
-                .module_of(db, file)
-                .is_some_and(|module| model.in_working_set(&module))
-        })
-        .collect()
+    in_working_set_with(db, &working_set_of(project_dir), files)
 }
 
 /// Select the ordinary batch check's working set, including its severity shortcut.
@@ -2340,6 +2366,8 @@ struct Waves<'a> {
     /// The file of a checked source text, which limits the compilation
     /// diagnostics to its module's and the workspace-wide ones.
     text: Option<FileId>,
+    /// The active working-set module selection (`REQ-9907`).
+    working_set: &'a vlie_workspace::WorkingSet,
 }
 
 impl Waves<'_> {
@@ -2533,6 +2561,7 @@ fn collect_with_waves<E: From<vlie_analysis::DriverError>>(
         config,
         class_file_diags,
         waves.text,
+        waves.working_set,
     );
     let mut diagnostics = render_merged_files(db, vfs, diagnostics);
     diagnostics.extend(compilation);
@@ -2608,12 +2637,14 @@ fn collect_read_only(
 
         reporter.append(report, &mut diagnostics);
     }
+    let working_set = working_set_of(project_root);
     let compilation = compilation_reports(
         db,
         project_root,
         diagnostics.iter().map(|(file, d)| (*file, d)),
         config,
         &reports,
+        &working_set,
     );
     let mut diagnostics = render_merged_files(db, vfs, diagnostics);
     diagnostics.extend(compilation);
@@ -2661,6 +2692,7 @@ fn compilation_reports<'a>(
     reported: impl IntoIterator<Item = (FileId, &'a FileDiagnostic)>,
     config: DiagnosticsConfig,
     reports: &[vlie_analysis::UnitReport],
+    working_set: &vlie_workspace::WorkingSet,
 ) -> Vec<FileDiagnostic> {
     use vlie_salsa::Db as _;
 
@@ -2689,7 +2721,15 @@ fn compilation_reports<'a>(
         }
         completed.into_diagnostics(db)
     };
-    compilation_reports_with_class_files(db, project_root, reported, config, class_file_diags, None)
+    compilation_reports_with_class_files(
+        db,
+        project_root,
+        reported,
+        config,
+        class_file_diags,
+        None,
+        working_set,
+    )
 }
 
 fn compilation_reports_with_class_files<'a>(
@@ -2699,6 +2739,7 @@ fn compilation_reports_with_class_files<'a>(
     config: DiagnosticsConfig,
     class_file_diags: Vec<vlie_analysis::CompilationDiagnostic>,
     text: Option<FileId>,
+    working_set: &vlie_workspace::WorkingSet,
 ) -> Vec<FileDiagnostic> {
     vlie_service::diagnostics::report_compilations(
         db,
@@ -2708,6 +2749,7 @@ fn compilation_reports_with_class_files<'a>(
             .map(|(file, d)| (file, d.diagnostic.kind, d.severity)),
         Some(class_file_diags),
         text,
+        |module, _| working_set.includes_module(module),
     )
     .into_iter()
     .map(|report| {
@@ -2871,6 +2913,7 @@ mod tests {
                 loaded.config,
                 Vec::new(),
                 None,
+                &loaded.working_set,
             );
             let lsp = vlie_lsp::diagnostics::compilation_reports(&loaded.db, Default::default());
             let mut lsp: Vec<_> = lsp
@@ -2941,6 +2984,7 @@ mod tests {
             loaded.config,
             Vec::new(),
             None,
+            &loaded.working_set,
         );
         let missing: Vec<_> = reports
             .iter()
@@ -3111,6 +3155,7 @@ mod tests {
                 mut db,
                 vfs,
                 project_root,
+                working_set,
                 mut files_indexed,
                 config,
                 jobs,
@@ -3129,6 +3174,7 @@ mod tests {
                 diet_trees,
                 ceiling,
                 text: None,
+                working_set: &working_set,
             };
             let before = item_trees();
             let (diagnostics, timings) = collect_with_timings_sweeping(
@@ -3239,6 +3285,7 @@ mod tests {
                 mut db,
                 vfs,
                 project_root,
+                working_set,
                 files_indexed,
                 config,
                 jobs,
@@ -3256,6 +3303,7 @@ mod tests {
                 diet_trees,
                 ceiling,
                 text: None,
+                working_set: &working_set,
             };
             let (diagnostics, timings) = collect_with_timings_sweeping(
                 &mut db,
@@ -4112,6 +4160,7 @@ public class MyBundle {
             db,
             vfs,
             project_root,
+            working_set,
             files_indexed: files,
             jobs,
             memo_budget,
@@ -4131,6 +4180,7 @@ public class MyBundle {
             diet_trees,
             ceiling: RebuildCeiling::CHECK,
             text: None,
+            working_set: &working_set,
         };
         *logs.lock() = Some(Vec::new());
         let (findings, timings) = collect_with_timings_sweeping(
@@ -4163,6 +4213,7 @@ public class MyBundle {
             mut db,
             vfs,
             project_root,
+            working_set,
             files_indexed: files,
             config,
             jobs,
@@ -4181,6 +4232,7 @@ public class MyBundle {
             diet_trees,
             ceiling: RebuildCeiling::CHECK,
             text: None,
+            working_set: &working_set,
         };
         let result = collect_with_timings_sweeping(
             &mut db,
@@ -5282,5 +5334,172 @@ public class MyBundle {
             });
             assert_eq!(waited.is_some(), policy == PrefetchPolicy::Join);
         }
+    }
+
+    /// REQ-9907: completed class-file findings (`ClassFileBigMajorVersion`) and
+    /// compilation diagnostics in `run_check_scoped`, `Session::diagnostics`,
+    /// Starlark `workspace.diagnostics`, and staged overlay checks are scoped
+    /// to working-set modules, without `--file` widening the module set.
+    #[test]
+    fn scoped_class_file_and_sibling_checks_respect_working_set() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let root = tmp.path();
+        std::fs::create_dir_all(root.join("core/src/main/java/core")).unwrap();
+        std::fs::create_dir_all(root.join("web/src/main/java/web")).unwrap();
+        std::fs::write(root.join("core/pom.xml"), "<project/>").unwrap();
+        std::fs::write(root.join("web/pom.xml"), "<project/>").unwrap();
+        std::fs::write(
+            root.join("core/src/main/java/core/UseCore.java"),
+            "package core;\nimport com.example.Gate;\nclass UseCore { Gate gate; }\n",
+        )
+        .unwrap();
+        std::fs::write(
+            root.join("web/src/main/java/web/UseWeb.java"),
+            "package web;\nimport com.example.Gate;\nclass UseWeb { Gate gate; }\n",
+        )
+        .unwrap();
+
+        let classes = root.join("deps/classes");
+        std::fs::create_dir_all(classes.join("com/example")).unwrap();
+        std::fs::write(classes.join("com/example/Gate.class"), gate_class(70)).unwrap();
+
+        let home = root.join("jdk-25");
+        std::fs::create_dir_all(&home).unwrap();
+        std::fs::write(home.join("release"), "JAVA_VERSION=\"25\"\n").unwrap();
+
+        let write_model = |working_set: &[&str]| {
+            let dep = serde_json::json!({
+                "id": "gate", "group": "g", "artifact": "gate", "version": "1",
+                "path": classes.to_string_lossy(), "scope": "compile"
+            });
+            let module = |id: &str, dir: &str, bad_enc: &str| {
+                serde_json::json!({
+                    "id": id,
+                    "path": dir,
+                    "source_roots": [{"path": format!("{dir}/src/main/java"), "kind": "source", "language": "java"}],
+                    "dependencies": [dep],
+                    "compiler": {"java_compiler_args": ["-encoding", bad_enc]},
+                    "compilations": [{
+                        "name": "main",
+                        "source_roots": [format!("{dir}/src/main/java")],
+                        "scopes": ["compile"],
+                        "java_source": 17,
+                        "java_home": home.to_string_lossy()
+                    }]
+                })
+            };
+            let model = serde_json::json!({
+                "version": 2,
+                "build_system": "maven",
+                "working_set": working_set,
+                "modules": [
+                    module(":core", "core", "BAD_CORE"),
+                    module(":web", "web", "BAD_WEB"),
+                ]
+            });
+            std::fs::create_dir_all(root.join(".vlie")).unwrap();
+            std::fs::write(root.join(".vlie/project.json"), model.to_string()).unwrap();
+        };
+
+        // 1. Scoped working set `:core`: only `:core`'s class-file finding reports.
+        write_model(&[":core"]);
+        let scoped =
+            run_check_scoped(root, None, Some(1), None, None, Measure::default(), |_| {}).unwrap();
+        let cf_paths: Vec<PathBuf> = scoped
+            .diagnostics
+            .iter()
+            .filter(|d| d.diagnostic.kind == DiagnosticKind::ClassFileBigMajorVersion)
+            .map(|d| d.path.clone())
+            .collect();
+        assert_eq!(cf_paths, vec![PathBuf::from("core/pom.xml")]);
+
+        // 2. Explicit `--file` on excluded `:web` does not widen compilation/class-file scope.
+        let web_java = root.join("web/src/main/java/web/UseWeb.java");
+        let file_scoped = run_check_scoped(
+            root,
+            None,
+            Some(1),
+            Some(&web_java),
+            None,
+            Measure::default(),
+            |_| {},
+        )
+        .unwrap();
+        assert!(
+            !file_scoped
+                .diagnostics
+                .iter()
+                .any(|d| d.path.ends_with("web/pom.xml")),
+            "excluded :web descriptor must not report under --file"
+        );
+
+        // 3. Sibling `Session::diagnostics` scopes class-file and option findings.
+        let session = Session::open(root, None, Some(1), |_| {}).unwrap();
+        let session_diags = session.diagnostics(session.files()).unwrap();
+        assert!(session_diags.iter().any(|d| d.diagnostic.kind
+            == DiagnosticKind::ClassFileBigMajorVersion
+            && d.path.ends_with("core/pom.xml")));
+        assert!(
+            !session_diags
+                .iter()
+                .any(|d| d.path.ends_with("web/pom.xml")),
+            "Session::diagnostics must exclude :web descriptor"
+        );
+
+        // 4. Sibling Starlark `workspace.diagnostics()` and staged overlay checks.
+        let cancelled = std::sync::atomic::AtomicBool::new(false);
+        let script_ws = script::ScriptWorkspace::open(root, None, &[], &cancelled, |_| {}).unwrap();
+        let out = script_ws
+            .run(
+                &vlie_script::Script::text("diag", "workspace.diagnostics()"),
+                vlie_script::Arguments::Text(&[]),
+                None,
+                vlie_script::Attached::Diagnostics,
+                &cancelled,
+            )
+            .result
+            .unwrap();
+        assert!(out.text.contains("BAD_CORE"), "{}", out.text);
+        assert!(!out.text.contains("BAD_WEB"), "{}", out.text);
+
+        let overlay_out = script_ws
+            .run(
+                &vlie_script::Script::text(
+                    "overlay",
+                    r#"workspace.diagnostics(overlays=[{"path": "web/src/main/java/web/UseWeb.java", "text": "package web;\nimport com.example.Gate;\nclass UseWeb { Gate gate; int x; }\n"}])"#,
+                ),
+                vlie_script::Arguments::Text(&[]),
+                None,
+                vlie_script::Attached::Diagnostics,
+                &cancelled,
+            )
+            .result
+            .unwrap();
+        assert!(
+            overlay_out.text.contains("BAD_CORE"),
+            "{}",
+            overlay_out.text
+        );
+        assert!(
+            !overlay_out.text.contains("BAD_WEB"),
+            "{}",
+            overlay_out.text
+        );
+
+        // 5. Unrestricted control: both `:core` and `:web` class-file findings report.
+        write_model(&[]);
+        let unrestricted =
+            run_check_scoped(root, None, Some(1), None, None, Measure::default(), |_| {}).unwrap();
+        let mut all_cf: Vec<PathBuf> = unrestricted
+            .diagnostics
+            .iter()
+            .filter(|d| d.diagnostic.kind == DiagnosticKind::ClassFileBigMajorVersion)
+            .map(|d| d.path.clone())
+            .collect();
+        all_cf.sort();
+        assert_eq!(
+            all_cf,
+            vec![PathBuf::from("core/pom.xml"), PathBuf::from("web/pom.xml"),]
+        );
     }
 }

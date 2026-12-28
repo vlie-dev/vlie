@@ -1804,7 +1804,8 @@ Java use leaves the mixed-language build broken after a rename.
   crates/vlie-workspace/src/working_set.rs,
   crates/vlie-workspace/src/attach.rs,
   crates/vlie-lsp/src/server/working_set.rs,
-  crates/vlie-lsp/tests/it/lifecycle.rs]
+  crates/vlie-lsp/tests/it/lifecycle.rs,
+  crates/vlie-lsp/tests/it/session/diagnostics.rs]
 
 When the project model names a working set of modules, the server MUST
 analyze bodies and report diagnostics only for files in those modules,

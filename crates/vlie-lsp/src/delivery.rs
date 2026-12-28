@@ -36,7 +36,7 @@ use vlie_salsa::{Db, VlieDatabase};
 
 use crate::bridge::Client;
 use crate::capabilities::CapabilityFilter;
-use crate::diagnostics::{FileReport, Rendering, descriptor_reports, file_diagnostics};
+use crate::diagnostics::{FileReport, Rendering, descriptor_reports_in, file_diagnostics};
 use crate::executor::{on_snapshot, on_snapshot_resuming};
 use crate::router::Router;
 use crate::server::ServerState;
@@ -253,6 +253,15 @@ pub fn files_changed(state: &mut ServerState) {
         schedule(state);
     }
     crate::refresh::request(state, crate::refresh::Cause::FilesChanged);
+}
+
+/// Workspace indexing finished with no open documents: in push mode, publish
+/// current build-descriptor diagnostics and clear any retired descriptor
+/// publications (`REQ-9907`).
+pub(crate) fn indexed_descriptors(state: &mut ServerState) {
+    if state.delivery.mode == Mode::Push {
+        publish(state, Publish::All);
+    }
 }
 
 /// Notify the client once per active configuration fault without a descriptor.
@@ -563,11 +572,12 @@ pub fn register(router: &mut Router<ServerState>) {
             let rendering = state.delivery.rendering;
             let uris = state.uri_mapper();
             let stale = state.delivery.stale.clone();
+            let working_sets = state.workspace.working_sets.module_selection();
             let client = state.client.clone();
             let views = pull.views;
             let path = uri::to_path(&pull.uri);
             let computed = on_snapshot::<DocumentDiagnosticRequest, _, _>(state, None, move |db| {
-                let mut descriptors = descriptor_reports(db, rendering, &stale);
+                let mut descriptors = descriptor_reports_in(db, rendering, &stale, &working_sets);
                 let Some(sources) = sources(db, &views) else {
                     // A build descriptor reports its module's compilation
                     // (REQ-9997).

@@ -254,6 +254,7 @@ impl WorkspaceSession {
             db,
             vfs,
             project_root,
+            working_set,
             files_indexed,
             delta_attached,
             config,
@@ -283,9 +284,15 @@ impl WorkspaceSession {
         let started = std::time::Instant::now();
         let (analyzed, scope_report) = match scope {
             CheckScope::Text(_) => (Vec::new(), None),
-            other => {
-                crate::scope::select_targets(db, vfs, project_dir, files_indexed, config, other)
-            }
+            other => crate::scope::select_targets(
+                db,
+                vfs,
+                project_dir,
+                files_indexed,
+                config,
+                working_set,
+                other,
+            ),
         };
         let selecting = started.elapsed();
         let stats = source_stats(db, &analyzed);
@@ -387,6 +394,7 @@ impl WorkspaceSession {
                     diet_trees,
                     ceiling: RebuildCeiling::CHECK,
                     text: None,
+                    working_set,
                 };
                 let collected = collect_with_timings_sweeping(
                     db,

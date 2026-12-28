@@ -610,24 +610,30 @@ excluded files do not leak into Salsa as false diagnostics:
   files. With `--file`, a batch checks only the named file's views, and
   only when the batch would have checked them, so a change to any other
   file leaves the report alone unless a declaration or the membership
-  changed, which checks the named file again. The watch keeps each
-  working-set file's reported diagnostics and the class files it
-  completes from its last analysis, replacing a file's entries when it
-  is analyzed again and dropping them when it leaves, and computes every
-  compilation's diagnostics, `-Werror`'s `J33002` included, over all of
-  them, so a batch that analyzes one file of a compilation still weighs
-  the errors and warnings of its other files (`REQ-6902`). A watch with
-  `--baseline` uses the recorded counts afresh for each report, after
-  collecting the batch diagnostics (`SPC-0760`). Each batch's output, a
-  batch that only removes files included, is flushed to stdout or
-  atomically replaces the `--output` file. Report framing follows
-  `SPC-0760`, and removed files are logged on stderr. Ctrl+C ends the
-  watch cleanly at any point, during loading and between the initial
-  analysis's waves included, before readiness is announced: an
-  async-signal-safe `SIGINT` handler on Unix, and a console control
-  handler for Ctrl+C and Ctrl+Break on Windows; the watch then stops the
-  scanner and watcher, flushes the stub cache once the loop has run, and
-  exits `0`.
+  changed, which checks the named file again. The watch refreshes the
+  active `working_set` once per pass so source target selection and
+  compilation-level reporting always use the same selection lifetime,
+  pruning cached findings and completed class files of files that leave
+  the working set (`REQ-9907`). The watch keeps each working-set file's
+  reported diagnostics and the class files it completes from its last
+  analysis, replacing a file's entries when it is analyzed again and
+  dropping them when it leaves, and computes module-owned compilation
+  diagnostics (compiler options, class-file findings, and `-Werror`'s
+  `J33002`) only for working-set modules while keeping workspace-level
+  configuration advisories (`J33061`–`J33062`); `--file` does not widen
+  the compilation-diagnostic module set, so a batch that analyzes one
+  file of a compilation still weighs the errors and warnings of its
+  other working-set files (`REQ-6902`). A watch with `--baseline` uses
+  the recorded counts afresh for each report, after collecting the batch
+  diagnostics (`SPC-0760`). Each batch's output, a batch that only
+  removes files included, is flushed to stdout or atomically replaces
+  the `--output` file. Report framing follows `SPC-0760`, and removed
+  files are logged on stderr. Ctrl+C ends the watch cleanly at any
+  point, during loading and between the initial analysis's waves
+  included, before readiness is announced: an async-signal-safe `SIGINT`
+  handler on Unix, and a console control handler for Ctrl+C and
+  Ctrl+Break on Windows; the watch then stops the scanner and watcher,
+  flushes the stub cache once the loop has run, and exits `0`.
 - **`vlie-lsp` (`crates/vlie-lsp/src/{watch,disk_sync}.rs`)**: Handles
   `workspace/didChangeWatchedFiles` and
   `workspace/did{Create,Rename,Delete}Files`, dynamically registers

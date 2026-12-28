@@ -81,12 +81,14 @@ impl WorkspaceSession {
             .copied()
             .filter(|&id| single_root || vfs.file_path(id).starts_with(&project_dir))
             .collect();
+        let working_set = crate::working_set_of(&project_dir);
         let (analyzed, scope_report) = crate::scope::select_targets(
             &db,
             &vfs,
             &project_dir,
             &root_files,
             diagnostics_config,
+            &working_set,
             request.scope,
         );
         let text_sources = unsaved
@@ -114,6 +116,7 @@ impl WorkspaceSession {
             diet_trees: config.analysis.diet_trees,
             ceiling: crate::RebuildCeiling::CHECK,
             text: None,
+            working_set: &working_set,
         };
         let answer: Result<_, crate::CheckError> = stop.scoped(|| {
             if private.is_some() {

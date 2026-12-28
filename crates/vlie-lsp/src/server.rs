@@ -30,6 +30,7 @@ use vlie_vfs::Vfs;
 pub(crate) use self::indexing::Index;
 use self::indexing::{ClasspathResult, Scanned};
 pub use self::scan_hold::ScanHold;
+pub(crate) use self::working_set::ModuleWorkingSets;
 use self::working_set::WorkingSets;
 use crate::bridge::Client;
 use crate::delivery::{self, Delivery};
@@ -706,6 +707,10 @@ impl ServerState {
 
     fn schedule_open_diagnostics(&mut self) {
         let open: Vec<FileId> = self.open.values().map(|doc| doc.file).collect();
+        if open.is_empty() {
+            delivery::indexed_descriptors(self);
+            return;
+        }
         for file in open {
             delivery::document_changed(self, file);
         }

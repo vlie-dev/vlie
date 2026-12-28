@@ -831,12 +831,22 @@ classpath archive. Otherwise the prefetch runs beside analysis
    retained Salsa tables exceed the limits in SPC-0120 and files remain,
    the check rebuilds the database with the same inputs and reuses the
    extracted declarations. Multi-compilation views of a file are merged
-   (`[only in ...]`), compilation-level diagnostics (including `-Werror`
-   / `J33002` and the classpath configuration advisories
-   `J33061`–`J33062`) are appended, and item trees are persisted back to
-   the store (for large daemon sibling attaches, persistence runs on a
-   background thread joined on the next check or session teardown so the
-   first answer does not wait on LMDB writes, `SPC-0755`).
+   (`[only in ...]`), compilation-level diagnostics (compiler options,
+   class-file findings, `-Werror` / `J33002`, and the classpath
+   configuration advisories `J33061`–`J33062`) are appended, and item
+   trees are persisted back to the store (for large daemon sibling
+   attaches, persistence runs on a background thread joined on the next
+   check or session teardown so the first answer does not wait on LMDB
+   writes, `SPC-0755`). When `.vlie/project.json` defines a non-empty
+   `working_set` (`REQ-9907`), each batch or watch pass uses one shared
+   working-set selection for both source target selection and
+   compilation-level reporting, filtering module-owned compilation-level
+   diagnostics (compiler options, class-file findings, and `-Werror`) to
+   working-set modules before descriptor grouping, rendering, and
+   exit-code counting across batch, `--watch`, script, and staged
+   overlay checks, while workspace-level configuration advisories
+   (`J33061`–`J33062`) remain active; `--file` does not widen the
+   compilation-diagnostic module set.
 2. **Reporting:** Writes progress, timing breakdown, and worker-count
    origin (`REQ-3209`) to stderr, and writes the formatted diagnostic
    payload to stdout, including a skipped-extension notice in JSON

@@ -14,7 +14,7 @@
 //! full-CST queries by accident.
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use rustc_hash::{FxHashMap, FxHashSet};
@@ -245,20 +245,31 @@ pub struct CompilationReport {
 
 /// Resolve compilation findings. Callers with completed class-file analysis
 /// supply it and the source findings for `-Werror`; open-file delivery supplies
-/// neither. A text check can restrict findings to its own module. An explicit
-/// configuration overrides the compilation's database configuration; `None`
-/// selects that configuration, or unconfigured levels if absent.
+/// neither. A text check can restrict findings to its own module.
+/// `include_module` filters module-owned findings (compiler options, class-file
+/// findings, and `-Werror`) by the active working set before descriptor
+/// grouping, while workspace-level configuration advisories
+/// (`MissingPlatformLibrary`, `IncompleteClasspath`) are always kept. An
+/// explicit configuration overrides the compilation's database configuration;
+/// `None` selects that configuration, or unconfigured levels if absent.
 pub fn report_compilations(
     db: &dyn Db,
     config: Option<DiagnosticsConfig>,
     reported: impl IntoIterator<Item = (FileId, DiagnosticKind, Severity)>,
     class_file_diags: Option<Vec<CompilationDiagnostic>>,
     text: Option<FileId>,
+    include_module: impl Fn(Option<&str>, Option<&Path>) -> bool,
 ) -> Vec<CompilationReport> {
     let Some(options) = db.compiler_options() else {
         return Vec::new();
     };
     let by_module = options.by_module(db);
+    let descriptors = options.descriptors(db);
+    let module_included = |module: Option<&SmolStr>| {
+        let descriptor = module.and_then(|m| descriptors.get(m).map(PathBuf::as_path));
+        let model_id = module.map(|m| options.model_module_id(db, m.as_str()));
+        include_module(model_id, descriptor)
+    };
     // A file whose module states no options compiles with the default ones.
     let module_of = |file: FileId| {
         db.module_assignments()
@@ -269,6 +280,12 @@ pub fn report_compilations(
     if let Some(class_file_diags) = class_file_diags {
         found.extend(class_file_diags);
     }
+    found.retain(|c| {
+        matches!(
+            c.diagnostic.kind,
+            DiagnosticKind::MissingPlatformLibrary | DiagnosticKind::IncompleteClasspath
+        ) || module_included(c.module.as_ref())
+    });
     // javac counts `-Werror`'s warnings per run, so each compilation of a
     // module, such as its `main` and its `test`, is judged on its own files
     // with its own options; a file of no known compilation is judged with
@@ -279,6 +296,10 @@ pub fn report_compilations(
     };
     let mut findings: BTreeMap<_, (Arc<JavacOptions>, Vec<_>)> = BTreeMap::new();
     for (file, kind, severity) in reported {
+        let assigned = db.module_assignments().and_then(|a| a.module_of(db, file));
+        if !module_included(assigned.as_ref()) {
+            continue;
+        }
         let module = module_of(file);
         let compilation = compilation_of(file);
         findings
@@ -310,7 +331,6 @@ pub fn report_compilations(
                 )
         });
     }
-    let descriptors = options.descriptors(db);
     found
         .into_iter()
         .filter_map(|c| {
@@ -330,7 +350,9 @@ pub fn report_compilations(
                 SourceOrigin::Written,
             )?;
             Some(CompilationReport {
-                module: c.module,
+                module: c
+                    .module
+                    .map(|m| SmolStr::new(options.model_module_id(db, m.as_str()))),
                 descriptor,
                 diagnostic: c.diagnostic,
                 severity,
@@ -513,5 +535,136 @@ mod tests {
                 "the validator's finding is kept"
             );
         }
+    }
+
+    /// REQ-9907: `report_compilations` filters module-owned compiler options,
+    /// class-file findings, and `-Werror` by `include_module` while preserving
+    /// workspace-level `IncompleteClasspath` (`J33061`) and
+    /// `MissingPlatformLibrary` (`J33062`) advisories.
+    #[test]
+    fn report_compilations_filters_modules_and_preserves_workspace_advisories() {
+        use salsa::Setter as _;
+        use std::collections::BTreeSet;
+        use vlie_common::Language;
+        use vlie_salsa::{
+            ClasspathCompleteness, ClasspathInput, CompilerOptions, ModuleAssignments,
+        };
+
+        let mut db = TestDb::new();
+        let (_, core_id) = db.add_file_at("/ws/core/Core.java", "class Core {}", Language::Java);
+        let (_, web_id) = db.add_file_at("/ws/web/Web.java", "class Web {}", Language::Java);
+        db.seal_workspace();
+
+        let core_mod = SmolStr::new(":core");
+        let web_mod = SmolStr::new(":web");
+        let root_id = SmolStr::new("/ws");
+
+        let assignments = ModuleAssignments::new(
+            db.db(),
+            BTreeMap::from([(core_id, core_mod.clone()), (web_id, web_mod.clone())]),
+            BTreeMap::new(),
+        );
+        assignments
+            .set_workspace_roots(db.db_mut())
+            .to(BTreeSet::from([root_id.clone()]));
+        db.db_mut().set_module_assignments(assignments);
+
+        let cp = ClasspathInput::new(db.db(), Vec::new().into());
+        db.db_mut().set_classpath(cp);
+        let completeness = ClasspathCompleteness::new(db.db(), BTreeSet::from([core_id]));
+        db.db_mut().set_classpath_completeness(completeness);
+
+        let core_opts = JavacOptions {
+            encoding: Some(SmolStr::new("BAD_CORE")),
+            ..Default::default()
+        };
+        let web_opts = JavacOptions {
+            encoding: Some(SmolStr::new("BAD_WEB")),
+            werror: true,
+            ..Default::default()
+        };
+
+        let options = CompilerOptions::builder(
+            BTreeMap::from([
+                (core_mod.clone(), Arc::new(core_opts)),
+                (web_mod.clone(), Arc::new(web_opts)),
+            ]),
+            BTreeMap::new(),
+            Arc::default(),
+            BTreeMap::from([
+                (core_mod.clone(), PathBuf::from("/ws/core/pom.xml")),
+                (web_mod.clone(), PathBuf::from("/ws/web/pom.xml")),
+                (root_id, PathBuf::from("/ws/.vlie/project.json")),
+            ]),
+            Arc::from([]),
+        )
+        .new(db.db());
+        db.db_mut().set_compiler_options(options);
+
+        let class_file_diags = vec![
+            CompilationDiagnostic {
+                module: Some(core_mod),
+                diagnostic: Diagnostic::of_compilation(
+                    DiagnosticKind::ClassFileBigMajorVersion,
+                    [
+                        SmolStr::new("CoreGate"),
+                        SmolStr::new("70"),
+                        SmolStr::new("69"),
+                    ],
+                ),
+            },
+            CompilationDiagnostic {
+                module: Some(web_mod),
+                diagnostic: Diagnostic::of_compilation(
+                    DiagnosticKind::ClassFileBigMajorVersion,
+                    [
+                        SmolStr::new("WebGate"),
+                        SmolStr::new("70"),
+                        SmolStr::new("69"),
+                    ],
+                ),
+            },
+        ];
+
+        let reports = report_compilations(
+            db.db(),
+            None,
+            [(web_id, DiagnosticKind::RawTypeUse, Severity::Warning)],
+            Some(class_file_diags),
+            None,
+            |module, _| module == Some(":core"),
+        );
+
+        let kinds: Vec<_> = reports.iter().map(|r| r.diagnostic.kind).collect();
+        assert!(
+            kinds.contains(&DiagnosticKind::MissingPlatformLibrary),
+            "workspace J33062 must be preserved: {kinds:?}"
+        );
+        assert!(
+            kinds.contains(&DiagnosticKind::IncompleteClasspath),
+            "workspace J33061 must be preserved: {kinds:?}"
+        );
+        assert!(
+            reports.iter().any(|r| {
+                r.diagnostic.kind == DiagnosticKind::UnsupportedEncoding
+                    && r.module.as_deref() == Some(":core")
+            }),
+            "included module option error must be kept: {reports:?}"
+        );
+        assert!(
+            reports.iter().any(|r| {
+                r.diagnostic.kind == DiagnosticKind::ClassFileBigMajorVersion
+                    && r.module.as_deref() == Some(":core")
+            }),
+            "included module class-file finding must be kept: {reports:?}"
+        );
+        assert!(
+            !reports.iter().any(|r| r.module.as_deref() == Some(":web")),
+            "excluded module options, class-file findings, and -Werror must be dropped: {reports:?}"
+        );
+        assert!(
+            !kinds.contains(&DiagnosticKind::WarningsWithWerror),
+            "excluded module -Werror must not fire: {reports:?}"
+        );
     }
 }

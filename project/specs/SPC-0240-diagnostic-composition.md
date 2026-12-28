@@ -342,6 +342,13 @@ is a compiler error. Unmatched names have no effect (REQ-8765).
   class-file findings resolve with written source origin. The service
   includes completed class-file findings and `-Werror` from CLI
   analysis; open-file LSP delivery uses compilation-option findings.
+  When a working set is active (`REQ-9907`), `report_compilations`
+  filters module-owned compilation findings (compiler options, completed
+  class-file findings, and `-Werror`) through the caller's working-set
+  admission predicate before descriptor grouping, while preserving
+  workspace-level configuration advisories (`J33061` and `J33062`);
+  multi-root workspaces unwrap root-qualified module keys to their model
+  module IDs before matching against the owning folder's selection.
 - **CLI baseline suppression**: After consumer severity resolution, a
   check with `--baseline` filters recorded occurrences from the report
   using the workspace baseline matcher (`SPC-0760`). The baseline is
