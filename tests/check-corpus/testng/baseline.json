@@ -1,0 +1,60 @@
+{
+  "entries": [
+    {
+      "file": "build-logic/code-quality/src/main/kotlin/buildlogic/ApiCompatibility.kt",
+      "line": 111,
+      "code": "K06008"
+    },
+    {
+      "file": "build-logic/jvm/src/main/kotlin/buildlogic/OptionalFeatureVariants.kt",
+      "line": 44,
+      "code": "K06007"
+    },
+    {
+      "file": "build-logic/jvm/src/main/kotlin/buildlogic/OptionalFeatureVariants.kt",
+      "line": 68,
+      "code": "K11003"
+    },
+    {
+      "file": "build-logic/jvm/src/main/kotlin/buildlogic/OptionalFeatureVariants.kt",
+      "line": 91,
+      "code": "K11002"
+    },
+    {
+      "file": "build-logic/jvm/src/main/kotlin/buildlogic/OptionalFeatureVariants.kt",
+      "line": 94,
+      "code": "K11002"
+    },
+    {
+      "file": "build-logic/jvm/src/main/kotlin/buildlogic/OptionalFeatureVariants.kt",
+      "line": 108,
+      "code": "K11003"
+    },
+    {
+      "file": "build-logic/jvm/src/main/kotlin/buildlogic/OptionalFeatureVariants.kt",
+      "line": 111,
+      "code": "K11003"
+    },
+    {
+      "file": "testng-core-api/src/main/java/org/testng/internal/Utils.java",
+      "line": 690,
+      "code": "J11003"
+    },
+    {
+      "file": "testng-core/src/test/java/org/testng/TestRunnerTest.java",
+      "line": 116,
+      "code": "J11003"
+    },
+    {
+      "file": "testng-test-osgi/src/test/java/org/testng/test/osgi/PlainOsgiTest.java",
+      "line": 74,
+      "code": "J11002"
+    }
+  ],
+  "excluded_paths": [],
+  "environment": {
+    "version": 1,
+    "machine": "5a7bc604e0e54f6c107d506fdc0d835a",
+    "toolchain": "linux-aarch64-7ea5bc1988f5de60"
+  }
+}
