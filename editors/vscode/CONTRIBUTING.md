@@ -34,7 +34,8 @@ Code. Nothing is published.
    tools. The command stops if the binary's `vlie version` isn't this
    extension's version, or if `vlied` is missing. Without `--server`, it
    builds a package with no server, which finds `vlie` on `PATH` or
-   through the `vlie.server.path` setting.
+   through the `vlie.server.path` setting. Both builds run the package
+   content check before producing a VSIX.
 
 4. Install the package it wrote, such as:
 

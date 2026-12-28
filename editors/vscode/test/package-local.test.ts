@@ -125,18 +125,27 @@ describe("npm run package:local (REQ-0962, REQ-0963)", () => {
     expect(existsSync(join(root, "server"))).toBe(false);
   }, 60_000);
 
-  it("builds the fallback package with no server when given no binary", () => {
+  it("builds the fallback package after removing stale server contents", () => {
     const out = mkdtempSync(join(tmpdir(), "vlie-local-"));
-    const result = run(["--out", out]);
-    expect(result.status, result.stderr).toBe(0);
-    const listing = execFileSync(
-      "unzip",
-      ["-Z1", join(out, localPackageName(vlieVersion, undefined))],
-      {
-        encoding: "utf8",
-      },
-    );
-    expect(listing).not.toMatch(/extension\/server\//);
+    const serverDir = join(root, "server");
+    mkdirSync(serverDir);
+    try {
+      writeFileSync(join(serverDir, "stale.jar"), "fixture");
+      const result = run(["--out", out]);
+      expect(result.status, result.stderr).toBe(0);
+      const listing = execFileSync(
+        "unzip",
+        ["-Z1", join(out, localPackageName(vlieVersion, undefined))],
+        {
+          encoding: "utf8",
+        },
+      );
+      expect(listing).not.toMatch(/extension\/server\//);
+      expect(existsSync(serverDir)).toBe(false);
+    } finally {
+      rmSync(serverDir, { recursive: true, force: true });
+      rmSync(out, { recursive: true, force: true });
+    }
   }, 120_000);
 
   it("rejects a Java archive in the fallback package (REQ-0926)", () => {
@@ -150,6 +159,26 @@ describe("npm run package:local (REQ-0962, REQ-0963)", () => {
       expect(existsSync(join(out, localPackageName(vlieVersion, undefined)))).toBe(false);
     } finally {
       rmSync(archive, { force: true });
+      rmSync(out, { recursive: true, force: true });
+    }
+  }, 120_000);
+
+  it("rejects an undersized icon in the fallback package (REQ-0958)", () => {
+    const out = mkdtempSync(join(tmpdir(), "vlie-local-"));
+    const icon = join(root, "images", "icon.png");
+    const original = readFileSync(icon);
+    const smallIcon = Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aX6kAAAAASUVORK5CYII=",
+      "base64",
+    );
+    try {
+      writeFileSync(icon, smallIcon);
+      const result = run(["--out", out]);
+      expect(result.status, result.stderr).toBe(1);
+      expect(result.stderr).toContain("images/icon.png is 1x1, below 128x128");
+      expect(existsSync(join(out, localPackageName(vlieVersion, undefined)))).toBe(false);
+    } finally {
+      writeFileSync(icon, original);
       rmSync(out, { recursive: true, force: true });
     }
   }, 120_000);

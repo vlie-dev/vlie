@@ -354,11 +354,14 @@ mode:
   `cargo --locked xtask server-notices --offline`, run through mise’s
   installed cargo-about with `CARGO_NET_OFFLINE=true`, so it needs a
   Rust toolchain and cached Cargo dependencies, including those of
-  `vlie-xtask`. It then runs `scripts/check-package.ts` and packages
-  `vlie-<version>-<platform>-local.vsix`.
+  `vlie-xtask`. It packages `vlie-<version>-<platform>-local.vsix`.
 - **Without `--server`:** Removes `server/` and builds the fallback
   package `vlie-<version>-local.vsix`, which discovers `vlie` via
   `vlie.server.path` or `PATH`.
+- **Content check:** After staging the bundled pair or removing the
+  server directory for the fallback, both paths run
+  `scripts/check-package.ts` before invoking `vsce`. A failed check
+  stops packaging (`REQ-0926`, `REQ-0958`, `REQ-0959`).
 - **Naming, cleanup, and isolation invariants:**
 - `-local` appears only in the output `.vsix` file name, never in
   `package.json`'s `version`, because VS Code and the Marketplace
