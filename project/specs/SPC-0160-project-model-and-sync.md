@@ -1682,22 +1682,24 @@ compiler inputs through the aspect.
   `-//services/legacy/...`). Every pattern is validated before Bazel
   runs via `vlie_config::sync::validate_bazel_target_pattern`, rejecting
   empty patterns, whitespace or control characters, option-like `--`
-  prefixes, malformed repository prefixes, empty or `.`/`..` package
-  segments, trailing slashes, multiple colons, empty target names,
-  misplaced `...` wildcards (or non-wildcard target names after `...`),
-  and disallowed package/target characters with an error naming the
-  invalid pattern (`ConfigError::InvalidBazelTarget`,
+  prefixes, malformed repository prefixes, empty or dot-only package
+  segments (other than a final `...` wildcard), trailing slashes,
+  multiple colons, empty target names, misplaced `...` wildcards (or
+  non-wildcard target names after `...`), `*` or `\` in package names,
+  and disallowed target-name paths with an error naming the invalid
+  pattern (`ConfigError::InvalidBazelTarget`,
   `SyncError::InvalidBazelTarget`, or a CLI usage error). When target
   patterns are configured, `sync/bazel.rs` runs the non-propagating
   `vlie_java_scoped_aspect` (`attr_aspects = []`) instead of the
   workspace-wide `vlie_java_aspect`, so only matched targets emit
   `.vlie-target.json` and become workspace modules while their own
   `vlie_artifacts` still materialize compile-classpath jars of unmatched
-  workspace dependencies (which `model.rs` interns into `jar_pool` as
-  `ClasspathItem::Archive` entries). If Bazel itself rejects a pattern
-  and produces no targets, `sync/bazel.rs` returns
-  `SyncError::BazelFailed` naming the rejected pattern alongside Bazel's
-  `ERROR:` lines.
+  or excluded workspace dependencies (which `model.rs` interns into
+  `jar_pool` as `ClasspathItem::Archive` entries). If Bazel itself
+  rejects a pattern and produces no targets, `sync/bazel.rs` returns
+  `SyncError::BazelFailed` with Bazel's `ERROR:` lines, prepending the
+  complete requested pattern list whenever any requested pattern is
+  absent from Bazel's stderr.
 - **Aspect metadata**: `vlie_java_aspect` propagates a private provider
   along `deps`, `exports`, and `runtime_deps` inside the main repository
   (skipping external repositories and `java_import` rules) so `manual`

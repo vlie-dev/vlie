@@ -214,7 +214,7 @@ fn extract_with_bazel(
         } else {
             detail
         };
-        let detail = if scoped && !target_patterns.iter().any(|p| detail.contains(p)) {
+        let detail = if scoped && !target_patterns.iter().all(|p| detail.contains(p)) {
             format!("target pattern(s) {}: {detail}", target_patterns.join(", "))
         } else {
             detail

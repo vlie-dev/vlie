@@ -1108,14 +1108,37 @@ fn scoped_bazel_sync_imports_only_matched_targets_and_resolves_unmatched_deps_vi
         "package svc; public class Helper {}",
     );
     write_file(
+        &root.join("services/legacy/Legacy.java"),
+        "package svc.legacy; public class Legacy {}",
+    );
+    write_file(
         &root.join("common/Common.java"),
         "package common; public class Common {}",
     );
 
     let common_jar = exec_root.join("bazel-out/k8-fastbuild/bin/common/libcommon-hjar.jar");
     write_file(&common_jar, "hjar");
+    let legacy_jar =
+        exec_root.join("bazel-out/k8-fastbuild/bin/services/legacy/liblegacy-hjar.jar");
+    write_file(&legacy_jar, "hjar");
     let helper_jar = exec_root.join("bazel-out/k8-fastbuild/bin/services/libhelper-hjar.jar");
     write_file(&helper_jar, "hjar");
+
+    let legacy_json =
+        exec_root.join("bazel-out/k8-fastbuild/bin/services/legacy/legacy.vlie-target.json");
+    write_file(
+        &legacy_json,
+        &json!({
+            "label": "//services/legacy:legacy",
+            "package": "services/legacy",
+            "name": "legacy",
+            "kind": "java_library",
+            "is_test": false,
+            "srcs": [{"path": "services/legacy/Legacy.java", "short_path": "services/legacy/Legacy.java", "is_source": true}],
+            "compile_jars": ["bazel-out/k8-fastbuild/bin/services/legacy/liblegacy-hjar.jar"]
+        })
+        .to_string(),
+    );
 
     let helper_json = exec_root.join("bazel-out/k8-fastbuild/bin/services/helper.vlie-target.json");
     write_file(
@@ -1144,9 +1167,10 @@ fn scoped_bazel_sync_imports_only_matched_targets_and_resolves_unmatched_deps_vi
             "srcs": [{"path": "services/Svc.java", "short_path": "services/Svc.java", "is_source": true}],
             "compile_classpath": [
                 "bazel-out/k8-fastbuild/bin/services/libhelper-hjar.jar",
+                "bazel-out/k8-fastbuild/bin/services/legacy/liblegacy-hjar.jar",
                 "bazel-out/k8-fastbuild/bin/common/libcommon-hjar.jar"
             ],
-            "deps": ["//services:helper", "//common:common"]
+            "deps": ["//services:helper", "//services/legacy:legacy", "//common:common"]
         })
         .to_string(),
     );
@@ -1162,23 +1186,66 @@ if [ "$1" = "info" ]; then
   printf 'release: release 8.9.0\nexecution_root: %s\n' "{exec_root}"
   exit 0
 fi
+in_patterns=0
+include_services=0
+exclude_legacy=0
 for arg in "$@"; do
-  case "$arg" in
-    --build_event_json_file=*) bep="${{arg#--build_event_json_file=}}" ;;
-  esac
+  if [ "$in_patterns" = "1" ]; then
+    case "$arg" in
+      //services/...) include_services=1 ;;
+      -//services/legacy/...) exclude_legacy=1 ;;
+    esac
+  else
+    case "$arg" in
+      --build_event_json_file=*) bep="${{arg#--build_event_json_file=}}" ;;
+      --) in_patterns=1 ;;
+    esac
+  fi
 done
-cat > "$bep" <<'EOF'
+if [ "$include_services" = "1" ] && [ "$exclude_legacy" = "0" ]; then
+  cat > "$bep" <<'EOF'
+{{"namedSetOfFiles":{{"files":[{{"name":"helper.vlie-target.json","uri":"file://{helper_json}"}},{{"name":"svc.vlie-target.json","uri":"file://{svc_json}"}},{{"name":"legacy.vlie-target.json","uri":"file://{legacy_json}"}}]}}}}
+EOF
+elif [ "$include_services" = "1" ]; then
+  cat > "$bep" <<'EOF'
 {{"namedSetOfFiles":{{"files":[{{"name":"helper.vlie-target.json","uri":"file://{helper_json}"}},{{"name":"svc.vlie-target.json","uri":"file://{svc_json}"}}]}}}}
 EOF
+fi
 exit 0
 "#,
             args_log = args_log.display(),
             exec_root = exec_root.display(),
             helper_json = helper_json.display(),
             svc_json = svc_json.display(),
+            legacy_json = legacy_json.display(),
         ),
     );
 
+    // Without the negative exclusion pattern, `//services/legacy:legacy` is included.
+    let unfiltered = extract_with_bazel(
+        &fake_bazel,
+        root,
+        &trusted_options(root).with_bazel_targets(vec!["//services/...".to_owned()]),
+    )
+    .unwrap();
+    let unfiltered_ids: Vec<&str> = unfiltered
+        .config
+        .modules
+        .iter()
+        .map(|m| m.id.as_str())
+        .collect();
+    assert_eq!(
+        unfiltered_ids,
+        vec![
+            "//services/legacy:legacy",
+            "//services:helper",
+            "//services:svc"
+        ]
+    );
+
+    // With `-//services/legacy/...`, `//services/legacy:legacy` is excluded
+    // from workspace modules while its compile jar stays on `//services:svc`'s
+    // classpath in `jar_pool`.
     let options = trusted_options(root).with_bazel_targets(vec![
         "//services/...".to_owned(),
         "-//services/legacy/...".to_owned(),
@@ -1210,7 +1277,8 @@ exit 0
         .find(|m| m.id == "//services:svc")
         .unwrap();
     // Matched dependency `//services:helper` is wired as a workspace compilation;
-    // unmatched dependency `//common:common` is resolved through `jar_pool`.
+    // excluded `//services/legacy:legacy` and unmatched `//common:common` are
+    // resolved through `jar_pool`.
     assert!(
         svc.compilations[0]
             .classpath
@@ -1219,13 +1287,22 @@ exit 0
                 compilation: "main".to_owned(),
             })
     );
-    assert!(svc.compilations[0].classpath.iter().any(|item| matches!(
-        item,
-        ClasspathItem::Archive { index }
-            if extracted.config.jar_pool[*index]
-                .path
-                .ends_with("common/libcommon-hjar.jar")
-    )));
+    for expected_jar in [
+        "services/legacy/liblegacy-hjar.jar",
+        "common/libcommon-hjar.jar",
+    ] {
+        assert!(
+            svc.compilations[0].classpath.iter().any(|item| matches!(
+                item,
+                ClasspathItem::Archive { index }
+                    if extracted.config.jar_pool[*index]
+                        .path
+                        .ends_with(expected_jar)
+            )),
+            "missing expected archive {expected_jar} in {:?}",
+            extracted.config.jar_pool
+        );
+    }
     assert!(extracted.config.is_complete());
 }
 
@@ -1294,25 +1371,106 @@ esac
     let err = extract_with_bazel(&fake_bazel, root, &opaque_opts).unwrap_err();
     assert!(matches!(err, SyncError::BazelFailed(_)), "{err:?}");
     assert!(err.to_string().contains("//opaque/pkg:target"), "{err}");
+
+    // 4. Multi-pattern total failure where stderr names one pattern and omits
+    //    the other still includes the complete requested pattern list.
+    let mixed_opts = trusted_options(root).with_bazel_targets(vec![
+        "//missing/pkg/...".to_owned(),
+        "//second/missing/...".to_owned(),
+    ]);
+    let err = extract_with_bazel(&fake_bazel, root, &mixed_opts).unwrap_err();
+    assert!(matches!(err, SyncError::BazelFailed(_)), "{err:?}");
+    let msg = err.to_string();
+    assert!(msg.contains("//missing/pkg/..."), "{msg}");
+    assert!(msg.contains("//second/missing/..."), "{msg}");
+
+    // 5. Multi-pattern total failure with opaque stderr names every requested pattern.
+    let multi_opaque_opts = trusted_options(root).with_bazel_targets(vec![
+        "//first/opaque/...".to_owned(),
+        "//second/opaque:lib".to_owned(),
+    ]);
+    let err = extract_with_bazel(&fake_bazel, root, &multi_opaque_opts).unwrap_err();
+    assert!(matches!(err, SyncError::BazelFailed(_)), "{err:?}");
+    let msg = err.to_string();
+    assert!(msg.contains("//first/opaque/..."), "{msg}");
+    assert!(msg.contains("//second/opaque:lib"), "{msg}");
 }
 
-/// REQ-9521: changing `[sync.bazel].targets` in `.vlie.toml` changes the
-/// build-file hashes so an existing model is detected as stale.
+/// REQ-9521: distinct Bazel target-pattern scopes (configured or CLI-overridden)
+/// produce distinct `settings_digest`, `SyncRequest`, and sibling-worktree
+/// template `BuildFingerprint` values, and changing `[sync.bazel].targets` in
+/// `.vlie.toml` marks a published `.vlie/project.json` stale.
 #[test]
-fn changing_bazel_targets_in_vlie_toml_marks_model_stale() {
+fn bazel_target_scope_affects_request_fingerprint_and_published_model_freshness() {
+    use crate::sync::fingerprint::Inputs;
+    use crate::sync::freshness::{Freshness, model_freshness};
+    use crate::sync::model_file::write_project_config;
+    use crate::sync::run::SyncRequest;
+    use crate::wrapper::BuildSystem;
+
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path();
-    write_file(&root.join("MODULE.bazel"), "");
+    write_file(&root.join("MODULE.bazel"), "module(name = \"scoped\")\n");
     write_file(
         &root.join(".vlie.toml"),
         "[sync.bazel]\ntargets = [\"//services/...\"]\n",
     );
 
-    let hashes_before = collect_build_file_hashes(root, None);
+    let base = trusted_options(root);
+    let configured_services = base.configured(root).unwrap();
+    let cli_api = base
+        .clone()
+        .with_bazel_targets(vec!["//api/...".to_owned()])
+        .configured(root)
+        .unwrap();
+    let cli_same_as_configured = base
+        .with_bazel_targets(vec!["//services/...".to_owned()])
+        .configured(root)
+        .unwrap();
+
+    // Effective scope feeds `settings_digest`, `SyncRequest::of`, and template `BuildFingerprint`.
+    assert_eq!(
+        configured_services.settings_digest(),
+        cli_same_as_configured.settings_digest()
+    );
+    assert_ne!(
+        configured_services.settings_digest(),
+        cli_api.settings_digest()
+    );
+    assert_eq!(
+        SyncRequest::of(BuildSystem::Bazel, &configured_services),
+        SyncRequest::of(BuildSystem::Bazel, &cli_same_as_configured)
+    );
+    assert_ne!(
+        SyncRequest::of(BuildSystem::Bazel, &configured_services),
+        SyncRequest::of(BuildSystem::Bazel, &cli_api)
+    );
+
+    let fp_services = Inputs::gather(root, BuildTool::Bazel, &configured_services)
+        .unwrap()
+        .fingerprint();
+    let fp_same = Inputs::gather(root, BuildTool::Bazel, &cli_same_as_configured)
+        .unwrap()
+        .fingerprint();
+    let fp_api = Inputs::gather(root, BuildTool::Bazel, &cli_api)
+        .unwrap()
+        .fingerprint();
+    assert_eq!(fp_services, fp_same);
+    assert_ne!(fp_services, fp_api);
+
+    // Changing `[sync.bazel].targets` in `.vlie.toml` marks a published model stale.
+    let mut model: ProjectConfig =
+        serde_json::from_str(r#"{"version":4,"build_system":"bazel","modules":[]}"#).unwrap();
+    model.build_files = Some(collect_build_file_hashes(root, None));
+    write_project_config(root, &model).unwrap();
+    assert_eq!(model_freshness(root, &model), Freshness::Current);
+
     write_file(
         &root.join(".vlie.toml"),
         "[sync.bazel]\ntargets = [\"//api/...\"]\n",
     );
-    let hashes_after = collect_build_file_hashes(root, None);
-    assert_ne!(hashes_before, hashes_after);
+    assert!(
+        matches!(model_freshness(root, &model), Freshness::Stale { .. }),
+        "changing [sync.bazel].targets must mark the published model stale"
+    );
 }

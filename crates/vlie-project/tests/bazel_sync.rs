@@ -622,9 +622,10 @@ java_library(
     assert_eq!(loaded.modules.len(), model.modules.len());
 
     // 4. Scoped sync (`REQ-9521`) imports only the targets matched by the
-    //    pattern, keeps unmatched workspace dependencies on the compile
-    //    classpath as archive entries, and rejects invalid or nonexistent
-    //    patterns with an error naming the pattern.
+    //    pattern (including positive + negative exclusions), keeps unmatched
+    //    and excluded workspace dependencies on the compile classpath as
+    //    archive entries, and rejects invalid or nonexistent patterns with an
+    //    error naming the pattern.
     let scoped_opts = options.clone().with_bazel_targets(vec!["//app/...".into()]);
     let scoped_model = sync_bazel(root, &scoped_opts).expect("scoped Bazel sync succeeds");
     let scoped_ids: Vec<&str> = scoped_model.modules.iter().map(|m| m.id.as_str()).collect();
@@ -641,6 +642,36 @@ java_library(
                         .ends_with("liblib-hjar.jar")
             )),
         "unmatched workspace dependency must remain available as a classpath archive"
+    );
+
+    // Negative exclusion: include `//app/...` and `//lib/...` then exclude
+    // `//lib/...`; `//lib:lib` must be omitted from modules while its jar
+    // stays on `//app:app`'s compile classpath.
+    let excluded_opts = options.clone().with_bazel_targets(vec![
+        "//app/...".into(),
+        "//lib/...".into(),
+        "-//lib/...".into(),
+    ]);
+    let excluded_model =
+        sync_bazel(root, &excluded_opts).expect("scoped Bazel sync with negative pattern succeeds");
+    let excluded_ids: Vec<&str> = excluded_model
+        .modules
+        .iter()
+        .map(|m| m.id.as_str())
+        .collect();
+    assert_eq!(excluded_ids, vec!["//app:app"]);
+    assert!(
+        excluded_model.modules[0].compilations[0]
+            .classpath
+            .iter()
+            .any(|item| matches!(
+                item,
+                ClasspathItem::Archive { index }
+                    if excluded_model.jar_pool[*index]
+                        .path
+                        .ends_with("liblib-hjar.jar")
+            )),
+        "excluded workspace dependency must remain available as a classpath archive"
     );
 
     let invalid_opts = options.clone().with_bazel_targets(vec!["//app/*".into()]);

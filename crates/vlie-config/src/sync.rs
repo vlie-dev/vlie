@@ -149,9 +149,11 @@ pub fn validate_bazel_target_pattern(pattern: &str) -> Result<(), &'static str> 
                     return Err("'...' wildcard must be the final package segment");
                 }
                 recursive = true;
+            } else if seg.bytes().all(|b| b == b'.') {
+                return Err("package path must not contain dot-only segments");
             } else if !seg
                 .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'+'))
+                .all(|b| b.is_ascii_graphic() && !matches!(b, b':' | b'\\' | b'*'))
             {
                 return Err("package path contains an invalid character");
             }
@@ -188,11 +190,11 @@ fn validate_bazel_target_name(target: &str) -> Result<(), &'static str> {
     if target == "*" {
         return Ok(());
     }
-    if target.contains('*') {
-        return Err("wildcard '*' in target name must be ':*'");
-    }
     if target.contains('\\') {
         return Err("target name must not contain '\\'");
+    }
+    if !target.bytes().all(|b| b.is_ascii_graphic()) {
+        return Err("target name contains an invalid character");
     }
     if target.starts_with('/') || target.ends_with('/') {
         return Err("target name must not start or end with '/'");
@@ -236,6 +238,8 @@ mod tests {
             "@@rules_java+//java/...",
             "@//services/...",
             "@repo",
+            "//service!api:lib",
+            "//pkg(v1)/sub$2:foo*bar",
         ] {
             assert_eq!(
                 validate_bazel_target_pattern(pattern),
@@ -263,6 +267,8 @@ mod tests {
             "//a:b:c",
             "//services/*",
             "//.../services",
+            "//....:lib",
+            "//services/....",
             "//services/...:my_target",
             "//../outside/...",
             "//services/./auth",
@@ -273,7 +279,6 @@ mod tests {
             "@@",
             "@@@repo//pkg:lib",
             "@bad!repo//pkg:lib",
-            "//services:foo*bar",
             "//services:../bar",
             "//services:/bar",
             "//services:bar/",
