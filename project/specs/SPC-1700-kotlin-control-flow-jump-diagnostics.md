@@ -29,7 +29,7 @@ states:
 | Implemented codes | `11` (`K19001`–`K19011`; severity: `10` errors, `1` warning)                                                                                      |
 | Reserved codes    | `0` pending-marker (`K19NNN`) cards                                                                                                               |
 | Counterparts      | `11` mapped (`Counterpart::Kotlinc`) in `kind.rs`                                                                                                 |
-| Gold fixtures     | `47` (`K19001`–`K19005`, `K19010`: 3 each; `K19011`: 4; `K19006`: 4; `K19007`: 1; `K19008`: 2; `K19009`: 8; 10 clean fixtures with no diagnostic) |
+| Gold fixtures     | `49` (`K19001`–`K19005`, `K19010`: 3 each; `K19011`: 4; `K19006`: 4; `K19007`: 1; `K19008`: 2; `K19009`: 8; 12 clean fixtures with no diagnostic) |
 | Emitting crates   | `vlie-parser` (`analysis/kotlin/{control_flow,label,syntax_shape}.rs`), `vlie-cfg` (`src/kotlin_jumps.rs`)                                        |
 
 ## Scope
@@ -199,6 +199,13 @@ category and `Counterpart::Kotlinc` in
   `SourceFacadeDecl`)—falling back to explicit-receiver source top-level
   class method lookup when `call_resolutions` has no entry, and
   defaulting `None` to `false` (opaque). (REQ-6509)
+- Inline standard-library extension calls permit a non-local return from
+  their inline lambda parameter in block-bodied and expression-bodied
+  functions. The compiler-verdict fixtures
+  `tests/diagnostics/kotlin/19-control-flow-jumps/ReturnInInlineMapValuesIsClean.kt`
+  and `ReturnInInlineGetOrElseIsClean.kt` cover a destructured lambda
+  parameter, a chained call, and a trailing lambda after a value
+  argument.
 - A `return@f` that would leave the function or class it stands in to
   reach `f` is reported by `KotlinUnresolvedLabelCheck`
   (`crates/vlie-analysis/src/semantic/kotlin/resolution_labels.rs`).
