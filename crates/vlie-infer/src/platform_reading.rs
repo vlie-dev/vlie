@@ -34,8 +34,30 @@ pub(crate) fn canonicalize_type_in_view<'db>(
     view: ClassViewKey<'db>,
     ty: Type<'db>,
 ) -> Type<'db> {
+    canonicalize_in_view(db, view, ty, true)
+}
+
+/// [`canonicalize_type_in_view`] without projecting Java types (`int`,
+/// `java.lang.Integer`, arrays) into Kotlin classes, for callers that still
+/// need the declaring Java signature's JVM erasure alongside cross-view class
+/// identities.
+pub(crate) fn canonicalize_identities_in_view<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    ty: Type<'db>,
+) -> Type<'db> {
+    canonicalize_in_view(db, view, ty, false)
+}
+
+fn canonicalize_in_view<'db>(
+    db: &'db dyn Db,
+    view: ClassViewKey<'db>,
+    ty: Type<'db>,
+    project_java: bool,
+) -> Type<'db> {
+    let project_java = project_java && crate::kotlin_view::is_kotlin(view);
     let shadowed = view.compilation(db).is_some() && vlie_def::has_reader_dependent_sources(db);
-    if !shadowed && !(crate::kotlin_view::is_kotlin(view) && ty.has_java_type(db)) {
+    if !shadowed && !(project_java && ty.has_java_type(db)) {
         return ty;
     }
 
@@ -88,7 +110,7 @@ pub(crate) fn canonicalize_type_in_view<'db>(
             }
             continue;
         }
-        let updated = replace(db, view, current, |t| mapped[&t]);
+        let updated = replace(db, view, current, project_java, |t| mapped[&t]);
         mapped.insert(current, updated);
     }
     mapped[&ty]
@@ -98,13 +120,14 @@ fn replace<'db>(
     db: &'db dyn Db,
     view: ClassViewKey<'db>,
     ty: Type<'db>,
+    project_java: bool,
     recur: impl Fn(Type<'db>) -> Type<'db> + Copy,
 ) -> Type<'db> {
     let warning = ty.warning_enhancement(db).map(|ew| WarningEnhancement {
         ty: recur(ew.ty),
         origin: ew.origin,
     });
-    if crate::kotlin_view::is_kotlin(view)
+    if project_java
         && let Some(read) = crate::kotlin_view::java_type_for_kotlin(db, view, ty, recur)
     {
         return match warning {

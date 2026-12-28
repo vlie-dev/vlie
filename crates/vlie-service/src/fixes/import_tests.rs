@@ -682,11 +682,17 @@ fun use(b: Box, o: Other): myAlias {
     assert!(after.contains("import p.myAlias"), "{after}");
     assert!(after.contains("import p.shout"), "{after}");
 
-    // Only `o.shout()` remains unresolved; `helper()`, `myAlias`, and `b.shout()` are clean.
+    // Only `o.shout()` remains unresolved (now as wrong receiver because
+    // `import p.shout` brings `Box.shout` into scope); `helper()`, `myAlias`,
+    // and `b.shout()` are clean, and a second `FixAll` offers nothing more.
     let remaining = error_diagnostics(&db, file);
     assert_eq!(remaining.len(), 1, "{remaining:?}\n{after}");
-    assert_eq!(remaining[0].kind, DiagnosticKind::KUnresolvedReference);
+    assert_eq!(
+        remaining[0].kind,
+        DiagnosticKind::KUnresolvedReferenceWrongReceiver
+    );
     assert_eq!(remaining[0].args.as_ref(), ["shout"]);
     let mismatch_at = after.find("o.shout()").unwrap();
     assert_eq!(usize::from(remaining[0].range.start()), mismatch_at);
+    assert!(fix_all_action(&db, file, &remaining).is_none());
 }

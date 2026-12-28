@@ -1246,6 +1246,7 @@ fn sam_shape_counts_mixed_language_primitive_overrides() {
     for (name, nullable, expected) in [
         ("Int", Nullability::NotNull, "Int"),
         ("Int", Nullability::Nullable, "java.lang.Integer"),
+        ("Int", Nullability::Unknown, "java.lang.Integer"),
         ("IntArray", Nullability::NotNull, "Int[]"),
         ("IntArray", Nullability::Nullable, "Int[]"),
     ] {
@@ -1264,6 +1265,60 @@ fn sam_shape_counts_mixed_language_primitive_overrides() {
             Some(FunctionalShape::SeveralAbstracts)
         );
     }
+
+    // `kotlin_member_type` keeps Java's primitive vs wrapper distinction
+    // (including `@NonNull Integer`) for JVM erasure comparisons in a Kotlin view.
+    let (_, annotated) = db.add_java(
+        "package j;\n\
+         public @interface NonNull {}\n\
+         public interface AnnotatedBoxedOp {\n    \
+         int prim(int value);\n    \
+         Integer boxed(Integer value);\n    \
+         @NonNull Integer nonNullBoxed(@NonNull Integer value);\n\
+         }",
+    );
+    db.seal_workspace();
+    let kotlin_view = ClassViewKey::of_file(db.db(), kotlin);
+    let boxed_op = TypeId::new(
+        db.db(),
+        DeclOrigin::Source(annotated),
+        FqName::from_segments("j", &["AnnotatedBoxedOp"]),
+    );
+    let receiver = Type::new(
+        db.db(),
+        TypeKind::Applied {
+            base: boxed_op,
+            args: Box::default(),
+            outer: None,
+        },
+        Nullability::NotNull,
+    );
+    let tree = vlie_def::declarations_in(
+        db.db(),
+        kotlin_view,
+        db.db().lookup_file(annotated).unwrap(),
+    );
+    let cls = vlie_def::class_item_for_fqn(tree, &boxed_op.fqn(db.db())).unwrap();
+    let erased_param = |method_name: &str| {
+        let param_ref = cls
+            .members
+            .iter()
+            .find_map(|m| match m {
+                vlie_def::MemberItem::Method(f) if f.name.as_str() == method_name => {
+                    Some(&f.params[0].type_ref)
+                }
+                _ => None,
+            })
+            .unwrap();
+        let ty = crate::kotlin_member_type(db.db(), kotlin_view, receiver, param_ref).unwrap();
+        crate::parameter_erasure_name(db.db(), kotlin_view, ty)
+    };
+    assert_eq!(erased_param("prim").as_deref(), Some("Int"));
+    assert_eq!(erased_param("boxed").as_deref(), Some("java.lang.Integer"));
+    assert_eq!(
+        erased_param("nonNullBoxed").as_deref(),
+        Some("java.lang.Integer")
+    );
 }
 
 #[test]

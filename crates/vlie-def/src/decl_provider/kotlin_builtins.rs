@@ -4,23 +4,26 @@
 //! The types the Kotlin language itself defines, for a compilation whose
 //! classpath has no standard library to declare them.
 //!
-//! The stand-ins give Kotlin's core types a stable identity, their variance
-//! and their supertypes with the type arguments they pass them, so type
-//! compatibility is decided the same way with and without the library. They
-//! declare no members.
+//! The stand-ins give Kotlin's core types a stable identity, their modality,
+//! their variance, and their supertypes with the type arguments they pass
+//! them, so type compatibility and inheritance are decided the same way with
+//! and without the library. `kotlin.Any` also declares its three universal
+//! methods (`equals`, `hashCode`, `toString`); other stand-ins declare no
+//! members.
 
 use std::sync::Arc;
 
+use smol_str::SmolStr;
 use vlie_salsa::{Db, DeclOrigin, FqName, TypeId};
+use vlie_types::Nullability;
 
 use crate::declaration_resolver::DirectSupertypes;
-use crate::item_tree::TypeRef;
 
 use super::{
-    BuildMembersToken, CompanionFact, DeclKind, DeclProvider, MemberDecl, SourceLocation,
-    SupertypeTypeArg, TypeParamDecl,
+    BuildMembersToken, CompanionFact, DeclKind, DeclProvider, MemberDecl, MemberDeclKind,
+    ParamDecl, SourceLocation, SupertypeTypeArg, TypeParamDecl,
 };
-use crate::item_tree::{Modifiers, Name, Variance, Visibility};
+use crate::item_tree::{Modifiers, Name, TypeRef, Variance, Visibility};
 
 /// One type argument a builtin passes a supertype.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -39,6 +42,7 @@ type Supertype = (&'static str, &'static [Argument]);
 struct Builtin {
     name: &'static str,
     kind: DeclKind,
+    modifiers: Modifiers,
     superclass: Option<&'static str>,
     interfaces: &'static [Supertype],
     /// The variance of each type parameter.
@@ -63,6 +67,7 @@ const fn class(name: &'static str, interfaces: &'static [Supertype]) -> Builtin 
     Builtin {
         name,
         kind: DeclKind::Class,
+        modifiers: Modifiers::EMPTY,
         superclass: Some("Any"),
         interfaces,
         type_params: &[],
@@ -100,6 +105,7 @@ const fn interface(
     Builtin {
         name,
         kind: DeclKind::Interface,
+        modifiers: Modifiers::EMPTY,
         superclass: Some("Any"),
         interfaces,
         type_params,
@@ -114,11 +120,13 @@ const INV: &[Variance] = &[Variance::Invariant];
 
 const KOTLIN: &[Builtin] = &[
     Builtin {
+        modifiers: Modifiers::OPEN,
         superclass: None,
         ..class("Any", &[])
     },
     interface("Annotation", &[], &[]),
     Builtin {
+        modifiers: Modifiers::ABSTRACT,
         type_params: INV,
         ..class("Enum", &[("Comparable", OWN)])
     },
@@ -127,8 +135,14 @@ const KOTLIN: &[Builtin] = &[
         ..class("Unit", &[])
     },
     class("Nothing", &[]),
-    class("Throwable", &[]),
-    class("Number", &[]),
+    Builtin {
+        modifiers: Modifiers::OPEN,
+        ..class("Throwable", &[])
+    },
+    Builtin {
+        modifiers: Modifiers::ABSTRACT,
+        ..class("Number", &[])
+    },
     number("Int"),
     number("Long"),
     number("Short"),
@@ -261,7 +275,30 @@ pub(crate) fn builtin_of(fqn: &FqName) -> Option<KotlinBuiltinDecl> {
     };
     builtin_named(name)
         .filter(|(package, _)| fqn.package.as_str() == *package)
-        .map(|(package, builtin)| KotlinBuiltinDecl { package, builtin })
+        .map(|(package, builtin)| KotlinBuiltinDecl {
+            package,
+            builtin,
+            compilation: None,
+        })
+}
+
+/// Whether `package.name` is a Kotlin builtin class modeled without a
+/// classpath.
+pub(crate) fn is_kotlin_builtin_named(package: &str, name: &str) -> bool {
+    builtin_named(name).is_some_and(|(pkg, _)| pkg == package)
+}
+
+/// Every `(package, simple_name)` of the Kotlin builtins modeled without a
+/// classpath, function classes included.
+pub(crate) fn kotlin_builtin_entries() -> impl Iterator<Item = (&'static str, &'static str)> {
+    PACKAGES
+        .iter()
+        .flat_map(|&(package, builtins)| builtins.iter().map(move |b| (package, b.name)))
+        .chain(
+            FUNCTION_CLASSES
+                .iter()
+                .flat_map(|&(_, package, classes)| classes.iter().map(move |b| (package, b.name))),
+        )
 }
 
 /// Whether the class `fqn` is a Kotlin builtin type modeled without a
@@ -335,12 +372,45 @@ fn declared_or_modeled<'db>(
 pub struct KotlinBuiltinDecl {
     package: &'static str,
     builtin: &'static Builtin,
+    /// The reading compilation, when read through a compilation's class view
+    /// so supertypes resolve with the same builtin identities as the reader.
+    compilation: Option<vlie_salsa::CompilationId>,
+}
+
+/// Parameter names for `kotlin.Any.equals(other: Any?)`.
+const ANY_EQUALS_PARAM_NAMES: &[Option<SmolStr>] = &[Some(SmolStr::new_static("other"))];
+
+fn kotlin_type_ref(name: &str, nullable: Nullability) -> TypeRef {
+    TypeRef::Named {
+        qualifier: Box::new([Name::new("kotlin")]),
+        name: Name::new(name),
+        type_args: Box::new([]),
+        qualifier_args: Box::new([]),
+        nullable,
+    }
+}
+
+impl KotlinBuiltinDecl {
+    fn is_any(&self) -> bool {
+        self.package == "kotlin" && self.builtin.name == "Any"
+    }
+
+    fn resolve_builtin<'db>(&self, db: &'db dyn Db, name: &str) -> Option<TypeId<'db>> {
+        match &self.compilation {
+            Some(comp) => kotlin_builtin_type_id_in_view(
+                db,
+                crate::ClassViewKey::of_compilation(db, comp.clone()),
+                name,
+            ),
+            None => kotlin_builtin_type_id(db, name),
+        }
+    }
 }
 
 impl KotlinBuiltinDecl {
     /// The builtins the modeled declaration names.
     pub(super) fn supertypes<'db>(&self, db: &'db dyn Db) -> DirectSupertypes<'db> {
-        let named = |name: &str| kotlin_builtin_type_id(db, name);
+        let named = |name: &str| self.resolve_builtin(db, name);
         DirectSupertypes {
             superclass: self.builtin.superclass.and_then(named),
             interfaces: self
@@ -367,6 +437,16 @@ impl DeclProvider for KotlinBuiltinDecl {
     fn fqn(&self, _db: &dyn Db) -> FqName {
         FqName::from_segments(self.package, &[self.builtin.name])
     }
+    fn with_compilation(
+        &self,
+        compilation: vlie_salsa::CompilationId,
+    ) -> Option<super::TypeDeclKind> {
+        Some(super::TypeDeclKind::KotlinBuiltin(KotlinBuiltinDecl {
+            package: self.package,
+            builtin: self.builtin,
+            compilation: Some(compilation),
+        }))
+    }
     fn kind(&self, _db: &dyn Db) -> DeclKind {
         self.builtin.kind
     }
@@ -374,7 +454,7 @@ impl DeclProvider for KotlinBuiltinDecl {
         Visibility::Public
     }
     fn modifiers(&self, _db: &dyn Db) -> Modifiers {
-        Modifiers::EMPTY
+        self.builtin.modifiers
     }
     fn type_params(&self, _db: &dyn Db) -> Arc<[TypeParamDecl]> {
         self.builtin
@@ -418,14 +498,103 @@ impl DeclProvider for KotlinBuiltinDecl {
             .filter_map(|argument| match argument {
                 Argument::Own(index) => Some(SupertypeTypeArg::OwnTypeParam(*index)),
                 Argument::Itself => {
-                    let class = kotlin_builtin_type_id(db, self.builtin.name)?;
+                    let class = self.resolve_builtin(db, self.builtin.name)?;
                     Some(SupertypeTypeArg::Concrete(class, Arc::from([]), None).stated(false))
                 }
             })
             .collect()
     }
     fn build_members(&self, _db: &dyn Db, _: BuildMembersToken) -> Arc<[MemberDecl]> {
-        Arc::from([])
+        if !self.is_any() {
+            return Arc::from([]);
+        }
+        Arc::from([
+            MemberDecl {
+                name: Name::new("equals"),
+                kind: MemberDeclKind::Method {
+                    params: Box::new([ParamDecl {
+                        name: Name::new("other"),
+                        type_index: 0,
+                        has_default: false,
+                        is_vararg: false,
+                    }]),
+                    return_type_index: 0,
+                    receiver_type_index: None,
+                    is_default: false,
+                },
+                visibility: Visibility::Public,
+                modifiers: Modifiers(Modifiers::OPEN.0 | Modifiers::OPERATOR.0),
+                annotations: Box::new([]),
+                member_index: 0,
+                source_location: None,
+                setter_visibility: None,
+            },
+            MemberDecl {
+                name: Name::new("hashCode"),
+                kind: MemberDeclKind::Method {
+                    params: Box::new([]),
+                    return_type_index: 0,
+                    receiver_type_index: None,
+                    is_default: false,
+                },
+                visibility: Visibility::Public,
+                modifiers: Modifiers::OPEN,
+                annotations: Box::new([]),
+                member_index: 1,
+                source_location: None,
+                setter_visibility: None,
+            },
+            MemberDecl {
+                name: Name::new("toString"),
+                kind: MemberDeclKind::Method {
+                    params: Box::new([]),
+                    return_type_index: 0,
+                    receiver_type_index: None,
+                    is_default: false,
+                },
+                visibility: Visibility::Public,
+                modifiers: Modifiers::OPEN,
+                annotations: Box::new([]),
+                member_index: 2,
+                source_location: None,
+                setter_visibility: None,
+            },
+        ])
+    }
+    fn member_type_ref(&self, _db: &dyn Db, member_index: u32) -> Option<TypeRef> {
+        if !self.is_any() {
+            return None;
+        }
+        match member_index {
+            0 => Some(kotlin_type_ref("Boolean", Nullability::NotNull)),
+            1 => Some(kotlin_type_ref("Int", Nullability::NotNull)),
+            2 => Some(kotlin_type_ref("String", Nullability::NotNull)),
+            _ => None,
+        }
+    }
+    fn member_param_type_refs(&self, _db: &dyn Db, member_index: u32) -> Box<[TypeRef]> {
+        if self.is_any() && member_index == 0 {
+            Box::new([kotlin_type_ref("Any", Nullability::Nullable)])
+        } else {
+            Box::new([])
+        }
+    }
+    fn member_param_names(&self, member_index: u32) -> &[Option<SmolStr>] {
+        if self.is_any() && member_index == 0 {
+            ANY_EQUALS_PARAM_NAMES
+        } else {
+            &[]
+        }
+    }
+    fn member_param_count(&self, _db: &dyn Db, member_index: u32) -> Option<usize> {
+        if !self.is_any() {
+            return None;
+        }
+        match member_index {
+            0 => Some(1),
+            1 | 2 => Some(0),
+            _ => None,
+        }
     }
     fn nested_types(&self, _db: &dyn Db) -> Arc<[u32]> {
         Arc::from([])
@@ -543,6 +712,63 @@ mod tests {
         let expected = FqName::from_segments("kotlin.collections", &["List"]);
         assert_eq!(id.fqn(db), expected);
         assert_eq!(crate::type_decl(db, id).fqn(db), expected);
+    }
+
+    #[test]
+    fn any_standin_models_its_three_methods_and_open_abstract_modalities() {
+        let db = TestDb::new();
+        let db = db.db();
+
+        let any = kotlin_builtin_type_id(db, "Any").expect("Any resolves");
+        let any_decl = crate::type_decl(db, any);
+        assert!(any_decl.modifiers(db).contains(Modifiers::OPEN));
+        let members = any_decl.members(db);
+        let names: Vec<_> = members.iter().map(|m| m.name.as_str()).collect();
+        assert_eq!(names, ["equals", "hashCode", "toString"]);
+        assert_eq!(any_decl.member_param_count(db, 0), Some(1));
+        assert_eq!(any_decl.member_param_count(db, 1), Some(0));
+        assert_eq!(any_decl.member_param_count(db, 2), Some(0));
+        assert_eq!(
+            any_decl.member_param_names(0),
+            &[Some(SmolStr::new_static("other"))]
+        );
+        assert_eq!(
+            any_decl.member_param_type_refs(db, 0).as_ref(),
+            &[kotlin_type_ref("Any", Nullability::Nullable)]
+        );
+        assert_eq!(
+            any_decl.member_type_ref(db, 0),
+            Some(kotlin_type_ref("Boolean", Nullability::NotNull))
+        );
+        assert_eq!(
+            any_decl.member_type_ref(db, 1),
+            Some(kotlin_type_ref("Int", Nullability::NotNull))
+        );
+        assert_eq!(
+            any_decl.member_type_ref(db, 2),
+            Some(kotlin_type_ref("String", Nullability::NotNull))
+        );
+
+        let throwable = kotlin_builtin_type_id(db, "Throwable").unwrap();
+        assert!(
+            crate::type_decl(db, throwable)
+                .modifiers(db)
+                .contains(Modifiers::OPEN)
+        );
+        let number = kotlin_builtin_type_id(db, "Number").unwrap();
+        assert!(
+            crate::type_decl(db, number)
+                .modifiers(db)
+                .contains(Modifiers::ABSTRACT)
+        );
+        let enum_cls = kotlin_builtin_type_id(db, "Enum").unwrap();
+        assert!(
+            crate::type_decl(db, enum_cls)
+                .modifiers(db)
+                .contains(Modifiers::ABSTRACT)
+        );
+        let string = kotlin_builtin_type_id(db, "String").unwrap();
+        assert_eq!(crate::type_decl(db, string).modifiers(db), Modifiers::EMPTY);
     }
 
     #[test]

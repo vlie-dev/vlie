@@ -7101,7 +7101,8 @@ pub(super) fn declared_methods_named<'db>(
     if !matches!(
         tid.origin(ctx.db),
         DeclOrigin::Source(_) | DeclOrigin::Bytecode
-    ) {
+    ) && !vlie_def::is_kotlin_builtin(tid.fqn_ref(ctx.db))
+    {
         return Vec::new();
     }
     ctx.type_decl(tid)

@@ -3348,6 +3348,18 @@ fn qualified_signature_type_id<'db>(
             return Some(resolved);
         }
     }
+    if view.source_view() == vlie_def::SourceView::Declared
+        && let Some(tid) = vlie_def::kotlin_builtin_type_id_in_view(db, view, name.as_str())
+    {
+        let package = qualifier
+            .iter()
+            .map(|s| s.as_str())
+            .collect::<Vec<_>>()
+            .join(".");
+        if tid.fqn_ref(db).package.as_str() == package {
+            return Some(tid);
+        }
+    }
     None
 }
 

@@ -2,7 +2,7 @@
 id: SPC-0300
 artifact: spec
 status: live
-revised: 2026-12-27
+revised: 2026-12-28
 states:
   [
     REQ-1345,
@@ -678,7 +678,7 @@ sum of its locality band (`Name` context only, see above) and:
 | Keyword                                                | `0`                                        |
 | Expected-type match (class, primitive, or `Throwable`) | `+100`                                     |
 | Project usage count `n`                                | `min(25, round(8 * ln(1 + n)))`            |
-| `java.lang.Object` member                              | `-30`                                      |
+| `java.lang.Object` / `kotlin.Any` member               | `-30`                                      |
 | `@Deprecated` / `@kotlin.Deprecated`                   | `-50`                                      |
 
 Results sort by score descending with alphabetical tie-breaking on

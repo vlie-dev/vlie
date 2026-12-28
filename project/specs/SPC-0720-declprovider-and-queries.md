@@ -219,15 +219,15 @@ exceptions.
 
 ### Provider implementations
 
-| Provider                       | Backing data                                                                                                   | `DeclOrigin`                                |
-| ------------------------------ | -------------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
-| `SourceTypeDecl`               | Extended/projected `ItemTree` + `ItemLoc`                                                                      | `DeclOrigin::Source(FileId)`                |
-| `BytecodeTypeDecl`             | `ClassStub` (`vlie-stubs`) + `ClassCopy` + optional `CompilationId`                                            | `DeclOrigin::Bytecode` (`REQ-8667`)         |
-| `SourceFacadeDecl`             | Kotlin file `ItemTree` top-level functions and properties (declared view only)                                 | `DeclOrigin::Source(FileId)`                |
-| `KotlinBuiltinDecl`            | Synthetic Kotlin builtin metadata (`kotlin.Int`, `kotlin.collections.List`, `kotlin.sequences.Sequence`, etc.) | `DeclOrigin::Error` (the builtin's package) |
-| `MethodTypeParamsDecl`         | Source function/method `TypeParam`s in `source_declarations`                                                   | `DeclOrigin::MethodTypeParams`              |
-| `BytecodeMethodTypeParamsDecl` | Bytecode method `Signature` type parameters                                                                    | `DeclOrigin::BytecodeMethodTypeParams`      |
-| `ErrorDecl`                    | Empty sentinel (zero members, empty FQN)                                                                       | `DeclOrigin::Error` (and unhandled origins) |
+| Provider                       | Backing data                                                                                                                                                                                       | `DeclOrigin`                                |
+| ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------- |
+| `SourceTypeDecl`               | Extended/projected `ItemTree` + `ItemLoc`                                                                                                                                                          | `DeclOrigin::Source(FileId)`                |
+| `BytecodeTypeDecl`             | `ClassStub` (`vlie-stubs`) + `ClassCopy` + optional `CompilationId`                                                                                                                                | `DeclOrigin::Bytecode` (`REQ-8667`)         |
+| `SourceFacadeDecl`             | Kotlin file `ItemTree` top-level functions and properties (declared view only)                                                                                                                     | `DeclOrigin::Source(FileId)`                |
+| `KotlinBuiltinDecl`            | Synthetic Kotlin builtin metadata (`kotlin.Int`, `kotlin.collections.List`, `kotlin.sequences.Sequence`, etc.), open/abstract modalities, `kotlin.Any`'s three methods, + optional `CompilationId` | `DeclOrigin::Error` (the builtin's package) |
+| `MethodTypeParamsDecl`         | Source function/method `TypeParam`s in `source_declarations`                                                                                                                                       | `DeclOrigin::MethodTypeParams`              |
+| `BytecodeMethodTypeParamsDecl` | Bytecode method `Signature` type parameters                                                                                                                                                        | `DeclOrigin::BytecodeMethodTypeParams`      |
+| `ErrorDecl`                    | Empty sentinel (zero members, empty FQN)                                                                                                                                                           | `DeclOrigin::Error` (and unhandled origins) |
 
 Notes on specific providers:
 
@@ -336,12 +336,41 @@ Key query invariants and contracts:
   bound or an opt-in marker, read it with `resolve_type_ref_in_class_in`
   and the checked file's view, so an `expect` class in a common
   signature is the `actual` the file sees.
+- **Kotlin builtin identity across compilations.** When compilations
+  disagree on whether a Kotlin builtin (`kotlin.Int`, `kotlin.String`,
+  `kotlin.collections.List`, …) comes from a workspace source, a
+  platform standard library, or the classpath-less `KotlinBuiltinDecl`
+  model, `canonical_in_view(db, view, tid)` — gated on
+  `has_divergent_kotlin_builtins(db)` so uniform-classpath workspaces
+  skip the lookup — maps a builtin `TypeId` whose origin is
+  `DeclOrigin::Error` or `DeclOrigin::Bytecode` to the identity
+  `kotlin_builtin_type_id_in_view(db, view.declared(), ...)` gives the
+  reading compilation. For a member nested in a builtin (such as
+  `Int.Companion` or `Map.Entry`), `canonical_in_view` maps to the
+  reading compilation's nested declaration when that compilation
+  declares it; a reader without a standard library has no nested
+  declarations on `KotlinBuiltinDecl` and keeps the incoming identity.
+  `KotlinBuiltinDecl::with_compilation` threads the reader's compilation
+  into `supertypes` and `supertype_type_args` so modeled supertypes stay
+  consistent with the reader's view.
+  `BytecodeTypeDecl::resolve_type_ref`,
+  `vlie_resolve::direct_supertypes_in` (covering Kotlin implicit
+  `Any`/`Enum`/`Annotation` supertypes), and
+  `vlie_resolve::type_imports` (unqualified and qualified Kotlin builtin
+  lookup) likewise resolve and canonicalize builtins in the reader's
+  view. `has_divergent_kotlin_builtins`, private to `vlie-def`, tracks
+  whether workspace sources declare a builtin or two unique compilation
+  `ClassView`s disagree on a classpath builtin's visibility; it joins
+  `platform_shadowable_files` and `expect_class_files` in
+  `has_reader_dependent_sources` and marks Kotlin source classes
+  reader-dependent in `source_refs_depend_on_reader`.
 - **Cost.** `platform_shadowable_files`, private to `vlie-def`, indexes
   files declaring a top-level class also present in a JDK or patch
   archive, and files declaring a member class whose binary name a patch
   archive holds, even without its top-level class. A JDK holds every
   class enclosing a class it holds, so its member classes need no
-  separate scan. When it and `expect_class_files` are both empty,
+  separate scan. When it, `expect_class_files`, and
+  `has_divergent_kotlin_builtins` are all empty/false,
   `has_reader_dependent_sources` is false, which skips type traversal
   and per-compilation substitution queries. Only classes from candidate
   files need a memoized platform lookup.

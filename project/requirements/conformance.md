@@ -509,6 +509,8 @@ compiler-internal diagnostics are out of scope.
   tests/diagnostics/kotlin/19-control-flow-jumps/ReturnInInlineGetOrElseIsClean.kt,
   tests/diagnostics/kotlin/19-control-flow-jumps/ReturnInNonInlineAndCrossinlineAcrossPlatformViewsIsFlagged.kt,
   tests/diagnostics/kotlin/19-control-flow-jumps/ReturnInNonInlineAndCrossinlineInAndroidConsumerIsFlagged.kt,
+  tests/diagnostics/kotlin/08-type-compatibility/CommonPropertyInitializerInPlatformView.kt,
+  tests/diagnostics/kotlin/11-call-application/CommonInheritedCallInPlatformView.kt,
   tests/it/multiplatform.rs, tests/it/multiplatform/inline_callables.rs,
   crates/vlie-infer/tests/kotlin_constructors.rs,
   tests/diagnostics/kotlin/11-call-application/PackageQualifiedBinaryFactory.kt,

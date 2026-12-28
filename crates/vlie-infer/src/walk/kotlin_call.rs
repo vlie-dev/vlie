@@ -27,7 +27,7 @@ pub(super) use selection::{KotlinCandidate, KotlinSelection, select_reference};
 
 use vlie_hir::ExprId;
 use vlie_resolve::ResolvedName;
-use vlie_salsa::TypeId;
+use vlie_salsa::{TypeId, WellKnownType};
 use vlie_types::{InferTy, Nullability, Type, TypeArg, TypeKind};
 
 use crate::context::InferenceContext;
@@ -75,14 +75,30 @@ pub(super) fn receiver_members<'db>(
         )
     };
     let whole = applied(tid, receiver_args);
-    let classes = std::iter::once((tid, receiver_args.to_vec(), None)).chain(
-        super::call::overriders_first(ctx, supers, method_name)
-            .into_iter()
-            .filter_map(|s| match s.kind(ctx.db) {
-                TypeKind::Applied { base, args, outer } => Some((*base, args.to_vec(), *outer)),
-                _ => None,
-            }),
-    );
+    let any_fallback = (!tid.is(ctx.db, WellKnownType::KotlinAny)
+        && !supers.iter().any(|s| {
+            matches!(
+                s.kind(ctx.db),
+                TypeKind::Applied { base, .. }
+                    if base.is(ctx.db, WellKnownType::KotlinAny)
+                        || base.is(ctx.db, WellKnownType::JavaLangObject)
+            )
+        }))
+    .then(|| crate::kotlin_view::top_class(ctx.db, ctx.view))
+    .and_then(|any| match any.kind(ctx.db) {
+        TypeKind::Applied { base, args, outer } => Some((*base, args.to_vec(), *outer)),
+        _ => None,
+    });
+    let classes = std::iter::once((tid, receiver_args.to_vec(), None))
+        .chain(
+            super::call::overriders_first(ctx, supers, method_name)
+                .into_iter()
+                .filter_map(|s| match s.kind(ctx.db) {
+                    TypeKind::Applied { base, args, outer } => Some((*base, args.to_vec(), *outer)),
+                    _ => None,
+                }),
+        )
+        .chain(any_fallback);
     let mut met: Vec<(TypeId<'db>, Vec<Type<'db>>, ReceiverMember<'db>)> = Vec::new();
     for (class, args, outer) in classes {
         for part in vlie_def::source_facade_parts(ctx.db, class) {

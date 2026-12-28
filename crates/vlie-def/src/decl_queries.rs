@@ -951,6 +951,13 @@ pub struct ClassViews {
     by_compilation: FxHashMap<vlie_salsa::CompilationId, Arc<ClassView>>,
 }
 
+impl ClassViews {
+    /// Every compilation's class view in this workspace.
+    pub(crate) fn views(&self) -> impl Iterator<Item = &Arc<ClassView>> {
+        self.by_compilation.values()
+    }
+}
+
 /// Every compilation's class view (ADR-0571).
 #[salsa::tracked(returns(clone))]
 pub fn class_views(

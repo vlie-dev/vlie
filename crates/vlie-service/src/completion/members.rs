@@ -301,7 +301,8 @@ pub(super) fn members(
             }
             continue;
         }
-        let object = tid.is(db, WellKnownType::JavaLangObject);
+        let object =
+            tid.is(db, WellKnownType::JavaLangObject) || tid.is(db, WellKnownType::KotlinAny);
         let decl = type_decl(db, view, tid);
         for member in decl.members(db).iter() {
             if matches!(member.kind, MemberDeclKind::Constructor { .. })
@@ -561,5 +562,43 @@ class Outer {
         let companion = completion(db.db(), file, end_of(kotlin, "        c."));
         let names = labels(&companion);
         assert!(names.contains(&"companionSecret"), "companion: {names:?}");
+    }
+
+    /// `kotlin.Any` carries the same root-object penalty as `java.lang.Object`,
+    /// so its methods rank below inherited superclass members and extensions
+    /// even when `Any` comes from the modeled Kotlin builtins without a stdlib.
+    #[test]
+    fn kotlin_any_members_rank_below_inherited_members_and_extensions() {
+        let text = "\
+open class Base {
+    fun zebra() {}
+}
+class Child : Base() {
+    fun own() {}
+}
+fun Child.ext() {}
+fun use(c: Child) {
+    c.
+}
+";
+        let mut db = TestDb::new();
+        let file = db.add_kotlin(text).0;
+        db.seal_workspace();
+        let found = completion(db.db(), file, end_of(text, "c."));
+        let names = labels(&found);
+        let pos = |name: &str| {
+            names
+                .iter()
+                .position(|&l| l == name)
+                .unwrap_or_else(|| panic!("{name} missing from {names:?}"))
+        };
+        assert!(pos("own") < pos("zebra"), "{names:?}");
+        assert!(pos("zebra") < pos("ext"), "{names:?}");
+        for any_member in ["equals", "hashCode", "toString"] {
+            assert!(
+                pos("ext") < pos(any_member),
+                "{any_member} should rank after extensions: {names:?}"
+            );
+        }
     }
 }

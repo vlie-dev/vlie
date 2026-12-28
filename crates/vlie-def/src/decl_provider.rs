@@ -11,11 +11,11 @@ mod kotlin_types;
 pub use kotlin_types::declared as kotlin_metadata_type_ref;
 pub use kotlin_types::{KotlinDeclaration, KotlinMemberDeclaration};
 
-pub(crate) use kotlin_builtins::builtin_of;
 pub use kotlin_builtins::{
     KotlinBuiltinDecl, is_kotlin_builtin, kotlin_builtin_names, kotlin_builtin_type_id,
     kotlin_builtin_type_id_from, kotlin_builtin_type_id_in_view,
 };
+pub(crate) use kotlin_builtins::{builtin_of, is_kotlin_builtin_named, kotlin_builtin_entries};
 pub(crate) use kotlin_types::declared as declared_kotlin_type;
 
 use std::fmt::Debug;
@@ -2480,10 +2480,13 @@ impl BytecodeTypeDecl {
         let (mut tid, nested_view) = if let Some(view) = view {
             match crate::resolve_type_id_in_view(db, view, pkg, outer) {
                 Some(tid) => (tid, view),
-                None => (
-                    crate::classpath_type_id(db, pkg, outer)?,
-                    crate::ClassViewKey::POOL,
-                ),
+                None => match crate::classpath_type_id(db, pkg, outer) {
+                    Some(tid) => (tid, crate::ClassViewKey::POOL),
+                    None if is_kotlin_builtin_named(pkg, outer) => {
+                        (kotlin_builtin_type_id_in_view(db, view, outer)?, view)
+                    }
+                    None => return None,
+                },
             }
         } else {
             let tid = if self.prefers_classpath(db, pkg, outer) {
@@ -2497,7 +2500,7 @@ impl BytecodeTypeDecl {
         for segment in segments {
             tid = crate::declared_nested_type_id_in(db, nested_view, tid, segment)?;
         }
-        Some(tid)
+        Some(view.map_or(tid, |view| crate::canonical_in_view(db, view, tid)))
     }
 
     /// The classes the class file's `super_class` and `interfaces` name.

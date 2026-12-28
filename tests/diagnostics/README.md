@@ -118,9 +118,14 @@ The fixture can also open with `//!` header lines:
   compiles tests, as a project model marks a `test` source set. The
   harness gives each build module of the fixture a compilation of its
   own; the verdict compiles them as it does any other build module.
-  Every file needs a `// MODULE: :id -> :dep` line, and the harness
-  rejects the key beside `//! module-source-path: none`, a
-  `patcharchive/` file, an unknown build module or a dependency cycle.
+- `//! no-stdlib-modules: commonMain` names the build modules, as
+  `// MODULE:` lines name them and separated by commas or spaces, whose
+  compilation gets an empty archive list (`archives: Some([])`), so a
+  common source set can be tested without `kotlin-stdlib` beside a
+  refining platform compilation that sees the full classpath. Every file
+  needs a `// MODULE: :id -> :dep` line, and the harness rejects the key
+  beside `//! module-source-path: none`, a `patcharchive/` file, an
+  unknown build module or a dependency cycle.
 
 - `//! processors: lombok` names the bundled processor plugins whose
   processor the fixture's compilation runs: the harness enables each

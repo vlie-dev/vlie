@@ -820,6 +820,9 @@ impl<'db> Declared<'db> {
             )),
             DeclOrigin::Local { .. } | DeclOrigin::Anonymous { .. } => Scope::Body,
             DeclOrigin::Bytecode => Scope::ClassFile,
+            DeclOrigin::Error if vlie_def::is_kotlin_builtin(owner.fqn_ref(ctx.db)) => {
+                Scope::ClassFile
+            }
             _ => return None,
         };
         let mut signature = declared_signature(ctx.db, ctx.view, owner, member_index)?;
