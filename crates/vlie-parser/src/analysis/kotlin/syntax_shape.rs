@@ -680,6 +680,46 @@ mod cf_tests {
     }
 
     #[test]
+    fn expression_body_returns_follow_explicit_type_feature() {
+        use crate::analysis::test_support::check_kotlin_with_version;
+        use vlie_common::{KotlinFeatures, KotlinVersion, TargetVersions};
+
+        let source = r#"
+fun testExprBodyReturn(x: Any): Boolean =
+    when (x) {
+        is String -> {
+            val y: String = x.takeIf { it.isNotEmpty() } ?: return false
+            y.isNotEmpty()
+        }
+        else -> true
+    }
+
+fun directBranch(flag: Boolean): Int = if (flag) return 5 else 0
+fun implicitType(flag: Boolean) = if (flag) return 10 else 0
+"#;
+        let versions = TargetVersions {
+            kotlin: KotlinVersion::V2_4,
+            kotlin_features: KotlinFeatures::from_compiler_args(&[
+                "-XXLanguage:+AllowReturnInExpressionBodyWithExplicitType",
+            ]),
+            ..TargetVersions::default()
+        };
+        let diagnostics = check_kotlin_with_version(
+            source,
+            ReturnInFunctionWithExpressionBody,
+            versions,
+        );
+        let reported: Vec<_> = diagnostics
+            .iter()
+            .map(|d| (d.kind, source[d.range].trim()))
+            .collect();
+        assert_eq!(
+            reported,
+            [(DiagnosticKind::KReturnInFunctionWithExpressionBody, "return 10")]
+        );
+    }
+
+    #[test]
     fn block_body_return_ok() {
         assert!(
             check(
