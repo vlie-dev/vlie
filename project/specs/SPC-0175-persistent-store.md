@@ -420,19 +420,20 @@ eviction.
   A mutex serializes this process's threads, and a thread waits on it
   without a limit, so only a peer instance puts the store read-only. A
   write waits at most 2 seconds (`WRITE_LOCK_TIMEOUT`) for a peer's
-  lock. The wait is fair: a writer first takes `<store>/turnstile.lock`,
-  polls for the write lock while it holds it, and releases it once it
-  has the write lock, so a peer that just released the write lock queues
-  behind the writers already waiting. A waiter that blocks on either
-  lock holds a shared lock on `<store>/waiters.lock`, and a writer
-  entering the queue yields one poll interval when that lock is held so
-  a returning writer does not starve a sleeping waiter under scheduler
-  load. A write that waits the full time fails with
-  `StoreError::ReadOnly`, naming the process id the holder recorded in
-  the file, and the instance runs in cache-read-only mode
-  (`Store::is_read_only`): reads work as usual, and every later write
-  tries the lock once and fails at once until one finds it free, which
-  ends the mode. The operating system releases the file lock of a
+  lock. The wait is fair: `<store>/turnstile.lock` guards a FIFO queue
+  of waiting writers under a short-lived exclusive lock, and each queued
+  writer holds a shared lock on `<store>/waiters.lock` while polling
+  until its ticket reaches the head and `writer.lock` is free. A
+  returning writer sees the queued peer and appends itself behind it
+  rather than jumping ahead while the peer sleeps under scheduler load.
+  Orphaned entries from killed waiters are cleared immediately when no
+  process holds `waiters.lock`, or pruned via process-liveness checks
+  and queue heartbeats when other waiters remain. A write that waits the
+  full time fails with `StoreError::ReadOnly`, naming the process id the
+  holder recorded in the file, and the instance runs in cache-read-only
+  mode (`Store::is_read_only`): reads work as usual, and every later
+  write tries the lock once and fails at once until one finds it free,
+  which ends the mode. The operating system releases the file lock of a
   process that exits however it exits, so a lock whose recorded process
   is dead is free at once, and the next writer takes it, records its own
   process id, and runs. `Store::open_new` clears the reader slots of
