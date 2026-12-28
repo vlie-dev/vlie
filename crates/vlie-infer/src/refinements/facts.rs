@@ -4,13 +4,15 @@
 //! What a condition, a cast or a non-null value proves about the places it
 //! reads.
 
-use vlie_hir::{BinaryOp, BindingId, Body, BodyScopes, Expr, ExprId, UnaryOp};
+use vlie_def::ClassViewKey;
+use vlie_hir::{BindingId, Body, BodyScopes, Expr, ExprId};
+use vlie_salsa::Db;
 use vlie_types::{InferTy, Type};
 
-use crate::context::{InferenceContext, resolve_type_ref_impl};
+use crate::context::InferenceContext;
 use crate::walk::resolve_narrow_target;
 
-use super::{NarrowTarget, Narrowing, collect_assigned_targets};
+use super::{NarrowTarget, Narrowing};
 
 /// Facts established by one outcome of a boolean condition.
 pub(crate) type NarrowingVec<'db> = Vec<(NarrowTarget<'db>, Narrowing<'db>)>;
@@ -122,7 +124,7 @@ pub(crate) fn type_facts<'db>(
     if let Some(fact) = is_type(expr) {
         return vec![fact];
     }
-    let mut facts = if excludes_null(ctx, ty) {
+    let mut facts = if excludes_null(ctx.db, ctx.view, ty) {
         non_null_facts(ctx, expr)
     } else {
         Vec::new()
@@ -132,10 +134,10 @@ pub(crate) fn type_facts<'db>(
 }
 
 /// Whether `ty` is known and none of its values is null.
-pub(crate) fn excludes_null<'db>(ctx: &InferenceContext<'db>, ty: Type<'db>) -> bool {
-    !ty.has_error(ctx.db)
-        && ty.nullability(ctx.db) == vlie_types::Nullability::NotNull
-        && !crate::kotlin_view::holds_null(ctx.db, ctx.view, ty)
+pub(crate) fn excludes_null<'db>(db: &'db dyn Db, view: ClassViewKey<'db>, ty: Type<'db>) -> bool {
+    !ty.has_error(db)
+        && ty.nullability(db) == vlie_types::Nullability::NotNull
+        && !crate::kotlin_view::holds_null(db, view, ty)
 }
 
 /// The expression that reads the value of `expr`: the selector of a safe
@@ -147,200 +149,10 @@ pub(crate) fn place_read<'db>(body: &Body<'db>, expr: ExprId<'db>) -> ExprId<'db
     }
 }
 
-/// Returns `(positive_narrowings, negative_narrowings)` where:
-/// - positive: apply in the then-branch (condition true)
-/// - negative: apply in the else-branch / continuation (condition false)
-///
-/// `checked` gives the type a type test names as the walker resolved it, in
-/// the scope the test is written in, so a member type of an enclosing class
-/// (`o instanceof Custom c` for a nested `Custom`) narrows to that class and
-/// not to the `Error` the import map alone gives it (JLS 6.5.5.1).
-pub(crate) fn extract_narrowings<'db>(
-    ctx: &InferenceContext<'db>,
-    condition: ExprId<'db>,
-    checked: &dyn Fn(ExprId<'db>) -> Option<Type<'db>>,
-) -> (NarrowingVec<'db>, NarrowingVec<'db>) {
-    let body = &ctx.bwsm.body;
-    let fim = ctx.fim();
-    let db = ctx.db;
-    let mut positive = Vec::new();
-    let mut negative = Vec::new();
-
-    // Kotlin smart-cast transfer functions: a true conjunction and a false
-    // disjunction establish facts about both operands. The opposite outcomes
-    // do not identify which operand decided the result.
-    let mut pending = vec![(condition, false, true, true)];
-    while let Some((id, negated, on_true, on_false)) = pending.pop() {
-        match &body.exprs[id] {
-            Expr::BinaryOp {
-                lhs,
-                rhs,
-                op: BinaryOp::And | BinaryOp::BitAnd,
-            } if (!negated && on_true) || (negated && on_false) => {
-                pending.push((*rhs, negated, !negated, negated));
-                pending.push((*lhs, negated, !negated, negated));
-                continue;
-            }
-            Expr::BinaryOp {
-                lhs,
-                rhs,
-                op: BinaryOp::Or | BinaryOp::BitOr,
-            } if (!negated && on_false) || (negated && on_true) => {
-                pending.push((*rhs, negated, negated, !negated));
-                pending.push((*lhs, negated, negated, !negated));
-                continue;
-            }
-            Expr::UnaryOp {
-                expr,
-                op: UnaryOp::Not,
-            } => {
-                pending.push((*expr, !negated, on_true, on_false));
-                continue;
-            }
-            _ => {}
-        }
-
-        // Visit operands in evaluation order. Reconstructing the guard after
-        // evaluation must not reintroduce a fact killed by a later operand.
-        if !positive.is_empty() || !negative.is_empty() {
-            let writes = collect_assigned_targets(ctx, id);
-            if !writes.is_empty() {
-                let keeps_fact = |(target, _): &(NarrowTarget<'db>, Narrowing<'db>)| {
-                    !writes.iter().any(|written| target.is_within(written))
-                };
-                positive.retain(keeps_fact);
-                negative.retain(keeps_fact);
-            }
-        }
-        let mut record = |target, fact, outcome| {
-            if outcome && on_true {
-                positive.push((target, fact));
-            } else if !outcome && on_false {
-                negative.push((target, fact));
-            }
-        };
-        match &body.exprs[id] {
-            Expr::TypeCheck {
-                expr,
-                binding,
-                target_type,
-                negated: inverted,
-                ..
-            } => {
-                let ty = checked(id).unwrap_or_else(|| resolve_type_ref_impl(db, fim, target_type));
-                let matches = !(negated ^ inverted);
-                if let Some(binding) = binding {
-                    // The two independent exits each own their copy of the target.
-                    let target = NarrowTarget::Local(*binding);
-                    record(target.clone(), Narrowing::IsType(ty), matches);
-                    record(target, Narrowing::IsNotType(ty), !matches);
-                }
-                // JLS 15.20.2 narrows only the pattern variable in Java.
-                if fim.language != vlie_common::Language::Java {
-                    for (target, fact) in type_facts(ctx, *expr, ty) {
-                        record(target, fact, matches);
-                    }
-                    if let Some(target) = resolve_narrow_target(ctx, place_read(body, *expr)) {
-                        record(target, Narrowing::IsNotType(ty), !matches);
-                    }
-                }
-            }
-            Expr::BinaryOp {
-                lhs,
-                rhs,
-                op: op @ (BinaryOp::Eq | BinaryOp::Ne | BinaryOp::RefEq | BinaryOp::RefNe),
-            } => {
-                let equal = matches!(op, BinaryOp::Eq | BinaryOp::RefEq) ^ negated;
-                let subject = if is_null_expr(*lhs, &body.exprs) {
-                    *rhs
-                } else if is_null_expr(*rhs, &body.exprs) {
-                    *lhs
-                } else {
-                    if let Some((subject, expected_bool)) = match (
-                        bool_literal(*lhs, &body.exprs),
-                        bool_literal(*rhs, &body.exprs),
-                    ) {
-                        (Some(b), None) => Some((*rhs, b)),
-                        (None, Some(b)) => Some((*lhs, b)),
-                        _ => None,
-                    } {
-                        for (target, fact) in non_null_facts(ctx, subject) {
-                            record(target, fact, equal);
-                        }
-                        if is_non_null_bool(ctx, subject) {
-                            pending.push((subject, equal != expected_bool, on_true, on_false));
-                        } else if equal && on_true {
-                            pending.push((subject, !expected_bool, true, false));
-                        } else if !equal && on_false {
-                            pending.push((subject, expected_bool, false, true));
-                        }
-                        continue;
-                    }
-                    // A value that equals a literal is no `null`.
-                    let is_value = |operand: ExprId<'db>| {
-                        matches!(
-                            body.exprs[operand],
-                            Expr::Literal(_) | Expr::StringConcat(_)
-                        )
-                    };
-                    let subject = match (is_value(*lhs), is_value(*rhs)) {
-                        (true, false) => *rhs,
-                        (false, true) => *lhs,
-                        _ => continue,
-                    };
-                    for (target, fact) in non_null_facts(ctx, subject) {
-                        record(target, fact, equal);
-                    }
-                    continue;
-                };
-                for (target, fact) in non_null_facts(ctx, subject) {
-                    record(target, fact, !equal);
-                }
-                if let Some(target) = resolve_narrow_target(ctx, subject) {
-                    record(target, Narrowing::Null, equal);
-                }
-                if let Some(facts) = ctx.call_contract_narrowings.get(&subject) {
-                    for (target, narrowing) in &facts.on_null {
-                        record(target.clone(), narrowing.clone(), equal);
-                    }
-                }
-            }
-            Expr::Call { .. } => {
-                if let Some(facts) = ctx.call_contract_narrowings.get(&id) {
-                    for (target, narrowing) in &facts.on_true {
-                        record(target.clone(), narrowing.clone(), !negated);
-                    }
-                    for (target, narrowing) in &facts.on_false {
-                        record(target.clone(), narrowing.clone(), negated);
-                    }
-                }
-            }
-            Expr::SafeCall { call, .. } => {
-                // Reached when comparing a safe call against a boolean literal
-                // (`a?.f() == true` / `== false`), where the matching outcome
-                // (selected by the single active polarity `on_true != on_false`)
-                // proves the call's matching return contract.
-                if let Some(facts) = ctx.call_contract_narrowings.get(call) {
-                    for (target, narrowing) in &facts.on_true {
-                        record(target.clone(), narrowing.clone(), !negated);
-                    }
-                    for (target, narrowing) in &facts.on_false {
-                        record(target.clone(), narrowing.clone(), negated);
-                    }
-                }
-            }
-            Expr::NotNullAssert(inner) => {
-                for (target, fact) in non_null_facts(ctx, *inner) {
-                    record(target, fact, !negated);
-                }
-            }
-            _ => {}
-        }
-    }
-    (positive, negative)
-}
-
-fn bool_literal<'db>(expr_id: ExprId<'db>, exprs: &la_arena::Arena<Expr<'db>>) -> Option<bool> {
+pub(crate) fn bool_literal<'db>(
+    expr_id: ExprId<'db>,
+    exprs: &la_arena::Arena<Expr<'db>>,
+) -> Option<bool> {
     match &exprs[expr_id] {
         Expr::Literal(lit) => match lit.kind {
             vlie_hir::LiteralKind::Bool(b) => Some(b),

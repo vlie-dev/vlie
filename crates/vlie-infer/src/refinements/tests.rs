@@ -44,7 +44,7 @@ fn nullable_object<'db>(db: &'db dyn vlie_salsa::Db) -> Type<'db> {
 #[test]
 fn optional_region_keeps_only_common_facts() {
     let db = db();
-    let mut map = TypeRefinementMap::new(vlie_def::ClassViewKey::POOL);
+    let mut map = TypeRefinementMap::new(db.db(), vlie_def::ClassViewKey::POOL);
     let kept = NarrowTarget::Local(make_binding_id());
     let owner = vlie_salsa::TypeId::new(
         db.db(),
@@ -150,7 +150,8 @@ fn qualified_prefix_invalidation_root_remapping_and_deep_chain() {
     assert!(!b_inner.is_within(&root_a));
 
     // Clearing `a.inner` clears `a.inner` and `a.inner.text`, leaving `a.other` and `b.inner`.
-    let mut map: TypeRefinementMap<'_> = TypeRefinementMap::new(vlie_def::ClassViewKey::POOL);
+    let mut map: TypeRefinementMap<'_> =
+        TypeRefinementMap::new(db.db(), vlie_def::ClassViewKey::POOL);
     map.narrow_target(a_inner.clone(), Narrowing::NotNull);
     map.narrow_target(a_inner_text.clone(), Narrowing::NotNull);
     map.narrow_target(a_other.clone(), Narrowing::NotNull);
@@ -185,13 +186,13 @@ fn qualified_prefix_invalidation_root_remapping_and_deep_chain() {
     let deep_clone = deep.clone();
     assert_eq!(deep, deep_clone);
     assert!(deep.is_within(&root_a));
-    let _ = db;
 }
 
 #[test]
 fn narrow_and_clear() {
     let db = db();
-    let mut map: TypeRefinementMap<'_> = TypeRefinementMap::new(vlie_def::ClassViewKey::POOL);
+    let mut map: TypeRefinementMap<'_> =
+        TypeRefinementMap::new(db.db(), vlie_def::ClassViewKey::POOL);
     let b = make_binding_id();
     let ty = Type::new_primitive(db.db(), PrimitiveType::Int);
     map.narrow_target(NarrowTarget::Local(b), Narrowing::IsType(ty));
@@ -205,7 +206,8 @@ fn narrow_and_clear() {
 #[test]
 fn not_null_narrowing_strips_nullable() {
     let db = db();
-    let mut map: TypeRefinementMap<'_> = TypeRefinementMap::new(vlie_def::ClassViewKey::POOL);
+    let mut map: TypeRefinementMap<'_> =
+        TypeRefinementMap::new(db.db(), vlie_def::ClassViewKey::POOL);
     let b = make_binding_id();
     map.narrow_target(NarrowTarget::Local(b), Narrowing::NotNull);
     let nullable = nullable_object(db.db());
@@ -232,7 +234,12 @@ fn merge_layers_keeps_common_narrowings() {
         smallvec::smallvec![narrowing.clone()],
     );
 
-    let merged = TypeRefinementMap::merge_layers(&then_layer, Some(&else_layer));
+    let merged = TypeRefinementMap::merge_layers(
+        db.db(),
+        vlie_def::ClassViewKey::POOL,
+        &then_layer,
+        Some(&else_layer),
+    );
     assert!(merged.narrowings.contains_key(&NarrowTarget::Local(b)));
 }
 
@@ -250,14 +257,20 @@ fn merge_layers_drops_non_common_narrowings() {
 
     let else_layer = RefinementLayer::default(); // no narrowings
 
-    let merged = TypeRefinementMap::merge_layers(&then_layer, Some(&else_layer));
+    let merged = TypeRefinementMap::merge_layers(
+        db.db(),
+        vlie_def::ClassViewKey::POOL,
+        &then_layer,
+        Some(&else_layer),
+    );
     assert!(!merged.narrowings.contains_key(&NarrowTarget::Local(b)));
 }
 
 #[test]
 fn save_restore_top() {
-    let _db = db();
-    let mut map: TypeRefinementMap<'_> = TypeRefinementMap::new(vlie_def::ClassViewKey::POOL);
+    let db = db();
+    let mut map: TypeRefinementMap<'_> =
+        TypeRefinementMap::new(db.db(), vlie_def::ClassViewKey::POOL);
     let b = make_binding_id();
     map.save_top();
     map.narrow_target(NarrowTarget::Local(b), Narrowing::NotNull);
@@ -280,14 +293,14 @@ fn save_restore_top() {
 
 #[test]
 fn try_keeps_normal_body_facts_when_catch_diverges_or_finally_runs() {
-    let _db = db();
+    let db = db();
     let x = NarrowTarget::Local(make_binding_id());
     let y = NarrowTarget::Local(la_arena::Idx::from_raw(la_arena::RawIdx::from_u32(1)));
     let empty = FxHashSet::default();
     let writes_y: FxHashSet<_> = std::iter::once(y.clone()).collect();
 
     // 1. Body narrows x and completes; catch writes y and diverges; finally runs without writing x or y.
-    let mut map = TypeRefinementMap::new(vlie_def::ClassViewKey::POOL);
+    let mut map = TypeRefinementMap::new(db.db(), vlie_def::ClassViewKey::POOL);
     map.narrow_target(y.clone(), Narrowing::NotNull);
     map.begin_try();
     map.narrow_target(x.clone(), Narrowing::NotNull);
@@ -337,7 +350,7 @@ fn try_keeps_normal_body_facts_when_catch_diverges_or_finally_runs() {
 
     // 3. Finally writes x and re-asserts NotNull: stale pre-finally IsType
     //    is dropped while finally's NotNull reaches the continuation.
-    let int_ty = Type::new_primitive(_db.db(), PrimitiveType::Int);
+    let int_ty = Type::new_primitive(db.db(), PrimitiveType::Int);
     map.begin_try();
     map.narrow_target(x.clone(), Narrowing::IsType(int_ty));
     map.finish_try_body(false, &empty);

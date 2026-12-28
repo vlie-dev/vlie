@@ -138,5 +138,5 @@ fun written(p: String?, c: Boolean) {
   1286..1290  " \"y\""              StringConcat        String
   1277..1290  " joined = \"y\""     Assign              Unit
   1250..1290  ""                    If                  Unit
-  1307..1314  " joined"             Path                Any
+  1307..1314  " joined"             Path                Serializable & Comparable<*>
   1129..1316  " {"                  Block               Unit

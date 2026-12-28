@@ -44,10 +44,10 @@ states:
 
 ## Status
 
-| Property                 | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Implementation state     | **Partially implemented**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    |
-| Owning crate and modules | `vlie-infer`: `infer/kotlin.rs`, `refinements.rs`, `refinements/facts.rs`, `refinements/loops.rs`, `refinements/writes.rs`, `inline_argument.rs`, `walk/receivers.rs`, `walk/narrow_places.rs`, `walk/dsl_scope.rs`, `walk/func.rs`, `walk/functional.rs`, `walk/call.rs`, `walk/kotlin_call/postponed.rs`, `walk/contracts.rs`, `walk/contract_returns.rs`, `walk/flow.rs`, `walk/expr.rs`, `walk/drive.rs`, `walk/loops.rs`, `walk/resolve.rs`, `walk/entry.rs`, `walk/delegate.rs`, `walk/convention.rs`, `walk/class_facts.rs`, `walk/setter_access.rs`, `walk/operator_call.rs`, `walk/invoke.rs`, `walk/callable_ref.rs`, `walk/extension.rs`, `walk/implicit_calls.rs`, `walk/implicit_it.rs`; `vlie-def`: `contracts.rs`; `vlie-hir`: `contracts.rs` |
+| Property                 | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Implementation state     | **Partially implemented**                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
+| Owning crate and modules | `vlie-infer`: `infer/kotlin.rs`, `refinements.rs`, `refinements/conditions.rs`, `refinements/facts.rs`, `refinements/join.rs`, `refinements/loops.rs`, `refinements/writes.rs`, `inline_argument.rs`, `walk/receivers.rs`, `walk/narrow_places.rs`, `walk/dsl_scope.rs`, `walk/func.rs`, `walk/functional.rs`, `walk/call.rs`, `walk/kotlin_call/postponed.rs`, `walk/contracts.rs`, `walk/contract_returns.rs`, `walk/flow.rs`, `walk/when_facts.rs`, `walk/expr.rs`, `walk/drive.rs`, `walk/loops.rs`, `walk/resolve.rs`, `walk/entry.rs`, `walk/delegate.rs`, `walk/convention.rs`, `walk/class_facts.rs`, `walk/setter_access.rs`, `walk/operator_call.rs`, `walk/invoke.rs`, `walk/callable_ref.rs`, `walk/extension.rs`, `walk/implicit_calls.rs`, `walk/implicit_it.rs`; `vlie-def`: `contracts.rs`; `vlie-hir`: `contracts.rs` |
 
 Core Kotlin expression inference, `KotlinPolicy`, SAM conversion,
 context-driven and single-call source builder inference, bytecode
@@ -841,11 +841,12 @@ pub(crate) enum Narrowing<'db> {
   non-null type test, literal, or string template, or failing the `null`
   condition, transfers the subject's non-null result to its source
   places. When a branch has no guard, its failed conditions narrow the
-  branches after it. Several conditions of one branch prove only that
-  the subject is non-null, when each of them does. A subjectless `when`
-  tests its branch conditions in order, as successive `if`s do: a branch
-  sees each condition before it fail, and the code after a `when` whose
-  branches all leave sees every condition fail.
+  branches after it. Several conditions of one branch keep the facts
+  common to their matching paths, including the common supertype of the
+  tested types and non-nullness when each condition proves it. A
+  subjectless `when` tests its branch conditions in order, as successive
+  `if`s do: a branch sees each condition before it fail, and the code
+  after a `when` whose branches all leave sees every condition fail.
 - A comparison with null establishes `NotNull` on the unequal path, and
   in Kotlin `==` with a literal or a string template establishes it on
   the equal path. After a successful `x!!`, both the expression and
@@ -928,10 +929,23 @@ pub(crate) enum Narrowing<'db> {
 - The right operand of `&&` or `&` sees the left's positive facts. For
   `||` or `|` it sees the negative facts. A true conjunction combines
   both positive sets and a false disjunction combines both negative
-  sets, also when a negation exchanges those outcomes (`REQ-2255`). A
-  write in a later operand invalidates earlier facts for that target and
-  every place read through it before the walk applies the guard to
-  either branch (`REQ-2252`).
+  sets, also when a negation exchanges those outcomes (`REQ-2255`). In
+  Kotlin, a true disjunction or false conjunction keeps the facts common
+  to the short-circuit path and the path that evaluates the right
+  operand after the opposite left outcome. For each place the join
+  intersects each path's positive type facts and computes their least
+  upper bound using the shared type solver, including generic arguments,
+  multiple shared interfaces, and type-parameter bounds, retaining
+  non-nullness when both paths exclude null. The same join merges
+  reachable branch, `when`, `try`, and loop exits. A right operand that
+  cannot complete leaves only the short-circuit outcome, which also
+  supplies the facts on normal continuation. Completion analysis follows
+  nested logical expressions and negation even when their result type
+  remains Boolean. A literal `false` operand of `||` or `true` operand
+  of `&&` retains the other operand's outcomes. This transfer applies to
+  branch and loop conditions and to the next logical operand. A write in
+  a later operand invalidates earlier facts for that target and every
+  place read through it on paths that evaluate the operand (`REQ-2252`).
 - The logical right operand, Elvis fallback, and safe-call operation
   join with their entry. Assertions and throw contracts in these regions
   cannot establish a fact on a skipped path, while a possible write

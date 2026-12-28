@@ -1143,7 +1143,7 @@ impl<'db> InferenceContext<'db> {
             file_import_map,
             table,
             in_progress: InProgressResult::new(),
-            refinements: TypeRefinementMap::new(view),
+            refinements: TypeRefinementMap::new(db, view),
             return_ty,
             expected_stack: Vec::new(),
             return_targets: Vec::new(),

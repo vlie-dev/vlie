@@ -82,6 +82,51 @@ fun f(x: String?): (Int) -> Int {
     );
 }
 
+#[test]
+fn while_type_disjunction_preserves_non_null_receiver() {
+    let source = include_str!(
+        "../../../tests/diagnostics/kotlin/17-smart-casts/SmartCastWhileTypeDisjunction.kt"
+    );
+    let (mut db, file) = TestDb::single_kotlin(source);
+    db.seal_workspace();
+    let db = db.db();
+    let tree = vlie_def::queries::item_tree(db, file);
+    let functions = vlie_hir::file_functions(db, file);
+    for (name, expected) in [
+        ("walkUnsafe", Nullability::Nullable),
+        ("walk", Nullability::NotNull),
+    ] {
+        let func = functions
+            .iter()
+            .copied()
+            .find(|f| {
+                f.function_item(db, tree)
+                    .is_some_and(|item| item.name.as_str() == name)
+            })
+            .expect("walk function");
+        let hir = vlie_hir::function_body(db, func);
+        let result = vlie_infer::inference(db, func);
+        let receiver = hir
+            .body
+            .exprs
+            .iter()
+            .find_map(|(_, expr)| match expr {
+                Expr::FieldAccess { receiver, name } if name == "next" => Some(*receiver),
+                _ => None,
+            })
+            .expect("receiver of current.next");
+        assert_eq!(
+            result
+                .expr_types
+                .get(receiver)
+                .expect("receiver type")
+                .nullability(db),
+            expected,
+            "receiver in {name}"
+        );
+    }
+}
+
 fn read_nullabilities(source: &str, fn_name: &str) -> Vec<Nullability> {
     let (mut db, file) = TestDb::single_kotlin(source);
     db.seal_workspace();

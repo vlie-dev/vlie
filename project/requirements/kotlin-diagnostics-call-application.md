@@ -54,7 +54,7 @@ the functions' parameters alone.
 
 - class: functional
 - status: approved
-- revised: 2026-12-27
+- revised: 2026-12-28
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/11-call-application/TwoOverloadsNoneApplicableIsFlagged.kt,
@@ -85,7 +85,8 @@ the functions' parameters alone.
   tests/diagnostics/kotlin/11-call-application/ConstructorMappingErrorsAreFlagged.kt,
   tests/diagnostics/kotlin/11-call-application/MixedJavaAndKotlinNamedArgumentPrecedence.kt,
   tests/diagnostics/kotlin/11-call-application/NestedPartialCallOverloadMismatchFires.kt,
-  tests/diagnostics/kotlin/10-type-inference/PartialCompletionNestedCallIsClean.kt]
+  tests/diagnostics/kotlin/10-type-inference/PartialCompletionNestedCallIsClean.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SmartCastAlternativeTypeJoinNearMiss.kt]
 
 When no candidate of a scope-resolved Kotlin call passes applicability
 on the mapped argument types, type inference MUST report K11003

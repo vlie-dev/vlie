@@ -5,7 +5,7 @@ use vlie_hir::{BinaryOp, Expr, ExprId, MatchArm, Pat, PatId, Stmt, StmtId};
 use vlie_types::{InferTy, Nullability, PrimitiveType, Type, TypeArg, TypeKind};
 
 use crate::context::{Expected, InferenceContext};
-use crate::refinements::{NarrowTarget, Narrowing, extract_narrowings};
+use crate::refinements::{NarrowTarget, Narrowing, expr_never_completes, extract_narrowings};
 use crate::subtype_checker::SubtypeChecker;
 
 use super::drive::{PostStep, Step, push_post, sched_child, sched_child_with_expected};
@@ -149,8 +149,8 @@ fn kotlin_operator_call<'db>(
     })
 }
 
-/// An operator that [`narrows_rhs`], once its right operand is typed: drop
-/// the left operand's narrowings and combine.
+/// Join the reachable exits of a short-circuit operator after typing its
+/// right operand, then combine the operand types.
 pub(super) fn post_narrowing_rhs<'db>(
     ctx: &mut InferenceContext<'db>,
     expr_id: ExprId<'db>,
@@ -166,9 +166,42 @@ pub(super) fn post_narrowing_rhs<'db>(
         let bool_ty = ctx.value_type(PrimitiveType::Boolean);
         crate::java_nullability::check_enhanced_type_mismatch(ctx, rhs, rhs_resolved, bool_ty);
     }
-    ctx.refinements.join_saved();
+    if !is_java(ctx)
+        && matches!(op, BinaryOp::And | BinaryOp::Or)
+        && (expr_never_completes(ctx, rhs) || ctx.refinements.is_unreachable())
+    {
+        // The expression completes only through the short-circuit path.
+        // Restore the left operand's exit before applying that outcome,
+        // since writes on the non-completing right path cannot reach here.
+        ctx.refinements.restore_saved();
+        if let Expr::BinaryOp { lhs, .. } = ctx.bwsm.body.exprs[expr_id]
+            && (expr_never_completes(ctx, lhs)
+                || crate::refinements::bool_literal(lhs, &ctx.bwsm.body.exprs)
+                    == Some(op == BinaryOp::And))
+        {
+            ctx.refinements.mark_unreachable();
+        } else {
+            let (positive, negative) = narrowings_of(ctx, expr_id);
+            let facts = if op == BinaryOp::Or {
+                positive
+            } else {
+                negative
+            };
+            for (target, fact) in facts {
+                ctx.refinements.narrow_target(target, fact);
+            }
+        }
+    } else {
+        ctx.refinements.join_saved();
+    }
     let ty = binary_op_combine(ctx, expr_id, lhs_ty, rhs_ty, op);
     ctx.in_progress.record_expr(expr_id, ty);
+    if !is_java(ctx)
+        && matches!(op, BinaryOp::And | BinaryOp::Or)
+        && expr_never_completes(ctx, expr_id)
+    {
+        ctx.refinements.mark_unreachable();
+    }
 }
 
 /// Combine the two operand types of a binary operation into the result type,
@@ -939,7 +972,7 @@ fn is_primitive_narrowing<'db>(
 /// Only non-null `Nothing` diverges: `Never`, or the class `kotlin.Nothing`
 /// a declaration names (`TODO()`). Kotlin and Java null literals also use
 /// Never.
-pub(super) fn is_never<'db>(ctx: &InferenceContext<'db>, ty: &InferTy<'db>) -> bool {
+pub(crate) fn is_never<'db>(ctx: &InferenceContext<'db>, ty: &InferTy<'db>) -> bool {
     matches!(ty, InferTy::Resolved(t) if t.is_nothing(ctx.db))
 }
 

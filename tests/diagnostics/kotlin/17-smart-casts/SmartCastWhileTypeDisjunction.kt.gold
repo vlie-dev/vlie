@@ -1,0 +1,23 @@
+## Source
+//! verdict: kotlinc 2.4.20 reject h=eac31f16451f8004 UNSAFE_CALL@16:26
+open class W { val next: W? = null }
+class W1 : W()
+class W2 : W()
+
+fun walk(start: W?) {
+    var current: W? = start
+    while (current is W1 || current is W2) {
+        current = current.next
+    }
+}
+
+fun walkUnsafe(start: W?, again: Boolean) {
+    var current: W? = start
+    while (current is W1 || again) {
+        current = current.next //~ K12004 nullable-disjunction
+    }
+}
+
+## Diagnostics
+  (count: 1)
+K12004    KUnsafeCall                          Only safe (?.) or non-null asserted (!!) calls are allowed on a receiver of nullable type 'W?'. Use '?.', assert non-null with '!!', or guard with a null check.  16:19..16:26  "current"

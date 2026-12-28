@@ -1,0 +1,337 @@
+// SPDX-FileCopyrightText: 2026 Vlie Development Team
+// SPDX-License-Identifier: Apache-2.0
+
+//! Transfer facts for the true and false outcomes of a condition.
+
+use rustc_hash::FxHashSet;
+use vlie_common::Language;
+use vlie_hir::{BinaryOp, Expr, ExprId, UnaryOp};
+use vlie_types::Type;
+
+use crate::context::{InferenceContext, resolve_type_ref_impl};
+use crate::walk::resolve_narrow_target;
+
+use super::{
+    NarrowTarget, Narrowing, NarrowingVec, bool_literal, collect_assigned_targets, common_facts,
+    is_non_null_bool, is_null_expr, non_null_facts, place_read, type_facts,
+};
+
+#[derive(Default)]
+struct ConditionFacts<'db> {
+    positive: NarrowingVec<'db>,
+    negative: NarrowingVec<'db>,
+    writes: FxHashSet<NarrowTarget<'db>>,
+}
+
+impl<'db> ConditionFacts<'db> {
+    fn outcome(&mut self, value: bool) -> &mut NarrowingVec<'db> {
+        if value {
+            &mut self.positive
+        } else {
+            &mut self.negative
+        }
+    }
+
+    fn negate(&mut self) {
+        std::mem::swap(&mut self.positive, &mut self.negative);
+    }
+
+    fn clear_written(&mut self, writes: &FxHashSet<NarrowTarget<'db>>) {
+        let keeps = |(target, _): &(NarrowTarget<'db>, Narrowing<'db>)| {
+            !writes.iter().any(|written| target.is_within(written))
+        };
+        self.positive.retain(keeps);
+        self.negative.retain(keeps);
+    }
+
+    fn combine(
+        mut self,
+        ctx: &InferenceContext<'db>,
+        mut right: Self,
+        op: BinaryOp,
+        lhs: ExprId<'db>,
+        rhs: ExprId<'db>,
+    ) -> Self {
+        // A true disjunction or false conjunction is reached either by
+        // short-circuiting or by evaluating the right operand after the
+        // opposite left outcome. Only facts common to both paths hold.
+        let saturating = matches!(op, BinaryOp::Or | BinaryOp::BitOr);
+        if ctx.fim().language == Language::Kotlin {
+            if expr_never_completes(ctx, rhs) {
+                // The right operand cannot reach the continuation. Only the
+                // short-circuit path remains, including its pre-write facts.
+                self.outcome(!saturating).clear();
+                return self;
+            }
+            // A non-saturating literal leaves the other operand's value
+            // unchanged. The literal itself has no writes or facts.
+            if bool_literal(lhs, &ctx.bwsm.body.exprs) == Some(!saturating) {
+                return right;
+            }
+            if bool_literal(rhs, &ctx.bwsm.body.exprs) == Some(!saturating) {
+                return self;
+            }
+        }
+        let skipped = std::mem::take(self.outcome(saturating));
+        self.clear_written(&right.writes);
+        if ctx.fim().language == Language::Kotlin && !skipped.is_empty() {
+            let mut ran = self.outcome(!saturating).clone();
+            ran.append(right.outcome(saturating));
+            *self.outcome(saturating) = common_facts(ctx, &skipped, &ran);
+        }
+        // Java pattern variables follow the JLS's definite-match rules:
+        // only the non-saturating outcome introduces bindings from both sides.
+        self.outcome(!saturating).append(right.outcome(!saturating));
+        self.writes.extend(right.writes);
+        self
+    }
+}
+
+/// Worklist steps for evaluating the condition tree in operand order without
+/// recursion. Each completed subtree leaves its two outcomes and writes.
+enum Step<'db> {
+    Visit(ExprId<'db>),
+    Combine {
+        op: BinaryOp,
+        lhs: ExprId<'db>,
+        rhs: ExprId<'db>,
+    },
+    Negate,
+    CompareBool {
+        subject: ExprId<'db>,
+        equal: bool,
+        expected: bool,
+    },
+}
+
+/// Returns `(positive_narrowings, negative_narrowings)` where:
+/// - positive: apply in the then-branch (condition true)
+/// - negative: apply in the else-branch / continuation (condition false)
+///
+/// `checked` gives the type a type test names as the walker resolved it, in
+/// the scope the test is written in, so a member type of an enclosing class
+/// (`o instanceof Custom c` for a nested `Custom`) narrows to that class and
+/// not to the `Error` the import map alone gives it (JLS 6.5.5.1).
+pub(crate) fn extract_narrowings<'db>(
+    ctx: &InferenceContext<'db>,
+    condition: ExprId<'db>,
+    checked: &dyn Fn(ExprId<'db>) -> Option<Type<'db>>,
+) -> (NarrowingVec<'db>, NarrowingVec<'db>) {
+    let body = &ctx.bwsm.body;
+    let mut pending = vec![Step::Visit(condition)];
+    let mut results: Vec<ConditionFacts<'db>> = Vec::new();
+    while let Some(step) = pending.pop() {
+        match step {
+            Step::Visit(id) => match &body.exprs[id] {
+                Expr::BinaryOp {
+                    lhs,
+                    rhs,
+                    op: op @ (BinaryOp::And | BinaryOp::Or | BinaryOp::BitAnd | BinaryOp::BitOr),
+                } => {
+                    pending.push(Step::Combine {
+                        op: *op,
+                        lhs: *lhs,
+                        rhs: *rhs,
+                    });
+                    pending.push(Step::Visit(*rhs));
+                    pending.push(Step::Visit(*lhs));
+                }
+                Expr::UnaryOp {
+                    expr,
+                    op: UnaryOp::Not,
+                } => {
+                    pending.push(Step::Negate);
+                    pending.push(Step::Visit(*expr));
+                }
+                Expr::BinaryOp {
+                    lhs,
+                    rhs,
+                    op: op @ (BinaryOp::Eq | BinaryOp::Ne | BinaryOp::RefEq | BinaryOp::RefNe),
+                } if let Some((subject, expected)) = boolean_comparison(ctx, *lhs, *rhs) => {
+                    let equal = matches!(op, BinaryOp::Eq | BinaryOp::RefEq);
+                    pending.push(Step::CompareBool {
+                        subject,
+                        equal,
+                        expected,
+                    });
+                    pending.push(Step::Visit(subject));
+                }
+                _ => results.push(atomic_facts(ctx, id, checked)),
+            },
+            Step::Combine { op, lhs, rhs } => {
+                let right = results.pop().unwrap_or_default();
+                let left = results.pop().unwrap_or_default();
+                results.push(left.combine(ctx, right, op, lhs, rhs));
+            }
+            Step::Negate => {
+                if let Some(facts) = results.last_mut() {
+                    facts.negate();
+                }
+            }
+            Step::CompareBool {
+                subject,
+                equal,
+                expected,
+            } => {
+                if let Some(facts) = results.last_mut() {
+                    if equal != expected {
+                        facts.negate();
+                    }
+                    if !is_non_null_bool(ctx, subject) {
+                        // Equality to the literal proves the subject is not
+                        // null; inequality need not establish the other value.
+                        facts.outcome(!equal).clear();
+                    }
+                    let mut proved = ConditionFacts::default();
+                    proved.outcome(equal).extend(non_null_facts(ctx, subject));
+                    proved.clear_written(&facts.writes);
+                    proved.positive.append(&mut facts.positive);
+                    proved.negative.append(&mut facts.negative);
+                    facts.positive = proved.positive;
+                    facts.negative = proved.negative;
+                }
+            }
+        }
+    }
+    let facts = results.pop().unwrap_or_default();
+    (facts.positive, facts.negative)
+}
+
+/// Whether evaluation has no normal exit, including logical expressions
+/// whose result type remains Boolean even when their evaluation diverges.
+pub(crate) fn expr_never_completes<'db>(ctx: &InferenceContext<'db>, mut id: ExprId<'db>) -> bool {
+    loop {
+        if crate::walk::is_never(ctx, &ctx.expr_ty(id)) {
+            return true;
+        }
+        id = match &ctx.bwsm.body.exprs[id] {
+            Expr::UnaryOp {
+                expr,
+                op: UnaryOp::Not,
+            } => *expr,
+            Expr::BinaryOp {
+                lhs,
+                rhs,
+                op: op @ (BinaryOp::And | BinaryOp::Or),
+            } => {
+                if bool_literal(*lhs, &ctx.bwsm.body.exprs) == Some(*op == BinaryOp::And) {
+                    *rhs
+                } else {
+                    *lhs
+                }
+            }
+            _ => return false,
+        };
+    }
+}
+
+fn boolean_comparison<'db>(
+    ctx: &InferenceContext<'db>,
+    lhs: ExprId<'db>,
+    rhs: ExprId<'db>,
+) -> Option<(ExprId<'db>, bool)> {
+    let exprs = &ctx.bwsm.body.exprs;
+    if is_null_expr(lhs, exprs) || is_null_expr(rhs, exprs) {
+        return None;
+    }
+    match (bool_literal(lhs, exprs), bool_literal(rhs, exprs)) {
+        (Some(value), None) => Some((rhs, value)),
+        (None, Some(value)) => Some((lhs, value)),
+        _ => None,
+    }
+}
+
+fn atomic_facts<'db>(
+    ctx: &InferenceContext<'db>,
+    id: ExprId<'db>,
+    checked: &dyn Fn(ExprId<'db>) -> Option<Type<'db>>,
+) -> ConditionFacts<'db> {
+    let body = &ctx.bwsm.body;
+    let mut facts = ConditionFacts {
+        writes: collect_assigned_targets(ctx, id),
+        ..ConditionFacts::default()
+    };
+    match &body.exprs[id] {
+        Expr::TypeCheck {
+            expr,
+            binding,
+            target_type,
+            negated,
+            ..
+        } => {
+            let ty = checked(id)
+                .unwrap_or_else(|| resolve_type_ref_impl(ctx.db, ctx.fim(), target_type));
+            if let Some(binding) = binding {
+                // The two independent exits each own their copy of the target.
+                let target = NarrowTarget::Local(*binding);
+                facts
+                    .outcome(!negated)
+                    .push((target.clone(), Narrowing::IsType(ty)));
+                facts
+                    .outcome(*negated)
+                    .push((target, Narrowing::IsNotType(ty)));
+            }
+            // JLS 15.20.2 narrows only the pattern variable in Java.
+            if ctx.fim().language != Language::Java {
+                facts.outcome(!negated).extend(type_facts(ctx, *expr, ty));
+                if let Some(target) = resolve_narrow_target(ctx, place_read(body, *expr)) {
+                    facts
+                        .outcome(*negated)
+                        .push((target, Narrowing::IsNotType(ty)));
+                }
+            }
+        }
+        Expr::BinaryOp {
+            lhs,
+            rhs,
+            op: op @ (BinaryOp::Eq | BinaryOp::Ne | BinaryOp::RefEq | BinaryOp::RefNe),
+        } => {
+            let equal = matches!(op, BinaryOp::Eq | BinaryOp::RefEq);
+            let subject = if is_null_expr(*lhs, &body.exprs) {
+                Some(*rhs)
+            } else if is_null_expr(*rhs, &body.exprs) {
+                Some(*lhs)
+            } else {
+                None
+            };
+            if let Some(subject) = subject {
+                facts.outcome(!equal).extend(non_null_facts(ctx, subject));
+                if let Some(target) = resolve_narrow_target(ctx, subject) {
+                    facts.outcome(equal).push((target, Narrowing::Null));
+                }
+                if let Some(contract) = ctx.call_contract_narrowings.get(&subject) {
+                    facts
+                        .outcome(equal)
+                        .extend(contract.on_null.iter().cloned());
+                }
+            } else {
+                // A value that equals a non-null literal is no null.
+                let is_value =
+                    |id| matches!(body.exprs[id], Expr::Literal(_) | Expr::StringConcat(_));
+                let subject = match (is_value(*lhs), is_value(*rhs)) {
+                    (true, false) => Some(*rhs),
+                    (false, true) => Some(*lhs),
+                    _ => None,
+                };
+                if let Some(subject) = subject {
+                    facts.outcome(equal).extend(non_null_facts(ctx, subject));
+                }
+            }
+        }
+        Expr::Call { .. } | Expr::SafeCall { .. } => {
+            let call = match &body.exprs[id] {
+                // A comparison with a boolean literal selects the matching
+                // return contract of a safe call.
+                Expr::SafeCall { call, .. } => *call,
+                _ => id,
+            };
+            if let Some(contract) = ctx.call_contract_narrowings.get(&call) {
+                facts.positive.extend(contract.on_true.iter().cloned());
+                facts.negative.extend(contract.on_false.iter().cloned());
+            }
+        }
+        Expr::NotNullAssert(inner) => facts.positive.extend(non_null_facts(ctx, *inner)),
+        _ => {}
+    }
+    facts
+}
