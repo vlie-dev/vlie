@@ -2,7 +2,7 @@
 id: SPC-0266
 artifact: spec
 status: live
-revised: 2026-12-27
+revised: 2026-12-28
 states:
   [
     REQ-6951,
@@ -181,13 +181,14 @@ configuration across a daemon restart (SPC-0755).
   names listed by the bundled host manifests at first.
   `refresh_config_watch` runs when indexing installs configurations and
   when indexing ends, when an interrupted first scan installs settings,
-  when an extension configuration import changes, on `.vlie.toml`
-  events, and when extension trust changes. It compares the extension
-  configuration names and files and the active external project
+  when an extension configuration import changes, on project or selected
+  user configuration events, and when extension trust changes. It
+  compares the extension configuration names and files and the active
+  project and user
   configuration files with the shared watch coverage. Folder globs cover
-  project configuration files inside workspace folders. A newly active
-  external project configuration gains explicit coverage that persists
-  for the watch generation, including when the file is deleted or
+  `.vlie.toml` files inside workspace folders. A newly active external
+  project configuration or selected user file gains explicit coverage
+  using its filename, which persists for the watch generation, including when the file is deleted or
   shadowed. Clients register again when the covered set changes, and
   native watchers add newly covered external files in place.
 - **Client dynamic watchers**: When the client declares

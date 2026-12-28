@@ -2,7 +2,7 @@
 id: SPC-0340
 artifact: spec
 status: live
-revised: 2026-12-26
+revised: 2026-12-28
 states:
   [
     REQ-9972,
@@ -272,13 +272,14 @@ defines the layers and keys). `vlie fmt` and `vlie-lsp` both call it, so
 `textDocument/rangesFormatting`, `textDocument/onTypeFormatting`, and
 `textDocument/willSaveWaitUntil` give a file the same settings whenever
 the project sets them: the nearest `.vlie.toml` is found per file (after
-`.` and `..` components are removed), in any workspace folder and before
-indexing ends, and resolution runs on the request worker, not the main
-loop. `.kts` scripts take the Kotlin settings. The import placements
-travel in the same options, so every import edit orders a file's imports
-by the layout its own `.vlie.toml` sets, including the files a file move
-edits: `vlie-lsp` captures a `FormatConfigs` clone and resolves a
-layout, from the nearest `.vlie.toml`, on the worker and only for a file
+`.` and `..` components are removed), with user configuration fallback.
+`vlie fmt --config <PATH>` selects one file for all targets. In any
+workspace folder and before indexing ends, resolution runs on the LSP
+request worker. `.kts` scripts take the Kotlin settings. The import
+placements travel in the same options, so every import edit orders a
+file's imports by the layout its selected configuration sets, including
+the files a file move edits: `vlie-lsp` captures a `FormatConfigs` clone
+and resolves a layout on the worker and only for a file
 whose imports the move edits. The script host obtains these options from
 its embedding `Analysis` and uses `ImportBlock` for the transform edit
 set, including its consolidated import edits (SPC-0350). `tx.format`
@@ -330,9 +331,9 @@ configuration file reads in `vlie-lsp`.
 
 - **`vlie fmt` (`crates/vlied/src/fmt.rs`,
   `crates/vlied/src/main.rs`)**: Resolves each file's settings from the
-  nearest `.vlie.toml` (read once per distinct file) and
-  `.editorconfig`, resolves standard input against `--stdin-filepath`
-  when given (the path need not exist, and its extension names the
+  nearest `.vlie.toml` or user configuration (or the explicit
+  `--config` file for the run) and `.editorconfig`, resolves standard
+  input against `--stdin-filepath` when given (the path need not exist, and its extension names the
   language) and otherwise as a file of the `--language` in the working
   directory, and formats files, directories or quoted globs (default
   `.`, `REQ-8852`, `REQ-8861`) with the source encoding registered by

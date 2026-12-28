@@ -378,3 +378,23 @@ fn format_configs_resolve_the_nearest_config_and_notice_edits() {
             .is_err()
     );
 }
+
+/// One explicit configuration applies to every file, including paths whose
+/// project configuration is malformed.
+#[test]
+fn format_configs_explicit_file_replaces_discovery() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    fs::create_dir_all(root.join("nested")).unwrap();
+    fs::write(root.join(".vlie.toml"), "schema_version = 999\n").unwrap();
+    fs::write(root.join("nested/.vlie.toml"), "[format]\nindent_width = 2\n").unwrap();
+    let explicit = root.join("explicit.toml");
+    fs::write(&explicit, "[format]\nindent_width = 5\n").unwrap();
+    let configs = FormatConfigs::with_config(&explicit).unwrap();
+    for (language, path) in [(Language::Java, "A.java"), (Language::Kotlin, "nested/K.kt")] {
+        let settings = configs.resolve(language, &root.join(path), FormatOverrides::default())
+            .unwrap();
+        assert_eq!(settings.indent_width, 5);
+    }
+    assert!(FormatConfigs::with_config(&root.join("missing.toml")).is_err());
+}

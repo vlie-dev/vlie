@@ -68,9 +68,11 @@ pub(crate) fn vlied_beside(path: &str) -> std::path::PathBuf {
 
 thread_local! {
     static CACHE: tempfile::TempDir = tempfile::tempdir().expect("CLI test cache");
+    static CONFIG: tempfile::TempDir = tempfile::tempdir().expect("CLI test config");
 }
 
-/// Launch the CLI with a cache scoped to the current test thread and without
+/// Launch the CLI with a cache and configuration directory scoped to the
+/// current test thread and without
 /// a daemon, so a test neither shares one with the others nor leaves one
 /// behind. `daemon.rs` covers the runs through one.
 pub(crate) fn vlie_command() -> std::process::Command {
@@ -83,6 +85,9 @@ pub(crate) fn without_daemon(path: impl AsRef<std::ffi::OsStr>) -> std::process:
     command.env("VLIE_NO_DAEMON", "1");
     CACHE.with(|cache| {
         command.env("XDG_CACHE_HOME", cache.path());
+    });
+    CONFIG.with(|config| {
+        command.env("XDG_CONFIG_HOME", config.path());
     });
     command
 }

@@ -148,6 +148,7 @@ pub(crate) fn files_changed(
         if path
             .file_name()
             .is_some_and(|name| name == vlie_project::CONFIG_FILE_NAME)
+            || is_user_config(&path)
         {
             if kind == ChangeKind::Deleted {
                 state.format_configs.observe_daemon(&path, false);
@@ -175,6 +176,9 @@ pub(crate) fn files_changed(
 /// folder's ancestor chain and no nearer configuration shadows it. This
 /// includes deletion, when the nearest remaining config may be farther up.
 fn config_reaches(path: &Path, root: &Path) -> bool {
+    if is_user_config(path) {
+        return vlie_project::find_config_file(root).is_none_or(|file| is_user_config(&file));
+    }
     let Some(parent) = path.parent() else {
         return false;
     };
@@ -190,6 +194,15 @@ fn config_reaches(path: &Path, root: &Path) -> bool {
         }
     }
     false
+}
+
+fn is_user_config(path: &Path) -> bool {
+    vlie_project::config::user_config_path().is_some_and(|user| {
+        path.file_name() == user.file_name()
+            && path.parent().zip(user.parent()).is_some_and(|(left, right)| {
+                Vfs::canonical_path(left) == Vfs::canonical_path(right)
+            })
+    })
 }
 
 fn is_source(path: &Path) -> bool {

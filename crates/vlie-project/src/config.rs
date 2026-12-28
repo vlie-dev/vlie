@@ -112,7 +112,7 @@ pub struct ProjectSection {
     pub kotlin_version: Option<KotlinVersion>,
 }
 
-/// A malformed `.vlie.toml`: unreadable file, invalid TOML syntax, or a
+/// A malformed configuration: unreadable file, invalid TOML syntax, or a
 /// `[lint.*]`/`[project.*]` value that doesn't match its expected shape.
 /// Unknown keys are not an error — see the module docs.
 #[derive(Debug, thiserror::Error)]
@@ -342,9 +342,15 @@ fn parse_with_schema(
     })
 }
 
-/// Reads and parses `.vlie.toml` at `path`.
+/// Reads and parses the project or user configuration at `path`.
 pub fn load(path: &Path) -> Result<Config, ConfigError> {
-    parse(&read_config(path)?, path)
+    let mut config = parse(&read_config(path)?, path)?;
+    if user_config_path().is_some_and(|user| {
+        std::path::absolute(path).is_ok_and(|absolute| absolute == user)
+    }) {
+        config.daemon_ignored = false;
+    }
+    Ok(config)
 }
 
 fn read_config(path: &Path) -> Result<String, ConfigError> {
@@ -356,10 +362,18 @@ fn read_config(path: &Path) -> Result<String, ConfigError> {
         })
 }
 
-/// Searches `start_dir` and its ancestors for [`CONFIG_FILE_NAME`], returning
-/// the first match. Mirrors how `.gitignore`/`.editorconfig` lookup works —
-/// nearest wins.
+/// The user configuration file path, whether or not the file exists.
+pub fn user_config_path() -> Option<PathBuf> {
+    vlie_config::user_config_dir().map(|dir| dir.join(vlie_config::USER_CONFIG_FILE_NAME))
+}
+
+/// Searches `start_dir` and its ancestors for [`CONFIG_FILE_NAME`], then
+/// falls back to the user configuration file when accessible.
 pub fn find_config_file(start_dir: &Path) -> Option<PathBuf> {
+    find_config_file_with_user(start_dir, user_config_path())
+}
+
+fn find_config_file_with_user(start_dir: &Path, user: Option<PathBuf>) -> Option<PathBuf> {
     let mut dir = Some(start_dir);
     while let Some(d) = dir {
         if vlie_common::filesystem::check_workspace(d).is_err() {
@@ -371,10 +385,12 @@ pub fn find_config_file(start_dir: &Path) -> Option<PathBuf> {
         }
         dir = d.parent();
     }
-    None
+    user.filter(|path| {
+        vlie_common::filesystem::check_workspace(path).is_ok() && path.is_file()
+    })
 }
 
-/// Finds and loads `.vlie.toml` starting from `start_dir`, or returns
+/// Finds and loads configuration starting from `start_dir`, or returns
 /// [`Config::default`] (fully permissive — no overrides) if none is found.
 pub fn load_from(start_dir: &Path) -> Result<Config, ConfigError> {
     match find_config_file(start_dir) {
@@ -535,13 +551,22 @@ mod tests {
     #[test]
     fn find_config_file_returns_none_when_absent() {
         let tmp = tempfile::TempDir::new().unwrap();
-        assert_eq!(find_config_file(tmp.path()), None);
+        assert_eq!(find_config_file_with_user(tmp.path(), None), None);
     }
 
     #[test]
-    fn load_from_returns_default_when_no_file_found() {
+    fn find_config_file_uses_user_file_after_ancestor_search() {
         let tmp = tempfile::TempDir::new().unwrap();
-        assert_eq!(load_from(tmp.path()).unwrap(), Config::default());
+        let user = tmp.path().join("config.toml");
+        fs::write(&user, "[project]\njava_version = 21").unwrap();
+        // Keep the user path to check that an ancestor file supersedes it.
+        assert_eq!(
+            find_config_file_with_user(tmp.path(), Some(user.clone())),
+            Some(user.clone())
+        );
+        let project = tmp.path().join(CONFIG_FILE_NAME);
+        fs::write(&project, "").unwrap();
+        assert_eq!(find_config_file_with_user(tmp.path(), Some(user)), Some(project));
     }
 
     #[test]

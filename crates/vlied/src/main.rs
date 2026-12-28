@@ -1237,6 +1237,7 @@ fn run_command(
         }) => {
             let options = vlied::fmt::FmtOptions {
                 paths,
+                config,
                 check,
                 diff,
                 organize_imports,

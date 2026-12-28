@@ -29,8 +29,8 @@ pub use path::user_config_dir;
 /// The file's name in the user configuration directory.
 pub const USER_CONFIG_FILE_NAME: &str = "config.toml";
 
-/// The user configuration. A key it doesn't know is an error, so a misspelled
-/// one doesn't go unnoticed.
+/// The daemon settings from the user configuration. The file loader accepts
+/// project-default tables as well; unknown top-level and daemon keys are errors.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct UserConfig {
@@ -118,13 +118,25 @@ pub fn load() -> Result<UserConfig, ConfigError> {
 fn load_in(dir: &Path) -> Result<UserConfig, ConfigError> {
     let path = dir.join(USER_CONFIG_FILE_NAME);
     match fs::read_to_string(&path) {
-        Ok(text) => toml::from_str(&text).map_err(|source| ConfigError::Toml {
+        Ok(text) => parse_user_config(&text).map_err(|source| ConfigError::Toml {
             path,
             source: Box::new(source),
         }),
         Err(e) if e.kind() == ErrorKind::NotFound => Ok(UserConfig::default()),
         Err(source) => Err(ConfigError::Io { path, source }),
     }
+}
+
+// Project defaults are validated by vlie-project when selected for a workspace.
+fn parse_user_config(text: &str) -> Result<UserConfig, toml::de::Error> {
+    let mut table: toml::Table = toml::from_str(text)?;
+    for key in [
+        "schema_version", "project", "sync", "lint", "analysis", "extensions",
+        "starlark", "format", "refactor",
+    ] {
+        table.remove(key);
+    }
+    toml::Value::Table(table).try_into()
 }
 
 /// Default idle timeout in seconds.
@@ -417,6 +429,7 @@ log_level = "warn"
             ("", Some(None)),
             ("[daemon]\n", Some(None)),
             ("[daemon]\nidle_timeout_secs = 30\n", Some(Some(30))),
+            ("[format]\nindent_width = 2\n[daemon]\nidle_timeout_secs = 30\n", Some(Some(30))),
             ("[daemon]\nidle_timeout = 30\n", None),
             ("[deamon]\nidle_timeout_secs = 30\n", None),
             ("[daemon]\nidle_timeout_secs = -1\n", None),

@@ -380,7 +380,7 @@ pub fn normalize_path(path: &Path) -> PathBuf {
     out
 }
 
-/// The identity of a `.vlie.toml` as last read: a change to either field
+/// The identity of a configuration file as last read: a change to either field
 /// makes [`FormatConfigs`] read the file again.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Stamp {
@@ -398,25 +398,39 @@ impl Stamp {
     }
 }
 
-/// Finds the nearest `.vlie.toml` of each file and keeps its parsed
-/// `[format]` tables, so `vlie fmt` and `vlie lsp` give a file the same
+/// Finds the configuration of each file (or uses an explicit file) and
+/// keeps its parsed `[format]` tables, so `vlie fmt` and `vlie lsp` give a file the same
 /// settings whichever workspace folder or directory it sits in. An edited
-/// `.vlie.toml` is read again on the next lookup. Clones share one cache.
+/// configuration is read again on the next lookup. Clones share one cache.
 #[derive(Clone, Default)]
 pub struct FormatConfigs {
     loaded: Arc<Mutex<FxHashMap<PathBuf, Loaded>>>,
+    explicit: Option<PathBuf>,
 }
 
-/// A parsed `.vlie.toml` and the stamp it was read at.
+/// A parsed configuration and the stamp it was read at.
 type Loaded = (Stamp, Arc<FormatSection>, bool);
 
 impl FormatConfigs {
-    /// The `[format]` tables of the nearest `.vlie.toml` above `path`, or the
+    /// Uses one explicit configuration file for all target paths.
+    ///
+    /// # Errors
+    /// Returns the configuration error if the explicit file cannot be loaded.
+    pub fn with_config(path: &Path) -> Result<Self, ConfigError> {
+        let configs = Self {
+            explicit: Some(path.to_path_buf()),
+            ..Self::default()
+        };
+        let _ = configs.section_for(path)?;
+        Ok(configs)
+    }
+
+    /// The `[format]` tables of the selected configuration for `path`, or the
     /// defaults when there is none.
     ///
     /// # Errors
     ///
-    /// Returns the [`ConfigError`] of a malformed `.vlie.toml`.
+    /// Returns the [`ConfigError`] of a malformed configuration.
     pub fn section_for(&self, path: &Path) -> Result<Arc<FormatSection>, ConfigError> {
         self.section_for_observing(path, |_, _| {})
     }
@@ -434,9 +448,20 @@ impl FormatConfigs {
         observe: impl FnOnce(&Path, bool),
     ) -> Result<Arc<FormatSection>, ConfigError> {
         let path = normalize_path(path);
-        let Some(config_path) = path.parent().and_then(config::find_config_file) else {
+        // The resolver keeps the explicit path for subsequent target lookups.
+        let Some(config_path) = self
+            .explicit
+            .clone()
+            .or_else(|| path.parent().and_then(config::find_config_file))
+        else {
             return Ok(Arc::default());
         };
+        vlie_common::filesystem::check_workspace(&config_path).map_err(|source| {
+            ConfigError::Io {
+                path: config_path.to_path_buf(),
+                source,
+            }
+        })?;
         let stamp = Stamp::of(&config_path);
         let mut loaded = self.loaded.lock();
         if let Some((seen, section, ignored)) = loaded.get(&config_path)
@@ -482,7 +507,7 @@ impl FormatConfigs {
     ///
     /// # Errors
     ///
-    /// Returns the [`ConfigError`] of a malformed `.vlie.toml`.
+    /// Returns the [`ConfigError`] of a malformed configuration.
     pub fn resolve(
         &self,
         language: Language,

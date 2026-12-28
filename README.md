@@ -697,11 +697,15 @@ workspace.
 `vlie fmt` and the editor format each file with the same settings. Set
 them in the `[format]` table of `.vlie.toml`, with `[format.java]` and
 `[format.kotlin]` for one language (`.kts` scripts follow Kotlin), or in
-`.editorconfig`; `.vlie.toml` wins. See the [configuration
-reference][configuration]. `vlie fmt --organize-imports` also organizes
-each file's imports before formatting it: it removes duplicate and
-unused imports and orders the rest, and `--check` and `--diff` report
-both changes. To format a buffer from an editor or hook, pipe it through
+`.editorconfig`; `.vlie.toml` wins. When no project configuration is
+found, `vlie check`, `vlie fmt`, and the editor use personal defaults in
+`$XDG_CONFIG_HOME/vlie/config.toml` (or `~/.config/vlie/config.toml`).
+Pass `--config <PATH>` to `vlie check` or `vlie fmt` to select one file
+for the entire run. See the [configuration reference][configuration].
+`vlie fmt --organize-imports` also organizes each file's imports before
+formatting it: it removes duplicate and unused imports and orders the
+rest, and `--check` and `--diff` report both changes. To format a buffer
+from an editor or hook, pipe it through
 `vlie fmt --stdin --stdin-filepath path/to/File.java`: the settings of
 that path apply, and the file need not exist. `static_imports = "first"`
 (Java) and `alias_imports = "last"` (Kotlin) change where organize
