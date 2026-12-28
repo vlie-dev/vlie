@@ -3,14 +3,15 @@
 
 // Guard only the current thread's active data.mdb mapping.
 //
-// A probe or pure LMDB read (`vlie_probe`, `vlie_fault_try`) jumps back into
-// its own C frame on SIGBUS, so LMDB never continues executing on a zeroed
-// B-tree or meta page. Outside those frames (such as inside a caller's read
-// callback or transaction setup), a SIGBUS maps one anonymous zero page over
-// the faulting page and returns, so the faulting instruction runs again and
-// reads zeros. The region then reports the fault, and the store discards
-// whatever the region computed. Nothing unwinds or jumps over Rust destructors
-// or LMDB locks.
+// A probe or pure read-only operation (`vlie_probe`, `vlie_fault_try`) jumps
+// back into its own C frame on SIGBUS, so read-transaction LMDB lookups,
+// iterator steps, metadata extent checks, and slice copies abort immediately
+// instead of substituting a zero page under LMDB. Outside those frames (such
+// as opening a read transaction or inside a write transaction), a SIGBUS maps
+// one anonymous zero page over the faulting page and returns so locks and
+// destructors run to completion, and the region reports the fault and discards
+// the result. Note that resuming a write transaction on a zeroed page can
+// still abort inside LMDB, because a jump cannot cross LMDB's writer mutex.
 //
 // Faults outside a guarded region, and faults raised by software (si_code
 // <= 0), pass to the handler installed before this one.

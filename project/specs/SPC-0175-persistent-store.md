@@ -376,19 +376,27 @@ eviction.
   committed extent against the length of `data.mdb` before transactions,
   after opening a read transaction, after read callbacks, before commit
   and before resizing. A C probe touches each value page before checksum
-  validation, and a C `sigsetjmp` trampoline guards pure read-only
-  operations (`Database::get`, `Env::info`, and payload checksumming) so
-  a `SIGBUS` during LMDB B-tree traversal or metadata inspection aborts
-  immediately instead of resuming LMDB on a zeroed page. Linux and macOS
+  validation, and a C `sigsetjmp` trampoline guards every
+  read-transaction LMDB lookup (`Database::get`), read-only iterator
+  step (`iter` and `prefix_iter`, with cursor creation and drop outside
+  the jump), metadata extent check (`Env::info`), and mapped-slice copy
+  so a `SIGBUS` during a read aborts immediately without substituting a
+  zero page. `Store::get_with`, `Store::get_each_with`, `Store::access`,
+  and reclaim claim retirement copy and verify payloads into a heap
+  buffer inside the trampoline before invoking caller callbacks, so
+  callbacks never fault on mapped pages or trigger process-wide
+  zero-page substitution over live B-tree pages. Linux and macOS
   identify the LMDB mapping by device, inode and size at open and after
   resizing. For a fault inside that range outside a `sigsetjmp` frame
-  (such as inside a caller's read callback or transaction setup), the
-  handler substitutes a zero page and records the fault. The transaction
-  discards the result and marks the store corrupt. Neither path jumps
-  across Rust destructors or LMDB locks. Other faults pass to the
-  preceding handler. Without a known mapping range, only the C probe
-  catches faults. Non-Unix builds use extent, checksum and archive
-  checks.
+  (such as opening a read transaction or a write transaction), the
+  handler substitutes a zero page and records the fault so locks and
+  destructors run to completion; `Store::read` re-checks the file extent
+  immediately after opening a read transaction so a zeroed meta page
+  never reaches a lookup. Write transactions cannot jump across LMDB's
+  writer mutex, so a truncation racing an active write mutation can
+  still abort inside LMDB. Other faults pass to the preceding handler.
+  Without a known mapping range, only the C probe catches faults.
+  Non-Unix builds use extent, checksum and archive checks.
 - **Map growth**: An `RwLock` (`gate`) coordinates transactions within a
   process (shared lock for `read`/`try_write`, exclusive lock for `grow`
   and `adopt_map_size`). On `MdbError::MapFull`, `Store::write` doubles
@@ -453,7 +461,7 @@ eviction.
 | Bad checksum or invalid archive in a read      | Quarantines the store and returns a miss.                                                                                                                 |
 | Bad checksum or invalid archive in a merge     | Quarantines the store, keeps the stored value and fails the write with `StoreError::Corrupt`.                                                             |
 | A value can't be encoded or merged             | The transaction ends without a change, and the write returns the error.                                                                                   |
-| Unix guard encounters `SIGBUS`                 | Marks the environment corrupt without issuing a write into the damaged map.                                                                               |
+| Unix read guard encounters `SIGBUS`            | Aborts the read via `sigsetjmp`, discards the result, and marks the environment corrupt without issuing a write into the damaged map.                     |
 | Another build's table version                  | Treated as a miss; other build's entries remain untouched (up to 4 retained versions per table, REQ-1162).                                                |
 | Different `STORE_FORMAT_VERSION`               | Opens a separate `format-<N>` directory beside the existing one.                                                                                          |
 | LMDB `MapFull`                                 | Acquires exclusive `gate`, doubles `map_size`, and retries the write transaction.                                                                         |

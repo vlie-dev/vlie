@@ -22,7 +22,7 @@ use crate::references::{
     META_CHECKOUT, META_REFERENCE, META_TOUCH, checkout_key, millis, now, time, touch_key,
 };
 use crate::table::Keying;
-use crate::{CheckoutId, FileReference, Store, StoreError, Table, Writer, unframe};
+use crate::{CheckoutId, FileReference, Store, StoreError, Table, Writer};
 
 /// How long an entry no checkout references stays before
 /// [`Store::reclaim_if_due`] removes it. A week keeps a branch warm over a
@@ -172,6 +172,20 @@ impl Store {
         self.remove(&found, limit)
     }
 
+    /// Run only the read-transaction scans of [`Store::reclaim`], for testing
+    /// concurrent truncation of reclaim reads without racing a write transaction.
+    ///
+    /// # Errors
+    ///
+    /// Returns `Err` when a read transaction fails.
+    #[doc(hidden)]
+    pub fn scan_reclaim_for_test(&self, limit: Duration) -> Result<(), StoreError> {
+        let _gone = self.read(|txn| self.gone_checkouts(txn))?;
+        let limit = Limit::new(limit);
+        let _found = self.read(|txn| self.candidates(txn, limit))?;
+        Ok(())
+    }
+
     /// Run [`Store::reclaim`] with [`UNREFERENCED_RETENTION`] unless a pass
     /// ran within the last day or a peer runs one now, so a store nobody
     /// compacts stays bounded. Returns how many entries went.
@@ -230,7 +244,7 @@ impl Store {
             (META_RECLAIMED, RECLAIM_INTERVAL),
             (META_RECLAIMING, RECLAIM_LEASE),
         ] {
-            let since = self.meta.get(txn, key)?.and_then(time);
+            let since = self.db_get_u64_le(self.meta, txn, key)?;
             let age = since.and_then(|since| at.checked_sub(since));
             if age.is_some_and(|age| age < millis(interval)) {
                 return Ok(false);
@@ -243,12 +257,14 @@ impl Store {
     /// can't be looked at counts as there.
     fn gone_checkouts(&self, txn: &RoTxn<'_>) -> Result<Vec<CheckoutId>, StoreError> {
         let mut gone = Vec::new();
-        for entry in self.meta.prefix_iter(txn, META_CHECKOUT)? {
-            let (key, record) = entry?;
-            if let Some(id) = key.last_chunk()
-                && gone_since(record).is_some()
+        let mut iter = self.meta.prefix_iter(txn, META_CHECKOUT)?;
+        while let Some((key, record)) = self.step_iter(&mut iter)? {
+            let id = self.read_mapped(|| key.last_chunk::<16>().copied())?;
+            let record = self.copy_mapped(record)?;
+            if let Some(id) = id
+                && gone_since(&record).is_some()
             {
-                gone.push(*id);
+                gone.push(id);
             }
         }
         Ok(gone)
@@ -282,10 +298,12 @@ impl Store {
         let live = self.live(txn)?;
         let checkouts = self.checkouts(txn)?;
         let mut touched = FxHashMap::default();
-        for entry in self.meta.prefix_iter(txn, META_TOUCH)? {
-            let (key, at) = entry?;
-            if let (Some(content), Some(at)) = (key.last_chunk::<16>(), time(at)) {
-                touched.insert(*content, at);
+        let mut touch_iter = self.meta.prefix_iter(txn, META_TOUCH)?;
+        while let Some((key, at)) = self.step_iter(&mut touch_iter)? {
+            if let (Some(content), Some(at)) =
+                self.read_mapped(|| (key.last_chunk::<16>().copied(), time(at)))?
+            {
+                touched.insert(content, at);
             }
         }
         let mut found = Candidates::default();
@@ -296,8 +314,9 @@ impl Store {
             // Only a value that records claims is read, so the pass faults in
             // no other payload page.
             let keys = self.tables[table.index()].remap_data_type::<DecodeIgnore>();
-            for entry in keys.iter(txn)? {
-                let (key, ()) = entry?;
+            let mut key_iter = keys.iter(txn)?;
+            while let Some((key, ())) = self.step_iter(&mut key_iter)? {
+                let key = self.copy_mapped(key)?;
                 let Some((held, content)) = key
                     .get(VERSION_LEN..)
                     .and_then(|unversioned| live.holds(table, unversioned))
@@ -307,14 +326,14 @@ impl Store {
                 let at = touched.get(&content).copied();
                 if held {
                     if limit.passed(at)
-                        && !matches!(self.claimed(txn, &checkouts, table, key)?, Claimed::All)
+                        && !matches!(self.claimed(txn, &checkouts, table, &key)?, Claimed::All)
                     {
-                        found.reduced.push((table, key.to_vec()));
+                        found.reduced.push((table, key));
                     }
                 } else if at.is_none() {
                     found.untimed.insert(content);
                 } else if limit.passed(at) {
-                    found.unreferenced.push((table, key.to_vec()));
+                    found.unreferenced.push((table, key));
                 }
             }
         }
@@ -345,14 +364,11 @@ impl Store {
         else {
             return Ok(Claimed::All);
         };
-        let Some(framed) = self.tables[table.index()].get(txn, key)? else {
+        let Some(payload) = self.db_get_verified(table, txn, key)? else {
             return Ok(Claimed::All);
         };
-        let payload = unframe(framed).ok_or(StoreError::Corrupt {
-            table: table.name(),
-        })?;
         let holders = self.holders_among(txn, checkouts, &file)?;
-        Ok(match retire(payload, &holders)? {
+        Ok(match retire(&payload, &holders)? {
             None => Claimed::Nothing,
             Some(left) if left == payload => Claimed::All,
             Some(left) => Claimed::Part(left),
@@ -432,16 +448,19 @@ impl Store {
 
     fn live(&self, txn: &RoTxn<'_>) -> Result<Live, StoreError> {
         let mut live = Live::default();
-        for entry in self.meta.prefix_iter(txn, META_REFERENCE)? {
-            let (key, content) = entry?;
-            let (Some(identity), Some(content)) = (key.last_chunk(), content.first_chunk()) else {
+        let mut iter = self.meta.prefix_iter(txn, META_REFERENCE)?;
+        while let Some((key, content)) = self.step_iter(&mut iter)? {
+            let (Some(identity), Some(content)) = self.read_mapped(|| {
+                (
+                    key.last_chunk::<16>().copied(),
+                    content.first_chunk::<16>().copied(),
+                )
+            })?
+            else {
                 continue;
             };
-            live.contents.insert(*content);
-            live.files.insert(FileReference {
-                identity: *identity,
-                content: *content,
-            });
+            live.contents.insert(content);
+            live.files.insert(FileReference { identity, content });
         }
         Ok(live)
     }

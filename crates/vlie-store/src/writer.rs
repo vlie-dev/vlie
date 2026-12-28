@@ -12,7 +12,7 @@ use rkyv::ser::allocator::ArenaHandle;
 use rkyv::util::AlignedVec;
 use rustc_hash::FxHashSet;
 
-use crate::{Store, StoreError, Table, frame, unframe};
+use crate::{Store, StoreError, Table, frame, unframe_copy};
 
 /// The meta key prefix of a classpath location's content: the location's
 /// 16-byte identity, then the content hash it held when last scanned.
@@ -53,12 +53,8 @@ impl Store {
         }
         self.read(|txn| {
             for (location, content) in archives {
-                let held = self.meta.get(txn, &location_key(location))?;
-                if held != Some(content.as_slice())
-                    || self
-                        .meta
-                        .get(txn, &content_key(content, location))?
-                        .is_none()
+                if !self.db_get_eq(self.meta, txn, &location_key(location), content)?
+                    || !self.db_get_exists(self.meta, txn, &content_key(content, location))?
                 {
                     return Ok(false);
                 }
@@ -171,12 +167,12 @@ impl Writer<'_, '_> {
         let stored = self.store.tables[table.index()].get(self.txn, &versioned)?;
         let stored = stored
             .map(|framed| {
-                unframe(framed).ok_or(StoreError::Corrupt {
+                unframe_copy(framed).ok_or(StoreError::Corrupt {
                     table: table.name(),
                 })
             })
             .transpose()?;
-        let payload = combine(stored)?;
+        let payload = combine(stored.as_deref())?;
         self.put_raw(table, key, &payload)
     }
 

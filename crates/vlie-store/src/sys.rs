@@ -1,14 +1,24 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
-//! Guard mapped reads without jumping over Rust frames.
+//! Guard mapped reads against `SIGBUS` from concurrent file truncation or I/O
+//! failures.
 //!
 //! LMDB reads values, B-tree pages and its own metadata straight from the
 //! map, so a data file truncated or failing I/O underneath a live process
 //! raises `SIGBUS` on whatever instruction touches a lost page. On Unix every
-//! transaction runs inside [`guarded`]. Probes jump only inside C. Faults
-//! racing the probe inside LMDB or a callback are confined to the active
-//! mapping and invalidate the transaction's result.
+//! transaction runs inside [`guarded`]. Two recovery paths cooperate:
+//!
+//! - [`readable`] (`vlie_probe`) and [`try_read`] (`vlie_fault_try`) install a
+//!   thread-local `sigsetjmp` target so `SIGBUS` jumps back to C immediately
+//!   without substituting a zero page. `try_read` jumps over its Rust
+//!   trampoline, closure, and heed/LMDB read call; callers must ensure the
+//!   wrapped operation acquires no locks, performs no heap allocations, and
+//!   holds no active values with non-trivial `Drop` glue across the jump.
+//! - Outside a `sigsetjmp` target (such as opening a read transaction or a
+//!   write transaction), the handler maps an anonymous zero page over the
+//!   faulting page and records the fault so the surrounding [`guarded`] region
+//!   discards the result without jumping over locks or destructors.
 
 /// A copy of the range protected by the store's resize gate.
 #[derive(Copy, Clone, Default)]
