@@ -700,7 +700,30 @@ pub(super) const KOTLIN_PROJECTS: &[Project] = &[
         "master",
         "4e92397b2881d223543768210eff9b3dd4e09199",
         Language::Kotlin,
-    ),
+    )
+    .with_build_properties(&[
+        super::BuildProperty {
+            tool: vlie_project::BuildPropertyTool::Gradle,
+            name: "build_release",
+            value: "true",
+            reason: "Read build settings from Gradle properties: a checkout has no \
+                     local.properties (build.gradle.kts).",
+        },
+        super::BuildProperty {
+            tool: vlie_project::BuildPropertyTool::Gradle,
+            name: "architecture",
+            value: "x86_64",
+            reason: "Name the native target architecture the build requires outside \
+                     Windows (build.gradle.kts).",
+        },
+        super::BuildProperty {
+            tool: vlie_project::BuildPropertyTool::Gradle,
+            name: "enable_python_package",
+            value: "false",
+            reason: "Configure the Python extension modules without a Python \
+                     installation (python-extension/build.gradle.kts).",
+        },
+    ]),
     Project::sync(
         "kotlin-wrappers",
         "JetBrains/kotlin-wrappers",

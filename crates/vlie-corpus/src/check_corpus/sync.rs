@@ -415,6 +415,29 @@ mod tests {
         settings.validate().unwrap();
     }
 
+    /// The pinned build reads an untracked `local.properties` unless
+    /// `build_release` is set, and then takes these settings as properties.
+    #[test]
+    fn lets_plot_syncs_without_a_local_properties_file() {
+        let project = projects::all().find(|p| p.name == "lets-plot").unwrap();
+        let settings = sync_options(project, Path::new(".")).settings;
+        let properties: Vec<(&str, &str)> = settings
+            .gradle
+            .properties
+            .iter()
+            .map(|(name, value)| (name.as_str(), value.as_str()))
+            .collect();
+        assert_eq!(
+            properties,
+            [
+                ("architecture", "x86_64"),
+                ("build_release", "true"),
+                ("enable_python_package", "false"),
+            ]
+        );
+        settings.validate().unwrap();
+    }
+
     #[cfg(unix)]
     #[test]
     fn catalog_properties_reach_gradle_and_invalidate_the_model() {
