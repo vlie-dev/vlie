@@ -370,7 +370,14 @@ pub fn diet_cst(db: &dyn Db, file: SourceFile) -> ParseResult {
     let _stage =
         vlie_common::stage_spans::stage_span("parse", "diet_cst", || (path.as_str(), None));
     if let Some(base) = file.reparse_base(db)
-        && let Some(parse) = reparse_from(&base, path, content, language, ParseMode::Diet)
+        && let Some(parse) = reparse_from(
+            &base,
+            path,
+            content,
+            file.content_hash(db),
+            language,
+            ParseMode::Diet,
+        )
     {
         return parse;
     }
@@ -396,8 +403,14 @@ pub fn full_cst(db: &dyn Db, file: SourceFile) -> ParseResult {
                 let language = file.language(db);
                 let path = file.path(db);
                 if let Some(base) = file.reparse_base(db)
-                    && let Some(parse) =
-                        reparse_from(&base, path, content, language, ParseMode::Full)
+                    && let Some(parse) = reparse_from(
+                        &base,
+                        path,
+                        content,
+                        file.content_hash(db),
+                        language,
+                        ParseMode::Full,
+                    )
                 {
                     return parse;
                 }
@@ -500,7 +513,8 @@ fn updated_token_snapshot(
 fn reparse_from(
     base: &vlie_salsa::ReparseBase,
     path: &str,
-    content: &str,
+    content: &Arc<str>,
+    content_hash: vlie_common::ContentHash,
     language: Language,
     mode: ParseMode,
 ) -> Option<ParseResult> {
@@ -515,8 +529,16 @@ fn reparse_from(
         ParseMode::Full => (&base.green, &base.errors),
         ParseMode::Diet => (&base.diet_green, &base.diet_errors),
     };
-    let (green, errors) =
-        crate::incremental_reparse(old_green, old_errors, &base.old_text, &edit, language, mode)?;
+    let snapshot = snapshot_from_reparse_base(base, content, content_hash, language);
+    let (green, errors) = crate::parser::reparse::incremental_reparse_with_snapshot(
+        old_green,
+        old_errors,
+        &base.old_text,
+        &edit,
+        language,
+        mode,
+        snapshot.as_deref(),
+    )?;
     Some(ParseResult::new(green, Arc::from(errors)))
 }
 
@@ -668,6 +690,9 @@ mod module_dispatch_tests;
 
 #[cfg(test)]
 mod token_cache_tests;
+
+#[cfg(test)]
+mod trivia_edit_tests;
 
 #[cfg(test)]
 mod tests {

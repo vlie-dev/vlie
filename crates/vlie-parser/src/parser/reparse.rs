@@ -27,6 +27,7 @@ use crate::parser::core::Parser;
 use crate::parser::token_source::TokenSource;
 use crate::parser::tree_sink::TreeSink;
 use crate::parser::{ParseMode, SyntaxNode};
+use crate::token_cache::TokenSnapshot;
 
 /// One text edit: replace `range` of the old text with `new_text`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -158,27 +159,85 @@ fn brace_interior(node: &SyntaxNode) -> Option<TextRange> {
         .then(|| TextRange::new(open.text_range().end(), close.text_range().start()))
 }
 
-/// Parse `text` as one body of `kind` in `mode`, and return its green tree and
-/// errors only when the grammar entry consumed exactly `text` into one `kind`
-/// node.
+/// Slice `snapshot`'s tokens and body-relative diagnostics for
+/// `body_start..body_start + body_len` when the range aligns on token
+/// boundaries.
+fn body_lexed_from_snapshot(
+    snapshot: &TokenSnapshot,
+    body_start: usize,
+    body_len: usize,
+) -> Option<(&[lexer::Token], Vec<Diagnostic>)> {
+    let start = u32::try_from(body_start).ok()?;
+    let end = u32::try_from(body_start.checked_add(body_len)?).ok()?;
+    let offsets = snapshot.offsets();
+    let tokens = snapshot.tokens();
+    let first = offsets.partition_point(|&o| o < start);
+    let last = offsets.partition_point(|&o| o < end);
+    if first >= last || offsets[first] != start {
+        return None;
+    }
+    let slice_end = offsets[last - 1].checked_add(tokens[last - 1].len)?;
+    if slice_end != end {
+        return None;
+    }
+    let body_diags = snapshot
+        .diagnostics()
+        .iter()
+        .filter(|d| {
+            let ds = u32::from(d.range.start());
+            ds >= start && ds < end
+        })
+        .map(|d| shifted(d, -(i64::from(start))))
+        .collect();
+    Some((&tokens[first..last], body_diags))
+}
+
+/// Parse `text` as one body of `kind` in `mode`, reusing `snapshot`'s tokens
+/// when aligned or lexing the body slice otherwise, and return its green tree
+/// and errors only when the grammar entry consumed exactly `text` into one
+/// `kind` node.
 fn parse_body(
     kind: SyntaxKind,
     text: &str,
+    body_start: usize,
     language: Language,
     mode: ParseMode,
+    snapshot: Option<&TokenSnapshot>,
 ) -> Option<(GreenNode, Vec<Diagnostic>)> {
+    if let Some((tokens, diagnostics)) =
+        snapshot.and_then(|snap| body_lexed_from_snapshot(snap, body_start, text.len()))
+    {
+        return parse_body_from_tokens(kind, text, tokens, &diagnostics, language, mode);
+    }
     let lexed = match language {
         Language::Java => lexer::java::lex_slice(text),
         Language::Kotlin | Language::KotlinScript => lexer::kotlin::lex_slice(text),
         Language::Unknown | Language::Groovy | Language::Scala | Language::Clojure => return None,
     };
-    let tokens = lexed.tokens;
-    if !delimiters_pair_within_body(&tokens) {
+    parse_body_from_tokens(
+        kind,
+        text,
+        &lexed.tokens,
+        &lexed.diagnostics,
+        language,
+        mode,
+    )
+}
+
+fn parse_body_from_tokens(
+    kind: SyntaxKind,
+    text: &str,
+    tokens: &[lexer::Token],
+    diagnostics: &[Diagnostic],
+    language: Language,
+    mode: ParseMode,
+) -> Option<(GreenNode, Vec<Diagnostic>)> {
+    if !delimiters_pair_within_body(tokens) {
         return None;
     }
-    let mut p = Parser::new(TokenSource::new(&tokens, text), mode);
+    let mut p = Parser::new(TokenSource::new(tokens, text), mode);
     if language == Language::Java {
-        p.report_one_error_per_fault(lexer::java::lexer_faults(&lexed.diagnostics));
+        p.report_one_error_per_fault(lexer::java::lexer_faults(diagnostics));
     }
     match (kind, mode) {
         (SyntaxKind::BLOCK, ParseMode::Full) => {
@@ -204,7 +263,7 @@ fn parse_body(
         return None;
     }
     let events = p.finish();
-    let (green, errors) = TreeSink::new(TokenSource::new(&tokens, text), text, events).finish();
+    let (green, errors) = TreeSink::new(TokenSource::new(tokens, text), text, events).finish();
     (green.kind() == crate::parser::VlieLang::kind_to_raw(kind)
         && u32::from(green.text_len()) as usize == text.len())
     .then_some((green, errors))
@@ -277,6 +336,20 @@ pub fn incremental_reparse(
     language: Language,
     mode: ParseMode,
 ) -> Option<(GreenNode, Vec<Diagnostic>)> {
+    incremental_reparse_with_snapshot(old_green, old_errors, old_text, edit, language, mode, None)
+}
+
+/// [`incremental_reparse`] reusing `snapshot`'s tokens for the edited body
+/// when available, avoiding a redundant body re-lex in query-driven reparses.
+pub(crate) fn incremental_reparse_with_snapshot(
+    old_green: &GreenNode,
+    old_errors: &[Diagnostic],
+    old_text: &str,
+    edit: &TextEdit,
+    language: Language,
+    mode: ParseMode,
+    snapshot: Option<&TokenSnapshot>,
+) -> Option<(GreenNode, Vec<Diagnostic>)> {
     let old_root = SyntaxNode::new_root(old_green.clone());
     let boundary = find_reparse_boundary(&old_root, edit.range, mode)?;
     let body_range = boundary.text_range();
@@ -287,7 +360,14 @@ pub fn incremental_reparse(
         usize::from(edit.range.start()) - body_start..usize::from(edit.range.end()) - body_start,
         &edit.new_text,
     );
-    let (body_green, body_errors) = parse_body(boundary.kind(), &body_text, language, mode)?;
+    let (body_green, body_errors) = parse_body(
+        boundary.kind(),
+        &body_text,
+        body_start,
+        language,
+        mode,
+        snapshot,
+    )?;
 
     let new_green = boundary.replace_with(body_green);
     // The splice is the new text by construction: the body's tree covers

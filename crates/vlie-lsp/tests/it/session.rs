@@ -9497,8 +9497,9 @@ async fn a_client_is_asked_to_watch_custom_and_external_inputs() {
 
 /// REQ-8017: a comment edit between two members sent through `didChange`
 /// reuses the cached token snapshot even though the parse falls back to a full
-/// parse: `files_lexed` does not increase and `tokens_lexed` grows by at most
-/// the re-lexed window.
+/// parse: `files_lexed` does not increase and `tokens_lexed` grows by 1 on an
+/// interior comment edit or at most the re-lexed window on a new comment,
+/// whereas a whole-document change falls back to a full-file lex.
 #[tokio::test]
 async fn did_change_comment_edit_between_members_reuses_cached_tokens() {
     use std::fmt::Write as _;
@@ -9507,6 +9508,9 @@ async fn did_change_comment_edit_between_members_reuses_cached_tokens() {
     if !in_restart_child("did_change_comment_edit_between_members_reuses_cached_tokens") {
         return;
     }
+
+    // At most one checkpoint interval (128) before the edit plus MAX_RESYNC_TOKENS (256) after.
+    const RELEX_WINDOW_BUDGET: u64 = (vlie_parser::token_cache::CHECKPOINT_INTERVAL + 256) as u64;
 
     let java_source = {
         let mut text = String::from("class Big {\n");
@@ -9601,7 +9605,8 @@ async fn did_change_comment_edit_between_members_reuses_cached_tokens() {
             .as_u64()
             .unwrap();
 
-        // 1. Edit an existing line comment between two members.
+        // 1. Interior edit inside `// member gap` (`gap` -> `gap updated`)
+        //    hits the single-token fast path (exact 1-token delta).
         client
             .notify(
                 "textDocument/didChange",
@@ -9609,10 +9614,10 @@ async fn did_change_comment_edit_between_members_reuses_cached_tokens() {
                     "textDocument": {"uri": uri, "version": 2},
                     "contentChanges": [{
                         "range": {
-                            "start": {"line": comment_line, "character": 17},
+                            "start": {"line": comment_line, "character": 14},
                             "end": {"line": comment_line, "character": 17}
                         },
-                        "text": " updated"
+                        "text": "gap updated"
                     }]
                 }),
             )
@@ -9637,12 +9642,12 @@ async fn did_change_comment_edit_between_members_reuses_cached_tokens() {
 
         assert_eq!(
             files_after, files_before,
-            "{language}: comment edit between members must not run a full-file lex"
+            "{language}: interior comment edit between members must not run a full-file lex"
         );
-        assert!(
-            tokens_after - tokens_before <= 384,
-            "{language}: comment edit lexed {} tokens (expected incremental window)",
-            tokens_after - tokens_before
+        assert_eq!(
+            tokens_after - tokens_before,
+            1,
+            "{language}: interior comment edit must hit single-token fast path (1 token)"
         );
         assert!(
             full_parses_after > full_parses_before,
@@ -9692,13 +9697,48 @@ async fn did_change_comment_edit_between_members_reuses_cached_tokens() {
             "{language}: inserting a comment between members must not run a full-file lex"
         );
         assert!(
-            tokens_after_insert - tokens_after <= 384,
-            "{language}: inserting a comment lexed {} tokens (expected incremental window)",
+            tokens_after_insert - tokens_after <= RELEX_WINDOW_BUDGET,
+            "{language}: inserting a comment lexed {} tokens (budget {RELEX_WINDOW_BUDGET})",
             tokens_after_insert - tokens_after
         );
         assert!(
             full_parses_after_insert > full_parses_after,
             "{language}: inserted comment outside a body must still exercise full-parse fallback"
+        );
+
+        // 3. Whole-document replacement clears ReparseBase and counts a full-file lex.
+        let replaced = initial_text.replace("field0", "fieldZ");
+        client
+            .notify(
+                "textDocument/didChange",
+                json!({
+                    "textDocument": {"uri": uri, "version": 4},
+                    "contentChanges": [{"text": replaced}]
+                }),
+            )
+            .await;
+        let _ = req(
+            &mut client,
+            "vlie/syntaxTree",
+            json!({"textDocument": {"uri": uri}}),
+        )
+        .await;
+
+        let metrics_after_whole = req(&mut client, "vlie/metrics", Value::Null).await;
+        let files_after_whole = metrics_after_whole["workCounts"]["files_lexed"]
+            .as_u64()
+            .unwrap();
+        let tokens_after_whole = metrics_after_whole["workCounts"]["tokens_lexed"]
+            .as_u64()
+            .unwrap();
+        assert_eq!(
+            files_after_whole,
+            files_after_insert + 1,
+            "{language}: whole-document replacement must count 1 full-file lex"
+        );
+        assert!(
+            tokens_after_whole - tokens_after_insert >= 1_500,
+            "{language}: whole-document replacement must lex the full file"
         );
 
         req(&mut client, "shutdown", Value::Null).await;

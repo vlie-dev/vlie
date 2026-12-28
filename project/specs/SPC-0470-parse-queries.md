@@ -107,8 +107,11 @@ validation. When all checks pass, `lexed` reconstructs and returns the
 absent, stale, or mismatched, `lexed` lexes `content` from scratch via
 `TokenSnapshot::lex`. The query reads `content`, `content_hash`,
 `language`, and `reparse_base`, so the `J00033` `undecodable` overlay
-remains outside its value and is applied by `lexer_diagnostics`. A body
-reparse (`SPC-0430`) lexes its own slice and does not read the query.
+remains outside its value and is applied by `lexer_diagnostics`. A
+query-driven body reparse (`SPC-0430`, `SPC-0170`) slices the edited
+body's tokens and rebased Java lexer diagnostics directly from
+`ReparseBase::tokens` when aligned, re-lexing only its own slice when no
+aligned token snapshot is available.
 
 `parse_java`, `parse_java_at`, `parse_java_module`, `parse_kotlin`,
 `parse_kotlin_script` and `parse_text` take a string: each lexes it and
