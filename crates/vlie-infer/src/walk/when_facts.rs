@@ -10,7 +10,7 @@ use vlie_types::InferTy;
 
 use crate::context::InferenceContext;
 use crate::refinements::{
-    NarrowTarget, Narrowing, NarrowingVec, excludes_null, non_null_facts, place_read,
+    NarrowTarget, Narrowing, NarrowingVec, common_facts, excludes_null, non_null_facts, place_read,
 };
 
 /// The facts of one entry's conditions.
@@ -68,7 +68,7 @@ fn of_condition<'db>(
                 // subject is no `null`.
                 facts.matched_non_null &= next.matched_non_null;
                 facts.failed_non_null |= next.failed_non_null;
-                facts.matched.retain(|fact| next.matched.contains(fact));
+                facts.matched = common_facts(ctx, &facts.matched, &next.matched);
                 facts.failed.extend(next.failed);
             }
         }
@@ -108,7 +108,7 @@ fn of_condition<'db>(
                 // A value that equals one of a non-null type is no `null`.
                 _ => {
                     facts.matched_non_null = matches!(ctx.expr_ty(*value), InferTy::Resolved(ty)
-                        if excludes_null(ctx, ty));
+                        if excludes_null(ctx.db, ctx.view, ty));
                 }
             }
         }
@@ -121,7 +121,7 @@ fn of_condition<'db>(
                 ctx.pat_position(pat),
             );
             let tested = super::bare_type::complete(ctx, &ctx.expr_ty(subject), written);
-            let non_null = excludes_null(ctx, tested);
+            let non_null = excludes_null(ctx.db, ctx.view, tested);
             if *negated {
                 facts.failed_non_null = non_null;
             } else {

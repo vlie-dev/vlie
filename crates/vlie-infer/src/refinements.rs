@@ -1,7 +1,9 @@
 // SPDX-FileCopyrightText: 2026 Vlie Development Team
 // SPDX-License-Identifier: Apache-2.0
 
+mod conditions;
 mod facts;
+mod join;
 mod loops;
 pub(crate) use vlie_hir::LoopJump;
 mod writes;
@@ -16,10 +18,12 @@ use vlie_types::{Type, TypeKind};
 
 use crate::subtype_checker::SubtypeChecker;
 
+pub(crate) use self::conditions::{expr_never_completes, extract_narrowings};
 pub(crate) use self::facts::{
-    NarrowingVec, elvis_non_null_facts, excludes_null, extract_narrowings, is_non_null_bool,
+    NarrowingVec, bool_literal, elvis_non_null_facts, excludes_null, is_non_null_bool,
     non_null_facts, place_read, resolve_local, type_facts,
 };
+pub(crate) use self::join::common_facts;
 pub(crate) use self::writes::{
     CapturedLocals, LocalRead, collect_assigned_targets, compute_captured_mutated_locals,
 };
@@ -87,6 +91,7 @@ struct TryState<'db> {
 /// - Reassignment of `x = …` → clear all narrowings for `x`
 /// - On loop entry → clear narrowings for any binding mutated in the loop
 pub(crate) struct TypeRefinementMap<'db> {
+    db: &'db dyn Db,
     layers: Vec<RefinementLayer<'db>>,
     /// The top layers saved while a branch is walked, so the walk's steps
     /// carry no layer of their own.
@@ -106,8 +111,9 @@ pub(crate) struct TypeRefinementMap<'db> {
 }
 
 impl<'db> TypeRefinementMap<'db> {
-    pub(crate) fn new(view: vlie_def::ClassViewKey<'db>) -> Self {
+    pub(crate) fn new(db: &'db dyn Db, view: vlie_def::ClassViewKey<'db>) -> Self {
         TypeRefinementMap {
+            db,
             layers: vec![RefinementLayer::default()],
             saved: Vec::new(),
             try_stack: Vec::new(),
@@ -221,11 +227,13 @@ impl<'db> TypeRefinementMap<'db> {
         result
     }
 
-    /// Merge the narrowings from two branches (after if/when): keep only those
-    /// that appear in BOTH branches (intersection).
+    /// Merge the guarantees from two reachable branches using the same join
+    /// as alternative condition outcomes.
     ///
     /// Returns a new layer representing the merge point.
     pub(crate) fn merge_layers(
+        db: &'db dyn Db,
+        view: vlie_def::ClassViewKey<'db>,
         then_layer: &RefinementLayer<'db>,
         else_layer: Option<&RefinementLayer<'db>>,
     ) -> RefinementLayer<'db> {
@@ -240,12 +248,7 @@ impl<'db> TypeRefinementMap<'db> {
                 };
                 for (target, then_ns) in &then_layer.narrowings {
                     if let Some(else_ns) = else_l.narrowings.get(target) {
-                        // Keep narrowings present in both branches.
-                        let common: SmallVec<[Narrowing<'db>; 2]> = then_ns
-                            .iter()
-                            .filter(|n| else_ns.contains(n))
-                            .cloned()
-                            .collect();
+                        let common = join::join_narrowings(db, view, then_ns, else_ns);
                         if !common.is_empty() {
                             merged.narrowings.insert(target.clone(), common);
                         }
@@ -285,6 +288,11 @@ impl<'db> TypeRefinementMap<'db> {
         });
     }
 
+    /// Whether the current flow has no normal continuation.
+    pub(crate) fn is_unreachable(&self) -> bool {
+        self.layers.last().is_some_and(|layer| layer.unreachable)
+    }
+
     /// Record that no path continues from the current point.
     pub(crate) fn mark_unreachable(&mut self) {
         if let Some(layer) = self.layers.last_mut() {
@@ -314,7 +322,7 @@ impl<'db> TypeRefinementMap<'db> {
     /// invalidates a fact even when the other path still carries it.
     pub(crate) fn join_saved(&mut self) {
         let entry = self.pop_saved();
-        let joined = Self::merge_layers(&entry, self.layers.last());
+        let joined = Self::merge_layers(self.db, self.view, &entry, self.layers.last());
         self.replace_top(joined);
     }
 
@@ -322,7 +330,12 @@ impl<'db> TypeRefinementMap<'db> {
     /// into the saved ones, which leave the chain with the facts so far.
     pub(crate) fn skip_safe_call_link(&mut self) {
         let skipped = self.pop_saved();
-        self.push_saved(Self::merge_layers(&skipped, self.layers.last()));
+        self.push_saved(Self::merge_layers(
+            self.db,
+            self.view,
+            &skipped,
+            self.layers.last(),
+        ));
     }
 
     /// Leave the safe call `call`: join its last selector's exit with the
@@ -331,7 +344,7 @@ impl<'db> TypeRefinementMap<'db> {
     pub(crate) fn join_safe_call(&mut self, call: ExprId<'db>) {
         let skipped = self.pop_saved();
         let ran = self.layers.last_mut().map(std::mem::take);
-        let joined = Self::merge_layers(&skipped, ran.as_ref());
+        let joined = Self::merge_layers(self.db, self.view, &skipped, ran.as_ref());
         let mut lost = NarrowingVec::new();
         for (target, facts) in ran.into_iter().flat_map(|ran| ran.narrowings) {
             let kept = joined.narrowings.get(&target);
@@ -354,7 +367,12 @@ impl<'db> TypeRefinementMap<'db> {
     pub(crate) fn finish_alternative(&mut self) {
         let entry = self.pop_saved();
         let exits = self.pop_saved();
-        self.push_saved(Self::merge_layers(&exits, self.layers.last()));
+        self.push_saved(Self::merge_layers(
+            self.db,
+            self.view,
+            &exits,
+            self.layers.last(),
+        ));
         self.replace_top(entry);
     }
 
@@ -422,7 +440,7 @@ impl<'db> TypeRefinementMap<'db> {
         if !catch_diverges {
             state.normal_exit = Some(match state.normal_exit.take() {
                 None => catch_exit,
-                Some(prev) => Self::merge_layers(&prev, Some(&catch_exit)),
+                Some(prev) => Self::merge_layers(self.db, self.view, &prev, Some(&catch_exit)),
             });
         }
         state.finally_exceptional.clear_targets(catch_writes);
@@ -442,7 +460,9 @@ impl<'db> TypeRefinementMap<'db> {
             return;
         };
         let finally_entry = match &state.normal_exit {
-            Some(normal) => Self::merge_layers(normal, Some(&state.finally_exceptional)),
+            Some(normal) => {
+                Self::merge_layers(self.db, self.view, normal, Some(&state.finally_exceptional))
+            }
             None => state.finally_exceptional.clone(),
         };
         self.replace_top(finally_entry);

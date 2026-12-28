@@ -112,7 +112,7 @@ impl<'db> TypeRefinementMap<'db> {
                     .all(|lambda| transparent.contains(lambda))
                 {
                     remember_jump(&mut self.nonlocal_loop_jumps, &exit, id, LoopJump::Continue);
-                    joined = Self::merge_layers(&joined, Some(&exit.layer));
+                    joined = Self::merge_layers(self.db, self.view, &joined, Some(&exit.layer));
                 }
             }
         }
@@ -136,7 +136,7 @@ impl<'db> TypeRefinementMap<'db> {
                 .all(|lambda| transparent.contains(lambda))
             {
                 remember_jump(&mut self.nonlocal_loop_jumps, &exit, id, LoopJump::Break);
-                joined = Self::merge_layers(&joined, Some(&exit.layer));
+                joined = Self::merge_layers(self.db, self.view, &joined, Some(&exit.layer));
             }
         }
         for exit in frame.continues {

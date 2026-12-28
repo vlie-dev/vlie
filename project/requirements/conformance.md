@@ -462,7 +462,7 @@ compiler-internal diagnostics are out of scope.
 
 - class: functional
 - status: approved
-- revised: 2026-12-27
+- revised: 2026-12-28
 - verification: behavioural
 - tests: [crates/vlie-testsuite/tests/diagnostics.rs,
   tests/diagnostics/kotlin/21-definite-assignment-and-finality/LateinitLocalIsNotChecked.kt,
@@ -491,6 +491,12 @@ compiler-internal diagnostics are out of scope.
   tests/diagnostics/kotlin/17-smart-casts/SmartCastInlineLoopExitsIsClean.kt,
   tests/diagnostics/kotlin/17-smart-casts/SmartCastLoopCompoundConditionsIsClean.kt,
   tests/diagnostics/kotlin/17-smart-casts/SmartCastWhileConjunctionReassignmentIsClean.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SmartCastWhileTypeDisjunction.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SmartCastAlternativeConditionFacts.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SmartCastAlternativeTypeJoins.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SmartCastNonCompletingOperands.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SmartCastAlternativeTypeJoinNearMiss.kt,
+  crates/vlie-infer/tests/refinements.rs,
   tests/diagnostics/kotlin/17-smart-casts/SafeCastNullGuardClean.kt,
   tests/diagnostics/kotlin/17-smart-casts/SafeCastNullOriginsClean.kt,
   tests/diagnostics/kotlin/17-smart-casts/SafeCastNonNullProofsClean.kt,

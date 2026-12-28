@@ -297,6 +297,7 @@ is inline-transparent and the language feature is enabled.
   crates/vlie-infer/src/refinements/tests.rs,
   tests/diagnostics/kotlin/17-smart-casts/SmartCastsApplyInWhenBranches.kt,
   tests/diagnostics/kotlin/17-smart-casts/SmartCastDeadLoopJoin.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SmartCastAlternativeTypeJoins.kt,
   tests/diagnostics/kotlin/17-smart-casts/SafeCastNullGuardClean.kt,
   tests/diagnostics/kotlin/17-smart-casts/NestedSafeCastNearMiss.kt,
   tests/diagnostics/kotlin/17-smart-casts/SafeCastNonNullProofsClean.kt]
@@ -309,18 +310,30 @@ common to the continuing paths. If one branch diverges with non-null
 
 - class: functional
 - status: approved
-- revised: 2026-12-27
+- revised: 2026-12-28
 - verification: behavioural
 - tests: [tests/diagnostics/kotlin/17-smart-casts/InferSmartCastFlow.kt,
   tests/diagnostics/kotlin/17-smart-casts/SmartCastLoopCompoundConditionsIsClean.kt,
   tests/diagnostics/kotlin/17-smart-casts/SafeCastNullGuardClean.kt,
   tests/diagnostics/kotlin/17-smart-casts/SafeCastNullGuardNearMiss.kt,
   tests/diagnostics/kotlin/17-smart-casts/NestedSafeCastNearMiss.kt,
-  tests/diagnostics/kotlin/17-smart-casts/SafeCastNonNullProofsClean.kt]
+  tests/diagnostics/kotlin/17-smart-casts/SafeCastNonNullProofsClean.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SmartCastWhileTypeDisjunction.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SmartCastAlternativeConditionFacts.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SmartCastAlternativeTypeJoins.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SmartCastNonCompletingOperands.kt,
+  tests/diagnostics/kotlin/17-smart-casts/SmartCastAlternativeTypeJoinNearMiss.kt,
+  crates/vlie-infer/tests/refinements.rs]
 
 When `if (a == null || b == null)` guards a diverging branch, inference
 MUST narrow both `a` and `b` to non-null in the fall-through
-continuation.
+continuation. A true disjunction or false conjunction MUST retain the
+least upper bound of the type facts, including generic arguments, shared
+interfaces and type-parameter bounds, and non-nullness established for
+the same place on both alternative paths. A non-completing right
+operand, including a nested logical expression or negation, MUST leave
+the short-circuit outcome's facts, and a literal that leaves the other
+operand's boolean value unchanged MUST retain its outcomes.
 
 ## REQ-2256
 
@@ -373,12 +386,13 @@ contracts).
 
 - class: functional
 - status: approved
-- revised: 2026-12-24
+- revised: 2026-12-28
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/17-smart-casts/AssignmentSmartCastsLocal.kt,
   crates/vlie-infer/tests/refinements.rs,
-  tests/diagnostics/kotlin/18-operators-and-conventions/IncrementResultSmartCast.kt]
+  tests/diagnostics/kotlin/18-operators-and-conventions/IncrementResultSmartCast.kt,
+  tests/layers/types/kotlin/OperatorSelection.kt]
 
 When Kotlin code writes a value of a known type to a local variable that
 no closure reassigns, by an assignment, a compound assignment that

@@ -374,6 +374,7 @@ Each condition tested for the argument-mapping and applicability codes
 | `K11003` | `spread-of-non-array`                              | spreading a non-array expression into a `vararg` function parameter                                    |
 | `K11003` | `spread-star-array-mismatch`                       | spreading `Array<*>` into a `vararg String` parameter                                                  |
 | `K11003` | `spread-star-array-to-any`                         | near miss: spreading `Array<*>` into a `vararg Any?` parameter                                         |
+| `K11003` | `unrelated-types`                                  | alternative smart-cast paths whose common type is inapplicable to the parameter                        |
 | `K11003` | `when-condition`                                   | an inapplicable `contains` operator in a `when` `in` branch                                            |
 | `K11003` | `wrong-type-named-after-default`                   | a named argument after an omitted default whose type does not match the named parameter                |
 | `K11004` | `constructor-unknown-named-arg`                    | a constructor call with a named argument matching no parameter                                         |

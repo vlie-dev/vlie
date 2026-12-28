@@ -72,6 +72,7 @@ pub use extension::{
     extensions_accepting, implicit_receivers_at,
 };
 pub(crate) use final_fields::check_final_field_assignments;
+pub(crate) use flow::is_never;
 pub(crate) use func::extract_sam_signature;
 pub(crate) use func::{ReferenceSite, ReferencedMethod};
 pub(crate) use guard_assign::check_guard_assignments;

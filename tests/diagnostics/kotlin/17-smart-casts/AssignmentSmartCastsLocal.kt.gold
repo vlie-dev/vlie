@@ -1,5 +1,5 @@
 ## Source
-//! verdict: kotlinc 2.4.20 reject h=3b1f2c0884e3640d UNSAFE_CALL@8:9 UNSAFE_CALL@12:9 UNSAFE_CALL@16:9 UNRESOLVED_REFERENCE@30:12 UNSAFE_CALL@35:13 UNRESOLVED_REFERENCE@50:6
+//! verdict: kotlinc 2.4.20 reject h=282fc13ea9c35a14 UNSAFE_CALL@8:9 UNSAFE_CALL@12:9 UNSAFE_CALL@16:9 UNRESOLVED_REFERENCE@30:12 UNSAFE_CALL@35:13 UNRESOLVED_REFERENCE@50:6
 // A local variable is smart cast to the type of the value written last, and
 // an initializer casts none that states its type.
 class V { operator fun inc(): V = this }
@@ -51,6 +51,13 @@ fun initialized() {
     c++ //~ K06004 stated-type
     c = 't'
     c++
+}
+
+fun joinedAssignments(c: Boolean) {
+    var joined: Any = "x"
+    if (c) joined = "y" else joined = 1
+    val serializable: java.io.Serializable = joined
+    val comparable: Comparable<*> = joined
 }
 
 ## Diagnostics

@@ -2901,7 +2901,12 @@ pub(super) fn finish_lambda_body<'db>(
     let mut normal_exit = (!raw_body_diverges).then(|| ctx.refinements.snapshot_top());
     for (_, exit) in &frame.return_exits {
         normal_exit = Some(match normal_exit {
-            Some(prev) => crate::refinements::TypeRefinementMap::merge_layers(&prev, Some(exit)),
+            Some(prev) => crate::refinements::TypeRefinementMap::merge_layers(
+                ctx.db,
+                ctx.view,
+                &prev,
+                Some(exit),
+            ),
             None => exit.clone(),
         });
     }
