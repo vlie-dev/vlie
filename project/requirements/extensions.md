@@ -865,14 +865,17 @@ appear broken instead of reporting why the server could not start.
 - verification: behavioural
 - tests: [editors/vscode/test/integration/lifecycle.test.ts,
   editors/vscode/test/messages.test.ts,
-  editors/vscode/test/restart.test.ts]
+  editors/vscode/test/restart.test.ts,
+  editors/vscode/test/activation.test.ts]
 
 When the server exits without a `shutdown` request, the extension MUST
 notify the user and offer its restart command. When the server fails to
 complete shutdown during a restart, including the restart that follows
 granting workspace trust, the extension MUST log the failure and still
 start one replacement server, including when the restart is requested
-while the old server is still starting.
+while the old server is still starting. The extension MUST release each
+retired client's state subscription, including when shutdown or disposal
+fails, and release the current subscription on deactivation.
 
 A server that terminates silently leaves the editor displaying stale
 diagnostics and answers with no indication of failure or how to recover.

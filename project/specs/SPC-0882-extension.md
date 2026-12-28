@@ -275,10 +275,15 @@ TypeScript 7.0.
   shutdown timeout), or dispose to the Vlie output channel without
   throwing, so the replacement always starts with the current `trusted`
   value and registers the server commands, including `vlie.sync`, again.
-  A server that ignores `shutdown` is killed by the client shortly after
-  the stop rejects; the retired client's later state changes and exit
-  are ignored, so they neither change the status item nor report a crash
-  of the replacement (REQ-0928).
+  The extension owns the state listener alongside its current client. It
+  disposes the listener after retiring that client, including when
+  shutdown or disposal fails, and also releases it on incompatible
+  initialization and extension deactivation. The extension's session
+  subscriptions do not retain retired clients. A server that ignores
+  `shutdown` is killed by the client shortly after the stop rejects; the
+  retired client's later state changes and exit are ignored, so they
+  neither change the status item nor report a crash of the replacement
+  (REQ-0928).
 - **First-sync confirmation:** Before the first sync in a trusted
   workspace (`context.workspaceState` key `vlie.syncExplained`), the
   extension shows a modal confirmation (`SYNC_EXPLANATION` in

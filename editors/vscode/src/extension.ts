@@ -47,7 +47,7 @@ import {
 } from "./protocol.ts";
 import type { SourceMode } from "./lookup.ts";
 
-let client: LanguageClient | undefined;
+let current: { client: LanguageClient; stateSubscription: vscode.Disposable } | undefined;
 
 /** Starts one language client for Java and Kotlin and registers the extension's commands. */
 export async function activate(context: vscode.ExtensionContext): Promise<void> {
@@ -114,7 +114,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       return false;
     }
     await context.workspaceState.update(EXPLAINED, true);
-    await client?.sendNotification(DidChangeConfigurationNotification.type, { settings: null });
+    await current?.client.sendNotification(DidChangeConfigurationNotification.type, {
+      settings: null,
+    });
     return true;
   };
   let noticeShown = false;
@@ -260,14 +262,14 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         error: () => ({ action: ErrorAction.Continue }),
         closed: closedHandler({ doNotRestart: CloseAction.DoNotRestart }, () => {
           // A retired client's late exit is not a crash of the current server.
-          if (client === created) {
+          if (current?.client === created) {
             reportExit();
           }
         }),
       },
       middleware: {
         handleWorkDoneProgress: (token, params, next) => {
-          if (client === created && workspaceStatus.updateProgress(token, params)) {
+          if (current?.client === created && workspaceStatus.updateProgress(token, params)) {
             refreshStatus?.();
           }
           next(token, params);
@@ -317,7 +319,6 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       },
       clientOptions,
     );
-    client = created;
     created.registerFeature({
       fillClientCapabilities: declareInput,
       initialize() {},
@@ -331,7 +332,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     created.onRequest(ShowMessageRequest.type, async (params) => {
       const answer = await answerMessageRequest(params);
       if (
-        client === created &&
+        current?.client === created &&
         answer?.title === "Show Log" &&
         params.type === MessageType.Error &&
         params.actions?.length === 2 &&
@@ -344,72 +345,76 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
     });
     created.onNotification(SYNC_STATUS, (params: unknown) => {
       if (
-        client === created &&
+        current?.client === created &&
         features.has("notifications", SYNC_STATUS) &&
         workspaceStatus.updateSync(params)
       ) {
         refreshStatus?.();
       }
     });
-    context.subscriptions.push(
-      created.onDidChangeState(({ newState }) => {
-        if (client !== created) {
-          return;
+    const stateSubscription = created.onDidChangeState(({ newState }) => {
+      if (current?.client !== created) {
+        return;
+      }
+      if (newState === State.Starting) {
+        crashed = false;
+        show("starting");
+      } else if (newState === State.Running) {
+        refreshStatus = refresh;
+        updateStatusFolders = setFolders;
+        setFolders();
+        refresh();
+        features = Features.initialize(created.initializeResult);
+        const capabilities = created.initializeResult?.capabilities;
+        if (!compatible(features.protocol)) features = new Features(undefined);
+        filterCommands(created.initializeResult, features);
+        if (compatible(features.protocol) && features.has("uriSchemes", "vlie-lib")) {
+          selector.push(...languages.map((language) => ({ scheme: "vlie-lib", language })));
+        } else if (capabilities?.workspace?.textDocumentContent) {
+          delete capabilities.workspace.textDocumentContent;
         }
-        if (newState === State.Starting) {
-          crashed = false;
-          show("starting");
-        } else if (newState === State.Running) {
-          refreshStatus = refresh;
-          updateStatusFolders = setFolders;
-          setFolders();
-          refresh();
-          features = Features.initialize(created.initializeResult);
-          const capabilities = created.initializeResult?.capabilities;
-          if (!compatible(features.protocol)) features = new Features(undefined);
-          filterCommands(created.initializeResult, features);
-          if (compatible(features.protocol) && features.has("uriSchemes", "vlie-lib")) {
-            selector.push(...languages.map((language) => ({ scheme: "vlie-lib", language })));
-          } else if (capabilities?.workspace?.textDocumentContent) {
-            delete capabilities.workspace.textDocumentContent;
-          }
-          description = serverDescription(
-            created.initializeResult?.serverInfo?.version ?? found.version,
-            found.source,
-            found.daemon,
-            address,
+        description = serverDescription(
+          created.initializeResult?.serverInfo?.version ?? found.version,
+          found.source,
+          found.daemon,
+          address,
+        );
+        refresh();
+        const requests = compatible(Features.initialize(created.initializeResult).protocol)
+          ? advertisedRequests(created.initializeResult)
+          : new Set<string>();
+        for (const view of DEBUG_VIEWS) {
+          void vscode.commands.executeCommand(
+            "setContext",
+            view.contextKey,
+            requests.has(view.request),
           );
-          refresh();
-          const requests = compatible(Features.initialize(created.initializeResult).protocol)
-            ? advertisedRequests(created.initializeResult)
-            : new Set<string>();
-          for (const view of DEBUG_VIEWS) {
-            void vscode.commands.executeCommand(
-              "setContext",
-              view.contextKey,
-              requests.has(view.request),
-            );
-          }
-        } else {
-          refreshStatus = undefined;
-          updateStatusFolders = undefined;
-          show(crashed ? "failed" : "stopped");
-          for (const view of DEBUG_VIEWS) {
-            void vscode.commands.executeCommand("setContext", view.contextKey, false);
-          }
         }
-      }),
-    );
+      } else {
+        refreshStatus = undefined;
+        updateStatusFolders = undefined;
+        show(crashed ? "failed" : "stopped");
+        for (const view of DEBUG_VIEWS) {
+          void vscode.commands.executeCommand("setContext", view.contextKey, false);
+        }
+      }
+    });
+    current = { client: created, stateSubscription };
     try {
       await created.start();
+      if (current?.client !== created) return;
       features = Features.initialize(created.initializeResult);
       if (!compatible(features.protocol)) {
-        client = undefined;
+        current = undefined;
         description = `Vlie ${ownVersion}`;
         try {
           await created.stop();
         } finally {
-          await created.dispose();
+          try {
+            await created.dispose();
+          } finally {
+            stateSubscription.dispose();
+          }
         }
         const message = `Vlie at ${found.path} reported incompatible protocol ${String(features.protocol)}.`;
         output.error(message);
@@ -445,20 +450,25 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
   // restarted client's connection too (REQ-0928).
   let replacing: Promise<void> = Promise.resolve();
   const replaceNow = async (): Promise<void> => {
-    const old = client;
-    client = undefined;
+    const retiring = current;
+    current = undefined;
     refreshStatus = undefined;
     updateStatusFolders = undefined;
-    if (old) {
-      await retireClient(
-        {
-          starting: () => old.state === State.Starting,
-          start: () => old.start(),
-          stop: () => old.stop(),
-          dispose: () => old.dispose(),
-        },
-        (message) => output.error(message),
-      );
+    if (retiring) {
+      const { client: old, stateSubscription } = retiring;
+      try {
+        await retireClient(
+          {
+            starting: () => old.state === State.Starting,
+            start: () => old.start(),
+            stop: () => old.stop(),
+            dispose: () => old.dispose(),
+          },
+          (message) => output.error(message),
+        );
+      } finally {
+        stateSubscription.dispose();
+      }
     }
     await start();
   };
@@ -483,13 +493,13 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       vscode.commands.registerCommand(view.command, async () => {
         const active = vscode.window.activeTextEditor?.document;
         if (
-          !client?.isRunning() ||
+          !current?.client.isRunning() ||
           !features.has("requests", view.request) ||
           (view.document && !active)
         ) {
           return;
         }
-        const answer: unknown = await client.sendRequest(
+        const answer: unknown = await current.client.sendRequest(
           view.request,
           view.document ? { textDocument: { uri: active!.uri.toString() } } : null,
         );
@@ -526,7 +536,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
         env: JSON.stringify(config.get("server.env") ?? {}),
       };
       if (
-        !client ||
+        !current ||
         (started &&
           (!started.trusted ||
             now.env !== started.env ||
@@ -534,7 +544,9 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       ) {
         await replaceClient();
       } else {
-        await client?.sendNotification(DidChangeConfigurationNotification.type, { settings: null });
+        await current?.client.sendNotification(DidChangeConfigurationNotification.type, {
+          settings: null,
+        });
       }
     }),
     // The client reads its selector once, so a language toggle builds a new one (REQ-0919).
@@ -547,7 +559,7 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
       }
     }),
     vscode.env.onDidChangeTelemetryEnabled(() =>
-      client?.sendNotification(DidChangeConfigurationNotification.type, { settings: null }),
+      current?.client.sendNotification(DidChangeConfigurationNotification.type, { settings: null }),
     ),
   );
 
@@ -556,5 +568,11 @@ export async function activate(context: vscode.ExtensionContext): Promise<void> 
 
 /** Stops the server when the window closes. */
 export async function deactivate(): Promise<void> {
-  await client?.stop();
+  const retiring = current;
+  current = undefined;
+  try {
+    await retiring?.client.stop();
+  } finally {
+    retiring?.stateSubscription.dispose();
+  }
 }
