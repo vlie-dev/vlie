@@ -3,7 +3,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use crate::diagnostics::{Category, Counterpart, DiagnosticKind};
+use crate::diagnostics::{Category, Counterpart, DiagnosticGroup, DiagnosticKind};
 
 /// The level of a diagnostic, in the Language Server Protocol's four levels
 /// (REQ-3424). A configurable diagnostic's level can change at runtime through
@@ -42,8 +42,9 @@ impl SourceOrigin {
 
 /// The configuration tiers a diagnostic's level resolves against, from the
 /// most specific to the least: per-code disables and level overrides,
-/// per-category disables and level overrides, and `.vlie.toml`'s `[lint].enabled` and
-/// `[lint].severity`.
+/// per-category disables and level overrides, `[lint.groups]` overrides (by
+/// specificity: language-scoped/`xlint:` > tier > broad), and `.vlie.toml`'s
+/// `[lint].enabled` and `[lint].severity`.
 #[derive(Copy, Clone, Debug)]
 pub struct SeverityOverrides<'a> {
     /// Codes `[lint.rules]` turns off.
@@ -54,6 +55,9 @@ pub struct SeverityOverrides<'a> {
     pub severity_overrides: &'a BTreeMap<String, Severity>,
     /// Levels the configuration gives whole themes.
     pub category_overrides: &'a BTreeMap<Category, Severity>,
+    /// `[lint.groups]` settings (`None` means `"off"`, `Some(level)` sets a
+    /// severity).
+    pub group_overrides: &'a BTreeMap<DiagnosticGroup, Option<Severity>>,
     /// `[lint].enabled`: `false` turns off every configurable diagnostic with
     /// no compiler counterpart that nothing more specific names.
     pub lint_enabled: bool,
@@ -65,7 +69,49 @@ pub struct SeverityOverrides<'a> {
     pub lint_generated: bool,
 }
 
+/// Combines two settings from groups of the same specificity tier: the more
+/// severe level wins, and `None` (`"off"`) loses to any level.
+fn more_severe(a: Option<Severity>, b: Option<Severity>) -> Option<Severity> {
+    match (a, b) {
+        (Some(a), Some(b)) => Some(a.min(b)),
+        (Some(severity), None) | (None, Some(severity)) => Some(severity),
+        (None, None) => None,
+    }
+}
+
 impl SeverityOverrides<'_> {
+    /// Resolves the winning `[lint.groups]` setting for `kind`, or `None` if no
+    /// configured group contains `kind`.
+    ///
+    /// A language-scoped or `xlint:` group outranks a tier group, which
+    /// outranks a broad group. When two groups of the same tier both contain
+    /// `kind`, the more severe level wins, and `"off"` (`None`) loses to any
+    /// level.
+    pub fn resolve_group_setting(
+        group_overrides: &BTreeMap<DiagnosticGroup, Option<Severity>>,
+        kind: DiagnosticKind,
+    ) -> Option<Option<Severity>> {
+        if group_overrides.is_empty() {
+            return None;
+        }
+        let mut best: Option<(u8, Option<Severity>)> = None;
+        for (&group, &setting) in group_overrides {
+            if !group.contains(kind) {
+                continue;
+            }
+            let rank = group.specificity_rank();
+            best = match best {
+                None => Some((rank, setting)),
+                Some((best_rank, _)) if rank < best_rank => Some((rank, setting)),
+                Some((best_rank, current)) if rank == best_rank => {
+                    Some((rank, more_severe(current, setting)))
+                }
+                existing => existing,
+            };
+        }
+        best.map(|(_, setting)| setting)
+    }
+
     /// Resolves the effective level of `kind` in a file where its level before
     /// any override is `base`, which the descriptor's level rule gives for the
     /// file's language features (REQ-3418). Returns `None` if the diagnostic
@@ -73,7 +119,8 @@ impl SeverityOverrides<'_> {
     ///
     /// The tiers apply in order of specificity, and a per-code entry decides
     /// its code before any per-category entry: per-code disable, per-code
-    /// override, per-category disable, per-category override, the global
+    /// override, per-category disable, per-category override, `[lint.groups]`
+    /// (language-scoped/`xlint:` > tier > broad), the global
     /// `[lint].enabled`/`severity` fallback, then `base`.
     ///
     /// This is the level of a diagnostic a check reports. Whether a javac lint
@@ -129,6 +176,9 @@ impl SeverityOverrides<'_> {
         }
         if let Some(severity) = self.category_overrides.get(&category) {
             return Some(*severity);
+        }
+        if let Some(setting) = Self::resolve_group_setting(self.group_overrides, kind) {
+            return setting;
         }
         // `[lint].enabled = false` turns off the diagnostics with no compiler
         // counterpart and leaves the ones that mirror a compiler warning (REQ-3431).

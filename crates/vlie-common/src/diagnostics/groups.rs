@@ -17,7 +17,7 @@ use crate::{Language, closest_name};
 macro_rules! tiers {
     ($( $(#[$doc:meta])* $variant:ident = $name:literal, [$($theme:ident),+]; )*) => {
         /// A set of advisory themes that users switch as one, such as `style`.
-        #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+        #[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
         pub enum Tier {
             $( $(#[$doc])* $variant, )*
         }
@@ -73,7 +73,7 @@ tiers! {
 }
 
 /// A language that narrows a group, spelled as the `java/` or `kotlin/` prefix.
-#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum GroupLanguage {
     /// The `J` codes.
     Java,
@@ -102,7 +102,7 @@ impl GroupLanguage {
 /// A `javac -Xlint` category that at least one configurable descriptor names.
 ///
 /// Only [`DiagnosticGroup::parse`] and [`DiagnosticGroup::all`] build one.
-#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct XlintCategory(&'static str);
 
 impl XlintCategory {
@@ -134,7 +134,7 @@ impl XlintCategory {
 }
 
 /// A built-in diagnostic group.
-#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum DiagnosticGroup {
     /// `<tier>`, `java/<tier>` or `kotlin/<tier>`.
     Tier {
@@ -228,6 +228,20 @@ impl DiagnosticGroup {
             .iter()
             .copied()
             .filter(move |&kind| self.contains(kind))
+    }
+
+    /// Precedence rank within `[lint.groups]`; a smaller number is more
+    /// specific: language-scoped or `xlint:` (0) > tier (1) > broad (2).
+    pub(crate) fn specificity_rank(self) -> u8 {
+        match self {
+            Self::Tier {
+                language: Some(_), ..
+            }
+            | Self::Advisories { language: Some(_) }
+            | Self::Xlint(_) => 0,
+            Self::Tier { language: None, .. } => 1,
+            Self::Advisories { language: None } | Self::CompilerWarnings => 2,
+        }
     }
 }
 

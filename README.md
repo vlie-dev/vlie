@@ -574,16 +574,17 @@ Generated sources, such as `target/generated-sources/` and
 `build/generated/`, are indexed for completion, navigation, and
 resolution, and their compilation errors are always reported. Lints and
 compiler warnings on them are off unless `.vlie.toml` sets
-`[lint] generated = true`. `[lint.rules]` entries accept either a
-severity string or a table with an optional `level` key and typed
-per-rule parameters (booleans, integers, strings, or string lists); a
-built-in rule accepts only parameters declared on its descriptor (none
-are declared on built-in rules), while extension rules pass typed
-parameters through unchecked. In a multi-folder editor workspace, each
-file uses the diagnostic settings of the deepest workspace folder
-containing it, or the first folder for files outside the workspace.
-Changes to the folder's `.vlie.toml` take effect without restarting the
-server.
+`[lint] generated = true`. Configure diagnostic groups, categories, and
+rules in `.vlie.toml` under `[lint.groups]`, `[lint.categories]`, and
+`[lint.rules]`. `[lint.rules]` entries accept either a severity string
+or a table with an optional `level` key and typed per-rule parameters
+(booleans, integers, strings, or string lists); a built-in rule accepts
+only parameters declared on its descriptor (none are declared on
+built-in rules), while extension rules pass typed parameters through
+unchecked. In a multi-folder editor workspace, each file uses the
+diagnostic settings of the deepest workspace folder containing it, or
+the first folder for files outside the workspace. Changes to the
+folder's `.vlie.toml` take effect without restarting the server.
 
 Configurable diagnostics can be suppressed inline in Java and Kotlin
 source with Java `@SuppressWarnings`, Kotlin `@Suppress` (including

@@ -50,8 +50,9 @@ pub fn apply_refactor_options<D: Db>(db: &mut D, config: &Config) {
 ///
 /// `[lint.rules]`/`[lint.categories]` entries set to `"off"` become
 /// `disabled_rules`/`disabled_categories`; entries set to a severity become
-/// `severity_overrides`/`category_overrides`. Callers pass `min_severity`,
-/// the command line's `--min-severity` floor.
+/// `severity_overrides`/`category_overrides`. `[lint.groups]` entries become
+/// `group_overrides` (`None` for `"off"`, `Some(severity)` for a level).
+/// Callers pass `min_severity`, the command line's `--min-severity` floor.
 pub fn diagnostics_config<D: Db>(
     db: &D,
     config: &Config,
@@ -83,6 +84,19 @@ pub fn diagnostics_config<D: Db>(
         }
     }
 
+    let group_overrides = config
+        .lint
+        .groups
+        .iter()
+        .map(|(&group, &setting)| {
+            let value = match setting {
+                RuleSetting::Off => None,
+                RuleSetting::Severity(severity) => Some(severity),
+            };
+            (group, value)
+        })
+        .collect();
+
     DiagnosticsConfig::builder(
         disabled_rules,
         disabled_categories,
@@ -102,6 +116,7 @@ pub fn diagnostics_config<D: Db>(
             .unwrap_or(vlie_common::config_defaults::LINT_GENERATED),
     )
     .rule_params(config.lint.rule_params.clone())
+    .group_overrides(group_overrides)
     .new(db)
 }
 
@@ -316,6 +331,77 @@ mod tests {
             Some(Severity::Warning)
         );
         assert!(on.runs(&db, kind, base, Default::default, || true));
+    }
+
+    #[test]
+    fn diagnostics_config_applies_group_overrides_and_rule_precedence() {
+        let db = VlieDatabase::new();
+        let mut config = Config::default();
+        let unused = vlie_common::DiagnosticGroup::parse("unused").unwrap();
+        let java_unused = vlie_common::DiagnosticGroup::parse("java/unused").unwrap();
+
+        // Turning a group off disables its default-on members.
+        config.lint.groups.insert(unused, RuleSetting::Off);
+        let off = diagnostics_config(&db, &config, None);
+        assert!(
+            off.resolve_severity(
+                &db,
+                DiagnosticKind::UnusedImport,
+                DiagnosticKind::UnusedImport.default_severity()
+            )
+            .is_none()
+        );
+        assert!(!off.runs(
+            &db,
+            DiagnosticKind::UnusedImport,
+            DiagnosticKind::UnusedImport.default_severity(),
+            Default::default,
+            || true,
+        ));
+
+        // A language-scoped group level re-enables default-off Java members.
+        config
+            .lint
+            .groups
+            .insert(java_unused, RuleSetting::Severity(Severity::Warning));
+        let java_on = diagnostics_config(&db, &config, None);
+        let default_off = DiagnosticKind::UnusedLocalVariable;
+        assert_eq!(
+            java_on.resolve_severity(&db, default_off, default_off.default_severity()),
+            Some(Severity::Warning)
+        );
+        assert!(java_on.runs(
+            &db,
+            default_off,
+            default_off.default_severity(),
+            Default::default,
+            || false,
+        ));
+        assert!(
+            java_on
+                .resolve_severity(
+                    &db,
+                    DiagnosticKind::KUnusedImport,
+                    DiagnosticKind::KUnusedImport.default_severity()
+                )
+                .is_none()
+        );
+
+        // `[lint.rules]` re-enables a single code inside a disabled group.
+        config.lint.groups.remove(&java_unused);
+        config.lint.rules.insert(
+            DiagnosticKind::UnusedImport.code().to_string(),
+            RuleSetting::Severity(Severity::Error),
+        );
+        let rule_override = diagnostics_config(&db, &config, None);
+        assert_eq!(
+            rule_override.resolve_severity(
+                &db,
+                DiagnosticKind::UnusedImport,
+                DiagnosticKind::UnusedImport.default_severity()
+            ),
+            Some(Severity::Error)
+        );
     }
 
     #[test]
