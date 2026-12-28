@@ -207,6 +207,10 @@ fn non_configurable_code_ignores_every_override() {
     );
     let mut category_overrides = BTreeMap::new();
     category_overrides.insert(Category::TypeCompatibility, Severity::Hint);
+    let group_overrides = BTreeMap::from([
+        (DiagnosticGroup::parse("compiler-warnings").unwrap(), None),
+        (DiagnosticGroup::parse("all-advisories").unwrap(), None),
+    ]);
 
     assert_eq!(
         SeverityOverrides {
@@ -214,6 +218,7 @@ fn non_configurable_code_ignores_every_override() {
             disabled_categories: &disabled_categories,
             severity_overrides: &severity_overrides,
             category_overrides: &category_overrides,
+            group_overrides: &group_overrides,
             lint_enabled: true,
             lint_default_severity: None,
             lint_generated: false,
@@ -234,11 +239,13 @@ fn the_stale_model_notice_ignores_lint_settings() {
     let disabled_categories = BTreeSet::from([kind.category()]);
     let severity_overrides = BTreeMap::from([(kind.code().to_string(), Severity::Error)]);
     let category_overrides = BTreeMap::from([(kind.category(), Severity::Hint)]);
+    let group_overrides = BTreeMap::new();
     let overrides = SeverityOverrides {
         disabled_rules: &disabled_rules,
         disabled_categories: &disabled_categories,
         severity_overrides: &severity_overrides,
         category_overrides: &category_overrides,
+        group_overrides: &group_overrides,
         lint_enabled: false,
         lint_default_severity: Some(Severity::Warning),
         lint_generated: false,
@@ -258,11 +265,13 @@ fn configurable_code_honors_overrides() {
     let empty_categories = BTreeSet::new();
     let empty_severity = BTreeMap::new();
     let empty_category = BTreeMap::new();
+    let empty_groups = BTreeMap::new();
     let overrides = SeverityOverrides {
         disabled_rules: &empty_rules,
         disabled_categories: &empty_categories,
         severity_overrides: &empty_severity,
         category_overrides: &empty_category,
+        group_overrides: &empty_groups,
         lint_enabled: true,
         lint_default_severity: None,
         lint_generated: false,
@@ -293,6 +302,7 @@ struct Overrides {
     disabled_categories: BTreeSet<Category>,
     severity_overrides: BTreeMap<String, Severity>,
     category_overrides: BTreeMap<Category, Severity>,
+    group_overrides: BTreeMap<DiagnosticGroup, Option<Severity>>,
     lint_enabled: bool,
     lint_default_severity: Option<Severity>,
     lint_generated: bool,
@@ -306,6 +316,7 @@ impl Default for Overrides {
             disabled_categories: BTreeSet::new(),
             severity_overrides: BTreeMap::new(),
             category_overrides: BTreeMap::new(),
+            group_overrides: BTreeMap::new(),
             lint_enabled: true,
             lint_default_severity: None,
             lint_generated: false,
@@ -325,6 +336,7 @@ impl Overrides {
             disabled_categories: &self.disabled_categories,
             severity_overrides: &self.severity_overrides,
             category_overrides: &self.category_overrides,
+            group_overrides: &self.group_overrides,
             lint_enabled: self.lint_enabled,
             lint_default_severity: self.lint_default_severity,
             lint_generated: self.lint_generated,
@@ -413,6 +425,111 @@ fn resolve_severity_global_disable_applies_with_no_more_specific_match() {
         ..Overrides::default()
     };
     assert_eq!(o.resolve(DiagnosticKind::KPlatformTypeCoercion), None);
+}
+
+#[test]
+fn resolve_severity_group_precedence_and_overlap() {
+    let group = |name: &str| DiagnosticGroup::parse(name).unwrap();
+    let java_unused = DiagnosticKind::UnusedImport; // J50001: java/unused, unused, java/advisories, all-advisories
+    let kotlin_unused = DiagnosticKind::KUnusedImport; // K50001: kotlin/unused, unused, kotlin/advisories, all-advisories
+    let unchecked = DiagnosticKind::UncheckedAssignment; // J09012: xlint:unchecked, compiler-warnings
+
+    // Broad group outranks `[lint].enabled = false` and `[lint].severity`.
+    let mut o = Overrides {
+        lint_enabled: false,
+        lint_default_severity: Some(Severity::Hint),
+        ..Overrides::default()
+    };
+    o.group_overrides
+        .insert(group("all-advisories"), Some(Severity::Information));
+    assert_eq!(o.resolve(java_unused), Some(Severity::Information));
+    assert_eq!(o.resolve(kotlin_unused), Some(Severity::Information));
+
+    // Tier group outranks broad group (including turning it off).
+    o.group_overrides.insert(group("unused"), None);
+    assert_eq!(o.resolve(java_unused), None);
+    assert_eq!(o.resolve(kotlin_unused), None);
+    // Unrelated advisory code still inherits broad group.
+    assert_eq!(
+        o.resolve(DiagnosticKind::KPlatformTypeCoercion),
+        Some(Severity::Information)
+    );
+
+    // Language-scoped group outranks tier group.
+    o.group_overrides
+        .insert(group("java/unused"), Some(Severity::Warning));
+    assert_eq!(o.resolve(java_unused), Some(Severity::Warning));
+    assert_eq!(o.resolve(kotlin_unused), None);
+
+    // `[lint.categories]` outranks language-scoped group.
+    o.category_overrides
+        .insert(Category::UnusedCode, Severity::Error);
+    assert_eq!(o.resolve(java_unused), Some(Severity::Error));
+    assert_eq!(o.resolve(kotlin_unused), Some(Severity::Error));
+
+    // `[lint.rules]` outranks `[lint.categories]` and a disabled group.
+    let mut rule_over_group = Overrides::default();
+    rule_over_group
+        .group_overrides
+        .insert(group("java/unused"), None);
+    rule_over_group
+        .severity_overrides
+        .insert(java_unused.code().to_string(), Severity::Warning);
+    assert_eq!(
+        rule_over_group.resolve(java_unused),
+        Some(Severity::Warning)
+    );
+    assert_eq!(
+        rule_over_group.resolve(DiagnosticKind::UnusedLocalVariable),
+        None
+    );
+
+    // `xlint:` group outranks broad `compiler-warnings`.
+    let mut xlint_overrides = Overrides::default();
+    xlint_overrides
+        .group_overrides
+        .insert(group("compiler-warnings"), Some(Severity::Hint));
+    xlint_overrides
+        .group_overrides
+        .insert(group("xlint:unchecked"), Some(Severity::Error));
+    assert_eq!(xlint_overrides.resolve(unchecked), Some(Severity::Error));
+    assert_eq!(
+        xlint_overrides.resolve(DiagnosticKind::RawTypeUse),
+        Some(Severity::Hint)
+    );
+    xlint_overrides
+        .group_overrides
+        .insert(group("xlint:unchecked"), None);
+    assert_eq!(xlint_overrides.resolve(unchecked), None);
+
+    // Same-tier overlap (`java/unused` and `java/advisories` are both
+    // language-scoped): more severe level wins, and `off` loses to any level.
+    let mut overlap = Overrides::default();
+    overlap
+        .group_overrides
+        .insert(group("java/advisories"), Some(Severity::Hint));
+    overlap
+        .group_overrides
+        .insert(group("java/unused"), Some(Severity::Error));
+    assert_eq!(overlap.resolve(java_unused), Some(Severity::Error));
+
+    overlap.group_overrides.insert(group("java/unused"), None);
+    assert_eq!(overlap.resolve(java_unused), Some(Severity::Hint));
+
+    overlap
+        .group_overrides
+        .insert(group("java/advisories"), None);
+    overlap
+        .group_overrides
+        .insert(group("java/unused"), Some(Severity::Warning));
+    assert_eq!(overlap.resolve(java_unused), Some(Severity::Warning));
+
+    // Generated source with `[lint].generated = false` still suppresses a
+    // code enabled by a group.
+    overlap.origin = SourceOrigin::Generated;
+    assert_eq!(overlap.resolve(java_unused), None);
+    overlap.lint_generated = true;
+    assert_eq!(overlap.resolve(java_unused), Some(Severity::Warning));
 }
 
 /// REQ-3431: turning off the diagnostics with no compiler counterpart leaves a

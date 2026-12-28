@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: linting
-revised: 2026-12-19
+revised: 2026-12-28
 ---
 
 # Linting requirements
@@ -22,15 +22,17 @@ the facts it needs, never from a dedicated lint pass or query.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-28
 - verification: behavioural
 - tests: [crates/vlie-common/src/diagnostics/tests.rs,
   crates/vlie-workspace/src/config.rs]
 
 Diagnostic configuration MUST resolve a code's severity from
-`[lint.rules]` first, then `[lint.categories]`, then `[lint]`; a
-`[lint.rules]` entry, a level or `off`, decides its code before any
-`[lint.categories]` entry.
+`[lint.rules]` first, then `[lint.categories]`, then `[lint.groups]`
+(language-scoped or `xlint:` group > tier group > broad group, with the
+more severe level winning on same-tier overlap and `"off"` losing to any
+level), then `[lint]`; a `[lint.rules]` entry, a level or `off`, decides
+its code before any `[lint.categories]` or `[lint.groups]` entry.
 
 ## REQ-1283
 
@@ -88,40 +90,43 @@ diagnostic code, not on the check that detects the condition.
 
 - class: functional
 - status: approved
-- revised: 2026-12-04
+- revised: 2026-12-28
 - verification: behavioural
 - elaborates: [REQ-9720]
 - tests: [crates/vlie-salsa/src/javac_options.rs]
 
-Where `.vlie.toml` names neither a javac warning's code nor turns it or
-its category off, the analysis MUST report the warning in a file exactly
-where javac 25, compiling the file's compilation with its own javac
-arguments, enables the warning's lint category: every category under
-`-Xlint` or `-Xlint:all`, none under `-Xlint:none` and javac's defaults
-for the compilation's release and preview setting otherwise, then each
-category an `-Xlint:<category>` names on and each one only an
-`-Xlint:-<category>` names off, and the `options` and `path` categories
-on unless `-Xlint:none` or `-Xlint:-<category>` is given, because a user
-expects the IDE to warn as their build does, and javac builds its root
-`Lint` that way (`Lint.initializeRootIfNeeded`,
-`Options.isLintDisabled`).
+Where `.vlie.toml` neither names a javac warning's code under
+`[lint.rules]`, turns its category off under `[lint.categories]`, nor
+sets a group containing it under `[lint.groups]`, the analysis MUST
+report the warning in a file exactly where javac 25, compiling the
+file's compilation with its own javac arguments, enables the warning's
+lint category: every category under `-Xlint` or `-Xlint:all`, none under
+`-Xlint:none` and javac's defaults for the compilation's release and
+preview setting otherwise, then each category an `-Xlint:<category>`
+names on and each one only an `-Xlint:-<category>` names off, and the
+`options` and `path` categories on unless `-Xlint:none` or
+`-Xlint:-<category>` is given, because a user expects the IDE to warn as
+their build does, and javac builds its root `Lint` that way
+(`Lint.initializeRootIfNeeded`, `Options.isLintDisabled`).
 
 ## REQ-1290
 
 - class: functional
 - status: approved
-- revised: 2026-12-04
+- revised: 2026-12-28
 - verification: behavioural
 - elaborates: [REQ-9720]
 - tests: [crates/vlie-common/src/counters.rs,
   crates/vlie-testsuite/tests/disabled_checks.rs]
 
-When `.vlie.toml`'s `[lint.rules]` sets a javac warning's code to a
-level, or sets the code or its category off, the analysis MUST report
-the warning as the configuration says, at that level in every
-compilation or in none, whatever the compilation's `-Xlint` options,
-release and preview setting say, because the configuration is the user's
-own and more specific than the build they share.
+When `.vlie.toml` sets a javac warning's code to a level or `"off"`
+under `[lint.rules]`, sets its category `"off"` under
+`[lint.categories]`, or sets a group containing it to a level or `"off"`
+under `[lint.groups]`, the analysis MUST report the warning as the
+configuration says, at that level in every compilation or in none,
+whatever the compilation's `-Xlint` options, release and preview setting
+say, because the configuration is the user's own and more specific than
+the build they share.
 
 ## REQ-1292
 

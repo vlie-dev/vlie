@@ -159,6 +159,13 @@ impl WorkspaceSession {
             result => result?,
         };
         diagnostics.retain(|d| floor.is_none_or(|floor| d.severity <= floor));
+        warnings.extend(
+            config
+                .lint
+                .unknown_group_warnings()
+                .into_iter()
+                .chain(config.starlark.unknown_key_warnings()),
+        );
         let skipped_extensions =
             crate::record_extension_report(extension_report, &mut warnings, &mut |_| {});
         Ok(crate::CheckOutcome {

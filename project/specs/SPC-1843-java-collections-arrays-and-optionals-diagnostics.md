@@ -32,9 +32,12 @@ mechanics live in `SPC-0250`.
   `43-collections-arrays-and-optionals`, and `ThemeKind::Advisory`.
 - A user disables or re-levels the whole theme in `.vlie.toml` under
   `[lint.categories]` using its slug `collections-arrays-and-optionals`
-  (`SPC-0770`). Only a `[lint.rules]` level for a code (`J43001` to
-  `J43006`) turns it on, and a code turned on keeps its own level over
-  its category's; a category level turns none of them on (`SPC-0250`).
+  (`SPC-0770`). A `[lint.rules]` level for a code (`J43001` to `J43006`)
+  or a matching `[lint.groups]` level (`correctness`,
+  `java/correctness`, `java/advisories`, or `all-advisories`) turns it
+  on, and a code turned on via `[lint.rules]` keeps its own level over
+  its category's and group's; a category level turns none of them on
+  (`SPC-0250`).
 - Individual codes can be suppressed inline with
   `@SuppressWarnings("J43001")` or `// noinspection J43001`
   (`SPC-0240`).

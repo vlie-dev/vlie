@@ -9,7 +9,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use vlie_common::counters::check_executions;
-use vlie_common::{DiagnosticKind, JavaVersion, Language, TargetVersions};
+use vlie_common::{DiagnosticGroup, DiagnosticKind, JavaVersion, Language, TargetVersions, Tier};
 use vlie_salsa::{
     CompilerOptions, DiagnosticsConfig, LanguageVersions, ModuleAssignments, TestDb, VlieDatabase,
 };
@@ -218,4 +218,29 @@ fn folder_configuration_controls_stage_execution_and_survives_rebuild() {
         compilation_reports(&rebuilt),
         ["first".into(), "second".into()].into()
     );
+
+    // A `[lint.groups]` disable also survives `rebuild_into` with zero executions.
+    let unused_group = DiagnosticGroup::Tier {
+        tier: Tier::Unused,
+        language: None,
+    };
+    let group_off = DiagnosticsConfig::builder(
+        BTreeSet::new(),
+        BTreeSet::new(),
+        BTreeMap::new(),
+        BTreeMap::new(),
+        true,
+        None,
+        None,
+    )
+    .group_overrides(BTreeMap::from([(unused_group, None)]))
+    .new(db.db());
+    db.db_mut().set_diagnostics_configs(vec![
+        (roots[0].into(), on),
+        (roots[1].into(), group_off),
+        (roots[2].into(), off),
+    ]);
+    let rebuilt_group = db.db().rebuild_into(VlieDatabase::new());
+    analyze(&rebuilt_group, files[0].0, java, 1);
+    analyze(&rebuilt_group, files[1].0, java, 0);
 }

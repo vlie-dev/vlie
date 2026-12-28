@@ -34,9 +34,11 @@ mechanics live in `SPC-0250`.
   `54-simplifiable-library-calls`, and `ThemeKind::Advisory`.
 - A user disables or re-levels the whole theme in `.vlie.toml` under
   `[lint.categories]` using its slug `simplifiable-library-calls`
-  (`SPC-0770`). Only a `[lint.rules]` level for a code (`J54001` to
-  `J54006`) turns it on, and a code turned on keeps its own level over
-  its category's; a category level turns none of them on (`SPC-0250`).
+  (`SPC-0770`). A `[lint.rules]` level for a code (`J54001` to `J54006`)
+  or a matching `[lint.groups]` level (`unused`, `java/unused`,
+  `java/advisories`, or `all-advisories`) turns it on, and a code turned
+  on via `[lint.rules]` keeps its own level over its category's and
+  group's; a category level turns none of them on (`SPC-0250`).
 - Individual codes can be suppressed inline with
   `@SuppressWarnings("J54001")` or `// noinspection J54001`
   (`SPC-0240`).

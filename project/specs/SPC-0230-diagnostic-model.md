@@ -303,8 +303,11 @@ is the written case): a diagnostic not configurable at `base` resolves
 to `base` in every file; a configurable one is `None` in a generated
 file unless `[lint].generated` is on; otherwise the tiers apply in
 precedence order: per-code disable, per-code override, per-category
-disable, per-category override, `[lint].enabled = false` (for
-`Counterpart::VlieOnly` only), `[lint].severity`, then `base`.
+disable, per-category override, `[lint.groups]` (language-scoped or
+`xlint:` group > tier group > broad group, with the more severe level
+winning on same-tier overlap and `"off"` losing to any level),
+`[lint].enabled = false` (for `Counterpart::VlieOnly` only),
+`[lint].severity`, then `base`.
 `vlie_salsa::DiagnosticsConfig::resolve_severity_in(db, kind, base, origin)`
 applies it to the configuration input (`resolve_severity` for a written
 file).

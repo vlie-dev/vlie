@@ -214,8 +214,11 @@ pub trait Db: salsa::Database {
 ///
 /// The configuration decides first: a `[lint.rules]` entry decides its code
 /// whatever the build says, a level turning it on and `"off"` turning it off;
-/// a category the configuration turns off then turns off its remaining codes.
-/// Otherwise a
+/// a category the configuration turns off then turns off its remaining codes;
+/// then `[lint.groups]` applies by specificity (language-scoped or `xlint:` >
+/// tier > broad, with more severe winning on same-tier overlap and `"off"`
+/// losing to any level), where a winning level turns on its members and `"off"`
+/// turns them off regardless of build flags. Otherwise a
 /// javac lint warning is on where javac's `Lint` for the compilation enables
 /// its category, built from the compilation's `-Xlint` options, its release
 /// and its preview setting as javac builds it; a warning javac reports only

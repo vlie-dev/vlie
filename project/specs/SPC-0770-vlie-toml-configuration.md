@@ -21,6 +21,7 @@ states:
     REQ-3314,
     REQ-3315,
     REQ-3316,
+    REQ-6227,
     REQ-7423,
     REQ-8853,
     REQ-8872,
@@ -36,10 +37,10 @@ states:
 
 ## Status
 
-| Field          | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| State          | **Live** — top-level `schema_version`, `[project]` (language versions), `[lint]` (`enabled`, `generated`, `severity`, `categories`, `rules`), `[analysis]` (`jobs`, `memo_scale`, `diet_trees`), `[extensions]` (`enable`, `disable`), `[starlark]` (`rule_dirs`, `script_ticks`, `script_heap_mb`, `script_deadline_seconds`), `[refactor.rename]` (`rename_accessors`, `rename_in_strings_and_comments`), `[refactor.extract_local_variable]` (`replace_all_occurrences`, `declare_final`, `use_var`), and `[format]` with `[format.java]` and `[format.kotlin]` are parsed and applied. The user file supplies the shared daemon configuration.                      |
-| Owning modules | `crates/vlie-config/src/lib.rs` (user configuration), `crates/vlie-project/src/config.rs`, `config/refactor.rs`, `config/rules.rs`, and `config/starlark.rs` (Salsa-free parser and lookup), `crates/vlie-project/src/format.rs` (`[format]` schema and per-file resolver) and `crates/vlie-project/src/format/editorconfig.rs` (`.editorconfig` reader), `crates/vlie-workspace/src/config.rs` & `extensions.rs` (Salsa application), `crates/vlie-common/src/diagnostics/severity.rs` (resolution rules), `crates/vlied/src/lib.rs` (CLI consumer), and `crates/vlie-lsp/src/server.rs`, `workspace.rs`, `delivery.rs`, and `idle.rs` (LSP consumer and live reload). |
+| Field          | Value                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| -------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| State          | **Live** — top-level `schema_version`, `[project]` (language versions), `[lint]` (`enabled`, `generated`, `severity`, `groups`, `categories`, `rules`), `[analysis]` (`jobs`, `memo_scale`, `diet_trees`), `[extensions]` (`enable`, `disable`), `[starlark]` (`rule_dirs`, `script_ticks`, `script_heap_mb`, `script_deadline_seconds`), `[refactor.rename]` (`rename_accessors`, `rename_in_strings_and_comments`), `[refactor.extract_local_variable]` (`replace_all_occurrences`, `declare_final`, `use_var`), and `[format]` with `[format.java]` and `[format.kotlin]` are parsed and applied. The user file supplies the shared daemon configuration.                              |
+| Owning modules | `crates/vlie-config/src/lib.rs` (user configuration), `crates/vlie-project/src/config.rs`, `config/lint.rs`, `config/refactor.rs`, `config/rules.rs`, and `config/starlark.rs` (Salsa-free parser and lookup), `crates/vlie-project/src/format.rs` (`[format]` schema and per-file resolver) and `crates/vlie-project/src/format/editorconfig.rs` (`.editorconfig` reader), `crates/vlie-workspace/src/config.rs` & `extensions.rs` (Salsa application), `crates/vlie-common/src/diagnostics/severity.rs` (resolution rules), `crates/vlied/src/lib.rs` (CLI consumer), and `crates/vlie-lsp/src/server.rs`, `workspace.rs`, `delivery.rs`, and `idle.rs` (LSP consumer and live reload). |
 
 ## Scope
 
@@ -218,10 +219,20 @@ value types (`ConfigError::InvalidRuleParam`).
 
 | Key         | Type                                              | Default | Behavior                                                                                                                                                                                                                                                                                                                              |
 | ----------- | ------------------------------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `enabled`   | `bool`                                            | `true`  | When `false`, disables `VlieOnly` diagnostics (no compiler counterpart) with no more specific rule/category match; compiler-warning diagnostics stay enabled.                                                                                                                                                                         |
+| `enabled`   | `bool`                                            | `true`  | When `false`, disables `VlieOnly` diagnostics (no compiler counterpart) with no more specific rule, category, or group match; compiler-warning diagnostics stay enabled.                                                                                                                                                              |
 | `generated` | `bool`                                            | `false` | When `false`, configurable diagnostics (lints and compiler warnings) are off in generated source files (`vlie_salsa::is_generated`, `SPC-0150`) and their checks do not run; compilation errors are always reported. When `true`, a generated file resolves as a written one does. A non-boolean value is a parse error (`REQ-7423`). |
 | `severity`  | `"error"`, `"warning"`, `"information"`, `"hint"` | unset   | Global fallback severity for configurable diagnostics with no more specific match; `"off"` is rejected here.                                                                                                                                                                                                                          |
 
+- **`[lint.groups]`** maps a built-in diagnostic group name
+  (`DiagnosticGroup::parse`, `SPC-0250`, `REQ-6227`) to `"error"`,
+  `"warning"`, `"information"`, `"hint"`, or `"off"`. Setting a group to
+  a severity enables its configurable members (including default-off
+  codes) at that level; setting it to `"off"` disables its members so
+  their checks do not run. An unknown group name is recorded in
+  `LintSection::unknown_groups` as a non-fatal configuration warning
+  naming the closest valid group; the configuration still loads and the
+  unknown setting is ignored. `vlie check` and `vlie lsp` surface these
+  warnings alongside `[starlark]` unknown-key warnings.
 - **`[lint.categories]`** maps a kebab-case category slug
   (`Category::from_slug`, `REQ-3307`) to `"error"`, `"warning"`,
   `"information"`, `"hint"` or `"off"`. A category setting applies to
@@ -452,10 +463,17 @@ severity in the following evaluation order:
    returns `None`.
 6. **Per-category severity override**:
    `category_overrides.get(&category)`.
-7. **Global `[lint].enabled = false`**: If `!lint_enabled` and
+7. **Diagnostic groups (`[lint.groups]`)**: Checked by specificity tier:
+   a language-scoped (`java/<tier>`, `kotlin/<tier>`, `java/advisories`,
+   `kotlin/advisories`) or `xlint:<category>` group outranks a tier
+   group (`<tier>`), which outranks a broad group (`all-advisories`,
+   `compiler-warnings`). When two groups of the same tier both contain
+   the code and disagree, the more severe level wins (`error` >
+   `warning` > `information` > `hint`), and `"off"` loses to any level.
+8. **Global `[lint].enabled = false`**: If `!lint_enabled` and
    `kind.counterpart == Counterpart::VlieOnly`, returns `None`.
-8. **Global `[lint].severity`**: `lint_default_severity`, if set.
-9. **Default**: `base`.
+9. **Global `[lint].severity`**: `lint_default_severity`, if set.
+10. **Default**: `base`.
 
 A diagnostic resolved to `None` is dropped before formatting
 (`REQ-3312`), and every surviving diagnostic is formatted at its
@@ -481,6 +499,10 @@ naming the offending file, key, or value (`REQ-3302`):
 - Invalid `[lint].severity` (anything other than `"error"`, `"warning"`,
   `"information"`, `"hint"`; `"off"` is rejected,
   `ConfigError::InvalidGlobalSeverity`).
+- Invalid value in `[lint.groups]` (`ConfigError::InvalidGroupSetting`).
+  Unknown group names in `[lint.groups]` are not errors: they produce a
+  configuration warning with the closest valid group suggestion and are
+  ignored.
 - Unknown category slug in `[lint.categories]`
   (`ConfigError::UnknownCategory`) or invalid category setting
   (`ConfigError::InvalidCategorySetting`).

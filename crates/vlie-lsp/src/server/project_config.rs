@@ -80,6 +80,7 @@ impl ServerState {
                 let canonical = Vfs::canonical_path(&path);
                 let key = format!("config:{}", canonical.display());
                 let starlark_key = format!("config-starlark:{}", canonical.display());
+                let group_key = format!("config-lint-groups:{}", canonical.display());
                 match vlie_project::load(&path) {
                     Ok(config) => {
                         window::clear_condition(self, &key);
@@ -95,11 +96,22 @@ impl ServerState {
                                 format!("{}: {}", path.display(), starlark_warnings.join("; ")),
                             );
                         }
+                        let group_warnings = config.lint.unknown_group_warnings();
+                        if group_warnings.is_empty() {
+                            window::clear_condition(self, &group_key);
+                        } else {
+                            window::show_once(
+                                self,
+                                &group_key,
+                                format!("{}: {}", path.display(), group_warnings.join("; ")),
+                            );
+                        }
                         config
                     }
                     Err(e) => {
                         self.format_configs.observe_daemon(&path, false);
                         window::clear_condition(self, &starlark_key);
+                        window::clear_condition(self, &group_key);
                         window::show_once(
                             self,
                             &key,
