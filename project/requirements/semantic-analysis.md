@@ -1016,8 +1016,11 @@ cascade ratio, completeness, and error classification.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-28
 - verification: behavioural
+- tests: [tests/it/check_cli.rs, crates/vlied/src/strict.rs,
+  crates/vlied/src/main.rs, crates/vlie-parser/src/structural.rs,
+  crates/vlied/src/watch/session.rs]
 
 A `--strict` mode of `vlie check` MUST fail on structural errors, such
 as HIR arena inconsistencies, so CI catches them.

@@ -312,6 +312,7 @@ impl Analysis for CheckAnalysis {
             scope: crate::CheckScope::WorkingSet,
             min_severity: None,
             reporting: crate::CheckReporting {
+                strict: false,
                 measure: crate::Measure::default(),
                 format: vlie::cli::OutputFormat::Json,
             },

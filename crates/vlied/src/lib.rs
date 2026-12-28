@@ -16,6 +16,8 @@
 //! | CLI collection and class-file diagnostics skip inference for capped files. | property over generated input | REQ-8742 | `tests::capped_file_collection_never_forces_inference` |
 //! | SARIF watch framing preserves the document and its text provenance. | a pure data structure or algorithm | REQ-9501 | `output::tests::watch_sarif_framing_preserves_provenance` |
 //! | GitLab watch framing preserves the array and its text provenance. | a pure data structure or algorithm | REQ-9501 | `output::tests::watch_gitlab_framing_preserves_provenance` |
+//! | Strict checks report invalid Java and Kotlin HIR arenas with their file and body. | an error path that no source file can reach | REQ-8408 | `strict::tests::strict_check_reports_injected_arena_violation_in_each_language` |
+//! | Strict watch batches honor interruption and validate their selected sources. | concurrency or cancellation | REQ-8408 | `watch::session::tests::strict_check_watch_validates_selected_files` |
 //! | Every CLI output format identifies partial analysis. | an error path that no source file can reach | REQ-1228 | `output::tests::cli_formats_surface_partial_analysis` |
 //! | A partial view marks the merged CLI findings and removes their JSON fixes. | an error path that no source file can reach | REQ-1228 | `tests::one_partial_view_marks_cli_findings_and_clears_json_fixes` |
 //! | Watch batches mark partial findings until the file recovers. | an error path that no source file can reach | REQ-1228 | `watch::session::tests::watch_batch_marks_partial_findings_in_json_until_analysis_recovers` |
@@ -57,6 +59,7 @@ pub mod output;
 mod overlay;
 pub mod refactor;
 mod scope;
+mod strict;
 pub use overlay::read_overlays;
 pub mod script;
 pub mod transaction;
@@ -342,6 +345,9 @@ fn load_diagnostics_config(
 /// Distinct from a clean run: a failed check analyzed nothing it can vouch for.
 #[derive(Debug, thiserror::Error)]
 pub enum CheckError {
+    /// A strict check found structural violations.
+    #[error("structural violations:\n{0}")]
+    Structural(String),
     /// Source discovery could not establish the contents of the workspace.
     #[error("could not read workspace source or directory: {0}")]
     IncompleteSources(PathBuf),
@@ -1330,6 +1336,7 @@ pub fn run_check_scoped(
         only.map_or(CheckScope::WorkingSet, CheckScope::File),
         min_severity,
         CheckReporting {
+            strict: false,
             measure,
             format: OutputFormat::Text,
         },
@@ -1340,6 +1347,8 @@ pub fn run_check_scoped(
 /// Measurements and diagnostic output requested for a scoped check.
 #[derive(Copy, Clone, Debug)]
 pub struct CheckReporting {
+    /// Validate structural invariants before semantic analysis.
+    pub strict: bool,
     /// Measurements to collect during the check.
     pub measure: Measure,
     /// The format the caller will use for diagnostics.
@@ -1624,7 +1633,11 @@ fn run_loaded_check(
         fallback_sources,
         selected,
     } = context;
-    let CheckReporting { measure, format } = reporting;
+    let CheckReporting {
+        measure,
+        format,
+        strict,
+    } = reporting;
     let Loaded {
         db,
         vfs,
@@ -1691,6 +1704,9 @@ fn run_loaded_check(
                 ),
             }
         };
+    if strict {
+        strict::validate_files(db, vfs, project_root, &analyzed)?;
+    }
     let costs = store.as_ref().and_then(|store| {
         vlie_analysis::StoreCosts::new(store.shared().clone())
             .inspect_err(|e| tracing::warn!("measured costs unavailable: {e}"))
@@ -2085,6 +2101,8 @@ fn ask_daemon(request: &vlie::daemon::Control) -> Result<vlie::daemon::ControlRe
 /// Options for [`run_check_watch`].
 #[derive(Clone, Debug)]
 pub struct WatchOptions<'a> {
+    /// Validate structural invariants on each check.
+    pub strict: bool,
     /// Recorded diagnostic occurrences, restored for each watch report.
     pub baseline: Option<&'a vlie_workspace::Baseline>,
     /// Parent daemon process, when a watch runs as a worker.
@@ -4667,6 +4685,7 @@ public class MyBundle {
         let watch_err = run_check_watch(
             tmp.path(),
             &WatchOptions {
+                strict: false,
                 baseline: None,
                 daemon_process: None,
                 stale_build_files: &[],
@@ -4749,6 +4768,7 @@ public class MyBundle {
         let result = run_check_watch(
             tmp.path(),
             &WatchOptions {
+                strict: false,
                 baseline: None,
                 daemon_process: None,
                 stale_build_files: &[],
@@ -4827,6 +4847,7 @@ public class MyBundle {
         let watch_res = run_check_watch(
             tmp.path(),
             &WatchOptions {
+                strict: false,
                 baseline: None,
                 daemon_process: None,
                 stale_build_files: &[],

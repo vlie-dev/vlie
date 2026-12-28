@@ -2,7 +2,7 @@
 id: SPC-0200
 artifact: spec
 status: live
-revised: 2026-12-27
+revised: 2026-12-28
 states:
   [
     REQ-1200,
@@ -238,7 +238,8 @@ rules apply to the stages that remain available.
   `hir_diagnostics` also forwards lowering diagnostics from
   `BodySourceMap::diagnostics` (such as `JInternalLimit` /
   `KInternalLimit`). Structural HIR validation
-  (`vlie_hir::validate_body`) runs in `vlie-corpus`.
+  (`vlie_hir::validate_body`) runs in `vlie-corpus` and in CLI checks
+  with `--strict` (`SPC-0750`).
 - **Post-processing in `all_diagnostics`**:
 
 1. Returns empty immediately for source-path-only files.

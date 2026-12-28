@@ -12,7 +12,7 @@ use vlie_parser::parser::Parse;
 use super::report::{
     Allowlist, DiagnosticRecord, DiagnosticStage, UnitReport, diagnostic_records, language_label,
 };
-use super::structural::{check_contiguity, check_hierarchy, check_monotonicity, find_first_diff};
+use super::structural::find_first_diff;
 use crate::corpus::check_common::{CorpusProject, SourceUnit};
 
 /// A unit's report with the text its tree reconstructs.
@@ -174,10 +174,7 @@ fn check_parse<T: AstNode>(unit: &SourceUnit, parse: &Parse<T>) -> ParsedUnit {
     });
     let reconstructed = roundtrip_failure.is_some().then_some(reconstructed);
 
-    let mut structural_failures: Vec<String> = Vec::new();
-    check_contiguity(&root, &mut structural_failures);
-    check_monotonicity(&root, &mut structural_failures);
-    check_hierarchy(&root, &mut structural_failures);
+    let structural_failures = vlie_parser::structural::validate_cst(&root);
 
     let error_nodes = root
         .descendants()

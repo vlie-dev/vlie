@@ -552,6 +552,7 @@ fn run_command(
                 disk,
                 base,
                 fail_on,
+                strict,
                 dump_cst,
                 fix,
                 dry_run,
@@ -714,6 +715,7 @@ fn run_command(
                     vlied::WatchScope::Changed
                 };
                 let watch_options = vlied::WatchOptions {
+                    strict,
                     daemon_process: handoff.daemon_process,
                     baseline: baseline.as_ref(),
                     config_path: config.as_deref(),
@@ -788,7 +790,11 @@ fn run_command(
                 jobs_flag: jobs,
                 scope,
                 min_severity: min_severity.map(severity),
-                reporting: vlied::CheckReporting { measure, format },
+                reporting: vlied::CheckReporting {
+                    measure,
+                    format,
+                    strict,
+                },
             };
             let (mut outcome, fix_summary) = if fix {
                 let fix_outcome = match session.check_fix(
@@ -1427,6 +1433,18 @@ mod tests {
         assert!(stderr.starts_with("Error: "), "{stderr}");
     }
 
+    #[test]
+    fn strict_check_structural_failure_exits_2() {
+        let mut stderr = Vec::new();
+        let error = vlied::CheckError::Structural("A.java: broken: ExprId out of range".into());
+        assert_eq!(check_failure_exit(&error, &mut stderr), 2);
+        let stderr = String::from_utf8(stderr).unwrap();
+        assert!(
+            stderr.contains("A.java: broken: ExprId out of range"),
+            "{stderr}"
+        );
+    }
+
     struct FullDevice;
 
     impl std::io::Write for FullDevice {
@@ -1466,6 +1484,7 @@ mod tests {
         std::fs::write(tmp.path().join("Bad.java"), "class Bad {").unwrap();
 
         let options = vlied::WatchOptions {
+            strict: false,
             baseline: None,
             daemon_process: None,
             stale_build_files: &[],

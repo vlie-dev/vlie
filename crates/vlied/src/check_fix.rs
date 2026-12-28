@@ -231,7 +231,11 @@ impl WorkspaceSession {
                 Vec::new()
             };
 
-        let CheckReporting { measure, format } = reporting;
+        let CheckReporting {
+            measure,
+            format,
+            strict,
+        } = reporting;
         let work_before = vlie_analysis::counters::work_counts();
         let checks_before = check_snapshot();
         let cancellation = self.cancellation.clone();
@@ -294,6 +298,9 @@ impl WorkspaceSession {
                 other,
             ),
         };
+        if strict {
+            crate::strict::validate_files(db, vfs, project_root, &analyzed)?;
+        }
         let selecting = started.elapsed();
         let stats = source_stats(db, &analyzed);
         let policy = PrefetchPolicy::decide(
@@ -396,15 +403,23 @@ impl WorkspaceSession {
                     text: None,
                     working_set,
                 };
-                let collected = collect_with_timings_sweeping(
-                    db,
-                    vfs,
-                    project_root,
-                    &analyzed,
-                    config,
-                    jobs,
-                    &waves,
-                );
+                let validated = if strict {
+                    crate::strict::validate_files(db, vfs, project_root, &analyzed)
+                } else {
+                    Ok(())
+                };
+                let collected = validated.and_then(|()| {
+                    collect_with_timings_sweeping(
+                        db,
+                        vfs,
+                        project_root,
+                        &analyzed,
+                        config,
+                        jobs,
+                        &waves,
+                    )
+                    .map_err(CheckError::from)
+                });
                 (fixpoint, collected, analysis_started.elapsed())
             })
         }));
@@ -584,6 +599,7 @@ mod tests {
             scope: CheckScope::WorkingSet,
             min_severity: None,
             reporting: CheckReporting {
+                strict: false,
                 measure: Measure::default(),
                 format: OutputFormat::Text,
             },

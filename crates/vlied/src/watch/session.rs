@@ -209,6 +209,21 @@ impl WatchSession {
         }
     }
 
+    /// Verify the selected files in the watch's current revision.
+    pub(super) fn validate_structure(
+        &self,
+        files: &[FileId],
+        interrupted: &dyn Fn() -> bool,
+    ) -> Result<bool, crate::CheckError> {
+        crate::strict::validate_files_until(
+            &self.db,
+            self.pipeline.vfs(),
+            &self.project_root,
+            files,
+            interrupted,
+        )
+    }
+
     /// Analyze `files` in waves, keep what each reports, and return their
     /// diagnostics merged across views, followed by every compilation's own
     /// diagnostics over everything kept. Returns `Ok(None)` when
@@ -469,6 +484,22 @@ mod tests {
 
     fn check(session: &mut WatchSession, files: &[FileId]) -> Vec<FileDiagnostic> {
         session.check(files, &|| false).unwrap().unwrap()
+    }
+
+    #[test]
+    fn strict_check_watch_validates_selected_files() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        configure(tmp.path(), ".");
+        write(
+            tmp.path(),
+            "Sample.java",
+            "class Sample { int f() { return 1; } }",
+        );
+        let (mut session, _, files) = start(tmp.path());
+        assert_eq!(files.len(), 1);
+        assert!(!session.validate_structure(&files, &|| true).unwrap());
+        assert!(session.validate_structure(&files, &|| false).unwrap());
+        assert!(check(&mut session, &files).is_empty());
     }
 
     #[test]

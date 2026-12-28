@@ -207,6 +207,7 @@ mod tests {
                         scope: vlied::CheckScope::WorkingSet,
                         min_severity: None,
                         reporting: vlied::CheckReporting {
+                            strict: false,
                             measure: vlied::Measure::default(),
                             format: vlie::cli::OutputFormat::Text,
                         },

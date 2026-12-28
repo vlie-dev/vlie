@@ -20,6 +20,7 @@
 //! | Repeated inspection without consuming a token exhausts parser fuel and returns EOF. | error path that no source file can reach | REQ-1744 | `parser::tests::fuel_exhaustion_returns_eof` |
 //! | A missing Kotlin token produces a point without consuming the next token. | pure data structure or algorithm | REQ-1191 | `parser::tests::kotlin_missing_token_is_a_point_before_the_unconsumed_token` |
 //! | An unset Kotlin expectation context asserts in debug and reports a catch-all in release. | error path that no source file can reach | REQ-7600 | `parser::tests::kotlin_missing_context_asserts_in_debug_and_reports_a_catch_all_in_release` |
+//! | Structural verification detects trivia represented by a composite CST node. | an error path that no source file can reach | REQ-8408 | `structural::tests::strict_check_cst_detects_composite_trivia` |
 //! | The lexer diagnostics and both parse modes share one lex of each file revision. | incremental recomputation | REQ-6215 | `queries::tests::a_revision_is_lexed_once_for_diagnostics_and_both_parses` |
 //! | Open-document single-character edits update the cached token snapshot instead of re-lexing the file. | incremental recomputation | REQ-6215 | `queries::token_cache_tests::single_character_edit_lexes_only_affected_range_and_matches_fresh_lex` |
 //! | A stale or mismatched `ReparseBase` falls back to a full lex matching a fresh lex. | incremental recomputation | REQ-6215 | `queries::token_cache_tests::stale_or_mismatched_reparse_base_falls_back_to_full_lex` |
@@ -37,6 +38,7 @@ pub mod line_index;
 pub mod parser;
 pub mod positioning;
 pub mod queries;
+pub mod structural;
 pub mod token_cache;
 
 pub use lexer::java::token_stream;

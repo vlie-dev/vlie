@@ -597,3 +597,5 @@ J19001 JBreakOutsideSwitchOrLoop 'break' outside switch or loop 3:9..3:15 "break
   (`crates/vlie-hir/src/lib.rs`) checks arena index bounds and that
   every `Expr::SafeCall` targets an `Expr::Call` or `Expr::FieldAccess`
   on lowered bodies for testing and verification (`SPC-0610`).
+  `vlie check --strict` reports structural violations on stderr as a
+  failed run with exit `2` (`SPC-0750`).

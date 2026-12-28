@@ -776,6 +776,10 @@ pub struct CheckArgs {
     #[arg(long, value_enum, default_value = "error", conflicts_with = "watch")]
     pub fail_on: SeverityFloor,
 
+    /// Fail with exit 2 if checked syntax or HIR violates structural invariants.
+    #[arg(long, conflicts_with_all = ["dump_cst", "agent_hook"])]
+    pub strict: bool,
+
     /// Print the CST of `--file` as JSON and exit, running no analysis.
     #[arg(
         long,
