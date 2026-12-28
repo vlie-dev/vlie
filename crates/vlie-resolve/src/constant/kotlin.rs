@@ -11,18 +11,14 @@
 
 mod intrinsics;
 mod literals;
+mod resolve;
 
-use intrinsics::{
-    byte_short_bitwise, compare_to, floor_div, intrinsic_unary, kotlin_equals, kotlin_mod,
-    string_get, trim_margin,
-};
+use intrinsics::{compare_to, inc_dec, kotlin_equals, string_get};
 use literals::{is_of_integer_literals, is_unsigned_literal_operator_tree, unsigned_literal};
 use rustc_hash::FxHashMap;
 use smol_str::SmolStr;
 use vlie_common::{KotlinVersion, TargetVersions};
-use vlie_def::{
-    Item, MemberDeclKind, MemberItem, Modifiers, PropertyItem, TypeRef, queries::item_tree,
-};
+use vlie_def::{Item, MemberItem, Modifiers, PropertyItem, TypeRef, queries::item_tree};
 use vlie_hir::{BinaryOp, BodyWithSourceMap, Expr, ExprId, FunctionLoc, LiteralKind, UnaryOp};
 use vlie_salsa::{Db, FileId, JvmString, TypeId};
 use vlie_types::PrimitiveType;
@@ -32,7 +28,7 @@ use vlie_types::constant::{
 };
 
 use crate::import_map::{FileImportMap, file_import_map};
-use crate::types::{PathResolution, ResolvedName};
+use crate::types::ResolvedName;
 
 /// The value of `expr` in the Kotlin body `func`, when it is a constant
 /// expression.
@@ -277,16 +273,20 @@ impl<'a, 'db> Evaluator<'a, 'db> {
                 method_name,
                 args,
                 ..
-            } => self.unqualified_call(expr, method_name, args),
+            } => self.eval_char_ctor(expr, None, method_name, args),
             Expr::Call {
                 receiver: Some(receiver),
                 method_name,
                 args,
                 ..
             } => {
+                if let Some(ch) = self.eval_char_ctor(expr, Some(*receiver), method_name, args) {
+                    return Some(ch);
+                }
                 let receiver = self.eval(*receiver)?;
                 match args.as_ref() {
-                    [] => unary_member(method_name, &receiver, self.intrinsic_const_eval()),
+                    [] => unary_member(method_name, &receiver, self.versions)
+                        .or_else(|| self.eval_unary_extension(expr, method_name, &receiver)),
                     [argument] => {
                         let value = self.eval(*argument)?;
                         let contextual = unsigned_literal(bwsm, *argument).or_else(|| {
@@ -302,14 +302,10 @@ impl<'a, 'db> Evaluator<'a, 'db> {
                                 None
                             }
                         });
-                        binary_member(
-                            method_name,
-                            &receiver,
-                            &value,
-                            contextual,
-                            self.intrinsic_const_eval(),
-                            self.has_floor_div_mod(),
-                        )
+                        binary_member(method_name, &receiver, &value, contextual, self.versions)
+                            .or_else(|| {
+                                self.eval_binary_extension(expr, method_name, &receiver, &value)
+                            })
                     }
                     _ => None,
                 }
@@ -331,106 +327,6 @@ impl<'a, 'db> Evaluator<'a, 'db> {
                 .or_else(|| property_of(&self.eval(*receiver)?, name)),
             _ => None,
         }
-    }
-
-    /// Evaluates unqualified compile-time intrinsic calls (`Char(code)`).
-    fn unqualified_call(
-        &mut self,
-        at: ExprId<'db>,
-        method_name: &str,
-        args: &[ExprId<'db>],
-    ) -> Option<Constant> {
-        if method_name != "Char" || !self.intrinsic_const_eval() {
-            return None;
-        }
-        let [arg] = args else {
-            return None;
-        };
-        let char_type = TypeRef::named(Vec::new(), vlie_def::Name::new("Char"));
-        if !matches!(
-            declared_type(self.db, self.fim, &char_type),
-            Some(KotlinConstType::Primitive(PrimitiveType::Char))
-        ) {
-            return None;
-        }
-        // Do not fold when a local, member, or top-level declaration shadows
-        // `kotlin.Char`.
-        let segments = [SmolStr::new_inline("Char")];
-        if let Some(resolved) = self.resolve_segments(at, &segments)
-            && !matches!(resolved, ResolvedName::Type(_))
-        {
-            return None;
-        }
-        let Constant::Int(code) = self.eval(*arg)? else {
-            return None;
-        };
-        u16::try_from(code).ok().map(Constant::Char)
-    }
-
-    /// Evaluates `Enum.name` and `KCallable.name` when
-    /// `IntrinsicConstEvaluation` is enabled.
-    fn named_intrinsic(&mut self, receiver: ExprId<'db>) -> Option<Constant> {
-        if let Expr::MethodRef {
-            receiver: bound,
-            type_ref,
-            method_name,
-            ..
-        } = &self.bwsm.body.exprs[receiver]
-        {
-            if type_ref.is_some() {
-                return Some(Constant::String(method_name.clone().into()));
-            }
-            if let Some(bound) = *bound {
-                return (self.eval(bound).is_some() || self.resolves_to_type(bound))
-                    .then(|| Constant::String(method_name.clone().into()));
-            }
-            let segments = [method_name.clone()];
-            return match self.resolve_segments(receiver, &segments)? {
-                ResolvedName::Type(_) => Some(Constant::String("<init>".into())),
-                ResolvedName::Member { .. }
-                | ResolvedName::TopLevelFn { .. }
-                | ResolvedName::ScriptProperty { .. } => {
-                    Some(Constant::String(method_name.clone().into()))
-                }
-                _ => None,
-            };
-        }
-        let (at, segments) = self.collect_path(receiver)?;
-        let ResolvedName::Member {
-            owner,
-            member_index,
-        } = self.resolve_segments(at, &segments)?
-        else {
-            return None;
-        };
-        let decl = vlie_def::type_decl_from(self.db, self.fim.file, owner);
-        let members = decl.members(self.db);
-        let member = members.iter().find(|m| m.member_index == member_index)?;
-        if !matches!(member.kind, MemberDeclKind::EnumConstant { .. }) {
-            return None;
-        }
-        // A Java enum can declare its own `name` field that shadows
-        // `kotlin.Enum.name`; that field is not a compile-time constant.
-        if members.iter().any(|m| {
-            m.name.as_str() == "name"
-                && matches!(
-                    m.kind,
-                    MemberDeclKind::Field { .. } | MemberDeclKind::Property { .. }
-                )
-        }) {
-            return None;
-        }
-        Some(Constant::String(member.name.as_str().into()))
-    }
-
-    fn resolves_to_type(&self, expr: ExprId<'db>) -> bool {
-        let Some((at, segments)) = self.collect_path(expr) else {
-            return false;
-        };
-        matches!(
-            self.resolve_segments(at, &segments),
-            Some(ResolvedName::Type(_))
-        )
     }
 
     fn collect_path(&self, expr: ExprId<'db>) -> Option<(ExprId<'db>, Vec<SmolStr>)> {
@@ -457,23 +353,7 @@ impl<'a, 'db> Evaluator<'a, 'db> {
     }
 
     fn resolve_segments(&self, at: ExprId<'db>, segments: &[SmolStr]) -> Option<ResolvedName<'db>> {
-        let scopes = &self.bwsm.scopes;
-        let scope = scopes.expr_scopes.get(&at).copied().unwrap_or(scopes.root);
-        let path = vlie_hir::Path {
-            segments: segments.into(),
-        };
-        let PathResolution::Resolved(names) = crate::resolve_path(
-            self.db,
-            self.fim,
-            self.func,
-            self.bwsm,
-            scope,
-            &path,
-            &crate::WrittenFacts,
-        ) else {
-            return None;
-        };
-        names.into_iter().next()
+        self.resolve_segments_all(at, segments)?.into_iter().next()
     }
 
     /// The value of a constant the companion object of a built-in type has,
@@ -611,7 +491,7 @@ fn kotlin_string(value: &Constant) -> JvmString {
 }
 
 /// The value of `receiver.name()` for a supported built-in member.
-fn unary_member(name: &str, receiver: &Constant, intrinsic_const_eval: bool) -> Option<Constant> {
+fn unary_member(name: &str, receiver: &Constant, versions: TargetVersions) -> Option<Constant> {
     use PrimitiveType as P;
     if let Some(target) = name
         .strip_prefix("to")
@@ -646,20 +526,21 @@ fn unary_member(name: &str, receiver: &Constant, intrinsic_const_eval: bool) -> 
         "unaryMinus" | "unaryPlus" if matches!(receiver, Constant::Char(_)) => None,
         "unaryMinus" => fold_unary(UnaryOperator::Neg, receiver),
         "unaryPlus" => fold_unary(UnaryOperator::Plus, receiver),
-        _ if intrinsic_const_eval => intrinsic_unary(name, receiver),
+        "inc" | "dec" if versions.kotlin_feature_enabled("IntrinsicConstEvaluation") => {
+            inc_dec(name, receiver)
+        }
         _ => None,
     }
 }
 
 /// The value of `receiver.name(argument)`, or of the infix call
-/// `receiver name argument`, for a member kotlinc evaluates.
+/// `receiver name argument`, for a built-in member kotlinc evaluates.
 fn binary_member(
     name: &str,
     receiver: &Constant,
     argument: &Constant,
     unsigned_literal: Option<u64>,
-    intrinsic_const_eval: bool,
-    has_floor_div_mod: bool,
+    versions: TargetVersions,
 ) -> Option<Constant> {
     use BinaryOperator as B;
     let is_whole = matches!(receiver, Constant::Int(_) | Constant::Long(_));
@@ -673,14 +554,8 @@ fn binary_member(
         "rem" => operator(B::Rem, receiver, argument),
         "get" => string_get(receiver, argument),
         "compareTo" => compare_to(receiver, argument),
-        "floorDiv" if has_floor_div_mod => floor_div(receiver, argument),
-        "mod" if has_floor_div_mod => kotlin_mod(receiver, argument),
-        "equals" if intrinsic_const_eval => kotlin_equals(receiver, argument),
-        "trimMargin" if intrinsic_const_eval => {
-            let (Constant::String(text), Constant::String(prefix)) = (receiver, argument) else {
-                return None;
-            };
-            trim_margin(text, prefix)
+        "equals" if versions.kotlin_feature_enabled("IntrinsicConstEvaluation") => {
+            kotlin_equals(receiver, argument)
         }
         "shl" | "shr" | "ushr" => {
             let op = match name {
@@ -706,11 +581,6 @@ fn binary_member(
                     .filter(|bits| *bits <= ty.max_value())
                     .map(|bits| Constant::Unsigned(ty.from_bits(bits)));
                 return value.fold_binary(op, contextual.as_ref().unwrap_or(argument));
-            }
-            if intrinsic_const_eval
-                && let Some(result) = byte_short_bitwise(name, receiver, argument)
-            {
-                return Some(result);
             }
             (is_same && (is_whole || is_boolean)).then(|| fold_binary(op, receiver, argument))?
         }

@@ -3,6 +3,7 @@
 
 use std::collections::BTreeMap;
 
+use super::intrinsics::{string_intrinsic_unary, trim_margin};
 use super::*;
 use vlie_common::{KotlinFeatures, KotlinVersion, TargetVersions};
 use vlie_salsa::{LanguageVersions, TestDb};
@@ -114,14 +115,87 @@ fn operators_and_members_fold_as_kotlinc_folds_them() {
         (": Byte = -(-5)", C::Byte(5)),
         (": Byte = -128", C::Byte(-128)),
         (": Short = 7", C::Short(7)),
-        (" = (-7).floorDiv(3)", C::Int(-3)),
-        (" = (-7L).floorDiv(3)", C::Long(-3)),
-        (" = (-7).mod(3)", C::Int(2)),
-        (" = (-7).mod(3L)", C::Long(2)),
-        (" = (-7.5).mod(2.0)", C::Double(0.5)),
     ] {
         assert_eq!(top_level(written), Some(value), "{written}");
     }
+}
+
+#[test]
+fn primitive_and_string_compare_to_follow_jvm_ordering() {
+    use Constant as C;
+    let v14 = versions_for(KotlinVersion::V1_4, &[]);
+    for (written, expected) in [
+        (r#" = "abc".compareTo("abd")"#, C::Int(-1)),
+        (r#" = "abc".compareTo("abc")"#, C::Int(0)),
+        (r#" = "ab".compareTo("a")"#, C::Int(1)),
+        (" = false.compareTo(true)", C::Int(-1)),
+        (" = true.compareTo(true)", C::Int(0)),
+        (" = 'a'.compareTo('c')", C::Int(-2)),
+        (" = 1.toByte().compareTo(2.toByte())", C::Int(-1)),
+        (" = 5.toShort().compareTo(3.toByte())", C::Int(1)),
+        (" = 1.compareTo(2L)", C::Int(-1)),
+        (" = 2L.compareTo(2)", C::Int(0)),
+        (" = 1.5f.compareTo(1.5)", C::Int(0)),
+        (" = (-0.0f).compareTo(0.0f)", C::Int(-1)),
+        (" = (0.0).compareTo(-0.0)", C::Int(1)),
+        (" = Float.NaN.compareTo(Float.POSITIVE_INFINITY)", C::Int(1)),
+        (
+            " = (-Float.NaN).compareTo(Float.POSITIVE_INFINITY)",
+            C::Int(1),
+        ),
+        (" = (-Float.NaN).compareTo(Float.NaN)", C::Int(0)),
+        (
+            " = (-Double.NaN).compareTo(Double.POSITIVE_INFINITY)",
+            C::Int(1),
+        ),
+        (" = (-Double.NaN).compareTo(Double.NaN)", C::Int(0)),
+        (
+            " = Double.POSITIVE_INFINITY.compareTo(-Double.NaN)",
+            C::Int(-1),
+        ),
+    ] {
+        assert_eq!(top_level_at(written, v14), Some(expected), "{written}");
+    }
+}
+
+#[test]
+fn floor_div_and_mod_cover_overloads_gates_and_shadowing() {
+    use Constant as C;
+    let v14 = versions_for(KotlinVersion::V1_4, &[]);
+    let v15 = versions_for(KotlinVersion::V1_5, &[]);
+
+    for (written, expected) in [
+        (" = (-7).toByte().floorDiv(3.toByte())", C::Int(-3)),
+        (" = (-7).toShort().floorDiv(3.toShort())", C::Int(-3)),
+        (" = (-7).floorDiv(3)", C::Int(-3)),
+        (" = (-7L).floorDiv(3)", C::Long(-3)),
+        (" = (-7).floorDiv(3L)", C::Long(-3)),
+        (" = (-7).toByte().mod(3.toByte())", C::Byte(2)),
+        (" = (-7).toShort().mod(3.toShort())", C::Short(2)),
+        (" = (-7).mod(3)", C::Int(2)),
+        (" = (-7).mod(3L)", C::Long(2)),
+        (" = (-7L).mod(3)", C::Int(2)),
+        (" = (-7.5f).mod(2.0f)", C::Float(0.5)),
+        (" = (-7.5).mod(2.0)", C::Double(0.5)),
+        (" = (-7.5f).mod(2.0)", C::Double(0.5)),
+        (" = (-7.5).mod(2.0f)", C::Double(0.5)),
+    ] {
+        assert_eq!(top_level_at(written, v15), Some(expected), "1.5: {written}");
+        assert_eq!(top_level_at(written, v14), None, "1.4 gated: {written}");
+    }
+
+    assert_eq!(top_level_at(" = 1.floorDiv(0)", v15), None);
+    assert_eq!(top_level_at(" = 1L.floorDiv(0L)", v15), None);
+    assert_eq!(top_level_at(" = 1.mod(0)", v15), None);
+
+    // Shadowed extension must not fold; explicit alias to `kotlin.floorDiv` folds.
+    let shadowed = "fun Int.floorDiv(other: Int): Int = 0\nconst val X = (-7).floorDiv(3)\n";
+    assert_eq!(constant_with(shadowed, None, None, "X", v15), None);
+    let aliased = "import kotlin.floorDiv as fdiv\nconst val X = (-7).fdiv(3)\n";
+    assert_eq!(
+        constant_with(aliased, None, None, "X", v15),
+        Some(C::Int(-3))
+    );
 }
 
 #[test]
@@ -233,39 +307,73 @@ fn string_and_numeric_intrinsics_fold_at_kotlin_2_5_and_are_gated_below() {
     let cases = [
         (r#" = "hEllO".lowercase()"#, C::String("hello".into())),
         (r#" = "World".uppercase()"#, C::String("WORLD".into())),
+        (r#" = "ß".uppercase()"#, C::String("SS".into())),
         (r#" = "  abc \t\n ".trim()"#, C::String("abc".into())),
+        (
+            " = \"\u{00A0}abc\u{2000}\".trim()",
+            C::String("\u{00A0}abc".into()),
+        ),
+        (
+            " = \"\u{2007}x\u{3000}\".trim()",
+            C::String("\u{2007}x".into()),
+        ),
         (r#" = "  abc  ".trimStart()"#, C::String("abc  ".into())),
         (r#" = "  abc  ".trimEnd()"#, C::String("  abc".into())),
         (
-            " = \"\"\"\n            ABC\n            123\n        \"\"\".trimIndent()",
-            C::String("ABC\n123".into()),
+            " = \"\"\"\n            ABC\n\n            123\n        \"\"\".trimIndent()",
+            C::String("ABC\n\n123".into()),
         ),
         (
-            " = \"\"\"ABC\n                |123\n                |456\"\"\".trimMargin()",
-            C::String("ABC\n123\n456".into()),
+            " = \"\"\"ABC\n                |123\n                no-margin\n                |456\"\"\".trimMargin()",
+            C::String("ABC\n123\n                no-margin\n456".into()),
         ),
         (
             " = \"\"\"\n    #XYZ\n    #foo\n\"\"\".trimMargin(\"#\")",
             C::String("XYZ\nfoo".into()),
         ),
+        (" = Char(0)", C::Char(0)),
         (" = Char(65)", C::Char(u16::from(b'A'))),
+        (" = Char(65535)", C::Char(u16::MAX)),
+        (" = kotlin.Char(65)", C::Char(u16::from(b'A'))),
+        (" = 2.toByte().inc()", C::Byte(3)),
+        (" = 2.toByte().dec()", C::Byte(1)),
+        (" = Byte.MAX_VALUE.inc()", C::Byte(i8::MIN)),
+        (" = Byte.MIN_VALUE.dec()", C::Byte(i8::MAX)),
+        (" = 2.toShort().inc()", C::Short(3)),
+        (" = 2.toShort().dec()", C::Short(1)),
+        (" = Short.MAX_VALUE.inc()", C::Short(i16::MIN)),
+        (" = Short.MIN_VALUE.dec()", C::Short(i16::MAX)),
         (" = 2.inc()", C::Int(3)),
         (" = 2.dec()", C::Int(1)),
         (" = Int.MAX_VALUE.inc()", C::Int(i32::MIN)),
+        (" = Int.MIN_VALUE.dec()", C::Int(i32::MAX)),
+        (" = 2L.inc()", C::Long(3)),
+        (" = 2L.dec()", C::Long(1)),
+        (" = Long.MAX_VALUE.inc()", C::Long(i64::MIN)),
         (" = Long.MIN_VALUE.dec()", C::Long(i64::MAX)),
-        (" = 2.toByte().inc()", C::Byte(3)),
-        (" = 2.toShort().dec()", C::Short(1)),
         (" = 'a'.inc()", C::Char(u16::from(b'b'))),
-        (" = 1.5.inc()", C::Double(2.5)),
+        (" = 'b'.dec()", C::Char(u16::from(b'a'))),
+        (" = Char.MAX_VALUE.inc()", C::Char(0)),
+        (" = Char.MIN_VALUE.dec()", C::Char(u16::MAX)),
+        (" = 1.5f.inc()", C::Float(2.5)),
         (" = 1.5f.dec()", C::Float(0.5)),
+        (" = 1.5.inc()", C::Double(2.5)),
+        (" = 1.5.dec()", C::Double(0.5)),
+        (" = true.equals(true)", C::Boolean(true)),
+        (" = false.equals(1)", C::Boolean(false)),
+        (" = 'a'.equals('a')", C::Boolean(true)),
+        (" = 1.toByte().equals(1.toByte())", C::Boolean(true)),
+        (" = 1.toShort().equals(2.toShort())", C::Boolean(false)),
+        (" = 1.equals(1)", C::Boolean(true)),
+        (" = 1.equals(1L)", C::Boolean(false)),
+        (" = 1L.equals(1L)", C::Boolean(true)),
+        (" = 1.0f.equals(1.0f)", C::Boolean(true)),
+        (" = 1.0.equals(2.0)", C::Boolean(false)),
+        (" = (-0.0).equals(0.0)", C::Boolean(false)),
+        (" = Float.NaN.equals(-Float.NaN)", C::Boolean(true)),
+        (" = Double.NaN.equals(Double.NaN)", C::Boolean(true)),
         (r#" = "abc".equals("abc")"#, C::Boolean(true)),
         (r#" = "abc".equals(1)"#, C::Boolean(false)),
-        (" = Float.NaN.equals(Float.NaN)", C::Boolean(true)),
-        (" = 0.toByte().inv()", C::Byte(-1)),
-        (" = 0.toShort().inv()", C::Short(-1)),
-        (" = 12.toByte().and(10.toByte())", C::Byte(8)),
-        (" = 1.toByte().or(2.toByte())", C::Byte(3)),
-        (" = 3.toShort().xor(2.toShort())", C::Short(1)),
     ];
 
     for (written, expected) in cases {
@@ -283,7 +391,7 @@ fn string_and_numeric_intrinsics_fold_at_kotlin_2_5_and_are_gated_below() {
         assert_eq!(top_level_at(written, v25_off), None, "2.5 off: {written}");
     }
 
-    // Blank trimMargin prefix and out-of-range Char(Int) are non-constant even at 2.5.
+    // Invalid inputs and `equals(null)` are non-constant even at 2.5.
     for invalid in [
         r#" = "a".trimMargin(" ")"#,
         r#" = "a".trimMargin("")"#,
@@ -291,33 +399,200 @@ fn string_and_numeric_intrinsics_fold_at_kotlin_2_5_and_are_gated_below() {
         " = Char(65536)",
         r#" = "ab"[2]"#,
         r#" = "ab"[-1]"#,
-        " = 1.floorDiv(0)",
-        " = 1.mod(0)",
+        " = 1.equals(null)",
+        r#" = "a".equals(null)"#,
     ] {
         assert_eq!(top_level_at(invalid, v25), None, "invalid: {invalid}");
     }
+}
 
-    // floorDiv and mod require Kotlin 1.5+.
-    let v14 = versions_for(KotlinVersion::V1_4, &[]);
-    let v15 = versions_for(KotlinVersion::V1_5, &[]);
-    assert_eq!(top_level_at(" = (-7).floorDiv(3)", v14), None);
-    assert_eq!(top_level_at(" = (-7).mod(3)", v14), None);
-    assert_eq!(top_level_at(" = (-7).floorDiv(3)", v15), Some(C::Int(-3)));
-    assert_eq!(top_level_at(" = (-7).mod(3)", v15), Some(C::Int(2)));
+#[test]
+fn extension_imports_aliases_and_shadowing_are_respected() {
+    use Constant as C;
+    let v25 = versions_for(KotlinVersion::V2_5, &[]);
+    let v24 = versions_for(KotlinVersion::V2_4, &[]);
+
+    // `kotlin.experimental.{and,or,xor,inv}` require importing `kotlin.experimental`.
+    for written in [
+        " = 0.toByte().inv()",
+        " = 0.toShort().inv()",
+        " = 12.toByte().and(10.toByte())",
+        " = 1.toByte().or(2.toByte())",
+        " = 3.toByte().xor(2.toByte())",
+        " = 12.toShort().and(10.toShort())",
+        " = 1.toShort().or(2.toShort())",
+        " = 3.toShort().xor(2.toShort())",
+    ] {
+        assert_eq!(
+            top_level_at(written, v25),
+            None,
+            "missing kotlin.experimental import: {written}"
+        );
+    }
+
+    let with_star = "\
+import kotlin.experimental.*
+const val B_INV = 0.toByte().inv()
+const val S_INV = 0.toShort().inv()
+const val B_AND = 12.toByte().and(10.toByte())
+const val B_OR = 1.toByte().or(2.toByte())
+const val B_XOR = 3.toByte().xor(2.toByte())
+const val S_AND = 12.toShort().and(10.toShort())
+const val S_OR = 1.toShort().or(2.toShort())
+const val S_XOR = 3.toShort().xor(2.toShort())
+";
+    for (name, expected) in [
+        ("B_INV", C::Byte(-1)),
+        ("S_INV", C::Short(-1)),
+        ("B_AND", C::Byte(8)),
+        ("B_OR", C::Byte(3)),
+        ("B_XOR", C::Byte(1)),
+        ("S_AND", C::Short(8)),
+        ("S_OR", C::Short(3)),
+        ("S_XOR", C::Short(1)),
+    ] {
+        assert_eq!(
+            constant_with(with_star, None, None, name, v25),
+            Some(expected),
+            "2.5 with import: {name}"
+        );
+        assert_eq!(
+            constant_with(with_star, None, None, name, v24),
+            None,
+            "2.4 gated: {name}"
+        );
+    }
+
+    // Aliased imports fold to their canonical stdlib intrinsic.
+    let aliases = "\
+import kotlin.Char as MyChar
+import kotlin.text.uppercase as up
+import kotlin.experimental.and as band
+const val C1 = MyChar(65)
+const val S1 = \"hi\".up()
+const val B1 = 12.toByte().band(10.toByte())
+";
+    assert_eq!(
+        constant_with(aliases, None, None, "C1", v25),
+        Some(C::Char(u16::from(b'A')))
+    );
+    assert_eq!(
+        constant_with(aliases, None, None, "S1", v25),
+        Some(C::String("HI".into()))
+    );
+    assert_eq!(
+        constant_with(aliases, None, None, "B1", v25),
+        Some(C::Byte(8))
+    );
+
+    // User-defined shadowing declarations must not fold as stdlib intrinsics.
+    let shadowed_upper = "\
+fun String.uppercase(): String = \"custom\"
+const val X = \"hi\".uppercase()
+";
+    assert_eq!(constant_with(shadowed_upper, None, None, "X", v25), None);
+
+    let shadowed_char = "\
+fun Char(code: Int): Char = 'x'
+const val X = Char(65)
+";
+    assert_eq!(constant_with(shadowed_char, None, None, "X", v25), None);
+
+    let shadowed_and = "\
+import kotlin.experimental.and
+fun Byte.and(other: Byte): Byte = 0
+const val X = 12.toByte().and(10.toByte())
+";
+    assert_eq!(constant_with(shadowed_and, None, None, "X", v25), None);
+}
+
+#[test]
+fn trim_and_case_intrinsics_preserve_lone_utf16_surrogates() {
+    let lone_high: u16 = 0xD83D;
+    let space = u16::from(b' ');
+    let nl = u16::from(b'\n');
+    let bar = u16::from(b'|');
+    let lower_a = u16::from(b'a');
+    let upper_a = u16::from(b'A');
+
+    let padded = Constant::String(JvmString::from_units(&[space, lone_high, lower_a, space]));
+    assert_eq!(
+        string_intrinsic_unary("trim", &padded),
+        Some(Constant::String(JvmString::from_units(&[
+            lone_high, lower_a
+        ])))
+    );
+    assert_eq!(
+        string_intrinsic_unary("trimStart", &padded),
+        Some(Constant::String(JvmString::from_units(&[
+            lone_high, lower_a, space
+        ])))
+    );
+    assert_eq!(
+        string_intrinsic_unary("trimEnd", &padded),
+        Some(Constant::String(JvmString::from_units(&[
+            space, lone_high, lower_a
+        ])))
+    );
+    assert_eq!(
+        string_intrinsic_unary("uppercase", &padded),
+        Some(Constant::String(JvmString::from_units(&[
+            space, lone_high, upper_a, space
+        ])))
+    );
+    assert_eq!(
+        string_intrinsic_unary(
+            "lowercase",
+            &Constant::String(JvmString::from_units(&[lone_high, upper_a]))
+        ),
+        Some(Constant::String(JvmString::from_units(&[
+            lone_high, lower_a
+        ])))
+    );
+
+    let indented = Constant::String(JvmString::from_units(&[
+        nl, space, space, lone_high, nl, space, space, lower_a, nl,
+    ]));
+    assert_eq!(
+        string_intrinsic_unary("trimIndent", &indented),
+        Some(Constant::String(JvmString::from_units(&[
+            lone_high, nl, lower_a
+        ])))
+    );
+
+    let margined = JvmString::from_units(&[nl, space, bar, lone_high, nl, space, bar, lower_a, nl]);
+    assert_eq!(
+        trim_margin(&margined, &JvmString::from("|")),
+        Some(Constant::String(JvmString::from_units(&[
+            lone_high, nl, lower_a
+        ])))
+    );
 }
 
 #[test]
 fn enum_name_and_callable_reference_name_fold_at_kotlin_2_5() {
     let v25 = versions_for(KotlinVersion::V2_5, &[]);
     let v24 = versions_for(KotlinVersion::V2_4, &[]);
+    let v24_opt_in = versions_for(
+        KotlinVersion::V2_4,
+        &["-XXLanguage:+IntrinsicConstEvaluation"],
+    );
+    let v25_off = versions_for(
+        KotlinVersion::V2_5,
+        &["-XXLanguage:-IntrinsicConstEvaluation"],
+    );
 
     let source = "\
 enum class Color { RED, DARK_BLUE }
 class Box(val value: Int) {
     fun open() {}
+    fun dup() {}
+    fun dup(x: Int) {}
 }
 val topProp = 1
 fun Int.ext() {}
+fun ambig() {}
+fun ambig(x: Int) {}
 val nonConst = Box(1)
 
 const val E1 = Color.RED.name
@@ -329,6 +604,11 @@ const val K3 = ::topProp.name
 const val K4 = ::Box.name
 const val K5 = 42::ext.name
 const val K6 = nonConst::open.name
+const val K7 = Box::missing.name
+const val K8 = 42::missing.name
+const val K9 = ::missing.name
+const val K10 = Box::dup.name
+const val K11 = ::ambig.name
 ";
 
     for (name, expected) in [
@@ -341,18 +621,35 @@ const val K6 = nonConst::open.name
         ("K4", "<init>"),
         ("K5", "ext"),
     ] {
+        let expected = Some(Constant::String(expected.into()));
         assert_eq!(
             constant_with(source, None, None, name, v25),
-            Some(Constant::String(expected.into())),
+            expected,
             "2.5: {name}"
+        );
+        assert_eq!(
+            constant_with(source, None, None, name, v24_opt_in),
+            expected,
+            "2.4+opt-in: {name}"
         );
         assert_eq!(
             constant_with(source, None, None, name, v24),
             None,
             "2.4 gated: {name}"
         );
+        assert_eq!(
+            constant_with(source, None, None, name, v25_off),
+            None,
+            "2.5 off: {name}"
+        );
     }
-    assert_eq!(constant_with(source, None, None, "K6", v25), None);
+    for invalid in ["K6", "K7", "K8", "K9", "K10", "K11"] {
+        assert_eq!(
+            constant_with(source, None, None, invalid, v25),
+            None,
+            "invalid ref: {invalid}"
+        );
+    }
 
     // Java enum with a shadowing `name` field is not constant.
     let java_shadow = "\
@@ -434,4 +731,23 @@ fn constants_that_read_each_other_have_no_value() {
     let source = "const val A = B + 1\nconst val B = A + 1\n";
     assert_eq!(constant(source, None, "A"), None);
     assert_eq!(constant(source, None, "B"), None);
+}
+
+#[test]
+fn annotation_gold_fixture_verdict_hash_matches_source() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/diagnostics/kotlin/15-annotations/IntrinsicConstantsAreClean.kt");
+    let bytes = std::fs::read(&path).unwrap();
+    let expected_hash = vlie_common::fixture_source_hash(&bytes);
+    let text = std::str::from_utf8(&bytes).unwrap();
+    let verdict_line = text
+        .lines()
+        .find_map(|line| vlie_common::fixture_header_line(line).filter(|(k, _)| *k == "verdict"))
+        .map(|(_, v)| v)
+        .unwrap();
+    let verdict = vlie_common::Verdict::parse(verdict_line).unwrap();
+    assert_eq!(verdict.compiler, "kotlinc");
+    assert_eq!(verdict.version, "2.4.20");
+    assert!(verdict.accepts);
+    assert_eq!(verdict.source_hash, expected_hash);
 }

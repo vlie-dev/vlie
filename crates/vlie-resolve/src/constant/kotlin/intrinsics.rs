@@ -10,49 +10,65 @@ use vlie_salsa::JvmString;
 use vlie_types::PrimitiveType;
 use vlie_types::constant::Constant;
 
-/// Whether `c` is whitespace under JVM `Character.isWhitespace`, which
-/// Kotlin's `Char.isWhitespace()` delegates to on the JVM.
-pub(super) fn is_kotlin_whitespace(c: char) -> bool {
-    match c {
-        '\t'..='\r' | '\u{001C}'..='\u{001F}' | ' ' => true,
-        '\u{00A0}' | '\u{2007}' | '\u{202F}' | '\u{0085}' => false,
-        _ => c.is_whitespace(),
-    }
+/// Whether a UTF-16 code unit is whitespace under JVM
+/// `Character.isWhitespace(char)`, which Kotlin's `Char.isWhitespace()`
+/// delegates to on the JVM. Every such code point lies in the BMP, so raw
+/// UTF-16 code units classify identically without UTF-8 conversion.
+pub(super) fn is_kotlin_whitespace_unit(unit: u16) -> bool {
+    matches!(
+        unit,
+        0x0009..=0x000D
+            | 0x001C..=0x0020
+            | 0x1680
+            | 0x2000..=0x2006
+            | 0x2008..=0x200A
+            | 0x2028
+            | 0x2029
+            | 0x205F
+            | 0x3000
+    )
 }
 
-fn is_blank(text: &str) -> bool {
-    text.chars().all(is_kotlin_whitespace)
+fn is_blank_units(units: &[u16]) -> bool {
+    units.iter().copied().all(is_kotlin_whitespace_unit)
 }
 
-/// Splits `text` into lines on `\r\n`, `\n`, or `\r`, matching Kotlin's
-/// `CharSequence.lines()`.
-fn kotlin_lines(text: &str) -> Vec<&str> {
-    let bytes = text.as_bytes();
+/// Splits UTF-16 code units into lines on `\r\n`, `\n`, or `\r`, matching
+/// Kotlin's `CharSequence.lines()`.
+fn kotlin_lines_units(units: &[u16]) -> Vec<&[u16]> {
     let mut lines = Vec::new();
     let mut start = 0;
     let mut i = 0;
-    while i < bytes.len() {
-        if bytes[i] == b'\r' {
-            lines.push(&text[start..i]);
+    while i < units.len() {
+        if units[i] == u16::from(b'\r') {
+            lines.push(&units[start..i]);
             i += 1;
-            if i < bytes.len() && bytes[i] == b'\n' {
+            if i < units.len() && units[i] == u16::from(b'\n') {
                 i += 1;
             }
             start = i;
-        } else if bytes[i] == b'\n' {
-            lines.push(&text[start..i]);
+        } else if units[i] == u16::from(b'\n') {
+            lines.push(&units[start..i]);
             i += 1;
             start = i;
         } else {
             i += 1;
         }
     }
-    lines.push(&text[start..]);
+    lines.push(&units[start..]);
     lines
 }
 
-fn map_string_text(text: &JvmString, f: impl FnOnce(&str) -> String) -> Option<Constant> {
-    Some(Constant::String(f(text.as_str()?).into()))
+fn join_lines_units(lines: &[&[u16]]) -> JvmString {
+    let total = lines.iter().map(|l| l.len()).sum::<usize>() + lines.len().saturating_sub(1);
+    let mut out = Vec::with_capacity(total);
+    for (idx, line) in lines.iter().enumerate() {
+        if idx > 0 {
+            out.push(u16::from(b'\n'));
+        }
+        out.extend_from_slice(line);
+    }
+    JvmString::from_units(&out)
 }
 
 fn map_string_case(text: &JvmString, upper: bool) -> Constant {
@@ -86,15 +102,36 @@ fn map_string_case(text: &JvmString, upper: bool) -> Constant {
     Constant::String(JvmString::from_units(&out))
 }
 
-/// `String.trimIndent()` matching `kotlin.text.trimIndent`.
-fn trim_indent(text: &str) -> String {
-    let lines = kotlin_lines(text);
+fn trim_units(units: &[u16], start: bool, end: bool) -> JvmString {
+    let first = if start {
+        units
+            .iter()
+            .position(|&u| !is_kotlin_whitespace_unit(u))
+            .unwrap_or(units.len())
+    } else {
+        0
+    };
+    let last = if end {
+        units[first..]
+            .iter()
+            .rposition(|&u| !is_kotlin_whitespace_unit(u))
+            .map_or(first, |idx| first + idx + 1)
+    } else {
+        units.len()
+    };
+    JvmString::from_units(&units[first..last])
+}
+
+/// `String.trimIndent()` over UTF-16 code units, matching
+/// `kotlin.text.trimIndent` and preserving lone surrogates.
+fn trim_indent_units(units: &[u16]) -> JvmString {
+    let lines = kotlin_lines_units(units);
     let min_common_indent = lines
         .iter()
-        .filter(|line| !is_blank(line))
+        .filter(|line| !is_blank_units(line))
         .map(|line| {
-            line.chars()
-                .take_while(|&c| is_kotlin_whitespace(c))
+            line.iter()
+                .take_while(|&&u| is_kotlin_whitespace_unit(u))
                 .count()
         })
         .min()
@@ -102,59 +139,67 @@ fn trim_indent(text: &str) -> String {
     let last = lines.len().saturating_sub(1);
     let mut out = Vec::with_capacity(lines.len());
     for (idx, line) in lines.iter().enumerate() {
-        if (idx == 0 || idx == last) && is_blank(line) {
+        if (idx == 0 || idx == last) && is_blank_units(line) {
             continue;
         }
-        let dropped = line
-            .char_indices()
-            .nth(min_common_indent)
-            .map_or("", |(byte_idx, _)| &line[byte_idx..]);
+        let dropped = line.get(min_common_indent..).unwrap_or(&[]);
         out.push(dropped);
     }
-    out.join("\n")
+    join_lines_units(&out)
 }
 
-/// `String.trimMargin(marginPrefix)` matching `kotlin.text.trimMargin`.
-/// Returns `None` when `prefix` is blank (matching kotlinc's
-/// `TrimMarginBlankPrefix`).
+/// `String.trimMargin(marginPrefix)` over UTF-16 code units, matching
+/// `kotlin.text.trimMargin` and preserving lone surrogates. Returns `None`
+/// when `prefix` is blank (matching kotlinc's `TrimMarginBlankPrefix`).
 pub(super) fn trim_margin(text: &JvmString, prefix: &JvmString) -> Option<Constant> {
-    let text = text.as_str()?;
-    let prefix = prefix.as_str()?;
-    if is_blank(prefix) {
+    let prefix_units = prefix.to_units();
+    if is_blank_units(&prefix_units) {
         return None;
     }
-    let lines = kotlin_lines(text);
+    let text_units = text.to_units();
+    let lines = kotlin_lines_units(&text_units);
     let last = lines.len().saturating_sub(1);
     let mut out = Vec::with_capacity(lines.len());
     for (idx, line) in lines.iter().enumerate() {
-        if (idx == 0 || idx == last) && is_blank(line) {
+        if (idx == 0 || idx == last) && is_blank_units(line) {
             continue;
         }
-        let trimmed = match line.char_indices().find(|&(_, c)| !is_kotlin_whitespace(c)) {
-            Some((pos, _)) if line[pos..].starts_with(prefix) => &line[pos + prefix.len()..],
+        let trimmed = match line.iter().position(|&u| !is_kotlin_whitespace_unit(u)) {
+            Some(pos) if line[pos..].starts_with(&prefix_units) => {
+                &line[pos + prefix_units.len()..]
+            }
             _ => line,
         };
         out.push(trimmed);
     }
-    Some(Constant::String(out.join("\n").into()))
+    Some(Constant::String(join_lines_units(&out)))
 }
 
-/// Evaluates unary intrinsics gated by `LanguageFeature.IntrinsicConstEvaluation`.
-pub(super) fn intrinsic_unary(name: &str, receiver: &Constant) -> Option<Constant> {
+/// Evaluates `kotlin.text` unary string intrinsics gated by
+/// `LanguageFeature.IntrinsicConstEvaluation`.
+pub(super) fn string_intrinsic_unary(
+    canonical_name: &str,
+    receiver: &Constant,
+) -> Option<Constant> {
+    let Constant::String(text) = receiver else {
+        return None;
+    };
+    match canonical_name {
+        "uppercase" => Some(map_string_case(text, true)),
+        "lowercase" => Some(map_string_case(text, false)),
+        "trim" => Some(Constant::String(trim_units(&text.to_units(), true, true))),
+        "trimStart" => Some(Constant::String(trim_units(&text.to_units(), true, false))),
+        "trimEnd" => Some(Constant::String(trim_units(&text.to_units(), false, true))),
+        "trimIndent" => Some(Constant::String(trim_indent_units(&text.to_units()))),
+        "trimMargin" => trim_margin(text, &JvmString::from("|")),
+        _ => None,
+    }
+}
+
+/// Evaluates signed `inc()` / `dec()` intrinsics gated by
+/// `LanguageFeature.IntrinsicConstEvaluation`.
+pub(super) fn inc_dec(name: &str, receiver: &Constant) -> Option<Constant> {
     match (name, receiver) {
-        ("uppercase", Constant::String(text)) => Some(map_string_case(text, true)),
-        ("lowercase", Constant::String(text)) => Some(map_string_case(text, false)),
-        ("trim", Constant::String(text)) => {
-            map_string_text(text, |s| s.trim_matches(is_kotlin_whitespace).to_owned())
-        }
-        ("trimStart", Constant::String(text)) => map_string_text(text, |s| {
-            s.trim_start_matches(is_kotlin_whitespace).to_owned()
-        }),
-        ("trimEnd", Constant::String(text)) => map_string_text(text, |s| {
-            s.trim_end_matches(is_kotlin_whitespace).to_owned()
-        }),
-        ("trimIndent", Constant::String(text)) => map_string_text(text, trim_indent),
-        ("trimMargin", Constant::String(text)) => trim_margin(text, &JvmString::from("|")),
         ("inc", Constant::Byte(v)) => Some(Constant::Byte(v.wrapping_add(1))),
         ("dec", Constant::Byte(v)) => Some(Constant::Byte(v.wrapping_sub(1))),
         ("inc", Constant::Short(v)) => Some(Constant::Short(v.wrapping_add(1))),
@@ -169,8 +214,16 @@ pub(super) fn intrinsic_unary(name: &str, receiver: &Constant) -> Option<Constan
         ("dec", Constant::Float(v)) => Some(Constant::Float(v - 1.0)),
         ("inc", Constant::Double(v)) => Some(Constant::Double(v + 1.0)),
         ("dec", Constant::Double(v)) => Some(Constant::Double(v - 1.0)),
-        ("inv", Constant::Byte(v)) => Some(Constant::Byte(!v)),
-        ("inv", Constant::Short(v)) => Some(Constant::Short(!v)),
+        _ => None,
+    }
+}
+
+/// Evaluates `kotlin.experimental.inv` on `Byte` and `Short`
+/// (`LanguageFeature.IntrinsicConstEvaluation`).
+pub(super) fn byte_short_inv(receiver: &Constant) -> Option<Constant> {
+    match receiver {
+        Constant::Byte(v) => Some(Constant::Byte(!v)),
+        Constant::Short(v) => Some(Constant::Short(!v)),
         _ => None,
     }
 }
@@ -185,14 +238,53 @@ pub(super) fn string_get(receiver: &Constant, index: &Constant) -> Option<Consta
     text.to_units().get(idx).copied().map(Constant::Char)
 }
 
-/// Evaluates `receiver.compareTo(argument)` for `String`, `Boolean`, `Char`,
-/// and signed numeric primitives.
-pub(super) fn compare_to(receiver: &Constant, argument: &Constant) -> Option<Constant> {
-    let ord_to_int = |ord: Ordering| match ord {
+fn ord_to_int(ord: Ordering) -> i32 {
+    match ord {
         Ordering::Less => -1,
         Ordering::Equal => 0,
         Ordering::Greater => 1,
-    };
+    }
+}
+
+/// JVM `Float.compare(a, b)`: all NaNs compare equal to each other and greater
+/// than every non-NaN value (including `+Infinity`), and `-0.0f < +0.0f`.
+fn jvm_compare_f32(a: f32, b: f32) -> i32 {
+    if a.is_nan() {
+        return if b.is_nan() { 0 } else { 1 };
+    }
+    if b.is_nan() {
+        return -1;
+    }
+    if a < b {
+        -1
+    } else if a > b {
+        1
+    } else {
+        ord_to_int((a.to_bits() as i32).cmp(&(b.to_bits() as i32)))
+    }
+}
+
+/// JVM `Double.compare(a, b)`: all NaNs compare equal to each other and
+/// greater than every non-NaN value (including `+Infinity`), and `-0.0 < +0.0`.
+fn jvm_compare_f64(a: f64, b: f64) -> i32 {
+    if a.is_nan() {
+        return if b.is_nan() { 0 } else { 1 };
+    }
+    if b.is_nan() {
+        return -1;
+    }
+    if a < b {
+        -1
+    } else if a > b {
+        1
+    } else {
+        ord_to_int((a.to_bits() as i64).cmp(&(b.to_bits() as i64)))
+    }
+}
+
+/// Evaluates `receiver.compareTo(argument)` for `String`, `Boolean`, `Char`,
+/// and signed numeric primitives.
+pub(super) fn compare_to(receiver: &Constant, argument: &Constant) -> Option<Constant> {
     match (receiver, argument) {
         (Constant::String(a), Constant::String(b)) => {
             let au = a.to_units();
@@ -231,7 +323,7 @@ pub(super) fn compare_to(receiver: &Constant, argument: &Constant) -> Option<Con
                 ) else {
                     return None;
                 };
-                return Some(Constant::Int(ord_to_int(a.total_cmp(&b))));
+                return Some(Constant::Int(jvm_compare_f64(a, b)));
             }
             if matches!(receiver, Constant::Float(_)) || matches!(argument, Constant::Float(_)) {
                 let (Some(Constant::Float(a)), Some(Constant::Float(b))) = (
@@ -240,7 +332,7 @@ pub(super) fn compare_to(receiver: &Constant, argument: &Constant) -> Option<Con
                 ) else {
                     return None;
                 };
-                return Some(Constant::Int(ord_to_int(a.total_cmp(&b))));
+                return Some(Constant::Int(jvm_compare_f32(a, b)));
             }
             let (Some(Constant::Long(a)), Some(Constant::Long(b))) = (
                 receiver.cast(PrimitiveType::Long),
@@ -389,11 +481,11 @@ pub(super) fn kotlin_mod(receiver: &Constant, argument: &Constant) -> Option<Con
 /// Evaluates `kotlin.experimental.{and,or,xor}` on `Byte` and `Short`
 /// (`LanguageFeature.IntrinsicConstEvaluation`).
 pub(super) fn byte_short_bitwise(
-    name: &str,
+    canonical_name: &str,
     receiver: &Constant,
     argument: &Constant,
 ) -> Option<Constant> {
-    match (name, receiver, argument) {
+    match (canonical_name, receiver, argument) {
         ("and", Constant::Byte(a), Constant::Byte(b)) => Some(Constant::Byte(a & b)),
         ("or", Constant::Byte(a), Constant::Byte(b)) => Some(Constant::Byte(a | b)),
         ("xor", Constant::Byte(a), Constant::Byte(b)) => Some(Constant::Byte(a ^ b)),
