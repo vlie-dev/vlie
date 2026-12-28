@@ -178,6 +178,8 @@ the code left at its default.
 | `J43006` | `unmutated-static-final-collection` | a `static final` `List` and `Map` built with `new`, read only through `size` and `get`, one read by a `for` loop and one by `forEach`, and an interface constant                                                                        |
 | `J43006` | `mutated-or-immutable`              | near miss: a field filled in a static initializer, mutated by a qualified call or handed out, an unmodifiable wrapper, an instance field, a non-final field, a same-named local, a double-brace initializer and a `List.of` initializer |
 | `J43006` | `off-by-default`                    | near miss: the positive source with nothing enabled                                                                                                                                                                                     |
+| `J43001` | `suppressed-by-foreign-names`       | `@SuppressWarnings` with preferred Vlie name `optional` silences `J43001`                                                                                                                                                               |
+| `J43002` | `suppressed-by-foreign-names`       | `@SuppressWarnings` with preferred Vlie name `return-empty-collection` and foreign aliases (`PZLA`, `java:S1168`) silences `J43002` while keeping unrelated enabled diagnostics (`J32002`) visible                                      |
 
 ## Failure paths
 

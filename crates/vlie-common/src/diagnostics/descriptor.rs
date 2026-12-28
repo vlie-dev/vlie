@@ -2,8 +2,8 @@
 // SPDX-License-Identifier: Apache-2.0
 
 //! Descriptor fields that a code string can't carry: a diagnostic's level
-//! rule, its compiler counterpart, its tag and the javac stage that reports
-//! it.
+//! rule, its compiler counterpart, its tag, its suppression names and the
+//! javac stage that reports it.
 
 use super::severity::Severity;
 
@@ -109,4 +109,48 @@ pub enum JavacStage {
     /// of it stops the whole compilation there: no file of the compilation
     /// reports anything of a later stage.
     Modules,
+}
+
+/// The tool whose suppression vocabulary owns a declared suppression name
+/// (`SPC-0240`, `SPC-0250`, `SPC-0780`, `REQ-3415`).
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+pub enum SuppressionTool {
+    /// A neutral existing name or a Vlie synonym shown in documentation and
+    /// accepted in `@SuppressWarnings`, `@Suppress`, and `// noinspection`.
+    Vlie,
+    /// Error Prone check name (e.g., `UnusedVariable`).
+    ErrorProne,
+    /// NullAway suppression name (e.g., `NullAway`).
+    NullAway,
+    /// Checker Framework checker or `checker:key` name (e.g., `nullness`).
+    CheckerFramework,
+    /// PMD rule name (matched bare, as `PMD.<Rule>`, or by `PMD`).
+    Pmd,
+    /// SpotBugs bug pattern or abbreviation (e.g., `DLS_DEAD_LOCAL_STORE`).
+    SpotBugs,
+    /// SonarQube rule key (e.g., `java:S1481`, `kotlin:S1128`, `squid:S1481`,
+    /// `javasecurity:S...`, `javabugs:S...`).
+    Sonar,
+    /// detekt rule name or alias (matched bare, as `detekt:RuleName`,
+    /// `detekt.RuleName`, or `detekt:<ruleset>:RuleName`).
+    Detekt,
+    /// ktlint rule name in `@Suppress` (e.g., `ktlint:standard:no-unused-imports`).
+    Ktlint,
+    /// diktat rule name (matched as `RULE_NAME` or by `diktat`).
+    Diktat,
+    /// Eclipse JDT warning token (e.g., `static-access`, `resource`, `nls`).
+    Eclipse,
+    /// Android Lint issue ID (accepted in `@SuppressLint`, `@SuppressWarnings`,
+    /// `@Suppress`, and `// noinspection`).
+    AndroidLint,
+}
+
+/// One declared suppression name on a diagnostic descriptor, paired with the
+/// tool vocabulary that defines it.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+pub struct SuppressionName {
+    /// The tool that owns this name.
+    pub tool: SuppressionTool,
+    /// The exact case-sensitive token declared for the diagnostic.
+    pub name: &'static str,
 }

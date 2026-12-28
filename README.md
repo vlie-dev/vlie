@@ -569,6 +569,25 @@ uses the diagnostic settings of the deepest workspace folder containing
 it, or the first folder for files outside the workspace. Changes to the
 folder's `.vlie.toml` take effect without restarting the server.
 
+Configurable diagnostics can be suppressed inline in Java and Kotlin
+source with Java `@SuppressWarnings`, Kotlin `@Suppress` (including
+`@file:Suppress` and use-site targets), `@SuppressLint`, and
+`// noinspection <names>`. Annotations accept Vlie codes, `javac` lint
+categories and `kotlinc` warning names, `"all"` (for configurable
+Vlie-only advisories, mirroring `javac` and `kotlinc`), preferred Vlie
+names (such as `unused`, `nullness`, `optional`,
+`return-empty-collection`, `mutable-collection`, `unnecessary-boxing`,
+and `simplifiable-library-call`), and foreign-tool names from Error
+Prone, NullAway, Checker Framework (`checker` and `checker:key`), PMD
+(`PMD` and `PMD.<Rule>`), SpotBugs, SonarQube (`java:S…`, `kotlin:S…`,
+`squid:S…`, `javasecurity:S…`, `javabugs:S…`), detekt (`RuleName`,
+`detekt:RuleName`, `detekt.RuleName`, and `detekt:<ruleset>:RuleName`),
+ktlint (`ktlint:standard:<rule>`), diktat (`<RULE_NAME>` and `diktat`),
+Eclipse warning tokens, and Android Lint. `// noinspection` accepts Vlie
+codes and declared Vlie or Android Lint names; `@SuppressLint` accepts
+Vlie codes and Android Lint IDs. Non-configurable compiler errors always
+stay visible.
+
 Use `vlie rename 'p.Shape#area' size` to preview a semantic rename
 across Java and Kotlin as a unified diff. Add `--apply` to write the
 changes atomically. The default writer requires a trusted Git workspace

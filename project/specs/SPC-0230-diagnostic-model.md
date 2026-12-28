@@ -192,6 +192,13 @@ Each table entry specifies, in this order:
   `stage = Lexer | Parser | Syntax | Attribution | Flow | Modules`
   (`javac_stage`, default `None`), overriding the default `javac` stage
   implied by the emitting query.
+- Optional `suppress = [Tool: "name", ...]` (`suppression_names`,
+  `vlie_suppression_name`, default empty), declaring neutral Vlie
+  synonyms (`SuppressionTool::Vlie`) and foreign-tool suppression names
+  (`ErrorProne`, `NullAway`, `CheckerFramework`, `Pmd`, `SpotBugs`,
+  `Sonar`, `Detekt`, `Ktlint`, `Diktat`, `Eclipse`, `AndroidLint`)
+  indexed lazily in `SuppressionIndex`
+  (`crates/vlie-common/src/diagnostics/suppression_index.rs`).
 
 Additional metadata is derived statically in
 `crates/vlie-common/src/diagnostics/meta/mod.rs`:
@@ -216,12 +223,20 @@ Additional metadata is derived statically in
   is `Error`) (REQ-3418, REQ-3425).
 - `suppressed_by_code(name, base)` matches the exact Vlie code for a
   diagnostic configurable at `base`. Java `@SuppressWarnings` also
-  matches `javac_lint` through `suppressed_by_lint_or_code`, with
+  matches `javac_lint` through `suppressed_by_lint_or_code` (with
   `"synchronization"` as an alias for `"identity"` and exceptions for
-  `"text-blocks"` and `"always"` (REQ-3434). Kotlin `@Suppress` also
-  matches names in `Counterpart::Kotlinc` ignoring ASCII case through
-  `suppressed_by_kotlinc_or_code` (REQ-3427). Both use the per-file base
-  level to decide configurability.
+  `"text-blocks"` and `"always"`, REQ-3434), `"all"` for configurable
+  `Counterpart::VlieOnly` diagnostics, and declared suppression names
+  and tool forms via `SuppressionIndex` (`REQ-7140`). Kotlin `@Suppress`
+  also matches names in `Counterpart::Kotlinc` ignoring ASCII case
+  through `suppressed_by_kotlinc_or_code` (`REQ-3427`), `"all"` for
+  configurable `Counterpart::VlieOnly` diagnostics, and declared
+  suppression names and tool forms case-sensitively. `// noinspection`
+  matches Vlie codes and declared `Vlie` or `AndroidLint` names through
+  `suppressed_by_comment` (`REQ-1268`), and `@SuppressLint` and XML
+  `tools:ignore` match Vlie codes and declared `AndroidLint` issue IDs
+  through `suppressed_by_android_lint`. Every matcher uses the per-file
+  base level to decide configurability.
 
 `javac_default_lint(category, release, preview)` in `meta/mod.rs`
 describes `javac`'s lint categories rather than Vlie's descriptors:

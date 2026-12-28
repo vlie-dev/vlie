@@ -1208,8 +1208,9 @@ moves the check every time the interface grows.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-28
 - verification: static
+- tests: [crates/vlie-common/src/diagnostics/tests.rs]
 
 Every check of the Java language or of a JDK API MUST be built into the
 `vlie` binary, never shipped in a pack.

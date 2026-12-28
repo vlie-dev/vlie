@@ -555,12 +555,19 @@ them preserves `.vlie.toml` override precedence:
 ### Suppression, quick fixes, and generated sources
 
 - **Suppression** uses the file's base level before overrides
-  (`SPC-0240`). Java `@SuppressWarnings` accepts Vlie codes or javac
-  lint categories subject to the category exceptions. Java `@Deprecated`
-  and Javadoc `@deprecated` suppress `deprecation` warnings within the
-  declaration. Kotlin `@Suppress` matches Vlie codes exactly and kotlinc
-  counterpart names ignoring ASCII case. `// noinspection` accepts only
-  Vlie codes.
+  (`SPC-0240`). Java `@SuppressWarnings` accepts Vlie codes, javac lint
+  categories (subject to the category exceptions), `"all"` for
+  configurable `vlie_only` diagnostics, and any declared `suppress` name
+  or tool form. Java `@Deprecated` and Javadoc `@deprecated` suppress
+  `deprecation` warnings within the declaration. Kotlin `@Suppress`
+  matches Vlie codes exactly, kotlinc counterpart names ignoring ASCII
+  case, `"all"` for configurable `vlie_only` diagnostics, and declared
+  `suppress` names case-sensitively. `@SuppressLint` accepts Vlie codes
+  and declared `AndroidLint` issue IDs. `// noinspection` accepts Vlie
+  codes and declared `Vlie` or `AndroidLint` names.
+  `DiagnosticKind::vlie_suppression_name` exposes the preferred neutral
+  or Vlie synonym for documentation and suppression quick fixes while
+  never writing foreign vendor-prefixed names.
 - Detection stages emit only diagnostics. The service registry in
   `vlie_service::fixes` offers import or qualification actions and
   unused-import removal by diagnostic kind, plus organize imports and

@@ -202,16 +202,22 @@ Vlie diagnostics.
 
 - class: functional
 - status: approved
-- revised: 2026-12-19
+- revised: 2026-12-28
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/09-generics-and-type-arguments/RedundantProjectionSuppressedByComment.kt,
-  tests/diagnostics/kotlin/09-generics-and-type-arguments/RedundantProjectionKotlincNameOnDeclaration.kt]
+  tests/diagnostics/kotlin/09-generics-and-type-arguments/RedundantProjectionKotlincNameOnDeclaration.kt,
+  tests/diagnostics/java/50-unused-code/UnusedLocalVariable_suppressed_by_foreign_names.java,
+  tests/diagnostics/kotlin/46-nullness/PlatformTypeCoercion_suppressed_by_foreign_names.kt,
+  crates/vlie-common/src/diagnostics/tests.rs,
+  crates/vlie-analysis/src/suppression.rs]
 
 When the line immediately before a diagnostic's line holds a
-`// noinspection code` comment, the service layer MUST NOT report a
-configurable diagnostic with that code on the diagnostic's line. The
-comment MUST match Vlie codes only.
+`// noinspection <names>` comment, the service layer MUST NOT report a
+configurable diagnostic on the diagnostic's line that matches any listed
+Vlie code, declared `Vlie` suppression name, or declared `AndroidLint`
+issue ID. The comment MUST NOT match javac lint categories, kotlinc
+names, `"all"`, or other foreign-tool names.
 
 ## REQ-1269
 

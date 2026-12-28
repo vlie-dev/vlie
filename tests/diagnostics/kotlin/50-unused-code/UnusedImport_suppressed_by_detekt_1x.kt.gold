@@ -1,0 +1,17 @@
+## Source
+// ===== file: lib/Lib.kt =====
+package lib
+
+class Helper
+
+// ===== file: app/ByDetekt1x.kt =====
+@file:Suppress("UnusedImports")
+package app
+
+import lib.Helper
+
+fun detekt1x(x: Int): Int = x / 0 //~ K32001
+
+## Diagnostics
+  (count: 1)
+K32001    KDivisionByZero                      This integer division by a constant zero throws ArithmeticException whenever it runs. Check the divisor.  12:29..12:34  "x / 0"
