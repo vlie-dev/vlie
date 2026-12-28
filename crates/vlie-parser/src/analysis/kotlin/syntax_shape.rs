@@ -16,8 +16,9 @@
 use vlie_common::{Diagnostic, DiagnosticKind, FileId, Language, SyntaxKind};
 
 use super::is_value_required;
-use crate::analysis::{ParentMap, SyntaxCheck};
-use crate::parser::SyntaxNode;
+use crate::analysis::{ParentMap, SyntaxCheck, SyntaxContext};
+use crate::ast::kotlin::KtType;
+use crate::parser::{AstNode, SyntaxNode};
 
 /// Returns true if `node` has a child token of `kind`.
 fn has_token(node: &SyntaxNode, kind: SyntaxKind) -> bool {
@@ -375,10 +376,10 @@ impl SyntaxCheck for MultipleLabelsForbidden {
 /// K20002 — an explicit `return` inside an expression-body function
 /// (`fun f() = return x`).
 ///
-/// A function with an expression body (an `=` before the body) cannot contain an
-/// unlabeled `return`: the body expression *is* the return value. Returns inside a
-/// nested lambda, anonymous function, or local function target that frame instead,
-/// so the descendant walk stops at those boundaries; labeled returns
+/// An expression-body function permits an unlabeled `return` when it has a
+/// written return type and the corresponding Kotlin language feature is enabled.
+/// Returns inside a nested lambda, anonymous function, or local function target
+/// that frame instead, so the descendant walk stops at those boundaries; labeled returns
 /// (`return@label`) target a named frame and are not flagged here.
 pub(super) struct ReturnInFunctionWithExpressionBody;
 
@@ -398,12 +399,38 @@ impl SyntaxCheck for ReturnInFunctionWithExpressionBody {
     fn visit(
         &self,
         node: &SyntaxNode,
+        parent_map: &ParentMap,
+        file: FileId,
+        language: Language,
+        out: &mut Vec<Diagnostic>,
+    ) {
+        self.visit_with_context(
+            node,
+            parent_map,
+            &SyntaxContext::new(Default::default()),
+            file,
+            language,
+            out,
+        );
+    }
+
+    fn visit_with_context(
+        &self,
+        node: &SyntaxNode,
         _parent_map: &ParentMap,
+        context: &SyntaxContext,
         _file: FileId,
         _language: Language,
         out: &mut Vec<Diagnostic>,
     ) {
         if node.kind() != SyntaxKind::KT_FUN_DECL {
+            return;
+        }
+        if context
+            .target_versions()
+            .kotlin_feature_enabled("AllowReturnInExpressionBodyWithExplicitType")
+            && node.children().any(|child| KtType::can_cast(child.kind()))
+        {
             return;
         }
         let mut saw_eq = false;
@@ -668,9 +695,13 @@ mod cf_tests {
 
     #[test]
     fn return_in_expression_body_detected() {
-        let d = check(
+        let d = crate::analysis::test_support::check_kotlin_with_version(
             "fun f(): Int = return 5",
             ReturnInFunctionWithExpressionBody,
+            vlie_common::TargetVersions {
+                kotlin: vlie_common::KotlinVersion::V2_2,
+                ..Default::default()
+            },
         );
         assert_eq!(d.len(), 1);
         assert_eq!(
@@ -720,6 +751,41 @@ fun implicitType(flag: Boolean) = if (flag) return 10 else 0
     }
 
     #[test]
+    fn expression_body_return_feature_default_and_opt_in() {
+        use crate::analysis::test_support::check_kotlin_with_version;
+        use vlie_common::{KotlinFeatures, KotlinVersion, TargetVersions};
+
+        let source = "fun f(): Int = return 42\nfun String.g(flag: Boolean) = if (flag) return 1 else 2";
+        for versions in [
+            TargetVersions {
+                kotlin: KotlinVersion::V2_3,
+                ..Default::default()
+            },
+            TargetVersions {
+                kotlin: KotlinVersion::V2_2,
+                kotlin_features: KotlinFeatures::from_compiler_args(&[
+                    "-XXLanguage:+AllowReturnInExpressionBodyWithExplicitType",
+                ]),
+                ..Default::default()
+            },
+        ] {
+            let diagnostics = check_kotlin_with_version(
+                source,
+                ReturnInFunctionWithExpressionBody,
+                versions,
+            );
+            let reported: Vec<_> = diagnostics
+                .iter()
+                .map(|d| (d.kind, source[d.range].trim()))
+                .collect();
+            assert_eq!(
+                reported,
+                [(DiagnosticKind::KReturnInFunctionWithExpressionBody, "return 1")]
+            );
+        }
+    }
+
+    #[test]
     fn block_body_return_ok() {
         assert!(
             check(
@@ -755,9 +821,16 @@ fun implicitType(flag: Boolean) = if (flag) return 10 else 0
 
     #[test]
     fn nested_return_in_expression_body_detected() {
-        let d = check(
+        let d = crate::analysis::test_support::check_kotlin_with_version(
             "fun f(c: Boolean): Int = if (c) return 1 else 2",
             ReturnInFunctionWithExpressionBody,
+            vlie_common::TargetVersions {
+                kotlin: vlie_common::KotlinVersion::V2_3,
+                kotlin_features: vlie_common::KotlinFeatures::from_compiler_args(&[
+                    "-XXLanguage:-AllowReturnInExpressionBodyWithExplicitType",
+                ]),
+                ..Default::default()
+            },
         );
         assert_eq!(d.len(), 1);
     }

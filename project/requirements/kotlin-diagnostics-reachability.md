@@ -1,7 +1,7 @@
 ---
 artifact: requirements
 topic: kotlin-diagnostics-reachability
-revised: 2026-12-20
+revised: 2026-12-28
 ---
 
 # Kotlin Diagnostics Reachability requirements
@@ -31,10 +31,11 @@ NoReturnInFunctionWithBlockBody.
 
 - class: functional
 - status: approved
-- revised: 2026-12-20
+- revised: 2026-12-28
 - verification: behavioural
 - tests:
   [tests/diagnostics/kotlin/20-reachability-and-returns/ReturnInExpressionBody.kt,
+  tests/diagnostics/kotlin/20-reachability-and-returns/ExplicitReturnTypeExpressionBodyIsClean.kt,
   tests/diagnostics/kotlin/20-reachability-and-returns/ReturnInsideObjectPropertyGetterInExprBodyIsClean.kt,
   crates/vlie-parser/src/analysis/kotlin/syntax_shape.rs]
 
@@ -42,7 +43,11 @@ When an unlabeled explicit return targeting an expression-body Kotlin
 function appears directly inside its expression body (outside any nested
 lambda, function, object, class, property accessor, constructor, or init
 block), the syntax analysis MUST report K20002
-ReturnInFunctionWithExpressionBody.
+ReturnInFunctionWithExpressionBody if the function has no written return
+type or the compilation disables
+`AllowReturnInExpressionBodyWithExplicitType`. When the function has a
+written return type and the language feature is enabled (by default
+from Kotlin 2.3), the analysis MUST permit that return (REQ-9716).
 
 ## REQ-6593
 

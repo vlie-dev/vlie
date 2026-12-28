@@ -106,7 +106,8 @@ Kotlin language-feature overrides):
   `NestedTypeAliases` (2.3), `ContextParameters` (2.4),
   `ContextReceivers` (never on by default), `TrailingCommas` (1.4),
   `MultiDollarInterpolation` (2.2), `BreakContinueInInlineLambdas`
-  (2.2), `ExplicitBackingFields` (2.4), `IntrinsicConstEvaluation`
+  (2.2), `AllowReturnInExpressionBodyWithExplicitType` (2.3),
+  `ExplicitBackingFields` (2.4), `IntrinsicConstEvaluation`
   (2.5), `NameBasedDestructuring` (2.5), and the experimental
   `LocalTypeAliases`, `CollectionLiterals` and `ContractSyntaxV2`, which
   no released version turns on. `-progressive` turns on only bug fixes,
