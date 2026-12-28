@@ -202,10 +202,14 @@ writers are the daemon, its workers, and a relay, `vlied --log-relay`,
 which `vlied --background` starts and whose input is the daemon's
 standard error. What is written there outside the logging subscriber,
 such as the runtime's message for a stack overflow, therefore rotates
-too, and the relay outlives a daemon that aborts to write it. If the
-relay can't start, standard error is appended to the file that was
-current when the daemon started, outside the limit, and the log says so.
-A foreground daemon writes no file and logs to its standard error.
+too, and the relay outlives a daemon that aborts to write it. The daemon
+and the relay hold the two ends of one pipe, so the relay doesn't depend
+on the process that started them. No process a daemon starts inherits
+the daemon's own standard streams, so the relay ends with the daemon
+even when a build tool outlives it. If the relay can't start, standard
+error is appended to the file that was current when the daemon started,
+outside the limit, and the log says so. A foreground daemon writes no
+file and logs to its standard error.
 
 Records have the engine subscriber's timestamped, target-labeled human
 format by default. A foreground daemon requesting JSON formats its own
@@ -251,7 +255,11 @@ text. The message of a panic goes to the client of the session alone.
 with `--token-file <path>` for its token. They also take repeatable
 `--allow-root <dir>`, `--token-root <dir>` and
 `--allow-library-root <dir>` options. `vlie daemon start` passes these
-options to the engine. The daemon serves that address and its local
+options to the engine, whose reason for a failed start goes to the
+command's standard error. A background daemon holds none of the
+command's streams, so a reader of its output sees it end when the
+command does. A foreground daemon keeps them, and the command stays
+attached until it ends. The daemon serves that address and its local
 endpoint, so the host's own commands and remote ones share one daemon.
 Compatible unconfined calls also share retained workspace sessions. The
 idle time counts clients of both.

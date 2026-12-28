@@ -113,6 +113,10 @@ pub(crate) fn serve(
     if !foreground {
         detach();
     }
+    // A build tool may outlive the daemon. One that held its standard error
+    // would keep the log relay, or whoever reads a foreground daemon, waiting.
+    #[cfg(windows)]
+    vlie::handoff::console::withhold_streams();
     match serve_until_idle(config, log_notice, foreground, listen) {
         Ok(()) => 0,
         Err(e) => {

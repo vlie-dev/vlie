@@ -5,7 +5,7 @@
 
 #[cfg(unix)]
 pub(crate) use platform::terminate;
-pub(crate) use platform::{children, interrupt, interruptible, is_running, kill};
+pub(crate) use platform::{children, interrupt, interruptible, is_running, kill, left_by};
 
 /// Every process below `parent`, at any depth.
 pub(crate) fn descendants(parent: u32) -> Vec<u32> {
@@ -20,6 +20,7 @@ pub(crate) fn descendants(parent: u32) -> Vec<u32> {
 
 #[cfg(unix)]
 mod platform {
+    use std::path::Path;
     use std::process::Command;
 
     /// Makes `command` one that [`interrupt`] can reach.
@@ -72,11 +73,27 @@ mod platform {
             })
             .collect()
     }
+
+    /// The running processes that `parent`, which has ended, left behind and
+    /// whose command line names `path`. The system gave them another parent.
+    pub(crate) fn left_by(_parent: u32, path: &Path) -> Vec<u32> {
+        let path = path.to_str().expect("a test path is Unicode");
+        ps(&["-A", "-ww", "-o", "pid=,stat=,args="])
+            .lines()
+            .filter(|line| line.contains(path))
+            .filter_map(|line| {
+                let mut fields = line.split_whitespace();
+                let process = fields.next()?.parse().ok()?;
+                (!fields.next()?.starts_with('Z')).then_some(process)
+            })
+            .collect()
+    }
 }
 
 #[cfg(windows)]
 mod platform {
     use std::os::windows::process::CommandExt as _;
+    use std::path::Path;
     use std::process::{Command, Stdio};
 
     use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, INVALID_HANDLE_VALUE, WAIT_TIMEOUT};
@@ -209,5 +226,11 @@ mod platform {
             more = unsafe { Process32NextW(snapshot.0, &mut entry) };
         }
         found
+    }
+
+    /// The running processes that `parent`, which has ended, left behind. They
+    /// still name it as their parent.
+    pub(crate) fn left_by(parent: u32, _path: &Path) -> Vec<u32> {
+        children(parent)
     }
 }

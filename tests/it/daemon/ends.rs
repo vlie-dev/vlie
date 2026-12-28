@@ -53,11 +53,18 @@ fn watch(home: &Home, project: &Path) -> Child {
 /// Starts a sync whose build runs a tool that doesn't end by itself, and waits
 /// until that tool runs.
 fn endless_sync(home: &Home, project: &Path) -> Child {
-    write_build(
+    sync_running(
+        home,
         project,
         "touch started\nsleep 600",
         "echo started > started\nping -n 600 127.0.0.1 >nul",
-    );
+    )
+}
+
+/// Starts a sync whose build runs `script`, or `batch` on Windows, and waits
+/// until that has written `started` and runs a tool.
+pub(super) fn sync_running(home: &Home, project: &Path, script: &str, batch: &str) -> Child {
+    write_build(project, script, batch);
     let sync = interruptible(&mut home.vlie())
         .args(["sync", "--trust"])
         .current_dir(project)

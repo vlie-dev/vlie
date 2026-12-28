@@ -72,7 +72,7 @@ resolve every candidate file from scratch.
   tests/it/lsp_process/recovery.rs, src/daemon.rs,
   src/client/relay/lsp.rs, crates/vlie-ipc/tests/local.rs,
   crates/vlied/tests/it/main.rs, tests/it/daemon/upgrade.rs,
-  tests/it/daemon/mcp.rs]
+  tests/it/daemon/mcp.rs, tests/it/daemon/management.rs]
 
 When no daemon serves a workspace, the first call that can use one MUST
 start it with no action from the user. An established LSP bridge MUST
@@ -129,10 +129,10 @@ have been loaded.
 - revised: 2026-12-25
 - verification: behavioural
 - imposed: the owner's instruction of 2026-12-06
-- tests: [tests/it/daemon/management.rs, tests/it/daemon/ends.rs,
-  tests/it/lsp_process.rs, tests/it/lsp_process/recovery.rs,
-  src/daemon.rs, crates/vlied/src/daemon/log.rs,
-  crates/vlied/src/logging.rs]
+- tests: [tests/it/daemon/management.rs, tests/it/daemon/log.rs,
+  tests/it/daemon/ends.rs, tests/it/lsp_process.rs,
+  tests/it/lsp_process/recovery.rs, src/daemon.rs,
+  crates/vlied/src/daemon/log.rs, crates/vlied/src/logging.rs]
 
 The user MUST be able to list the workspaces currently served by the
 daemon (`vlied`), such as through `vlie daemon status`. Status MUST

@@ -5,7 +5,7 @@
 //! of the test's own.
 
 use std::fs::File;
-use std::io::Read;
+use std::io::{Read, Write as _};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Output, Stdio};
 use std::thread::JoinHandle;
@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 use serde_json::Value;
 
 use crate::lsp::{SESSION_BOUND, wait_within};
-use crate::{LspClient, McpClient, RuntimeDir};
+use crate::{LspClient, McpClient, RuntimeDir, daemon_log};
 
 /// How long the daemon outlives its clients, far longer than a scenario.
 const IDLE_SECS: &str = "600";
@@ -147,16 +147,12 @@ impl EndToEnd {
     /// How often the daemon's log holds `text`.
     #[must_use]
     pub fn logged(&self, text: &str) -> usize {
-        let Ok(files) = std::fs::read_dir(self.runtime.path().join("vlie")) else {
-            return 0;
-        };
-        files
-            .filter_map(Result::ok)
-            .map(|file| file.path())
-            .filter(|path| path.extension().is_some_and(|e| e == "log"))
-            .filter_map(|path| std::fs::read_to_string(path).ok())
-            .map(|log| log.matches(text).count())
-            .sum()
+        daemon_log::count(&self.log_directory(), text)
+    }
+
+    /// Where the daemon keeps its log.
+    fn log_directory(&self) -> PathBuf {
+        self.runtime.path().join("vlie")
     }
 
     /// The workspace sessions the daemon holds, as `vlie daemon list` prints
@@ -174,6 +170,16 @@ impl EndToEnd {
 
 impl Drop for EndToEnd {
     fn drop(&mut self) {
+        // The log goes with the runtime directory, and says what the daemon
+        // was doing when a scenario failed.
+        if std::thread::panicking() {
+            let root = self.root.display();
+            let _ = writeln!(
+                std::io::stderr(),
+                "the log of the daemon for {root}:\n{}",
+                daemon_log::dump(&self.log_directory())
+            );
+        }
         // Best effort, and no panic while a test already unwinds: without a
         // daemon there is nothing to stop.
         let Ok(mut stop) = self
@@ -266,4 +272,42 @@ fn collect(mut pipe: impl Read + Send + 'static) -> JoinHandle<Vec<u8>> {
         let _ = pipe.read_to_end(&mut bytes);
         bytes
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Makes [`failing_scenario`] fail.
+    const FAIL_VAR: &str = "VLIE_TEST_FAILING_SCENARIO";
+
+    /// The scenario [`a_failed_scenario_prints_its_daemons_log`] runs in a
+    /// process of its own. It does nothing in a run of the tests.
+    #[test]
+    fn failing_scenario() {
+        if std::env::var_os(FAIL_VAR).is_none() {
+            return;
+        }
+        // No `vlie` is there, so nothing is left to stop.
+        let workspace = EndToEnd::new("no-such-vlie", &[]);
+        let logs = workspace.log_directory();
+        std::fs::create_dir_all(&logs).unwrap();
+        std::fs::write(logs.join("vlied-x.log.1"), "rotated\n").unwrap();
+        std::fs::write(logs.join("vlied-x.log"), b"current \xff\n").unwrap();
+        panic!("the scenario fails");
+    }
+
+    #[test]
+    fn a_failed_scenario_prints_its_daemons_log() {
+        let output = Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "end_to_end::tests::failing_scenario"])
+            .env(FAIL_VAR, "1")
+            .output()
+            .unwrap();
+        assert!(!output.status.success(), "{output:?}");
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let rotated = stderr.find("vlied-x.log.1\nrotated\n");
+        let current = stderr.find("vlied-x.log\ncurrent \u{fffd}\n");
+        assert!(rotated.is_some() && rotated < current, "{stderr}");
+    }
 }

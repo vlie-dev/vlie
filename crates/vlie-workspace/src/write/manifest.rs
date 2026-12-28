@@ -252,9 +252,9 @@ pub(crate) fn write_manifest_and_flush_tree<H: FaultHook>(
     let path = dir.join(MANIFEST_FILE);
     let tmp = dir.join(".manifest.json.vlie-tmp");
     let json = serde_json::to_vec_pretty(manifest).map_err(io::Error::other)?;
-    let perms = fs::metadata(dir)?.permissions();
+    // It stands for no other file, so it keeps what the system gives a new one.
     let mut file = open_exclusive_temp(&tmp)?;
-    write_and_sync_temp(&mut file, &json, &default_file_permissions(&perms))?;
+    write_and_sync(&mut file, &json)?;
     drop(file);
     atomic_rename(&tmp, &path)?;
 
@@ -266,19 +266,6 @@ pub(crate) fn write_manifest_and_flush_tree<H: FaultHook>(
         hook.on_dir_flush(d);
     }
     Ok(())
-}
-
-#[cfg(unix)]
-fn default_file_permissions(_dir_perms: &fs::Permissions) -> fs::Permissions {
-    use std::os::unix::fs::PermissionsExt as _;
-    fs::Permissions::from_mode(0o644)
-}
-
-#[cfg(not(unix))]
-fn default_file_permissions(dir_perms: &fs::Permissions) -> fs::Permissions {
-    let mut perms = dir_perms.clone();
-    perms.set_readonly(false);
-    perms
 }
 
 /// Read `<run_dir>/manifest.json`.
