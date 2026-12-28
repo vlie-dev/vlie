@@ -291,6 +291,7 @@ const FORMAT_FILES: &[&str] = &[
     "recovery.lock",
     "writer.lock",
     "turnstile.lock",
+    "waiters.lock",
     "corrupt",
 ];
 

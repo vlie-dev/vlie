@@ -31,6 +31,10 @@ const WRITE_LOCK_FILE: &str = "writer.lock";
 /// The file whose lock orders the writers that wait for the write lock.
 const TURNSTILE_FILE: &str = "turnstile.lock";
 
+/// The file waiters hold a shared lock on while polling, so a returning writer
+/// yields a poll interval instead of starving a sleeping waiter under load.
+const WAITERS_FILE: &str = "waiters.lock";
+
 /// Why a lock wasn't taken.
 pub(crate) enum LockError {
     /// A peer held the file lock for the whole wait.
@@ -48,6 +52,23 @@ impl From<std::io::Error> for LockError {
 struct Files {
     writer: File,
     turnstile: File,
+    waiters: File,
+}
+
+struct WaiterGuard<'a>(&'a File);
+
+impl<'a> WaiterGuard<'a> {
+    fn acquire(file: &'a File) -> Option<Self> {
+        file.try_lock_shared().ok().map(|()| Self(file))
+    }
+}
+
+impl Drop for WaiterGuard<'_> {
+    fn drop(&mut self) {
+        if let Err(error) = self.0.unlock() {
+            tracing::warn!(%error, "could not release the store's waiter lock");
+        }
+    }
 }
 
 /// The write lock of one store directory.
@@ -96,6 +117,7 @@ impl WriteLocks {
             files: Mutex::new(Files {
                 writer: open(&writer_path)?,
                 turnstile: open(&dir.join(TURNSTILE_FILE))?,
+                waiters: open(&dir.join(WAITERS_FILE))?,
             }),
             writer_path,
         })
@@ -106,11 +128,43 @@ impl WriteLocks {
     pub(crate) fn acquire(&self, wait: Duration) -> Result<WriterLock<'_>, LockError> {
         let files = self.files.lock();
         let deadline = Instant::now() + wait;
-        lock_until(&files.turnstile, deadline)?;
-        let taken = lock_until(&files.writer, deadline);
+        if !wait.is_zero() {
+            match files.waiters.try_lock() {
+                Ok(()) => {
+                    if let Err(error) = files.waiters.unlock() {
+                        tracing::warn!(%error, "could not release the store's waiter lock");
+                    }
+                }
+                Err(TryLockError::WouldBlock) => std::thread::sleep(POLL),
+                Err(TryLockError::Error(error)) => return Err(error.into()),
+            }
+        }
+        let mut waiter = None;
+        let turnstile = match files.turnstile.try_lock() {
+            Ok(()) => Ok(()),
+            Err(TryLockError::WouldBlock) => {
+                if !wait.is_zero() {
+                    waiter = WaiterGuard::acquire(&files.waiters);
+                }
+                lock_until(&files.turnstile, deadline)
+            }
+            Err(TryLockError::Error(error)) => Err(error.into()),
+        };
+        turnstile?;
+        let taken = match files.writer.try_lock() {
+            Ok(()) => Ok(()),
+            Err(TryLockError::WouldBlock) => {
+                if !wait.is_zero() && waiter.is_none() {
+                    waiter = WaiterGuard::acquire(&files.waiters);
+                }
+                lock_until(&files.writer, deadline)
+            }
+            Err(TryLockError::Error(error)) => Err(error.into()),
+        };
         if let Err(error) = files.turnstile.unlock() {
             tracing::warn!(%error, "could not release the store's turnstile");
         }
+        drop(waiter);
         taken?;
         let held = WriterLock { files };
         held.record_holder();
